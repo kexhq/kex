@@ -3,6 +3,7 @@
 #include "../evaluator.hxx"
 #include "../../common/string_utils.hxx"
 #include "../../common/utf8.hxx"
+#include "../../common/well_known.hxx"
 #include "lazy.hxx"
 #include <filesystem>
 #include <sys/stat.h>
@@ -812,7 +813,7 @@ auto Evaluator::registerFileBuiltins() -> void {
                            ? function->native({Value::string(handle->path)})
                            : nullptr;
             auto* answer = fed ? std::get_if<VariantValue>(&fed->data) : nullptr;
-            return answer && answer->tag == "Ok" && !answer->args.empty()
+            return answer && answer->tag == kex::names::kOkConstructor && !answer->args.empty()
                        ? Value::just(answer->args[0])
                        : Value::none();
         }
