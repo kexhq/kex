@@ -36,9 +36,10 @@ module Mock do
   # A read-only stand-in for the +FS.File+ capability, for
   # +with FS.File = ...+.
   #
-  # It holds no global state and ends with its block. Every write, delete,
-  # copy and open fails, so a test that writes a file and reads it back
-  # needs +Mock.FS+.
+  # It holds no global state and ends with its block. A path it does not
+  # hold reads as +NotFound+. Every write, delete, copy and open fails with
+  # +PermissionDenied+, so a test that writes a file and reads it back needs
+  # +Mock.FS+.
   #
   #   with FS.File = Mock.Files { files: {"kex.toml": "name = \"demo\""} } do
   #     assert(loadConfig() == "demo")
@@ -374,23 +375,23 @@ module Mock do
 
     foul read(path) = match this.cannedRead(path) do
       Just(content) => Ok(content)
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul readBytes(path) = match this.cannedRead(path) do
       Just(content) => Ok(content.to(Binary).try)
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul readLines(path) = match this.cannedRead(path) do
       Just(content) => Ok(content.lines)
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul feed(path) = match this.cannedRead(path) do
       Just(content) => Ok(Feed.Elements(content.lines))
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul size(path) = match this.cannedRead(path) do
       Just(content) => Ok(content.bytes.count)
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul exists?(path) = this.cannedRead(path) != None
     foul file?(path) = this.cannedRead(path) != None
@@ -398,28 +399,28 @@ module Mock do
     foul absolute(path) = Ok(path)
     foul canonical(path) = match this.cannedRead(path) do
       Just(_) => Ok(path)
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul symlink?(path) = false
     foul info(path) = match this.cannedRead(path) do
       Just(content) => Ok(FS.FileInfo { kind: :file, size: content.bytes.count, modified: DateTime.fromEpochSeconds(0) })
-      None => Error(FS.ReadFailed(path))
+      None => Error(FS.ReadFailed(path, FS.NotFound))
     end
 
-    # A fake is a value, so there is nowhere for a write to go. Failing lets a
-    # test that did not expect a write notice it.
-    foul open(path, mode) = Error(FS.OpenFailed(path))
+    # A fake is a value, so there is nowhere for a write to go. Failing with
+    # +PermissionDenied+ lets a test that did not expect a write notice it.
+    foul open(path, mode) = Error(FS.OpenFailed(path, FS.PermissionDenied))
     # The block form fails the same way and never runs the block. FS.File
     # requires it (#793).
-    foul open(path, mode, block) = Error(FS.OpenFailed(path))
-    foul write(path, content) = Error(FS.WriteFailed(path))
-    foul writeBytes(path, content) = Error(FS.WriteFailed(path))
-    foul append(path, content) = Error(FS.WriteFailed(path))
-    foul delete(path) = Error(FS.DeleteFailed(path))
-    foul copy(src, dst) = Error(FS.CopyFailed(src, dst))
-    foul rename(src, dst) = Error(FS.RenameFailed(src, dst))
-    foul changePermission(path, permissions) = Error(FS.ModeFailed(path))
-    foul changeMode(path, mode) = Error(FS.ModeFailed(path))
+    foul open(path, mode, block) = Error(FS.OpenFailed(path, FS.PermissionDenied))
+    foul write(path, content) = Error(FS.WriteFailed(path, FS.PermissionDenied))
+    foul writeBytes(path, content) = Error(FS.WriteFailed(path, FS.PermissionDenied))
+    foul append(path, content) = Error(FS.WriteFailed(path, FS.PermissionDenied))
+    foul delete(path) = Error(FS.DeleteFailed(path, FS.PermissionDenied))
+    foul copy(src, dst) = Error(FS.CopyFailed(src, dst, FS.PermissionDenied))
+    foul rename(src, dst) = Error(FS.RenameFailed(src, dst, FS.PermissionDenied))
+    foul changePermission(path, permissions) = Error(FS.ModeFailed(path, FS.PermissionDenied))
+    foul changeMode(path, mode) = Error(FS.ModeFailed(path, FS.PermissionDenied))
   end
 
   make Env, implement: ENV do

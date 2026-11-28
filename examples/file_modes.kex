@@ -29,7 +29,7 @@ foul readOrMissing(path: String) -> String do
     file.close()
     content
   rescue
-    OpenFailed(_) => "(missing)"
+    OpenFailed(_, NotFound) => "(missing)"
   end
 end
 

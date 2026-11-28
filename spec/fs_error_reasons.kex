@@ -1,0 +1,100 @@
+# Every FS.FileError says why the filesystem refused (kexhq/kex#853), and the
+# two backends give the same reason. A missing file, a permission denial and
+# a directory used as a file all used to be a bare `ReadFailed(path)`.
+#
+# Also the walker-only differences the audit found: `FS.File.delete` removed
+# an empty directory, and `FS.Directory.list` of an unreadable directory
+# answered `Ok([])`.
+
+using FS
+
+# The reason of a failed FS result, or what it answered instead.
+foul why(result: Result<A, FileError>) -> String do
+  match result do
+    Ok(_) => "ok"
+    Error(OpenFailed(_, reason)) => "OpenFailed ${reason}"
+    Error(ReadFailed(_, reason)) => "ReadFailed ${reason}"
+    Error(WriteFailed(_, reason)) => "WriteFailed ${reason}"
+    Error(CreateFailed(_, reason)) => "CreateFailed ${reason}"
+    Error(DeleteFailed(_, reason)) => "DeleteFailed ${reason}"
+    Error(CopyFailed(_, _, reason)) => "CopyFailed ${reason}"
+    Error(RenameFailed(_, _, reason)) => "RenameFailed ${reason}"
+    Error(ModeFailed(_, reason)) => "ModeFailed ${reason}"
+    Error(InvalidUtf8(_, offset)) => "InvalidUtf8 ${offset}"
+  end
+end
+
+# A permission check means nothing to root, who may read anything: there the
+# denied operation succeeds, and the line says what it would say otherwise.
+foul denied(result: Result<A, FileError>, expected: String) -> String do
+  result.ok? then expected else why(result)
+end
+
+main do
+  let root = "${FS.Directory.current}/.kex_spec_fs_error_reasons"
+  FS.Directory.deleteAll(root)
+  FS.Directory.create("${root}/empty")
+  FS.Directory.create("${root}/full")
+  FS.Directory.create("${root}/locked")
+  FS.File.write("${root}/full/a.txt", "a")
+  FS.File.write("${root}/file.txt", "text")
+  FS.File.write("${root}/secret.txt", "secret")
+  FS.File.changeMode("${root}/secret.txt", 0o000)
+  FS.File.changeMode("${root}/locked", 0o000)
+
+  IO.printLine("read missing: ${why(FS.File.read("${root}/missing.txt"))}")
+  IO.printLine("read directory: ${why(FS.File.read("${root}/empty"))}")
+  IO.printLine("read bytes of directory: ${why(FS.File.readBytes("${root}/empty"))}")
+  IO.printLine("read past a file: ${why(FS.File.read("${root}/file.txt/x"))}")
+  IO.printLine("read denied: ${denied(FS.File.read("${root}/secret.txt"), "ReadFailed PermissionDenied")}")
+  IO.printLine("open missing: ${why(FS.File.open("${root}/missing.txt", Read))}")
+  IO.printLine("open directory: ${why(FS.File.open("${root}/empty", Write))}")
+  IO.printLine("open missing read-write: ${why(FS.File.open("${root}/missing.txt", ReadWrite))}")
+  IO.printLine("lines missing: ${why(FS.File.readLines("${root}/missing.txt"))}")
+  IO.printLine("feed missing: ${why(FS.File.feed("${root}/missing.txt"))}")
+  IO.printLine("size missing: ${why(FS.File.size("${root}/missing.txt"))}")
+  IO.printLine("size directory: ${why(FS.File.size("${root}/empty"))}")
+  IO.printLine("info missing: ${why(FS.File.info("${root}/missing.txt"))}")
+  IO.printLine("canonical missing: ${why(FS.File.canonical("${root}/missing.txt"))}")
+
+  IO.printLine("write into missing directory: ${why(FS.File.write("${root}/nowhere/x.txt", "x"))}")
+  IO.printLine("write onto directory: ${why(FS.File.write("${root}/empty", "x"))}")
+  IO.printLine("write into locked: ${denied(FS.File.write("${root}/locked/x.txt", "x"), "WriteFailed PermissionDenied")}")
+  IO.printLine("append onto directory: ${why(FS.File.append("${root}/empty", "x"))}")
+  IO.printLine("append past a file: ${why(FS.File.append("${root}/file.txt/x", "x"))}")
+
+  IO.printLine("delete missing: ${why(FS.File.delete("${root}/missing.txt"))}")
+  IO.printLine("delete directory: ${why(FS.File.delete("${root}/empty"))}")
+  IO.printLine("directory still there: ${FS.File.directory?("${root}/empty")}")
+  IO.printLine("copy missing: ${why(FS.File.copy("${root}/missing.txt", "${root}/c.txt"))}")
+  IO.printLine("copy directory: ${why(FS.File.copy("${root}/empty", "${root}/c.txt"))}")
+  IO.printLine("copy onto directory: ${why(FS.File.copy("${root}/file.txt", "${root}/empty"))}")
+  IO.printLine("rename missing: ${why(FS.File.rename("${root}/missing.txt", "${root}/r.txt"))}")
+  IO.printLine("rename onto directory: ${why(FS.File.rename("${root}/file.txt", "${root}/full"))}")
+  IO.printLine("mode missing: ${why(FS.File.changeMode("${root}/missing.txt", 0o644))}")
+  IO.printLine("mode out of range: ${why(FS.File.changeMode("${root}/file.txt", 0o17777))}")
+
+  IO.printLine("create over a file: ${why(FS.Directory.create("${root}/file.txt"))}")
+  IO.printLine("create past a file: ${why(FS.Directory.create("${root}/file.txt/sub"))}")
+  IO.printLine("create existing: ${why(FS.Directory.create("${root}/full"))}")
+  IO.printLine("delete full directory: ${why(FS.Directory.delete("${root}/full"))}")
+  IO.printLine("delete file as directory: ${why(FS.Directory.delete("${root}/file.txt"))}")
+  IO.printLine("delete missing directory: ${why(FS.Directory.delete("${root}/missing"))}")
+  IO.printLine("deleteAll file: ${why(FS.Directory.deleteAll("${root}/file.txt"))}")
+  IO.printLine("deleteAll missing: ${why(FS.Directory.deleteAll("${root}/missing"))}")
+  IO.printLine("list missing: ${why(FS.Directory.list("${root}/missing"))}")
+  IO.printLine("list file: ${why(FS.Directory.list("${root}/file.txt"))}")
+  IO.printLine("files missing: ${why(FS.Directory.files("${root}/missing"))}")
+  IO.printLine("directories file: ${why(FS.Directory.directories("${root}/file.txt"))}")
+  IO.printLine("list locked: ${denied(FS.Directory.list("${root}/locked"), "ReadFailed PermissionDenied")}")
+
+  # A reason is a value to match on, as the whole error is.
+  match FS.File.read("${root}/missing.txt") do
+    Error(ReadFailed(_, NotFound)) => IO.printLine("matched NotFound")
+    _ => IO.printLine("no match")
+  end
+  IO.printLine(FS.File.read("${root}/missing.txt") == Error(ReadFailed("${root}/missing.txt", NotFound)))
+
+  FS.File.changeMode("${root}/locked", 0o755)
+  FS.Directory.deleteAll(root)
+end

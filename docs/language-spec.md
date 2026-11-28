@@ -2417,9 +2417,16 @@ trying do
   file.close
   first
 rescue
-  OpenFailed(_) => None
+  OpenFailed(_, _) => None
 end
 ```
+
+Every `FileError` but `InvalidUtf8(path, offset)` ends with a
+`FileErrorReason`, the same on both backends: `NotFound`, `PermissionDenied`,
+`IsDirectory`, `Exists`, `NotEmpty`, or `Other(name)` with the POSIX error
+name in lowercase (`Other("enotdir")`). `ReadFailed(path, NotFound)` is a
+missing file; `DeleteFailed(path, NotEmpty)` a directory that still has
+entries.
 
 Read functions are only available on `FileHandle<CanRead, W>`, and write functions
 are only available on `FileHandle<R, CanWrite>`. For example, calling

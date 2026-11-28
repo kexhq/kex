@@ -17,7 +17,7 @@ main do
   IO.printLine("directory: ${FS.File.info("${root}/nested").try.kind}")
   match FS.File.info("${root}/missing") do
     Ok(_) => IO.printLine("missing: found?")
-    Error(ReadFailed(_)) => IO.printLine("missing: ReadFailed")
+    Error(ReadFailed(_, reason)) => IO.printLine("missing: ReadFailed, ${reason}")
     Error(_) => IO.printLine("missing: other error")
   end
 

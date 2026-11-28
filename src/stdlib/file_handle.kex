@@ -7,9 +7,11 @@
 # when the input may not be text.
 type ReadError = ReadFailed | InvalidUtf8(Integer)
 
-# Why a write failed. Writing to a closed handle, to a full device or to
-# standard input all give +WriteFailed+.
-type WriteError = | WriteFailed
+# Why a write failed. +WriteFailed+ carries the reason: +"closed"+ for a
+# closed handle, +"ebadf"+ for standard input, and otherwise the POSIX name
+# of the device error in lowercase, such as +"enospc"+ for a full device or
+# +"epipe"+ for a closed pipe.
+type WriteError = WriteFailed(String)
 
 # A source of bytes and text.
 #
