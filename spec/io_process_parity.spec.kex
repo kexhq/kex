@@ -1,0 +1,67 @@
+# Walker and BEAM differences the stdlib audit found in IO, FS and Process
+# (kexhq/kex#853), each of which now answers the same on both backends.
+
+using FS
+using Node
+
+record Counter do
+  n : Integer
+end
+
+serving Counter do
+  slot bump -> Reply<Integer> do
+    new.n = @n + 1
+    return { new, reply: @n + 1 }
+  end
+end
+
+main(args, env) do
+  # The Ok an intrinsic answers for a write is the Ok(()) a program writes.
+  let path = "${FS.Directory.current}/.kex_spec_io_process_parity.txt"
+  IO.printLine("write: ${FS.File.write(path, "a") == Ok(())}")
+  IO.printLine("append: ${FS.File.append(path, "b").inspectValue(false)}")
+  let handle = FS.File.open(path, Append).try
+  IO.printLine("handle write: ${handle.write("c") == Ok(())}")
+  IO.printLine("handle writeLine: ${handle.writeLine("d").inspectValue(false)}")
+  handle.close
+  let reader = FS.File.open(path, Read).try
+  IO.printLine("seek: ${reader.seek(1).inspectValue(false)}")
+  IO.printLine("reset: ${reader.reset == Ok(())}")
+  reader.close
+  IO.printLine("delete: ${FS.File.delete(path) == Ok(())}")
+
+  # IO.getChar reads a character, not a byte.
+  Mock.IO.start()
+  Mock.IO.input("ñx")
+  let first = IO.getChar
+  let second = IO.getChar
+  Mock.IO.stop()
+  IO.printLine("getChar: ${first.inspectValue(false)} ${second.inspectValue(false)}")
+
+  # main's env is the environment main started with.
+  ENV.set("KEX_SPEC_PARITY", "set")
+  IO.printLine("ENV after set: ${ENV.get("KEX_SPEC_PARITY").inspectValue(false)}")
+  IO.printLine("env param after set: ${env.get("KEX_SPEC_PARITY").inspectValue(false)}")
+  ENV.unset("KEX_SPEC_PARITY")
+
+  # Process.exit, monitor and demonitor.
+  let counter = Process.spawn(Counter { n: 0 })
+  IO.printLine("bump: ${counter.bump().inspectValue(false)}")
+  let ref = counter.monitor
+  ref.demonitor
+  IO.printLine("demonitored")
+  Process.exit(counter.process, :normal)
+  Task.sleep(20.millisecond)
+  IO.printLine("alive after normal exit: ${counter.alive?}")
+  Process.exit(counter.process, :kill)
+  Task.sleep(20.millisecond)
+  IO.printLine("alive after kill: ${counter.alive?}")
+
+  # Node.spawn on this node runs the block here.
+  let me = Process.self
+  Node.spawn(Node.self) do me.send(:spawned) end
+  let got = receive do
+    :spawned => "spawned here"
+  end
+  IO.printLine(got)
+end

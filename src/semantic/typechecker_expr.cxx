@@ -10993,6 +10993,15 @@ auto TypeChecker::dictionaryTypeOf(const ast::Expr& value) const -> std::string 
         if (const auto* owner = constructorOwner(*named)) {
             return *owner;
         }
+        // A provider names the type it implements a method for without its
+        // arguments (`FileHandle`), so `FileHandle<CanRead, CannotWrite>`
+        // must too. Spelled with them, no provider matched, and the
+        // dictionary fell back to whichever `read/1` dispatcher came first:
+        // with `using FS` that was FS.File.read, which took the handle for
+        // a path (kexhq/kex#853).
+        if (!named->typeArgs.empty()) {
+            return named->name;
+        }
     }
     return typeToString(type);
 }

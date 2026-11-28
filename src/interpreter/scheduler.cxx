@@ -237,6 +237,35 @@ auto Scheduler::spawn(
     return id;
 }
 
+auto Scheduler::spawnBlock(ValuePtr blockFn) -> ProcessId {
+    ProcessId id = m_nextId++;
+    auto proc = std::make_unique<Process>();
+    proc->id = id;
+    proc->env = std::make_shared<Environment>(m_evaluator.m_env);
+    proc->savedEnv = proc->env;
+    proc->savedCapabilities = m_evaluator.m_capabilityBindings;
+    Process* procPtr = proc.get();
+
+    proc->fiber = std::make_unique<Fiber>([procPtr, blockFn]() {
+        try {
+            auto* fn = std::get_if<FunctionValue>(&blockFn->data);
+            procPtr->exitValue = (fn && fn->native) ? fn->native({}) : Value::none();
+        } catch (const ReturnException& ret) {
+            procPtr->exitValue = ret.value();
+        } catch (...) {
+            rethrowIfForcedUnwind();
+            // Kept for a deadlock report, as spawn() keeps it.
+            procPtr->error = std::current_exception();
+            procPtr->exitValue = Value::none();
+        }
+        procPtr->finished = true;
+    });
+
+    m_processes.emplace(id, std::move(proc));
+    m_ready.push_back(id);
+    return id;
+}
+
 auto Scheduler::startTask(ValuePtr blockFn) -> ProcessId {
     ProcessId id = m_nextId++;
     auto proc = std::make_unique<Process>();
@@ -746,6 +775,17 @@ auto Scheduler::whereIs(const std::string& name) const -> std::optional<ProcessI
         return std::nullopt;
     }
     return it->second;
+}
+
+auto Scheduler::terminate(ProcessId id) -> bool {
+    auto it = m_processes.find(id);
+    if (it == m_processes.end() || it->second->finished || id == m_current) {
+        return false;
+    }
+    it->second->finished = true;
+    it->second->blockedOnReceive = false;
+    std::erase(m_ready, id);
+    return true;
 }
 
 auto Scheduler::link(ProcessId other) -> void {

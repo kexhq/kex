@@ -793,7 +793,7 @@ close_payload(<<Code:16/big, Reason/binary>>) ->
         false -> error
     end;
 close_payload(_) -> error.
-result(ok) -> {'Ok', 'Kex.Unit'}; result({error, Reason}) -> native_error('Closed', Reason).
+result(ok) -> {'Ok', {}}; result({error, Reason}) -> native_error('Closed', Reason).
 option(undefined) -> 'None'; option(Value) -> {'Just', Value}.
 lower(Value) -> string:lowercase(Value).
 transport_send({tcp, S}, Data) -> gen_tcp:send(S, Data); transport_send({tls, S}, Data) -> ssl:send(S, Data).

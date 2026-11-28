@@ -93,10 +93,10 @@ join({'Net.HTTP.Server.Running', Pid, _, _}) -> join_owner(Pid);
 join({'Net.HTTP.Server.Running', Pid, _}) -> join_owner(Pid).
 join_owner(Pid) ->
     case is_process_alive(Pid) of
-        false -> {'Ok', 'Kex.Unit'};
+        false -> {'Ok', {}};
         true ->
             Monitor = erlang:monitor(process, Pid),
-            receive {'DOWN', Monitor, process, Pid, _} -> {'Ok', 'Kex.Unit'} end
+            receive {'DOWN', Monitor, process, Pid, _} -> {'Ok', {}} end
     end.
 
 'running?'({'Net.HTTP.Server.Running', Pid, _, _}) -> is_process_alive(Pid);

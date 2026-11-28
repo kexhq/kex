@@ -93,7 +93,7 @@ result(ok, Value) -> {'Ok', Value};
 result({ok, _}, Value) -> {'Ok', Value};
 result({error, Reason}, _) -> {'Error', reason(Reason)}.
 
-unit_result(Answer) -> result(Answer, 'Kex.Unit').
+unit_result(Answer) -> result(Answer, {}).
 
 %% ── File ────────────────────────────────────────────────────────────────
 exists(Path) ->
@@ -167,12 +167,12 @@ write_result(Path, Bin) ->
     case mock_content(Path) of
         undefined ->
             case file:write_file(pth(Path), Bin) of
-                ok -> {'Ok', 'Kex.Unit'};
+                ok -> {'Ok', {}};
                 {error, Reason} -> {'Error', {'WriteFailed', pth(Path), reason(Reason)}}
             end;
         _ ->
             put({kex_mock_file, pth(Path)}, Bin),
-            {'Ok', 'Kex.Unit'}
+            {'Ok', {}}
     end.
 
 %% File.append(path, content) → Ok(Unit) | Error(reason)
@@ -183,7 +183,7 @@ append(Path, Content) ->
         C ->
             put({kex_mock_file, pth(Path)},
                 <<C/binary, (kex_io:to_string_bin(Content))/binary>>),
-            {'Ok', 'Kex.Unit'}
+            {'Ok', {}}
     end.
 
 %% File.size(path) → Ok(Int) | Error(reason)
@@ -213,14 +213,14 @@ delete(Path) ->
         _ ->
             erase({kex_mock_file, pth(Path)}),
             put(kex_mock_files, lists:delete(pth(Path), plist(kex_mock_files))),
-            {'Ok', 'Kex.Unit'}
+            {'Ok', {}}
     end.
 
 %% File.copy / File.rename → Ok(Unit) | Error(reason)
 copy(From, To) ->
     case mock_content(From) of
         undefined -> unit_result(file:copy(pth(From), pth(To)));
-        Content -> mock_file(To, Content), {'Ok', 'Kex.Unit'}
+        Content -> mock_file(To, Content), {'Ok', {}}
     end.
 
 rename(From, To) ->
@@ -236,7 +236,7 @@ rename(From, To) ->
 changeMode(Path, Mode) when is_integer(Mode), Mode >= 0, Mode =< 8#7777 ->
     case mock_content(Path) of
         undefined -> unit_result(file:change_mode(pth(Path), Mode));
-        _ -> {'Ok', 'Kex.Unit'}
+        _ -> {'Ok', {}}
     end;
 changeMode(_, _) -> {'Error', reason(einval)}.
 
@@ -420,15 +420,15 @@ read_rest(Dev, Acc) ->
 %% error, or standard input.
 handle_put(H, Content) when is_binary(Content) -> handle_put(H, {'Binary', Content});
 handle_put({'FileHandle', stdout, _}, {'Binary', Bin}) ->
-    kex_io:print_binary(Bin), {'Ok', 'Kex.Unit'};
+    kex_io:print_binary(Bin), {'Ok', {}};
 handle_put({'FileHandle', stderr, _}, {'Binary', Bin}) ->
-    kex_io:print_error_binary(Bin), {'Ok', 'Kex.Unit'};
+    kex_io:print_error_binary(Bin), {'Ok', {}};
 handle_put({'FileHandle', mock, Path}, {'Binary', Bin}) ->
-    mock_append(Path, Bin), {'Ok', 'Kex.Unit'};
+    mock_append(Path, Bin), {'Ok', {}};
 handle_put({'FileHandle', stdin, _}, _) -> {'Error', {'WriteFailed', <<"ebadf">>}};
 handle_put({'FileHandle', Dev, _}, {'Binary', Bin}) ->
     case file:write(Dev, Bin) of
-        ok -> {'Ok', 'Kex.Unit'};
+        ok -> {'Ok', {}};
         %% A closed device: its io server has gone.
         {error, terminated} -> {'Error', {'WriteFailed', <<"closed">>}};
         {error, Reason} when is_atom(Reason) ->
@@ -506,12 +506,12 @@ handle_seek({'FileHandle', Std, _}, _) when Std =:= stdout; Std =:= stderr; Std 
     {'Error', 'ReadFailed'};
 handle_seek({'FileHandle', Dev, _}, Offset) when Dev =/= mock, is_integer(Offset), Offset >= 0 ->
     case file:position(Dev, {bof, Offset}) of
-        {ok, _} -> {'Ok', 'Kex.Unit'};
+        {ok, _} -> {'Ok', {}};
         {error, _} -> {'Error', 'ReadFailed'}
     end;
 handle_seek({'FileHandle', mock, Path}, Offset) when is_integer(Offset), Offset >= 0 ->
     set_mock_pos(Path, Offset),
-    {'Ok', 'Kex.Unit'};
+    {'Ok', {}};
 handle_seek(_, _) -> {'Error', 'ReadFailed'}.
 
 %% reset → Result<Void, ReadError>. The same as seek(0).
@@ -679,7 +679,7 @@ strip_sep(Path) ->
 dir_create(P) ->
     Path = pth(P),
     case mocked_dir(Path) of
-        true -> {'Ok', 'Kex.Unit'};
+        true -> {'Ok', {}};
         false -> unit_result(filelib:ensure_path(Path))
     end.
 
@@ -690,7 +690,7 @@ dir_delete(P) ->
     case mocked_dir(Path) of
         true ->
             put(kex_mock_dirs, lists:delete(Path, plist(kex_mock_dirs))),
-            {'Ok', 'Kex.Unit'};
+            {'Ok', {}};
         false ->
             case file:del_dir(Path) of
                 {error, eexist} -> {'Error', 'NotEmpty'};

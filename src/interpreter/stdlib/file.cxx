@@ -163,7 +163,7 @@ static auto fileError(const char* tag, const std::string& path, ValuePtr reason)
 
 // Ok(()) or Error(reason) from a std::filesystem error code.
 static auto unitResult(const std::error_code& ec) -> ValuePtr {
-    return ec ? Value::error(fileErrorReason(ec)) : Value::ok(Value::unit());
+    return ec ? Value::error(fileErrorReason(ec)) : Value::ok(Value::tuple({}));
 }
 
 // A failed FS.File.write / writeBytes, naming the path it failed on.
@@ -594,14 +594,14 @@ auto Evaluator::registerFileBuiltins() -> void {
             } else {
                 std::cerr.write(bytes.data(), bytes.size());
             }
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (h->path == kStdinPath) {
             return handleWriteFailed("ebadf");
         }
         if (auto it = m_mockFiles.find(h->path); it != m_mockFiles.end()) {
             it->second.append(bytes);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
             return handleWriteFailed("closed");
@@ -611,7 +611,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         if (h->stream->bad()) {
             return handleWriteFailed(errnoName(errno ? errno : EIO));
         }
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // handle.getChunk(limit) -> Result<Binary?, ReadError>: up to +limit+
@@ -741,7 +741,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         const auto pos = static_cast<size_t>(offset->value);
         if (m_mockFiles.count(h->path)) {
             setMockCursor(h->path, pos);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
             return readError("ReadFailed");
@@ -752,7 +752,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         h->stream->clear();
         h->stream->seekg(static_cast<std::streamoff>(pos));
         h->stream->seekp(static_cast<std::streamoff>(pos));
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // handle.reset -> Result<Void, ReadError>
@@ -769,7 +769,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         }
         if (m_mockFiles.count(h->path)) {
             setMockCursor(h->path, 0);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
             return readError("ReadFailed");
@@ -777,7 +777,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         h->stream->clear();
         h->stream->seekg(0);
         h->stream->seekp(0);
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // Public FileHandle spellings are Kex methods; these aliases keep their
@@ -902,10 +902,10 @@ auto Evaluator::registerFileBuiltins() -> void {
         const std::string bytes(value->bytes.begin(), value->bytes.end());
         if (m_mockFiles.count(path)) {
             m_mockFiles[path] = bytes;
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         const int failure = writeFile(path, bytes, false);
-        return failure ? writeFailed(path, failure) : Value::ok(Value::unit());
+        return failure ? writeFailed(path, failure) : Value::ok(Value::tuple({}));
     });
 
     // File.write(path, content) -> Result<Void, FileError>
@@ -917,10 +917,10 @@ auto Evaluator::registerFileBuiltins() -> void {
         std::string content = args[1]->toString();
         if (m_mockFiles.count(path)) {
             m_mockFiles[path] = content;
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         const int failure = writeFile(path, content, false);
-        return failure ? writeFailed(path, failure) : Value::ok(Value::unit());
+        return failure ? writeFailed(path, failure) : Value::ok(Value::tuple({}));
     });
 
     // File.append(path, content) -> Result<Void, FileErrorReason>
@@ -932,10 +932,10 @@ auto Evaluator::registerFileBuiltins() -> void {
         std::string content = args[1]->toString();
         if (m_mockFiles.count(path)) {
             m_mockFiles[path] += content;
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         const int failure = writeFile(path, content, true);
-        return failure ? Value::error(fileErrorReason(failure)) : Value::ok(Value::unit());
+        return failure ? Value::error(fileErrorReason(failure)) : Value::ok(Value::tuple({}));
     });
 
     // File.exists?(path) -> Bool  /  File.file?(path) -> Bool
@@ -982,13 +982,13 @@ auto Evaluator::registerFileBuiltins() -> void {
         if (m_mockFiles.count(path)) {
             m_mockFiles.erase(path);
             m_mockFiles.erase("__mock_pos__" + path);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
         if (std::filesystem::is_directory(std::filesystem::symlink_status(path, ec))) {
             return Value::error(fileErrorReason(EISDIR));
         }
-        return ::unlink(path.c_str()) == 0 ? Value::ok(Value::unit())
+        return ::unlink(path.c_str()) == 0 ? Value::ok(Value::tuple({}))
                                            : Value::error(fileErrorReason(errno));
     });
 
@@ -1002,7 +1002,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         auto srcMock = m_mockFiles.find(src);
         if (srcMock != m_mockFiles.end()) {
             m_mockFiles[dst] = srcMock->second;
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         // Only regular files copy; std::filesystem reports a directory at
         // either end as "not supported", where BEAM says EISDIR.
@@ -1029,7 +1029,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         if (srcMock != m_mockFiles.end()) {
             m_mockFiles[dst] = std::move(srcMock->second);
             m_mockFiles.erase(srcMock);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
         std::filesystem::rename(src, dst, ec);
@@ -1045,7 +1045,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         }
         const auto path = args[0]->toString();
         if (m_mockFiles.count(path)) {
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
         std::filesystem::permissions(
@@ -1301,11 +1301,11 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
     reg("Directory.create", [this](std::vector<ValuePtr> args) -> ValuePtr {
         const auto path = args.empty() ? std::string{} : args[0]->toString();
         if (m_mockDirs.count(path)) {
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         struct stat info{};
         if (::stat(path.c_str(), &info) == 0) {
-            return S_ISDIR(info.st_mode) ? Value::ok(Value::unit())
+            return S_ISDIR(info.st_mode) ? Value::ok(Value::tuple({}))
                                          : Value::error(fileErrorReason(EEXIST));
         }
         std::error_code ec;
@@ -1320,10 +1320,10 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
         const auto path = args.empty() ? std::string{} : args[0]->toString();
         if (m_mockDirs.count(path)) {
             m_mockDirs.erase(path);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (::rmdir(path.c_str()) == 0) {
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         return Value::error(fileErrorReason(errno == EEXIST ? ENOTEMPTY : errno));
     });
@@ -1345,7 +1345,7 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
                     ++it;
                 }
             }
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         // Only a directory tree: a file or a symlink is ENOTDIR, untouched.
         struct stat info{};

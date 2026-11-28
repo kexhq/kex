@@ -813,6 +813,8 @@ private:
     // shadowed the capability declared in env.kex, so `ENV.get` answered
     // through Map dispatch and `ENV.set` had nowhere to go.
     ValuePtr m_envMap;
+    // The next Reference `Process.monitor` answers.
+    int64_t m_nextMonitor = 1;
     auto rebuildEnvMap() -> void;
 
     // Mock.System — what the machine claims to be. Unset means "ask the real

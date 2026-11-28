@@ -124,7 +124,7 @@ owner(Socket, Tag, Buffer) ->
         {call,From,Ref,{recv_line,Limit,Timeout}} ->
             {Reply,Next}=recv_line(Socket,Limit,Buffer,Timeout),From!{Ref,Reply},owner(Socket,Tag,Next);
         {call, From, Ref, shutdown_write} ->
-            Reply = case gen_tcp:shutdown(Socket, write) of ok -> {'Ok', ok}; {error,R} -> net_error(classify(R),'TCP',diagnostic(R)) end,
+            Reply = case gen_tcp:shutdown(Socket, write) of ok -> {'Ok', {}}; {error,R} -> net_error(classify(R),'TCP',diagnostic(R)) end,
             From ! {Ref, Reply}, owner(Socket, Tag, Buffer);
         {call, From, Ref, local_address} ->
             From ! {Ref, endpoint_result(inet:sockname(Socket))}, owner(Socket, Tag, Buffer);

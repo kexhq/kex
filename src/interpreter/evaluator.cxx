@@ -2538,7 +2538,12 @@ auto Evaluator::execMainBlock(const ast::MainBlock& block) -> ValuePtr {
             m_env->define(*param.name, argsValue);
         }
         if (block.params.size() >= 2) {
-            auto envValue = m_globalEnv->get("ENV");
+            // The environment as `main` starts, a Map as BEAM passes it
+            // (kex_io:env_map/0): binding the ENV capability itself let a
+            // later ENV.set show through the parameter (kexhq/kex#853).
+            // rebuildEnvMap replaces m_envMap rather than changing it, so
+            // holding it is holding a snapshot.
+            auto envValue = m_envMap;
             if (!envValue) {
                 envValue = std::make_shared<Value>();
                 envValue->data = MapValue{};
@@ -3449,11 +3454,12 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         return Value::unit();
                     }
                     // The walker has passive link bookkeeping but no DOWN-signal
-                    // model yet. Match Process.monitor's current inert fallback
-                    // without accidentally dispatching a serving slot named
-                    // `monitor`.
+                    // model yet. Answer the inert Reference Process.monitor
+                    // does, without accidentally dispatching a serving slot
+                    // named `monitor`.
                     if (node.method == "monitor") {
-                        return Value::unit();
+                        return Value::record(
+                            "Reference", {{"id", Value::integer(m_nextMonitor++)}});
                     }
                     if (node.method == "alive?") {
                         return Value::boolean(server->scheduler->isAlive(server->pid));
