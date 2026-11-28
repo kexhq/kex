@@ -1,0 +1,6 @@
+# An Integer no Float holds is an error in Math, not 0.0 (the walker) or a
+# bare badarith (the BEAM) (kexhq/kex#845). The logarithms take it exactly.
+main do
+  IO.printLine(Math.log(2.pow(1100)).round)
+  IO.printLine(Math.sqrt(2.pow(1100)))
+end

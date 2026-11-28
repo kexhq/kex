@@ -1,0 +1,8 @@
+# kex: check-only
+# A Float literal no Float holds is an error when the program is checked
+# (kexhq/kex#845): it passed `kex -C`, then failed at run time on the walker
+# and crashed erlc on the BEAM.
+main do
+  IO.printLine(1.0e308)
+  IO.printLine(1.0e999)
+end

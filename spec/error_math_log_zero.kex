@@ -1,0 +1,6 @@
+# Math errors name the function and the result on both backends; the BEAM
+# reported a bare `Internal error: badarith` (kexhq/kex#845).
+main do
+  IO.printLine(Math.log(1.0))
+  IO.printLine(Math.log(0.0))
+end

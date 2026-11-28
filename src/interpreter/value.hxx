@@ -453,6 +453,17 @@ auto nonFiniteFloatError(double v, const std::string& what) -> std::optional<std
 // and `s.to(Integer, radix: 16)`.
 auto parseIntegerInBase(const std::string& text, int base) -> std::optional<mpz_class>;
 
+// Parses a whole string as a Float the way `Float.parse` reads it in the
+// default culture: an optional sign, digits, then optionally ".digits" and an
+// exponent, and nothing else (no spaces, no bare ".5" or "5."). nullopt for
+// anything else or for a value no Float holds (1e999). Backs
+// `s.to(Float)`; defined beside Float.fromDigits in stdlib/number.cxx.
+auto parseFloatText(const std::string& text) -> std::optional<double>;
+
+// The Integer a Float names, rounded toward zero: exact at any size, where a
+// cast through int64_t is undefined past 2^63. `value` must be finite.
+auto integerFromDouble(double value) -> ValuePtr;
+
 // Text content of a String, a Char, or a ListValue whose elements are all
 // Char — nullopt for anything else. String/Char/[Char] are meant to be
 // interchangeable from the language user's standpoint; this is the shared

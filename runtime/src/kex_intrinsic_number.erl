@@ -6,7 +6,12 @@
           to_integer/1, to_float/1]).
 
 abs(N)  -> erlang:abs(N).
-sqrt(N) -> math:sqrt(N).
+%% x.sqrt: as Math.sqrt, a negative number raises rather than giving NaN.
+sqrt(N) ->
+    X = kex_intrinsic_math:float_of(N, <<"sqrt">>),
+    try math:sqrt(X)
+    catch error:badarith -> kex_intrinsic_math:raise_nan(<<"sqrt">>)
+    end.
 
 %% add/2 — polymorphic + : string concat, Char+String splicing, list append,
 %% numeric add. A Kex String is a UTF-8 binary; a Char is a tagged tuple
@@ -174,81 +179,37 @@ round(N)      -> erlang:round(N).       %% works on both int and float
 %% toInteger/1 — truncate toward zero (no-op on integers).
 toInteger(N)  -> erlang:trunc(N).
 
-%% string:to_float/1 accepts "," as well as "." for the decimal point, but
-%% Kex floats are written with "." only (`1,44` is not a float literal) and
-%% the walker's std::stod stops at the comma. A match that consumed a comma
-%% is discarded as if to_float had failed, so both backends agree and
-%% "1,234" never silently means 1.234. Rest is always a suffix of S (the
-%% ".0" rewrite only inserts before the exponent), so the consumed prefix is
-%% what remains after removing it.
-consumed_comma(S, Rest) when is_binary(S), is_binary(Rest) ->
-    Used = byte_size(S) - byte_size(Rest),
-    Used >= 0 andalso
-        binary:match(binary:part(S, 0, Used), <<",">>) =/= nomatch;
-consumed_comma(S, Rest) when is_list(S), is_list(Rest) ->
-    Used = length(S) - length(Rest),
-    Used >= 0 andalso lists:member($,, lists:sublist(S, Used)).
-
-%% string:to_float/1 with Kex's decimal point: "." only. N is the
-%% (possibly exponent-normalized) text handed to to_float; S is the
-%% original, against which the consumed prefix is measured.
-strict_to_float(N, S) when is_binary(N), is_binary(S) ->
-    case string:to_float(N) of
-        {Flt, Rest} when is_float(Flt) ->
-            case consumed_comma(S, Rest) of
-                true -> error;
-                false -> {ok, Flt, Rest}
-            end;
-        _ -> error
-    end;
-strict_to_float(N, S) when is_list(N), is_list(S) ->
-    case string:to_float(N) of
-        {Flt, Rest} when is_float(Flt) ->
-            case consumed_comma(S, Rest) of
-                true -> error;
-                false -> {ok, Flt, Rest}
-            end;
-        _ -> error
-    end.
-
-%% x.to(Integer) / x.to(Float) — universal numeric conversion, mirroring
-%% src/interpreter/stdlib/list.cxx's `to` builtin exactly: passthrough for
-%% an already-matching type, TRUNCATE (not round) a Float down to Integer,
-%% parse a String, and return {'Just', Value} or 'None'.
+%% x.to(Integer) / x.to(Float) — universal numeric conversion, mirroring the
+%% walker's `to` builtin (src/interpreter/evaluator.cxx) exactly: passthrough
+%% for an already-matching type, TRUNCATE (not round) a Float down to
+%% Integer, and return {'Just', Value} or 'None'. A String reads as
+%% Integer.parse / Float.parse read it in the default culture: an optional
+%% sign, digits, and for a Float an optional ".digits" and exponent — no
+%% spaces, no ".5" or "5.", and an Integer of any size.
 
 to_integer({'Char', C}) -> {'Just', C};
 to_integer(X) when is_integer(X) -> {'Just', X};
 to_integer(X) when is_float(X) -> {'Just', erlang:trunc(X)};
-to_integer(X) when is_binary(X) ->
-    case string:to_integer(X) of
-        {Int, <<>>} -> {'Just', Int};
-        _ -> 'None'
-    end;
-to_integer(X) when is_list(X) ->
-    case string:to_integer(X) of
-        {Int, ""} -> {'Just', Int};
-        _ -> 'None'
+to_integer(X) when is_binary(X); is_list(X) ->
+    case kex_intrinsic_integer:parse_in_base(X, 10) of
+        {ok, Int} -> {'Just', Int};
+        error -> 'None'
     end;
 to_integer(_) -> 'None'.
 
+%% An Integer past the Float range has no Float, as 1e999 has none.
 to_float(X) when is_float(X) -> {'Just', X};
-to_float(X) when is_integer(X) -> {'Just', float(X)};
-to_float(X) when is_binary(X) ->
-    case strict_to_float(X, X) of
-        {ok, Flt, <<>>} -> {'Just', Flt};
-        _ ->
-            case string:to_integer(X) of
-                {Int, <<>>} -> {'Just', float(Int)};
-                _ -> 'None'
-            end
+to_float(X) when is_integer(X) ->
+    try {'Just', float(X)}
+    catch error:badarg -> 'None'
     end;
 to_float(X) when is_list(X) ->
-    case strict_to_float(X, X) of
-        {ok, Flt, ""} -> {'Just', Flt};
-        _ ->
-            case string:to_integer(X) of
-                {Int, ""} -> {'Just', float(Int)};
-                _ -> 'None'
-            end
+    case unicode:characters_to_binary(X) of
+        Text when is_binary(Text) -> to_float(Text);
+        _ -> 'None'
     end;
+%% Float.parse reads a leading "+" too; Float.fromDigits reads only "-".
+to_float(<<$+, Sign, _/binary>>) when Sign =:= $+; Sign =:= $- -> 'None';
+to_float(<<$+, Text/binary>>) -> kex_intrinsic_float:fromDigits(Text);
+to_float(X) when is_binary(X) -> kex_intrinsic_float:fromDigits(X);
 to_float(_) -> 'None'.

@@ -1,0 +1,5 @@
+# A Math domain error is undefined (NaN) on both backends (kexhq/kex#845).
+main do
+  IO.printLine(Math.asin(1.0))
+  IO.printLine(Math.asin(2.0))
+end

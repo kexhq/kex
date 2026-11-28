@@ -67,7 +67,51 @@ auto canonicalFloatText(const std::string& text) -> bool {
     return at == text.size();
 }
 
+// A Float's value as a double, an Integer's (at any size) converted through
+// GMP; one past the Float range raises, naming `what`, as
+// kex_intrinsic_math:float_of/2 does.
+auto numberAsDouble(const ValuePtr& value, const std::string& what) -> double {
+    if (auto* f = std::get_if<FloatValue>(&value->data)) {
+        return f->value;
+    }
+    if (auto i = asInteger(value)) {
+        const double v = i->get_d();
+        if (!std::isfinite(v)) {
+            throw ProgramError(what + ": the Integer is too large for a Float");
+        }
+        return v;
+    }
+    return 0.0;
+}
+
+// The whole-number result of floor/ceil/round/truncation, raising for the
+// non-finite input a Float never holds rather than handing it to GMP.
+auto roundedInteger(double rounded) -> ValuePtr {
+    if (!std::isfinite(rounded)) {
+        throw ProgramError("cannot turn a non-finite Float into an Integer");
+    }
+    return integerFromDouble(rounded);
+}
+
 } // namespace
+
+auto parseFloatText(const std::string& text) -> std::optional<double> {
+    // Float.parse reads a leading "+" as well; canonical text has only "-".
+    const bool plus = !text.empty() && text[0] == '+';
+    if (plus && text.size() > 1 && text[1] == '-') {
+        return std::nullopt;
+    }
+    const std::string digits = plus ? text.substr(1) : text;
+    if (!canonicalFloatText(digits)) {
+        return std::nullopt;
+    }
+    const double value = std::strtod(digits.c_str(), nullptr);
+    return std::isfinite(value) ? std::optional<double>(value) : std::nullopt;
+}
+
+auto integerFromDouble(double value) -> ValuePtr {
+    return integerResult(mpz_class(value));
+}
 
 auto Evaluator::registerNumberBuiltins() -> void {
     // asInteger/integerResult (value.hxx) treat IntValue and BigIntValue
@@ -111,13 +155,13 @@ auto Evaluator::registerNumberBuiltins() -> void {
         if (args.empty()) {
             return Value::floating(0.0);
         }
-        if (auto* i = std::get_if<IntValue>(&args[0]->data)) {
-            return Value::floating(std::sqrt(static_cast<double>(i->value)));
+        // A big Integer converts through GMP, and a negative input raises as
+        // Math.sqrt does: a Float is never NaN.
+        const double root = std::sqrt(numberAsDouble(args[0], "sqrt"));
+        if (auto error = nonFiniteFloatError(root, "sqrt")) {
+            throw ProgramError(*error);
         }
-        if (auto* f = std::get_if<FloatValue>(&args[0]->data)) {
-            return Value::floating(std::sqrt(f->value));
-        }
-        return Value::floating(0.0);
+        return Value::floating(root);
     });
 
     // n.times { |i| ... } — runs the block n times, passing the index 0..n-1.
@@ -154,7 +198,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
             return integerResult(*i);
         }
         if (auto* f = std::get_if<FloatValue>(&args[0]->data)) {
-            return Value::integer(static_cast<int64_t>(std::floor(f->value)));
+            return roundedInteger(std::floor(f->value));
         }
         return Value::integer(0);
     });
@@ -167,7 +211,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
             return integerResult(*i);
         }
         if (auto* f = std::get_if<FloatValue>(&args[0]->data)) {
-            return Value::integer(static_cast<int64_t>(std::ceil(f->value)));
+            return roundedInteger(std::ceil(f->value));
         }
         return Value::integer(0);
     });
@@ -183,7 +227,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
             return integerResult(*i);
         }
         if (auto* f = std::get_if<FloatValue>(&args[0]->data)) {
-            return Value::integer(static_cast<int64_t>(std::trunc(f->value)));
+            return roundedInteger(std::trunc(f->value));
         }
         return Value::integer(0);
     });
@@ -196,7 +240,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
             return integerResult(*i);
         }
         if (auto* f = std::get_if<FloatValue>(&args[0]->data)) {
-            return Value::integer(static_cast<int64_t>(std::round(f->value)));
+            return roundedInteger(std::round(f->value));
         }
         return Value::integer(0);
     });

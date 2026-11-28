@@ -4,6 +4,8 @@
 #include "../common/utf8.hxx"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <gmpxx.h>
 #include <stdexcept>
@@ -585,6 +587,14 @@ auto Lexer::lexNumber() -> Token {
             }
             num += advance();
         }
+    }
+
+    // A Float is always finite, so a literal no double holds (1.0e999) is an
+    // error here, before either backend sees it: the walker would fail at run
+    // time and erlc rejects it. One that underflows (5.0e-324, 1.0e-999)
+    // rounds to a subnormal or zero, as on the BEAM.
+    if (isFloat && !std::isfinite(std::strtod(num.c_str(), nullptr))) {
+        return errorToken(diag::Code::FloatLiteralOutOfRange, {{"literal", num}});
     }
 
     return makeToken(isFloat ? TokenType::Float : TokenType::Integer, num);
