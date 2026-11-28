@@ -7,7 +7,7 @@
 -export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
-          byteSize/1, byteAt/2, bytePart/3]).
+          byteSize/1]).
 
 %% upperCase/lowerCase also take a Char ({'Char', N}) — Char in, Char out
 %% ('h'.upperCase → 'H'). A Char cannot expand, so it takes the SIMPLE
@@ -78,24 +78,11 @@ bytes(_) -> [].
 
 %% The STORAGE view without materialising it. `bytes` builds a list, so
 %% `s.bytes.count` on a megabyte costs a million cons cells just to answer a
-%% number; these three answer from the binary itself.
+%% number; this answers from the binary itself. Indexing and slicing bytes
+%% is Binary's (`s.to(Binary)`): a cut through a character would make a
+%% String that is not UTF-8, which BEAM's own string functions reject.
 byteSize(S) when is_binary(S) -> byte_size(S);
 byteSize(_) -> 0.
-
-%% Out of range is 'None', matching `at` on every other indexed type rather
-%% than the badarg binary:at/2 would raise.
-byteAt(S, I) when is_binary(S), is_integer(I), I >= 0, I < byte_size(S) ->
-    {'Just', binary:at(S, I)};
-byteAt(_, _) -> 'None'.
-
-%% Clamped rather than raising: a slice past the end yields what is there,
-%% the way `take`/`drop` already behave.
-bytePart(S, Off, Len) when is_binary(S), is_integer(Off), is_integer(Len) ->
-    Size = byte_size(S),
-    Start = min(max(Off, 0), Size),
-    Count = min(max(Len, 0), Size - Start),
-    binary:part(S, Start, Count);
-bytePart(_, _, _) -> <<>>.
 
 %% graphemeCount/1 — the string's length in extended grapheme clusters
 %% (Unicode UAX #29): `"e\x{301}"` (e + combining acute) and `"\r\n"` each
@@ -105,21 +92,26 @@ bytePart(_, _, _) -> <<>>.
 %% (see kex_intrinsic_list:length/1's comment) but the right one here.
 graphemeCount(S) -> string:length(S).
 
-%% fromBytes/1 — the inverse. A String is TEXT, so bytes outside 0..255 or a
-%% malformed UTF-8 sequence answer None rather than building a binary that
-%% would decode to replacement characters.
+%% fromBytes/1 — the inverse, as Ok(String), or Error(InvalidUtf8(Offset))
+%% (FileHandle's ReadError, as a text read reports it) at the first byte that
+%% is not part of valid UTF-8. A String is TEXT, so the bytes are never turned
+%% into replacement characters. A value outside 0..255 is no byte at all, and
+%% is reported at its own offset.
 fromBytes(Values) when is_list(Values) ->
-    case lists:all(fun(B) -> is_integer(B) andalso B >= 0 andalso B =< 255 end,
-                   Values) of
-        false -> 'None';
-        true ->
+    case first_non_byte(Values, 0) of
+        {bad, At} -> {'Error', {'InvalidUtf8', At}};
+        ok ->
             Bin = list_to_binary(Values),
             case unicode:characters_to_binary(Bin, utf8, utf8) of
-                Valid when is_binary(Valid) -> {'Just', Valid};
-                _ -> 'None'
+                Valid when is_binary(Valid) -> {'Ok', Valid};
+                {_, _, Rest} -> {'Error', {'InvalidUtf8', byte_size(Bin) - byte_size(Rest)}}
             end
     end;
-fromBytes(_) -> 'None'.
+fromBytes(_) -> {'Error', {'InvalidUtf8', 0}}.
+
+first_non_byte([], _) -> ok;
+first_non_byte([B | Rest], At) when is_integer(B), B >= 0, B =< 255 -> first_non_byte(Rest, At + 1);
+first_non_byte(_, At) -> {bad, At}.
 
 fromCodepoint(Value)
   when is_integer(Value), Value >= 0, Value =< 16#10ffff,

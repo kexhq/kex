@@ -550,6 +550,14 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   # bytes. Use +bytes+ when the encoded form matters, as in a network frame or
   # a size limit. +String.fromBytes+ is the inverse.
   #
+  # A +String+ is always whole UTF-8 text, so it has no byte indexing or byte
+  # slicing: a cut inside a character would not be text. Work on the bytes as
+  # a +Binary+ instead, and decode the result with +to(String)+:
+  #
+  #   let data = "héllo".to(Binary).try
+  #   data.at(1)                   # => Just(195)
+  #   data.slice(3, 3).to(String)  # => Just("llo")
+  #
   # @return [[Byte]] the UTF-8 bytes
   #
   # @example
@@ -575,38 +583,6 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   #   "héllo".byteSize   # => 6
   byteSize :> Integer
   let byteSize = Kex.Intrinsic.String.byteSize(this)
-
-  # Returns the byte at a UTF-8 offset, or +None+ when the offset is out of
-  # range.
-  #
-  # The offset indexes the encoding, so inside a multi-byte character it
-  # returns one of that character's bytes. Use +at+ to index characters.
-  #
-  # @param index [Integer] a zero-based byte offset
-  # @return [Byte?] the byte, or +None+ past the end
-  #
-  # @example The two views of the same string
-  #   "héllo".byteAt(1)   # => Just(195)
-  #   "héllo".at(1)       # => Just('é')
-  #   "héllo".byteAt(99)  # => None
-  byteAt :> Integer -> Byte?
-  let byteAt(index: Integer) = Kex.Intrinsic.String.byteAt(this, index)
-
-  # Returns the bytes from +offset+ to +offset + count+ of the UTF-8 encoding,
-  # as a +String+.
-  #
-  # Out-of-range values are clamped, as in +take+ and +drop+. Cutting inside a
-  # character leaves partial UTF-8 in the result, so slice only at offsets you
-  # know are character boundaries.
-  #
-  # @param offset [Integer] a zero-based byte offset, clamped to the string
-  # @param count [Integer] how many bytes, clamped to what remains
-  # @return [String] the bytes in that range
-  #
-  # @example Reading a length-prefixed field out of a payload
-  #   payload.bytePart(4, payload.byteSize - 4)
-  bytePart :> Integer -> Integer -> String
-  let bytePart(offset: Integer, count: Integer) = Kex.Intrinsic.String.bytePart(this, offset, count)
 
   # Splits the string into words, on runs of whitespace, as Ruby's bare
   # +split+ does.
@@ -1322,20 +1298,22 @@ module String do
 
   # Rebuilds a string from its UTF-8 bytes: the inverse of +bytes+.
   #
-  # Returns +None+ for a value outside 0..255 or for malformed UTF-8; invalid
-  # bytes are never turned into replacement characters.
+  # Bytes that are not well-formed UTF-8 are an +InvalidUtf8+ error carrying
+  # the offset of the first bad byte, the error a text read from a file or a
+  # handle reports. They are never turned into replacement characters.
   #
   # @param values [[Byte]] the UTF-8 bytes
-  # @return [String?] the decoded string, or +None+
+  # @return [Result<String, ReadError>] the decoded string, or where the bytes
+  #   stop being UTF-8
   #
   # @example
-  #   String.fromBytes([104, 105])   # => Just("hi")
-  #   String.fromBytes([195, 169])   # => Just("é")
-  #   String.fromBytes([255])        # => None
+  #   String.fromBytes([104, 105])        # => Ok("hi")
+  #   String.fromBytes([195, 169])        # => Ok("é")
+  #   String.fromBytes([104, 255, 105])   # => Error(InvalidUtf8(1))
   #
   # @example A round trip
-  #   String.fromBytes("héllo".bytes)   # => Just("héllo")
-  fromBytes : [Byte] -> String?
+  #   String.fromBytes("héllo".bytes)   # => Ok("héllo")
+  fromBytes : [Byte] -> Result<String, ReadError>
   let fromBytes(values) = Kex.Intrinsic.String.fromBytes(values)
 end
 

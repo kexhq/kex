@@ -14,6 +14,7 @@
 // `string:uppercase/1` does; `tools/unicode_case_gen.py` regenerates them.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,44 @@ inline auto encode(char32_t cp) -> std::string {
         out += static_cast<char>(0x80 | (cp & 0x3F));
     }
     return out;
+}
+
+// The offset of the first byte of `text` that is not part of well-formed
+// UTF-8, or nullopt when all of it is. Strict, as BEAM's
+// `unicode:characters_to_binary/3` is: overlong forms, surrogates and values
+// past U+10FFFF are malformed, so both backends reject the same bytes at the
+// same offset (a text read's `InvalidUtf8`, `String.fromBytes`).
+inline auto invalidOffset(std::string_view text) -> std::optional<std::size_t> {
+    for (std::size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<uint8_t>(text[i]);
+        std::size_t width = lead < 0x80                    ? 1
+                            : lead >= 0xc2 && lead <= 0xdf ? 2
+                            : lead >= 0xe0 && lead <= 0xef ? 3
+                            : lead >= 0xf0 && lead <= 0xf4 ? 4
+                                                           : 0;
+        if (!width || i + width > text.size()) {
+            return i;
+        }
+        for (std::size_t j = 1; j < width; ++j) {
+            if ((static_cast<uint8_t>(text[i + j]) & 0xc0) != 0x80) {
+                return i;
+            }
+        }
+        if (width == 3) {
+            const auto b = static_cast<uint8_t>(text[i + 1]);
+            if ((lead == 0xe0 && b < 0xa0) || (lead == 0xed && b >= 0xa0)) {
+                return i;
+            }
+        }
+        if (width == 4) {
+            const auto b = static_cast<uint8_t>(text[i + 1]);
+            if ((lead == 0xf0 && b < 0x90) || (lead == 0xf4 && b >= 0x90)) {
+                return i;
+            }
+        }
+        i += width;
+    }
+    return std::nullopt;
 }
 
 // Byte length of the sequence starting at `s[i]`, or 1 for a malformed lead.

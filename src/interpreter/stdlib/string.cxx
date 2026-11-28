@@ -287,53 +287,17 @@ auto Evaluator::registerStringBuiltins() -> void {
 
     // The same STORAGE view, without materialising it. `bytes` builds a list,
     // so `s.bytes.count` on a megabyte costs a million values just to answer a
-    // number; these three read the buffer directly. Written for a driver
-    // handing back a BLOB (docs/sql-types-plan.md, "Bytes"), where the whole
-    // point is not to walk the payload.
+    // number; this reads the buffer directly. Written for a driver handing
+    // back a BLOB (docs/sql-types-plan.md, "Bytes"), where the whole point is
+    // not to walk the payload. Indexing and slicing bytes is Binary's
+    // (`s.to(Binary)`): a cut through a character would make a String that
+    // is not UTF-8.
     defineIntrinsic("String.byteSize", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {
             return Value::integer(0);
         }
         auto* str = std::get_if<StringValue>(&args[0]->data);
         return Value::integer(str ? static_cast<int64_t>(str->value.size()) : 0);
-    });
-
-    // Out of range is None, matching `at` on every other indexed type.
-    defineIntrinsic("String.byteAt", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 2) {
-            return Value::none();
-        }
-        auto* str = std::get_if<StringValue>(&args[0]->data);
-        auto* index = std::get_if<IntValue>(&args[1]->data);
-        if (!str || !index) {
-            return Value::none();
-        }
-        const auto at = index->value;
-        if (at < 0 || static_cast<size_t>(at) >= str->value.size()) {
-            return Value::none();
-        }
-        return Value::just(
-            Value::integer(
-                static_cast<int64_t>(
-                    static_cast<unsigned char>(str->value[static_cast<size_t>(at)]))));
-    });
-
-    // Clamped rather than raising, the way `take`/`drop` already behave.
-    defineIntrinsic("String.bytePart", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 3) {
-            return Value::string("");
-        }
-        auto* str = std::get_if<StringValue>(&args[0]->data);
-        auto* offset = std::get_if<IntValue>(&args[1]->data);
-        auto* count = std::get_if<IntValue>(&args[2]->data);
-        if (!str || !offset || !count) {
-            return Value::string("");
-        }
-        const auto size = static_cast<int64_t>(str->value.size());
-        const auto start = std::min(std::max(offset->value, int64_t{0}), size);
-        const auto take = std::min(std::max(count->value, int64_t{0}), size - start);
-        return Value::string(
-            str->value.substr(static_cast<size_t>(start), static_cast<size_t>(take)));
     });
 
     // Kex.Intrinsic.String.graphemeCount — backs the prelude's
@@ -350,34 +314,34 @@ auto Evaluator::registerStringBuiltins() -> void {
         return Value::integer(graphemeClusterCount(str->value));
     });
 
+    // Ok(String), or Error(InvalidUtf8(offset)) at the first byte that is not
+    // part of well-formed UTF-8: FileHandle's ReadError, as a text read
+    // reports it. A String is UTF-8 TEXT, so arbitrary bytes are not a String,
+    // and they are never turned into replacement characters. A value outside
+    // 0..255 is no byte at all, and is reported at its own offset.
     defineIntrinsic("String.fromBytes", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* list = std::get_if<ListValue>(&args[0]->data);
+        auto invalidAt = [](size_t offset) {
+            return Value::error(
+                Value::variant(
+                    "InvalidUtf8", "ReadError", {Value::integer(static_cast<int64_t>(offset))}));
+        };
+        auto* list = args.empty() ? nullptr : std::get_if<ListValue>(&args[0]->data);
         if (!list) {
-            return Value::none();
+            return invalidAt(0);
         }
         std::string out;
         out.reserve(list->elements.size());
         for (const auto& element : list->elements) {
             auto* byte = std::get_if<IntValue>(&element->data);
             if (!byte || byte->value < 0 || byte->value > 255) {
-                return Value::none();
+                return invalidAt(out.size());
             }
             out += static_cast<char>(byte->value);
         }
-        // A String is UTF-8 TEXT, so arbitrary bytes are not a String. Reject
-        // rather than build one that later decodes to replacement characters.
-        for (std::size_t i = 0; i < out.size();) {
-            auto width = utf8::sequenceLength(out, i);
-            auto lead = static_cast<unsigned char>(out[i]);
-            if (width == 1 && lead >= 0x80) {
-                return Value::none();
-            }
-            i += width;
+        if (auto offset = utf8::invalidOffset(out)) {
+            return invalidAt(*offset);
         }
-        return Value::just(Value::string(std::move(out)));
+        return Value::ok(Value::string(std::move(out)));
     });
 
     defineIntrinsic("String.fromCodepoint", [](std::vector<ValuePtr> args) -> ValuePtr {
