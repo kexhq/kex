@@ -1,5 +1,5 @@
 using Evaluator
 main do
-  IO.inspect(Evaluator.runExpression("1 + 2"))
-  IO.inspect(Evaluator.run("main do 1 + 1 end"))
+  IO.printLine(Evaluator.runExpression("1 + 2").inspected)
+  IO.printLine(Evaluator.run("main do 1 + 1 end").inspected)
 end

@@ -5,9 +5,9 @@
 type Side = Left | Right
 
 main do
-  IO.inspect(Right)
+  IO.printLine(Right.inspected)
   IO.printLine(Left.inspected)
   IO.printLine(Type.of(Left).to(String))
-  IO.inspect([Left, Right])
+  IO.printLine([Left, Right].inspected)
   IO.printLine([1, "a"].inspected.count.to(String))
 end
