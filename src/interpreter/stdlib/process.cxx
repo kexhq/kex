@@ -691,7 +691,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
     // itself, any reason ends it, through the same error any uncaught
     // failure takes. Linked processes are not taken along (see
     // Scheduler::link).
-    defineIntrinsic("Process.exit", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    defineIntrinsic("Process.exit", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
             return Value::unit();
         }
