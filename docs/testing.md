@@ -5,8 +5,10 @@
 Testing is a library, not a language feature. `describe`, `it`, `before`, and
 `after` are global stdlib functions; focused assertions live in `Assert`. Hooks are scoped to their
 `describe`: setup runs outer-to-inner in declaration order, while teardown always
-runs inner-to-outer in reverse declaration order. `Mock.FS` and `Mock.Http` are
-also implemented; `using Test` and the `kex test` subcommand remain aspirational.
+runs inner-to-outer in reverse declaration order. The stateful mocks are
+`Mock.FS`, `Mock.ENV` and `Mock.IO`. There is no `Test` module to `using`: the
+prelude makes the framework visible everywhere, and a spec runs like any other
+file.
 
 ## Replacing the world: two options
 
@@ -35,7 +37,6 @@ out every member by hand:
 | `FS.File` | `Mock.Files { files: … }` | `onRead` |
 | `ENV` | `Mock.Env { vars: … }` | `onGet` |
 | `Time.Clock` | `Mock.Clock { at: … }` | `onNow` |
-| `Http` | `Mock.Response { status:, body:, headers: }` | — |
 
 The callback is for when a test wants a rule rather than a fixture — content
 derived from the path, a variable that only exists under a prefix, a failure on
@@ -114,7 +115,7 @@ describe("loadConfig") do
 end
 ```
 
-Calls must be parenthesized — `describe("name") do`, not `describe "name" do` — the grammar has no support for a bare positional argument without parens (only a block or named-args-without-parens). `main do ... end` is not required either: a bare top-level expression like `describe(...) do ... end` is already wrapped into one by the parser.
+Both `describe("name") do` and `describe "name" do` work; the second is the same call without its parentheses. `main do ... end` is not required either: a bare top-level expression like `describe(...) do ... end` is already wrapped into one by the parser.
 
 ## Key Components
 

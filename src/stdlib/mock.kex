@@ -1,11 +1,13 @@
 # Test stand-ins for the filesystem, the environment, the clock and the
-# console. Networking mocks are under +Mock.Net+.
+# console.
 #
 # There are two kinds. The +Mock.FS+, +Mock.ENV+ and +Mock.IO+ modules change
 # global state: +Mock.FS.File(path, content)+ puts a file in a store that the
 # real +FS.File+ reads from, and it stays there until +clear()+. That lets a
 # test write a file and read it back, but it also lets one test see what
-# another left behind, so clear the state in an +after+ hook.
+# another left behind, so clear the state in an +after+ hook. +Mock.FS+ is
+# not a sandbox: a read or a write of a path it does not hold goes to the
+# real disk.
 #
 # The records +Mock.Files+, +Mock.Env+ and +Mock.Clock+ replace a capability
 # for one block, as in +with FS.File = Mock.Files { ... } do ... end+. They
@@ -459,40 +461,4 @@ module Mock do
       None       => @at
     end
   end
-
-  # Scripted inputs for testing HTTP, DNS, sockets and WebSockets.
-  module Net do
-    # Scripted HTTP responses.
-    module HTTP do
-      # Responses a scripted transport returns, in order.
-      record Transport do
-        responses : [Any]
-      end
-    end
-
-    # Scripted DNS answers.
-    module DNS do
-      # The addresses each hostname resolves to.
-      record ResolverScript do
-        answers : {String: [String]}
-      end
-    end
-
-    # Scripted socket data.
-    module Socket do
-      # Chunks delivered in order as incoming socket data.
-      record Script do
-        incoming : [Binary]
-      end
-    end
-
-    # Scripted WebSocket messages.
-    module WebSocket do
-      # Messages a scripted connection delivers, in order.
-      record Script do
-        incoming : [Any]
-      end
-    end
-  end
-
 end
