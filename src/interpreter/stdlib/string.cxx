@@ -51,6 +51,49 @@ auto graphemeClusterCount(const std::string& text) -> int64_t {
 
 } // namespace
 
+auto regexsupport::splitLiteral(const std::string& subject, const std::string& sep, int64_t limit)
+    -> std::vector<ValuePtr> {
+    std::vector<ValuePtr> fields;
+    // Ruby: "".split(",") is [], whatever the limit.
+    if (subject.empty()) {
+        return fields;
+    }
+    auto capped = [limit, &fields] {
+        return limit > 0 && static_cast<int64_t>(fields.size()) >= limit - 1;
+    };
+    size_t start = 0;
+    if (sep.empty()) {
+        // One field per CHARACTER, not per byte: splitting on "" is the
+        // string form of `.chars`, and a byte loop cut "é" in half.
+        while (start < subject.size() && !capped()) {
+            auto width = utf8::sequenceLength(subject, start);
+            fields.push_back(Value::string(subject.substr(start, width)));
+            start += width;
+        }
+        if (start < subject.size()) {
+            fields.push_back(Value::string(subject.substr(start)));
+        }
+        return fields;
+    }
+    size_t pos = 0;
+    while (!capped() && (pos = subject.find(sep, start)) != std::string::npos) {
+        fields.push_back(Value::string(subject.substr(start, pos - start)));
+        start = pos + sep.size();
+    }
+    fields.push_back(Value::string(subject.substr(start)));
+    // Any non-zero limit keeps the trailing empty fields, as in Ruby.
+    if (limit == 0) {
+        while (!fields.empty()) {
+            auto* last = std::get_if<StringValue>(&fields.back()->data);
+            if (!last || !last->value.empty()) {
+                break;
+            }
+            fields.pop_back();
+        }
+    }
+    return fields;
+}
+
 auto Evaluator::registerStringBuiltins() -> void {
     defineModule("String");
     defineModule("Char");
@@ -454,44 +497,43 @@ auto Evaluator::registerStringBuiltins() -> void {
         // A Regex separator dispatches to the regex engine, so `str.split(re)`
         // and `str.split(",")` share this one UFCS name. Constructing a Regex
         // requires `using Regex`, so this path is unreachable without it.
-        if (args.size() >= 2 && regexsupport::isRegex(args[1])) {
-            int64_t limit = 0;
-            if (args.size() >= 3) {
-                if (auto* i = std::get_if<IntValue>(&args[2]->data)) {
-                    limit = i->value;
-                }
+        int64_t limit = 0;
+        if (args.size() >= 3) {
+            if (auto* i = std::get_if<IntValue>(&args[2]->data)) {
+                limit = i->value;
             }
+        }
+        if (args.size() >= 2 && regexsupport::isRegex(args[1])) {
             if (auto fields = regexsupport::split(str->value, args[1], limit)) {
                 return Value::list(std::move(*fields));
             }
             return Value::list({});
         }
 
-        std::string sep = "";
         if (args.size() >= 2) {
-            if (auto* s = std::get_if<StringValue>(&args[1]->data)) {
-                sep = s->value;
-            }
+            auto* sep = std::get_if<StringValue>(&args[1]->data);
+            return Value::list(
+                regexsupport::splitLiteral(str->value, sep ? sep->value : "", limit));
         }
 
-        std::vector<ValuePtr> parts;
-        if (sep.empty()) {
-            // One part per CHARACTER, not per byte: splitting on "" is the
-            // string form of `.chars`, and a byte loop cut "é" in half. The
-            // BEAM runtime's separator-less `split/1` has always been
-            // per-codepoint, so this was a backend divergence too.
-            for (auto cp : utf8::decode(str->value)) {
-                parts.push_back(Value::string(utf8::encode(cp)));
+        // No separator: Ruby's bare `split`, on runs of whitespace (what
+        // `Char.space?` and `trim` call whitespace), with no empty fields.
+        std::vector<ValuePtr> words;
+        auto codepoints = utf8::decode(str->value);
+        auto space = [](char32_t cp) {
+            return utf8::categories::inRanges(utf8::categories::spaceRanges, cp);
+        };
+        auto at = codepoints.begin();
+        while (true) {
+            at = std::find_if_not(at, codepoints.end(), space);
+            if (at == codepoints.end()) {
+                break;
             }
-        } else {
-            size_t start = 0, pos;
-            while ((pos = str->value.find(sep, start)) != std::string::npos) {
-                parts.push_back(Value::string(str->value.substr(start, pos - start)));
-                start = pos + sep.size();
-            }
-            parts.push_back(Value::string(str->value.substr(start)));
+            auto end = std::find_if(at, codepoints.end(), space);
+            words.push_back(Value::string(utf8::encodeAll({at, end})));
+            at = end;
         }
-        return Value::list(std::move(parts));
+        return Value::list(std::move(words));
     });
 
     defineIntrinsic("String.replace", [](std::vector<ValuePtr> args) -> ValuePtr {

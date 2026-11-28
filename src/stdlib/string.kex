@@ -406,7 +406,7 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   #   "aaaa".occurrences("aa")     # => 2
   #   "hello".occurrences("xyz")   # => 0
   occurrences :> String -> Integer
-  let occurrences(sub) = sub.empty? then 0 else this.split(sub).count - 1
+  let occurrences(sub) = sub.empty? || this.empty? then 0 else this.split(sub, -1).count - 1
 
   # Returns the number of characters. The same as +count+.
   #
@@ -608,23 +608,32 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   bytePart :> Integer -> Integer -> String
   let bytePart(offset: Integer, count: Integer) = Kex.Intrinsic.String.bytePart(this, offset, count)
 
-  # Splits the string into its individual characters, as one-character
-  # strings.
+  # Splits the string into words, on runs of whitespace, as Ruby's bare
+  # +split+ does.
   #
-  # Use +chars+ to get +Char+ values.
+  # Leading and trailing whitespace is ignored, so no word is empty.
+  # Whitespace is what +Char.space?+ and +trim+ call whitespace. Use +chars+
+  # for the characters, or +split("")+ for them as one-character strings.
   #
-  # @return [[String]] one string per character
+  # @return [[String]] the words, in order
   #
   # @example
-  #   "hi".split   # => ["h", "i"]
+  #   "  the quick\tbrown\n fox ".split   # => ["the", "quick", "brown", "fox"]
+  #   "   ".split                        # => []
+  #
+  # @example Counting the words of a file
+  #   FS.File.read("essay.txt").or("").split.count
   split :> [String]
   let split = Kex.Intrinsic.String.split(this)
 
   # Splits the string on every occurrence of +sep+, which may be a literal
   # string or a +Regex+.
   #
-  # Separators at the ends produce empty parts, so splitting +",a,"+ on +","+
-  # gives three parts.
+  # It follows Ruby's rules for both kinds of separator. Empty fields at the
+  # start and in the middle are kept, empty fields at the end are dropped,
+  # and the empty string has no fields at all. An empty +sep+ splits into
+  # characters. Pass a limit, as in +split(sep, -1)+, to keep the trailing
+  # empty fields.
   #
   # @param sep [String | Regex] the separator to split on
   # @return [[String]] the parts, in order
@@ -636,10 +645,33 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   # @example Splitting on a pattern (needs +using Regex+)
   #   "a1b22c".split(re`[0-9]+`)   # => ["a", "b", "c"]
   #
-  # @example Empty parts at the edges are kept
-  #   ",a,".split(",")   # => ["", "a", ""]
+  # @example Empty fields at the end are dropped
+  #   ",a,,".split(",")   # => ["", "a"]
+  #   "".split(",")       # => []
+  #   "abc".split("")     # => ["a", "b", "c"]
   split :> (String | Regex) -> [String]
   let split(sep) = Kex.Intrinsic.String.split(this, sep)
+
+  # Splits the string on +sep+ with a limit on the fields, as Ruby's
+  # +split(sep, limit)+ does.
+  #
+  # A positive +limit+ gives at most that many fields, and the last one holds
+  # the rest of the string unsplit. A negative +limit+ splits everywhere and
+  # keeps the trailing empty fields, which +split(sep)+ drops. A +limit+ of
+  # zero is +split(sep)+.
+  #
+  # @param sep [String | Regex] the separator to split on
+  # @param limit [Integer] the most fields to return, or negative for no limit
+  # @return [[String]] the parts, in order
+  #
+  # @example
+  #   "a,b,c".split(",", 2)    # => ["a", "b,c"]
+  #   "a,b,,".split(",", -1)   # => ["a", "b", "", ""]
+  #
+  # @example Keeping an option value that may be empty
+  #   "--name=".split("=", 2)   # => ["--name", ""]
+  split :> (String | Regex) -> Integer -> [String]
+  let split(sep, limit) = Kex.Intrinsic.String.split(this, sep, limit)
 
   # Splits the string into lines on +\n+.
   #
@@ -663,7 +695,7 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   #   end
   lines :> [String]
   let lines do
-    let parts = this.split("\n").map { |part| part.removeSuffix("\r") }
+    let parts = this.split("\n", -1).map { |part| part.removeSuffix("\r") }
     match parts.last do
       Just("") => parts.take(parts.count - 1)
       _        => parts

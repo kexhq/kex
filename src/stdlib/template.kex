@@ -540,7 +540,7 @@ private do
   # was true before that text: two tags separated by spaces alone are both
   # still at the start of their line.
   let atLineStart?(text: String, prior: Bool) -> Bool do
-    let after = text.split("\n").last
+    let after = text.split("\n", -1).last
     match after do
       Just(tail) => text.contains?("\n") then blank?(tail) else prior && blank?(text)
       None       => prior

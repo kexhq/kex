@@ -944,7 +944,7 @@ end
 # A match with one of its single-line arms deleted, one variant per arm;
 # none for a match of fewer than two such arms.
 let withoutAnArm(text: String) -> [String] do
-  let lines = text.split("\n")
+  let lines = text.split("\n", -1)
   let arms = droppableArms(lines)
   return [] if arms.count < 2
   arms.map { |dropped| withoutLine(lines, dropped) }
@@ -1355,4 +1355,4 @@ end
 
 # A text is a safe site to replace only when it occurs once in the file, so
 # a source replacement cannot change a comment, another literal or a name.
-let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text).count == 2
+let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text, -1).count == 2

@@ -2071,7 +2071,9 @@ String implements `Enumerable` (over characters) and `Blankable`.
 | `at(i)` | `-> Char?` | Character at index |
 | `chars` | `-> [Char]` | List of characters |
 | `rest` | `-> String` | All but first char |
-| `split(sep)` | `-> [String]` | Split on separator |
+| `split` | `-> [String]` | Split on runs of whitespace |
+| `split(sep)` | `-> [String]` | Split on a separator, dropping trailing empty fields |
+| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; negative keeps trailing empty fields |
 | `trim` | `-> String` | Strip leading/trailing whitespace |
 | `upperCase` | `-> String` | Uppercase |
 | `lowerCase` | `-> String` | Lowercase |

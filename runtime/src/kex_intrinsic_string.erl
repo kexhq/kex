@@ -4,7 +4,7 @@
 %% representation); the typed string stdlib lives in the Kex prelude
 %% (src/stdlib/string.kex). Receiver is the first argument.
 -module(kex_intrinsic_string).
--export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2,
+-export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
           byteSize/1, byteAt/2, bytePart/3]).
@@ -127,22 +127,56 @@ fromCodepoint(Value)
     {'Just', unicode:characters_to_binary([Value])};
 fromCodepoint(_) -> 'None'.
 
-%% No-sep split — break into individual 1-char Strings ("hi" → ["h","i"]).
-split(S) -> [<<C/utf8>> || C <- unicode:characters_to_list(S)].
+%% split/1 — Ruby's bare `split`: the runs of non-whitespace, where
+%% whitespace is what `Char.space?` and `trim` call it. No empty fields.
+split(S) -> [unicode:characters_to_binary(W) || W <- words(unicode:characters_to_list(S))].
+
+words(Cps) ->
+    case lists:dropwhile(fun kex_unicode_category:is_space/1, Cps) of
+        [] -> [];
+        Rest ->
+            {Word, Tail} = lists:splitwith(fun(C) -> not kex_unicode_category:is_space(C) end, Rest),
+            [Word | words(Tail)]
+    end.
+
+%% split/2 and split/3 follow Ruby, for a String separator as for a Regex:
+%% "" gives no fields, trailing empty fields are dropped unless Limit is
+%% non-zero, and a positive Limit caps the field count, leaving the rest of
+%% the string unsplit in the last field.
 %% A Regex separator dispatches to the regex engine, so `str.split(re)` and
 %% `str.split(",")` share one UFCS name — mirroring the same branch in
 %% src/interpreter/stdlib/string.cxx. Constructing a Regex needs `using Regex`,
-%% so this clause is unreachable without it.
-split(S, {'Regex.Regex', _} = Regex) -> kex_intrinsic_regex:split(S, Regex, 0);
-%% An empty separator is the string form of `.chars` — one part per character,
-%% the same answer `split/1` gives.
-split(S, <<>>) -> split(S);
+%% so that clause is unreachable without it.
+split(S, Sep) -> split(S, Sep, 0).
+
+split(S, {'Regex.Regex', _} = Regex, Limit) -> kex_intrinsic_regex:split(S, Regex, Limit);
+split(<<>>, _Sep, _Limit) -> [];
+%% An empty separator is the string form of `.chars`: one field per character.
+split(S, <<>>, Limit) ->
+    Chars = [<<C/utf8>> || C <- unicode:characters_to_list(S)],
+    case Limit > 0 andalso length(Chars) > Limit of
+        true ->
+            {Head, Tail} = lists:split(Limit - 1, Chars),
+            Head ++ [iolist_to_binary(Tail)];
+        false -> Chars
+    end;
 %% By codepoint, as every String function counts. `string:split/3` works on
 %% grapheme clusters, so a combining mark or the `\r` of a `\r\n` pair hid a
 %% separator the walker found. Both sides are valid UTF-8, so a byte match
 %% can only start and end on codepoint boundaries.
-split(S, Sep) when is_binary(S), is_binary(Sep) -> binary:split(S, Sep, [global]);
-split(S, Sep) -> string:split(S, Sep, all).
+split(S, Sep, Limit) when Limit > 0 -> split_capped(S, Sep, Limit);
+split(S, Sep, 0) -> drop_trailing_empty(binary:split(S, Sep, [global]));
+split(S, Sep, _Negative) -> binary:split(S, Sep, [global]).
+
+split_capped(S, _Sep, 1) -> [S];
+split_capped(S, Sep, Limit) ->
+    case binary:split(S, Sep) of
+        [Field, Rest] -> [Field | split_capped(Rest, Sep, Limit - 1)];
+        Whole -> Whole
+    end.
+
+drop_trailing_empty(Fields) ->
+    lists:reverse(lists:dropwhile(fun(F) -> F =:= <<>> end, lists:reverse(Fields))).
 
 %% Global literal replacement. Empty pattern follows Ruby's boundary
 %% semantics: "abc".replace("", "-") => "-a-b-c-".

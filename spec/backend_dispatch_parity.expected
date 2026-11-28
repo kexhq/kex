@@ -27,7 +27,7 @@ local
 -- splitting on "" is the string form of .chars --
 [a, b, c]
 [h, é, é]
-[a, b, c]
+[abc]
 [a, b]
 -- UFCS runs both ways --
 3

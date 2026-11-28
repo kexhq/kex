@@ -1110,7 +1110,7 @@ private do
   # Splits a +"host:port"+ address at its last colon and checks the port.
   # Errors carry the caller's +operation+.
   foul splitHostPort(address: String, operation: NetOperation) -> Result<HostPort, NetError> do
-    let parts = address.split(":")
+    let parts = address.split(":", -1)
     if parts.count < 2
       return Error(NetError { kind: Parse, operation: operation, message: "expected host:port, got \"${address}\"" })
     end
