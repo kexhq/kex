@@ -34,20 +34,45 @@ type ParseError = Unexpected(String, Integer)
                 | Expected(String, Integer)
                 | NoMatch(Integer)
 
+private do
+  # How many bytes +c+ takes in UTF-8: what moving past it adds to a
+  # cursor's byte offset.
+  let utf8Width(c: Char) -> Integer do
+    let point = c.codepoint
+    return 1 if point < 128
+    return 2 if point < 2048
+    return 3 if point < 65536
+    return 4
+  end
+end
+
 # An immutable cursor over a string: the text and a position in it.
 #
 # Create one with +Input { input: text }+ and pass it to a parser. Every
 # function that consumes input returns a new cursor and leaves this one where
 # it was.
+#
+# Reading at the cursor takes the same time wherever it is, on both
+# backends: the cursor also keeps the byte offset of +pos+, so it never
+# counts its way in from the start of the text.
 record Input do
   # The whole text being parsed.
   input : String
 
   # The current character offset into +input+.
   pos   : Integer = 0
+
+  # The byte offset of +pos+ in +input+'s UTF-8 encoding, which the cursor
+  # functions keep in step with +pos+. Leave it out when you build a cursor:
+  # +-1+ means "not known yet", and it is worked out from +pos+ once.
+  offset : Integer = -1
 end
 
 make Input do
+  # The byte offset of +pos+, worked out from +pos+ when the cursor was
+  # built by hand rather than moved there.
+  let byteOffset -> Integer = @offset >= 0 then @offset else @input.take(@pos).byteSize
+
   # Returns the character at the cursor without consuming it, or +None+ at
   # the end of the input.
   #
@@ -56,7 +81,7 @@ make Input do
   # @example
   #   Input { input: "abc" }.peek           # => Just('a')
   #   Input { input: "abc", pos: 3 }.peek   # => None
-  let peek = @pos < @input.count then @input.at(@pos) else None
+  let peek -> Char? = @pos < 0 then None else Kex.Intrinsic.String.charAtByte(@input, this.byteOffset)
 
   # Returns the character +offset+ positions ahead of the cursor, or +None+
   # when that is outside the input. A negative offset looks backwards.
@@ -68,9 +93,9 @@ make Input do
   #   Input { input: "abc" }.peekAt(1)   # => Just('b')
   #   Input { input: "abc" }.peekAt(9)   # => None
   let peekAt(offset: Integer) -> Char? do
-    let index = @pos + offset
-    return None if index < 0 || index >= @input.count
-    return @input.at(index)
+    return None if @pos + offset < 0
+    return @input.at(@pos + offset) if offset < 0
+    return this.advanceBy(offset).peek
   end
 
   # Returns +true+ when the cursor has consumed the whole input. A top-level
@@ -81,7 +106,7 @@ make Input do
   # @example
   #   Input { input: "abc" }.atEnd?           # => false
   #   Input { input: "abc", pos: 3 }.atEnd?   # => true
-  let atEnd? = @pos >= @input.count
+  let atEnd? -> Bool = this.byteOffset >= @input.byteSize
 
   # Returns a cursor one character further on.
   #
@@ -89,7 +114,14 @@ make Input do
   #
   # @example
   #   Input { input: "abc" }.advance.peek   # => Just('b')
-  let advance = Input { input: @input, pos: @pos + 1 }
+  let advance -> Input do
+    let at = this.byteOffset
+    let width = match this.peek do
+      Just(c) => utf8Width(c)
+      None => 1
+    end
+    return Input { input: @input, pos: @pos + 1, offset: at + width }
+  end
 
   # Returns a cursor +count+ characters further on.
   #
@@ -98,7 +130,16 @@ make Input do
   #
   # @example
   #   Input { input: "abc 123" }.advanceBy(4).peek   # => Just('1')
-  let advanceBy(count: Integer) -> Input = Input { input: @input, pos: @pos + count }
+  let advanceBy(count: Integer) -> Input do
+    return Input { input: @input, pos: @pos + count } if count < 0
+    var cursor = this
+    var left = count
+    while left > 0 do
+      cursor = cursor.advance
+      left = left - 1
+    end
+    return cursor
+  end
 
   # Returns the text from the cursor to the end of the input, for an error
   # message or for code that does not take an +Input+.
@@ -107,7 +148,10 @@ make Input do
   #
   # @example
   #   Input { input: "abc 123", pos: 4 }.remaining   # => "123"
-  let remaining = @input.chars.drop(@pos).join("")
+  let remaining -> String do
+    let at = this.byteOffset
+    return Kex.Intrinsic.String.byteSlice(@input, at, @input.byteSize - at)
+  end
 
   # Reads one character if it satisfies +pred+.
   #
@@ -119,7 +163,7 @@ make Input do
   #
   # @example
   #   Input { input: "abc" }.charWhen(~alpha?)
-  #   # => Ok(('a', Parsing.Input { pos: 1, input: "abc" }))
+  #   # => Ok(('a', Parsing.Input { pos: 1, input: "abc", offset: 1 }))
   #   Input { input: "123" }.charWhen(~alpha?)   # => Error(Unexpected("1", 0))
   #
   # @example Reading one digit
@@ -139,7 +183,7 @@ make Input do
   #
   # @example
   #   Input { input: "abc" }.char('a')
-  #   # => Ok(('a', Parsing.Input { pos: 1, input: "abc" }))
+  #   # => Ok(('a', Parsing.Input { pos: 1, input: "abc", offset: 1 }))
   #   Input { input: "abc" }.char('z')   # => Error(Unexpected("a", 0))
   #
   # @example Consuming a separator
@@ -179,11 +223,11 @@ make Input do
   #
   # @example
   #   Input { input: "abc 1" }.many { |p| p.charWhen(~alpha?) }
-  #   # => (['a', 'b', 'c'], Parsing.Input { pos: 3, input: "abc 1" })
+  #   # => (['a', 'b', 'c'], Parsing.Input { pos: 3, input: "abc 1", offset: 3 })
   #
   # @example No match is not an error
   #   Input { input: "123" }.many { |p| p.charWhen(~alpha?) }
-  #   # => ([], Parsing.Input { pos: 0, input: "123" })
+  #   # => ([], Parsing.Input { pos: 0, input: "123", offset: -1 })
   let many(f: Input -> Result<(T, Input), ParseError>) -> ([T], Input) do
     var results: [T] = []
     var p = this
@@ -208,7 +252,7 @@ make Input do
   #
   # @example
   #   Input { input: "abc" }.some { |p| p.charWhen(~alpha?) }
-  #   # => Ok((['a', 'b', 'c'], Parsing.Input { pos: 3, input: "abc" }))
+  #   # => Ok((['a', 'b', 'c'], Parsing.Input { pos: 3, input: "abc", offset: 3 }))
   #   Input { input: "123" }.some { |p| p.charWhen(~alpha?) }
   #   # => Error(Unexpected("1", 0))
   let some(f: Input -> Result<(T, Input), ParseError>) -> ([T], Input) or! ParseError do
@@ -227,20 +271,21 @@ make Input do
   #
   # @example
   #   Input { input: "abc" }.string("abc")
-  #   # => Ok(("abc", Parsing.Input { pos: 3, input: "abc" }))
+  #   # => Ok(("abc", Parsing.Input { pos: 3, input: "abc", offset: 3 }))
   #   Input { input: "abc" }.string("abd")   # => Error(Expected("abd", 0))
   #
   # @example Matching a keyword
   #   let (_, rest) = cursor.string("version(").try
   let string(expected: String) -> (String, Input) or! ParseError do
-    let wanted = expected.chars
-    var index = 0
+    var cursor = this
+    var rest = expected
     loop do
-      break if index >= wanted.count
-      return Error(Expected(expected, @pos)) if this.peekAt(index) != wanted.at(index)
-      index = index + 1
+      break if rest.empty?
+      return Error(Expected(expected, @pos)) if cursor.peek != rest.first
+      cursor = cursor.advance
+      rest = rest.drop(1)
     end
-    Ok((expected, this.advanceBy(wanted.count)))
+    Ok((expected, cursor))
   end
 
   # Reads characters while +pred+ holds and returns them as a +String+.
@@ -254,23 +299,24 @@ make Input do
   #
   # @example
   #   Input { input: "abc 123" }.takeWhile(~alpha?)
-  #   # => ("abc", Parsing.Input { pos: 3, input: "abc 123" })
+  #   # => ("abc", Parsing.Input { pos: 3, input: "abc 123", offset: 3 })
   #   Input { input: "123" }.takeWhile(~alpha?)
-  #   # => ("", Parsing.Input { pos: 0, input: "123" })
+  #   # => ("", Parsing.Input { pos: 0, input: "123", offset: 0 })
   #
   # @example Reading an identifier
   #   let name = cursor.takeWhile { |c| c.alpha? || c == '_' }
   let takeWhile(pred: Char -> Bool) -> (String, Input) do
-    var cursor = this
-    var collected: [Char] = []
+    let start = this.byteOffset
+    var cursor = Input { input: @input, pos: @pos, offset: start }
     loop do
       break if cursor.peek == None
       let Just(c) = cursor.peek
       break if !pred(c)
-      collected.push!(c)
       cursor.advance!
     end
-    return (collected.join(""), cursor)
+    # One slice of the bytes passed over, rather than a Char pushed per step:
+    # pushing to a `var` list copies it (kexhq/kex#379).
+    return (Kex.Intrinsic.String.byteSlice(@input, start, cursor.byteOffset - start), cursor)
   end
 
   # Tries each parser in +alts+ in turn from the same position and returns
@@ -286,7 +332,7 @@ make Input do
   #     { |p| p.charWhen(~digit?) },
   #     { |p| p.charWhen(~alpha?) }
   #   ])
-  #   # => Ok(('x', Parsing.Input { pos: 1, input: "x1" })) for input "x1"
+  #   # => Ok(('x', Parsing.Input { pos: 1, input: "x1", offset: 1 })) for input "x1"
   let choice(alts: [Input -> Result<(T, Input), ParseError>]) -> (T, Input) or! ParseError do
     var index = 0
     loop do

@@ -185,6 +185,41 @@ auto Evaluator::registerStringBuiltins() -> void {
         return Value::just(Value::character(cps[static_cast<size_t>(idx->value)]));
     });
 
+    // A cursor's view of a String by byte offset, for `Parsing.Input`: the
+    // Char whose encoding starts at `offset`, or None at or past the end.
+    // `at` counts characters from the start, which BEAM can only do by
+    // walking the binary, so a parser calling it per character was quadratic
+    // there (kexhq/kex#852).
+    defineIntrinsic("String.charAtByte", [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        auto* offset = args.size() < 2 ? nullptr : std::get_if<IntValue>(&args[1]->data);
+        if (!str || !offset || offset->value < 0 ||
+            static_cast<size_t>(offset->value) >= str->value.size()) {
+            return Value::none();
+        }
+        const auto at = static_cast<size_t>(offset->value);
+        const auto width = utf8::sequenceLength(str->value, at);
+        const auto decoded = utf8::decode(std::string_view(str->value).substr(at, width));
+        return decoded.empty() ? Value::none() : Value::just(Value::character(decoded.front()));
+    });
+
+    // The text of `count` bytes from byte offset `from`, clamped to the
+    // string, for `Parsing.Input`. A cursor only passes offsets on character
+    // boundaries, which it got from `charAtByte`, so the slice is whole text.
+    defineIntrinsic("String.byteSlice", [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        auto* from = args.size() < 2 ? nullptr : std::get_if<IntValue>(&args[1]->data);
+        auto* count = args.size() < 3 ? nullptr : std::get_if<IntValue>(&args[2]->data);
+        if (!str || !from || !count) {
+            return Value::string("");
+        }
+        const auto size = static_cast<int64_t>(str->value.size());
+        const auto start = std::min(std::max(from->value, int64_t{0}), size);
+        const auto take = std::min(std::max(count->value, int64_t{0}), size - start);
+        return Value::string(
+            str->value.substr(static_cast<size_t>(start), static_cast<size_t>(take)));
+    });
+
     // c.digit? -> Bool — true for '0'..'9'. UFCS-callable on a Char.
     // Throws for a non-Char receiver rather than silently answering
     // `false` — "hello".digit? or 5.digit? are caller bugs, not "no".

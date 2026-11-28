@@ -110,10 +110,10 @@ module Tey.Docgen.Index do
             []
           end
           Ok(document) => do
-            let root = JSON.fields(document)
+            let root = JSON.fields(document).or({})
             let prefix = "../../${jsonText(root["package"])}/${jsonText(root["version"])}/"
             match root["links"] do
-              Just(list) => JSON.items(list).map(~JSON.fields).map { |l| LinkEntry {
+              Just(list) => JSON.items(list).or([]).map { |entry| JSON.fields(entry).or({}) }.map { |l| LinkEntry {
                 name: jsonText(l["name"]),
                 urlPath: prefix + jsonText(l["urlPath"]),
                 anchor: jsonText(l["anchor"]),
@@ -427,8 +427,8 @@ module Tey.Docgen.Index do
         match JSON.parse(text) do
           Error(_) => []
           Ok(root) => do
-            match JSON.fields(root)["versions"] do
-              Just(list) => JSON.items(list).map { |v| parseVersionEntry(v) }
+            match JSON.fields(root).or({})["versions"] do
+              Just(list) => JSON.items(list).or([]).map { |v| parseVersionEntry(v) }
               None => []
             end
           end
@@ -438,7 +438,7 @@ module Tey.Docgen.Index do
   end
 
   let parseVersionEntry(value: Any) -> VersionEntry do
-    let v = JSON.fields(value)
+    let v = JSON.fields(value).or({})
     return VersionEntry {
       id: jsonText(v["id"]),
       label: jsonText(v["label"]),

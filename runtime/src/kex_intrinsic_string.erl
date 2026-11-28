@@ -4,7 +4,7 @@
 %% representation); the typed string stdlib lives in the Kex prelude
 %% (src/stdlib/string.kex). Receiver is the first argument.
 -module(kex_intrinsic_string).
--export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2,
+-export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
           byteSize/1]).
@@ -70,6 +70,26 @@ at(S, I) when is_integer(I), I >= 0 ->
         false -> 'None'
     end;
 at(_S, _I) -> 'None'.
+
+%% A cursor's view of a String by byte offset, for `Parsing.Input`.
+%% charAtByte/2 is the Char whose encoding starts at byte Offset, or None at
+%% or past the end; matching a sub-binary there is O(1). `at/2` counts
+%% characters from the start, which means walking the binary, so a parser
+%% calling it once per character was quadratic (kexhq/kex#852).
+charAtByte(S, Off) when is_binary(S), is_integer(Off), Off >= 0, Off < byte_size(S) ->
+    case S of
+        <<_:Off/binary, C/utf8, _/binary>> -> {'Just', {'Char', C}};
+        _ -> 'None'
+    end;
+charAtByte(_, _) -> 'None'.
+
+%% byteSlice/3 — the text of the Count bytes from byte offset From, clamped to
+%% S, sharing S's storage. A cursor only ever passes offsets on character
+%% boundaries, which it got from charAtByte/2, so the slice is whole text.
+byteSlice(S, From, Count) when is_binary(S), is_integer(From), is_integer(Count) ->
+    Start = min(max(From, 0), byte_size(S)),
+    binary:part(S, Start, min(max(Count, 0), byte_size(S) - Start));
+byteSlice(_, _, _) -> <<>>.
 
 %% bytes/1 — the string's UTF-8 encoding, one integer per byte. `chars` is the
 %% TEXT view and this is the STORAGE view: "é" is one Char and two bytes.
