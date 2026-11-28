@@ -3,8 +3,8 @@
 #
 # The strongest part of the exhaustiveness checker, and until now nothing
 # pinned it: omitting `Blue` is a compile error, not a runtime fall-through.
-# (Literal patterns and tuples of ADTs are still not covered — see
-# examples/typesystem_audit/.)
+# Literal patterns and tuples of ADTs are covered too; see
+# spec/error_match_nested_exhaustive.kex.
 type Color = Red | Green | Blue
 
 main do
