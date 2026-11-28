@@ -1,5 +1,5 @@
 -module(kex_io).
--export([print_line/1, print/1, print_error/1, print_error_raw/1,
+-export([print_line/1, print/1, print_error/1, print_error_raw/1, variant_metadata/2,
            print_binary/1, print_error_binary/1, read_line/0, read_char/0,
            inspect/1, inspect_rendered/2, inspect_repl/1, inspect_value/1, inspect_plain/1, inspect_typed/2, to_string/1, to_string_optional/1,
            to_string_bin/1, interpolate/1, env_map/0, register_display/2,
@@ -592,7 +592,7 @@ inspect_string(X) when is_map(X) ->
              || {K, V} <- lists:sort(maps:to_list(X))],
     "{ " ++ lists:flatten(lists:join(", ", Pairs)) ++ " }";
 inspect_string(X) when is_atom(X) ->
-    case variant_metadata(X) of
+    case variant_metadata(X, 0) of
         {0, _Owner} -> atom_to_list(X);
         _ -> ?GREEN ++ atom_literal(atom_to_list(X)) ++ ?RESET
     end;
@@ -659,7 +659,7 @@ inspect_tuple_string({}) -> "()";
 inspect_tuple_string(X) ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    case variant_metadata(Tag) of
+    case variant_metadata(Tag, Arity) of
         {Arity, _Owner} -> inspect_variant_string(X);
         _ ->
             "(" ++ lists:flatten(lists:join(", ",
@@ -667,7 +667,7 @@ inspect_tuple_string(X) ->
     end.
 
 nullary_type_name(X) ->
-    case variant_metadata(X) of
+    case variant_metadata(X, 0) of
         {0, Owner} -> atom_to_list(Owner);
         _ ->
             case X of
@@ -689,9 +689,18 @@ nullary_type_name(X) ->
             end
     end.
 
-variant_metadata(Tag) when is_atom(Tag) ->
-    maps:get(Tag, persistent_term:get(kex_display_variants, #{}), undefined);
-variant_metadata(_) -> undefined.
+%% variant_metadata/2 — {Arity, Owner} for a constructor of this tag and
+%% arity, or undefined. A tag two types share (JSON's `InvalidEscape(String,
+%% Integer)`, URI's nullary `InvalidEscape`) is registered under `{Tag,
+%% Arity}` for each of them, as well as once under the bare tag, which only
+%% one of them can own; the shape is what tells them apart.
+variant_metadata(Tag, Arity) when is_atom(Tag) ->
+    Variants = persistent_term:get(kex_display_variants, #{}),
+    case maps:get({Tag, Arity}, Variants, undefined) of
+        undefined -> maps:get(Tag, Variants, undefined);
+        Shape -> Shape
+    end;
+variant_metadata(_, _) -> undefined.
 
 inspect_variant_string(X) ->
     [Tag | Args] = tuple_to_list(X),
@@ -743,7 +752,7 @@ value_type_name('Kex.Unit') -> "Void";
 value_type_name(X) when is_tuple(X) ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    case variant_metadata(Tag) of
+    case variant_metadata(Tag, Arity) of
         {Arity, Owner} -> atom_to_list(Owner);
         _ ->
             %% A record is a tagged tuple whose tag and field count match a
@@ -889,8 +898,7 @@ to_string(X) when is_tuple(X), tuple_size(X) >= 1 ->
             Body = [F ++ ": " ++ to_string(element(I, X)) || {F, I} <- Pairs],
             atom_to_list(Tag) ++ " { " ++ lists:flatten(lists:join(", ", Body)) ++ " }";
         _ ->
-            Vars = persistent_term:get(kex_display_variants, #{}),
-            case is_atom(Tag) andalso maps:get(Tag, Vars, undefined) of
+            case variant_metadata(Tag, Arity) of
                 {Arity, _Owner} -> variant_string(X);
                 Arity -> variant_string(X);
                 _ ->
