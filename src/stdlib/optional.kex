@@ -531,43 +531,6 @@ let to(value: Any, t) = Kex.Intrinsic.Fun.convertTo(value, t)
 to : A -> Type<T> -> Integer -> T?
 let to(value: Any, t, radix: Integer) = Kex.Intrinsic.Fun.convertTo(value, t, radix)
 
-# Renders a number as a +String+ in the given culture, with its decimal
-# separator and digit grouping. Returns +None+ for an invalid culture (see
-# +Culture.valid?+).
-#
-# Needs +using Culture+ at the call site.
-#
-# @param t [Type] the target type, +String+
-# @param culture [Culture] the culture to render with
-# @return [String?] the text, or +None+ for an invalid culture
-#
-# @example
-#   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-#   (1500.5).to(String, culture: hu)              # => Just("1\u{A0}500,5")
-let to(value: Any, t, culture: Culture) = Culture.renderNumber(value.showValue, culture)
-
-# Renders a number with a digit pattern and a culture's separators. The
-# pattern sets the precision as in +to(String, format)+, and the culture
-# supplies the symbols. Returns +None+ for an invalid pattern or an invalid
-# culture.
-#
-# Needs +using Culture+ at the call site.
-#
-# @param t [Type] the target type, +String+
-# @param format [NumberFormat] the pattern
-# @param culture [Culture] the culture to render with
-# @return [String?] the text, or +None+ for an invalid pattern or culture
-#
-# @example
-#   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-#   (1234.5).to(String, Number.format`#.00`, culture: hu)              # => Just("1\u{A0}234,50")
-let to(value: Any, t: Type<String>, format: NumberFormat, culture: Culture) -> String? do
-  match value.to(String, format) do
-    Just(text) => Culture.renderNumber(text, culture)
-    None => None
-  end
-end
-
 make Either<L, R>, implement: Eitherable do
   # Applies +onLeft+ to a +Left+ or +onRight+ to a +Right+ and returns the
   # result.

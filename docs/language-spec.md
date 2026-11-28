@@ -2246,9 +2246,9 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 
 | Function | Returns | Description |
 |---|---|---|
-| `Integer.parse(s, radix: 10, culture: Culture.DEFAULT)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
-| `Float.parse(s, culture: Culture.DEFAULT)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
-| `Number.parse(s, culture: Culture.DEFAULT)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
+| `Integer.parse(s, radix: 10)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
+| `Float.parse(s)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
+| `Number.parse(s)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
 
 A failure says why as a case of `ParseError<T>`:
 
@@ -2271,13 +2271,14 @@ match Integer.parse(text) do
 end
 ```
 
-Parsing is dot-only by default; the same functions take an explicit
-`culture:` for localized text, whose group separator is accepted once one
-appears: digits without separators read in every culture. `Culture` is opt-in — start with
-`using Culture` and resolve a preset with `Culture.of`:
-`Float.parse("1,44", culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
+These functions read dot-only text with no grouping. Localized text is
+read through the opt-in `Culture` module: start with `using Culture`, resolve
+a preset with `Culture.of`, and ask it to parse: `parse(Integer, s, radix:)`, `parse(Float, s)` and
+`parse(Number, s)`. Its group separator is accepted once one appears, and
+digits without separators read in every culture. With
+`let hu = Culture.of("hu-HU").or(Culture.DEFAULT)`, `hu.parse(Float, "1,44")`
 answers `Ok(1.44)`, while `Float.parse("1,44")` is an `Error`. Printing
-mirrors it: `(1500.5).to(String, culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
+mirrors it, also only with `using Culture`: `(1500.5).to(String, culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
 groups with a non-breaking space, and a `Number.format` pattern combines
 with a culture in `to(String, format, culture:)`. `Culture.of` resolves any
 of the 249 preset ISO tags; `Culture.DEFAULT` is the dot-only technical

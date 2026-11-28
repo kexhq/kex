@@ -629,6 +629,13 @@ auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
         std::holds_alternative<semantic::SizedFloatType>(written->kind)) {
         return semantic::StructuredType{semantic::typeToString(written), {}};
     }
+    // A trait written as a type name (`Number`) is a bound to the checker,
+    // which no value answers better: its name is what a `parse(Number, text)`
+    // clause matches.
+    if (const auto* bound = std::get_if<semantic::ConstrainedType>(&written->kind);
+        bound && std::holds_alternative<ast::UpperIdentifier>(expr.kind)) {
+        return semantic::StructuredType{bound->traitName, {}};
+    }
     return semantic::structuredTypeOf(written);
 }
 

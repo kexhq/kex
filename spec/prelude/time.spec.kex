@@ -1,3 +1,5 @@
+using Culture
+
 describe("Time") do
   it("reaches the Date inside the Result before using it") do
     # `Date.of(...)` is a Result: `.iso` belongs to Date, and calling it on the
