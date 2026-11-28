@@ -2249,6 +2249,11 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                     }
                 } while (match(TokenType::Comma));
                 m_noDoBlocks = false;
+                if (!check(TokenType::Do)) {
+                    expect(
+                        TokenType::Do, diag::Code::ExpectedToken,
+                        {{"expected", "`,` between the arguments, or `do`"}});
+                }
             }
 
             // Block argument
@@ -3087,6 +3092,13 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
             } while (match(TokenType::Comma));
             m_noDoBlocks = false;
 
+            // The arguments end at the first missing comma. Anything but `do` there
+            // (`run "a" "b" do`) is a missing comma: parsed on, it became the block.
+            if (!check(TokenType::Do)) {
+                expect(
+                    TokenType::Do, diag::Code::ExpectedToken,
+                    {{"expected", "`,` between the arguments, or `do`"}});
+            }
             std::optional<ast::ExprPtr> block =
                 parsePrimary(); // positioned at `do`, confirmed by hasDoBeforeNewline
             expr->kind =
