@@ -1,0 +1,6 @@
+Integer
+[String]
+A & B
+{name: String, age: Integer}
+Integer?
+(Integer, String)

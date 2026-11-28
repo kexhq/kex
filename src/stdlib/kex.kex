@@ -417,7 +417,7 @@ end
 #
 # @example Putting a rendering into a message
 #   IO.printError("unexpected value: ${value.inspected}")
-let inspected(value: Inspectable) = value.inspectValue(Console.enabled?)
+let inspected(value: Inspectable) = value.inspectValue(false)
 
 # Prints +value+ and its type to stderr and returns +value+ unchanged, so it
 # can go anywhere in a pipeline. The same as +IO.inspect+.

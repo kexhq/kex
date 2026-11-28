@@ -1,0 +1,13 @@
+# A user's nullary `Left`/`Right` is not Either's `Left(x)`/`Right(x)`: BEAM's
+# display registry was keyed by tag alone, so whichever module registered last
+# won and `Right : Side` printed as `:Right : Atom`. Now keyed by tag and arity.
+# `inspected` is the text alone, with no colour even on a terminal.
+type Side = Left | Right
+
+main do
+  IO.inspect(Right)
+  IO.printLine(Left.inspected)
+  IO.printLine(Type.of(Left).to(String))
+  IO.inspect([Left, Right])
+  IO.printLine([1, "a"].inspected.count.to(String))
+end
