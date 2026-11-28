@@ -1,0 +1,74 @@
+# URI normalization, resolution and query decoding give the same answer on
+# both backends (#839). BEAM used uri_string:normalize and uri_string:resolve,
+# the walker its own code, and they disagreed:
+# - an empty authority (`file:///etc/passwd`) was rejected; RFC 3986 allows
+#   it, and only a URL needs a host;
+# - normalize removed the leading `..` of a relative reference, which
+#   changes what it resolves to;
+# - `http:` normalized to `http:` on the walker and `http:/` on BEAM;
+# - Query.parse("x=%FF") decoded to invalid UTF-8 on the walker;
+# - resolve dropped empty segments and `/a/b/..`'s trailing slash on the
+#   walker, and resolved against a base with no path to `http://e.comx`.
+using URI
+
+foul uri(text: String) -> Void do
+  match URI.parse(text) do
+    Ok(u) => IO.printLine("URI ${text}: host=${u.host.map(&.display)} normalize=${u.normalize.string}")
+    Error(e) => IO.printLine("URI ${text}: ${e.kind} ${e.message}")
+  end
+  match URL.parse(text) do
+    Ok(u) => IO.printLine("URL ${text}: normalize=${u.normalize.string}")
+    Error(e) => IO.printLine("URL ${text}: ${e.kind} ${e.message}")
+  end
+end
+
+foul resolve(base: String, reference: String) -> Void do
+  match URI.parse(reference) do
+    Ok(target) => do
+      let asURI = URI.parse(base).map { |b| b.resolve(target).map(&.string) }
+      let asURL = URL.parse(base).map { |u| u.resolve(target).map(&.string) }
+      IO.printLine("${base} + ${reference}: URI ${asURI} URL ${asURL}")
+    end
+    Error(e) => IO.printLine("${reference}: ${e.kind}")
+  end
+end
+
+main do
+  uri("file:///etc/passwd")
+  uri("http:///path")
+  uri("http://")
+  uri("http://user@/x")
+  uri("http://:8080/x")
+  uri("../x?y=1")
+  uri("./a/../b")
+  uri("a/./b/../c")
+  uri("/a/./b/../c")
+  uri("/a/b/..")
+  uri("http://e.com/a//b/../c")
+  uri("http:")
+  uri("https://e.com")
+  uri("HTTP://E.COM:80")
+  uri("https://e.com:443/%7euser/%2fx?q=%7e#%7e")
+  uri("ftp://E.com:21/")
+  uri("mailto:A@B.c")
+  uri("http://u@E.com/")
+
+  # RFC 3986 5.4.1 and 5.4.2, against its example base.
+  let base = "http://a/b/c/d;p?q"
+  ["g:h", "g", "./g", "g/", "/g", "//g", "?y", "g?y", "#s", "g#s", "g?y#s", ";x", "g;x", "", ".", "./", "..", "../", "../g", "../..", "../../", "../../g", "../../../g", "../../../../g", "/./g", "/../g", "g.", ".g", "g..", "..g", "./../g", "./g/.", "g/./h", "g/../h", "g;x=1/./y", "g;x=1/../y", "g?y/./x", "g?y/../x", "g#s/./x", "g#s/../x", "http:g"].each { |reference| resolve(base, reference) }
+  resolve("http://e.com", "x")
+  resolve("http://e.com/a/b#frag", "")
+  resolve("http://e.com/a//b/c", "../d")
+  resolve("http://e.com/", "mailto:x@y")
+  resolve("http://e.com/", "file:///etc")
+  resolve("mailto:a@b", "x")
+  IO.printLine(URI.parse("rel/x").try.resolve(URI.parse("y").try).error.map { |e| "${e.kind} ${e.message}" })
+
+  IO.printLine(Query.parse("x=%FF").map(&.entries).error.map { |e| "${e.kind} ${e.message}" })
+  IO.printLine(Query.parse("%C0%80=1").map(&.entries).error.map { |e| "${e.kind} ${e.message}" })
+  IO.printLine(Form.parse("x=%E2%82").map(&.entries).error.map { |e| "${e.kind} ${e.message}" })
+  IO.printLine(Query.parse("x=%E2%82%AC&y=%zz").map(&.entries).error.map { |e| "${e.kind} ${e.message}" })
+  IO.printLine(Query.parse("x=%E2%82%AC&y").map(&.entries))
+  IO.printLine(URL.build("https", "e.com", ["a/b", "c d", ""], Query.from([("k", Just("v w"))])).map(&.string))
+  IO.printLine(URL.build("https", "münich.example", [], Query.from([])).error.map { |e| "${e.kind} ${e.message}" })
+end

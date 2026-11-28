@@ -7,9 +7,10 @@ describe("URI.parse agrees on both backends") do
     assert(URI.parse("http://exämple.com/").error.map { |e| e.kind } == Just(NonASCII))
   end
 
-  it("rejects an out-of-range port and an empty authority") do
+  it("rejects an out-of-range port and accepts an empty authority") do
     assert(URI.parse("http://example.com:99999/").error?)
-    assert(URI.parse("http://").error?)
+    assert(URI.parse("http://").ok?)
+    assert(URI.parse("file:///etc/passwd").try.host == None)
     assert(URI.parse("//host/path").ok?)
     assert(URI.parse("mailto:a@b.c").ok?)
   end
@@ -25,7 +26,7 @@ describe("URL agrees on both backends") do
   end
 
   it("requires a host") do
-    assert(URL.parse("file:///etc/passwd").error.map { |e| e.kind } == Just(InvalidSyntax))
+    assert(URL.parse("file:///etc/passwd").error.map { |e| e.kind } == Just(MissingAuthority))
     assert(URL.build("https", "", [], Query.from([])).error.map { |e| e.kind } == Just(MissingAuthority))
   end
 
