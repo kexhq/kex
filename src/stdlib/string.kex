@@ -7,6 +7,11 @@
 # +String+, while +first+ and +last+ return a +Char+. Use +chars+ to get a
 # +[Char]+.
 #
+# Every String function works on codepoints, on both backends: +count+,
+# +at+, +indexOf+, +contains?+, +split+ and +replace+ all see an +e+ followed
+# by a combining accent as two characters. Only +graphemeCount+
+# counts what a reader sees as one character.
+#
 #   let line = "  Hello, World  "
 #   line.trim.lowerCase.split(", ")   # => ["hello", "world"]
 #   line.trim.take(5)                 # => "Hello"

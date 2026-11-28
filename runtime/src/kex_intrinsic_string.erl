@@ -135,9 +135,13 @@ split(S) -> [<<C/utf8>> || C <- unicode:characters_to_list(S)].
 %% so this clause is unreachable without it.
 split(S, {'Regex.Regex', _} = Regex) -> kex_intrinsic_regex:split(S, Regex, 0);
 %% An empty separator is the string form of `.chars` — one part per character,
-%% the same answer `split/1` gives. `string:split/3` returns the whole string
-%% for it instead, which is where the walker and BEAM disagreed.
+%% the same answer `split/1` gives.
 split(S, <<>>) -> split(S);
+%% By codepoint, as every String function counts. `string:split/3` works on
+%% grapheme clusters, so a combining mark or the `\r` of a `\r\n` pair hid a
+%% separator the walker found. Both sides are valid UTF-8, so a byte match
+%% can only start and end on codepoint boundaries.
+split(S, Sep) when is_binary(S), is_binary(Sep) -> binary:split(S, Sep, [global]);
 split(S, Sep) -> string:split(S, Sep, all).
 
 %% Global literal replacement. Empty pattern follows Ruby's boundary
@@ -156,5 +160,9 @@ replace(S, Pattern, Replacement) ->
 'endsWith?'(S, Suf) ->
     Sz = byte_size(Suf),
     byte_size(S) >= Sz andalso binary:part(S, byte_size(S) - Sz, Sz) =:= Suf.
-%% contains?/2 — substring search (string:find returns nomatch when absent).
+%% contains?/2 — substring search by codepoint, the unit `indexOf` uses.
+%% `string:find/2` matches grapheme clusters, so `"e\x{301}"` did not
+%% contain `"e"` on BEAM while its `indexOf("e")` was `Just(0)`.
+'contains?'(_S, <<>>) -> true;
+'contains?'(S, Sub) when is_binary(S), is_binary(Sub) -> binary:match(S, Sub) =/= nomatch;
 'contains?'(S, Sub) -> string:find(S, Sub) =/= nomatch.
