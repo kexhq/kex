@@ -257,6 +257,53 @@ make Optional<X>, implement: Optionable, Functor, Bindable, Monad, Applicable do
   filter :> (X -> Bool) -> X?
   let filter(@None, _) = None
   let filter(@Just(x), pred) = pred(x) then Just(x) else None
+
+  # Returns the wrapped value, or what +block+ computes when there is none.
+  # The block runs only on +None+, so the default may be costly to build or
+  # have effects, which +or+'s argument, evaluated first, cannot.
+  #
+  # @param block [Block<X>] computes the default
+  # @return [X] the wrapped value, or the block's result
+  #
+  # @example
+  #   Just(1).orElse { 0 }   # => 1
+  #   None.orElse { 0 }      # => 0
+  #
+  # @example A default worth computing only when needed
+  #   cache.get(key).orElse { expensiveLookup(key) }
+  orElse :> Block<X> -> X
+  let orElse(@Just(x), _) = x
+  let orElse(@None, block) = block()
+
+  # Returns this optional when it holds a value, and +other+ otherwise: the
+  # first of two places to look that has an answer.
+  #
+  # @param other [X?] the fallback optional
+  # @return [X?] this value, or +other+
+  #
+  # @example
+  #   Just(1).otherwise(Just(2))   # => Just(1)
+  #   None.otherwise(Just(2))      # => Just(2)
+  #   None.otherwise(None)         # => None
+  otherwise :> X? -> X?
+  let otherwise(@Just(x), _) = Just(x)
+  let otherwise(@None, other) = other
+
+  # Converts to a +Result+, with +error+ standing in for a missing value: the
+  # counterpart of +Result+'s +optional+.
+  #
+  # @param error [E] the error when there is no value
+  # @return [Result<X, E>] +Ok+ of the value, or +Error(error)+
+  #
+  # @example
+  #   Just(1).result("missing")   # => Ok(1)
+  #   None.result("missing")      # => Error("missing")
+  #
+  # @example Turning a lookup into a step of a +Result+ chain
+  #   ENV.get("PORT").result("PORT is not set").into { |raw| Integer.parse(raw).mapError(~message) }
+  result :> E -> Result<X, E>
+  let result(@Just(x), _) = Ok(x)
+  let result(@None, error) = Error(error)
 end
 
 make Result<X, E>, implement: Resultable do
@@ -397,6 +444,48 @@ make Result<X, E>, implement: Resultable do
   error :> E?
   let error(@Ok(_)) = None
   let error(@Error(e)) = Just(e)
+
+  # Keeps a success only when +pred+ accepts its value, and turns it into
+  # +Error(error)+ otherwise. An +Error+ stays as it is.
+  #
+  # @param pred [X -> Bool] the test the value must pass
+  # @param error [E] the error for a value that fails it
+  # @return [Result<X, E>] the same result, or +Error(error)+
+  #
+  # @example
+  #   Ok(4).filter("odd") { |n| n.even? }    # => Ok(4)
+  #   Ok(3).filter("odd") { |n| n.even? }    # => Error("odd")
+  #   Error("bad").filter("odd") { |n| n.even? }   # => Error("bad")
+  filter :> E -> (X -> Bool) -> Result<X, E>
+  let filter(@Error(e), _, _) = Error(e)
+  let filter(@Ok(x), error, pred) = pred(x) then Ok(x) else Error(error)
+
+  # Returns the success value, or what +f+ computes from the error. +f+ runs
+  # only on an +Error+.
+  #
+  # @param f [E -> X] computes a value from the error
+  # @return [X] the success value, or +f(e)+
+  #
+  # @example
+  #   Ok(1).orElse { |e| 0 }                  # => 1
+  #   Error("bad").orElse { |e| e.count }     # => 3
+  orElse :> (E -> X) -> X
+  let orElse(@Ok(x), _) = x
+  let orElse(@Error(e), f) = f(e)
+
+  # Tries +f+ on an error, which may succeed or fail in turn; a success is
+  # left alone. The error-side counterpart of +into+.
+  #
+  # @param f [E -> Result<X, F>] the recovery step
+  # @return [Result<X, F>] the same success, or what +f+ returns
+  #
+  # @example
+  #   Error("missing").recover { |e| Ok(0) }    # => Ok(0)
+  #   Error("missing").recover { |e| Error("still ${e}") }   # => Error("still missing")
+  #   Ok(1).recover { |e| Ok(0) }               # => Ok(1)
+  recover :> (E -> Result<X, F>) -> Result<X, F>
+  let recover(@Ok(x), _) = Ok(x)
+  let recover(@Error(e), f) = f(e)
 end
 
 # Makes +Result+ a +Functor+, +Bindable+, +Monad+ and +Applicable+ over its
@@ -468,11 +557,10 @@ make Validation<X, E> do
   # @return [Result<X, [E]>] the value, or every failure
   #
   # @example
-  #   Invalid(["a", "b"]).toResult   # => Error(["a", "b"])
-  let toResult -> Result<X, [E]> = match this do
-    Valid(x) => Ok(x)
-    Invalid(errors) => Error(errors)
-  end
+  #   Invalid(["a", "b"]).result   # => Error(["a", "b"])
+  result :> Result<X, [E]>
+  let result(@Valid(x)) = Ok(x)
+  let result(@Invalid(errors)) = Error(errors)
 end
 
 make Validation<_, E>, implement: Functor, Applicable do

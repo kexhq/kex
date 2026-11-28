@@ -67,7 +67,10 @@ end
   `config.get("port").map(~clean).or("8080")`.
 - `.or(default)` takes a plain value. `.or(None)`, `.or(Just(x))` and
   `.or { ... }` are all wrong: the argument is the answer itself, and it is
-  never called.
+  never called. For a default worth computing only when needed, use
+  `.orElse { ... }`; for a second optional to fall back on, `.otherwise(other)`.
+- `opt.result(error)` turns an optional into a result, and `result.optional`
+  goes the other way.
 - `.try` works on optionals and results alike, inside a function that can
   itself fail or that ends in a `rescue`, in a `make` block as anywhere else.
 - `result.map { |x| ... }` changes a success and passes a failure on;
