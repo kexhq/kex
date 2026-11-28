@@ -1,15 +1,21 @@
 # kex: skip-wasm
+# A `@_` receiver pattern matches every value of the type.
+make Integer do
+  let sign?(@_) = true
+end
+
+make Float do
+  let sign?(@_) = true
+end
+
 main do
   (0..8).each do |n|
-    assert(n.truthy?, "should be truthy")
+    assert(n.sign?, "should match")
   end
 
-  assert(0.truthy?, "0 should be truthy")
-  assert(1.0.truthy?, "1.0 should be truthy")
-  assert(0.0.truthy?, "0.0 should be truthy")
+  assert(0.sign?, "0 should match")
+  assert(1.0.sign?, "1.0 should match")
+  assert(0.0.sign?, "0.0 should match")
 
-  assert(None.falsy?, "None should be falsy")
-  assert(false.falsy?, "false should be falsy")
-
-  IO.printLine("All integers and non-NaN floats are truthy, as expected.")
+  IO.printLine("Every Integer and Float matches `@_`, as expected.")
 end

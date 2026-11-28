@@ -209,7 +209,7 @@ patternMismatch(Where, Value) ->
     Shown = unicode:characters_to_binary(kex_io:inspect_plain(Value)),
     erlang:error(<<Where/binary, "runtime error: pattern mismatch — got "/utf8, Shown/binary>>).
 
-%% Kex truthiness (Crystal semantics, see src/stdlib/truthyable.kex): only
+%% Kex truthiness (Crystal semantics): only
 %% `false`, `None` and `()` are falsy — every other value is truthy. The tree
 %% walker has always worked this way; without this the BEAM predicates below
 %% demanded a real boolean and died with `bad_filter`/`case_clause` on a block

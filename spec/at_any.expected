@@ -1,1 +1,1 @@
-All integers and non-NaN floats are truthy, as expected.
+Every Integer and Float matches `@_`, as expected.

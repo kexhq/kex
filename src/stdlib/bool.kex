@@ -1,0 +1,17 @@
+# Functions on +true+ and +false+.
+make Bool do
+  # Returns the negation of this boolean, the same as +!flag+.
+  #
+  # It reads better than +!+ at the end of a chain.
+  #
+  # @return [Bool] +false+ for +true+, and +true+ for +false+
+  #
+  # @example
+  #   true.not    # => false
+  #   false.not   # => true
+  #
+  # @example At the end of a chain
+  #   book.borrowed?.not
+  not :> Bool
+  let not = !this
+end

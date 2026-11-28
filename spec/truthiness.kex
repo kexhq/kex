@@ -2,8 +2,8 @@
 # Kex truthiness, Crystal semantics: only `false`, `None` and `()` are falsy.
 # Everything else — 0, "", [], {}, Ok(_), Just(_) — is truthy.
 #
-# `src/stdlib/truthyable.kex` states the rule and the tree walker has always
-# implemented it. BEAM matched `true`/`false` LITERALLY, so anything else in
+# The tree walker has always implemented this rule (the checker demands a Bool
+# condition, hence `no-check`). BEAM matched `true`/`false` LITERALLY, so anything else in
 # condition position crashed rather than being tested:
 #
 #   if Ok(1) then ... end          -> {case_clause,{'Ok',1}}

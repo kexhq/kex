@@ -20,8 +20,7 @@ inline constexpr std::array<std::string_view, 15> kPreludeTier0 = {
     "stream.kex",  "feed.kex",       "system.kex",   "test.kex",      "tagged_validation.kex",
 };
 inline constexpr std::array<std::string_view, 7> kPreludeTier1 = {
-    "atom.kex",   "binary.kex", "blankable.kex",  "env.kex",
-    "number.kex", "string.kex", "truthyable.kex",
+    "atom.kex", "binary.kex", "blankable.kex", "env.kex", "number.kex", "string.kex", "bool.kex",
 };
 inline constexpr std::array<std::string_view, 2> kPreludeTier2 = {
     "enumerable.kex",

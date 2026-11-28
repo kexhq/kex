@@ -22,9 +22,9 @@ describe("assertion helpers") do
     Assert.notEqual(1, 2)
   end
 
-  it("checks truthiness") do
-    Assert.truthy(true)
-    Assert.falsy(false)
+  it("refutes a false condition") do
+    Assert.refute(false)
+    Assert.refute(1 > 2)
   end
 
   it("checks optional variants") do

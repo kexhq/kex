@@ -2,9 +2,9 @@
 #
 # The prelude holds everyday values and operations (+List+, +Map+, +String+,
 # +Math+, +IO+), the protocols the language itself relies on (+Enumerable+,
-# +Truthyable+, +Errorable+), and core runtime services such as processes and
-# time. That is why +.map+, conditions and +.try+ work without importing the
-# traits that define them.
+# +Comparable+, +Showable+), and core runtime services such as processes and
+# time. That is why +.map+, +<+ and +inspect+ work without importing the traits
+# that define them.
 #
 # Every prelude name is in scope in every program, so a module belongs here
 # only when most code needs it or the language depends on it. A module stays
@@ -58,6 +58,6 @@ using Duration
 using DateFormat
 using Test
 using TaggedValidation
-using Truthyable
+using Bool
 using Type
 using Units

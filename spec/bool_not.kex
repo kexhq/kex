@@ -2,8 +2,8 @@
 #
 # `!flag` was the only spelling, so anything that ended in a boolean had to be
 # wrapped from the front: `!FS.File.exists?(path)` rather than
-# `FS.File.exists?(path).not`. `Truthyable`'s `falsy?` and `Option`'s `set?`
-# covered the cases around it, but negating a plain `Bool` had no direct
+# `FS.File.exists?(path).not`. `Option`'s `none?` covered the
+# case around it, but negating a plain `Bool` had no direct
 # spelling (rodolfo docs/kex-issues.md #9).
 record Book do
   title : String
@@ -21,10 +21,8 @@ main do
   IO.printLine("${(1 == 2).not}")
   IO.printLine("${[1, 2].empty?.not}")
 
-  # Agrees with the prefix operator and with `falsy?`, which answers the same
-  # question for any Truthyable value rather than only for a Bool.
+  # Agrees with the prefix operator.
   IO.printLine("${false.not == !false}")
-  IO.printLine("${false.not == false.falsy?}")
 
   # Usable as a condition, and as a value.
   if book.borrowed.not

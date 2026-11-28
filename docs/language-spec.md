@@ -2070,7 +2070,7 @@ end
 may be supplied: `assert(x > 0, "x must be positive")`.
 
 `Assert` helpers: `Assert.equal(a, b)`, `Assert.notEqual(a, b)`,
-`Assert.truthy(v)`, `Assert.falsy(v)`, `Assert.some(opt)`, `Assert.none(opt)`,
+`Assert.refute(cond)`, `Assert.some(opt)`, `Assert.none(opt)`,
 `Assert.ok(result)`, `Assert.error(result)`.
 
 `before` / `after` run per-test by default; `before(:all)` / `after(:all)` run
@@ -2089,7 +2089,7 @@ can extend types with new functions but cannot redefine prelude functions.
 The prelude is built on several core traits. `Enumerable` provides `map`,
 `filter`, `each`, `reduce`, `find`, `any?`, `all?`, `into`, `collect`, and
 `count(pred)` to any type that supplies a `reduce`. `Blankable` provides
-`blank?`/`present?`. `Truthyable` provides `truthy?`/`falsy?`.
+`blank?`/`present?`. Conditions take a `Bool`; there is no truthiness trait.
 
 ### 23.1 String
 
@@ -2252,7 +2252,7 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 | `times(f)` | Call `f` with `0..self-1` |
 | `floor`, `ceil`, `round` | No-ops on Integer (return `Integer`) |
 
-**Float** (implements `Blankable`, `Truthyable`):
+**Float** (implements `Blankable`):
 
 | Function | Description |
 |---|---|
@@ -2650,18 +2650,6 @@ List, Map.
 trait Blankable do
   blank? :> Bool          # required
   present? = !this.blank? # default
-end
-```
-
-### Truthyable
-
-Crystal-style truthiness (`false`, `None`, `()` are falsy). There is no NaN to
-consider: a `Float` is always finite (see [Types](types.md)).
-
-```
-trait Truthyable do
-  truthy? :> Bool         # required
-  falsy? = !this.truthy?  # default
 end
 ```
 
