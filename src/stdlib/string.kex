@@ -97,11 +97,6 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   uniq :> String
   let uniq = Kex.Intrinsic.String.fromChars(Kex.Intrinsic.List.uniq(this.chars))
 
-  # A String is its own type, not a [Char], so the sequence functions below are
-  # declared here instead of coming from List: `take`/`drop`/`sort` return a
-  # String, `first`/`last` a Char. The List intrinsics they call understand the
-  # String representation.
-
   # Returns the first character, or +None+ when the string is empty.
   #
   # @return [Char?] the first character, or +None+
