@@ -28,8 +28,8 @@ main do
   IO.printLine((-7.9).to(Integer))
 
   # An Integer no Float holds has no Float, as 1e999 has none.
-  IO.inspect(2.pow(1100).to(Float))
-  IO.inspect(2.pow(1000).to(Float).present?)
+  IO.printLine((2.pow(1100).to(Float)).inspected)
+  IO.printLine((2.pow(1000).to(Float).present?).inspected)
 
   # Hypot scales instead of squaring, so it does not overflow.
   IO.printLine(Math.hypot(1.0e200, 1.0e200))

@@ -1,7 +1,7 @@
-Just("1000.0 m/s") : Optional<String>
-Just("10.0 m/s") : Optional<String>
-Just("8.333333333333334 m/s") : Optional<String>
-Just("1000.0 m/s^2") : Optional<String>
+Just("1000.0 m/s")
+Just("10.0 m/s")
+Just("8.333333333333334 m/s")
+Just("1000.0 m/s^2")
 3.0-0.0i
 3.0+0.0i
 3-4i
