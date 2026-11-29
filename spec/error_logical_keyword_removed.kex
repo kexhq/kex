@@ -1,7 +1,6 @@
 # `and`/`or`/`not` are no longer operators — they're plain identifiers now,
-# so using them where an operator was expected fails (here: as an undefined
-# variable reference, since `and` just becomes the start of the next bare
-# statement instead of continuing the expression).
+# so using them where an operator was expected fails: `and` would start a
+# second statement on the binding's line, which is a parse error.
 main do
   let x = true and false
   IO.printLine(x)

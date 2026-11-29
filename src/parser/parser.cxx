@@ -314,6 +314,37 @@ auto Parser::syncToStatement() -> void {
     }
 }
 
+auto Parser::endBindingValue() -> void {
+    // A binding's value is one expression: `let (w, _) = r r.float()` bound the
+    // pattern to `r` and ran `r.float()` as a separate statement. Several
+    // statements share a line only inside a block (`do a () end`, `{ a; b }`),
+    // never after a binding. The line must end here, or the construct around
+    // the binding close.
+    if (atEnd() || m_pos == 0) {
+        return;
+    }
+    switch (peek().type) {
+        case TokenType::Newline:
+        case TokenType::End:
+        case TokenType::Rescue:
+        case TokenType::Else:
+        case TokenType::Elif:
+        case TokenType::RBrace:
+        case TokenType::RParen:
+        case TokenType::RBracket:
+        case TokenType::Comma:
+        case TokenType::Eof: return;
+        default: break;
+    }
+    if (peek().location.line != m_tokens[m_pos - 1].location.line) {
+        return;
+    }
+    report(
+        diag::Code::ExpectedToken, currentLocation(),
+        {{"expected", "a new line after the binding's value"}, {"found", foundText()}});
+    syncToStatement();
+}
+
 // ===== Program =====
 
 auto Parser::parseProgram() -> ast::Program {
@@ -3845,6 +3876,7 @@ auto Parser::parseLetExpr() -> ast::ExprPtr {
     }
     expect(TokenType::Equals, diag::Code::ExpectedEqualsInLetBinding);
     auto value = parseExpr();
+    endBindingValue();
 
     expr->kind = ast::LetExpr{std::move(pattern), std::move(value), std::move(declaredType)};
     return expr;
@@ -3877,6 +3909,7 @@ auto Parser::parseVarExpr() -> ast::ExprPtr {
 
     expect(TokenType::Equals, diag::Code::ExpectedEqualsInVarBinding);
     auto value = parseExpr();
+    endBindingValue();
 
     expr->kind = ast::VarExpr{std::move(pattern), std::move(value), std::move(declaredType)};
     return expr;
