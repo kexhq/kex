@@ -1,0 +1,22 @@
+# A make block for a record declared in a module, written inside that module,
+# serves calls from outside it. #951's check of a registered method that
+# refuses a call first counted this `getLine` as one, and reported
+# "record `Outer.Tcp.Conn` has no field `getLine`". Found by the metamorphic
+# relation "make target written from its module".
+module Outer do
+  module Tcp do
+    record Conn do
+      id : Integer = 0
+    end
+
+    let open(id: Integer) -> Conn = Conn { id: id }
+  end
+
+  make Outer.Tcp.Conn do
+    let getLine -> String? = Just("line ${@id}")
+  end
+end
+
+main do
+  IO.printLine(Outer.Tcp.open(5).getLine.or("none"))
+end

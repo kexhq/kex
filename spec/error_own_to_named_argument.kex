@@ -1,0 +1,16 @@
+# A program's own `to` on a built-in type adds to the generic conversions, and
+# a call none of them takes is still an error. Beside `to(String, fmt: Fmt)`,
+# `255.to(String, radix: "kex")` was typed as unknown and checked clean, and
+# BEAM then failed with badarg. Found by the metamorphic fuzzer changing
+# `radix: 16` to `radix: "kex"` in spec/make_to_keeps_conversions.kex.
+record Fmt do
+  pattern : String
+end
+
+make Integer do
+  let to(String, fmt: Fmt) -> String? = Just("${this} as ${fmt.pattern}")
+end
+
+main do
+  IO.inspect(255.to(String, radix: "kex"))
+end

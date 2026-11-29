@@ -9891,20 +9891,50 @@ auto TypeChecker::checkCallCore(
             // generic receiver (`Qty<A>` for `make Qty<D>`) takes the
             // argument without being equal to it: `q2.plus(q3)` with two
             // different `D`s was waved through.
+            const auto takesReceiver = [&](const Signature& sig) {
+                if (sig.params.empty()) {
+                    return false;
+                }
+                const auto candidate = resolve(sig.params.front());
+                if (typesEqual(candidate, receiverArg)) {
+                    return true;
+                }
+                const auto* own = std::get_if<NamedType>(&candidate->kind);
+                const auto* given = std::get_if<NamedType>(&receiverArg->kind);
+                return own && given && own->name == given->name &&
+                       argMatchesParam(receiverArg, candidate);
+            };
             bool receiverAlreadyCandidate =
                 std::any_of(arityMatches.begin(), arityMatches.end(), [&](const Signature* sig) {
-                    if (sig->params.empty()) {
-                        return false;
-                    }
-                    const auto candidate = resolve(sig->params.front());
-                    if (typesEqual(candidate, receiverArg)) {
+                    return takesReceiver(*sig);
+                });
+            // Registered but not among `arityMatches`, because it does not take
+            // these arguments, is no gap either: `255.to(String, radix: "x")`
+            // beside a program's own `to(String, fmt: Fmt)` was waved through as
+            // Unknown, and BEAM then failed with badarg.
+            // Only one that refuses them counts: a method that would take the call
+            // but is merely out of the candidates' reach (a `make Outer.Tcp.Conn`
+            // inside `module Outer`, called from `main`) is still the gap.
+            const auto refuses = [&](const Signature& sig) {
+                if (!takesReceiver(sig)) {
+                    return false;
+                }
+                if (sig.params.size() != argTypes.size()) {
+                    return true;
+                }
+                for (size_t i = 1; i < argTypes.size(); ++i) {
+                    if (!argMatchesParam(argTypes[i], resolve(sig.params[i]))) {
                         return true;
                     }
-                    const auto* own = std::get_if<NamedType>(&candidate->kind);
-                    const auto* given = std::get_if<NamedType>(&receiverArg->kind);
-                    return own && given && own->name == given->name &&
-                           argMatchesParam(receiverArg, candidate);
-                });
+                }
+                return false;
+            };
+            if (const auto registered = m_methodSignatures.find(name);
+                registered != m_methodSignatures.end()) {
+                receiverAlreadyCandidate =
+                    receiverAlreadyCandidate ||
+                    std::any_of(registered->second.begin(), registered->second.end(), refuses);
+            }
             // The block's method must also take this many arguments:
             // `this.sum()` against `let sum(books)` is no call to it, and
             // waving it through let the backends pick different methods.
