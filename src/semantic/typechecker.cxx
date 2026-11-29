@@ -728,6 +728,58 @@ auto TypeChecker::check(
             }
         }
 
+        // A top-level `make` or trait providing a function, under a key no
+        // function name can have. A function calling one is checked after the
+        // block that defines it, so the call meets the parameter types its
+        // body inferred: checked first, `w.pick { |c| c }` met `pick(pred) =
+        // pred()` with `pred` still open and passed (kexhq/kex#929's fuzz).
+        const auto itemKey = [](size_t index) { return "#" + std::to_string(index); };
+        std::unordered_map<std::string, std::vector<size_t>> providers;
+        std::map<size_t, std::vector<const ast::FunctionDef*>> provided;
+        const auto provide = [&](const ast::FunctionDef* fn, size_t index) {
+            if (fn) {
+                provided[index].push_back(fn);
+                auto& indices = providers[fn->name];
+                if (indices.empty() || indices.back() != index) {
+                    indices.push_back(index);
+                }
+            }
+        };
+        for (size_t i = 0; i < program.items.size(); i++) {
+            if (const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&program.items[i]);
+                make && *make) {
+                for (const auto& member : (*make)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    } else if (const auto* block =
+                                   std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&member);
+                               block && *block) {
+                        for (const auto& inner : (*block)->items) {
+                            if (const auto* fn =
+                                    std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                                provide(fn->get(), i);
+                            }
+                        }
+                    }
+                }
+            } else if (const auto* trait =
+                           std::get_if<std::unique_ptr<ast::TraitDef>>(&program.items[i]);
+                       trait && *trait) {
+                for (const auto& member : (*trait)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    }
+                }
+            }
+        }
+        const auto dependOnProviders = [&](const std::string& name, std::set<std::string>& out) {
+            if (const auto found = providers.find(name); found != providers.end()) {
+                for (const auto index : found->second) {
+                    out.insert(itemKey(index));
+                }
+            }
+        };
+
         // Collect direct call-dependencies for each FunctionDef.
         // Only user-defined function names are tracked; imported package
         // functions are outside this compilation unit and need no ordering.
@@ -740,6 +792,7 @@ auto TypeChecker::check(
                     if (topLevelValues.count(call->name)) {
                         out.insert(valueKey(call->name));
                     }
+                    dependOnProviders(call->name, out);
                 } else if (const auto* tagged = std::get_if<ast::TaggedLiteral>(&e.kind)) {
                     if (userFns.count(tagged->tag)) {
                         out.insert(tagged->tag);
@@ -748,6 +801,7 @@ auto TypeChecker::check(
                     if (userFns.count(method->method)) {
                         out.insert(method->method);
                     }
+                    dependOnProviders(method->method, out);
                 } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
                     if (topLevelValues.count(id->name)) {
                         out.insert(valueKey(id->name));
@@ -789,6 +843,22 @@ auto TypeChecker::check(
             d.erase(valueKey(name));
             deps[valueKey(name)] = std::move(d);
             fnOrder.emplace_back(valueKey(name), index);
+        }
+        // A providing block is ordered only when a function reaches it, so
+        // the rest keep their place after the functions.
+        for (const auto& [index, fns] : provided) {
+            std::set<std::string> d;
+            for (const auto* fn : fns) {
+                for (const auto& clause : fn->clauses) {
+                    for (const auto& ex : clause.body) {
+                        if (ex) {
+                            collectCalls(*ex, d);
+                        }
+                    }
+                }
+            }
+            d.erase(itemKey(index));
+            deps[itemKey(index)] = std::move(d);
         }
         // Source order among the nodes, so diagnostics come in the order written.
         std::stable_sort(fnOrder.begin(), fnOrder.end(), [](const auto& left, const auto& right) {
@@ -833,6 +903,13 @@ auto TypeChecker::check(
                 // Once, however many names its pattern binds.
                 if (valuesChecked.insert(value->second).second) {
                     checkTopLevel(program.items[value->second]);
+                }
+                continue;
+            }
+            if (name.starts_with('#')) {
+                const auto index = std::stoul(name.substr(1));
+                if (valuesChecked.insert(index).second) {
+                    checkTopLevel(program.items[index]);
                 }
                 continue;
             }
