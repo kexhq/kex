@@ -1299,8 +1299,10 @@ let typeCrash?(Error(_))  = false
 # A failure of the program itself, which says nothing about the checker: a
 # failing `assert` (a mutation can make one fail, `Just(None)` as `None`),
 # printed as "Error: assertion failed" on both backends; a division by zero
-# (`number as 0` makes a divisor 0, and no type rules that out).
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero"]
+# (`number as 0` makes a divisor 0, and no type rules that out); a recursion
+# that no longer ends (`n + 1` as `n - 1`), which overflows the walker's stack
+# while BEAM runs until the timeout.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
 
