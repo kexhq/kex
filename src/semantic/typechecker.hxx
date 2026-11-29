@@ -575,6 +575,9 @@ private:
     // top-level value, a function in reach, a sibling of the `make` block
     // being checked, or a function a `using` brings in.
     auto bareNameDeclared(const std::string& name) const -> bool;
+    // Whether a `~name` passed as an argument could name something besides a
+    // function: a trait's required or default method, or a record field.
+    auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
     // Reports a bare type name that names only `unreached` (imported types

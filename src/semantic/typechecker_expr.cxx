@@ -706,6 +706,17 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
                     ? freshTypeVar()
                     : pt);
         }
+        // A name no function, make function, trait or record field has is
+        // reported as the capture written alone is: passed as an argument,
+        // `either(~toString, …)` checked clean and failed at run time.
+        if (m_importedInterfaces && std::islower(static_cast<unsigned char>(ce->name.front())) &&
+            !lookupVar(ce->name) && !bareNameDeclared(ce->name) &&
+            !m_methodSignatures.contains(ce->name) &&
+            !m_importedInterfaces->receiverFunctions.count(ce->name) &&
+            importedCandidateSignatures(ce->name).empty() && !captureNameKnown(ce->name)) {
+            reportUndefined("function", ce->name, blockExpr.location);
+            return Type::func(std::move(paramTypes), Type::unknown());
+        }
         auto resultType = checkCall(
             ce->name, paramTypes, blockExpr.location,
             /*isMethodCall=*/false);

@@ -10077,6 +10077,33 @@ auto TypeChecker::bareFunctionReachable(const std::string& name) const -> bool {
     return reached && !reached->empty();
 }
 
+auto TypeChecker::captureNameKnown(const std::string& name) const -> bool {
+    for (const auto& [_, trait] : m_traits.all()) {
+        for (const auto& required : trait.requiredMethods) {
+            if (required.name == name) {
+                return true;
+            }
+        }
+        if (std::find(trait.defaultMethods.begin(), trait.defaultMethods.end(), name) !=
+            trait.defaultMethods.end()) {
+            return true;
+        }
+    }
+    for (const auto& [_, fields] : m_recordFields) {
+        if (fields.count(name)) {
+            return true;
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [_, fields] : m_importedInterfaces->recordFieldNames) {
+            if (fields.count(name)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
     if (!m_declarationsRegistered) {
         return true;
