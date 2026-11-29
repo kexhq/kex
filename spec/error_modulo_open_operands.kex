@@ -1,0 +1,11 @@
+# `%` is Integer remainder only. With operands the checker cannot see yet, as
+# in a function without annotations, it used to bind them to Number, so a call
+# with Floats checked clean and then failed on both backends ("modulo requires
+# integers" / `badarith`). Found by the metamorphic fuzzer swapping `/` for `%`
+# in spec/safeDiv.kex.
+let remainder(a, b) = a % b
+
+main do
+  IO.printLine(remainder(7, 2).to(String))
+  IO.printLine(remainder(7.5, 2.0).to(String))
+end

@@ -4209,7 +4209,12 @@ auto TypeChecker::inferBinaryOp(
                 case TokenType::Slash:
                 case TokenType::Percent:
                 case TokenType::Caret: {
-                    auto nc = Type::constrained("N", "Number");
+                    // `%` is Integer remainder only (#889): an operand still open is
+                    // an Integer, so `let safeDiv(a, b) = Ok(a % b)` called with Floats
+                    // is refused at the call rather than failing when run (found by
+                    // `make fuzz-metamorphic`).
+                    auto nc = op == TokenType::Percent ? Type::integer()
+                                                       : Type::constrained("N", "Number");
                     if (int id = varId(lhs); id >= 0) {
                         unifyVar(id, nc);
                     }
@@ -4401,6 +4406,15 @@ auto TypeChecker::inferBinaryOp(
             // (the walker "modulo requires integers", BEAM `badarith`), so
             // `5.5 % 2.0` checked clean and failed when run (found by `make
             // fuzz-metamorphic`).
+            // A `Number` may be a Float, so it is no Integer either:
+            // `safeDiv : Number -> Number -> ...` doing `a % b` checked clean, and
+            // failed when called with Floats.
+            if (op == TokenType::Percent && (isNumberBound(lhs) || isNumberBound(rhs))) {
+                error(
+                    diag::Code::ModuloRequiresIntegers, loc,
+                    {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (op == TokenType::Percent && (leftIsFloat || rightIsFloat) &&
                 (leftIsFloat || leftIsInt) && (rightIsFloat || rightIsInt)) {
                 error(

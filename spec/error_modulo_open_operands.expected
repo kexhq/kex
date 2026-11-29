@@ -1,0 +1,7 @@
+spec/error_modulo_open_operands.kex:10:26: [KEXET-0491]: Error, `remainder` expects argument 1 to be Integer, but got Float
+
+remainder : Integer -> Integer -> Integer
+   |
+10 |   IO.printLine(remainder(7.5, 2.0).to(String))
+   |                          ^^^ this has type Float
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
