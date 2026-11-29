@@ -2070,7 +2070,7 @@ end
 may be supplied: `assert(x > 0, "x must be positive")`.
 
 `Assert` helpers: `Assert.equal(a, b)`, `Assert.notEqual(a, b)`,
-`Assert.refute(cond)`, `Assert.some(opt)`, `Assert.none(opt)`,
+`Assert.truthy(cond)`, `Assert.falsy(cond)`, `Assert.some(opt)`, `Assert.none(opt)`,
 `Assert.ok(result)`, `Assert.error(result)`.
 
 `before` / `after` run per-test by default; `before(:all)` / `after(:all)` run

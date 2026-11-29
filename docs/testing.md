@@ -122,7 +122,7 @@ Calls must be parenthesized — `describe("name") do`, not `describe "name" do` 
 - `it(name) do ... end` — runs a test case. Any exception escaping the block — a failed `assert`, or an ordinary bug in the code under test — marks it failed and prints the message, without aborting the rest of the suite.
 - `before { ... }` / `after { ... }` — per-test setup and guaranteed cleanup; `:each` is the optional default scope, while `before(:all)` / `after(:all)` run once per group.
 - `assert(condition)` / `assert(condition, message)` — throws if `condition` is `false` (caught by the enclosing `it`; outside of `it`, it's just an ordinary uncaught error).
-- `Assert.equal`, `Assert.notEqual`, `Assert.refute`, `Assert.some`, `Assert.none`, `Assert.ok`, and `Assert.error` — focused assertions with clearer failures.
+- `Assert.equal`, `Assert.notEqual`, `Assert.truthy`, `Assert.falsy`, `Assert.some`, `Assert.none`, `Assert.ok`, and `Assert.error` — focused assertions with clearer failures.
 
 A summary line (`N passed, M failed`) prints once, at the end of the program, only if at least one `it` ran.
 
