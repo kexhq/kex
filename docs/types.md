@@ -22,7 +22,7 @@ c == "e"                     # false — Char is not a String
 "hi".chars                   # ['h', 'i'] — converts String -> [Char]
 ['h', 'i'].join("")          # "hi"       — converts [Char] -> String
 'a'.string                   # "a"        — converts Char   -> String
-IO.printLine(['h', 'i'])     # prints "[h, i]" — it is a list
+IO.printLine(['h', 'i'])     # prints "['h', 'i']" — it is a list
 ```
 
 The generic `to` conversion returns an optional: `None` means the value cannot

@@ -272,7 +272,7 @@ main do
   IO.printLine([incoming].map { |opening| opening.id })
 end
 )KEX"}},
-                "/x\n[false]\n[i]\n");
+                "/x\n[false]\n[\"i\"]\n");
         });
     });
 
@@ -361,7 +361,7 @@ let fields(text: String) -> [String] = Env { raw: text }.formFields
   IO.printLine(App.Forms.fields("a,b"))
 end
 )KEX"}},
-                "[a, b]\n");
+                "[\"a\", \"b\"]\n");
         });
         it("passes a foul method its context", []() {
             expectOnBothBackends(

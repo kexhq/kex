@@ -12,7 +12,7 @@ Error("unknown field \"mail\" for User")
 :"say\""
 :plain
 Point { y: 2, x: 1, label: "p" }
-Point { y: 2, x: 1, label: q }
+Point { y: 2, x: 1, label: "q" }
 Type { name: "Integer", args: [], pure?: true }
 Ok(())
 ["x", 1] : [String | Integer]

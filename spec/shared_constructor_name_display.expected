@@ -1,8 +1,8 @@
-Error(InvalidEscape(x, 2))
+Error(InvalidEscape("x", 2))
 Error(InvalidEscape("x", 2))
 Error(ReadFailed)
 Error(ReadFailed)
-Error(ReadFailed(/nonexistent/kex-spec))
+Error(ReadFailed("/nonexistent/kex-spec"))
 Mark(1, 2) Mark
 Shape
 Right.Other

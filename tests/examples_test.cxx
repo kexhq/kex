@@ -224,23 +224,31 @@ int main() {
         });
         it("template_stdlib.kex", []() {
             auto output = runFile("examples/template_stdlib.kex");
-            assertTrue(output.find("tags: Tags([changelog, public])") != std::string::npos, output);
-            assertTrue(output.find("title: Scalar(Release notes)") != std::string::npos, output);
             assertTrue(
-                output.find("TemplateParam { name: title, type: String }") != std::string::npos,
+                output.find(R"("tags": Tags(["changelog", "public"]))") != std::string::npos,
                 output);
             assertTrue(
-                output.find("TemplateParam { name: draft, type: Bool }") != std::string::npos,
+                output.find(R"("title": Scalar("Release notes"))") != std::string::npos, output);
+            assertTrue(
+                output.find(R"(TemplateParam { name: "title", type: "String" })") !=
+                    std::string::npos,
                 output);
             assertTrue(
-                output.find("TemplateParam { name: tags, type: [String] }") != std::string::npos,
+                output.find(R"(TemplateParam { name: "draft", type: "Bool" })") !=
+                    std::string::npos,
                 output);
-            assertTrue(output.find("Interpolate(title)") != std::string::npos, output);
-            assertTrue(output.find("Control(if draft)") != std::string::npos, output);
             assertTrue(
-                output.find("Comment(internal note, never rendered)") != std::string::npos, output);
+                output.find(R"(TemplateParam { name: "tags", type: "[String]" })") !=
+                    std::string::npos,
+                output);
+            assertTrue(output.find(R"(Interpolate("title"))") != std::string::npos, output);
+            assertTrue(output.find(R"(Control("if draft"))") != std::string::npos, output);
             assertTrue(
-                output.find("InterpolateRaw(tags.join(\", \"))") != std::string::npos, output);
+                output.find(R"(Comment("internal note, never rendered"))") != std::string::npos,
+                output);
+            assertTrue(
+                output.find(R"x(InterpolateRaw("tags.join(\", \")"))x") != std::string::npos,
+                output);
         });
         it("testing.kex", []() {
             // Rewritten to use real, parenthesized describe/it/assert
@@ -315,7 +323,7 @@ int main() {
             assertTrue(output.find("grade for 87: B") != std::string::npos);
             assertTrue(output.find("user: Sam, age 32") != std::string::npos);
             assertTrue(output.find("adults: 2") != std::string::npos);
-            assertTrue(output.find("names: [Alice, Bob, Charlie]") != std::string::npos);
+            assertTrue(output.find(R"(names: ["Alice", "Bob", "Charlie"])") != std::string::npos);
         });
 
         it("shorthand lambdas work", []() {

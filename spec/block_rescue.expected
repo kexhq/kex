@@ -1,4 +1,4 @@
-[ok 10, caught: division by zero, ok 5]
+["ok 10", "caught: division by zero", "ok 5"]
 [10, -1, 5]
 [10, -2]
 [1, 2, 3, 4, 5]

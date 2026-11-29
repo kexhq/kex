@@ -1234,7 +1234,7 @@ int main() {
                     "main do\n"
                     "  rawTag`hello`\n"
                     "end\n");
-            assertEqual(result->toString(), std::string("(hello, 0)"));
+            assertEqual(result->toString(), std::string(R"(("hello", 0))"));
         });
 
         it("evaluates parser-level interpolating backticks", []() {
@@ -1252,7 +1252,7 @@ int main() {
                     "main do\n"
                     "  inspectTag$`left ${40 + 2} right`\n"
                     "end\n");
-            assertEqual(result->toString(), std::string("([left ,  right], [42])"));
+            assertEqual(result->toString(), std::string(R"((["left ", " right"], [42]))"));
         });
 
         it("keeps escaped interpolation syntax literal", []() {

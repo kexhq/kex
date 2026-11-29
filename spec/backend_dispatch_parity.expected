@@ -25,13 +25,13 @@ local
 -1
 -2
 -- splitting on "" is the string form of .chars --
-[a, b, c]
-[h, é, é]
-[abc]
-[a, b]
+["a", "b", "c"]
+["h", "é", "é"]
+["abc"]
+["a", "b"]
 -- UFCS runs both ways --
 3
-[A, B]
+["A", "B"]
 -- a `?` parameter name --
 required
 -- ~f on a trait-constrained function --

@@ -783,20 +783,6 @@ to_string_bin(X) -> unicode:characters_to_binary(to_string(X)).
 %% Just/None match and warn that the failure branch is unreachable.
 to_string_optional(X) -> {'Just', to_string_bin(X)}.
 
-%% Internal: convert any Kex value to a printable charlist.
-% Nested elements (inside a List/Tuple/Map) use exactly the same to_string
-% recursively — NO quoting of nested strings — matching
-% src/interpreter/value.cxx's ListValue/TupleValue toString exactly (both
-% call element->toString(), the same unquoted convention, not a separate
-% "inspect"-style quoted rendering). A real, reproduced bug otherwise: this
-% used to have a separate format_value/1 with its own quoting logic for
-% nested strings, printing `["abcd"]` instead of the expected `[abcd]`
-% (spec/io_ops.kex), and `{Underscore,"wooo"}` (Erlang tuple syntax, quoted,
-% no spaces) instead of `(Underscore, wooo)` (Kex's own tuple syntax:
-% parens, comma-space, unquoted) — spec/my_starts_with.kex.
-% A Kex String is a UTF-8 binary and a Char is {'Char', N}, so [] is
-% unambiguously an empty LIST ("[]") and an [Int] is unambiguously a list of
-% numbers. A [Char] is a LIST too — it is not a String — so it prints as one.
 %% interpolate/1 — an interpolated string from its pieces: the literal text
 %% and each hole's `showValue`, both binaries, joined in one pass (kexhq/kex#671).
 %% It used to take every piece through to_string/1 first, which turns a binary
@@ -822,6 +808,7 @@ all_binaries(_) -> false.
 interpolation_piece(Piece) when is_binary(Piece) -> Piece;
 interpolation_piece(Piece) -> to_string(Piece).
 
+%% Internal: convert any Kex value to a printable charlist.
 to_string({'Range', {'Char', A}, {'Char', B}}) -> [$', A, $', $., $., $', B, $'];
 to_string({'Range', A, B}) -> to_string(A) ++ ".." ++ to_string(B);
 %% A stepped range shows as it is written: `(1..10).by(2)`.
@@ -829,8 +816,10 @@ to_string({'Range', A, B, Step}) ->
     "(" ++ to_string({'Range', A, B}) ++ ").by(" ++ integer_to_list(Step) ++ ")";
 to_string(X) when is_binary(X)  -> unicode:characters_to_list(X);
 to_string({'Char', C})          -> [C];
-to_string(X) when is_list(X) ->
-    "[" ++ lists:flatten(lists:join(", ", lists:map(fun to_string/1, X))) ++ "]";
+%% A compound value shows as it inspects: what it holds is written the way
+%% inspect writes it, strings in quotes (`["a"]`, `Error(Bad("x"))`). Only a
+%% value on its own shows as its text. The walker's Value::toString is the same.
+to_string(X) when is_list(X) -> inspect_plain(X);
 % Kex's None is capitalized at the source level (an UpperIdentifier, like
 % the interpreter's NoneValue prints as "None") — every other atom (Kex's
 % own lowercase :atoms, true/false) prints as its literal name, so this
@@ -858,71 +847,14 @@ to_string(X) when is_atom(X) ->
     end;
 to_string(X) when is_integer(X) -> integer_to_list(X);
 to_string(X) when is_float(X)   -> format_float(X);
-% Kex map syntax (matching the walker's MapValue::toString): `{ k: v, … }`,
-% and `{}` when empty. An atom key renders bare, the way a map literal
-% writes it. Note key ORDER can still differ from the walker — Erlang maps
-% don't preserve insertion order after put/delete.
-to_string(X) when map_size(X) =:= 0 -> "{}";
-to_string(X) when is_map(X)     ->
-    Pairs = [map_key_to_string(K) ++ ": " ++ to_string(V) || {K, V} <- lists:sort(maps:to_list(X))],
-    "{ " ++ lists:flatten(lists:join(", ", Pairs)) ++ " }";
-% A plain Kex Tuple (structural pairing, e.g. `(Underscore, rest)`) and a
-% prelude ADT variant with a payload (e.g. Just(1)) are BOTH just an
-% Erlang {Atom, Args...} tuple — genuinely indistinguishable by value alone
-% (same class of ambiguity as the Char/Integer and empty-list/empty-string
-% cases elsewhere in this file). Reserved prelude tags get "Tag(args)"
-% rendering (matching src/interpreter/value.cxx's VariantValue toString);
-% anything else falls to plain "(a, b, ...)" tuple rendering (matching
-% TupleValue toString) — this doesn't generalize to arbitrary user-defined
-% ADT tags used as a tuple's first element, but covers the tags that
-% actually appear from Kex's own prelude constructors.
+to_string(X) when is_map(X) -> inspect_plain(X);
 to_string({'Binary', Bin}) when is_binary(Bin) ->
     "#Binary<" ++ integer_to_list(byte_size(Bin)) ++ " bytes>";
-to_string(X) when is_tuple(X), tuple_size(X) >= 1,
-                   (element(1, X) =:= 'Just' orelse element(1, X) =:= 'Ok' orelse
-                    element(1, X) =:= 'Error' orelse element(1, X) =:= 'Some') ->
-    variant_string(X);
-% A registered record renders as `Name { field: value, … }` (fields in
-% declaration order, matching the walker); a registered payload-variant tag as `Tag(args)`;
-% anything else stays a plain Kex tuple `(a, b)`. The tag AND arity must
-% both match — `(Underscore, "wooo")`, a tuple whose head happens to be a
-% nullary variant VALUE, still renders as a tuple.
-to_string(X) when is_tuple(X), tuple_size(X) >= 1 ->
-    Tag = element(1, X),
-    Arity = tuple_size(X) - 1,
-    Recs = persistent_term:get(kex_display_records, #{}),
-    case is_atom(Tag) andalso maps:get(Tag, Recs, undefined) of
-        Fields when is_list(Fields), length(Fields) =:= Arity ->
-            Pairs = lists:zip([atom_to_list(F) || F <- Fields],
-                              lists:seq(2, tuple_size(X))),
-            Body = [F ++ ": " ++ to_string(element(I, X)) || {F, I} <- Pairs],
-            atom_to_list(Tag) ++ " { " ++ lists:flatten(lists:join(", ", Body)) ++ " }";
-        _ ->
-            case variant_metadata(Tag, Arity) of
-                {Arity, _Owner} -> variant_string(X);
-                Arity -> variant_string(X);
-                _ ->
-                    Parts = [to_string(E) || E <- tuple_to_list(X)],
-                    "(" ++ lists:flatten(lists:join(", ", Parts)) ++ ")"
-            end
-    end;
-to_string(X) when is_tuple(X)   ->
-    Parts = [to_string(E) || E <- tuple_to_list(X)],
-    "(" ++ lists:flatten(lists:join(", ", Parts)) ++ ")";
+to_string(X) when is_tuple(X) -> inspect_plain(X);
 % A function shows as the walker shows one: nothing a program could read in
 % its Erlang form (`#Fun<Kex.Factory.0.50542265>`) is the same on both.
 to_string(F) when is_function(F) -> "<function>";
 to_string(X)                    -> lists:flatten(io_lib:format("~p", [X])).
-
-%% See map_key_string/1 — the same rule for the quote-free `show` rendering.
-map_key_to_string(K) when is_atom(K), K =/= true, K =/= false, K =/= 'None' ->
-    atom_to_list(K);
-map_key_to_string(K) -> to_string(K).
-
-variant_string(X) ->
-    [Tag | Args] = tuple_to_list(X),
-    Parts = [to_string(E) || E <- Args],
-    atom_to_list(Tag) ++ "(" ++ lists:flatten(lists:join(", ", Parts)) ++ ")".
 
 %% Float display — the same algorithm as src/interpreter/value.cxx's
 %% formatFloat, digit for digit, since the spec suite diffs walker output

@@ -40,7 +40,7 @@ c == 'e'                     # (after unwrap) true  — Char == Char
 'a' + 'b'                    # "ab"   — concatenation builds a String
 "ab" + 'c'                   # "abc"
 ['h', 'i'] == "hi"           # true   — [Char] IS String
-IO.printLine(['h', 'i'])     # prints "hi"
+IO.printLine(['h', 'i'])     # prints "['h', 'i']" — a list, shown as one
 ```
 
 A `Char` only compares and orders against another `Char`; comparing a `Char` to
