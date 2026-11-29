@@ -6217,10 +6217,17 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // `let (a, b) = 1`, or `{ |(a, b)| a }` over a list of Integers,
                 // was accepted and failed only when it ran: the walker with an
                 // undefined `a`, BEAM with a badmatch.
+                // A record is no tuple either: `let (w, _) = generator` with a
+                // Random.Generator left `w` undefined on the walker, and BEAM, whose
+                // records are tuples, bound it to a field.
+                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                const bool record =
+                    expected && (std::holds_alternative<RecordType>(expected->kind) ||
+                                 (named && findRecordFields(*named) != m_recordFields.end()));
                 if (expected && (std::holds_alternative<PrimitiveType>(expected->kind) ||
                                  std::holds_alternative<ListType>(expected->kind) ||
                                  std::holds_alternative<MapType>(expected->kind) ||
-                                 std::holds_alternative<FuncType>(expected->kind))) {
+                                 std::holds_alternative<FuncType>(expected->kind) || record)) {
                     error(
                         diag::Code::TuplePatternNeverMatches, pat.location,
                         {{"type", typeToString(expected)}});

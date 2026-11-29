@@ -1,0 +1,5 @@
+spec/error_tuple_pattern_record.kex:9:7: [KEXET-0523]: Error, a tuple pattern never matches a value of type `Random.Generator`
+  |
+9 |   let (weight, _) = initial
+  |       ^^^^^^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
