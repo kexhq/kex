@@ -7570,6 +7570,53 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         signatures.push_back(std::move(checkedSignature));
     }
 
+    // Clauses one call can reach must answer one type. Each clause is its own
+    // signature, and a call takes the first whose parameters accept it, so
+    // `let g(0) = (1, 2)` beside `let g(_) = (1, 2, 3)` typed `g(1)` as a pair:
+    // `let (p, q) = g(1)` checked clean and BEAM failed the match. Clauses that
+    // take different types (`to(String)` beside `to(Float)`) are overloads and
+    // answer what they like; generic letters match anything here, so only a
+    // real conflict between two concrete shapes is reported.
+    if (!declared && clauseContracts.empty() && signatures.size() > 1) {
+        for (std::size_t later = 1; later < signatures.size(); ++later) {
+            const auto& clause = def.clauses[later];
+            if (clause.returnAnnotation) {
+                continue;
+            }
+            for (std::size_t earlier = 0; earlier < later; ++earlier) {
+                const auto& first = signatures[earlier];
+                const auto& second = signatures[later];
+                if (def.clauses[earlier].returnAnnotation ||
+                    first.params.size() != second.params.size() || !first.result ||
+                    !second.result) {
+                    continue;
+                }
+                std::vector<int> journal;
+                auto* const outer = std::exchange(m_substJournal, &journal);
+                bool overlap = true;
+                for (std::size_t pi = 0; overlap && pi < first.params.size(); ++pi) {
+                    overlap = unify(first.params[pi], second.params[pi]);
+                }
+                const bool disagree = overlap && !unify(first.result, second.result);
+                m_substJournal = outer;
+                for (const int id : journal) {
+                    m_subst.erase(id);
+                }
+                if (disagree) {
+                    error(
+                        diag::Code::ClauseResultsDisagree,
+                        clause.body.empty() ? def.location : clause.body.back()->location,
+                        {{"name", def.name},
+                         {"clause", std::to_string(later + 1)},
+                         {"earlier", std::to_string(earlier + 1)},
+                         {"type", typeToString(resolve(second.result))},
+                         {"other", typeToString(resolve(first.result))}});
+                    break;
+                }
+            }
+        }
+    }
+
     if (!m_inMakeBlock) {
         for (auto& signature : signatures) {
             signature.declaringModule = m_currentModulePath;

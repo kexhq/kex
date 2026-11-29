@@ -1,0 +1,18 @@
+# Clauses one call can reach must answer one type. A call took the first
+# clause whose parameters accept it, so `firstTwo([1])` was typed as the first
+# clause's pair while the catch-all answered a triple: `let (p, q) =
+# firstTwo([1])` checked clean and BEAM failed the match. Found by the
+# metamorphic fuzzer adding a tuple element in spec/list_pattern_chained_pipe.kex.
+# Clauses that take different types are overloads and may answer different ones.
+let firstTwo([a | b | _]) = (a, b)
+let firstTwo(_) = (None, None, 0)
+
+let describe(n: Integer) = "number ${n}"
+let describe(s: String) = s.length
+
+main do
+  let (p, q) = firstTwo([1])
+  IO.printLine("${p}, ${q}")
+  IO.printLine(describe(1))
+  IO.printLine(describe("ab"))
+end
