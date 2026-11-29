@@ -4265,6 +4265,46 @@ auto TypeChecker::inferBinaryOp(
                         return Type::unknown();
                     }
                     if (isConcrete(rhs)) {
+                        // An open left operand is a number or a type declaring
+                        // the operator, so the right one is a number or what
+                        // such an operator takes: with `done` open, `done -
+                        // [item]` checked clean and then failed on both
+                        // backends ("cannot subtract [?] and [Integer]").
+                        const char* symbol = op == TokenType::Minus     ? "-"
+                                             : op == TokenType::Star    ? "*"
+                                             : op == TokenType::Slash   ? "/"
+                                             : op == TokenType::Percent ? "%"
+                                                                        : "^";
+                        const auto takes = [&](const Signature& signature) {
+                            return signature.params.size() >= 2 &&
+                                   argMatchesParam(rhs, signature.params[1]);
+                        };
+                        bool overloaded = false;
+                        if (const auto own = m_methodSignatures.find(symbol);
+                            own != m_methodSignatures.end()) {
+                            overloaded = std::ranges::any_of(own->second, takes);
+                        }
+                        if (!overloaded) {
+                            for (const auto* function : importedCandidates(symbol)) {
+                                overloaded = overloaded || takes(function->signature);
+                            }
+                        }
+                        const auto* bound = std::get_if<ConstrainedType>(&rhs->kind);
+                        const bool number = isNumeric(rhs) ||
+                                            (bound && bound->traitName == kex::names::kNumberTrait);
+                        // The bound the open operand now carries, by its name.
+                        const auto openLeft = resolve(lhs);
+                        const auto* leftBound = std::get_if<ConstrainedType>(&openLeft->kind);
+                        const auto leftText =
+                            leftBound ? leftBound->traitName : typeToString(openLeft);
+                        if (!number && !overloaded) {
+                            error(
+                                diag::Code::OperatorNotDefined, loc,
+                                {{"operator", symbol},
+                                 {"left", leftText},
+                                 {"right", typeToString(rhs)}});
+                            return Type::unknown();
+                        }
                         return rhs;
                     }
                     return resolve(lhs);
