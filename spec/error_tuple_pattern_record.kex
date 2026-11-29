@@ -1,0 +1,11 @@
+# A tuple pattern never matches a record. `let (weight, _) = initial` with a
+# Random.Generator was accepted: the walker then failed with `weight`
+# undefined, and BEAM, whose records are tuples, bound it to a field. Found by
+# the metamorphic fuzzer in spec/random_ranges.kex.
+using Random
+
+main do
+  let initial = Random.seeded(42)
+  let (weight, _) = initial
+  IO.printLine(weight.inspect)
+end
