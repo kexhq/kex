@@ -1,0 +1,19 @@
+# A call to a `make` function or a trait default meets the parameter types
+# its body inferred. Top-level functions were checked before `make` and trait
+# bodies, so `pick`'s `pred` was still open when `first` called it, and a block
+# taking an argument passed for one called with none: the walker then failed
+# on the unbound `c`. Found by the metamorphic fuzzer dropping `item` from
+# `pred(item)` in spec/trait_parameter_claim.kex.
+record Word do
+  text : String
+end
+
+make Word do
+  let pick(pred) = pred() then Just(this.text) else None
+end
+
+let first(word: Word) = word.pick { |c| c }
+
+main do
+  IO.printLine(first(Word { text: "hey" }).inspected)
+end
