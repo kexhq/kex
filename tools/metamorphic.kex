@@ -1064,7 +1064,7 @@ foul mutationVerdict(run: Run, seed: Integer, item: MutationCase) -> Bool do
   # Both backends failing alike is the program's own error (an index out of
   # range the mutation caused); only one failing is the backends disagreeing.
   let succeeding = runs.count { |_, result| succeeded?(result) }
-  let agreed = succeeding == 0 || runsAgree?(runs)
+  let agreed = succeeding == 0 || runsAgree?(runs) || rescueGap?(item.changed, runs)
   return passes(label, "accepted, runs") if !crashed && agreed
   let verdict = crashed then "accepted by the checker, then crashed" else "backends disagree"
   let steps = [("check", check), ...runs]
@@ -1305,6 +1305,21 @@ let typeCrash?(Error(_))  = false
 let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
+
+# kexhq/kex#704: `rescue` is to catch a runtime fault on both backends, and
+# only BEAM's does yet. A division by zero in a rescued body (`a * x` as
+# `a / x`) fails the walker and is rescued on BEAM: that known gap, not a hole
+# in the checker. Only that shape: a program with a `rescue`, the walker failing
+# with a division by zero, and BEAM finishing.
+let rescueGap?(source: String, runs: [(String, Outcome)]) -> Bool do
+  let walkerFault = runs.any? { |name, result| name.endsWith?("walker") && divisionFault?(result) }
+  let beamFinished = runs.any? { |name, result| name.endsWith?("beam") && succeeded?(result) }
+  source.contains?("rescue") && walkerFault && beamFinished
+end
+
+divisionFault? : Outcome -> Bool
+let divisionFault?(Ok(value)) = value.exitCode != 0 && value.stderr.contains?("runtime error: division by zero")
+let divisionFault?(Error(_))  = false
 
 let crashText?(text: String) -> Bool = typeCrashMarkers.any? { |marker| text.contains?(marker) }
 
