@@ -842,7 +842,15 @@ auto Parser::parseRecordBody(ast::RecordDef& into) -> void {
         if (check(TokenType::LowerIdent) || check(TokenType::End) || check(TokenType::Type) ||
             check(TokenType::Match) || check(TokenType::Loop) || check(TokenType::Timeout) ||
             check(TokenType::After) || check(TokenType::Next)) {
+            const auto nameLocation = currentLocation();
             field.name = advance().value;
+            // A second `y : Int` checked clean, and BEAM then refused the record
+            // with an ambiguous layout and no location to point at.
+            if (std::any_of(def->fields.begin(), def->fields.end(), [&](const auto& other) {
+                    return other.name == field.name;
+                })) {
+                report(diag::Code::DuplicateRecordTypeField, nameLocation, {{"name", field.name}});
+            }
         } else {
             error(diag::Code::ExpectedFieldName);
         }
