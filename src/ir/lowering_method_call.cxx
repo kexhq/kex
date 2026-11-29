@@ -1098,9 +1098,16 @@ auto Lowering::lowerResolvedCall(
     // the cited `Just(50)` shape no longer reproduces —
     // resolution now reaches the dispatcher on its own.
     if (!target.localDispatchTypes.empty()) {
-        auto exact = mangleReceiverSignature(backendFunction, target.localDispatchTypes);
-        auto byReceiver =
-            mangleReceiverImplementation(backendFunction, target.localDispatchTypes.front());
+        // The receiver as its implementations are named: by the type alone,
+        // `Maybe` of `Maybe<A>`. Spelled with its arguments, neither
+        // `pick/Maybe<A>,A` nor `pick/Maybe<A>` named a function, and the
+        // call fell to a bare `pick` that a single-owner module never emits.
+        auto dispatchTypes = target.localDispatchTypes;
+        if (const auto angle = dispatchTypes.front().find('<'); angle != std::string::npos) {
+            dispatchTypes.front().erase(angle);
+        }
+        auto exact = mangleReceiverSignature(backendFunction, dispatchTypes);
+        auto byReceiver = mangleReceiverImplementation(backendFunction, dispatchTypes.front());
         if (knownFns.count(exact)) {
             backendFunction = std::move(exact);
         } else if (knownFns.count(byReceiver)) {
