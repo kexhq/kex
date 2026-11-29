@@ -1,0 +1,5 @@
+spec/error_module_used_as_value.kex:7:21: [KEXET-0526]: Error, `Math` is a module, not a value: call one of its functions, as in `Math.function(...)`
+  |
+7 |   IO.printLine(show(Math))
+  |                     ^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

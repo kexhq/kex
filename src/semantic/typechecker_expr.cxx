@@ -1059,6 +1059,26 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     type ? std::get_if<UnknownType>(&resolve(type)->kind) : nullptr;
                 const bool saysNothing =
                     unknownBinding && !unknownBinding->written && namesKnownType(node.name);
+                // A module is no value (#857): bound to nothing, `show(Math)` checked
+                // as Unknown, then printed "" on the walker and `:Math` on BEAM, and
+                // `let bytes = Random` failed at the first use. Its functions are
+                // reached through it, as receivers, which never come here.
+                if ((!type || (unknownBinding && !unknownBinding->written)) &&
+                    !namesKnownType(node.name) && !nullaryConstructorType(node.name) &&
+                    !constantType(node.name) && builtinType(node.name) == nullptr &&
+                    !bareTypeDeclared(node.name)) {
+                    const auto modulePath = resolveModulePath(node.name, "");
+                    const bool isModule =
+                        m_localModules.contains(modulePath) ||
+                        m_importedModulePaths.contains(modulePath) ||
+                        (m_importedInterfaces &&
+                         (m_importedInterfaces->modules.contains(modulePath) ||
+                          m_importedInterfaces->modules.contains(names::moduleAtom(modulePath))));
+                    if (isModule) {
+                        error(diag::Code::ModuleUsedAsValue, expr.location, {{"name", node.name}});
+                        return Type::unknown();
+                    }
+                }
                 if (type && !builtinName && !saysNothing) {
                     return type;
                 }
