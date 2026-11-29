@@ -2143,6 +2143,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (importedPath) {
                     const auto written = *importedPath;
                     importedPath = resolveModulePath(written, node.method);
+                    // Modules of one name are one namespace: under `using Culture`,
+                    // `Float` is the prelude's and `Culture.Float` alike, and
+                    // `Float.parse(s, culture: hu)` runs the `parse` whose
+                    // parameters take its arguments (#869).
+                    if (auto fitting = sameNameModuleFitting(written, *importedPath, node)) {
+                        importedPath = *fitting;
+                    }
                     // A name a member selects no module for (`URL.pa`, half typed,
                     // under `using URI`) is still the module a `using` brings in
                     // under it, when exactly one does (`URI.URL`): completion and

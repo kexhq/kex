@@ -1722,6 +1722,14 @@ private:
     // rules (kexhq/kex#229).
     auto resolveModulePath(const std::string& name, const std::string& member) const -> std::string;
     // The same, without the enclosing module's own nested modules.
+    // When `written` names more than one module with `call.method` (a module a
+    // `using` brings in under the name of another, `Culture.Float` beside the
+    // prelude's `Float`, adds to it): the one whose function takes the call's
+    // arguments, `resolved` (the one the name reaches first) before the
+    // others, and `resolved` when none does. Empty when only one has it.
+    auto sameNameModuleFitting(
+        const std::string& written, const std::string& resolved, const ast::MethodCall& call) const
+        -> std::optional<std::string>;
     auto resolveImportedModulePath(const std::string& name, const std::string& member) const
         -> std::string;
     // Whether an imported `module` may be named here by its last segment

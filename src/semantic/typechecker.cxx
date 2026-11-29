@@ -1920,6 +1920,103 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
     return resolved;
 }
 
+auto TypeChecker::sameNameModuleFitting(
+    const std::string& written, const std::string& resolved, const ast::MethodCall& call) const
+    -> std::optional<std::string> {
+    // The module's signatures for the function, from this unit or an
+    // imported one.
+    const auto signaturesOf = [&](const std::string& module) {
+        std::vector<const Signature*> found;
+        if (const auto own = m_userSignatures.find(kex::mangle::qualify(module, call.method));
+            own != m_userSignatures.end() && m_localModules.contains(module)) {
+            for (const auto& signature : own->second) {
+                found.push_back(&signature);
+            }
+        }
+        if (m_importedInterfaces) {
+            for (const auto& key : {module, names::moduleAtom(module)}) {
+                const auto interface = m_importedInterfaces->modules.find(key);
+                if (interface == m_importedInterfaces->modules.end()) {
+                    continue;
+                }
+                const auto exported = interface->second.exports.find(call.method);
+                if (exported == interface->second.exports.end()) {
+                    continue;
+                }
+                for (const auto& function : exported->second) {
+                    found.push_back(&function.signature);
+                }
+            }
+        }
+        return found;
+    };
+    // Whether one of them takes the call: as many arguments as it has
+    // parameters, at least as many as it requires, and a parameter for each
+    // label.
+    const auto given = call.args.size() + call.namedArgs.size() + (call.block ? 1 : 0);
+    const auto fits = [&](const std::string& module) {
+        for (const auto* signature : signaturesOf(module)) {
+            const auto required = signature->requiredParams.value_or(signature->params.size());
+            if (given > signature->params.size() || given < required) {
+                continue;
+            }
+            const bool labelled =
+                std::all_of(call.namedArgs.begin(), call.namedArgs.end(), [&](const auto& named) {
+                    return std::find(
+                               signature->paramNames.begin(), signature->paramNames.end(),
+                               named.first) != signature->paramNames.end();
+                });
+            if (labelled) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // The others the name reaches: a `using`'s module's child of that name.
+    std::vector<std::string> others;
+    const auto consider = [&](const ImportSelection& import) {
+        if (import.alias) {
+            return;
+        }
+        const auto root = written.substr(0, written.find('.'));
+        const bool included = import.onlyNames.empty() ||
+                              std::find(import.onlyNames.begin(), import.onlyNames.end(), root) !=
+                                  import.onlyNames.end();
+        const bool excluded =
+            std::find(import.exceptNames.begin(), import.exceptNames.end(), root) !=
+            import.exceptNames.end();
+        const auto child = import.module + "." + written;
+        if (included && !excluded && child != resolved &&
+            std::find(others.begin(), others.end(), child) == others.end()) {
+            others.push_back(child);
+        }
+    };
+    for (const auto& import : m_declarationImports) {
+        consider(import);
+    }
+    for (const auto& scope : m_importScopeStack) {
+        for (const auto& import : scope) {
+            consider(import);
+        }
+    }
+    if (written != resolved && std::find(others.begin(), others.end(), written) == others.end()) {
+        others.push_back(written);
+    }
+    std::erase_if(others, [&](const std::string& other) { return signaturesOf(other).empty(); });
+    if (others.empty()) {
+        return std::nullopt;
+    }
+    if (fits(resolved)) {
+        return resolved;
+    }
+    for (const auto& other : others) {
+        if (fits(other)) {
+            return other;
+        }
+    }
+    return resolved;
+}
+
 auto TypeChecker::resolveImportedModulePath(
     const std::string& name, const std::string& member) const -> std::string {
     // A `make X<A> do ... end` block unconditionally creates a placeholder
