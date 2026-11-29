@@ -2841,32 +2841,39 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         std::holds_alternative<OptionalType>(fallback->kind) ||
                         (fallbackNamed && (fallbackNamed->name == kex::names::kNoneConstructor ||
                                            fallbackNamed->name == kex::names::kResultType));
-                    // `or` never calls its fallback, so `r.or { |_| … }` answered
-                    // the block itself in place of the value (kexhq/kex#558; STYLE.md
-                    // `or-function-default`). A function default is still fine
-                    // when the value is one.
-                    // A bare `~f` is typed only in the deferred, hinted pass, so
-                    // its type is not known yet here; its signatures say whether
-                    // it captures a function. One of no parameters is a function
-                    // too (`() -> T`, as the capture is typed below), not its
-                    // value: `.or(~fallback)` answered the function itself
-                    // (kexhq/kex#776).
-                    const auto capturesFunction = [&](const ast::Expr* e) {
-                        if (!isBareCapture(e)) {
-                            return false;
+                    // A block or function computes the default (`opt.or { 0 }`,
+                    // `result.or { |e| 0 }`, `.or(~compute)`), so it must take
+                    // what `or` passes it: nothing on an optional, the error on a
+                    // result. Any other was the value as it is, and the answer was
+                    // the function (kexhq/kex#558, #776): `name.or(&.upperCase)`.
+                    // A function default is still the value when the value is one.
+                    const auto fallbackArities = [&]() -> std::vector<std::size_t> {
+                        if (!argument) {
+                            return {};
                         }
-                        const auto& name = std::get<ast::CurryExpr>(e->kind).name;
-                        auto signatures = importedCandidateSignatures(name);
-                        if (auto user = m_userSignatures.find(name);
-                            user != m_userSignatures.end()) {
-                            signatures = user->second;
+                        if (node.args.empty() && node.block) {
+                            if (const auto* lambda = std::get_if<ast::Lambda>(&argument->kind)) {
+                                return {lambda->params.size()};
+                            }
                         }
-                        return !signatures.empty();
-                    };
-                    const bool functionFallback =
-                        argument && ((node.args.empty() && node.block) ||
-                                     std::holds_alternative<FuncType>(fallback->kind) ||
-                                     capturesFunction(argument));
+                        if (const auto* func = std::get_if<FuncType>(&fallback->kind)) {
+                            return {func->params.size()};
+                        }
+                        if (isBareCapture(argument)) {
+                            const auto& name = std::get<ast::CurryExpr>(argument->kind).name;
+                            auto signatures = importedCandidateSignatures(name);
+                            if (auto user = m_userSignatures.find(name);
+                                user != m_userSignatures.end()) {
+                                signatures = user->second;
+                            }
+                            std::vector<std::size_t> arities;
+                            for (const auto& signature : signatures) {
+                                arities.push_back(signature.params.size());
+                            }
+                            return arities;
+                        }
+                        return {};
+                    }();
                     if (optionalReceiver || resultReceiver) {
                         const auto unwrapped = resolve(
                             optionalReceiver ? std::get<OptionalType>(receiver->kind).inner
@@ -2904,16 +2911,20 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 argument ? argument->location : expr.location,
                                 {{"type", typeToString(unwrapped)}, {"got", got}});
                         } else if (
-                            functionFallback && !openUnwrapped &&
+                            !fallbackArities.empty() && !openUnwrapped &&
                             !std::holds_alternative<UnknownType>(unwrapped->kind) &&
                             !std::holds_alternative<FuncType>(unwrapped->kind)) {
-                            const bool block = node.args.empty();
-                            error(
-                                block ? (optionalReceiver ? diag::Code::OrBlockFallbackOptional
-                                                          : diag::Code::OrBlockFallbackResult)
-                                      : (optionalReceiver ? diag::Code::OrFunctionFallbackOptional
-                                                          : diag::Code::OrFunctionFallbackResult),
-                                argument->location, {{"type", typeToString(unwrapped)}});
+                            const std::size_t computes = optionalReceiver ? 0 : 1;
+                            if (std::find(
+                                    fallbackArities.begin(), fallbackArities.end(), computes) ==
+                                fallbackArities.end()) {
+                                error(
+                                    optionalReceiver ? diag::Code::OrComputeArityOptional
+                                                     : diag::Code::OrComputeArityResult,
+                                    argument->location,
+                                    {{"type", typeToString(unwrapped)},
+                                     {"count", std::to_string(fallbackArities.front())}});
+                            }
                         }
                     }
                 }

@@ -163,6 +163,23 @@ make Optional<X>, implement: Optionable, Functor, Bindable, Monad, Applicable do
   let none?(@Just(_)) = false
   let none?(@None) = true
 
+  # Returns the wrapped value, or what +compute+ answers when there is none.
+  # +compute+ runs only on +None+, so the default may be costly to build or
+  # have effects, which a plain default, evaluated first, cannot.
+  #
+  # @param compute [Block<X>] computes the default
+  # @return [X] the wrapped value, or what +compute+ answers
+  #
+  # @example
+  #   Just(1).or { 0 }   # => 1
+  #   None.or { 0 }      # => 0
+  #
+  # @example A default worth computing only when needed
+  #   cache.get(key).or { expensiveLookup(key) }
+  or :> Block<X> -> X
+  let or(@Just(x), _compute: Block<X>) = x
+  let or(@None, compute: Block<X>) = compute()
+
   # Returns the wrapped value, or +default+ when there is none.
   #
   # This is the usual way to end a chain of optional steps: the code after
@@ -180,8 +197,8 @@ make Optional<X>, implement: Optionable, Functor, Bindable, Monad, Applicable do
   #   [].first.or("?")                    # => "?"
   #   "hello".indexOf('z').or(-1)         # => -1
   or :> X -> X
-  let or(@Just(x), _) = x
-  let or(@None, default) = default
+  let or(@Just(x), _default: X) = x
+  let or(@None, default: X) = default
 
   # Applies +f+ to the wrapped value and wraps the result. On +None+, +f+ is
   # not called and +None+ is returned.
@@ -258,37 +275,6 @@ make Optional<X>, implement: Optionable, Functor, Bindable, Monad, Applicable do
   let filter(@None, _) = None
   let filter(@Just(x), pred) = pred(x) then Just(x) else None
 
-  # Returns the wrapped value, or what +block+ computes when there is none.
-  # The block runs only on +None+, so the default may be costly to build or
-  # have effects, which +or+'s argument, evaluated first, cannot.
-  #
-  # @param block [Block<X>] computes the default
-  # @return [X] the wrapped value, or the block's result
-  #
-  # @example
-  #   Just(1).orElse { 0 }   # => 1
-  #   None.orElse { 0 }      # => 0
-  #
-  # @example A default worth computing only when needed
-  #   cache.get(key).orElse { expensiveLookup(key) }
-  orElse :> Block<X> -> X
-  let orElse(@Just(x), _) = x
-  let orElse(@None, block) = block()
-
-  # Returns this optional when it holds a value, and +other+ otherwise: the
-  # first of two places to look that has an answer.
-  #
-  # @param other [X?] the fallback optional
-  # @return [X?] this value, or +other+
-  #
-  # @example
-  #   Just(1).otherwise(Just(2))   # => Just(1)
-  #   None.otherwise(Just(2))      # => Just(2)
-  #   None.otherwise(None)         # => None
-  otherwise :> X? -> X?
-  let otherwise(@Just(x), _) = Just(x)
-  let otherwise(@None, other) = other
-
   # Converts to a +Result+, with +error+ standing in for a missing value: the
   # counterpart of +Result+'s +optional+.
   #
@@ -332,6 +318,19 @@ make Result<X, E>, implement: Resultable do
   let error?(@Ok(_)) = false
   let error?(@Error(_)) = true
 
+  # Returns the +Ok+ value, or what +compute+ answers from the error. +compute+
+  # runs only on an +Error+.
+  #
+  # @param compute [E -> X] computes a value from the error
+  # @return [X] the +Ok+ value, or +compute(e)+
+  #
+  # @example
+  #   Ok(1).or { |e| 0 }                  # => 1
+  #   Error("bad").or { |e| e.count }     # => 3
+  or :> (E -> X) -> X
+  let or(@Ok(x), _compute: E -> X) = x
+  let or(@Error(e), compute: E -> X) = compute(e)
+
   # Returns the +Ok+ value, or +default+ when the result is an +Error+.
   #
   # The error is discarded. To report why it failed, match on the result.
@@ -346,8 +345,8 @@ make Result<X, E>, implement: Resultable do
   # @example Parsing with a fallback
   #   Integer.parse(input).or(8080)
   or :> X -> X
-  let or(@Ok(x), _) = x
-  let or(@Error(_), default) = default
+  let or(@Ok(x), _default: X) = x
+  let or(@Error(_), default: X) = default
 
   # Applies +f+ to the +Ok+ value. An +Error+ is returned as it is, and +f+ is
   # not called.
@@ -453,25 +452,12 @@ make Result<X, E>, implement: Resultable do
   # @return [Result<X, E>] the same result, or +Error(error)+
   #
   # @example
-  #   Ok(4).filter("odd") { |n| n.even? }    # => Ok(4)
-  #   Ok(3).filter("odd") { |n| n.even? }    # => Error("odd")
-  #   Error("bad").filter("odd") { |n| n.even? }   # => Error("bad")
+  #   Ok(4).filter("not even") { |n| n.even? }          # => Ok(4)
+  #   Ok(3).filter("not even") { |n| n.even? }          # => Error("not even")
+  #   Error("bad").filter("not even") { |n| n.even? }   # => Error("bad")
   filter :> E -> (X -> Bool) -> Result<X, E>
   let filter(@Error(e), _, _) = Error(e)
   let filter(@Ok(x), error, pred) = pred(x) then Ok(x) else Error(error)
-
-  # Returns the success value, or what +f+ computes from the error. +f+ runs
-  # only on an +Error+.
-  #
-  # @param f [E -> X] computes a value from the error
-  # @return [X] the success value, or +f(e)+
-  #
-  # @example
-  #   Ok(1).orElse { |e| 0 }                  # => 1
-  #   Error("bad").orElse { |e| e.count }     # => 3
-  orElse :> (E -> X) -> X
-  let orElse(@Ok(x), _) = x
-  let orElse(@Error(e), f) = f(e)
 
   # Tries +f+ on an error, which may succeed or fail in turn; a success is
   # left alone. The error-side counterpart of +into+.

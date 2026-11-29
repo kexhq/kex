@@ -150,16 +150,10 @@ describe("Result.or") do
   end
 end
 
-describe("Optional — orElse, otherwise and result") do
-  it("orElse runs the block only for None") do
-    assert(Just(1).orElse { 0 } == 1)
-    assert(None.orElse { 0 } == 0)
-  end
-
-  it("otherwise answers the first optional that holds a value") do
-    assert(Just(1).otherwise(Just(2)) == Just(1))
-    assert(None.otherwise(Just(2)) == Just(2))
-    assert(None.otherwise(None) == None)
+describe("Optional — a computed default and result") do
+  it("or runs the block only for None") do
+    assert(Just(1).or { 0 } == 1)
+    assert(None.or { 0 } == 0)
   end
 
   it("result turns absence into the given error") do
@@ -168,16 +162,16 @@ describe("Optional — orElse, otherwise and result") do
   end
 end
 
-describe("Result — filter, orElse and recover") do
+describe("Result — filter, a computed default and recover") do
   it("filter turns a rejected value into the error") do
-    assert(Ok(4).filter("odd") { |n| n.even? } == Ok(4))
-    assert(Ok(3).filter("odd") { |n| n.even? } == Error("odd"))
-    assert(Error("bad").filter("odd") { |n| n.even? } == Error("bad"))
+    assert(Ok(4).filter("not even") { |n| n.even? } == Ok(4))
+    assert(Ok(3).filter("not even") { |n| n.even? } == Error("not even"))
+    assert(Error("bad").filter("not even") { |n| n.even? } == Error("bad"))
   end
 
-  it("orElse computes a value from the error") do
-    assert(Ok(1).orElse { |e| 0 } == 1)
-    assert(Error("bad").orElse { |e| e.count } == 3)
+  it("or computes a value from the error") do
+    assert(Ok(1).or { |e| 0 } == 1)
+    assert(Error("bad").or { |e| e.count } == 3)
   end
 
   it("recover tries again on an error") do

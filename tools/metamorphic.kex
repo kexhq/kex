@@ -625,19 +625,20 @@ end
 # The variant of a relation a seed picks, among +count+.
 let variantOf(seed: Integer, count: Integer) -> Integer = seed / relationCount % count
 
-# `.or` given a captured function of no parameters, which is no value of
-# the optional's type (kexhq/kex#776).
+# `.or` given a captured function of no parameters computes the default: it
+# answers what the plain default does (it was refused, kexhq/kex#776, until
+# `.or` took a block or a function).
 let orWithNullaryCapture(seed: Integer) -> Relation do
   let (declared, element, fallback) = [
     ("String", "\"ada\"", "\"nobody\""),
     ("Integer", "1", "0")
   ].at(variantOf(seed, 2)).or(("String", "\"ada\"", "\"nobody\""))
   let declarations = ["let fallback -> ${declared} = ${fallback}", ""]
-  confusion(
-    "or with a captured ${declared} function of no parameters",
-    program(["IO.printLine([${element}].first.or(fallback))"], declarations: declarations),
-    program(["IO.printLine([${element}].first.or(~fallback))"], declarations: declarations)
-  )
+  Relation {
+    name: "or with a captured ${declared} function of no parameters",
+    original: program(["IO.printLine([${element}].drop(1).first.or(fallback))"], declarations: declarations),
+    changed: program(["IO.printLine([${element}].drop(1).first.or(~fallback))"], declarations: declarations)
+  }
 end
 
 # An operator or function on a type parameter that not every type has

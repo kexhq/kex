@@ -1,6 +1,5 @@
 "8080" : String
 "localhost" : String
-Just("8080") : Optional<String>
 Ok(8080) : Result<Integer, ?>
 Error("host is not set") : Result<?, String>
 Ok(8080) : Result<Integer, ?>
