@@ -1,0 +1,15 @@
+# With the left operand still open, `-`, `*`, `/`, `%` and `^` need a right
+# operand some such operator takes: a number, or what a type's own operator
+# accepts (`DateTime - Duration`). A list is neither, so `done - [item]`
+# checked clean and then failed on both backends ("cannot subtract [?] and
+# [Integer]"). Found by the metamorphic fuzzer swapping `+` for `-` in
+# spec/traverse_sequence.kex.
+let gather(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> do
+  return xs.reduce(F.wrap([])) do |gathered, x|
+    gathered.with(f(x)) { |done, item| done - [item] }
+  end
+end
+
+main do
+  IO.printLine(gather(["3", "4"]) { |s| s.to(Integer) }.inspected)
+end
