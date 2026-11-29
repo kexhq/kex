@@ -1656,6 +1656,26 @@ using Math, only: [sqrt] do
 end
 ```
 
+### Modules of one name
+
+A nested module a `using` brings in may share its name with a module already
+in scope, a prelude module included. The name then reaches both, and a call
+through it runs the function whose parameters take its arguments, the module
+the name reached first tried first. `Culture` adds this way to the prelude's
+number parsing:
+
+```kex
+using Culture
+
+let hu = Culture.of("hu-HU").or(Culture.DEFAULT)
+Float.parse("1,44", culture: hu)   # Culture.Float.parse
+Float.parse("1.44")                # the prelude's Float.parse
+Float.MAX                          # the prelude's Float.MAX
+```
+
+Without the `using`, only the module the name names is reached, and a call
+none of its functions takes is an error.
+
 ### Privacy
 
 ```kex
@@ -2271,12 +2291,13 @@ match Integer.parse(text) do
 end
 ```
 
-These functions read dot-only text with no grouping. Localized text is
-read through the opt-in `Culture` module: start with `using Culture`, resolve
-a preset with `Culture.of`, and ask it to parse: `parse(Integer, s, radix:)`, `parse(Float, s)` and
-`parse(Number, s)`. Its group separator is accepted once one appears, and
-digits without separators read in every culture. With
-`let hu = Culture.of("hu-HU").or(Culture.DEFAULT)`, `hu.parse(Float, "1,44")`
+These functions read dot-only text with no grouping. Localized text needs
+the opt-in `Culture` module: with `using Culture`, the same functions take a
+culture as `culture:` (`Integer.parse(s, radix:, culture:)`,
+`Float.parse(s, culture:)`, `Number.parse(s, culture:)`), whose group
+separator is accepted once one appears: digits without separators read in
+every culture. With `let hu = Culture.of("hu-HU").or(Culture.DEFAULT)`,
+`Float.parse("1,44", culture: hu)`
 answers `Ok(1.44)`, while `Float.parse("1,44")` is an `Error`. Printing
 mirrors it, also only with `using Culture`: `(1500.5).to(String, culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
 groups with a non-breaking space, and a `Number.format` pattern combines

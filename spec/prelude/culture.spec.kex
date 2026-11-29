@@ -97,21 +97,21 @@ end
 
 describe("Float.parse with culture") do
   it("parses comma decimals in HU_HU") do
-    match huHu.parse(Float, "1,44") do
+    match Float.parse("1,44", culture: huHu) do
       Ok(v) => assert(v == 1.44)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
   end
 
   it("parses grouped decimals in EN_US") do
-    match enUs.parse(Float, "1,234.56") do
+    match Float.parse("1,234.56", culture: enUs) do
       Ok(v) => assert(v == 1234.56)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
   end
 
   it("stops at a dot decimal in HU_HU") do
-    assert(huHu.parse(Float, "1.44") == Error(Trailing(1.0, ".44")))
+    assert(Float.parse("1.44", culture: huHu) == Error(Trailing(1.0, ".44")))
   end
 
   it("rejects comma decimals without a culture") do
@@ -122,11 +122,11 @@ describe("Float.parse with culture") do
   end
 
   it("parses signs and exponents in culture") do
-    match huHu.parse(Float, "+1,5") do
+    match Float.parse("+1,5", culture: huHu) do
       Ok(v) => assert(v == 1.5)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
-    match huHu.parse(Float, "1,5e3") do
+    match Float.parse("1,5e3", culture: huHu) do
       Ok(v) => assert(v == 1500.0)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
@@ -136,16 +136,16 @@ describe("Float.parse with culture") do
     let bad = Culture {
       numbers: NumberSettings { decimalSeparator: ',', groups: Just((',', [3])) }
     }
-    assert(bad.parse(Float, "1,44") == Error(BadCulture))
-    assert(bad.parse(Integer, "144") == Error(BadCulture))
+    assert(Float.parse("1,44", culture: bad) == Error(BadCulture))
+    assert(Integer.parse("144", culture: bad) == Error(BadCulture))
   end
 
   it("DEFAULT agrees with no-culture parsing") do
-    match Culture.DEFAULT.parse(Float, "1.44") do
+    match Float.parse("1.44", culture: Culture.DEFAULT) do
       Ok(v) => assert(v == 1.44)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
-    match Culture.DEFAULT.parse(Float, "1,44") do
+    match Float.parse("1,44", culture: Culture.DEFAULT) do
       Error(_) => assert(true)
       Ok(v) => assert(false, "expected Error, got ${v}")
     end
@@ -154,43 +154,43 @@ end
 
 describe("Integer.parse with culture") do
   it("parses space groups in HU_HU") do
-    match huHu.parse(Integer, "1 500") do
+    match Integer.parse("1 500", culture: huHu) do
       Ok(v) => assert(v == 1500)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
   end
 
   it("reads digits without separators in HU_HU") do
-    assert(huHu.parse(Integer, "1500") == Ok(1500))
-    assert(huHu.parse(Integer, "1500000") == Ok(1500000))
+    assert(Integer.parse("1500", culture: huHu) == Ok(1500))
+    assert(Integer.parse("1500000", culture: huHu) == Ok(1500000))
   end
 
   it("stops at a comma in HU_HU, its decimal separator") do
-    assert(huHu.parse(Integer, "1,500") == Error(Trailing(1, ",500")))
+    assert(Integer.parse("1,500", culture: huHu) == Error(Trailing(1, ",500")))
   end
 
   it("rejects misplaced groups in HU_HU") do
-    assert(huHu.parse(Integer, "15 00") == Error(BadGrouping(3)))
-    assert(huHu.parse(Integer, "1 50") == Error(BadGrouping(2)))
-    assert(huHu.parse(Integer, "1500 000") == Error(BadGrouping(0)))
-    assert(huHu.parse(Integer, "-1 50") == Error(BadGrouping(3)))
+    assert(Integer.parse("15 00", culture: huHu) == Error(BadGrouping(3)))
+    assert(Integer.parse("1 50", culture: huHu) == Error(BadGrouping(2)))
+    assert(Integer.parse("1500 000", culture: huHu) == Error(BadGrouping(0)))
+    assert(Integer.parse("-1 50", culture: huHu) == Error(BadGrouping(3)))
   end
 
   it("reads a number off the front in HU_HU") do
-    assert(huHu.parse(Integer, "1 500 Ft") == Error(Trailing(1500, " Ft")))
-    assert(huHu.parse(Integer, "12 Ft") == Error(Trailing(12, " Ft")))
+    assert(Integer.parse("1 500 Ft", culture: huHu) == Error(Trailing(1500, " Ft")))
+    assert(Integer.parse("12 Ft", culture: huHu) == Error(Trailing(12, " Ft")))
   end
 
   it("reads a radix with the culture's groups") do
-    assert(huHu.parse(Integer, "ff ff", radix: 16) == Error(BadGrouping(3)))
-    assert(huHu.parse(Integer, "f fff", radix: 16) == Ok(65535))
+    assert(Integer.parse("ff ff", radix: 16, culture: huHu) == Error(BadGrouping(3)))
+    assert(Integer.parse("f fff", radix: 16, culture: huHu) == Ok(65535))
   end
 
   it("parses a user-assembled culture") do
     let continental = Culture {
       numbers: NumberSettings { decimalSeparator: ',', groups: Just(('.', [3])) }
     }
-    match continental.parse(Integer, "1.500") do
+    match Integer.parse("1.500", culture: continental) do
       Ok(v) => assert(v == 1500)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
@@ -206,40 +206,40 @@ end
 
 describe("Number.parse with culture") do
   it("parses integers and floats in HU_HU") do
-    match huHu.parse(Number, "1 500,5") do
+    match Number.parse("1 500,5", culture: huHu) do
       Ok(v) => assert(v == 1500.5)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
-    match huHu.parse(Number, "42") do
+    match Number.parse("42", culture: huHu) do
       Ok(v) => assert(v == 42)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
   end
 
   it("falls back from integer to float in culture") do
-    match huHu.parse(Number, "1,500") do
+    match Number.parse("1,500", culture: huHu) do
       Ok(v) => assert(v == 1.5)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
   end
 
   it("fails on non-numeric input in culture") do
-    assert(huHu.parse(Number, "xx") == Error(NoDigits(0)))
+    assert(Number.parse("xx", culture: huHu) == Error(NoDigits(0)))
   end
 end
 
 describe("Trailing with culture") do
   it("reads the longest float in HU_HU") do
-    assert(huHu.parse(Float, "12,34,56") == Error(Trailing(12.34, ",56")))
+    assert(Float.parse("12,34,56", culture: huHu) == Error(Trailing(12.34, ",56")))
   end
 
   it("reads the longest integer in HU_HU") do
-    assert(huHu.parse(Integer, "12abc") == Error(Trailing(12, "abc")))
+    assert(Integer.parse("12abc", culture: huHu) == Error(Trailing(12, "abc")))
   end
 
   it("answers NoDigits when no number starts the text") do
-    assert(huHu.parse(Integer, "abc") == Error(NoDigits(0)))
-    assert(huHu.parse(Float, "x") == Error(NoDigits(0)))
+    assert(Integer.parse("abc", culture: huHu) == Error(NoDigits(0)))
+    assert(Float.parse("x", culture: huHu) == Error(NoDigits(0)))
   end
 end
 
@@ -329,7 +329,7 @@ describe("secondary grouping (en-IN [3, 2])") do
 
   it("parses 3-then-2-forever groups") do
     let c = Culture.of("EN_IN").or(Culture.DEFAULT)
-    match c.parse(Integer, "12,34,56,789") do
+    match Integer.parse("12,34,56,789", culture: c) do
       Ok(n) => assert(n == 123456789)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
@@ -338,7 +338,7 @@ describe("secondary grouping (en-IN [3, 2])") do
   it("repeats the last size instead of cycling") do
     # Sizes from the right are 3,2,2,2 — never 3 again.
     let c = Culture.of("EN_IN").or(Culture.DEFAULT)
-    match c.parse(Integer, "123,45,678") do
+    match Integer.parse("123,45,678", culture: c) do
       Ok(_) => assert(false, "expected rejection")
       Error(_) => assert(true)
     end
@@ -350,7 +350,7 @@ describe("arabic-indic separators (ar-SA)") do
   it("parses arabic decimal and group marks") do
     let c = Culture.of("AR_SA").or(Culture.DEFAULT)
     assert(c.numbers.decimalSeparator.codepoint == 1643)
-    match c.parse(Float, "1\u{66C}234\u{66B}56") do
+    match Float.parse("1\u{66C}234\u{66B}56", culture: c) do
       Ok(v) => assert(v == 1234.56)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
@@ -358,7 +358,7 @@ describe("arabic-indic separators (ar-SA)") do
 
   it("rejects ascii separators under ar-SA") do
     let c = Culture.of("AR_SA").or(Culture.DEFAULT)
-    match c.parse(Float, "1,234.56") do
+    match Float.parse("1,234.56", culture: c) do
       Ok(_) => assert(false, "expected rejection")
       Error(_) => assert(true)
     end
@@ -375,7 +375,7 @@ describe("narrow-NBSP groups (fr-FR)") do
       end
       None => assert(false, "expected grouping")
     end
-    match c.parse(Integer, "1 234") do
+    match Integer.parse("1 234", culture: c) do
       Ok(n) => assert(n == 1234)
       Error(e) => assert(false, "expected Ok: ${e.message}")
     end
@@ -389,7 +389,7 @@ end
 
 describe("Culture.DEFAULT equivalence") do
   it("agrees with no-culture parsing") do
-    assert(Float.parse("1.44") == Culture.DEFAULT.parse(Float, "1.44"))
-    assert(Integer.parse("144") == Culture.DEFAULT.parse(Integer, "144"))
+    assert(Float.parse("1.44") == Float.parse("1.44", culture: Culture.DEFAULT))
+    assert(Integer.parse("144") == Integer.parse("144", culture: Culture.DEFAULT))
   end
 end

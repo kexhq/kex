@@ -1,0 +1,18 @@
+# With `using Culture`, Integer.parse, Float.parse and Number.parse take a
+# culture as `culture:`: Culture's Integer, Float and Number modules add those
+# overloads to the prelude's modules of the same names. The prelude's own
+# parse, without a culture, is unchanged.
+using Culture
+
+main do
+  let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  IO.printLine(Float.parse("1,44", culture: hu).inspected)
+  IO.printLine(Float.parse("1.44").inspected)
+  IO.printLine(Float.parse("1,44").inspected)
+  IO.printLine(Integer.parse("1 500", culture: hu).inspected)
+  IO.printLine(Integer.parse("f fff", radix: 16, culture: hu).inspected)
+  IO.printLine(Integer.parse("ff", radix: 16).inspected)
+  IO.printLine(Number.parse("1 500,5", culture: hu).inspected)
+  IO.printLine(Number.parse("42").inspected)
+  IO.printLine(Float.MAX)
+end
