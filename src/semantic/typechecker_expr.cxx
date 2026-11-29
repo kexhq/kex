@@ -7930,12 +7930,47 @@ auto TypeChecker::checkCallCore(
                                     std::holds_alternative<IntersectionType>(valueType->kind) ||
                                     std::holds_alternative<UnionType>(valueType->kind) ||
                                     std::holds_alternative<ConstrainedType>(valueType->kind);
+            // Nor does a type an imported module declares without fields: an
+            // opaque `type Range<A>`, `Stream<A>` or `Feed<A>` is not a
+            // record, so a field another record has (`FileInfo.size`) let
+            // `(1..3).size` check clean and then fail on the walker.
+            const auto fieldless = [&](const std::string& typeName) {
+                if (!m_importedInterfaces) {
+                    return false;
+                }
+                const auto& imported = *m_importedInterfaces;
+                if (!imported.typeNames.count(typeName) || imported.typeAliases.count(typeName)) {
+                    return false;
+                }
+                // A record is keyed by its qualified identity too (`Culture`
+                // is `Culture.Culture`): any record answering to the name
+                // keeps its fields.
+                const auto namesIt = [&](const std::string& key) {
+                    return key == typeName ||
+                           (key.size() > typeName.size() &&
+                            key.compare(key.size() - typeName.size(), typeName.size(), typeName) ==
+                                0 &&
+                            key[key.size() - typeName.size() - 1] == '.');
+                };
+                for (const auto& [key, _] : imported.recordFieldNames) {
+                    if (namesIt(key)) {
+                        return false;
+                    }
+                }
+                for (const auto& [key, _] : imported.recordFields) {
+                    if (namesIt(key)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             const bool fieldMayExist =
                 std::holds_alternative<TypeVar>(optional ? valueType->kind : argTypes[0]->kind) ||
                 (optional && std::holds_alternative<UnknownType>(valueType->kind)) || structural ||
                 (named &&
                  !(isPrimitiveTypeName(named->name) || m_adtVariants.count(named->name) ||
-                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end())));
+                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
+                   fieldless(named->name)));
             m_unresolvedMethods.push_back(
                 {name, loc, typeToString(receiver), fieldMayExist, receiver});
             auto& imports = m_unresolvedMethodImports.emplace_back(m_declarationImports);

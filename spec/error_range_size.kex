@@ -1,0 +1,7 @@
+# A Range has no `size` field and no `size` function: the checker let
+# `.size` through on a type it could not see the fields of, and both backends
+# then failed. `count` is the Range's length.
+main do
+  IO.printLine((1..3).count.to(String))
+  IO.printLine((1..3).size.to(String))
+end
