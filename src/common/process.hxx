@@ -86,7 +86,10 @@ struct BeamVm {
 // two requests of a process share one.
 struct VmReply {
     std::string status;
+    // What the program printed.
     std::string output;
+    // Why a failed `eval` stopped, after what it printed.
+    std::string error;
     auto ok() const -> bool {
         return status == "ok";
     }
@@ -99,6 +102,17 @@ inline auto vmRequest(BeamVm& vm, const std::string& verb, const std::string& pa
     vm.writeLine(payload.empty() ? verb + " " + id : verb + " " + id + " " + payload);
     VmReply reply;
     reply.output = vm.readUntilSentinel("KEX_REPL_DONE " + id + " ", reply.status);
+    const auto marker = "KEX_REPL_ERROR " + id + "\n";
+    auto from = std::string::npos;
+    if (reply.output.starts_with(marker)) {
+        from = 0;
+    } else if (const auto at = reply.output.find("\n" + marker); at != std::string::npos) {
+        from = at + 1;
+    }
+    if (from != std::string::npos) {
+        reply.error = reply.output.substr(from + marker.size());
+        reply.output.erase(from);
+    }
     return reply;
 }
 

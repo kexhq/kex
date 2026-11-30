@@ -13,6 +13,9 @@
 %%
 %%   driver -> C++:  "KEX_REPL_DONE <nonce> ok\n" | "... error\n"
 %%
+%% A failed `eval` writes "KEX_REPL_ERROR <nonce>\n" before its error, so the
+%% C++ side can tell what the program printed from why it stopped.
+%%
 %% Program IO (IO.printLine / IO.inspect via kex_io) goes to the SAME stdout
 %% BEFORE the sentinel; C++ reads until it sees the matching sentinel line and
 %% treats everything above it as the command's output. The nonce (chosen fresh
@@ -171,7 +174,7 @@ report(Nonce, Reason) ->
         B when is_binary(B); is_list(B) -> B;
         _ -> io_lib:format("~p", [Reason])
     end,
-    io:format("~ts~n", [Msg]),
+    io:format("KEX_REPL_ERROR ~s~n~ts~n", [Nonce, Msg]),
     sentinel(Nonce, error).
 
 sentinel(Nonce, Status) ->

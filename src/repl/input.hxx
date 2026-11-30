@@ -106,6 +106,13 @@ auto replContinuesInput(const std::string& line) -> bool;
 // The body of a pasted `main do ... end`: in the REPL, every input already
 // runs as main's, and `main` itself is no statement.
 auto replUnwrapMain(const std::string& source) -> std::optional<std::string>;
+// A paste arrives as one input (bracketed paste), but a file runs its
+// top-level statements one after another: the inputs to run for `source`, one
+// per statement, with the definitions between them kept together. Run whole,
+// a paste of `let a = ...` / `let b = ...` kept only the first binding at run
+// time while the checker saw both. `source` itself when it is one statement
+// or does not parse.
+auto replSplitStatements(const std::string& source) -> std::vector<std::string>;
 auto takeReplInputCancelled() -> bool;
 auto bindReplCancelKeys() -> void;
 // Completion and the cancel keys on the line editor; the history, kept.

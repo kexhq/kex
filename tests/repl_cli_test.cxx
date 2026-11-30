@@ -9,11 +9,19 @@
 #include "test.hxx"
 #include "../src/common/prelude_loader.hxx"
 #include "../src/common/version.hxx"
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
+#include <vector>
+#ifdef __linux__
+#include <poll.h>
+#include <pty.h>
+#include <sys/wait.h>
+#endif
 
 using namespace test;
 
@@ -214,6 +222,64 @@ auto runBeamFile(const std::string& source, const std::string& argument, bool no
     std::remove(sourcePath);
     return stripAnsi(result);
 }
+
+#ifdef __linux__
+// The REPL on a terminal, each of `pastes` pasted at its prompt: a paste
+// reaches it whole, as one input (bracketed paste), where a pipe gives it one
+// line at a time. `args` are the REPL's flags (`-i` for the walker).
+auto runReplPasted(const std::string& args, const std::vector<std::string>& pastes) -> std::string {
+    int master = -1;
+    const pid_t pid = forkpty(&master, nullptr, nullptr, nullptr);
+    if (pid == 0) {
+        setenv("TERM", "xterm", 1);
+        const std::string command = std::string(KEX_BINARY_PATH) + " --no-colors " + args;
+        execl("/bin/sh", "sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    std::string output;
+    // Reads until the `count`th prompt has been shown, or a minute passes.
+    const auto awaitPrompt = [&](size_t count) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (std::chrono::steady_clock::now() < deadline) {
+            size_t prompts = 0;
+            for (auto at = output.find("> "); at != std::string::npos;
+                 at = output.find("> ", at + 2)) {
+                if (at >= 3 && (output.compare(at - 3, 3, "kex") == 0 ||
+                                output.compare(at - 3, 3, "am)") == 0)) {
+                    prompts++;
+                }
+            }
+            if (prompts >= count) {
+                return;
+            }
+            pollfd ready{master, POLLIN, 0};
+            if (poll(&ready, 1, 100) > 0) {
+                std::array<char, 4096> buf;
+                const auto n = read(master, buf.data(), buf.size());
+                if (n <= 0) {
+                    return;
+                }
+                output.append(buf.data(), static_cast<size_t>(n));
+            }
+        }
+    };
+    const auto send = [&](const std::string& text) {
+        (void)!write(master, text.data(), text.size());
+    };
+    for (size_t i = 0; i < pastes.size(); i++) {
+        awaitPrompt(i + 1);
+        std::string paste = pastes[i];
+        std::replace(paste.begin(), paste.end(), '\n', '\r');
+        send("\x1b[200~" + paste + "\x1b[201~\r");
+    }
+    awaitPrompt(pastes.size() + 1);
+    send("\x04");
+    awaitPrompt(pastes.size() + 2);
+    close(master);
+    waitpid(pid, nullptr, 0);
+    return stripAnsi(output);
+}
+#endif
 
 } // namespace
 
@@ -965,6 +1031,79 @@ int main() {
                 assertTrue(out.find("\"many: do\"") != std::string::npos, out);
                 assertTrue(out.find("\nin main\n") != std::string::npos, out);
                 assertTrue(out.find("Error") == std::string::npos, out);
+            }
+        });
+    });
+
+#ifdef __linux__
+    // A paste into a terminal arrives as one input. Run whole, a paste of two
+    // `let`s bound only the first at run time while the checker saw both:
+    // the next line failed on `velocity` as undefined, and `let velocity`
+    // again as a redeclaration.
+    describe("REPL CLI — a paste runs statement by statement", []() {
+        const std::vector<std::string> pastes = {
+            "record Vector2D do\n  x : Float\n  y : Float\nend\n\n"
+            "make Vector2D do\n  let +(other: This) -> This do\n"
+            "    return Vector2D { x: @x + other.x, y: @y + other.y }\n  end\nend",
+            "  let position = Vector2D { x: 3.0, y: 4.0 }\n"
+            "  # where it heads\n"
+            "  let velocity = Vector2D { x: 1.0, y: -0.5 }",
+            "position + velocity",
+        };
+        it("binds every statement of the paste, in both REPLs", [pastes]() {
+            for (const auto& out : {runReplPasted("-i", pastes), runReplPasted("", pastes)}) {
+                assertTrue(out.find("=> defined Vector2D") != std::string::npos, out);
+                assertTrue(
+                    out.find("=> Vector2D { x: 3.0, y: 4.0 } : Vector2D") != std::string::npos,
+                    out);
+                assertTrue(
+                    out.find("=> Vector2D { x: 1.0, y: -0.5 } : Vector2D") != std::string::npos,
+                    out);
+                assertTrue(
+                    out.find("=> Vector2D { x: 4.0, y: 3.5 } : Vector2D") != std::string::npos,
+                    out);
+                assertTrue(out.find("Error") == std::string::npos, out);
+            }
+        });
+    });
+#endif
+
+    // A runtime error names a position in what was typed. The BEAM REPL named
+    // one in the program it builds for an input (the session's definitions,
+    // `main`, the replayed bindings), so the first line typed after a long
+    // definition read as line 25; the walker REPL was one line off, and named
+    // a definition's lines as `<stdin>`.
+    describe("REPL CLI — runtime error positions", []() {
+        const std::string input = "let pick(xs: [Integer]) -> Integer do\n"
+                                  "  let n = 1\n"
+                                  "  xs.first.or(0) / 0\n"
+                                  "end\n"
+                                  "pick([])\n"
+                                  "let one = 1\n"
+                                  "if one > 0\n"
+                                  "  IO.printLine(\"before\")\n"
+                                  "  one / 0\n"
+                                  "end\n";
+        it("counts lines from the input, or the definition, as typed", [input]() {
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(
+                    out.find("error: <repl:pick>:3:20: runtime error: division by zero") !=
+                        std::string::npos,
+                    out);
+                assertTrue(
+                    out.find("error: <repl>:3:9: runtime error: division by zero") !=
+                        std::string::npos,
+                    out);
+                assertTrue(out.find("<stdin>") == std::string::npos, out);
+                assertTrue(out.find("<repl session>") == std::string::npos, out);
+            }
+        });
+        it("prints what the input printed before its error", [input]() {
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                const auto printed = out.find("before\n");
+                const auto error = out.find("error: <repl>:3:");
+                assertTrue(printed != std::string::npos && printed < error, out);
+                assertTrue(out.find("error: before") == std::string::npos, out);
             }
         });
     });

@@ -1012,6 +1012,78 @@ auto replUnwrapMain(const std::string& source) -> std::optional<std::string> {
     return body;
 }
 
+auto replSplitStatements(const std::string& source) -> std::vector<std::string> {
+    kex::Lexer lexer(source);
+    kex::Parser parser(lexer.tokenizeAll());
+    kex::ast::Program program;
+    try {
+        program = parser.parseProgram();
+    } catch (const std::exception&) {
+        return {source};
+    }
+    // A pasted `main` beside statements is the REPL's own shape: every input
+    // runs as main's. Any other error is reported on the input as a whole.
+    for (const auto& diagnostic : parser.diagnostics()) {
+        if (diagnostic.code != kex::diag::Code::DuplicateMain &&
+            diagnostic.code != kex::diag::Code::StatementBesideMain) {
+            return {source};
+        }
+    }
+    // Where each input starts (a line) and whether it is a statement: a
+    // definition after a definition joins it.
+    std::vector<int> starts;
+    bool lastStatement = false;
+    bool anyStatement = false;
+    for (const auto& item : program.items) {
+        const bool statement = std::holds_alternative<std::unique_ptr<kex::ast::MainBlock>>(item);
+        const int line = std::visit([](const auto& node) { return node->location.line; }, item);
+        anyStatement = anyStatement || statement;
+        if (starts.empty() || ((statement || lastStatement) && line > starts.back())) {
+            starts.push_back(line);
+        }
+        lastStatement = statement;
+    }
+    if (!anyStatement || starts.size() < 2) {
+        return {source};
+    }
+    std::vector<std::string> lines;
+    for (size_t at = 0;;) {
+        const auto newline = source.find('\n', at);
+        lines.push_back(source.substr(at, newline - at));
+        if (newline == std::string::npos) {
+            break;
+        }
+        at = newline + 1;
+    }
+    std::vector<std::string> inputs;
+    for (size_t i = 0; i < starts.size(); i++) {
+        const auto from = static_cast<size_t>(starts[i] - 1);
+        auto to = i + 1 < starts.size() ? static_cast<size_t>(starts[i + 1] - 1) : lines.size();
+        std::string input;
+        for (size_t line = from; line < to && line < lines.size(); line++) {
+            input += (line == from ? "" : "\n") + lines[line];
+        }
+        // The comments and blank lines before the next input are no part of
+        // this one; a line closing a string is, though it starts with `#`.
+        while (true) {
+            const auto newline = input.rfind('\n');
+            if (newline == std::string::npos) {
+                break;
+            }
+            const auto last = input.substr(newline + 1);
+            const auto first = last.find_first_not_of(" \t\r");
+            const auto kept = input.substr(0, newline);
+            if ((first != std::string::npos && last[first] != '#') || replHasOpenDelimiter(kept)) {
+                break;
+            }
+            input = kept;
+        }
+        // Read as typed: the REPL tells a binding by its first word.
+        inputs.push_back(replTrimLeadingIndent(std::move(input)));
+    }
+    return inputs;
+}
+
 auto replWithBindingName(const std::string& capability) -> std::string {
     std::string name = "__replWith_";
     for (char c : capability) {
