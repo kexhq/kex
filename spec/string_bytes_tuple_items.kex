@@ -14,11 +14,15 @@ main do
 
   # --- round trip
   IO.printLine(String.fromBytes("héllo".bytes))
-  IO.printLine(String.fromBytes("héllo".bytes) == Just("héllo"))
+  IO.printLine(String.fromBytes("héllo".bytes) == Ok("héllo"))
   IO.printLine(String.fromBytes([104, 105]))
 
-  # --- a String is TEXT, so bytes that are not valid UTF-8 are not a String
-  IO.printLine(String.fromBytes([255]))
+  # --- a String is TEXT, so bytes that are not valid UTF-8 are not a String:
+  # the error says where they stop being UTF-8 (kexhq/kex#852)
+  IO.printLine("${String.fromBytes([255])}")
+  IO.printLine("${String.fromBytes([104, 105, 195])}")
+  IO.printLine("${String.fromBytes([104, 237, 160, 128])}")
+  IO.printLine("${String.fromBytes([192, 175])}")
 
   # --- a tuple is not a list; `items` is the explicit conversion
   IO.printLine((1, "a").items)

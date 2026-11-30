@@ -1,0 +1,30 @@
+# Every String function counts codepoints, on both backends (kexhq/kex#852).
+# BEAM's `contains?` and `split(String)` used Erlang's grapheme-aware
+# `string:find`/`string:split`, so a combining mark or the `\r` of a `\r\n`
+# pair hid a match the tree-walker found, and `occurrences` (built on
+# `split`) followed.
+
+main do
+  let acute = String.fromCodepoint(0x301).or("")
+  let accented = "e" + acute
+
+  IO.printLine(accented.count)
+  IO.printLine(accented.graphemeCount)
+  IO.printLine(accented.contains?("e"))
+  IO.printLine(accented.contains?(acute))
+  IO.printLine(accented.indexOf("e"))
+  IO.printLine(accented.split("e").map(~count))
+  IO.printLine(accented.occurrences("e"))
+  IO.printLine("${accented}${accented}".occurrences(acute))
+
+  IO.printLine("a\r\nb".contains?("\r"))
+  IO.printLine("a\r\nb".contains?("\n"))
+  IO.printLine("a\r\nb".split("\r").map(~count))
+  IO.printLine("a\r\nb".split("\n").map(~count))
+  IO.printLine("a\r\nb\r\nc".occurrences("\r"))
+
+  IO.printLine("".contains?(""))
+  IO.printLine("abc".contains?(""))
+  IO.printLine("héllo".contains?("é"))
+  IO.printLine("héllo".split("é"))
+end

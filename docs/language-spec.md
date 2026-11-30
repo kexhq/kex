@@ -149,6 +149,17 @@ IO.printLine("Hello, ${name}!")      # Hello, world!
 IO.printLine("2 + 2 = ${2 + 2}")     # 2 + 2 = 4
 ```
 
+The text is the value's `showValue`. A String shows as itself, and `Just(x)` and
+`Ok(x)` as `x`, `None` as nothing. What a value holds (a list's elements, a
+tuple's, a map's, a record's fields, a constructor's payload) is written as
+`inspected` writes it, so a String inside keeps its quotes:
+
+```kex
+IO.printLine("${["a", "b"]}")        # ["a", "b"]
+IO.printLine("${Error("x")}")        # Error("x")
+IO.printLine("${Just("a")}")         # a
+```
+
 Escape sequences: `\n`, `\r`, `\t`, `\\`, `\$`, `\"`.
 
 ### Raw Backtick Strings
@@ -2071,7 +2082,9 @@ String implements `Enumerable` (over characters) and `Blankable`.
 | `at(i)` | `-> Char?` | Character at index |
 | `chars` | `-> [Char]` | List of characters |
 | `rest` | `-> String` | All but first char |
-| `split(sep)` | `-> [String]` | Split on separator |
+| `split` | `-> [String]` | Split on runs of whitespace |
+| `split(sep)` | `-> [String]` | Split on a separator, dropping trailing empty fields |
+| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; negative keeps trailing empty fields |
 | `trim` | `-> String` | Strip leading/trailing whitespace |
 | `upperCase` | `-> String` | Uppercase |
 | `lowerCase` | `-> String` | Lowercase |

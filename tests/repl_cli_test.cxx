@@ -1104,13 +1104,14 @@ int main() {
             const std::string program = "main(args) do\n  IO.printLine(args)\nend\n";
             auto out = runBeamFile(program, "x -n 3 -v --limit 3 -- -q");
             assertTrue(
-                out.find("[x, -n, 3, -v, --limit, 3, --, -q]") != std::string::npos,
+                out.find(R"(["x", "-n", "3", "-v", "--limit", "3", "--", "-q"])") !=
+                    std::string::npos,
                 "the program did not receive its options: " + out);
             // One `--` directly after the file only separates, as before:
             // Tey runs every program as `kex app.kex -- args`.
             auto separated = runBeamFile(program, "-- -v --force");
             assertTrue(
-                separated.find("[-v, --force]") != std::string::npos,
+                separated.find(R"(["-v", "--force"])") != std::string::npos,
                 "a `--` after the file was not taken as the separator: " + separated);
             char sourcePath[] = "/tmp/kex_walker_arg_test_XXXXXX.kex";
             int fd = mkstemps(sourcePath, 4);
@@ -1125,7 +1126,7 @@ int main() {
                 " x -n 3 --limit 3 2>&1");
             std::remove(sourcePath);
             assertTrue(
-                walked.find("[x, -n, 3, --limit, 3]") != std::string::npos,
+                walked.find(R"(["x", "-n", "3", "--limit", "3"])") != std::string::npos,
                 "the walker's program did not receive its options: " + walked);
         });
     });
@@ -1564,7 +1565,7 @@ int main() {
             const std::string source = "main do\n"
                                        "  IO.printLine({ \"kex\": 3, \"fast\": 4, \"is\": 2 })\n"
                                        "end\n";
-            const std::string expected = "{ fast: 4, is: 2, kex: 3 }";
+            const std::string expected = R"({ "fast": 4, "is": 2, "kex": 3 })";
             auto interpreter = runRepl("IO.printLine({ \"kex\": 3, \"fast\": 4, \"is\": 2 })\n");
             auto beam = runBeamFile(source, "");
             assertTrue(interpreter.find(expected) != std::string::npos, interpreter);

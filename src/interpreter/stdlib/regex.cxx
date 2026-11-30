@@ -592,26 +592,7 @@ auto Evaluator::registerRegexBuiltins() -> void {
         // BEAM backend route every `.split` through this module, including
         // `"a,b".split(",")`, so both entry points accept both separator kinds.
         if (auto* sep = std::get_if<StringValue>(&args[1]->data)) {
-            std::vector<ValuePtr> parts;
-            if (sep->value.empty()) {
-                for (size_t i = 0; i < subject->value.size();) {
-                    size_t next = i + 1;
-                    while (next < subject->value.size() &&
-                           (static_cast<unsigned char>(subject->value[next]) & 0xC0) == 0x80) {
-                        ++next;
-                    }
-                    parts.push_back(Value::string(subject->value.substr(i, next - i)));
-                    i = next;
-                }
-            } else {
-                size_t start = 0, pos;
-                while ((pos = subject->value.find(sep->value, start)) != std::string::npos) {
-                    parts.push_back(Value::string(subject->value.substr(start, pos - start)));
-                    start = pos + sep->value.size();
-                }
-                parts.push_back(Value::string(subject->value.substr(start)));
-            }
-            return Value::list(std::move(parts));
+            return Value::list(regexsupport::splitLiteral(subject->value, sep->value, limit));
         }
 
         auto fields = regexsupport::split(subject->value, args[1], limit);

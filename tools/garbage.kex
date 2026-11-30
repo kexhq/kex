@@ -322,7 +322,7 @@ end
 let unlocated?(line: String) -> Bool do
   let at = line.indexOf(" [KEX").or(-1)
   return false if at < 0 || !line.contains?("]: ")
-  let parts = line.take(at).split(":")
+  let parts = line.take(at).split(":", -1)
   let numberAt = { |back| digits?(parts.at(parts.count - back).or("")) }
   let numbered = parts.count >= 3 && numberAt(2) && numberAt(3)
   !(line.take(at).endsWith?(":") && numbered)
@@ -410,7 +410,7 @@ foul sameProblem?(run: Run, root: String, bytes: Binary, wanted: String, session
   let path = "${root}/candidate.kex"
   return false if !FS.File.writeBytes(path, bytes).ok?
   # A session stays one: its entries are its lines.
-  let entries = session then bytes.to(String).or("").split("\n") else []
+  let entries = session then bytes.to(String).or("").split("\n", -1) else []
   let input = Input { kind: "candidate", bytes: bytes, entries: entries }
   let found = caseProblem(stepsFor(run, path, root, input))
   found.map { |problem| problemKind(problem) == wanted }.or(false)

@@ -3,8 +3,12 @@
 # `bytes` already answered these questions, but only by building a list: on a
 # megabyte payload `s.bytes.count` costs a million values to produce one
 # number, which is exactly the wrong shape for a driver handing back a BLOB
-# (docs/sql-types-plan.md, "Bytes"). `byteSize`/`byteAt`/`bytePart` read the
-# encoding directly.
+# (docs/sql-types-plan.md, "Bytes"). `byteSize` reads the encoding directly.
+#
+# Indexing and slicing bytes is Binary's (kexhq/kex#852, decision D13). The
+# String forms `byteAt` and `bytePart` are gone: a cut inside a character
+# made a String that was not UTF-8, and `.count` on it killed BEAM with
+# `badarg` while the walker answered 1.
 #
 # The two views disagree the moment a string is not pure ASCII, and that
 # disagreement is the point: `count` counts characters, `byteSize` counts the
@@ -12,26 +16,28 @@
 main do
   let s = "héllo"
   IO.printLine("${s.count} ${s.byteSize}")
+  let data = s.to(Binary).or(Binary.empty)
 
-  # byteAt indexes the ENCODING: at(1) is the character "é", byteAt(1) is the
-  # first of the two bytes encoding it.
-  IO.printLine("${s.at(1)} ${s.byteAt(0)} ${s.byteAt(1)}")
+  # Binary indexes the ENCODING: at(1) on the String is the character "é",
+  # at(1) on its bytes is the first of the two bytes encoding it.
+  IO.printLine("${s.at(1)} ${data.at(0)} ${data.at(1)}")
 
-  # Out of range is None, matching `at` on every other indexed type rather
-  # than raising the way binary:at/2 would.
-  IO.printLine("${s.byteAt(99)} ${s.byteAt(-1)}")
+  # Out of range is None, as on every other indexed type; -1 is the last byte.
+  IO.printLine("${data.at(99)} ${data.at(-1)}")
 
-  # bytePart clamps rather than refusing, the way take/drop already behave.
-  IO.printLine("${s.bytePart(1, 2).bytes}")
-  IO.printLine("${s.bytePart(0, 99).byteSize} ${s.bytePart(-5, 3).bytes}")
+  # slice clamps rather than refusing, the way take/drop already behave.
+  IO.printLine("${data.slice(1, 2).bytes}")
+  IO.printLine("${data.slice(0, 99).length} ${data.slice(-5, 3).bytes}")
+  IO.printLine("${data.slice(9, 1).length} ${data.slice(1, -1).length} ${data.slice(-9, 2).length}")
 
-  # A slice taken mid-character is legal storage and not text — the point of
-  # keeping the two views apart.
-  IO.printLine("${s.bytePart(1, 1).byteSize} ${s.bytePart(1, 1).bytes}")
+  # A slice taken mid-character is legal storage and not text: it stays a
+  # Binary, and decoding it says so instead of building a broken String.
+  IO.printLine("${data.slice(1, 1).length} ${data.slice(1, 1).bytes} ${data.slice(1, 1).to(String)}")
+  IO.printLine("${data.slice(1, 2).to(String)} ${data.slice(3, 2).to(String)}")
 
-  # The empty string answers all three without a special case.
-  IO.printLine("${"".byteSize} ${"".byteAt(0)} [${"".bytePart(0, 5)}]")
+  # The empty string answers without a special case.
+  IO.printLine("${"".byteSize} ${Binary.empty.at(0)} ${Binary.empty.slice(0, 5).length}")
 
   # ASCII is where the two views agree.
-  IO.printLine("${"abc".count} ${"abc".byteSize} ${"abc".byteAt(2)}")
+  IO.printLine("${"abc".count} ${"abc".byteSize} ${"abc".to(Binary).or(Binary.empty).at(2)}")
 end

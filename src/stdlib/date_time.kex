@@ -84,7 +84,7 @@ module DateTime do
   # @example Reading a timestamp out of a log line
   #   DateTime.parse(line.take(20)).map { |m| m.epochSeconds }
   let parse(text: String) -> Result<DateTime, TimeError> do
-    let parts = text.split("T")
+    let parts = text.split("T", -1)
     return Error(InvalidFormat(text)) if parts.count != 2
     # Each half reports against the whole datetime, not against the fragment
     # it was handed.

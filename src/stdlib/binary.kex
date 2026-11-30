@@ -195,6 +195,36 @@ make Binary, implement: Showable, Inspectable do
   #   (data.take(1) + data.drop(1)) == data # => true
   let drop(count: Integer) -> Binary = Kex.Intrinsic.Binary.drop(this, count)
 
+  # Returns the +length+ bytes starting at +start+, counting from zero.
+  #
+  # Out-of-range values are clamped, as in +take+ and +drop+: a start past
+  # the end or a negative length gives the empty binary, and a length running
+  # past the end stops there. A negative start counts back from the end, so
+  # +-1+ is the last byte; a start that is still before the beginning gives
+  # the empty binary. On BEAM the slice shares the original's storage.
+  #
+  # This is where byte offsets belong: a +String+ is always whole UTF-8 text,
+  # so cut its bytes as a binary and decode the result with +to(String)+.
+  #
+  # @param start [Integer] the offset of the first byte
+  # @param length [Integer] how many bytes to keep
+  # @return [Binary] the bytes in that window
+  #
+  # @example
+  #   let data = Binary.fromBytes([1, 2, 3, 4])
+  #   data.slice(1, 2).bytes    # => [2, 3]
+  #   data.slice(2, 99).bytes   # => [3, 4]
+  #   data.slice(-1, 1).bytes   # => [4]
+  #   data.slice(9, 1).bytes    # => []
+  #
+  # @example Skipping a 4-byte length header
+  #   payload.slice(4, payload.length - 4)
+  let slice(start: Integer, length: Integer) -> Binary do
+    let from = start < 0 then this.length + start else start
+    return Binary.empty if from < 0 || length < 0
+    return this.drop(from).take(length)
+  end
+
   # Joins two binaries end to end.
   #
   # @param other [Binary] the bytes to append

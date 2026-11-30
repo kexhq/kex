@@ -1,6 +1,6 @@
-EqCond(email, a@b.co)
-NeCond(email, a@b.co)
-CmpCond(email, <, m)
+EqCond("email", "a@b.co")
+NeCond("email", "a@b.co")
+CmpCond("email", "<", "m")
 true
 true
 true

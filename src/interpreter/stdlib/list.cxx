@@ -689,6 +689,14 @@ auto Evaluator::registerListBuiltins() -> void {
                                              : (ac->value > bc->value ? "Greater" : "Equal");
             }
         }
+        // Byte by byte, a prefix first: Binary's `compare` and BEAM's term
+        // order (kexhq/kex#852).
+        if (auto* ab = std::get_if<BinaryValue>(&a->data)) {
+            if (auto* bb = std::get_if<BinaryValue>(&b->data)) {
+                return ab->bytes < bb->bytes ? "Less"
+                                             : (ab->bytes > bb->bytes ? "Greater" : "Equal");
+            }
+        }
         auto dispatchCompare = [&](const std::string& typeName) -> std::string {
             try {
                 auto r = callFunction(typeName + ".compare", {a, b}, {}, {});

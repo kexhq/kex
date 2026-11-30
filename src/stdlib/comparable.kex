@@ -152,6 +152,31 @@ make String, implement: Comparable do
   end
 end
 
+# Binaries order byte by byte, and a binary orders before any longer one it
+# starts.
+make Binary, implement: Comparable do
+  # Compares this binary with +other+ byte by byte, the order +<+ and +>+ use.
+  #
+  # @param other [Binary] the binary to compare against
+  # @return [Ordering] how this binary orders against +other+
+  #
+  # @example
+  #   Binary.fromBytes([1, 2]).compare(Binary.fromBytes([1, 3]))   # => Less
+  #   Binary.fromBytes([1, 2]).compare(Binary.fromBytes([1]))      # => Greater
+  #   Binary.fromBytes([9]) < Binary.fromBytes([10, 0])             # => true
+  let compare(other: Binary) -> Ordering do
+    # By their hex text: two digits per byte, and the digits sort as the
+    # bytes do, so the order is byte by byte with a prefix first. `<` itself
+    # comes here, so it cannot be used.
+    let mine = this.hex
+    let theirs = other.hex
+    return Less if mine < theirs
+    return Greater if mine > theirs
+
+    return Equal
+  end
+end
+
 # +Ordering+ is a +Monoid+ in which the first decisive result wins and
 # +Equal+ is the identity, so a comparison on several keys chains:
 #

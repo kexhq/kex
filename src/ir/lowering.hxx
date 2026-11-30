@@ -581,6 +581,11 @@ struct Lowering {
     // never need display info).
     std::unordered_map<std::string, int> variantArity;
     std::unordered_map<std::string, std::string> variantOwner;
+    // Every (tag, arity) a variant is declared with, and its type. Two types
+    // may share a constructor name (`InvalidEscape` is JSON's and URI's), and
+    // the two maps above keep only one of them; at run time the arity of the
+    // value tells them apart.
+    std::map<std::pair<std::string, int>, std::string> variantShapes;
 
     auto withDisplayInfo(ExprPtr body, const std::string& moduleName = "") -> ExprPtr;
 

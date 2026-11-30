@@ -209,6 +209,7 @@ auto lowerProgram(
         for (const auto& variant : *externalVariants) {
             L.variantArity[variant.tag] = variant.arity;
             L.variantOwner[variant.tag] = variant.owner;
+            L.variantShapes[{variant.tag, variant.arity}] = variant.owner;
             if (!variant.methodOwner.empty()) {
                 L.externalMethodOwners[variant.owner] = variant.methodOwner;
             }
@@ -293,6 +294,7 @@ auto lowerProgram(
                 L.variantArity[t] = 0;
             }
             L.variantOwner[t] = td.name;
+            L.variantShapes[{t, L.variantArity[t]}] = td.name;
         }
     };
     auto moduleConstructorDef = [&](const kex::TypeConstructorInfo& constructor,

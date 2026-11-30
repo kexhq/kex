@@ -812,7 +812,7 @@ module FS do
     let extension(path) do
       let name = FS.Path.basename(path)
       return "" if name.startsWith?(".")
-      let pieces = name.split(".")
+      let pieces = name.split(".", -1)
       return "" if pieces.count < 2
       match pieces.last do
         Just(suffix) => return ".${suffix}"

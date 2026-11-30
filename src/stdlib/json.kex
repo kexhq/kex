@@ -79,31 +79,36 @@ let parse(text: String) -> Result<Any, JSONError> = parseWithOptions(text, {})
 parse : String -> {Atom: Bool} -> Result<Any, JSONError>
 let parse(text: String, options: {Atom: Bool}) -> Result<Any, JSONError> = parseWithOptions(text, options)
 
-# Returns the fields of a parsed object, or +{}+ for any other value.
+# Returns the fields of a parsed object, or +None+ for any other value.
 #
-# +parse+ returns +Any+; use this to read it as an object.
+# +parse+ returns +Any+; use this to read it as an object, and to tell an
+# object from something else.
 #
 # @param value [Any] a parsed value
-# @return [{String: Any}] its fields, or +{}+ when it is no object
+# @return [{String: Any}?] its fields, or +None+ when it is no object
 #
 # @example
-#   JSON.fields(JSON.parse("{\"a\": 1}").or({}))["a"]   # => Just(1)
-#   JSON.fields(JSON.parse("[1]").or({}))                # => {}
-let fields(value: Any) -> {String: Any} = match value do
-  object: {String: Any} => object
-  _ => {}
+#   JSON.fields(JSON.parse("{\"a\": 1}").or({}))   # => Just({ "a": 1 })
+#   JSON.fields(JSON.parse("[1]").or({}))          # => None
+#
+# @example Reading a field of a value that may not be an object
+#   let name = JSON.fields(value).into { |object| object["name"] }
+let fields(value: Any) -> {String: Any}? = match value do
+  object: {String: Any} => Just(object)
+  _ => None
 end
 
-# Returns the elements of a parsed array, or +[]+ for any other value.
+# Returns the elements of a parsed array, or +None+ for any other value.
 #
 # @param value [Any] a parsed value
-# @return [[Any]] its elements, or +[]+ when it is no array
+# @return [[Any]?] its elements, or +None+ when it is no array
 #
 # @example
-#   JSON.items(JSON.parse("[1, 2]").or([]))   # => [1, 2]
-let items(value: Any) -> [Any] = match value do
-  list: [Any] => list
-  _ => []
+#   JSON.items(JSON.parse("[1, 2]").or([]))   # => Just([1, 2])
+#   JSON.items(JSON.parse("{}").or([]))       # => None
+let items(value: Any) -> [Any]? = match value do
+  list: [Any] => Just(list)
+  _ => None
 end
 
 private do
@@ -242,6 +247,9 @@ private do
   # through its ordinary text form.
   let objectKey(key: Any) -> String do
     if Kex.Intrinsic.Kex.kind(key) == :string then return key end
+    # An atom's own name: its text form quotes one that is not a plain
+    # identifier (`:"two words"`), and those quotes are not part of the key.
+    if Kex.Intrinsic.Kex.kind(key) == :atom then return Kex.Intrinsic.Atom.name(key) end
     let text = "${key}"
     return text.startsWith?(":") then text.drop(1) else text
   end
@@ -530,26 +538,26 @@ private do
     end
   end
 
+  # One pass over the characters. Indexing with +at+ in a loop counted from
+  # the start of the string every time on BEAM, and pushing to a +var+ list
+  # copies it (kexhq/kex#379), so this used to be quadratic.
   let encodeString(value: String) -> String do
-    var pieces: [String] = ["\""]
-    var index = 0
-    while index < value.count do
-      match value.at(index) do
-        Just('"') => pieces.push!("\\\"")
-        Just('\\') => pieces.push!("\\\\")
-        Just(c) when c.codepoint == 8 => pieces.push!("\\b")
-        Just(c) when c.codepoint == 12 => pieces.push!("\\f")
-        Just('\n') => pieces.push!("\\n")
-        Just('\r') => pieces.push!("\\r")
-        Just('\t') => pieces.push!("\\t")
-        Just(c) when c.codepoint < 32 => pieces.push!("\\u${hex4(c.codepoint)}")
-        Just(c) => pieces.push!("${c}")
-        None => pieces.push!("")
-      end
-      index = index + 1
+    let escaped = value.chars.map { |c| escapeChar(c) }
+    return "\"${escaped.join("")}\""
+  end
+
+  let escapeChar(c: Char) -> String do
+    match c do
+      '"' => "\\\""
+      '\\' => "\\\\"
+      '\n' => "\\n"
+      '\r' => "\\r"
+      '\t' => "\\t"
+      other when other.codepoint == 8 => "\\b"
+      other when other.codepoint == 12 => "\\f"
+      other when other.codepoint < 32 => "\\u${hex4(other.codepoint)}"
+      other => "${other}"
     end
-    pieces.push!("\"")
-    return pieces.join("")
   end
 
   # A codepoint as the four lowercase hex digits a `\uXXXX` escape needs.
