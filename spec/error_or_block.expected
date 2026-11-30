@@ -1,8 +1,8 @@
-spec/error_or_block.kex:16:46: [KEXET-0433]: Error, `or` on an optional computes its default with a block or function of no parameters, but this one takes 1: there is no value to pass it. Pass a plain default of type String, or a block `{ ... }`
+spec/error_or_block.kex:16:46: [KEXET-0433]: Error, `or` on an optional computes its default with a block or function of no parameters, but this one takes 1: there is no value to pass it. Pass a plain default of type String, or a block that takes none
    |
 16 | let label(name: String?) -> String = name.or(&.upperCase)
    |                                              ^^^^^^^^^^^
-spec/error_or_block.kex:18:78: [KEXET-0434]: Error, `or` on a result computes its default from the error, with a block or function of one parameter, but this one takes 0. Pass a plain default of type Integer, or a block `{ |error| ... }`
+spec/error_or_block.kex:18:78: [KEXET-0434]: Error, `or` on a result computes its default from the error, with a block or function of one parameter, but this one takes 0. Pass a plain default of type Integer, or a block that takes the error
    |
 18 | let ignoring(configured: Result<Integer, String>) -> Integer = configured.or { 8080 }
    |                                                                              ^
