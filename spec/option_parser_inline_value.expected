@@ -1,5 +1,5 @@
-[--name=a=b] => [(name, a=b), (verbose, false)]
-[--name=key=value=more] => [(name, key=value=more), (verbose, false)]
-[--name=] => [(name, ), (verbose, false)]
-[--name=plain] => [(name, plain), (verbose, false)]
-[--verbose=yes] => --verbose does not take a value
+["--name=a=b"] => [("name", "a=b"), ("verbose", "false")]
+["--name=key=value=more"] => [("name", "key=value=more"), ("verbose", "false")]
+["--name="] => [("name", ""), ("verbose", "false")]
+["--name=plain"] => [("name", "plain"), ("verbose", "false")]
+["--verbose=yes"] => --verbose does not take a value
