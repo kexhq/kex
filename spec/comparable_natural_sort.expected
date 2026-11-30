@@ -1,8 +1,8 @@
-[B, Alpha, Zeta]
-[B, Alpha, Zeta]
-[Alpha, B, Zeta]
+["B", "Alpha", "Zeta"]
+["B", "Alpha", "Zeta"]
+["Alpha", "B", "Zeta"]
 [Low, Medium, High]
 [1, 2, 3]
-[apple, pear]
+["apple", "pear"]
 ehllo
 [0.5, 1.5]

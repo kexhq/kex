@@ -1,0 +1,8 @@
+# A module is no value: bound to nothing, `show(Math)` checked as Unknown and
+# then printed "" on the walker and `:Math` on BEAM, and `let bytes = Random`
+# failed at its first use. Its functions are reached through it instead.
+let show(m) = m.inspected
+
+main do
+  IO.printLine(show(Math))
+end

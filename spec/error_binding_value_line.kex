@@ -1,0 +1,13 @@
+# A binding's value is one expression, and its line ends there. Read on,
+# `let (weight, _) = initial initial.float(-1.0..1.0)` bound the pattern to
+# `initial` and ran `initial.float(..)` as a statement of its own. Found by
+# the metamorphic fuzzer duplicating a token in spec/random_ranges.kex.
+# Several statements on one line stay legal inside a block: `do a b end`,
+# `{ |x| a b }`.
+using Random
+
+main do
+  let initial = Random.seeded(42)
+  let (weight, _) = initial initial.float(-1.0..1.0)
+  [1, 2].each do |n| IO.printLine(n) IO.printLine(weight) end
+end

@@ -251,9 +251,9 @@ is_record_term(Item) ->
     end.
 
 is_variant_term(Item) ->
-    case maps:get(element(1, Item),
-                  persistent_term:get(kex_display_variants, #{}), undefined) of
-        {Arity, _} -> Arity =:= tuple_size(Item) - 1;
+    Arity = tuple_size(Item) - 1,
+    case kex_io:variant_metadata(element(1, Item), Arity) of
+        {Arity, _} -> true;
         _ -> false
     end.
 

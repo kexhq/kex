@@ -40,7 +40,7 @@ c == 'e'                     # (after unwrap) true  — Char == Char
 'a' + 'b'                    # "ab"   — concatenation builds a String
 "ab" + 'c'                   # "abc"
 ['h', 'i'] == "hi"           # true   — [Char] IS String
-IO.printLine(['h', 'i'])     # prints "hi"
+IO.printLine(['h', 'i'])     # prints "['h', 'i']" — a list, shown as one
 ```
 
 A `Char` only compares and orders against another `Char`; comparing a `Char` to
@@ -62,7 +62,9 @@ string-specific ones. Selected functions (see `src/stdlib/string.kex`):
 | `s.reverse` | `String` | |
 | `s.trim` | `String` | strip surrounding whitespace |
 | `s.upperCase` / `s.lowerCase` | `String` | (also defined on `Char`) |
-| `s.split(sep)` | `[String]` | split on a separator (or a `Regex` — see `docs/regex.md`) |
+| `s.split` | `[String]` | the words: split on runs of whitespace, as in Ruby |
+| `s.split(sep)` | `[String]` | split on a separator (or a `Regex` — see `docs/regex.md`); trailing empty fields are dropped, as in Ruby |
+| `s.split(sep, limit)` | `[String]` | at most `limit` fields; a negative `limit` keeps the trailing empty fields |
 | `s.contains?(sub)` | `Bool` | |
 | `s.startsWith?(p)` / `s.endsWith?(p)` | `Bool` | |
 | `s.map(f)` / `s.filter(f)` / `s.reduce(acc, f)` | — | operate over `Char`s |

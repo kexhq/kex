@@ -1,14 +1,17 @@
-[h, i]
+['h', 'i']
 [104, 105]
-[é]
+['é']
 [195, 169]
 1
 2
 héllo
 true
 hi
-
-[1, a]
+Error(InvalidUtf8(0))
+Error(InvalidUtf8(2))
+Error(InvalidUtf8(1))
+Error(InvalidUtf8(0))
+[1, "a"]
 3
 [1, 2, 3]
 x

@@ -1,0 +1,42 @@
+# `split` follows Ruby's rules for every separator, on both backends
+# (kexhq/kex#852, decision D12). `split(",")` used to keep trailing empty
+# fields while `split(re)` dropped them, `"".split(",")` gave `[""]`, and a
+# bare `split` gave single characters where Ruby splits on whitespace.
+using Regex
+
+main do
+  # A bare split is on runs of whitespace, with no empty words.
+  IO.printLine("  the quick\tbrown\n fox ".split)
+  IO.printLine("one".split)
+  IO.printLine("   ".split.count)
+  IO.printLine("".split.count)
+
+  # A String separator drops the trailing empty fields and keeps the rest.
+  IO.printLine("a,b,,".split(",").count)
+  IO.printLine(",a,,b,,".split(",").map(~count))
+  IO.printLine(",,".split(",").count)
+  IO.printLine("".split(",").count)
+  IO.printLine("abc".split(""))
+
+  # The same rules hold for a Regex separator.
+  IO.printLine("a,b,,".split(re`,`).count)
+  IO.printLine(",a,,b,,".split(re`,`).map(~count))
+  IO.printLine("".split(re`,`).count)
+
+  # A limit: positive caps the fields, negative keeps the trailing ones.
+  IO.printLine("a,b,c".split(",", 2))
+  IO.printLine("a,b,,".split(",", -1).map(~count))
+  IO.printLine("a,b,,".split(",", 10).map(~count))
+  IO.printLine("a,b,c".split(",", 1))
+  IO.printLine("abc".split("", 2))
+  IO.printLine("".split(",", -1).count)
+  IO.printLine("a,b,c".split(re`,`, 2))
+  IO.printLine("a,b,,".split(re`,`, -1).map(~count))
+
+  # The functions built on split keep their answers.
+  IO.printLine("aaaa".occurrences("a"))
+  IO.printLine("a,".occurrences(","))
+  IO.printLine("".occurrences(","))
+  IO.printLine("a\n\nb\n\n".lines.map(~count))
+  IO.printLine("a\r\n".lines)
+end

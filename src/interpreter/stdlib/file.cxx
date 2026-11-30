@@ -48,39 +48,6 @@ static auto lineValues(const std::string& content) -> std::vector<ValuePtr> {
     return result;
 }
 
-static auto invalidUtf8Offset(std::string_view text) -> std::optional<size_t> {
-    for (size_t i = 0; i < text.size();) {
-        const auto lead = static_cast<uint8_t>(text[i]);
-        size_t width = lead < 0x80                    ? 1
-                       : lead >= 0xc2 && lead <= 0xdf ? 2
-                       : lead >= 0xe0 && lead <= 0xef ? 3
-                       : lead >= 0xf0 && lead <= 0xf4 ? 4
-                                                      : 0;
-        if (!width || i + width > text.size()) {
-            return i;
-        }
-        for (size_t j = 1; j < width; ++j) {
-            if ((static_cast<uint8_t>(text[i + j]) & 0xc0) != 0x80) {
-                return i;
-            }
-        }
-        if (width == 3) {
-            const auto b = static_cast<uint8_t>(text[i + 1]);
-            if ((lead == 0xe0 && b < 0xa0) || (lead == 0xed && b >= 0xa0)) {
-                return i;
-            }
-        }
-        if (width == 4) {
-            const auto b = static_cast<uint8_t>(text[i + 1]);
-            if ((lead == 0xf0 && b < 0x90) || (lead == 0xf4 && b >= 0x90)) {
-                return i;
-            }
-        }
-        i += width;
-    }
-    return std::nullopt;
-}
-
 static auto readError(const char* tag, std::optional<size_t> offset = std::nullopt) -> ValuePtr {
     std::vector<ValuePtr> args;
     if (offset) {
@@ -90,7 +57,7 @@ static auto readError(const char* tag, std::optional<size_t> offset = std::nullo
 }
 
 static auto textReadResult(std::string text) -> ValuePtr {
-    if (auto offset = invalidUtf8Offset(text)) {
+    if (auto offset = utf8::invalidOffset(text)) {
         return readError("InvalidUtf8", offset);
     }
     return Value::ok(Value::string(std::move(text)));
@@ -100,7 +67,7 @@ static auto optionalTextReadResult(std::optional<std::string> text) -> ValuePtr 
     if (!text) {
         return Value::ok(Value::none());
     }
-    if (auto offset = invalidUtf8Offset(*text)) {
+    if (auto offset = utf8::invalidOffset(*text)) {
         return readError("InvalidUtf8", offset);
     }
     return Value::ok(Value::just(Value::string(std::move(*text))));
@@ -771,7 +738,7 @@ auto Evaluator::registerFileBuiltins() -> void {
             return Value::error(Value::variant("ReadFailed", "FileError", {Value::string("")}));
         }
         auto finish = [&](std::string content) -> ValuePtr {
-            if (auto offset = invalidUtf8Offset(content)) {
+            if (auto offset = utf8::invalidOffset(content)) {
                 return Value::error(
                     Value::variant(
                         "InvalidUtf8", "FileError",

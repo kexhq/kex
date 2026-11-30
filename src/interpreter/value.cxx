@@ -6,6 +6,7 @@
 #include "../common/string_utils.hxx"
 #include "../common/utf8.hxx"
 #include <algorithm>
+#include <utility>
 #include <charconv>
 #include <cmath>
 #include <mutex>
@@ -425,6 +426,22 @@ static auto atomKeyName(const ValuePtr& key) -> const std::string* {
 
 auto Value::toString() const -> std::string {
     ensureStackFor("print");
+    // A compound value shows as it inspects: what it holds is written the way
+    // inspect writes it, strings in quotes, so `"${["a"]}"` is `["a"]` and an
+    // `Error(Bad("x"))` keeps its quotes. Only a value on its own shows as its
+    // text (a String without quotes). BEAM's kex_io:to_string/1 is the same.
+    if (std::holds_alternative<ListValue>(data) || std::holds_alternative<TupleValue>(data) ||
+        std::holds_alternative<MapValue>(data) || std::holds_alternative<RecordValue>(data) ||
+        (std::holds_alternative<VariantValue>(data) &&
+         !std::get<VariantValue>(data).args.empty())) {
+        struct Plain {
+            bool saved = std::exchange(kex::color::enabled, false);
+            ~Plain() {
+                kex::color::enabled = saved;
+            }
+        } plain;
+        return inspect(true);
+    }
     return std::visit(
         [](const auto& v) -> std::string {
             using T = std::decay_t<decltype(v)>;
@@ -1039,7 +1056,7 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         a->data);
 }
 
-auto Value::inspect() const -> std::string {
+auto Value::inspect(bool shown) const -> std::string {
     using namespace kex::color;
     auto c = [](const char* code) -> const char* { return apply(code); };
 
@@ -1118,15 +1135,24 @@ auto Value::inspect() const -> std::string {
                     if (node.entries.empty()) {
                         return "{}";
                     }
+                    auto entries = node.entries;
+                    // Shown, keys come in order, as BEAM's map, which keeps none,
+                    // has to show them.
+                    if (shown) {
+                        std::stable_sort(
+                            entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+                                return a.first->toString() < b.first->toString();
+                            });
+                    }
                     std::string result = "{ ";
-                    for (size_t i = 0; i < node.entries.size(); i++) {
+                    for (size_t i = 0; i < entries.size(); i++) {
                         if (i > 0) {
                             result += ", ";
                         }
-                        const auto* atomKey = atomKeyName(node.entries[i].first);
+                        const auto* atomKey = atomKeyName(entries[i].first);
                         result += (atomKey ? std::string(c(purple)) + *atomKey + c(reset)
-                                           : rec(*node.entries[i].first)) +
-                                  ": " + rec(*node.entries[i].second);
+                                           : rec(*entries[i].first)) +
+                                  ": " + rec(*entries[i].second);
                     }
                     return result + " }";
                 } else if constexpr (std::is_same_v<T, RangeValue>) {
@@ -1181,10 +1207,17 @@ auto Value::inspect() const -> std::string {
                         first = false;
                     }
                     return result + " }";
-                } else if constexpr (std::is_same_v<T, FunctionValue>) {
-                    return std::string(c(gray)) + "<function:" + node.name + ">" + c(reset);
-                } else if constexpr (std::is_same_v<T, LambdaValue>) {
-                    return std::string(c(gray)) + "<lambda>" + c(reset);
+                } else if constexpr (
+                    std::is_same_v<T, FunctionValue> || std::is_same_v<T, LambdaValue>) {
+                    // Shown, a function is `<function>`, as BEAM shows one.
+                    if (shown) {
+                        return std::string(c(gray)) + "<function>" + c(reset);
+                    }
+                    if constexpr (std::is_same_v<T, FunctionValue>) {
+                        return std::string(c(gray)) + "<function:" + node.name + ">" + c(reset);
+                    } else {
+                        return std::string(c(gray)) + "<lambda>" + c(reset);
+                    }
                 } else {
                     return "?";
                 }

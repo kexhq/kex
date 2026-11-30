@@ -1,12 +1,12 @@
-[CreateTable(:pets, [Dsl.Migration.Col { label: :name, nullable?: true, fallback: :none }])]
-[CreateTable(:toys, [Dsl.Migration.Col { label: :id, nullable?: true, fallback: :none }])]
+[CreateTable(":pets", [Dsl.Migration.Col { label: ":name", nullable?: true, fallback: :none }])]
+[CreateTable(":toys", [Dsl.Migration.Col { label: ":id", nullable?: true, fallback: :none }])]
 :add_owners
 :create_sessions
-CreateTable(:owners, [Dsl.Migration.Col { label: :name, nullable?: true, fallback: :null }, Dsl.Migration.Col { label: :id, nullable?: true, fallback: :none }])
-AddIndex(:owners, [:name], false)
-AddIndex(:owners, [:id], true)
-Dsl.Migration.Col { label: :email, nullable?: false, fallback: :none }
-Dsl.Migration.Col { label: :email, nullable?: true, fallback: :none }
+CreateTable(":owners", [Dsl.Migration.Col { label: ":name", nullable?: true, fallback: :null }, Dsl.Migration.Col { label: ":id", nullable?: true, fallback: :none }])
+AddIndex(":owners", [":name"], false)
+AddIndex(":owners", [":id"], true)
+Dsl.Migration.Col { label: ":email", nullable?: false, fallback: :none }
+Dsl.Migration.Col { label: ":email", nullable?: true, fallback: :none }
 :users(id, email)
-[AddIndex(:owners, [:name], false)]
-AddIndex(:owners, [:id], false)
+[AddIndex(":owners", [":name"], false)]
+AddIndex(":owners", [":id"], false)

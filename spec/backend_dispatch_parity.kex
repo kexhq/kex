@@ -85,7 +85,7 @@ main do
   IO.printLine("-- splitting on \"\" is the string form of .chars --")
   IO.printLine("abc".split(""))
   IO.printLine("héé".split(""))
-  IO.printLine("abc".split)
+  IO.printLine("abc".split)   # bare split is on whitespace, as in Ruby
   IO.printLine("a,b".split(","))
 
   IO.printLine("-- UFCS runs both ways --")

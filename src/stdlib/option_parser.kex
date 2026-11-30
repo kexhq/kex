@@ -664,7 +664,7 @@ module OptionParser do
         return OptionParser.walk(options, commands, rest, values, [...arguments, argument], false)
       end
 
-      let equals = argument.startsWith?("--") then argument.split("=") else [argument]
+      let equals = argument.startsWith?("--") then argument.split("=", 2) else [argument]
       let spelling = equals.first.or(argument)
       match OptionParser.findOption(options, spelling) do
         # An option the tool itself does not know, meeting the line AFTER a

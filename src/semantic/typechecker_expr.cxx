@@ -706,6 +706,17 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
                     ? freshTypeVar()
                     : pt);
         }
+        // A name no function, make function, trait or record field has is
+        // reported as the capture written alone is: passed as an argument,
+        // `either(~toString, …)` checked clean and failed at run time.
+        if (m_importedInterfaces && std::islower(static_cast<unsigned char>(ce->name.front())) &&
+            !lookupVar(ce->name) && !bareNameDeclared(ce->name) &&
+            !m_methodSignatures.contains(ce->name) &&
+            !m_importedInterfaces->receiverFunctions.count(ce->name) &&
+            importedCandidateSignatures(ce->name).empty() && !captureNameKnown(ce->name)) {
+            reportUndefined("function", ce->name, blockExpr.location);
+            return Type::func(std::move(paramTypes), Type::unknown());
+        }
         auto resultType = checkCall(
             ce->name, paramTypes, blockExpr.location,
             /*isMethodCall=*/false);
@@ -1048,6 +1059,26 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     type ? std::get_if<UnknownType>(&resolve(type)->kind) : nullptr;
                 const bool saysNothing =
                     unknownBinding && !unknownBinding->written && namesKnownType(node.name);
+                // A module is no value (#857): bound to nothing, `show(Math)` checked
+                // as Unknown, then printed "" on the walker and `:Math` on BEAM, and
+                // `let bytes = Random` failed at the first use. Its functions are
+                // reached through it, as receivers, which never come here.
+                if ((!type || (unknownBinding && !unknownBinding->written)) &&
+                    !namesKnownType(node.name) && !nullaryConstructorType(node.name) &&
+                    !constantType(node.name) && builtinType(node.name) == nullptr &&
+                    !bareTypeDeclared(node.name)) {
+                    const auto modulePath = resolveModulePath(node.name, "");
+                    const bool isModule =
+                        m_localModules.contains(modulePath) ||
+                        m_importedModulePaths.contains(modulePath) ||
+                        (m_importedInterfaces &&
+                         (m_importedInterfaces->modules.contains(modulePath) ||
+                          m_importedInterfaces->modules.contains(names::moduleAtom(modulePath))));
+                    if (isModule) {
+                        error(diag::Code::ModuleUsedAsValue, expr.location, {{"name", node.name}});
+                        return Type::unknown();
+                    }
+                }
                 if (type && !builtinName && !saysNothing) {
                     return type;
                 }
@@ -4209,7 +4240,12 @@ auto TypeChecker::inferBinaryOp(
                 case TokenType::Slash:
                 case TokenType::Percent:
                 case TokenType::Caret: {
-                    auto nc = Type::constrained("N", "Number");
+                    // `%` is Integer remainder only (#889): an operand still open is
+                    // an Integer, so `let safeDiv(a, b) = Ok(a % b)` called with Floats
+                    // is refused at the call rather than failing when run (found by
+                    // `make fuzz-metamorphic`).
+                    auto nc = op == TokenType::Percent ? Type::integer()
+                                                       : Type::constrained("N", "Number");
                     if (int id = varId(lhs); id >= 0) {
                         unifyVar(id, nc);
                     }
@@ -4229,6 +4265,46 @@ auto TypeChecker::inferBinaryOp(
                         return Type::unknown();
                     }
                     if (isConcrete(rhs)) {
+                        // An open left operand is a number or a type declaring
+                        // the operator, so the right one is a number or what
+                        // such an operator takes: with `done` open, `done -
+                        // [item]` checked clean and then failed on both
+                        // backends ("cannot subtract [?] and [Integer]").
+                        const char* symbol = op == TokenType::Minus     ? "-"
+                                             : op == TokenType::Star    ? "*"
+                                             : op == TokenType::Slash   ? "/"
+                                             : op == TokenType::Percent ? "%"
+                                                                        : "^";
+                        const auto takes = [&](const Signature& signature) {
+                            return signature.params.size() >= 2 &&
+                                   argMatchesParam(rhs, signature.params[1]);
+                        };
+                        bool overloaded = false;
+                        if (const auto own = m_methodSignatures.find(symbol);
+                            own != m_methodSignatures.end()) {
+                            overloaded = std::ranges::any_of(own->second, takes);
+                        }
+                        if (!overloaded) {
+                            for (const auto* function : importedCandidates(symbol)) {
+                                overloaded = overloaded || takes(function->signature);
+                            }
+                        }
+                        const auto* bound = std::get_if<ConstrainedType>(&rhs->kind);
+                        const bool number = isNumeric(rhs) ||
+                                            (bound && bound->traitName == kex::names::kNumberTrait);
+                        // The bound the open operand now carries, by its name.
+                        const auto openLeft = resolve(lhs);
+                        const auto* leftBound = std::get_if<ConstrainedType>(&openLeft->kind);
+                        const auto leftText =
+                            leftBound ? leftBound->traitName : typeToString(openLeft);
+                        if (!number && !overloaded) {
+                            error(
+                                diag::Code::OperatorNotDefined, loc,
+                                {{"operator", symbol},
+                                 {"left", leftText},
+                                 {"right", typeToString(rhs)}});
+                            return Type::unknown();
+                        }
                         return rhs;
                     }
                     return resolve(lhs);
@@ -4401,6 +4477,15 @@ auto TypeChecker::inferBinaryOp(
             // (the walker "modulo requires integers", BEAM `badarith`), so
             // `5.5 % 2.0` checked clean and failed when run (found by `make
             // fuzz-metamorphic`).
+            // A `Number` may be a Float, so it is no Integer either:
+            // `safeDiv : Number -> Number -> ...` doing `a % b` checked clean, and
+            // failed when called with Floats.
+            if (op == TokenType::Percent && (isNumberBound(lhs) || isNumberBound(rhs))) {
+                error(
+                    diag::Code::ModuloRequiresIntegers, loc,
+                    {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (op == TokenType::Percent && (leftIsFloat || rightIsFloat) &&
                 (leftIsFloat || leftIsInt) && (rightIsFloat || rightIsInt)) {
                 error(
@@ -7916,12 +8001,47 @@ auto TypeChecker::checkCallCore(
                                     std::holds_alternative<IntersectionType>(valueType->kind) ||
                                     std::holds_alternative<UnionType>(valueType->kind) ||
                                     std::holds_alternative<ConstrainedType>(valueType->kind);
+            // Nor does a type an imported module declares without fields: an
+            // opaque `type Range<A>`, `Stream<A>` or `Feed<A>` is not a
+            // record, so a field another record has (`FileInfo.size`) let
+            // `(1..3).size` check clean and then fail on the walker.
+            const auto fieldless = [&](const std::string& typeName) {
+                if (!m_importedInterfaces) {
+                    return false;
+                }
+                const auto& imported = *m_importedInterfaces;
+                if (!imported.typeNames.count(typeName) || imported.typeAliases.count(typeName)) {
+                    return false;
+                }
+                // A record is keyed by its qualified identity too (`Culture`
+                // is `Culture.Culture`): any record answering to the name
+                // keeps its fields.
+                const auto namesIt = [&](const std::string& key) {
+                    return key == typeName ||
+                           (key.size() > typeName.size() &&
+                            key.compare(key.size() - typeName.size(), typeName.size(), typeName) ==
+                                0 &&
+                            key[key.size() - typeName.size() - 1] == '.');
+                };
+                for (const auto& [key, _] : imported.recordFieldNames) {
+                    if (namesIt(key)) {
+                        return false;
+                    }
+                }
+                for (const auto& [key, _] : imported.recordFields) {
+                    if (namesIt(key)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             const bool fieldMayExist =
                 std::holds_alternative<TypeVar>(optional ? valueType->kind : argTypes[0]->kind) ||
                 (optional && std::holds_alternative<UnknownType>(valueType->kind)) || structural ||
                 (named &&
                  !(isPrimitiveTypeName(named->name) || m_adtVariants.count(named->name) ||
-                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end())));
+                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
+                   fieldless(named->name)));
             m_unresolvedMethods.push_back(
                 {name, loc, typeToString(receiver), fieldMayExist, receiver});
             auto& imports = m_unresolvedMethodImports.emplace_back(m_declarationImports);
@@ -9771,20 +9891,50 @@ auto TypeChecker::checkCallCore(
             // generic receiver (`Qty<A>` for `make Qty<D>`) takes the
             // argument without being equal to it: `q2.plus(q3)` with two
             // different `D`s was waved through.
+            const auto takesReceiver = [&](const Signature& sig) {
+                if (sig.params.empty()) {
+                    return false;
+                }
+                const auto candidate = resolve(sig.params.front());
+                if (typesEqual(candidate, receiverArg)) {
+                    return true;
+                }
+                const auto* own = std::get_if<NamedType>(&candidate->kind);
+                const auto* given = std::get_if<NamedType>(&receiverArg->kind);
+                return own && given && own->name == given->name &&
+                       argMatchesParam(receiverArg, candidate);
+            };
             bool receiverAlreadyCandidate =
                 std::any_of(arityMatches.begin(), arityMatches.end(), [&](const Signature* sig) {
-                    if (sig->params.empty()) {
-                        return false;
-                    }
-                    const auto candidate = resolve(sig->params.front());
-                    if (typesEqual(candidate, receiverArg)) {
+                    return takesReceiver(*sig);
+                });
+            // Registered but not among `arityMatches`, because it does not take
+            // these arguments, is no gap either: `255.to(String, radix: "x")`
+            // beside a program's own `to(String, fmt: Fmt)` was waved through as
+            // Unknown, and BEAM then failed with badarg.
+            // Only one that refuses them counts: a method that would take the call
+            // but is merely out of the candidates' reach (a `make Outer.Tcp.Conn`
+            // inside `module Outer`, called from `main`) is still the gap.
+            const auto refuses = [&](const Signature& sig) {
+                if (!takesReceiver(sig)) {
+                    return false;
+                }
+                if (sig.params.size() != argTypes.size()) {
+                    return true;
+                }
+                for (size_t i = 1; i < argTypes.size(); ++i) {
+                    if (!argMatchesParam(argTypes[i], resolve(sig.params[i]))) {
                         return true;
                     }
-                    const auto* own = std::get_if<NamedType>(&candidate->kind);
-                    const auto* given = std::get_if<NamedType>(&receiverArg->kind);
-                    return own && given && own->name == given->name &&
-                           argMatchesParam(receiverArg, candidate);
-                });
+                }
+                return false;
+            };
+            if (const auto registered = m_methodSignatures.find(name);
+                registered != m_methodSignatures.end()) {
+                receiverAlreadyCandidate =
+                    receiverAlreadyCandidate ||
+                    std::any_of(registered->second.begin(), registered->second.end(), refuses);
+            }
             // The block's method must also take this many arguments:
             // `this.sum()` against `let sum(books)` is no call to it, and
             // waving it through let the backends pick different methods.

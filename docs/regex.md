@@ -183,7 +183,9 @@ regex engine when handed a `Regex`:
 "a, b ,c".split(regex`\s*,\s*`)   # ["a", "b", "c"]
 ```
 
-Only the limit form is qualified as `Regex.splitLimit` (the module deliberately
+A `String` separator follows the same rules: trailing empty fields are
+dropped, leading ones kept, and `""` has no fields. The limit form is
+`s.split(re, limit)`, or `Regex.splitLimit` qualified (the module deliberately
 does **not** export `split`, so that `"a,b".split(",")` and `"hi".split` keep
 working). A positive `limit` caps the number of fields; a negative one keeps
 trailing empty fields:

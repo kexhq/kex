@@ -5,7 +5,7 @@ true
 true
 ab
 abcd
-[abcd]
-[abcd]
+["abcd"]
+["abcd"]
 true
-Error(ReadFailed(spec/io_scratch.txt))
+Error(ReadFailed("spec/io_scratch.txt"))

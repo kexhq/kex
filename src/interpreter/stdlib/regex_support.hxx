@@ -23,4 +23,12 @@ auto isRegex(const ValuePtr& value) -> bool;
 auto split(const std::string& subject, const ValuePtr& regex, int64_t limit)
     -> std::optional<std::vector<ValuePtr>>;
 
+// Splits `subject` on a literal separator with the same Ruby rules as the
+// Regex form: "" gives no fields, trailing empty fields are dropped unless
+// `limit` is non-zero, a positive `limit` caps the field count, and an empty
+// separator splits into characters. Defined in string.cxx; `Regex.split`
+// takes a String separator too, so both entry points answer alike.
+auto splitLiteral(const std::string& subject, const std::string& sep, int64_t limit)
+    -> std::vector<ValuePtr>;
+
 } // namespace kex::interpreter::regexsupport

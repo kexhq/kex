@@ -944,7 +944,7 @@ end
 # A match with one of its single-line arms deleted, one variant per arm;
 # none for a match of fewer than two such arms.
 let withoutAnArm(text: String) -> [String] do
-  let lines = text.split("\n")
+  let lines = text.split("\n", -1)
   let arms = droppableArms(lines)
   return [] if arms.count < 2
   arms.map { |dropped| withoutLine(lines, dropped) }
@@ -1064,7 +1064,7 @@ foul mutationVerdict(run: Run, seed: Integer, item: MutationCase) -> Bool do
   # Both backends failing alike is the program's own error (an index out of
   # range the mutation caused); only one failing is the backends disagreeing.
   let succeeding = runs.count { |_, result| succeeded?(result) }
-  let agreed = succeeding == 0 || runsAgree?(runs)
+  let agreed = succeeding == 0 || runsAgree?(runs) || rescueGap?(item.changed, runs)
   return passes(label, "accepted, runs") if !crashed && agreed
   let verdict = crashed then "accepted by the checker, then crashed" else "backends disagree"
   let steps = [("check", check), ...runs]
@@ -1299,10 +1299,27 @@ let typeCrash?(Error(_))  = false
 # A failure of the program itself, which says nothing about the checker: a
 # failing `assert` (a mutation can make one fail, `Just(None)` as `None`),
 # printed as "Error: assertion failed" on both backends; a division by zero
-# (`number as 0` makes a divisor 0, and no type rules that out).
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero"]
+# (`number as 0` makes a divisor 0, and no type rules that out); a recursion
+# that no longer ends (`n + 1` as `n - 1`), which overflows the walker's stack
+# while BEAM runs until the timeout.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
+
+# kexhq/kex#704: `rescue` is to catch a runtime fault on both backends, and
+# only BEAM's does yet. A division by zero in a rescued body (`a * x` as
+# `a / x`) fails the walker and is rescued on BEAM: that known gap, not a hole
+# in the checker. Only that shape: a program with a `rescue`, the walker failing
+# with a division by zero, and BEAM finishing.
+let rescueGap?(source: String, runs: [(String, Outcome)]) -> Bool do
+  let walkerFault = runs.any? { |name, result| name.endsWith?("walker") && divisionFault?(result) }
+  let beamFinished = runs.any? { |name, result| name.endsWith?("beam") && succeeded?(result) }
+  source.contains?("rescue") && walkerFault && beamFinished
+end
+
+divisionFault? : Outcome -> Bool
+let divisionFault?(Ok(value)) = value.exitCode != 0 && value.stderr.contains?("runtime error: division by zero")
+let divisionFault?(Error(_))  = false
 
 let crashText?(text: String) -> Bool = typeCrashMarkers.any? { |marker| text.contains?(marker) }
 
@@ -1338,4 +1355,4 @@ end
 
 # A text is a safe site to replace only when it occurs once in the file, so
 # a source replacement cannot change a comment, another literal or a name.
-let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text).count == 2
+let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text, -1).count == 2

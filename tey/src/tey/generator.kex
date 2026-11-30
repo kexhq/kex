@@ -15,7 +15,7 @@ let decode(text: String) -> [Operation] or! String do
     Ok(value) => value
   end
   return Error("generator protocol root must be an object") if Kex.Intrinsic.Kex.kind(root) != :map
-  let fields = JSON.fields(root)
+  let fields = JSON.fields(root).or({})
   let supported = fields["version"].map { |version| Kex.Intrinsic.Kex.kind(version) == :integer && version == 1 }
   return Error("unsupported generator protocol version") if supported != Just(true)
   let values = match fields["operations"] do
@@ -23,7 +23,7 @@ let decode(text: String) -> [Operation] or! String do
     Just(items) => items
   end
   return Error("generator protocol operations must be a list") if Kex.Intrinsic.Kex.kind(values) != :list
-  return Tey.Generator.decodeOperations(JSON.items(values), [])
+  return Tey.Generator.decodeOperations(JSON.items(values).or([]), [])
 end
 
 # Carries out +operations+ in order under +workspaceRoot+, printing each one.
@@ -83,7 +83,7 @@ private do
     return Ok(decoded) if values.empty?
     let item = values.first.try
     return Error("generator operation must be an object") if Kex.Intrinsic.Kex.kind(item) != :map
-    let value = JSON.fields(item)
+    let value = JSON.fields(item).or({})
     let kind = "${value["kind"].or("")}"
     let path = match value["path"] do
       Just(rawPath) when Kex.Intrinsic.Kex.kind(rawPath) == :string && "${rawPath}" != "" => "${rawPath}"

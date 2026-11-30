@@ -94,6 +94,10 @@ gte(A, B, Loc) -> ordering(A, B, Loc, fun(X, Y) -> X >= Y end).
 ordering(A, B, _Loc, Op) when is_number(A), is_number(B) -> Op(A, B);
 ordering(A, B, _Loc, Op) when is_binary(A), is_binary(B) -> Op(A, B);
 ordering({'Char', A}, {'Char', B}, _Loc, Op) -> Op(A, B);
+%% Binaries order byte by byte, a prefix first, as Erlang orders binaries and
+%% as Binary's `compare` (src/stdlib/comparable.kex) does, which is what the
+%% walker's `<` calls.
+ordering({'Binary', A}, {'Binary', B}, _Loc, Op) when is_binary(A), is_binary(B) -> Op(A, B);
 ordering(A, B, Loc, _Op) ->
     erlang:error(iolist_to_binary([Loc, "runtime error: cannot compare ",
                                    kex_io:value_type_name(A), " and ",

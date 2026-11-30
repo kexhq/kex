@@ -4,8 +4,8 @@
 abc
 [2, 4]
 [1, 3, 5]
-[apple, banana]
-[fig, kiwi]
+["apple", "banana"]
+["fig", "kiwi"]
 1
 
 1

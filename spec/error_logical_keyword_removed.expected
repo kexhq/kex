@@ -1,5 +1,5 @@
-spec/error_logical_keyword_removed.kex:6:16: [KEXET-0146]: Error, undefined name: `and`
+spec/error_logical_keyword_removed.kex:5:16: [KEXEP-0005]: Error, expected a new line after the binding's value, got LowerIdent [and]
   |
-6 |   let x = true and false
+5 |   let x = true and false
   |                ^^^
-Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
+Aborted: 1 syntax error. Fix them before running.

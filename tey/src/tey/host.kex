@@ -12,7 +12,7 @@ foul packageManager -> String do
   return "brew" if System.OS == :macos
   let release = FS.File.read("/etc/os-release").or("")
   let family = release.lines.filter { |line| line.startsWith?("ID=") || line.startsWith?("ID_LIKE=") }
-    .map { |line| line.split("=").drop(1).join("=").replace("\"", "") }
+    .map { |line| line.split("=", -1).drop(1).join("=").replace("\"", "") }
     .join(" ")
     .split(" ")
   return "apt" if family.contains?("debian") || family.contains?("ubuntu")

@@ -2,5 +2,5 @@
 []
 badge:gold
 42
-Error(boom)
+Error("boom")
 42 

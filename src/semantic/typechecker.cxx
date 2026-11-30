@@ -728,6 +728,58 @@ auto TypeChecker::check(
             }
         }
 
+        // A top-level `make` or trait providing a function, under a key no
+        // function name can have. A function calling one is checked after the
+        // block that defines it, so the call meets the parameter types its
+        // body inferred: checked first, `w.pick { |c| c }` met `pick(pred) =
+        // pred()` with `pred` still open and passed (kexhq/kex#929's fuzz).
+        const auto itemKey = [](size_t index) { return "#" + std::to_string(index); };
+        std::unordered_map<std::string, std::vector<size_t>> providers;
+        std::map<size_t, std::vector<const ast::FunctionDef*>> provided;
+        const auto provide = [&](const ast::FunctionDef* fn, size_t index) {
+            if (fn) {
+                provided[index].push_back(fn);
+                auto& indices = providers[fn->name];
+                if (indices.empty() || indices.back() != index) {
+                    indices.push_back(index);
+                }
+            }
+        };
+        for (size_t i = 0; i < program.items.size(); i++) {
+            if (const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&program.items[i]);
+                make && *make) {
+                for (const auto& member : (*make)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    } else if (const auto* block =
+                                   std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&member);
+                               block && *block) {
+                        for (const auto& inner : (*block)->items) {
+                            if (const auto* fn =
+                                    std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                                provide(fn->get(), i);
+                            }
+                        }
+                    }
+                }
+            } else if (const auto* trait =
+                           std::get_if<std::unique_ptr<ast::TraitDef>>(&program.items[i]);
+                       trait && *trait) {
+                for (const auto& member : (*trait)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    }
+                }
+            }
+        }
+        const auto dependOnProviders = [&](const std::string& name, std::set<std::string>& out) {
+            if (const auto found = providers.find(name); found != providers.end()) {
+                for (const auto index : found->second) {
+                    out.insert(itemKey(index));
+                }
+            }
+        };
+
         // Collect direct call-dependencies for each FunctionDef.
         // Only user-defined function names are tracked; imported package
         // functions are outside this compilation unit and need no ordering.
@@ -740,6 +792,7 @@ auto TypeChecker::check(
                     if (topLevelValues.count(call->name)) {
                         out.insert(valueKey(call->name));
                     }
+                    dependOnProviders(call->name, out);
                 } else if (const auto* tagged = std::get_if<ast::TaggedLiteral>(&e.kind)) {
                     if (userFns.count(tagged->tag)) {
                         out.insert(tagged->tag);
@@ -748,6 +801,7 @@ auto TypeChecker::check(
                     if (userFns.count(method->method)) {
                         out.insert(method->method);
                     }
+                    dependOnProviders(method->method, out);
                 } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
                     if (topLevelValues.count(id->name)) {
                         out.insert(valueKey(id->name));
@@ -789,6 +843,22 @@ auto TypeChecker::check(
             d.erase(valueKey(name));
             deps[valueKey(name)] = std::move(d);
             fnOrder.emplace_back(valueKey(name), index);
+        }
+        // A providing block is ordered only when a function reaches it, so
+        // the rest keep their place after the functions.
+        for (const auto& [index, fns] : provided) {
+            std::set<std::string> d;
+            for (const auto* fn : fns) {
+                for (const auto& clause : fn->clauses) {
+                    for (const auto& ex : clause.body) {
+                        if (ex) {
+                            collectCalls(*ex, d);
+                        }
+                    }
+                }
+            }
+            d.erase(itemKey(index));
+            deps[itemKey(index)] = std::move(d);
         }
         // Source order among the nodes, so diagnostics come in the order written.
         std::stable_sort(fnOrder.begin(), fnOrder.end(), [](const auto& left, const auto& right) {
@@ -833,6 +903,13 @@ auto TypeChecker::check(
                 // Once, however many names its pattern binds.
                 if (valuesChecked.insert(value->second).second) {
                     checkTopLevel(program.items[value->second]);
+                }
+                continue;
+            }
+            if (name.starts_with('#')) {
+                const auto index = std::stoul(name.substr(1));
+                if (valuesChecked.insert(index).second) {
+                    checkTopLevel(program.items[index]);
                 }
                 continue;
             }
@@ -6140,10 +6217,17 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // `let (a, b) = 1`, or `{ |(a, b)| a }` over a list of Integers,
                 // was accepted and failed only when it ran: the walker with an
                 // undefined `a`, BEAM with a badmatch.
+                // A record is no tuple either: `let (w, _) = generator` with a
+                // Random.Generator left `w` undefined on the walker, and BEAM, whose
+                // records are tuples, bound it to a field.
+                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                const bool record =
+                    expected && (std::holds_alternative<RecordType>(expected->kind) ||
+                                 (named && findRecordFields(*named) != m_recordFields.end()));
                 if (expected && (std::holds_alternative<PrimitiveType>(expected->kind) ||
                                  std::holds_alternative<ListType>(expected->kind) ||
                                  std::holds_alternative<MapType>(expected->kind) ||
-                                 std::holds_alternative<FuncType>(expected->kind))) {
+                                 std::holds_alternative<FuncType>(expected->kind) || record)) {
                     error(
                         diag::Code::TuplePatternNeverMatches, pat.location,
                         {{"type", typeToString(expected)}});
@@ -7484,6 +7568,53 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // instance of it rather than all of them sharing one variable.
         generalizeSignature(checkedSignature, typeVarMark, bodyType);
         signatures.push_back(std::move(checkedSignature));
+    }
+
+    // Clauses one call can reach must answer one type. Each clause is its own
+    // signature, and a call takes the first whose parameters accept it, so
+    // `let g(0) = (1, 2)` beside `let g(_) = (1, 2, 3)` typed `g(1)` as a pair:
+    // `let (p, q) = g(1)` checked clean and BEAM failed the match. Clauses that
+    // take different types (`to(String)` beside `to(Float)`) are overloads and
+    // answer what they like; generic letters match anything here, so only a
+    // real conflict between two concrete shapes is reported.
+    if (!declared && clauseContracts.empty() && signatures.size() > 1) {
+        for (std::size_t later = 1; later < signatures.size(); ++later) {
+            const auto& clause = def.clauses[later];
+            if (clause.returnAnnotation) {
+                continue;
+            }
+            for (std::size_t earlier = 0; earlier < later; ++earlier) {
+                const auto& first = signatures[earlier];
+                const auto& second = signatures[later];
+                if (def.clauses[earlier].returnAnnotation ||
+                    first.params.size() != second.params.size() || !first.result ||
+                    !second.result) {
+                    continue;
+                }
+                std::vector<int> journal;
+                auto* const outer = std::exchange(m_substJournal, &journal);
+                bool overlap = true;
+                for (std::size_t pi = 0; overlap && pi < first.params.size(); ++pi) {
+                    overlap = unify(first.params[pi], second.params[pi]);
+                }
+                const bool disagree = overlap && !unify(first.result, second.result);
+                m_substJournal = outer;
+                for (const int id : journal) {
+                    m_subst.erase(id);
+                }
+                if (disagree) {
+                    error(
+                        diag::Code::ClauseResultsDisagree,
+                        clause.body.empty() ? def.location : clause.body.back()->location,
+                        {{"name", def.name},
+                         {"clause", std::to_string(later + 1)},
+                         {"earlier", std::to_string(earlier + 1)},
+                         {"type", typeToString(resolve(second.result))},
+                         {"other", typeToString(resolve(first.result))}});
+                    break;
+                }
+            }
+        }
     }
 
     if (!m_inMakeBlock) {
@@ -10075,6 +10206,33 @@ auto TypeChecker::bareFunctionReachable(const std::string& name) const -> bool {
     std::set<std::string> hidden;
     const auto* reached = reachableFreeFunctions(name, false, visible, hidden);
     return reached && !reached->empty();
+}
+
+auto TypeChecker::captureNameKnown(const std::string& name) const -> bool {
+    for (const auto& [_, trait] : m_traits.all()) {
+        for (const auto& required : trait.requiredMethods) {
+            if (required.name == name) {
+                return true;
+            }
+        }
+        if (std::find(trait.defaultMethods.begin(), trait.defaultMethods.end(), name) !=
+            trait.defaultMethods.end()) {
+            return true;
+        }
+    }
+    for (const auto& [_, fields] : m_recordFields) {
+        if (fields.count(name)) {
+            return true;
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [_, fields] : m_importedInterfaces->recordFieldNames) {
+            if (fields.count(name)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {

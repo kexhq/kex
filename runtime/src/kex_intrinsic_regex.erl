@@ -287,8 +287,8 @@ split(Subject, Regex) -> split(Subject, Regex, 0).
 %% A plain String separator splits literally. Needed because `using Regex`
 %% makes BEAM route every `.split` call through this module, including
 %% `"a,b".split(",")` — see src/stdlib/regex.kex.
-split(Subject, Sep, _Limit) when is_binary(Subject), is_binary(Sep) ->
-    kex_intrinsic_string:split(Subject, Sep);
+split(Subject, Sep, Limit) when is_binary(Subject), is_binary(Sep) ->
+    kex_intrinsic_string:split(Subject, Sep, Limit);
 
 split(Subject, {'Regex.Regex', Source}, Limit) when is_binary(Subject) ->
     case Subject of

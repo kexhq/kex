@@ -1,0 +1,15 @@
+# A paren-less call's arguments are separated by commas, and a `do` block
+# ends them. `run "a" "b" do` lacks a comma: the parser stopped the arguments
+# at "a" and took "b" as the block, the checker accepted it, and BEAM then
+# crashed calling the string (`badfun`). Found by the metamorphic fuzzer
+# duplicating a token in spec/optional_parens_do.kex. Now a parse error.
+foul run(name: String, block: Block<Void>) do
+  IO.printLine(name)
+  block()
+end
+
+main do
+  run "a" "b" do
+    IO.printLine("in")
+  end
+end

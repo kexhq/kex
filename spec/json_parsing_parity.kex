@@ -1,0 +1,66 @@
+# JSON and Parsing agree on both backends, and read text in linear time
+# (kexhq/kex#852).
+#
+# - BEAM's `Kex.kind` called a Binary and a Range `tuple`, so `stringify`
+#   wrote a Binary's bytes (`["Binary","\u0001\u0002"]`) and a Range as
+#   `"1..3"`; the walker writes `null` for both.
+# - An atom that is not a plain identifier was written with its quotes.
+# - `JSON.fields`/`JSON.items` answered `{}`/`[]` for a value of the wrong
+#   shape; they answer an Optional now.
+# - `Parsing.Input` read the character at its position with `String.at`,
+#   which BEAM can only do by walking the string from the start, so every
+#   grammar (and JSON's error path) was quadratic there. It keeps a byte
+#   offset now.
+using JSON
+using Parsing
+
+main do
+  IO.printLine(JSON.stringify(Binary.fromBytes([1, 2])))
+  IO.printLine(JSON.stringify(1..3))
+  IO.printLine(JSON.stringify([Binary.fromBytes([1]), 1..2, "x"]))
+  IO.printLine(JSON.stringify(Atom.from("two words")))
+  let keyed: {Atom: Integer} = {}
+  IO.printLine(JSON.stringify(keyed.put(Atom.from("two words"), 1)))
+  IO.printLine(JSON.stringify(:plain))
+  IO.printLine(JSON.stringify("tab\there \"q\" \\ é ${String.fromCodepoint(1).or("")}"))
+
+  IO.printLine(JSON.fields(JSON.parse("{\"a\": 1}").or({})))
+  IO.printLine(JSON.fields(JSON.parse("[1]").or({})))
+  IO.printLine(JSON.items(JSON.parse("[1, 2]").or([])))
+  IO.printLine(JSON.items(JSON.parse("{}").or([])))
+
+  # Errors carry character positions, also after non-ASCII text.
+  IO.printLine("${JSON.parse("\"a\\x\"")}")
+  IO.printLine("${JSON.parse("[\"é\", 1,]")}")
+  IO.printLine("${JSON.parse("{\"ő\": tru}")}")
+  IO.printLine("${JSON.parse("[1, 2")}")
+
+  # A large invalid document reports its error from the Kex parser.
+  let body = (1..400).map { |i| "\"k${i}\": ${i}" }.join(", ")
+  let bad = "{" + body + ",}"
+  IO.printLine("${JSON.parse(bad)}")
+  IO.printLine(bad.count)
+
+  # The cursor over non-ASCII text.
+  let cursor = Input { input: "héllo wörld" }
+  IO.printLine(cursor.peek)
+  IO.printLine(cursor.advance.peek)
+  IO.printLine(cursor.advanceBy(2).peek)
+  IO.printLine(cursor.peekAt(7))
+  let (word, rest) = cursor.takeWhile(~alpha?)
+  IO.printLine("${word} ${rest.pos} ${rest.remaining}")
+  IO.printLine(rest.whiteSpaces.remaining)
+  match rest.whiteSpaces.string("wörld") do
+    Ok((_, after)) => IO.printLine(after.atEnd?)
+    Error(e) => IO.printLine("${e}")
+  end
+  IO.printLine(rest.string("wörld"))
+  IO.printLine(rest.advanceBy(20).atEnd?)
+  IO.printLine(rest.advanceBy(20).peek)
+
+  # A cursor built by hand at a position finds its place.
+  let placed = Input { input: "héllo", pos: 2 }
+  IO.printLine("${placed.peek} ${placed.remaining} ${placed.advance.peek} ${placed.peekAt(-1)}")
+  IO.printLine(Input { input: "héllo", pos: 5 }.atEnd?)
+  IO.printLine(Input { input: "héllo", pos: 9 }.peek)
+end
