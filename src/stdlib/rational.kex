@@ -170,7 +170,7 @@ make Rational do
   # @example
   #   Rational.from(6, 3).to(Integer)   # => Just(2)
   #   Rational.from(1, 2).to(Integer)   # => None
-  let to(Integer) -> Integer? = this.integer? then Just(@numerator) else None
+  let to(Integer) -> Integer? = this.whole? then Just(@numerator) else None
 
   # Converts to text, as +showValue+ renders it.
   #
@@ -185,8 +185,8 @@ make Rational do
   # @return [Bool] whether the denominator is one
   #
   # @example
-  #   Rational.from(4, 2).integer?   # => true
-  let integer? -> Bool = @denominator == 1
+  #   Rational.from(4, 2).whole?   # => true
+  let whole? -> Bool = @denominator == 1
 
   # Returns +true+ for zero.
   #
