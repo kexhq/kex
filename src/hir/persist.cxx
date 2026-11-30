@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 8;
+constexpr int kVersion = 9;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -248,6 +248,15 @@ auto save(
             stringPatterns.push_back(Term::integer(static_cast<int64_t>(i)));
         }
     }
+    // The parameters written as a bare type name, by their positions, with the
+    // name of the `Type` record each matches.
+    std::vector<TermPtr> typeSelectors;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (const auto name = program.typeSelectorOf(*patterns[i]); !name.empty()) {
+            typeSelectors.push_back(
+                Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::binary(name)}));
+        }
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -259,6 +268,7 @@ auto save(
             Term::list(std::move(stringPatterns)),
             Term::list(std::move(targets)),
             Term::list(std::move(wrappers)),
+            Term::list(std::move(typeSelectors)),
         }));
 }
 
@@ -268,7 +278,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 9 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != 10 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
@@ -370,6 +380,16 @@ auto load(
                 return nullptr;
             }
             answers->successWrappers.emplace(order[index], sax.readBinary());
+        }
+        sax.endList();
+        const auto selectors = sax.beginList();
+        for (size_t i = 0; i < selectors; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= patterns.size()) {
+                return nullptr;
+            }
+            answers->typeSelectors.emplace(patterns[index], sax.readBinary());
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

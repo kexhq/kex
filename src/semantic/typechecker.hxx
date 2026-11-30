@@ -365,8 +365,9 @@ public:
         return m_decidedCalls;
     }
     // The parameters written as a bare type name, which take that type as a
-    // value (typeSelectorParameter): `let to(String)`.
-    auto typeSelectorPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+    // value (typeSelectorParameter): `let to(String)`, each with the
+    // `Type<X>` it takes.
+    auto typeSelectorPatterns() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_typeSelectorPatterns;
     }
     // The trait each parameter declared as one names, which the parameter
@@ -1309,7 +1310,7 @@ private:
     std::unordered_set<const ast::Expr*> m_capturesIntoFoul;
     ShownThrough m_shownThroughDistinct;
     std::unordered_map<const ast::Expr*, DecidedCall> m_decidedCalls;
-    std::unordered_set<const ast::Pattern*> m_typeSelectorPatterns;
+    std::unordered_map<const ast::Pattern*, TypePtr> m_typeSelectorPatterns;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;

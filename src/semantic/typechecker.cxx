@@ -7049,8 +7049,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             // A bare type name takes that type as a value, whatever says what
             // the parameter's type is (`to : A -> Type<T> -> T?` for
             // `let to(value, String)`).
-            if (typeSelectorParameter(param)) {
-                m_typeSelectorPatterns.insert(param.pattern->get());
+            if (auto selector = typeSelectorParameter(param)) {
+                m_typeSelectorPatterns[param.pattern->get()] = std::move(selector);
             }
             // Use declared param type if available and the annotation covers
             // this position; fall back to inline annotation or fresh TypeVar.
