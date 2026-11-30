@@ -132,7 +132,7 @@ auto valueToTerm(const ValuePtr& value, const Evaluator& owner) -> beam::TermPtr
     if (!value) {
         return Term::atom("None");
     }
-    const auto all = [&](const std::vector<ValuePtr>& values) {
+    const auto all = [&](const auto& values) {
         std::vector<beam::TermPtr> terms;
         terms.reserve(values.size());
         for (const auto& item : values) {

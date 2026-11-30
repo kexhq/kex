@@ -306,6 +306,10 @@ auto Value::server(uint64_t pid, class Scheduler* scheduler, int64_t timeoutMs) 
 }
 
 auto Value::list(std::vector<ValuePtr> elems) -> ValuePtr {
+    return std::make_shared<Value>(Value{ListValue{ListElements(std::move(elems))}});
+}
+
+auto Value::sharedList(ListElements elems) -> ValuePtr {
     return std::make_shared<Value>(Value{ListValue{std::move(elems)}});
 }
 
@@ -698,7 +702,7 @@ auto Value::toRepr() const -> std::string {
 // elements nothing shows. Two that differ only in what one element could
 // show of a generic type's arguments (`Just(1)` and `None`) are one type,
 // the first that shows arguments. BEAM's kex_io:list_type_name/1 is the same.
-static auto elementTypeName(const std::vector<ValuePtr>& elements) -> std::string {
+static auto elementTypeName(const ListElements& elements) -> std::string {
     if (elements.empty()) {
         return "?";
     }
@@ -1370,7 +1374,9 @@ auto releaseChildren(Value& value, std::vector<ValuePtr>& into) -> void {
     std::visit(
         [&](auto& node) {
             using T = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, ListValue> || std::is_same_v<T, TupleValue>) {
+            if constexpr (std::is_same_v<T, ListValue>) {
+                node.elements.releaseInto(into);
+            } else if constexpr (std::is_same_v<T, TupleValue>) {
                 take(node.elements);
             } else if constexpr (std::is_same_v<T, VariantValue>) {
                 take(node.args);

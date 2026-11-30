@@ -1,0 +1,51 @@
+# Lists that share a tail stay independent. The walker keeps a list as a
+# window onto a buffer its tails and conses share (list_elements.hxx), so
+# every way of building one list onto another must leave the other unchanged.
+
+let total(items: [Integer]) -> Integer do
+  match items do
+    []       => 0
+    [h | t]  => h + total(t)
+  end
+end
+
+main do
+  # Two conses onto one tail: the second may not see the first's head.
+  let base = [3, 4]
+  let a = [1 | base]
+  let b = [2 | base]
+  IO.printLine("${a} ${b} ${base}")
+
+  # Consing onto a list again after its own cons was taken.
+  let c = [9 | a]
+  let d = [8 | a]
+  IO.printLine("${c} ${d} ${a}")
+
+  # Several heads at once are consed from the last back.
+  IO.printLine([5, 6 | base])
+
+  # A tail taken by a pattern, then consed onto.
+  let [_ | rest] = a
+  let e = [7 | rest]
+  IO.printLine("${rest} ${e} ${a}")
+
+  # take and drop are windows too.
+  let long = [1, 2, 3, 4, 5]
+  let front = long.take(2)
+  let back = long.drop(3)
+  IO.printLine("${[0 | front]} ${[0 | back]} ${[0 | long.rest]} ${long}")
+
+  # A block that conses onto the list being walked.
+  IO.printLine(base.map { |x| [x | base] })
+
+  # A list built a cons at a time, and lists built from its middle.
+  let built = (1..5).reduce([]) { |acc, i| [i | acc] }
+  let mid = built.drop(2)
+  IO.printLine("${built} ${[0 | mid]} ${built}")
+
+  # Equality, ordering and lookups read the window, not the buffer.
+  IO.printLine([1 | base] == a)
+  IO.printLine([3, 4] == base)
+  IO.printLine("${a.count} ${a.at(2).or(0)} ${a.last.or(0)} ${a.reverse} ${b.sort}")
+  IO.printLine(total(built))
+end

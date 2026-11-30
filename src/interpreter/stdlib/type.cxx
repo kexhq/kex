@@ -19,7 +19,9 @@ auto typeOfValue(const ValuePtr& value) -> ValuePtr;
 
 // A container's element type, when every element agrees on it. `[]` has
 // nothing to inspect, which is exactly the erasure the checker covers.
-auto elementType(const std::vector<ValuePtr>& elements) -> ValuePtr {
+// `Elements` is a list's (`ListElements`) or a vector of a map's keys or values.
+template <typename Elements>
+auto elementType(const Elements& elements) -> ValuePtr {
     if (elements.empty()) {
         return namedType("?");
     }
@@ -471,7 +473,7 @@ auto Evaluator::registerTypeBuiltins() -> void {
                                 ", got " + renderedType(typeOfValue(given->elements[i]))));
                     }
                 }
-                return Value::ok(Value::variant(tag, *key, given->elements));
+                return Value::ok(Value::variant(tag, *key, given->elements.toVector()));
             }
             return Value::error(Value::string(name + " has no constructor " + ctor->value));
         });

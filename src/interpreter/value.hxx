@@ -12,6 +12,8 @@
 #include <variant>
 #include <vector>
 
+#include "list_elements.hxx"
+
 namespace kex::interpreter {
 
 struct Value;
@@ -145,7 +147,7 @@ struct ServerValue {
 };
 
 struct ListValue {
-    std::vector<ValuePtr> elements;
+    ListElements elements;
 };
 struct TupleValue {
     std::vector<ValuePtr> elements;
@@ -370,6 +372,8 @@ struct Value {
     static auto server(uint64_t pid, class Scheduler* scheduler, int64_t timeoutMs = 5000)
         -> ValuePtr;
     static auto list(std::vector<ValuePtr> elems) -> ValuePtr;
+    // A list over `elems` as they are, sharing their buffer (list_elements.hxx).
+    static auto sharedList(ListElements elems) -> ValuePtr;
     static auto tuple(std::vector<ValuePtr> elems) -> ValuePtr;
     static auto record(std::string type, std::unordered_map<std::string, ValuePtr> fields)
         -> ValuePtr;

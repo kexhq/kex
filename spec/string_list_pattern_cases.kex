@@ -15,6 +15,22 @@ let classify(s: String) -> String do
   end
 end
 
+# Two heads, then the rest: the tail starts after both, whatever their width.
+let firstTwo(s: String) -> String do
+  match s do
+    [a, b | rest] => "${a}${b}+${rest}"
+    _             => "short"
+  end
+end
+
+# A recursion over every Char, as a scanner walks a string.
+let countChars(s: String, n: Integer) -> Integer do
+  match s do
+    ""      => n
+    [_ | t] => countChars(t, n + 1)
+  end
+end
+
 let firstOfPair(pair: (String, Integer)) -> String do
   match pair do
     ([c | _], n) => "${c}:${n}"
@@ -30,4 +46,6 @@ main do
   IO.printLine(firstOfPair(("", 4)))
   let [h | t] = "héllo"
   IO.printLine("${h} ${t}")
+  ["őrült", "éé", "é", ""].each { |s| IO.printLine(firstTwo(s)) }
+  IO.printLine(countChars("árvíztűrő tükörfúrógép", 0))
 end

@@ -3270,7 +3270,7 @@ auto writeStoredValue(
     if (!value) {
         return false;
     }
-    auto list = [&](char kind, const std::vector<interpreter::ValuePtr>& elements) {
+    auto list = [&](char kind, const auto& elements) {
         out << kind << elements.size() << " ";
         for (const auto& element : elements) {
             if (!writeStoredValue(out, element, layouts, modules, into)) {
@@ -3454,11 +3454,11 @@ auto readStoredValue(std::istream& in, std::uintmax_t fileSize) -> interpreter::
             value->data = interpreter::AtomValue{std::move(text)};
             break;
         case 'L': {
-            interpreter::ListValue list;
-            if (!elements(list.elements)) {
+            std::vector<interpreter::ValuePtr> items;
+            if (!elements(items)) {
                 return nullptr;
             }
-            value->data = std::move(list);
+            value->data = interpreter::ListValue{interpreter::ListElements(std::move(items))};
             break;
         }
         case 'X': {

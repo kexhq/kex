@@ -24,7 +24,7 @@ auto Evaluator::registerListBuiltins() -> void {
 
     auto getElements = [rangeToList](const ValuePtr& val) -> std::vector<ValuePtr> {
         if (auto* list = std::get_if<ListValue>(&val->data)) {
-            return list->elements;
+            return list->elements.toVector();
         }
         if (auto* range = std::get_if<RangeValue>(&val->data)) {
             return rangeToList(*range);
@@ -90,7 +90,9 @@ auto Evaluator::registerListBuiltins() -> void {
         if (!list) {
             return args[0];
         }
-        return Value::list({list->elements.rbegin(), list->elements.rend()});
+        auto reversed = list->elements.toVector();
+        std::reverse(reversed.begin(), reversed.end());
+        return Value::list(std::move(reversed));
     });
 
     reg("push", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -98,7 +100,7 @@ auto Evaluator::registerListBuiltins() -> void {
             return args.empty() ? Value::list({}) : args[0];
         }
         if (auto* list = std::get_if<ListValue>(&args[0]->data)) {
-            auto newList = list->elements;
+            auto newList = list->elements.toVector();
             newList.push_back(args[1]);
             return Value::list(std::move(newList));
         }
@@ -464,7 +466,7 @@ auto Evaluator::registerListBuiltins() -> void {
             return Value::list({});
         }
         auto cnt = clampedCount(args[1], list->elements.size());
-        return Value::list({list->elements.begin(), list->elements.begin() + cnt});
+        return Value::sharedList(list->elements.take(cnt));
     });
 
     reg("drop", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -476,7 +478,9 @@ auto Evaluator::registerListBuiltins() -> void {
             return Value::list({});
         }
         auto skip = clampedCount(args[1], list->elements.size());
-        return Value::list({list->elements.begin() + skip, list->elements.end()});
+        // `rest` is `drop(1)`: a window onto the same buffer, so a recursion
+        // on `xs.rest` walks a list in linear time.
+        return Value::sharedList(list->elements.drop(skip));
     });
 
     reg("zip", [getElements](std::vector<ValuePtr> args) -> ValuePtr {
@@ -613,9 +617,7 @@ auto Evaluator::registerListBuiltins() -> void {
         // Tuples and lists order lexicographically, a shorter prefix first:
         // the term order BEAM sorts them by. Without this every pair compared
         // Equal and `.sort` left the list alone.
-        auto lexicographic = [&compareVia](
-                                 const std::vector<ValuePtr>& xs,
-                                 const std::vector<ValuePtr>& ys) -> std::string {
+        auto lexicographic = [&compareVia](const auto& xs, const auto& ys) -> std::string {
             for (size_t i = 0; i < xs.size() && i < ys.size(); ++i) {
                 auto r = compareVia(xs[i], ys[i]);
                 if (r != "Equal") {

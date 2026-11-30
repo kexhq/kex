@@ -105,6 +105,20 @@ inline auto sequenceLength(std::string_view s, std::size_t i) -> std::size_t {
     return width;
 }
 
+// The codepoint whose sequence starts at `s[i]` and is `width` bytes long, as
+// `sequenceLength` measures it. A malformed byte is its own value.
+inline auto decodeAt(std::string_view s, std::size_t i, std::size_t width) -> char32_t {
+    auto lead = static_cast<unsigned char>(s[i]);
+    char32_t cp = width == 1   ? lead
+                  : width == 2 ? (lead & 0x1Fu)
+                  : width == 3 ? (lead & 0x0Fu)
+                               : (lead & 0x07u);
+    for (std::size_t k = 1; k < width; k++) {
+        cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
+    }
+    return cp;
+}
+
 // Decode to codepoints. Malformed bytes pass through as their own value, so a
 // round trip through decode/encode never loses data outright — it degrades to
 // U+FFFD for exactly the bytes that were already not text.
@@ -112,15 +126,7 @@ inline auto decode(std::string_view s) -> std::vector<char32_t> {
     std::vector<char32_t> out;
     for (std::size_t i = 0; i < s.size();) {
         auto width = sequenceLength(s, i);
-        auto lead = static_cast<unsigned char>(s[i]);
-        char32_t cp = width == 1   ? lead
-                      : width == 2 ? (lead & 0x1Fu)
-                      : width == 3 ? (lead & 0x0Fu)
-                                   : (lead & 0x07u);
-        for (std::size_t k = 1; k < width; k++) {
-            cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
-        }
-        out.push_back(cp);
+        out.push_back(decodeAt(s, i, width));
         i += width;
     }
     return out;

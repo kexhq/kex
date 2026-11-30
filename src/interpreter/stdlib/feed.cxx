@@ -32,13 +32,13 @@ auto Evaluator::registerFeedBuiltins() -> void {
         if (!list) {
             return lazy::feedValue(nullptr);
         }
-        auto elements = std::make_shared<std::vector<ValuePtr>>(list->elements);
+        auto elements = list->elements; // shares the list's buffer: no copy
         auto index = std::make_shared<size_t>(0);
         return lazy::feedValue([elements, index]() -> ValuePtr {
-            if (*index >= elements->size()) {
+            if (*index >= elements.size()) {
                 return nullptr;
             }
-            return (*elements)[(*index)++];
+            return elements[(*index)++];
         });
     });
 
