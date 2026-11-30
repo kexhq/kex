@@ -1,0 +1,13 @@
+spec/error_trait_value_operand.kex:6:57: [KEXET-0529]: Error, `<` needs both sides to be one type, but here they are Comparable and Comparable, and a value typed only as Comparable can be any type that implements it. Give both one type variable instead, as in `let f(A is Comparable => a: A, b: A)`
+  |
+6 | let ordered(x: Comparable, y: Comparable) -> Bool = x < y
+  |                                                     ^^^^^
+spec/error_trait_value_operand.kex:13:24: [KEXET-0491]: Error, `same` expects argument 2 to be Integer, but got String
+
+same : Comparable -> Comparable -> Bool
+   |
+ 8 | let same(A is Comparable => x: A, y: A) -> Bool = x < y
+   |                                      - expected because of this parameter
+  ...
+13 |   IO.printLine(same(7, "a"))
+   |                        ^^^ this has type String

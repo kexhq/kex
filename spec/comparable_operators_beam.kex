@@ -14,7 +14,7 @@ make Version, implement: Comparable do
   end
 end
 
-let ordered(x: Comparable, y: Comparable) -> Bool = x < y
+let ordered(A is Comparable => x: A, y: A) -> Bool = x < y
 
 main do
   IO.printLine(1 < 2)

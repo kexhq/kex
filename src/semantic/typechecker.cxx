@@ -1576,6 +1576,19 @@ auto TypeChecker::traitOperatorResult(
         if (required.name != op || requirementArity(required) != 2 || !required.result) {
             continue;
         }
+        // A receiver written as the trait is SOME type that implements it, and
+        // a requirement that takes `This` can meet a different one there
+        // (`first + second` on two `Addable` values). `A is Addable` is one type.
+        if (const auto only = traitOnlyValue(receiver);
+            !only.empty() && isThisPlaceholder(required.params.back())) {
+            error(
+                diag::Code::TraitValueOperand, loc,
+                {{"operator", op},
+                 {"left", typeToString(receiver)},
+                 {"right", typeToString(resolve(right))},
+                 {"trait", only}});
+            return Type::unknown();
+        }
         const auto taken = resolve(bindThis(required.params.back(), receiver));
         if (isConcreteOrBound(taken) && !argMatchesParam(right, taken)) {
             error(

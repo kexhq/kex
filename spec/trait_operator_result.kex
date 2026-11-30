@@ -14,7 +14,7 @@ make Book, implement: Priced do
   let +(other: Book) -> Integer = @cost + other.cost
 end
 
-let total(first: Priced, second: Priced) -> Integer = first + second
+let total(A is Priced => first: A, second: A) -> Integer = first + second
 
 main do
   let sum: Integer = total(Book { cost: 2 }, Book { cost: 3 })

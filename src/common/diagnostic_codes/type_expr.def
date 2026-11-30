@@ -114,3 +114,4 @@ KEX_DIAGNOSTIC(ModuloRequiresIntegers, "KEXET-0525", "`%` is the remainder of tw
 KEX_DIAGNOSTIC(ModuleUsedAsValue, "KEXET-0526", "`{name}` is a module, not a value: call one of its functions, as in `{name}.function(...)`")
 KEX_DIAGNOSTIC(ClauseResultsDisagree, "KEXET-0527", "clause {clause} of `{name}` returns {type}, but clause {earlier}, which takes the same arguments, returns {other}: a call can reach either, so they must answer one type")
 KEX_DIAGNOSTIC(SignatureUndefined, "KEXET-0528", "`{name}` is declared here but never defined: give it a body, `let {name}(...) = ...`")
+KEX_DIAGNOSTIC(TraitValueOperand, "KEXET-0529", "`{operator}` needs both sides to be one type, but here they are {left} and {right}, and a value typed only as {trait} can be any type that implements it. Give both one type variable instead, as in `let f(A is {trait} => a: A, b: A)`")

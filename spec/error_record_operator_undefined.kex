@@ -50,5 +50,5 @@ trait Summable do
   + :> This -> This
 end
 
-let summed(a: Summable, b: Summable) = a + b
+let summed(A is Summable => a: A, b: A) = a + b
 let differed(a: Summable, b: Summable) = a - b
