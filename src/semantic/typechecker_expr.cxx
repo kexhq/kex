@@ -1916,6 +1916,25 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // module constants. Imported constructors are ordinary typed
                 // module exports and continue through checkCall below.
                 if (node.args.empty() && node.namedArgs.empty() && !node.block && node.receiver) {
+                    // `Shades.Tint()` calls a constructor that takes values with
+                    // none: the walker built it without its payload and BEAM had
+                    // no function of that arity.
+                    const auto checkEmptyCall = [&](std::size_t arity) {
+                        if (!node.parenthesized || arity == 0) {
+                            return;
+                        }
+                        if (arity == 1) {
+                            error(
+                                diag::Code::ConstructorArityOne, expr.location,
+                                {{"name", node.method}, {"given", "0"}});
+                        } else {
+                            error(
+                                diag::Code::ConstructorArity, expr.location,
+                                {{"name", node.method},
+                                 {"count", std::to_string(arity)},
+                                 {"given", "0"}});
+                        }
+                    };
                     std::function<std::optional<std::string>(const ast::Expr&)> localModulePath;
                     localModulePath = [&](const ast::Expr& receiver) -> std::optional<std::string> {
                         if (const auto* root = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
@@ -1943,6 +1962,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                         diag::Code::PrivateNameAccess, expr.location,
                                         {{"name", node.method}, {"module", *path}});
                                 }
+                                checkEmptyCall(constructor->second.arity);
                                 m_decidedCalls[&expr] = {
                                     CallKind::Constructor, constructor->second.typeName.empty()
                                                                ? node.method
@@ -2003,6 +2023,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                     const auto& typeName = constructor->second.typeName.empty()
                                                                ? node.method
                                                                : constructor->second.typeName;
+                                    checkEmptyCall(constructor->second.arity);
                                     m_decidedCalls[&expr] = {CallKind::Constructor, typeName};
                                     if (constructor->second.arity == 0 &&
                                         !constructor->second.typeName.empty()) {
