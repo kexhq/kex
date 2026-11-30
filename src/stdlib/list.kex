@@ -52,7 +52,8 @@ make [[Y]] do
   # @return [[Y]]
   #
   # @example
-  #   [[1, 2], [3, 4]].flatten   # => [1, 2, 3, 4]
+  #   [[1, 2], [3, 4]].flatten       # => [1, 2, 3, 4]
+  #   [[[1, 2]], [[3]]].flatten      # => [[1, 2], [3]]
   flatten :> [Y]
   let flatten = Kex.Intrinsic.List.flatten(this)
 end
