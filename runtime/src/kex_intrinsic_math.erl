@@ -17,12 +17,34 @@
          abs/1, floor/1, ceil/1, hypot/2]).
 -export([float_of/2, raise_nan/1, raise_overflow/2]).
 
+%% Each function first makes the plain `math` call, which is all a call that
+%% succeeds pays. Only when Erlang raises `badarith` does the `_checked`
+%% version below run, to compute what a big Integer has (a logarithm) or to
+%% name the failure.
+log(X) -> try math:log(X) catch error:badarith -> log_checked(X) end.
+log(X, Base) -> try math:log(X) / math:log(Base) catch error:badarith -> log_checked(X, Base) end.
+log2(X) -> try math:log2(X) catch error:badarith -> log2_checked(X) end.
+log10(X) -> try math:log10(X) catch error:badarith -> log10_checked(X) end.
+sinh(X) -> try math:sinh(X) catch error:badarith -> sinh_checked(X) end.
+cosh(X) -> try math:cosh(X) catch error:badarith -> cosh_checked(X) end.
+exp(X) -> try math:exp(X) catch error:badarith -> exp_checked(X) end.
+pow(X, Y) -> try math:pow(X, Y) catch error:badarith -> pow_checked(X, Y) end.
+cbrt(X) when is_float(X), X < 0 -> -cbrt_positive(-X);
+cbrt(X) when is_float(X) -> cbrt_positive(X);
+cbrt(X) -> cbrt_checked(X).
+
+%% The plain formula where hypot_checked would use it too.
+hypot(A, B) when is_float(A), is_float(B), erlang:abs(A) < 1.0e150, erlang:abs(B) < 1.0e150,
+                 erlang:abs(A) > 1.0e-150, erlang:abs(B) > 1.0e-150 ->
+    math:sqrt(A * A + B * B);
+hypot(A, B) -> hypot_checked(A, B).
+
 %% Math.log(x) — natural logarithm.
-log(X) -> finite_log(ln(X, <<"Math.log">>), <<"Math.log">>).
+log_checked(X) -> finite_log(ln(X, <<"Math.log">>), <<"Math.log">>).
 
 %% Math.log(x, base) — ln x / ln base, with the IEEE quotient the walker
 %% computes: log(8, 1) overflows, log(1, 1) is undefined.
-log(X, Base) ->
+log_checked(X, Base) ->
     What = <<"Math.log">>,
     case {ln(X, What), ln(Base, What)} of
         {nan, _} -> raise_nan(What);
@@ -38,9 +60,9 @@ log(X, Base) ->
         {A, B} -> A / B
     end.
 
-log2(X) -> finite_log(log_in(X, fun math:log2/1, math:log(2.0), <<"Math.log2">>), <<"Math.log2">>).
+log2_checked(X) -> finite_log(log_in(X, fun math:log2/1, math:log(2.0), <<"Math.log2">>), <<"Math.log2">>).
 
-log10(X) -> finite_log(log_in(X, fun math:log10/1, math:log(10.0), <<"Math.log10">>), <<"Math.log10">>).
+log10_checked(X) -> finite_log(log_in(X, fun math:log10/1, math:log(10.0), <<"Math.log10">>), <<"Math.log10">>).
 
 %% The natural logarithm as the IEEE value: a float, nan or neg_inf.
 ln(X, What) -> log_in(X, fun math:log/1, 1.0, What).
@@ -71,7 +93,7 @@ finite_log(L, _) -> L.
 %% in range, so ordinary answers are what they always were (hypot(3, 4) is
 %% 5.0); otherwise scaled by the larger part, so the squares cannot overflow
 %% or underflow when the result itself fits (hypot(1.0e200, 1.0e200)).
-hypot(A0, B0) ->
+hypot_checked(A0, B0) ->
     What = <<"Math.hypot">>,
     A = erlang:abs(float_of(A0, What)),
     B = erlang:abs(float_of(B0, What)),
@@ -87,7 +109,7 @@ hypot(A0, B0) ->
     end.
 
 %% Math.cbrt(x) — cube root.
-cbrt(X0) ->
+cbrt_checked(X0) ->
     X = float_of(X0, <<"Math.cbrt">>),
     if X < 0 -> -cbrt_positive(-X);
        true -> cbrt_positive(X)
@@ -105,32 +127,35 @@ cbrt_positive(X) ->
     end.
 
 %% A negative argument is the only failure: undefined.
-sqrt(X) -> nan_on_error(fun math:sqrt/1, X, <<"Math.sqrt">>).
-asin(X) -> nan_on_error(fun math:asin/1, X, <<"Math.asin">>).
-acos(X) -> nan_on_error(fun math:acos/1, X, <<"Math.acos">>).
+sqrt(X) -> try math:sqrt(X) catch error:badarith -> nan_on_error(fun math:sqrt/1, X, <<"Math.sqrt">>) end.
+asin(X) -> try math:asin(X) catch error:badarith -> nan_on_error(fun math:asin/1, X, <<"Math.asin">>) end.
+acos(X) -> try math:acos(X) catch error:badarith -> nan_on_error(fun math:acos/1, X, <<"Math.acos">>) end.
 
-%% Finite for every finite argument.
-sin(X) -> math:sin(float_of(X, <<"Math.sin">>)).
-cos(X) -> math:cos(float_of(X, <<"Math.cos">>)).
-tan(X) -> math:tan(float_of(X, <<"Math.tan">>)).
-atan(X) -> math:atan(float_of(X, <<"Math.atan">>)).
-atan2(Y, X) -> math:atan2(float_of(Y, <<"Math.atan2">>), float_of(X, <<"Math.atan2">>)).
-tanh(X) -> math:tanh(float_of(X, <<"Math.tanh">>)).
+%% Finite for every finite argument: only an Integer too large for a Float fails.
+sin(X) -> try math:sin(X) catch error:badarith -> math:sin(float_of(X, <<"Math.sin">>)) end.
+cos(X) -> try math:cos(X) catch error:badarith -> math:cos(float_of(X, <<"Math.cos">>)) end.
+tan(X) -> try math:tan(X) catch error:badarith -> math:tan(float_of(X, <<"Math.tan">>)) end.
+atan(X) -> try math:atan(X) catch error:badarith -> math:atan(float_of(X, <<"Math.atan">>)) end.
+tanh(X) -> try math:tanh(X) catch error:badarith -> math:tanh(float_of(X, <<"Math.tanh">>)) end.
+atan2(Y, X) ->
+    try math:atan2(Y, X)
+    catch error:badarith -> math:atan2(float_of(Y, <<"Math.atan2">>), float_of(X, <<"Math.atan2">>))
+    end.
 
 %% Overflow is the only failure, with the sign of the result.
-sinh(X0) ->
+sinh_checked(X0) ->
     What = <<"Math.sinh">>,
     X = float_of(X0, What),
     try math:sinh(X)
     catch error:badarith -> raise_overflow(What, sign(X < 0))
     end.
-cosh(X0) ->
+cosh_checked(X0) ->
     What = <<"Math.cosh">>,
     X = float_of(X0, What),
     try math:cosh(X)
     catch error:badarith -> raise_overflow(What, <<>>)
     end.
-exp(X0) ->
+exp_checked(X0) ->
     What = <<"Math.exp">>,
     X = float_of(X0, What),
     try math:exp(X)
@@ -140,7 +165,7 @@ exp(X0) ->
 %% Math.pow(x, y): a negative base with a fractional exponent is undefined; a
 %% zero base with a negative exponent, or too large a result, overflows,
 %% negatively for a negative base and an odd exponent.
-pow(X0, Y0) ->
+pow_checked(X0, Y0) ->
     What = <<"Math.pow">>,
     X = float_of(X0, What),
     Y = float_of(Y0, What),

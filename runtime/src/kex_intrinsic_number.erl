@@ -8,9 +8,12 @@
 abs(N)  -> erlang:abs(N).
 %% x.sqrt: as Math.sqrt, a negative number raises rather than giving NaN.
 sqrt(N) ->
-    X = kex_intrinsic_math:float_of(N, <<"sqrt">>),
-    try math:sqrt(X)
-    catch error:badarith -> kex_intrinsic_math:raise_nan(<<"sqrt">>)
+    try math:sqrt(N)
+    catch error:badarith ->
+        X = kex_intrinsic_math:float_of(N, <<"sqrt">>),
+        try math:sqrt(X)
+        catch error:badarith -> kex_intrinsic_math:raise_nan(<<"sqrt">>)
+        end
     end.
 
 %% add/2 — polymorphic + : string concat, Char+String splicing, list append,
