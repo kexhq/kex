@@ -2004,6 +2004,44 @@ int main() {
                     out.find("take no file") != std::string::npos,
                 "expected --eval to refuse a file: " + out);
         });
+
+        it("refuses a / command, which is the interactive REPL's", [kex]() {
+            for (const std::string backend : {"", " -R"}) {
+                for (const std::string command : {"/complete IO.pr", "/help", "/exit"}) {
+                    auto out = runCommand(
+                        kex + backend + " -e '" + command + "' -e 'IO.printLine(\"later\")'" +
+                        " 2>&1; echo \"status=$?\"");
+                    const auto word = command.substr(0, command.find(' '));
+                    assertEqual(
+                        out, "error: " + word +
+                                 " is a REPL command; --eval takes Kex code only\nstatus=1\n");
+                }
+            }
+        });
+
+        // Code that is never typed has no history to read or write: the file
+        // is the user's. Loading a long one was most of -e's start, and the
+        // test suites piping into the REPL filled it with their inputs.
+        it("leaves the REPL history alone, and so does piped input", [kex]() {
+            namespace fs = std::filesystem;
+            const auto home = fs::temp_directory_path() / "kex-eval-history-home";
+            fs::remove_all(home);
+            fs::create_directories(home);
+            for (const std::string backend : {"", " -R"}) {
+                auto out = runCommand(
+                    "HOME=" + home.string() + " " + kex + backend +
+                    " -e 'IO.printLine(1)' 2>&1; echo \"status=$?\"");
+                assertEqual(out, std::string("1\nstatus=0\n"));
+            }
+            for (const std::string repl : {"", " -R"}) {
+                runCommand(
+                    "printf 'IO.printLine(2)\\n' | HOME=" + home.string() + " " + kex + repl +
+                    " 2>&1");
+            }
+            const bool touched = fs::exists(home / ".config" / "kex");
+            fs::remove_all(home);
+            assertFalse(touched, "a session that was never typed into created ~/.config/kex");
+        });
     });
 
     // `-U M` enters `using M` before anything else, for -e and a REPL alike.

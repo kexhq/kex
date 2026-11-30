@@ -23,16 +23,13 @@ struct ReplCompletionContext {
 // What REPL completion lists names from besides the input it checks (whose
 // own and imported declarations it reads off the check): the prelude's, and
 // those of modules and `/load`ed units read for their members, by file.
+// The prelude's are read on the first completion, not at the session's start:
+// reading them parses every prelude source, and a session that never
+// completes (`-e`) must not pay for it.
 struct ReplCompletionBase {
-    std::vector<kex::semantic::SymbolInfo> prelude;
+    bool withPrelude = false;
     std::map<std::string, std::vector<kex::semantic::SymbolInfo>> loaded;
-    auto symbols() const -> std::vector<kex::semantic::SymbolInfo> {
-        auto all = prelude;
-        for (const auto& [_, symbols] : loaded) {
-            all.insert(all.end(), symbols.begin(), symbols.end());
-        }
-        return all;
-    }
+    auto symbols() const -> std::vector<kex::semantic::SymbolInfo>;
 };
 // `/with Harmat.Connection = conn` keeps a capability replaced for the rest
 // of the REPL session (kexhq/kex#550): a `with ... do ... end` closes at its
@@ -107,24 +104,27 @@ auto replContinuesInput(const std::string& line) -> bool;
 auto replUnwrapMain(const std::string& source) -> std::optional<std::string>;
 auto takeReplInputCancelled() -> bool;
 auto bindReplCancelKeys() -> void;
-// Completion and the cancel keys on the line editor; the history, kept.
-auto installReplLineEditing() -> void;
-auto saveReplHistory(const std::string& file) -> void;
-#ifdef HAS_READLINE
-auto loadReplHistory() -> std::string;
-#endif
 extern std::deque<std::string> g_replScript;
 // Whether the line just read came from `g_replScript`, and whether one failed.
 extern bool g_replLineFromScript;
 extern bool g_replScriptFailed;
+// `/` commands belong to an interactive session, not to `-e` code: in a
+// script-only session such a line is refused, said on stderr, and fails the
+// script. True when `input` was refused.
+auto refuseReplCommandInScript(const std::string& input) -> bool;
 
 // Tab completion: what it checks and lists names from, set by the session.
 auto printReplCompletions(const std::string& prefix) -> void;
-// Starts finding the modules under the session's source roots, on its own
-// thread, so the first Tab does not wait for it. Once a session.
-auto startReplRootModuleScan() -> void;
 extern std::function<ReplCompletionContext()> g_replCompletionContext;
 extern ReplCompletionBase* g_replCompletionBase;
+// What a session sets up before its first input: `base` as what completion
+// lists names from (the prelude's too, read on the first completion, when
+// `withPrelude`), and, unless the session is script-only (`-e`), the line
+// editor, the history and the walk for modules under the source roots, none
+// of which code that is never typed needs. Returns the history file for
+// `saveReplHistory`, "" when there is none to keep.
+auto startReplInput(ReplCompletionBase& base, bool withPrelude) -> std::string;
+auto saveReplHistory(const std::string& file) -> void;
 extern std::string g_replPendingInput;
 
 // `/with` capability replacements kept for the session.

@@ -84,15 +84,39 @@ kex --name a@host.example.com --cookie secret <file.kex>
                             # the same, with a fully-qualified host name
 ```
 
+The two backends trade startup for speed. The tree-walk interpreter (`-R`,
+`-i`) is running in tens of milliseconds; the BEAM first spends most of a fifth
+of a second booting the VM and loading Erlang's compiler, then runs the
+program several times faster. So `-R` usually finishes first for a script, a
+one-liner or anything else short, and the BEAM for anything that computes for
+more than a fraction of a second, as well as for long-running services and
+distributed nodes. On a script that builds n log lines, parses each into a
+record, filters them, groups them by path and prints a sorted report (an
+Apple-silicon Mac, release build, OTP 29):
+
+| n      | `-R`   | BEAM   |
+|--------|--------|--------|
+| 100    | 22 ms  | 144 ms |
+| 1,000  | 47 ms  | 162 ms |
+| 10,000 | 308 ms | 199 ms |
+
+Past that the gap widens faster than the work grows: the interpreter's lists
+are arrays, so `[x | rest]` copies `rest`, and a list built or taken apart a
+cons at a time costs time quadratic in its length.
+
 `-e`/`--eval` runs code and exits, as `ruby -e`, `python -c` and `elixir -e`
 do: no banner, no prompt, and no `=> value` echo, only what the code prints.
 Each `-e` is entered in order, as its own lines, so a block may span several
 lines. The status is 1 when a line fails to check or raises, and the lines
-after it do not run. It takes no file; add `-R` for the tree-walk interpreter:
+after it do not run. It takes Kex code only: a `/` command (`/complete`,
+`/help`, `/exit`, ...) belongs to the interactive REPL, and under `-e` it is an
+error. It takes no file; add `-R` for the tree-walk interpreter, the quicker
+start (see above):
 
 ```
 kex -e 'IO.printLine("Hello, world")'
 kex -e 'let n = 6 * 7' -e 'IO.printLine(n)'
+kex -Re 'IO.printLine("-".repeat(40))'   # the interpreter: the quick start
 ```
 
 `-U`/`--using <Module>` enters `using Module` before anything else, so the
