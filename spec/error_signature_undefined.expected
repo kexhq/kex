@@ -1,0 +1,8 @@
+spec/error_signature_undefined.kex:6:1: [KEXET-0528]: Error, `check` is declared here but never defined: give it a body, `let check(...) = ...`
+  |
+6 | check : Integer -> Integer
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_signature_undefined.kex:12:3: [KEXET-0528]: Error, `shout` is declared here but never defined: give it a body, `let shout(...) = ...`
+   |
+12 |   shout : String -> String
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^
