@@ -1,13 +1,28 @@
 using FS
 
-foul createTocFor(file_name: String) do
-  let lines = FS.File.readLines(file_name).or([])
-  let heads = lines.filter(&.startsWith?("#"))
+# The headings of a Markdown file. A line starting with `#` inside a ``` fence
+# is code, such as a shell comment, not a heading.
+let headings(lines: [String]) -> [String] do
+  let (_, heads) = lines.reduce((false, [])) do |(fenced, found), line|
+    if line.startsWith?("```")
+      (!fenced, found)
+    elif !fenced && line.startsWith?("#")
+      (fenced, [...found, line])
+    else
+      (fenced, found)
+    end
+  end
 
-  IO.printLine("heads:")
-  IO.inspect(heads)
+  heads
 end
 
+# `## Usage` becomes `- Usage`.
+let entry(heading: String) -> String = "- " + heading.dropWhile { |c| c == '#' }.trimStart
+
+foul printToc(heads: [String]) do
+  IO.printLine("# Table of Contents")
+  heads.each { |head| IO.printLine(entry(head)) }
+end
 
 main(args) do
   if args.count < 1
@@ -15,5 +30,6 @@ main(args) do
     return 1
   end
 
-  createTocFor(args.at(0).or(""))
+  let lines = FS.File.readLines(args.at(0).or("")).or([])
+  printToc(headings(lines))
 end

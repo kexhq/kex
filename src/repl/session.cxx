@@ -1099,12 +1099,6 @@ auto BeamReplSession::run() -> int {
         }
     }
 
-    // readline history — same file as the tree-walker REPL, so a session
-    // in one is recalled in the other.
-#ifdef HAS_READLINE
-    const std::string historyFile = loadReplHistory();
-#endif
-
     {
         auto info = vmRequest(m_vm, "info");
         std::string otpInfo = std::move(info.output);
@@ -1138,12 +1132,9 @@ auto BeamReplSession::run() -> int {
         }
     }
 
-    if (!m_skipPrelude) {
-        m_completionBase.prelude = preludeCompletionSymbols();
-    }
-    g_replCompletionBase = &m_completionBase;
-    startReplRootModuleScan();
-    installReplLineEditing();
+    // The history is the walker REPL's file too, so a session in one is
+    // recalled in the other.
+    const std::string historyFile = startReplInput(m_completionBase, !m_skipPrelude);
 
     // Where a module's `using`s are found: the session's source roots
     // (`--source-root`, then lib/ and src/ under the working directory), as a
@@ -1172,6 +1163,9 @@ auto BeamReplSession::run() -> int {
         std::string input = replTrimLeadingIndent(std::move(read));
         if (input.empty() || replInputIsBlank(input)) {
             continue;
+        }
+        if (refuseReplCommandInScript(input)) {
+            break;
         }
         if (kex::isReplExit(input)) {
             break;
@@ -1356,9 +1350,7 @@ auto BeamReplSession::run() -> int {
         }
     }
 
-#ifdef HAS_READLINE
     saveReplHistory(historyFile);
-#endif
 
     m_vm.close();
     std::filesystem::remove_all(m_beamDir);
@@ -1781,17 +1773,7 @@ auto WalkerReplSession::run() -> int {
         kex::printReplBanner(std::cout, "");
     }
 
-#ifdef HAS_READLINE
-    const std::string historyFile = loadReplHistory();
-#endif
-
-    // Completion's names: the prelude's, read once.
-    if (!m_skipPrelude) {
-        m_completionBase.prelude = preludeCompletionSymbols();
-    }
-    g_replCompletionBase = &m_completionBase;
-    startReplRootModuleScan();
-    installReplLineEditing();
+    const std::string historyFile = startReplInput(m_completionBase, !m_skipPrelude);
 
     m_evaluator.emplace(&preludeSemanticInterfaces());
     m_evaluator->setReplMode(true);
@@ -1834,6 +1816,9 @@ auto WalkerReplSession::run() -> int {
         }
         std::string input = replTrimLeadingIndent(std::move(read));
         line = input;
+        if (refuseReplCommandInScript(line)) {
+            break;
+        }
         if (kex::isReplExit(line)) {
             break;
         }
@@ -2003,8 +1988,6 @@ auto WalkerReplSession::run() -> int {
             break;
         }
     }
-#ifdef HAS_READLINE
     saveReplHistory(historyFile);
-#endif
     return g_replScriptFailed ? 1 : 0;
 }

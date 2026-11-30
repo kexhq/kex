@@ -148,7 +148,18 @@ auto rootModuleScan() -> std::shared_ptr<RootModuleScan>& {
 
 } // namespace
 
-auto startReplRootModuleScan() -> void {
+auto ReplCompletionBase::symbols() const -> std::vector<kex::semantic::SymbolInfo> {
+    std::vector<kex::semantic::SymbolInfo> all;
+    if (withPrelude) {
+        all = preludeCompletionSymbols();
+    }
+    for (const auto& [_, symbols] : loaded) {
+        all.insert(all.end(), symbols.begin(), symbols.end());
+    }
+    return all;
+}
+
+static auto startReplRootModuleScan() -> void {
     auto& scan = rootModuleScan();
     if (scan) {
         return;
@@ -1303,18 +1314,26 @@ auto throwIfPartialPatternRebind(
 }
 
 #ifdef HAS_READLINE
+// The most lines the history keeps: the newest, as readline drops the oldest
+// past it, so the file stops growing at this and loading it stays cheap.
+constexpr int kReplHistoryLines = 1000;
+
 // Loads the REPL history both REPLs share (~/.config/kex/history), so a
 // session in one is recalled in the other; returns the file to save it to,
-// "" when there is no home directory.
-auto loadReplHistory() -> std::string {
+// "" when there is none to keep. Only lines typed at a terminal are history:
+// input piped in (a test suite driving the REPL, `cat steps | kex -i`) was
+// never typed, and recording it buried what the user typed under thousands of
+// test inputs.
+static auto loadReplHistory() -> std::string {
     const char* home = std::getenv("HOME");
-    if (!home) {
+    if (!home || !isatty(STDIN_FILENO)) {
         return "";
     }
     const auto directory = std::filesystem::path(home) / ".config" / "kex";
     std::error_code ec;
     std::filesystem::create_directories(directory, ec);
     const auto file = (directory / "history").string();
+    stifle_history(kReplHistoryLines);
     read_history(file.c_str());
     return file;
 }
@@ -1446,9 +1465,19 @@ auto replScriptOnly() -> bool {
     return g_replScriptOnly;
 }
 
+auto refuseReplCommandInScript(const std::string& input) -> bool {
+    if (!g_replScriptOnly || input.empty() || input[0] != '/') {
+        return false;
+    }
+    const auto word = input.substr(0, input.find_first_of(" \t"));
+    std::cerr << "error: " << word << " is a REPL command; --eval takes Kex code only\n";
+    g_replScriptFailed = true;
+    return true;
+}
+
 // Tab completion and the cancel keys on readline's line editor, as both REPLs
 // set them up.
-auto installReplLineEditing() -> void {
+static auto installReplLineEditing() -> void {
 #ifdef HAS_READLINE
     rl_attempted_completion_function = kexCompletion;
     rl_completion_display_matches_hook = kexDisplayMatches;
@@ -1460,6 +1489,21 @@ auto installReplLineEditing() -> void {
     // readline's quoting machinery to touch them.
     rl_completer_quote_characters = (char*)"";
     bindReplCancelKeys();
+#endif
+}
+
+auto startReplInput(ReplCompletionBase& base, bool withPrelude) -> std::string {
+    base.withPrelude = withPrelude;
+    g_replCompletionBase = &base;
+    if (g_replScriptOnly) {
+        return "";
+    }
+    startReplRootModuleScan();
+    installReplLineEditing();
+#ifdef HAS_READLINE
+    return loadReplHistory();
+#else
+    return "";
 #endif
 }
 
