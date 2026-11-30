@@ -1135,58 +1135,6 @@ auto replLastStatement(const kex::ast::MainBlock& main) -> const kex::ast::Expr*
     return last;
 }
 
-// Every variable a pattern binds. `let x = ...` binds one, but
-// `let Just(x) = ...` / `let (a, b) = ...` bind through the pattern, and the
-// REPL has to remember those too or the names vanish on the next input.
-auto collectPatternNames(const kex::ast::Pattern& pattern, std::vector<std::string>& names)
-    -> void {
-    std::visit(
-        [&](const auto& node) {
-            using T = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, kex::ast::VarPattern>) {
-                if (node.name != "_") {
-                    names.push_back(node.name);
-                }
-            } else if constexpr (std::is_same_v<T, kex::ast::ConstructorPattern>) {
-                for (const auto& arg : node.args) {
-                    if (arg) {
-                        collectPatternNames(*arg, names);
-                    }
-                }
-            } else if constexpr (std::is_same_v<T, kex::ast::TuplePattern>) {
-                for (const auto& element : node.elements) {
-                    if (element) {
-                        collectPatternNames(*element, names);
-                    }
-                }
-            } else if constexpr (std::is_same_v<T, kex::ast::ListPattern>) {
-                for (const auto& element : node.elements) {
-                    if (element) {
-                        collectPatternNames(*element, names);
-                    }
-                }
-                if (node.rest) {
-                    collectPatternNames(**node.rest, names);
-                }
-            } else if constexpr (std::is_same_v<T, kex::ast::RecordPattern>) {
-                // `let { name, age } = user` — a field with no sub-pattern is the
-                // shorthand binding, so the field name is what it binds.
-                for (const auto& field : node.fields) {
-                    if (field.pattern) {
-                        collectPatternNames(**field.pattern, names);
-                    } else if (field.name != "_") {
-                        names.push_back(field.name);
-                    }
-                }
-            } else if constexpr (std::is_same_v<T, kex::ast::ThisPattern>) {
-                if (node.inner) {
-                    collectPatternNames(*node.inner, names);
-                }
-            }
-        },
-        pattern.kind);
-}
-
 // Offset of the `=` separating a binding's pattern from its right-hand side,
 // or npos. Bracket depth keeps a `=` inside the pattern from matching, and the
 // comparison operators (`==`, `!=`, `<=`, `>=`) and the arm arrow `=>` are

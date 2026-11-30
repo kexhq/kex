@@ -1,0 +1,20 @@
+# kex: check-only
+# A signature promises a function in its own scope. With no `let` for it,
+# every call type-checked against the signature and both backends then
+# failed with `undefined function` (found by `make fuzz-metamorphic`, which
+# deleted the name from `let check(g) = ...`).
+check : Integer -> Integer
+
+label : String
+let label = "defined"
+
+module Tools do
+  shout : String -> String
+  quiet : String -> String
+  let quiet(text) = text + "."
+end
+
+main do
+  IO.printLine(check(1))
+  IO.printLine(Tools.shout(label))
+end

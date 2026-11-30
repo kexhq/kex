@@ -262,6 +262,7 @@ add_library(kex_lib
     src/skill/skill.cxx
     "${KEX_SKILL_SOURCE}"
     src/ast/function_groups.cxx
+    src/ast/pattern_names.cxx
     src/ast/type_text.cxx
     src/compiled/expand.cxx
     src/compiled/reify.cxx

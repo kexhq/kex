@@ -3,6 +3,7 @@
 // What both REPLs share (repl/input.cxx): classifying an input, the text
 // helpers over it, line input, Tab completion, and `/with` replacements.
 
+#include "../ast/pattern_names.hxx"
 #include "../parser/parser.hxx"
 
 #include <deque>
@@ -88,7 +89,7 @@ auto replTypeAnnotates(
     const std::function<void(kex::ast::Program&)>& prepare = {}) -> bool;
 auto replBindingEqualsPos(const std::string& source, size_t from) -> size_t;
 auto replLastStatement(const kex::ast::MainBlock& main) -> const kex::ast::Expr*;
-auto collectPatternNames(const kex::ast::Pattern& pattern, std::vector<std::string>& names) -> void;
+using kex::ast::collectPatternNames;
 auto throwIfPartialPatternRebind(
     const std::vector<std::string>& bound,
     const std::vector<std::pair<std::string, std::string>>& binds) -> void;

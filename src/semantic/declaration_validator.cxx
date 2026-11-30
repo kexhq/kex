@@ -1,5 +1,6 @@
 #include "declaration_validator.hxx"
 
+#include "../ast/pattern_names.hxx"
 #include "../common/runtime_dir.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../common/well_known.hxx"
@@ -9,6 +10,7 @@
 #include "types.hxx"
 #include <algorithm>
 #include <unordered_map>
+#include <tuple>
 #include <unordered_set>
 
 namespace kex::semantic {
@@ -23,6 +25,8 @@ public:
         collect(program.items);
         walk(program.items);
         reportUndefinedMakeContracts();
+        gatherScopeSignatures(program.items, "");
+        reportUndefinedSignatures();
     }
 
 private:
@@ -47,6 +51,94 @@ private:
         std::vector<std::string> implementedTraits;
     };
     std::vector<MakeContract> makeContracts;
+    // The signatures written at the top level or in a module, and the functions
+    // defined there, keyed by the module ("" for the top level). A signature is
+    // a promise of a function in its own scope: `check : Integer -> Integer`
+    // with no `let check` checked clean, every call to it type-checked against
+    // the signature, and both backends then failed with `undefined function`.
+    struct ScopeSignatures {
+        std::vector<std::pair<std::string, SourceLocation>> declared;
+        std::unordered_set<std::string> defined;
+        // A `compiled do` block can define names the source never spells.
+        bool generates = false;
+    };
+    std::unordered_map<std::string, ScopeSignatures> scopeSignatures;
+
+    template <typename Items>
+    auto gatherScopeSignatures(const Items& items, const std::string& scope) -> void {
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if (!node) {
+                        return;
+                    }
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
+                        scopeSignatures[scope].declared.emplace_back(node->name, node->location);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                        scopeSignatures[scope].defined.insert(node->name);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MainBlock>>) {
+                        // A top-level `let label = "x"` is a synthetic main block.
+                        if (node->synthetic && !node->isExplicitMain) {
+                            gatherBoundNames(*node, scopeSignatures[scope].defined);
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
+                        scopeSignatures[scope].generates = true;
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
+                        gatherScopeSignatures(node->items, scope);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+                        // A module may be reopened: its blocks share one scope.
+                        gatherScopeSignatures(
+                            node->body, scope.empty() ? node->name : scope + "." + node->name);
+                    }
+                },
+                item);
+        }
+    }
+
+    static auto
+    gatherBoundNames(const ast::MainBlock& block, std::unordered_set<std::string>& defined)
+        -> void {
+        std::vector<std::string> names;
+        for (const auto& statement : block.body) {
+            if (!statement) {
+                continue;
+            }
+            if (const auto* let = std::get_if<ast::LetExpr>(&statement->kind);
+                let && let->pattern) {
+                ast::collectPatternNames(*let->pattern, names);
+            } else if (const auto* var = std::get_if<ast::VarExpr>(&statement->kind);
+                       var && var->pattern) {
+                ast::collectPatternNames(*var->pattern, names);
+            }
+        }
+        defined.insert(names.begin(), names.end());
+    }
+
+    auto reportUndefinedSignatures() -> void {
+        std::vector<std::pair<std::string, SourceLocation>> undefined;
+        for (const auto& [_, scope] : scopeSignatures) {
+            if (scope.generates) {
+                continue;
+            }
+            for (const auto& [name, location] : scope.declared) {
+                // The standard library declares what the runtime provides.
+                if (!scope.defined.count(name) && !isStandardLibrarySource(location.file)) {
+                    undefined.emplace_back(name, location);
+                }
+            }
+        }
+        // In source order, not the order the scopes happen to hash in.
+        std::sort(undefined.begin(), undefined.end(), [](const auto& a, const auto& b) {
+            return std::tie(a.second.file, a.second.line, a.second.column) <
+                   std::tie(b.second.file, b.second.line, b.second.column);
+        });
+        for (const auto& [name, location] : undefined) {
+            diagnostics.push_back(makeDiagnostic(
+                Diagnostic::Level::Error, diag::Code::SignatureUndefined, location,
+                {{"name", name}}));
+        }
+    }
 
     template <typename Items>
     auto collect(const Items& items) -> void {
