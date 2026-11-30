@@ -17,7 +17,7 @@ main do
   let escape = JSON.parse("\"a\\x\"")
   IO.printLine("${escape}")
   IO.printLine(escape.inspected)
-  # FileHandle's nullary ReadFailed against FS's ReadFailed(FilePath).
+  # FileHandle's nullary ReadFailed against FS's ReadFailed(FilePath, FileErrorReason).
   let digest = Digest.fileSha256("/nonexistent/kex-spec")
   IO.printLine("${digest}")
   IO.printLine(digest.inspected)
