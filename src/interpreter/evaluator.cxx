@@ -6258,12 +6258,17 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                         }
                     }
                     // A type named as a value is its `Type` record: `String` matches
-                    // the record whose name is "String".
+                    // the record whose name is "String". A parameter the checker
+                    // decided takes a type (typeSelectorOf) matches that type's
+                    // identity: `Rational.Rational` for `Rational` in
+                    // `module Rational`.
                     if (auto* type = std::get_if<RecordValue>(&value->data);
                         type && type->typeName == kex::names::kTypeRecord) {
+                        const auto selected = m_programs.typeSelectorOf(pattern);
+                        const auto& wanted = selected.empty() ? pat.name : selected;
                         if (auto name = type->fields.find("name"); name != type->fields.end()) {
                             if (auto* text = std::get_if<StringValue>(&name->second->data)) {
-                                if (text->value == pat.name) {
+                                if (text->value == wanted) {
                                     return true;
                                 }
                             }

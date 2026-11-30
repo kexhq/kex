@@ -1,0 +1,519 @@
+module Rational
+
+# Rational numbers: exact fractions of two integers.
+#
+# A +Rational+ is held in lowest terms with a positive denominator, so every
+# value has one representation and +==+ compares values: +Rational.from(2, 4)+
+# equals +Rational.from(1, 2)+. Both parts are arbitrary-precision integers,
+# so arithmetic never rounds. Convert to a +Float+ with +to(Float)+ when an
+# approximation will do.
+#
+#   using Rational
+#
+#   let third = Rational.from(1, 3)
+#   (third + third + third) == Rational.ONE   # => true
+#   (third * 2).showValue                     # => "2/3"
+#   Rational.from(7, 2).floor                 # => 3
+
+# A fraction +numerator/denominator+, in lowest terms with a positive
+# denominator.
+#
+# Build one with +Rational.from+ or +Rational.parse+, which put it in lowest
+# terms. A literal +Rational { numerator: 2, denominator: 4 }+ skips that, and
+# then +==+ and +showValue+ see the fraction as written.
+record Rational do
+  # The numerator, which carries the sign.
+  numerator : Integer
+
+  # The denominator, always positive.
+  denominator : Integer
+end
+
+# Zero, +0/1+.
+let ZERO = Rational { numerator: 0, denominator: 1 }
+# One, +1/1+.
+let ONE = Rational { numerator: 1, denominator: 1 }
+
+# Builds the rational number equal to an integer.
+#
+# @param n [Integer] the integer
+# @return [Rational] +n/1+
+#
+# @example
+#   Rational.from(5).showValue   # => "5"
+let from(n: Integer) -> Rational = Rational { numerator: n, denominator: 1 }
+
+# Builds a fraction from a +(numerator, denominator)+ pair, as +parts+
+# returns, so +Rational.from(r.parts)+ is +r+.
+#
+# @param parts [(Integer, Integer)] the numerator and the denominator
+# @return [Rational] the fraction in lowest terms
+#
+# @example
+#   Rational.from((2, 4)).showValue   # => "1/2"
+let from(parts: (Integer, Integer)) -> Rational do
+  let (numerator, denominator) = parts
+  return Rational.from(numerator, denominator)
+end
+
+# Builds the fraction +numerator/denominator+ in lowest terms, moving any sign
+# to the numerator. A zero denominator raises the division-by-zero error that
+# integer division raises.
+#
+# @param numerator [Integer] the numerator
+# @param denominator [Integer] the denominator, not zero
+# @return [Rational] the fraction in lowest terms
+#
+# @example
+#   Rational.from(6, -4).showValue   # => "-3/2"
+let from(numerator: Integer, denominator: Integer) -> Rational do
+  # With a zero denominator the divisor is zero, so the `div`s below raise.
+  let common = denominator == 0 then 0 else numerator.gcd(denominator)
+  let divisor = denominator < 0 then -common else common
+
+  return Rational {
+    numerator: numerator.div(divisor),
+    denominator: denominator.div(divisor)
+  }
+end
+
+# Reads a fraction written as +n/d+ or as an integer +n+, each part an
+# optionally signed integer. Answers +None+ for any other text and for a zero
+# denominator.
+#
+# @param text [String] the text to read, such as +"-3/4"+ or +"5"+
+# @return [Rational?] the fraction in lowest terms, or +None+
+#
+# @example
+#   Rational.parse("6/8") == Just(Rational.from(3, 4))   # => true
+#   Rational.parse("5") == Just(Rational.from(5))        # => true
+#   Rational.parse("1/0")                                # => None
+let parse(text: String) -> Rational? do
+  match text.split("/") do
+    [whole] => whole.to(Integer).into(&.to(Rational))
+    [top, bottom] => do
+      let numerator = top.to(Integer).try
+      let denominator = bottom.to(Integer).try
+      return denominator == 0 then None else Just(Rational.from(numerator, denominator))
+    end
+    _ => None
+  end
+end
+
+make Rational, implement: Showable do
+  # Renders the fraction as +n/d+, or as +n+ alone when it is an integer.
+  #
+  # @return [String] the fraction's text
+  #
+  # @example
+  #   Rational.from(-3, 4).showValue   # => "-3/4"
+  #   Rational.from(4, 2).showValue    # => "2"
+  let showValue -> String do
+    return @denominator == 1 then "${@numerator}" else "${@numerator}/${@denominator}"
+  end
+end
+
+make Rational, implement: Comparable do
+  # Compares two fractions by value.
+  #
+  # @param other [Rational] the fraction to compare against
+  # @return [Ordering] how this fraction orders against +other+
+  #
+  # @example
+  #   Rational.from(1, 3).compare(Rational.from(1, 2))   # => Less
+  #   Rational.from(1, 3) < Rational.from(1, 2)          # => true
+  let compare(other: Rational) -> Ordering do
+    return (@numerator * other.denominator).compare(other.numerator * @denominator)
+  end
+end
+
+# Makes +Rational+ a +Monoid+ and a +Group+ under addition, as +Integer+ is.
+make Rational, implement: Monoid, Group do
+  # Returns zero, the neutral element for addition.
+  #
+  # @return [Rational] +0/1+
+  let identity = Rational.ZERO
+
+  # Returns the sum of this fraction and +other+.
+  #
+  # @param other [Rational] the fraction to add
+  # @return [Rational] the sum
+  let combine(other: This) -> This = this + other
+
+  # Returns this fraction negated, its additive inverse.
+  #
+  # @return [Rational] the negation
+  let inverse -> This = -this
+end
+
+make Rational do
+  # Returns the numerator and the denominator as a pair.
+  #
+  # @return [(Integer, Integer)] +(numerator, denominator)+
+  #
+  # @example
+  #   Rational.from(6, 4).parts   # => (3, 2)
+  let parts -> (Integer, Integer) = (@numerator, @denominator)
+
+  # Converts to the nearest +Float+.
+  #
+  # @return [Float?] the approximation, always +Just+
+  #
+  # @example
+  #   Rational.from(1, 4).to(Float)   # => Just(0.25)
+  let to(Float) -> Float? = Just(@numerator / (@denominator * 1.0))
+
+  # Converts to an +Integer+ when the fraction is a whole number.
+  #
+  # @return [Integer?] the integer, or +None+ when there is a fractional part
+  #
+  # @example
+  #   Rational.from(6, 3).to(Integer)   # => Just(2)
+  #   Rational.from(1, 2).to(Integer)   # => None
+  let to(Integer) -> Integer? = this.integer? then Just(@numerator) else None
+
+  # Converts to text, as +showValue+ renders it.
+  #
+  # @return [String?] the text, always +Just+
+  #
+  # @example
+  #   Rational.from(1, 2).to(String)   # => Just("1/2")
+  let to(String) -> String? = Just(this.showValue)
+
+  # Returns +true+ when the fraction is a whole number.
+  #
+  # @return [Bool] whether the denominator is one
+  #
+  # @example
+  #   Rational.from(4, 2).integer?   # => true
+  let integer? -> Bool = @denominator == 1
+
+  # Returns +true+ for zero.
+  #
+  # @return [Bool] whether the fraction is zero
+  let zero? -> Bool = @numerator == 0
+
+  # Returns +true+ when the fraction is greater than zero.
+  #
+  # @return [Bool] whether the fraction is positive
+  let positive? -> Bool = @numerator > 0
+
+  # Returns +true+ when the fraction is less than zero.
+  #
+  # @return [Bool] whether the fraction is negative
+  let negative? -> Bool = @numerator < 0
+
+  # Returns the magnitude, discarding the sign.
+  #
+  # @return [Rational] the absolute value
+  #
+  # @example
+  #   Rational.from(-3, 4).abs.showValue   # => "3/4"
+  let abs -> Rational = New { numerator: @numerator.abs }
+
+  # Returns one divided by this fraction. Zero raises a division-by-zero
+  # error.
+  #
+  # @return [Rational] the reciprocal
+  #
+  # @example
+  #   Rational.from(-3, 4).reciprocal.showValue   # => "-4/3"
+  let reciprocal -> Rational = Rational.from(@denominator, @numerator)
+
+  # Returns the largest integer not greater than the fraction.
+  #
+  # @return [Integer] the fraction rounded toward negative infinity
+  #
+  # @example
+  #   Rational.from(7, 2).floor    # => 3
+  #   Rational.from(-7, 2).floor   # => -4
+  let floor -> Integer = @numerator.div(@denominator)
+
+  # Returns the smallest integer not less than the fraction.
+  #
+  # @return [Integer] the fraction rounded toward positive infinity
+  #
+  # @example
+  #   Rational.from(7, 2).ceil    # => 4
+  #   Rational.from(-7, 2).ceil   # => -3
+  let ceil -> Integer = -((-@numerator).div(@denominator))
+
+  # Returns the integer part, dropping the fraction.
+  #
+  # @return [Integer] the fraction rounded toward zero
+  #
+  # @example
+  #   Rational.from(-7, 2).truncate   # => -3
+  let truncate -> Integer = @numerator < 0 then this.ceil else this.floor
+
+  # Returns the nearest integer, with halves rounding away from zero, as
+  # +Float.round+ does.
+  #
+  # @return [Integer] the nearest integer
+  #
+  # @example
+  #   Rational.from(5, 2).round    # => 3
+  #   Rational.from(-5, 2).round   # => -3
+  #   Rational.from(1, 3).round    # => 0
+  let round -> Integer do
+    let magnitude = (2 * @numerator.abs + @denominator).div(2 * @denominator)
+    return @numerator < 0 then -magnitude else magnitude
+  end
+
+  # Rounds down to +digits+ decimal places: the largest multiple of
+  # +10 ^ -digits+ not greater than the fraction. A negative +digits+ rounds
+  # to tens, hundreds and so on.
+  #
+  # @param digits [Integer] the decimal places to keep
+  # @return [Rational] the rounded fraction, exact
+  #
+  # @example
+  #   Rational.from(7, 3).floor(2).showValue     # => "233/100"
+  #   Rational.from(-7, 3).floor(1).showValue    # => "-12/5"
+  #   Rational.from(1234).floor(-2).showValue    # => "1200"
+  let floor(digits: Integer) -> Rational = this.atDigits(digits) { |scaled| scaled.floor }
+
+  # Rounds up to +digits+ decimal places: the smallest multiple of
+  # +10 ^ -digits+ not less than the fraction.
+  #
+  # @param digits [Integer] the decimal places to keep
+  # @return [Rational] the rounded fraction, exact
+  #
+  # @example
+  #   Rational.from(7, 3).ceil(2).showValue   # => "117/50"
+  let ceil(digits: Integer) -> Rational = this.atDigits(digits) { |scaled| scaled.ceil }
+
+  # Drops the digits after +digits+ decimal places, rounding toward zero.
+  #
+  # @param digits [Integer] the decimal places to keep
+  # @return [Rational] the truncated fraction, exact
+  #
+  # @example
+  #   Rational.from(-7, 3).truncate(1).showValue   # => "-23/10"
+  let truncate(digits: Integer) -> Rational = this.atDigits(digits) { |scaled| scaled.truncate }
+
+  # Rounds to +digits+ decimal places, with halves rounding away from zero, as
+  # +round+ does.
+  #
+  # @param digits [Integer] the decimal places to keep
+  # @return [Rational] the rounded fraction, exact
+  #
+  # @example
+  #   Rational.from(2, 3).round(2).showValue    # => "67/100"
+  #   Rational.from(-5, 8).round(2).showValue   # => "-63/100"
+  #   Rational.from(1250).round(-2).showValue   # => "1300"
+  let round(digits: Integer) -> Rational = this.atDigits(digits) { |scaled| scaled.round }
+
+  # Returns the quotient of dividing by +other+, rounded toward negative
+  # infinity, the quotient that goes with +modulo+, as +Integer.div+ does.
+  # Dividing by zero raises a division-by-zero error.
+  #
+  # @param other [Rational] the divisor
+  # @return [Integer] the floored quotient
+  #
+  # @example
+  #   Rational.from(7, 2).div(Rational.from(2, 3))    # => 5
+  #   Rational.from(-7, 2).div(Rational.from(2, 3))   # => -6
+  let div(other: Rational) -> Integer = (this / other).floor
+
+  # Returns what is left of the fraction after taking out +div(other)+
+  # times +other+. Its sign is that of +other+, as +Integer.modulo+'s is.
+  #
+  # @param other [Rational] the divisor
+  # @return [Rational] the remainder, exact
+  #
+  # @example
+  #   Rational.from(7, 2).modulo(Rational.from(2, 3)).showValue    # => "1/6"
+  #   Rational.from(-7, 2).modulo(Rational.from(2, 3)).showValue   # => "1/2"
+  let modulo(other: Rational) -> Rational = this - other * this.div(other)
+
+  # Returns +div+ and +modulo+ together, so +q * other + r == this+ always
+  # holds.
+  #
+  # @param other [Rational] the divisor
+  # @return [(Integer, Rational)] the floored quotient and the remainder
+  #
+  # @example
+  #   Rational.from(7, 2).divmod(Rational.from(2, 3))   # => (5, 1/6)
+  let divmod(other: Rational) -> (Integer, Rational) = (this.div(other), this.modulo(other))
+
+  # Returns the quotient of dividing by an integer, rounded toward negative
+  # infinity.
+  #
+  # @param other [Integer] the divisor
+  # @return [Integer] the floored quotient
+  #
+  # @example
+  #   Rational.from(7, 2).div(2)   # => 1
+  let div(other: Integer) -> Integer = (this / other).floor
+
+  # Returns what is left after taking out +div(other)+ times +other+, with
+  # the sign of +other+.
+  #
+  # @param other [Integer] the divisor
+  # @return [Rational] the remainder, exact
+  #
+  # @example
+  #   Rational.from(7, 2).modulo(2).showValue   # => "3/2"
+  let modulo(other: Integer) -> Rational = this - other * this.div(other)
+
+  # Returns +div+ and +modulo+ by an integer together.
+  #
+  # @param other [Integer] the divisor
+  # @return [(Integer, Rational)] the floored quotient and the remainder
+  #
+  # @example
+  #   Rational.from(7, 2).divmod(2)   # => (1, 3/2)
+  let divmod(other: Integer) -> (Integer, Rational) = (this.div(other), this.modulo(other))
+
+  private do
+    # This fraction as a multiple of +10 ^ -digits+, the multiplier chosen by
+    # +rounding+ from the fraction measured in those units.
+    let atDigits(digits: Integer, rounding: Rational -> Integer) -> Rational do
+      let unit = Rational.from(10) ^ -digits
+      return Rational.from(rounding(this / unit)) * unit
+    end
+  end
+
+  # Adds two fractions.
+  #
+  # @param other [Rational] the fraction to add
+  # @return [Rational] the exact sum
+  #
+  # @example
+  #   (Rational.from(1, 2) + Rational.from(1, 3)).showValue   # => "5/6"
+  let +(other: Rational) -> Rational do
+    return Rational.from(
+      @numerator * other.denominator + other.numerator * @denominator,
+      @denominator * other.denominator
+    )
+  end
+
+  # Subtracts +other+ from this fraction.
+  #
+  # @param other [Rational] the fraction to subtract
+  # @return [Rational] the exact difference
+  #
+  # @example
+  #   (Rational.from(1, 2) - Rational.from(1, 3)).showValue   # => "1/6"
+  let -(other: Rational) -> Rational do
+    return Rational.from(
+      @numerator * other.denominator - other.numerator * @denominator,
+      @denominator * other.denominator
+    )
+  end
+
+  # Negates the fraction; this is unary +-+.
+  #
+  # @return [Rational] the negation
+  #
+  # @example
+  #   (-Rational.from(1, 2)).showValue   # => "-1/2"
+  let -() -> Rational = New { numerator: -@numerator }
+
+  # Multiplies two fractions.
+  #
+  # @param other [Rational] the factor
+  # @return [Rational] the exact product
+  #
+  # @example
+  #   (Rational.from(2, 3) * Rational.from(3, 4)).showValue   # => "1/2"
+  let *(other: Rational) -> Rational do
+    return Rational.from(@numerator * other.numerator, @denominator * other.denominator)
+  end
+
+  # Divides by +other+. Dividing by zero raises a division-by-zero error.
+  #
+  # @param other [Rational] the divisor
+  # @return [Rational] the exact quotient
+  #
+  # @example
+  #   (Rational.from(1, 2) / Rational.from(3, 4)).showValue   # => "2/3"
+  let /(other: Rational) -> Rational do
+    return Rational.from(@numerator * other.denominator, @denominator * other.numerator)
+  end
+
+  # Adds an integer.
+  #
+  # @param other [Integer] the integer to add
+  # @return [Rational] the exact sum
+  #
+  # @example
+  #   (Rational.from(1, 2) + 1).showValue   # => "3/2"
+  let +(other: Integer) -> Rational = New { numerator: @numerator + other * @denominator }
+
+  # Subtracts an integer.
+  #
+  # @param other [Integer] the integer to subtract
+  # @return [Rational] the exact difference
+  #
+  # @example
+  #   (Rational.from(1, 2) - 1).showValue   # => "-1/2"
+  let -(other: Integer) -> Rational = New { numerator: @numerator - other * @denominator }
+
+  # Multiplies by an integer.
+  #
+  # @param other [Integer] the factor
+  # @return [Rational] the exact product
+  #
+  # @example
+  #   (Rational.from(1, 6) * 3).showValue   # => "1/2"
+  let *(other: Integer) -> Rational = Rational.from(@numerator * other, @denominator)
+
+  # Divides by an integer. Dividing by zero raises a division-by-zero error.
+  #
+  # @param other [Integer] the divisor
+  # @return [Rational] the exact quotient
+  #
+  # @example
+  #   (Rational.from(3, 2) / 3).showValue   # => "1/2"
+  let /(other: Integer) -> Rational = Rational.from(@numerator, @denominator * other)
+
+  # Raises the fraction to an integer power, exactly. A negative power is the
+  # power of the reciprocal, so zero to a negative power raises a
+  # division-by-zero error.
+  #
+  # @param exponent [Integer] the power
+  # @return [Rational] the exact result
+  #
+  # @example
+  #   (Rational.from(2, 3) ^ 2).showValue    # => "4/9"
+  #   (Rational.from(2, 3) ^ -2).showValue   # => "9/4"
+  let ^(exponent: Integer) -> Rational do
+    return this.reciprocal ^ -exponent if exponent < 0
+
+    # Already in lowest terms, so the powers are too.
+    return New {
+      numerator: @numerator.pow(exponent),
+      denominator: @denominator.pow(exponent)
+    }
+  end
+
+  # Raises the fraction to a fractional power. A root is rarely a fraction,
+  # so the result is a +Float+, as +Math.pow+ computes it; for an exact
+  # result with a whole-number power, use +^+ with an +Integer+. A negative
+  # base with a fractional power raises an error, as +Math.pow+ does.
+  #
+  # @param exponent [Rational] the power
+  # @return [Float] the approximate result
+  #
+  # @example
+  #   Rational.from(4, 9) ^ Rational.from(1, 2)   # => 0.6666666666666666
+  #   Rational.from(8) ^ Rational.from(2, 3)      # => 4.0
+  let ^(exponent: Rational) -> Float do
+    let base = @numerator / (@denominator * 1.0)
+    let power = exponent.numerator / (exponent.denominator * 1.0)
+
+    return Math.pow(base, power)
+  end
+end
+
+make Integer do
+  # Converts the integer to the fraction +n/1+.
+  #
+  # @return [Rational?] the fraction, always +Just+
+  #
+  # @example
+  #   5.to(Rational)   # => Just(Rational.from(5))
+  let to(Rational) -> Rational? = Just(Rational.from(this))
+end
