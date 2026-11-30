@@ -68,6 +68,89 @@ static auto replLoadFailure(const std::exception& e) -> std::string {
     return kex::diagnostics::colorizeMessage(e.what());
 }
 
+// The file the BEAM REPL names the program an input runs as: the session's
+// definitions, `main`, its replayed bindings and the input. A runtime error
+// carries a position in it, line 25 for the first line typed after a long
+// definition, which `ReplSourceMap` turns back into one in what was typed.
+static constexpr const char* kReplSessionFile = "<repl session>";
+
+// Where the code typed at a BEAM REPL sits in that program: the input as
+// `<repl>`, each definition the session keeps as `<repl:name>`, lines counted
+// from their own first line. Whatever else is there (the replayed bindings,
+// the `IO.inspect` the input is wrapped in) was never typed, so a position in
+// it is left out rather than shown as a line nobody wrote.
+struct ReplSourceMap {
+    struct Span {
+        int firstLine = 0;
+        int lines = 0;
+        int firstColumn = 1; // the column the span's first line starts at
+        std::string file;
+    };
+    std::vector<Span> spans;
+
+    // The 1-based line and column of byte `at` of `source`.
+    static auto positionOf(const std::string& source, size_t at) -> std::pair<int, int> {
+        const auto line =
+            1 + static_cast<int>(std::count(source.begin(), source.begin() + at, '\n'));
+        const auto lineStart = source.rfind('\n', at == 0 ? 0 : at - 1);
+        const auto column = lineStart == std::string::npos || at == 0
+                                ? static_cast<int>(at) + 1
+                                : static_cast<int>(at - lineStart);
+        return {line, column};
+    }
+    // `text` is the span's own source, found at byte `at` of `program`.
+    auto add(const std::string& program, size_t at, const std::string& text, std::string file)
+        -> void {
+        const auto [line, column] = positionOf(program, at);
+        spans.push_back(
+            {line, 1 + static_cast<int>(std::count(text.begin(), text.end(), '\n')), column,
+             std::move(file)});
+    }
+    // `text` with each `<repl session>:line:column: ` rewritten.
+    auto rewrite(const std::string& text) const -> std::string {
+        const std::string prefix = std::string(kReplSessionFile) + ":";
+        std::string out;
+        size_t from = 0;
+        for (auto at = text.find(prefix); at != std::string::npos; at = text.find(prefix, from)) {
+            out += text.substr(from, at - from);
+            size_t end = at + prefix.size();
+            const auto number = [&](int& value) {
+                const auto start = end;
+                while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end]))) {
+                    end++;
+                }
+                if (end == start || end - start > 9) {
+                    return false;
+                }
+                value = std::stoi(text.substr(start, end - start));
+                return true;
+            };
+            int line = 0;
+            int column = 0;
+            if (!number(line) || end >= text.size() || text[end] != ':' ||
+                (++end, !number(column))) {
+                out += prefix;
+                from = at + prefix.size();
+                continue;
+            }
+            if (text.compare(end, 2, ": ") == 0) {
+                end += 2;
+            }
+            for (const auto& span : spans) {
+                if (line >= span.firstLine && line < span.firstLine + span.lines) {
+                    const int own = line - span.firstLine + 1;
+                    const int ownColumn = own == 1 ? column - span.firstColumn + 1 : column;
+                    out += span.file + ":" + std::to_string(own) + ":" +
+                           std::to_string(std::max(ownColumn, 1)) + ": ";
+                    break;
+                }
+            }
+            from = end;
+        }
+        return out + text.substr(from);
+    }
+};
+
 // An input checked as the last statement of the session's program, and not
 // run: what `/type` and `/help` answer from (kexhq/kex#728, #729). The
 // analysis points into the program, so both are kept.
@@ -815,9 +898,22 @@ auto BeamReplSession::evaluate(
                     inspectCall(source) + "\n" + mutablePuts + withClose + "end\n";
     }
 
-    kex::Lexer lexer(kexSource);
+    ReplSourceMap sourceMap;
+    {
+        size_t at = 0;
+        for (const auto& [name, definition] : m_topDefs) {
+            sourceMap.add(kexSource, at, definition, "<repl:" + name + ">");
+            at += definition.size() + 1;
+        }
+        // A destructuring `let` runs rearranged, so only its pattern's line is
+        // found as typed; its positions are then left out.
+        if (const auto input = kexSource.find(source, at); input != std::string::npos) {
+            sourceMap.add(kexSource, input, source, "<repl>");
+        }
+    }
+    kex::Lexer lexer(kexSource, kReplSessionFile);
     auto tokens = lexer.tokenizeAll();
-    kex::Parser parser(std::move(tokens));
+    kex::Parser parser(std::move(tokens), kReplSessionFile);
     auto program = parser.parseProgram();
     throwOnParseErrors(parser);
     expandReplProgram(program);
@@ -873,12 +969,13 @@ auto BeamReplSession::evaluate(
         return ReplStep::Next;
     }
     auto evaluated = vmRequest(m_vm, "eval", result.moduleName);
-    const std::string& output = evaluated.output;
-    if (evaluated.ok()) {
-        std::cout << output;
-    } else {
+    std::cout << sourceMap.rewrite(evaluated.output) << std::flush;
+    if (!evaluated.ok()) {
+        // What the input printed before it failed stays above the error, as
+        // in a file run, rather than after `error:` as if it were the error.
         std::cerr << "  " << kex::color::apply(kex::color::red)
-                  << "error:" << kex::color::apply(kex::color::reset) << " " << output;
+                  << "error:" << kex::color::apply(kex::color::reset) << " "
+                  << sourceMap.rewrite(evaluated.error);
         // A boot line that fails at run time must not leave a
         // half-booted session behind its prompt (kexhq/kex#549).
         if (g_replLineFromScript) {
@@ -1219,31 +1316,43 @@ auto BeamReplSession::run() -> int {
                       << kex::color::apply(kex::color::reset) << "\n";
             continue;
         }
-        if (auto body = replUnwrapMain(source)) {
-            source = std::move(*body);
-        }
-        // The input is spliced into generated source, `IO.inspect(<input>)`
-        // among it: a comment closing the input would take the rest of its
-        // line with it.
-        source = replWithoutTrailingComment(source);
         // Clauses of one function are NOT gathered by reading ahead here. That
         // is what made a complete line hang on `...>`: after `let fact(0) = 1`
         // the REPL blocked waiting to see whether the next line was another
         // clause, with nothing on screen to say so. Each line is now accepted
         // on its own and clauses accumulate at definition time instead.
 
-        // Classify: function def vs local let vs expression
-
-        try {
-            if (evaluate(source, classifyReplInput(source), pendingWith) == ReplStep::Stop) {
+        // A `/with` value is one expression; a paste runs statement by
+        // statement, as the file it came from would.
+        const auto statements =
+            pendingWith ? std::vector<std::string>{source} : replSplitStatements(source);
+        bool stop = false;
+        for (auto statement : statements) {
+            if (auto body = replUnwrapMain(statement)) {
+                statement = std::move(*body);
+            }
+            // The input is spliced into generated source, `IO.inspect(<input>)`
+            // among it: a comment closing the input would take the rest of its
+            // line with it.
+            statement = replWithoutTrailingComment(statement);
+            try {
+                if (evaluate(statement, classifyReplInput(statement), pendingWith) ==
+                    ReplStep::Stop) {
+                    stop = true;
+                    break;
+                }
+            } catch (const std::exception& e) {
+                std::cerr << "  " << replErrorText(e) << "\n";
+                if (g_replLineFromScript) {
+                    g_replScriptFailed = true;
+                    stop = true;
+                }
+                // What follows a rejected statement would run without it.
                 break;
             }
-        } catch (const std::exception& e) {
-            std::cerr << "  " << replErrorText(e) << "\n";
-            if (g_replLineFromScript) {
-                g_replScriptFailed = true;
-                break;
-            }
+        }
+        if (stop) {
+            break;
         }
     }
 
@@ -1282,6 +1391,9 @@ private:
     std::vector<ReplSessionWith> m_sessionWiths;
     // Keep parsed programs alive so function closures can reference AST nodes
     std::vector<kex::ast::Program*> m_replPrograms;
+    // The file each definition is read as, `<repl:name>` as in the BEAM REPL;
+    // its tokens and nodes keep a view of the name, so it outlives them.
+    std::deque<std::string> m_definitionFiles;
     // Every input's checked program, kept for the session: a later input
     // calls an earlier one's definitions, and the evaluator reads them all.
     std::vector<kex::hir::CheckedInput> m_checkedInputs;
@@ -1458,9 +1570,11 @@ auto WalkerReplSession::evaluate(
             }
         }
         // Parse as top-level definition
-        kex::Lexer lexer(source);
+        const auto& file =
+            m_definitionFiles.emplace_back("<repl:" + replDefinitionName(source) + ">");
+        kex::Lexer lexer(source, file);
         auto tokens = lexer.tokenizeAll();
-        kex::Parser parser(std::move(tokens));
+        kex::Parser parser(std::move(tokens), file);
         auto* program = new kex::ast::Program(parser.parseProgram());
         throwOnParseErrors(parser);
         m_replPrograms.push_back(program);
@@ -1496,10 +1610,19 @@ auto WalkerReplSession::evaluate(
         const auto withExcept = pendingWith ? pendingWith->capability : std::string();
         const auto withOpen = replWithOpen(m_sessionWiths, withExcept);
         const auto withClose = replWithClose(m_sessionWiths, withExcept);
-        auto wrapped = "main do\n" + withOpen + source + "\n" + withClose + "end\n";
-        kex::Lexer lexer(wrapped);
+        const auto header = "main do\n" + withOpen;
+        auto wrapped = header + source + "\n" + withClose + "end\n";
+        kex::Lexer lexer(wrapped, "<repl>");
         auto tokens = lexer.tokenizeAll();
-        kex::Parser parser(std::move(tokens));
+        // A runtime error names a line of the input as typed, not of the
+        // `main` it runs in: the input's first line is line 1.
+        const auto headerLines = static_cast<int>(std::count(header.begin(), header.end(), '\n'));
+        for (auto& token : tokens) {
+            if (token.location.line > headerLines) {
+                token.location.line -= headerLines;
+            }
+        }
+        kex::Parser parser(std::move(tokens), "<repl>");
         auto* program = new kex::ast::Program(parser.parseProgram());
         throwOnParseErrors(parser);
         m_replPrograms.push_back(program);
@@ -1835,9 +1958,6 @@ auto WalkerReplSession::run() -> int {
                       << kex::color::apply(kex::color::reset) << "\n";
             continue;
         }
-        if (auto body = replUnwrapMain(source)) {
-            source = std::move(*body);
-        }
         // Clauses are not gathered by reading ahead — see the BEAM REPL above.
         // A complete line is accepted as soon as it is entered, and clauses of
         // one function accumulate where the definition is stored.
@@ -1859,14 +1979,28 @@ auto WalkerReplSession::run() -> int {
             }
             std::cout << "\n";
         }
-        try {
-            evaluate(std::move(source), implicitDo, pendingWith);
-        } catch (const std::exception& e) {
-            std::cerr << "  " << replErrorText(e) << "\n";
-            if (g_replLineFromScript) {
-                g_replScriptFailed = true;
+        // As in the BEAM REPL: a paste runs statement by statement.
+        const auto statements = pendingWith || implicitDo ? std::vector<std::string>{source}
+                                                          : replSplitStatements(source);
+        bool stop = false;
+        for (auto statement : statements) {
+            if (auto body = replUnwrapMain(statement)) {
+                statement = std::move(*body);
+            }
+            try {
+                evaluate(std::move(statement), implicitDo, pendingWith);
+            } catch (const std::exception& e) {
+                std::cerr << "  " << replErrorText(e) << "\n";
+                if (g_replLineFromScript) {
+                    g_replScriptFailed = true;
+                    stop = true;
+                }
+                // What follows a rejected statement would run without it.
                 break;
             }
+        }
+        if (stop) {
+            break;
         }
     }
 #ifdef HAS_READLINE

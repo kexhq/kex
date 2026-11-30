@@ -917,6 +917,10 @@ add_test(NAME repl_test COMMAND repl_test)
 # main.cxx entirely, so it can't catch bugs in that loop or in colorValue().
 add_executable(repl_cli_test tests/repl_cli_test.cxx)
 target_link_libraries(repl_cli_test PRIVATE kex_lib)
+# forkpty, for the test that pastes into the REPL on a terminal.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(repl_cli_test PRIVATE util)
+endif()
 target_include_directories(repl_cli_test PRIVATE tests)
 target_compile_definitions(repl_cli_test PRIVATE KEX_BINARY_PATH="$<TARGET_FILE:kex>")
 add_dependencies(repl_cli_test kex)
