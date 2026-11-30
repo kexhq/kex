@@ -12,8 +12,7 @@
 # which call sites already instantiate afresh. See `spec/polymorphic_reuse.kex`
 # for the calls that must keep working, and TypeChecker::generalizeSignature.
 #
-# Found while porting Rodolfo (docs/rodolfo-findings.md, and the audit case
-# examples/typesystem_audit/03_polymorphic_unspecialized.kex).
+# Found while porting Rodolfo (docs/rodolfo-findings.md).
 
 let id(x) = x
 
