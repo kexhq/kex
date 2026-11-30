@@ -7,8 +7,8 @@ trait Summable do
   let double() = this + this
 end
 
-let total(x: Summable, y: Summable) = x + y
-let smaller(x: Summable, y: Summable) = x < y then x else y
+let total(A is Summable => x: A, y: A) = x + y
+let smaller(A is Summable => x: A, y: A) = x < y then x else y
 
 main do
   let a = Coin { value: 2 }

@@ -312,6 +312,19 @@ inline auto primitiveNumberTrait(const std::string& trait) -> bool {
            trait == kex::names::kFloatType;
 }
 
+// The trait a value is written as, `x: Comparable`, or "" for any other type.
+// Such a value is SOME type that implements the trait, and two of them can be
+// two different types; a bound type variable, `A is Comparable`, is one type.
+// The primitive numbers are left out: any two of them have the built-in order
+// and arithmetic.
+inline auto traitOnlyValue(const TypePtr& type) -> std::string {
+    const auto* bound = std::get_if<ConstrainedType>(&type->kind);
+    return bound && bound->genericId == 0 && bound->varName == bound->traitName &&
+                   !primitiveNumberTrait(bound->traitName)
+               ? bound->traitName
+               : std::string();
+}
+
 // Whether `known` already offers `function`'s parameters: the prelude serves
 // a module's functions as receiver functions too (`Parsing.Input.peekAt` from
 // `kex_prelude`), and the same function from both was "ambiguous".

@@ -4549,6 +4549,22 @@ auto TypeChecker::inferBinaryOp(
             if (isBool(lhs)) {
                 error(diag::Code::OrderingOnBool, loc);
             } else if (!isNumeric(lhs) || !isNumeric(rhs)) {
+                // A value written as a trait is SOME type that implements it,
+                // and the other side can be a different one: `ordered(x:
+                // Comparable, y: Comparable) = x < y` accepted `ordered(7, "a")`,
+                // which failed on both backends (found by `make
+                // fuzz-metamorphic`). `A is Comparable` makes them one type.
+                if (auto trait =
+                        traitOnlyValue(lhs).empty() ? traitOnlyValue(rhs) : traitOnlyValue(lhs);
+                    !trait.empty()) {
+                    error(
+                        diag::Code::TraitValueOperand, loc,
+                        {{"operator", std::string(tokenTypeName(op))},
+                         {"left", typeToString(lhs)},
+                         {"right", typeToString(rhs)},
+                         {"trait", trait}});
+                    return Type::boolean();
+                }
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).

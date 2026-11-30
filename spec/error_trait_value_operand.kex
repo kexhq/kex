@@ -1,0 +1,14 @@
+# kex: check-only
+# A value written as a trait is SOME type that implements it, and another can
+# be a different one. `ordered(7, "a")` checked clean against `x < y` and
+# failed on both backends (found by `make fuzz-metamorphic`); one type
+# variable, as in `same`, makes the two one type, and the call is refused.
+let ordered(x: Comparable, y: Comparable) -> Bool = x < y
+
+let same(A is Comparable => x: A, y: A) -> Bool = x < y
+
+main do
+  IO.printLine(ordered(7, "a"))
+  IO.printLine(same(7, 8))
+  IO.printLine(same(7, "a"))
+end
