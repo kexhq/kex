@@ -397,6 +397,8 @@ module Kex.AST do
   let referenceText(ListType(element)) -> String = Kex.AST.typeRefText(ListType(element))
   let referenceText(MapType(key, value)) -> String = Kex.AST.typeRefText(MapType(key, value))
   let referenceText(UnionType(members)) -> String = Kex.AST.typeRefText(UnionType(members))
+  let referenceText(IntersectionType(members)) -> String = Kex.AST.typeRefText(IntersectionType(members))
+  let referenceText(RecordType(fields)) -> String = Kex.AST.typeRefText(RecordType(fields))
   let referenceText(NullableType(inner)) -> String = Kex.AST.typeRefText(NullableType(inner))
   let referenceText(BlockType(inner)) -> String = Kex.AST.typeRefText(BlockType(inner))
   let referenceText(ParameterBlockType(params, result)) -> String = Kex.AST.typeRefText(ParameterBlockType(params, result))

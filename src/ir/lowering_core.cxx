@@ -1,5 +1,6 @@
 // core methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
 #include "../common/source_name.hxx"
 #include "../common/type_def_utils.hxx"
@@ -37,7 +38,14 @@ auto methodSignatureTypes(
     if (method.clauses.empty()) {
         return types;
     }
-    for (const auto& param : method.clauses.front().params) {
+    // A receiver matched in place (`let or(@None, default: X)`) is the
+    // receiver, already first: listed again, it made the signature one longer
+    // than the method's arity, and its argument dispatcher skipped every
+    // overload, so the merged function took their clauses unguarded.
+    const auto& clause = method.clauses.front();
+    const std::size_t first = ast::takesReceiverPattern(clause) ? 1 : 0;
+    for (std::size_t i = first; i < clause.params.size(); ++i) {
+        const auto& param = clause.params[i];
         types.push_back(param.type && *param.type ? hir.annotationSpelling(**param.type) : "Any");
     }
     return types;

@@ -3397,6 +3397,25 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                 }
 
+                // Of modules sharing a name (the prelude's `Float` and
+                // `Culture.Float` under `using Culture`, or a program's own
+                // `Loc.Float` under `using Loc`), the one whose function the
+                // checker selected for the call's arguments: the module the
+                // `using` bound the name to answers only the calls it fits.
+                if (isNamespaceCall && !m_programs.empty()) {
+                    const auto lastSegment = [](const std::string& path) {
+                        const auto dot = path.rfind('.');
+                        return dot == std::string::npos ? path : path.substr(dot + 1);
+                    };
+                    if (const auto* selected = m_programs.selectedSignatureOf(expr)) {
+                        const auto module = kex::mangle::scopeOf(selected->name);
+                        if (!module.empty() && module != namespaceName &&
+                            lastSegment(module) == lastSegment(namespaceName)) {
+                            namespaceName = module;
+                        }
+                    }
+                }
+
                 // `Clock.now()` inside `with Clock = FrozenClock { ... }` must
                 // reach the replacement. Turning it into an ordinary value
                 // receiver sends it through the same UFCS dispatch a method call
@@ -4004,12 +4023,24 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                                 ? std::string{}
                                                 : m_programs.successWrapperAfter(*node.body.back());
                 auto collectionDepth = std::make_shared<int>(0);
+                // The module the block is written in. A module's function that
+                // calls it must not lend it its own names: `Box.call { |s|
+                // s.to(Integer) }` reached Box's `to` from inside Box.call.
+                auto capturedModule = m_currentModule;
                 lambda->data = FunctionValue{
                     "<lambda>",
                     [this, bodyPtr, paramNames, capturedEnv, rescuePtr, collection, namedFunction,
-                     successWrapper, collectionDepth,
-                     capturedCapabilities](std::vector<ValuePtr> args) -> ValuePtr {
+                     successWrapper, collectionDepth, capturedCapabilities,
+                     capturedModule](std::vector<ValuePtr> args) -> ValuePtr {
                         CapabilityScope capabilityScope{m_capabilityBindings, capturedCapabilities};
+                        struct ModuleScopeGuard {
+                            std::string& current;
+                            std::string saved;
+                            ~ModuleScopeGuard() {
+                                current = std::move(saved);
+                            }
+                        } moduleGuard{m_currentModule, m_currentModule};
+                        m_currentModule = capturedModule;
                         auto prevEnv = m_env;
                         m_env = std::make_shared<Environment>(capturedEnv);
                         // A named local function (`let f(x) do ... end` in a

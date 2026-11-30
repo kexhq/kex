@@ -10,8 +10,9 @@
 #   Evaluator.runExpression("1 + 2")           # => Ok(3)
 #   Evaluator.runExpression("[3,1,2].sort")    # => Ok([1, 2, 3])
 #
-# Nothing here is in scope until +using Evaluator+. It works only under the
-# tree-walk interpreter (+kex -R+).
+# Nothing here is in scope until +using Evaluator+. On BEAM a call runs the
+# code through the +kex+ executable, under the same limits; lending functions
+# with +EvaluatorOptions.modules+ works only under the walker (+kex -R+).
 module Evaluator do
   # Evaluates a whole Kex program and returns its result.
   #

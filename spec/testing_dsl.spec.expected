@@ -3,7 +3,7 @@ assert
   ✓ supports a custom failure message
 assertion helpers
   ✓ compares values
-  ✓ checks truthiness
+  ✓ checks a condition both ways
   ✓ checks optional variants
   ✓ checks result variants
 before and after hooks

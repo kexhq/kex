@@ -23,6 +23,4 @@ abc -> expected a digit at 0
 3.0
 5.0e307
 8.0
-true
-true
 false

@@ -9,7 +9,7 @@
 #   using Culture
 #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
 #   Float.parse("1,44", culture: hu)   # => Ok(1.44)
-#   Float.parse("1,44")                # => Error(Trailing(1.0, ",44"))
+#   Float.parse("1,44")       # => Error(Trailing(1.0, ",44"))
 module Culture
 
 # How a culture writes numbers: its decimal separator and its digit
@@ -47,39 +47,6 @@ record TimeSettings do
   names : TimeNames? = None
 end
 
-# The words a culture writes dates and times with, which +MMMM+, +MMM+,
-# +EEEE+, +EEE+ and +a+ in a +Date.format+ pattern produce.
-record TimeNames do
-  # The month names, January first.
-  months : [String]
-
-  # The abbreviated month names, as +MMM+ writes them.
-  shortMonths : [String]
-
-  # The weekday names, Monday first.
-  weekdays : [String]
-
-  # The abbreviated weekday names, as +EEE+ writes them.
-  shortWeekdays : [String]
-
-  # What +a+ writes before and after noon.
-  dayPeriods : (String, String)
-end
-
-# The English month, weekday and day-period names, also used for any
-# culture that has none of its own.
-ENGLISH_TIME_NAMES : TimeNames
-let ENGLISH_TIME_NAMES = TimeNames {
-  months: ["January", "February", "March", "April", "May", "June", "July",
-    "August", "September", "October", "November", "December"],
-  shortMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
-    "Oct", "Nov", "Dec"],
-  weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
-    "Saturday", "Sunday"],
-  shortWeekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  dayPeriods: ("AM", "PM")
-}
-
 # Returns the names +culture+ writes dates with: its own if it has them,
 # English otherwise. The presets have names for English, Hungarian, German,
 # French, Spanish, Italian, Portuguese and Dutch.
@@ -93,8 +60,50 @@ let ENGLISH_TIME_NAMES = TimeNames {
 timeNames : Culture -> TimeNames
 let timeNames(culture) do
   match culture.time do
-    Just(settings) => return settings.names.or(ENGLISH_TIME_NAMES)
-    None => return ENGLISH_TIME_NAMES
+    Just(settings) => return settings.names.or(DateFormat.ENGLISH_NAMES)
+    None => return DateFormat.ENGLISH_NAMES
+  end
+end
+
+# Returns the pattern a culture writes dates in: year, month and day in its
+# order, joined by its date separator. A culture without time settings
+# gets +"yyyy-MM-dd"+.
+#
+# @param culture [Culture] the culture
+# @return [String] the pattern, such as +"dd.MM.yyyy"+
+#
+# @example
+#   Culture.dateLayout(Culture.of("DE_DE").or(Culture.DEFAULT))   # => "dd.MM.yyyy"
+dateLayout : Culture -> String
+let dateLayout(culture) do
+  match culture.time do
+    None => return "yyyy-MM-dd"
+    Just(settings) => do
+      let fields = settings.dateOrder.map { |field| fieldPattern(field) }
+      return fields.join(quoted("${settings.dateSeparator}"))
+    end
+  end
+end
+
+# Returns the pattern a culture writes a time of day in: hours, minutes and
+# seconds joined by its time separator, with a 12-hour clock and AM/PM
+# where the culture uses them. A culture without time settings gets
+# +"HH:mm:ss"+.
+#
+# @param culture [Culture] the culture
+# @return [String] the pattern, such as +"HH:mm:ss"+ or +"h:mm:ss a"+
+#
+# @example
+#   Culture.timeLayout(Culture.of("EN_US").or(Culture.DEFAULT))   # => "h:mm:ss a"
+timeLayout : Culture -> String
+let timeLayout(culture) do
+  match culture.time do
+    None => return "HH:mm:ss"
+    Just(settings) => do
+      let separator = quoted("${settings.timeSeparator}")
+      return "h${separator}mm${separator}ss a" if settings.twelveHour?
+      return "HH${separator}mm${separator}ss"
+    end
   end
 end
 
@@ -116,8 +125,8 @@ record Culture do
 end
 
 # The culture used when none is given: a +.+ decimal point, no grouping and
-# no time settings. +parse(s)+ and +parse(s, culture: Culture.DEFAULT)+ give
-# the same result. It suits text written by programs, such as protocols,
+# no time settings. +Float.parse(s)+ and +Float.parse(s, culture: DEFAULT)+ give the
+# same result. It suits text written by programs, such as protocols,
 # data files and logs.
 DEFAULT : Culture
 let DEFAULT = Culture {
@@ -431,41 +440,6 @@ let valid?(culture) do
   end
 end
 
-# Reads the number in +text+ with the grammar +Integer.parse+,
-# +Float.parse+ and +Number.parse+ share. Most callers want one of those.
-#
-# The grammar is an optional sign, then digits in +radix+ (letters above 9
-# in either case). Group separators must follow +culture+'s grouping;
-# digits with no separator read in every culture. When +fractional+ is
-# true, a decimal part after the culture's decimal separator and an
-# exponent (+e3+, +E-2+) may follow.
-#
-# +convert+ gets the sign and digits without separators (+"-1500"+), and the
-# fraction and exponent in canonical form (+".5e3"+, +".0e3"+ for an
-# exponent alone, +""+ for neither). When it returns +None+ the result is
-# +OutOfRange+. A number followed by more text is +Trailing+.
-#
-# @param text [String] the text to read
-# @param culture [Culture] whose separators to accept
-# @param radix [Integer] the base of the digits, 2 to 36
-# @param fractional [Bool] whether a fraction and an exponent may follow
-# @param convert [String -> String -> T?] the value of the digits read
-# @return [Result<T, ParseError<T>>] the value, or why not
-#
-# @example
-#   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-#   Culture.readNumber("1 500 Ft", hu, 10, false) { |digits, _| digits.to(Integer) }
-#   # => Error(Trailing(1500, " Ft"))
-let readNumber(text: String, culture: Culture, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, ParseError<T>> do
-  match scanNumber(text, culture, radix, fractional) do
-    Ok((digits, tail, length)) => match convert(digits, tail) do
-      Just(value) => length == text.count then Ok(value) else Error(Trailing(value, text.drop(length)))
-      None => Error(OutOfRange)
-    end
-    Error(problem) => Error(problem)
-  end
-end
-
 # Rewrites a number written with a +.+ decimal point, such as +"1500.5"+,
 # with the culture's decimal separator and digit grouping. An exponent
 # passes through unchanged. Returns +None+ for an invalid culture (see
@@ -534,7 +508,236 @@ foul local do
   DEFAULT
 end
 
+# Reading numbers written in a culture. With +using Culture+, these
+# +parse+ functions join the prelude's +Integer.parse+, +Float.parse+ and
+# +Number.parse+: a call with +culture:+ reaches them, one without reaches
+# the prelude's.
+#
+#   using Culture
+#   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+#   Float.parse("1,44", culture: hu)       # => Ok(1.44)
+#   Integer.parse("1 500", culture: hu)    # => Ok(1500)
+module Integer do
+  # Parses +text+ as an integer written in +culture+: an optional sign, then
+  # decimal digits. Group separators must follow the culture's grouping;
+  # digits with no separator read in every culture. Otherwise the grammar is
+  # +Integer.parse+'s.
+  #
+  # @param text [String] the text to read
+  # @param culture [Culture] whose group separators to accept
+  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not;
+  #   +BadCulture+ for an invalid culture (see +Culture.valid?+)
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   Integer.parse("1 500", culture: hu)   # => Ok(1500)
+  #   Integer.parse("1500", culture: hu)    # => Ok(1500)
+  #   Integer.parse("1 50", culture: hu)    # => Error(BadGrouping(2))
+  let parse(text: String, culture: Culture) -> Result<Integer, ParseError<Integer>> = Culture.Integer.parse(text, 10, culture)
+
+  # Parses +text+ as an integer in +radix+ written in +culture+.
+  #
+  # @param text [String] the text to read
+  # @param radix [Integer] the base, 2 to 36
+  # @param culture [Culture] whose group separators to accept
+  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not;
+  #   +BadCulture+ for an invalid culture
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   Integer.parse("f fff", radix: 16, culture: hu)   # => Ok(65535)
+  let parse(text: String, radix: Integer, culture: Culture) -> Result<Integer, ParseError<Integer>> do
+    return Error(BadCulture) if !Culture.valid?(culture)
+    match Kex.Intrinsic.Integer.fromDigits(text, radix) do
+      Just(value) => Ok(value)
+      None => Number.readNumber(text, culture.numbers.decimalSeparator, culture.numbers.groups, radix, false) { |digits, _| Kex.Intrinsic.Integer.fromDigits(digits, radix) }
+    end
+  end
+end
+
+module Float do
+  # Parses +text+ as a float written in +culture+: digits grouped by its
+  # rules if separators appear, an optional decimal part after its decimal
+  # separator, and an optional exponent. Otherwise the grammar is
+  # +Float.parse+'s.
+  #
+  # @param text [String] the text to read
+  # @param culture [Culture] whose decimal and group separators to accept
+  # @return [Result<Float, ParseError<Float>>] the float, or why not;
+  #   +BadCulture+ for an invalid culture
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   Float.parse("1,44", culture: hu)   # => Ok(1.44)
+  let parse(text: String, culture: Culture) -> Result<Float, ParseError<Float>> do
+    return Error(BadCulture) if !Culture.valid?(culture)
+    Number.readNumber(text, culture.numbers.decimalSeparator, culture.numbers.groups, 10, true) { |digits, tail| Kex.Intrinsic.Float.fromDigits(digits + tail) }
+  end
+end
+
+module Number do
+  # Parses +text+ as an +Integer+ or a +Float+ written in +culture+,
+  # whichever it describes: a fraction or an exponent makes it a +Float+.
+  #
+  # @param text [String] the text to read
+  # @param culture [Culture] whose decimal and group separators to accept
+  # @return [Result<Number, ParseError<Number>>] the number, or why not;
+  #   +BadCulture+ for an invalid culture
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   Number.parse("1 500,5", culture: hu)   # => Ok(1500.5)
+  #   Number.parse("1 500", culture: hu)     # => Ok(1500)
+  let parse(text: String, culture: Culture) -> Result<Number, ParseError<Number>> do
+    return Error(BadCulture) if !Culture.valid?(culture)
+    Number.readNumber(text, culture.numbers.decimalSeparator, culture.numbers.groups, 10, true) do |digits, tail|
+      tail.empty? then Kex.Intrinsic.Integer.fromDigits(digits, 10) else Kex.Intrinsic.Float.fromDigits(digits + tail)
+    end
+  end
+end
+
+# Number rendering in a culture, for +using Culture+.
+make Number do
+  # Writes the number with a culture's decimal separator and digit grouping.
+  # An exponent passes through unchanged. Returns +None+ for an invalid
+  # culture (see +Culture.valid?+).
+  #
+  # @param String [Type] the target type
+  # @param culture [Culture] the culture to render with
+  # @return [String?] the text, or +None+ for an invalid culture
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   (1500.5).to(String, culture: hu)              # => Just("1\u{A0}500,5")
+  #   42.to(String, culture: hu)                    # => Just("42")
+  let to(String, culture: Culture) -> String? = Culture.renderNumber(this.showValue, culture)
+
+  # Writes the number by a digit pattern, then with a culture's separators.
+  # The pattern sets the digits as in +to(String, format)+; the culture only
+  # changes the separators. Returns +None+ for an invalid pattern or
+  # culture.
+  #
+  # @param String [Type] the target type
+  # @param format [NumberFormat] the pattern
+  # @param culture [Culture] the culture to render with
+  # @return [String?] the text, or +None+
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   (1234.5).to(String, Number.format`#.00`, culture: hu)              # => Just("1\u{A0}234,50")
+  let to(String, format: NumberFormat, culture: Culture) -> String? do
+    match this.to(String, format) do
+      Just(text) => Culture.renderNumber(text, culture)
+      None => None
+    end
+  end
+end
+
+# Date and time rendering in a culture, for +using Culture+.
+make Date do
+  # Writes the date by a CLDR pattern, with +culture+'s month and weekday
+  # names, or English ones if the culture has none.
+  #
+  # @param String [Type] the target type
+  # @param format [DateFormat] the pattern
+  # @param culture [Culture] where the names come from
+  # @return [String?] the text, or +None+
+  #
+  # @example
+  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
+  #   Date.of(2026, 11, 7).try.to(String, Date.format`yyyy. MMMM d.`, culture: hu)
+  #   # => Just("2026. november 7.")
+  let to(String, format: DateFormat, culture: Culture) -> String? do
+    return DateFormat.renderParts(format, Just(this), None, None, Culture.timeNames(culture))
+  end
+
+  # Writes the date in +culture+'s field order and with its separator, using
+  # two-digit months and days.
+  #
+  # @param String [Type] the target type
+  # @param culture [Culture] the culture to write it for
+  # @return [String?] the text
+  #
+  # @example
+  #   Date.of(2026, 11, 7).try.to(String, culture: Culture.of("DE_DE").or(Culture.DEFAULT))
+  #   # => Just("07.11.2026")
+  let to(String, culture: Culture) -> String? do
+    let layout = DateFormat { pattern: Culture.dateLayout(culture) }
+    return DateFormat.renderParts(layout, Just(this), None, None, Culture.timeNames(culture))
+  end
+end
+
+make Time do
+  # Writes the time of day by a CLDR pattern, with +culture+'s day-period
+  # names.
+  #
+  # @param String [Type] the target type
+  # @param format [DateFormat] the pattern
+  # @param culture [Culture] where the names come from
+  # @return [String?] the text, or +None+
+  let to(String, format: DateFormat, culture: Culture) -> String? do
+    return DateFormat.renderParts(format, None, Just(this), None, Culture.timeNames(culture))
+  end
+
+  # Writes the time of day with +culture+'s separator, on a 12-hour clock
+  # where the culture uses one.
+  #
+  # @param String [Type] the target type
+  # @param culture [Culture] the culture to write it for
+  # @return [String?] the text
+  #
+  # @example
+  #   Time.of(14, 3, 0).try.to(String, culture: Culture.of("EN_US").or(Culture.DEFAULT))
+  #   # => Just("2:03:00 PM")
+  let to(String, culture: Culture) -> String? do
+    let layout = DateFormat { pattern: Culture.timeLayout(culture) }
+    return DateFormat.renderParts(layout, None, Just(this), None, Culture.timeNames(culture))
+  end
+end
+
+make DateTime do
+  # Writes the instant by a CLDR pattern, with +culture+'s names.
+  #
+  # @param String [Type] the target type
+  # @param format [DateFormat] the pattern
+  # @param culture [Culture] where the names come from
+  # @return [String?] the text, or +None+
+  let to(String, format: DateFormat, culture: Culture) -> String? do
+    return DateFormat.renderParts(format, Just(this.date), Just(this.time), Just(this.offset), Culture.timeNames(culture))
+  end
+
+  # Writes the instant as +culture+ writes a date and a time of day,
+  # separated by a space. The offset is left out.
+  #
+  # @param String [Type] the target type
+  # @param culture [Culture] the culture to write it for
+  # @return [String?] the text
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00Z").try.to(String, culture: Culture.of("DE_DE").or(Culture.DEFAULT))
+  #   # => Just("30.07.2026 14:03:00")
+  let to(String, culture: Culture) -> String? do
+    let layout = DateFormat {
+      pattern: "${Culture.dateLayout(culture)} ${Culture.timeLayout(culture)}"
+    }
+    return DateFormat.renderParts(layout, Just(this.date), Just(this.time), Just(this.offset), Culture.timeNames(culture))
+  end
+end
+
 private do
+    # A text piece safe to splice into a pattern: letters are quoted.
+    let quoted(text: String) -> String do
+      let special = text.chars.any? { |c| c.in?('a'..'z') || c.in?('A'..'Z') || c == '\'' }
+      return special then "'${text.replace("'", "''")}'" else text
+    end
+
+    let fieldPattern(field: Atom) -> String do
+      return "yyyy" if field == :year
+      return "MM" if field == :month
+      return "dd" if field == :day
+      return ""
+    end
+
   # The presets that read the time of day on a 12-hour clock by default.
   let twelveHour?(tag: String) -> Bool do
     ["EN", "EN_US", "EN_AU", "EN_CA", "EN_NZ", "EN_PH", "EN_IN"].contains?(tag)
@@ -543,7 +746,7 @@ private do
   # Date and time names by language, the part of the tag before any "_".
   # +None+ for a language this table does not cover yet.
   let languageNames(language: String) -> TimeNames? do
-    return Just(ENGLISH_TIME_NAMES) if language == "EN"
+    return Just(DateFormat.ENGLISH_NAMES) if language == "EN"
     return Just(HUNGARIAN_NAMES) if language == "HU"
     return Just(GERMAN_NAMES) if language == "DE"
     return Just(FRENCH_NAMES) if language == "FR"
@@ -633,130 +836,6 @@ private do
 
   # Upper-cases a lookup tag and reads +-+ as +_+, so +"hu-HU"+ finds +HU_HU+.
   let normalizeTag(code: String) -> String = code.upperCase.split("-").join("_")
-
-  # Reads the number +text+ starts with: an optional sign, digits in
-  # +radix+, grouped as +culture+ groups them once a separator appears and,
-  # when +fractional+, a fraction after the culture's decimal separator and an
-  # exponent. This is the one grammar both backends read numbers with; native
-  # code only converts what it accepts.
-  #
-  # Answers the sign and digits without separators, the canonical rest
-  # (+".5"+, +".0e3"+, +""+ when neither was read), and how many characters
-  # the number took.
-  let scanNumber(text: String, culture: Culture, radix: Integer, fractional: Bool) -> Result<(String, String, Integer), ParseError<A>> do
-    return Error(BadRadix(radix)) if radix < 2 || radix > 36
-    return Error(BadCulture) if !valid?(culture)
-    let (sign, start, afterSign) = match text.chars do
-      ['-' | rest] => ("-", 1, rest)
-      ['+' | rest] => ("", 1, rest)
-      chars => ("", 0, chars)
-    end
-    let (lead, afterLead) = digitRun(afterSign, radix, [])
-    return Error(NoDigits(start)) if lead.empty?
-    var groups = [lead]
-    var afterWhole = afterLead
-    match culture.numbers.groups do
-      Just((separator, sizes)) => do
-        let (read, after) = groupRun(afterLead, separator, radix, [lead])
-        match misplacedGroup(read, sizes) do
-          Just(at) => return Error(BadGrouping(start + at))
-          None => ()
-        end
-        groups = read
-        afterWhole = after
-      end
-      None => ()
-    end
-    let whole = sign + groups.join("")
-    let wholeLength = start + groups.reduce(groups.count - 1) { |sum, group| sum + group.count }
-    return Ok((whole, "", wholeLength)) if !fractional
-    let (fraction, afterFraction) = match afterWhole do
-      [c | rest] => c == culture.numbers.decimalSeparator then digitRun(rest, 10, []) else ("", afterWhole)
-      [] => ("", [])
-    end
-    let fractionLength = fraction.empty? then 0 else fraction.count + 1
-    let exponent = exponentRun(fraction.empty? then afterWhole else afterFraction)
-    let tail = (fraction.empty? && exponent.empty?) then "" else ".${fraction.empty? then "0" else fraction}${exponent}"
-    Ok((whole, tail, wholeLength + fractionLength + exponent.count))
-  end
-
-  # The digits +chars+ starts with in +radix+, and what follows them.
-  let digitRun(chars: [Char], radix: Integer, read: [Char]) -> (String, [Char]) do
-    match chars do
-      [c | rest] => digitValue(c) < radix then digitRun(rest, radix, [c, ...read]) else (read.reverse.join(""), chars)
-      [] => (read.reverse.join(""), [])
-    end
-  end
-
-  # The value of an ASCII digit or letter digit (+'a'+ and +'A'+ are 10),
-  # 99 for anything else.
-  let digitValue(c: Char) -> Integer do
-    let code = c.codepoint
-    return code - 48 if code >= 48 && code <= 57
-    return code - 87 if code >= 97 && code <= 122
-    return code - 55 if code >= 65 && code <= 90
-    99
-  end
-
-  # The digit groups after the first, each behind a separator; a separator
-  # without digits behind it is not part of the number.
-  let groupRun(chars: [Char], separator: Char, radix: Integer, groups: [String]) -> ([String], [Char]) do
-    match chars do
-      [c | rest] => do
-        return (groups, chars) if !separatorLike?(c, separator)
-        let (digits, after) = digitRun(rest, radix, [])
-        digits.empty? then (groups, chars) else groupRun(after, separator, radix, [...groups, digits])
-      end
-      [] => (groups, [])
-    end
-  end
-
-  # The character index of the first group of the wrong size, counted from
-  # the first digit. Digits without separators are any length: +"1500"+
-  # reads in every culture. Sizes apply from the right, the last repeating
-  # (en-IN's +[3, 2]+), and the leftmost group holds one digit up to a full
-  # group.
-  let misplacedGroup(groups: [String], sizes: [Integer]) -> Integer? do
-    return None if groups.count == 1
-    var offset = 0
-    var index = 0
-    var bad: Integer? = None
-    groups.each do |group|
-      let fromRight = groups.count - 1 - index
-      let want = sizes.at(fromRight < sizes.count then fromRight else sizes.count - 1).or(3)
-      let fits = index == 0 then group.count <= want else group.count == want
-      bad = Just(offset) if bad.none? && !fits
-      offset = offset + group.count + 1
-      index = index + 1
-    end
-    bad
-  end
-
-  # The exponent +chars+ starts with, canonically spelled (+"e-3"+), or
-  # +""+ when there is none: an +e+ or +E+, an optional sign, and digits.
-  let exponentRun(chars: [Char]) -> String do
-    match chars do
-      [e | rest] => do
-        return "" if e != 'e' && e != 'E'
-        let (sign, digitsFrom) = match rest do
-          ['-' | after] => ("-", after)
-          ['+' | after] => ("+", after)
-          _ => ("", rest)
-        end
-        let (digits, _) = digitRun(digitsFrom, 10, [])
-        digits.empty? then "" else "e${sign}${digits}"
-      end
-      [] => ""
-    end
-  end
-
-  # Whether +c+ separates digit groups: the culture's separator, or any space
-  # lookalike (plain, NBSP, narrow NBSP) when the separator is one, since
-  # keyboards and copy-paste rarely produce NBSP.
-  let separatorLike?(c: Char, separator: Char) -> Bool = c == separator || (spaceLike?(separator) && spaceLike?(c))
-
-  # Plain space, NBSP (160) and narrow NBSP (8239).
-  let spaceLike?(c: Char) -> Bool = c.codepoint == 32 || c.codepoint == 160 || c.codepoint == 8239
 
   # Answers +true+ for a non-empty list of positive group sizes.
   let validSizes?(sizes: [Integer]) -> Bool do

@@ -1,0 +1,39 @@
+# An ADT's make functions of one name and arity, told apart by the type of a
+# parameter after the receiver, reach the overload the argument takes on both
+# backends. On BEAM, a receiver matched in place (`@Full(x)`) was listed in the
+# signature twice, so the type's dispatcher held no overload and the clauses
+# were joined unguarded: the first took every call, and `Empty.pick("x")`
+# called the String as the block. A generic type's calls, named with its
+# arguments (`Slot<A>`), also missed the functions and named none.
+type Slot<A> = Full(A) | Empty
+
+make Slot<A> do
+  pick :> Block<A> -> A
+  let pick(@Full(x), _compute: Block<A>) = x
+  let pick(@Empty, compute: Block<A>) = compute()
+
+  pick :> A -> A
+  let pick(@Full(x), _default: A) = x
+  let pick(@Empty, default: A) = default
+
+  describe :> Integer -> String
+  let describe(@Full(_), n: Integer) = "full, number ${n}"
+  let describe(@Empty, n: Integer) = "empty, number ${n}"
+
+  describe :> String -> String
+  let describe(@Full(_), s: String) = "full, text ${s}"
+  let describe(@Empty, s: String) = "empty, text ${s}"
+end
+
+main do
+  let full: Slot<String> = Full("kept")
+  let empty: Slot<String> = Empty
+  IO.printLine(full.pick("default"))
+  IO.printLine(empty.pick("default"))
+  IO.printLine(full.pick { "computed" })
+  IO.printLine(empty.pick { "computed" })
+  IO.printLine(full.describe(1))
+  IO.printLine(empty.describe(2))
+  IO.printLine(full.describe("a"))
+  IO.printLine(empty.describe("b"))
+end

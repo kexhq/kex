@@ -1453,6 +1453,25 @@ auto lowerProgram(
                 for (size_t i = 0; i < mod.functions.size();) {
                     auto& f = mod.functions[i];
                     std::string prefix = receiverImplementationPrefix(name);
+                    // One signature of an owner's overloads by parameter type
+                    // (`or/Optional,Any,Block<X>` beside `or/Optional,Any,X`)
+                    // keeps its clauses: its owner's `name/Owner` dispatcher,
+                    // merged here, picks it with a guard on the argument.
+                    // Merged too, the signatures' clauses were joined unguarded
+                    // and the first took every call: `None.or("x")` called the
+                    // String as the block.
+                    const bool oneSignature =
+                        f.name.rfind(prefix, 0) == 0 &&
+                        f.name.find(',', prefix.size()) != std::string::npos &&
+                        L.argumentOverloadedMethods.count(localOverloadKey(
+                            name,
+                            f.name.substr(
+                                prefix.size(), f.name.find(',', prefix.size()) - prefix.size()),
+                            static_cast<size_t>(arity)));
+                    if (oneSignature) {
+                        ++i;
+                        continue;
+                    }
                     if (f.name.rfind(prefix, 0) == 0 && f.arity == arity) {
                         routes.push_back(f.name);
                         for (auto& c : f.clauses) {

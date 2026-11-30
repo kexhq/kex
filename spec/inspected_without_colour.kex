@@ -1,0 +1,7 @@
+# `inspected` is the text alone: no ANSI colour, even when stdout is a
+# terminal (it used to pass Console.enabled?, so `[1, "a"].inspected.count` was
+# 8 when piped and 26 on a TTY). Colour belongs to printing.
+main do
+  IO.printLine([1, "a"].inspected.count.to(String))
+  IO.printLine("a\"b\nc".inspected)
+end

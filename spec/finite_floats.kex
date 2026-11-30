@@ -43,7 +43,4 @@ IO.printLine(Math.log(8.0, 2.0))
 IO.printLine(1.0e308 * 0.5)
 IO.printLine(2.0 ^ 3.0)
 
-# Floats have no NaN case to be falsy for, so every Float is truthy.
-IO.printLine(0.0.truthy?)
-IO.printLine(1.5.truthy?)
 IO.printLine(0.0.blank?)

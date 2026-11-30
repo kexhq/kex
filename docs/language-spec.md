@@ -1656,6 +1656,26 @@ using Math, only: [sqrt] do
 end
 ```
 
+### Modules of one name
+
+A nested module a `using` brings in may share its name with a module already
+in scope, a prelude module included. The name then reaches both, and a call
+through it runs the function whose parameters take its arguments, the module
+the name reached first tried first. `Culture` adds this way to the prelude's
+number parsing:
+
+```kex
+using Culture
+
+let hu = Culture.of("hu-HU").or(Culture.DEFAULT)
+Float.parse("1,44", culture: hu)   # Culture.Float.parse
+Float.parse("1.44")                # the prelude's Float.parse
+Float.MAX                          # the prelude's Float.MAX
+```
+
+Without the `using`, only the module the name names is reached, and a call
+none of its functions takes is an error.
+
 ### Privacy
 
 ```kex
@@ -2050,7 +2070,7 @@ end
 may be supplied: `assert(x > 0, "x must be positive")`.
 
 `Assert` helpers: `Assert.equal(a, b)`, `Assert.notEqual(a, b)`,
-`Assert.truthy(v)`, `Assert.falsy(v)`, `Assert.some(opt)`, `Assert.none(opt)`,
+`Assert.truthy(cond)`, `Assert.falsy(cond)`, `Assert.some(opt)`, `Assert.none(opt)`,
 `Assert.ok(result)`, `Assert.error(result)`.
 
 `before` / `after` run per-test by default; `before(:all)` / `after(:all)` run
@@ -2069,7 +2089,7 @@ can extend types with new functions but cannot redefine prelude functions.
 The prelude is built on several core traits. `Enumerable` provides `map`,
 `filter`, `each`, `reduce`, `find`, `any?`, `all?`, `into`, `collect`, and
 `count(pred)` to any type that supplies a `reduce`. `Blankable` provides
-`blank?`/`present?`. `Truthyable` provides `truthy?`/`falsy?`.
+`blank?`/`present?`. Conditions take a `Bool`; there is no truthiness trait.
 
 ### 23.1 String
 
@@ -2232,7 +2252,7 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 | `times(f)` | Call `f` with `0..self-1` |
 | `floor`, `ceil`, `round` | No-ops on Integer (return `Integer`) |
 
-**Float** (implements `Blankable`, `Truthyable`):
+**Float** (implements `Blankable`):
 
 | Function | Description |
 |---|---|
@@ -2246,9 +2266,9 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 
 | Function | Returns | Description |
 |---|---|---|
-| `Integer.parse(s, radix: 10, culture: Culture.DEFAULT)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
-| `Float.parse(s, culture: Culture.DEFAULT)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
-| `Number.parse(s, culture: Culture.DEFAULT)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
+| `Integer.parse(s, radix: 10)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
+| `Float.parse(s)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
+| `Number.parse(s)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
 
 A failure says why as a case of `ParseError<T>`:
 
@@ -2271,13 +2291,15 @@ match Integer.parse(text) do
 end
 ```
 
-Parsing is dot-only by default; the same functions take an explicit
-`culture:` for localized text, whose group separator is accepted once one
-appears: digits without separators read in every culture. `Culture` is opt-in — start with
-`using Culture` and resolve a preset with `Culture.of`:
-`Float.parse("1,44", culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
+These functions read dot-only text with no grouping. Localized text needs
+the opt-in `Culture` module: with `using Culture`, the same functions take a
+culture as `culture:` (`Integer.parse(s, radix:, culture:)`,
+`Float.parse(s, culture:)`, `Number.parse(s, culture:)`), whose group
+separator is accepted once one appears: digits without separators read in
+every culture. With `let hu = Culture.of("hu-HU").or(Culture.DEFAULT)`,
+`Float.parse("1,44", culture: hu)`
 answers `Ok(1.44)`, while `Float.parse("1,44")` is an `Error`. Printing
-mirrors it: `(1500.5).to(String, culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
+mirrors it, also only with `using Culture`: `(1500.5).to(String, culture: Culture.of("hu-HU").or(Culture.DEFAULT))`
 groups with a non-breaking space, and a `Number.format` pattern combines
 with a culture in `to(String, format, culture:)`. `Culture.of` resolves any
 of the 249 preset ISO tags; `Culture.DEFAULT` is the dot-only technical
@@ -2628,18 +2650,6 @@ List, Map.
 trait Blankable do
   blank? :> Bool          # required
   present? = !this.blank? # default
-end
-```
-
-### Truthyable
-
-Crystal-style truthiness (`false`, `None`, `()` are falsy). There is no NaN to
-consider: a `Float` is always finite (see [Types](types.md)).
-
-```
-trait Truthyable do
-  truthy? :> Bool         # required
-  falsy? = !this.truthy?  # default
 end
 ```
 

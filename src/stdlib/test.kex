@@ -199,23 +199,23 @@ module Assert do
   #   Assert.notEqual(newId, oldId)
   let notEqual(actual: A, expected: A) -> Bool = assert(actual != expected, "expected values to differ, both were ${actual}")
 
-  # Fails unless +value+ is truthy: anything except +false+ and +None+.
+  # Fails unless +condition+ is +true+.
   #
-  # @param value [Truthyable] the value to test
-  # @return [Bool] +true+ when the value is truthy
+  # @param condition [Bool] the condition that should hold
+  # @return [Bool] +true+ when the condition is +true+
   #
   # @example
   #   Assert.truthy("hello".contains?("ell"))
-  let truthy(value: Truthyable) -> Bool = assert(value.truthy?, "expected a truthy value")
+  let truthy(condition: Bool) -> Bool = assert(condition, "expected true")
 
-  # Fails unless +value+ is falsy: +false+, +None+ or +()+.
+  # Fails unless +condition+ is +false+: the opposite of +truthy+.
   #
-  # @param value [Truthyable] the value to test
-  # @return [Bool] +true+ when the value is falsy
+  # @param condition [Bool] the condition that should not hold
+  # @return [Bool] +true+ when the condition is +false+
   #
   # @example
   #   Assert.falsy([].any? { |x| x > 0 })
-  let falsy(value: Truthyable) -> Bool = assert(value.falsy?, "expected a falsy value")
+  let falsy(condition: Bool) -> Bool = assert(!condition, "expected false")
 
   # Fails unless +value+ is a +Just+.
   #

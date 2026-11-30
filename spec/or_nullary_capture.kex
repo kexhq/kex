@@ -1,0 +1,11 @@
+# `.or` given a captured function of no parameters calls it for the default,
+# as it does a block: `.or(~fallback)` answers what `.or(fallback)` does. It
+# used to be refused, or taken as its own value and printed `<function>`
+# (kexhq/kex#776).
+let fallback -> String = "nobody"
+
+main do
+  IO.printLine(["ada"].first.or(~fallback))
+  IO.printLine([].first.or(~fallback))
+  IO.printLine([].first.or(fallback))
+end

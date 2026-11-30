@@ -444,8 +444,9 @@ auto Lowering::irIsBoolean(const ExprPtr& e) -> bool {
 }
 
 // Only `false`, `None` and `()` are falsy; everything else is truthy —
-// Crystal semantics, which `src/stdlib/truthyable.kex` states and the tree
-// walker has always implemented. BEAM matched `true`/`false` literally, so
+// Crystal semantics, which the tree walker has always implemented. The
+// checker demands a Bool condition, so this only matters for unchecked code
+// and for predicate blocks. BEAM matched `true`/`false` literally, so
 // `if Ok(1)` was a `case_clause` crash and a `find` whose block returned a
 // non-Bool died with `bad_filter`.
 //

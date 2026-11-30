@@ -1,0 +1,13 @@
+# `Kex.AST.referenceText` covers every TypeRef. It had no clause for an
+# intersection or a record type: BEAM crashed with `function_clause`, and the
+# walker answered nothing useful.
+using Kex.AST
+
+main do
+  ["Integer", "[String]", "A & B", "{name: String, age: Integer}", "Integer?", "(Integer, String)"].each do |source|
+    match Kex.AST.parseType(source) do
+      Ok(typeRef) => IO.printLine(Kex.AST.referenceText(typeRef))
+      Error(_) => IO.printLine("unparsed: ${source}")
+    end
+  end
+end

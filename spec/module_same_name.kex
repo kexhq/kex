@@ -1,0 +1,20 @@
+# Modules of one name: under `using Loc`, `Float` reaches the prelude's Float
+# and Loc.Float, and each call runs the function whose parameters take its
+# arguments. The walker bound the name to Loc.Float alone and answered
+# `Float.parse("1.5")` with None, where BEAM ran the prelude's parse.
+module Loc do
+  module Float do
+    let parse(text: String, comma: Bool) -> String = comma then "comma ${text}" else text
+    let half(x: Integer) -> Integer = x / 2
+  end
+end
+
+using Loc
+
+main do
+  IO.printLine(Float.parse("1,5", comma: true))
+  IO.printLine(Float.parse("1.5").inspected)
+  IO.printLine(Float.MAX)
+  IO.printLine(Float.half(8))
+  IO.printLine(Loc.Float.parse("2,5", comma: true))
+end

@@ -965,8 +965,8 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     }
 
     // Collect trait conformances and expand them to ADT constructors.
-    // When `make Optional<X>, implement: Truthyable`, constructors
-    // Just and None also satisfy Truthyable.
+    // When `make Optional<X>, implement: Showable`, constructors
+    // Just and None also satisfy Showable.
     std::unordered_map<std::string, std::vector<std::string>> adtConstructors;
     for (const auto& [_, unit] : m_units) {
         for (const auto& module : unit.modules) {

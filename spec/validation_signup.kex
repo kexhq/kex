@@ -33,5 +33,5 @@ main do
   IO.printLine(signup("", "x", -1).inspected)
   IO.printLine(signup("Ada", "x", 36).inspected)
   IO.printLine(signup("Ada", "ada@example.com", 36).map { |s| s.email }.inspected)
-  IO.printLine(signup("", "ada@example.com", 1).toResult.inspected)
+  IO.printLine(signup("", "ada@example.com", 1).result.inspected)
 end

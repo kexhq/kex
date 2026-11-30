@@ -438,15 +438,14 @@ end
 # reason.
 module Integer do
   # Parses +text+ as an integer: an optional sign, then digits in +radix+.
-  # Group separators must follow +culture+'s grouping; digits with no
-  # separator read in every culture.
+  # For text written with a culture's digit grouping, see +Culture+'s
+  # +parse(Integer, text)+.
   #
   # A number followed by other text is a +Trailing+ error carrying the number
   # and the rest, so matching on it reads a number off the front of +"10 USD"+.
   #
   # @param text [String] the text to read
   # @param radix [Integer] the base, 2 to 36; digits above 9 in either case
-  # @param culture [Culture] whose group separator to accept
   # @return [Result<Integer, ParseError<Integer>>] the integer, or why not
   #
   # @example
@@ -454,31 +453,25 @@ module Integer do
   #   Integer.parse("ff", radix: 16)      # => Ok(255)
   #   Integer.parse("10 USD")             # => Error(Trailing(10, " USD"))
   #   Integer.parse("abc")                # => Error(NoDigits(0))
-  # @example In a culture
-  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-  #   Integer.parse("1 500", culture: hu)   # => Ok(1500)
-  #   Integer.parse("1500", culture: hu)    # => Ok(1500)
-  #   Integer.parse("1 50", culture: hu)    # => Error(BadGrouping(2))
   # @example Reading a setting with a fallback
   #   let port = Integer.parse(raw).or(8080)
-  let parse(text: String, radix: Integer = 10, culture: Culture = Culture.DEFAULT) -> Result<Integer, ParseError<Integer>> do
-    # Plain digits read the same in every culture: only the rest is scanned.
-    match Culture.valid?(culture) then Kex.Intrinsic.Integer.fromDigits(text, radix) else None do
+  let parse(text: String, radix: Integer = 10) -> Result<Integer, ParseError<Integer>> do
+    # Plain digits convert directly: only the rest is scanned.
+    match Kex.Intrinsic.Integer.fromDigits(text, radix) do
       Just(value) => Ok(value)
-      None => Culture.readNumber(text, culture, radix, false) { |digits, _| Kex.Intrinsic.Integer.fromDigits(digits, radix) }
+      None => Number.readNumber(text, '.', None, radix, false) { |digits, _| Kex.Intrinsic.Integer.fromDigits(digits, radix) }
     end
   end
 end
 
 # Reading floating-point numbers out of text.
 module Float do
-  # Parses +text+ as a float: an optional sign, digits (grouped by
-  # +culture+'s rules if separators appear), an optional decimal part after
-  # the culture's decimal separator, and an optional exponent (+e3+, +E-2+).
-  # A whole number parses too: +"5"+ gives +5.0+.
+  # Parses +text+ as a float: an optional sign, digits, an optional decimal
+  # part after a +.+, and an optional exponent (+e3+, +E-2+). A whole number
+  # parses too: +"5"+ gives +5.0+. For text written with a culture's
+  # separators, see +Culture+'s +parse(Float, text)+.
   #
   # @param text [String] the text to read
-  # @param culture [Culture] whose decimal and group separators to accept
   # @return [Result<Float, ParseError<Float>>] the float, or why not
   #
   # @example
@@ -486,15 +479,11 @@ module Float do
   #   Float.parse("1e3")       # => Ok(1000.0)
   #   Float.parse("12.5kg")    # => Error(Trailing(12.5, "kg"))
   #   Float.parse("1e999")     # => Error(OutOfRange)
-  # @example In a culture
-  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-  #   Float.parse("1,44", culture: hu)   # => Ok(1.44)
-  let parse(text: String, culture: Culture = Culture.DEFAULT) -> Result<Float, ParseError<Float>> do
-    # Canonical text reads the same in every culture with a "." decimal
-    # point: only the rest is scanned.
-    match culture.numbers.decimalSeparator == '.' && Culture.valid?(culture) then Kex.Intrinsic.Float.fromDigits(text) else None do
+  let parse(text: String) -> Result<Float, ParseError<Float>> do
+    # Canonical text converts directly: only the rest is scanned.
+    match Kex.Intrinsic.Float.fromDigits(text) do
       Just(value) => Ok(value)
-      None => Culture.readNumber(text, culture, 10, true) { |digits, tail| Kex.Intrinsic.Float.fromDigits(digits + tail) }
+      None => Number.readNumber(text, '.', None, 10, true) { |digits, tail| Kex.Intrinsic.Float.fromDigits(digits + tail) }
     end
   end
 
@@ -651,31 +640,60 @@ module Number do
   # either kind.
   #
   # @param text [String] the text to read
-  # @param culture [Culture] whose decimal and group separators to accept
   # @return [Result<Number, ParseError<Number>>] the number, or why not
   #
   # @example
   #   Number.parse("42")     # => Ok(42)
   #   Number.parse("3.5")    # => Ok(3.5)
   #   Number.parse("x")      # => Error(NoDigits(0))
-  # @example In a culture
-  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-  #   Number.parse("1 500,5", culture: hu)   # => Ok(1500.5)
-  #   Number.parse("1 500", culture: hu)     # => Ok(1500)
-  let parse(text: String, culture: Culture = Culture.DEFAULT) -> Result<Number, ParseError<Number>> do
-    # Canonical text reads the same in every culture with a "." decimal
-    # point: only the rest is scanned.
-    let valid = Culture.valid?(culture)
-    match valid then Kex.Intrinsic.Integer.fromDigits(text, 10) else None do
+  let parse(text: String) -> Result<Number, ParseError<Number>> do
+    # Canonical text converts directly: only the rest is scanned.
+    match Kex.Intrinsic.Integer.fromDigits(text, 10) do
       Just(value) => return Ok(value)
       None => ()
     end
-    match valid && culture.numbers.decimalSeparator == '.' then Kex.Intrinsic.Float.fromDigits(text) else None do
+    match Kex.Intrinsic.Float.fromDigits(text) do
       Just(value) => return Ok(value)
       None => ()
     end
-    Culture.readNumber(text, culture, 10, true) do |digits, tail|
+    Number.readNumber(text, '.', None, 10, true) do |digits, tail|
       tail.empty? then Kex.Intrinsic.Integer.fromDigits(digits, 10) else Kex.Intrinsic.Float.fromDigits(digits + tail)
+    end
+  end
+
+  # Reads the number in +text+ with the grammar +Integer.parse+,
+  # +Float.parse+ and +Number.parse+ share. Most callers want one of those.
+  #
+  # The grammar is an optional sign, then digits in +radix+ (letters above 9
+  # in either case). Once a separator appears, groups must
+  # follow +groups+ (+(separator, sizes)+, or +None+ for no grouping); digits
+  # with no separator always read. When +fractional+ is true, a decimal part
+  # after +decimal+ and an exponent (+e3+, +E-2+) may follow.
+  #
+  # +convert+ gets the sign and digits without separators (+"-1500"+), and the
+  # fraction and exponent in canonical form (+".5e3"+, +".0e3"+ for an
+  # exponent alone, +""+ for neither). When it returns +None+ the result is
+  # +OutOfRange+. A number followed by more text is +Trailing+.
+  #
+  # @param text [String] the text to read
+  # @param decimal [Char] the decimal separator
+  # @param groups [(Char, [Integer])?] the group separator and sizes, as
+  #   +Culture.NumberSettings+ writes them
+  # @param radix [Integer] the base of the digits, 2 to 36
+  # @param fractional [Bool] whether a fraction and an exponent may follow
+  # @param convert [String -> String -> T?] the value of the digits read
+  # @return [Result<T, ParseError<T>>] the value, or why not
+  #
+  # @example
+  #   Number.readNumber("1 500 Ft", ',', Just((' ', [3])), 10, false) { |digits, _| digits.to(Integer) }
+  #   # => Error(Trailing(1500, " Ft"))
+  let readNumber(text: String, decimal: Char, groups: (Char, [Integer])?, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, ParseError<T>> do
+    match scanNumber(text, decimal, groups, radix, fractional) do
+      Ok((digits, tail, length)) => match convert(digits, tail) do
+        Just(value) => length == text.count then Ok(value) else Error(Trailing(value, text.drop(length)))
+        None => Error(OutOfRange)
+      end
+      Error(problem) => Error(problem)
     end
   end
 
@@ -720,6 +738,131 @@ module Number do
       Ok(_) => return []
       Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
     end
+  end
+
+  private do
+    # Reads the number +text+ starts with: an optional sign, digits in
+    # +radix+, grouped by +groups+ once a separator appears and, when
+    # +fractional+, a fraction after +decimal+ and an
+    # exponent. This is the one grammar both backends read numbers with; native
+    # code only converts what it accepts.
+    #
+    # Answers the sign and digits without separators, the canonical rest
+    # (+".5"+, +".0e3"+, +""+ when neither was read), and how many characters
+    # the number took.
+    let scanNumber(text: String, decimal: Char, grouping: (Char, [Integer])?, radix: Integer, fractional: Bool) -> Result<(String, String, Integer), ParseError<A>> do
+      return Error(BadRadix(radix)) if radix < 2 || radix > 36
+      let (sign, start, afterSign) = match text.chars do
+        ['-' | rest] => ("-", 1, rest)
+        ['+' | rest] => ("", 1, rest)
+        chars => ("", 0, chars)
+      end
+      let (lead, afterLead) = digitRun(afterSign, radix, [])
+      return Error(NoDigits(start)) if lead.empty?
+      var groups = [lead]
+      var afterWhole = afterLead
+      match grouping do
+        Just((separator, sizes)) => do
+          let (read, after) = groupRun(afterLead, separator, radix, [lead])
+          match misplacedGroup(read, sizes) do
+            Just(at) => return Error(BadGrouping(start + at))
+            None => ()
+          end
+          groups = read
+          afterWhole = after
+        end
+        None => ()
+      end
+      let whole = sign + groups.join("")
+      let wholeLength = start + groups.reduce(groups.count - 1) { |sum, group| sum + group.count }
+      return Ok((whole, "", wholeLength)) if !fractional
+      let (fraction, afterFraction) = match afterWhole do
+        [c | rest] => c == decimal then digitRun(rest, 10, []) else ("", afterWhole)
+        [] => ("", [])
+      end
+      let fractionLength = fraction.empty? then 0 else fraction.count + 1
+      let exponent = exponentRun(fraction.empty? then afterWhole else afterFraction)
+      let tail = (fraction.empty? && exponent.empty?) then "" else ".${fraction.empty? then "0" else fraction}${exponent}"
+      Ok((whole, tail, wholeLength + fractionLength + exponent.count))
+    end
+
+    # The digits +chars+ starts with in +radix+, and what follows them.
+    let digitRun(chars: [Char], radix: Integer, read: [Char]) -> (String, [Char]) do
+      match chars do
+        [c | rest] => digitValue(c) < radix then digitRun(rest, radix, [c, ...read]) else (read.reverse.join(""), chars)
+        [] => (read.reverse.join(""), [])
+      end
+    end
+
+    # The value of an ASCII digit or letter digit (+'a'+ and +'A'+ are 10),
+    # 99 for anything else.
+    let digitValue(c: Char) -> Integer do
+      let code = c.codepoint
+      return code - 48 if code >= 48 && code <= 57
+      return code - 87 if code >= 97 && code <= 122
+      return code - 55 if code >= 65 && code <= 90
+      99
+    end
+
+    # The digit groups after the first, each behind a separator; a separator
+    # without digits behind it is not part of the number.
+    let groupRun(chars: [Char], separator: Char, radix: Integer, groups: [String]) -> ([String], [Char]) do
+      match chars do
+        [c | rest] => do
+          return (groups, chars) if !separatorLike?(c, separator)
+          let (digits, after) = digitRun(rest, radix, [])
+          digits.empty? then (groups, chars) else groupRun(after, separator, radix, [...groups, digits])
+        end
+        [] => (groups, [])
+      end
+    end
+
+    # The character index of the first group of the wrong size, counted from
+    # the first digit. Digits without separators are any length: +"1500"+
+    # reads in every culture. Sizes apply from the right, the last repeating
+    # (en-IN's +[3, 2]+), and the leftmost group holds one digit up to a full
+    # group.
+    let misplacedGroup(groups: [String], sizes: [Integer]) -> Integer? do
+      return None if groups.count == 1
+      var offset = 0
+      var index = 0
+      var bad: Integer? = None
+      groups.each do |group|
+        let fromRight = groups.count - 1 - index
+        let want = sizes.at(fromRight < sizes.count then fromRight else sizes.count - 1).or(3)
+        let fits = index == 0 then group.count <= want else group.count == want
+        bad = Just(offset) if bad.none? && !fits
+        offset = offset + group.count + 1
+        index = index + 1
+      end
+      bad
+    end
+
+    # The exponent +chars+ starts with, canonically spelled (+"e-3"+), or
+    # +""+ when there is none: an +e+ or +E+, an optional sign, and digits.
+    let exponentRun(chars: [Char]) -> String do
+      match chars do
+        [e | rest] => do
+          return "" if e != 'e' && e != 'E'
+          let (sign, digitsFrom) = match rest do
+            ['-' | after] => ("-", after)
+            ['+' | after] => ("+", after)
+            _ => ("", rest)
+          end
+          let (digits, _) = digitRun(digitsFrom, 10, [])
+          digits.empty? then "" else "e${sign}${digits}"
+        end
+        [] => ""
+      end
+    end
+
+    # Whether +c+ separates digit groups: +separator+ itself, or any space
+    # lookalike (plain, NBSP, narrow NBSP) when the separator is one, since
+    # keyboards and copy-paste rarely produce NBSP.
+    let separatorLike?(c: Char, separator: Char) -> Bool = c == separator || (spaceLike?(separator) && spaceLike?(c))
+
+    # Plain space, NBSP (160) and narrow NBSP (8239).
+    let spaceLike?(c: Char) -> Bool = c.codepoint == 32 || c.codepoint == 160 || c.codepoint == 8239
   end
 end
 
@@ -850,40 +993,6 @@ make Number do
   #   255.to(String, radix: 16)   # => Just("ff")
   let to(String, radix: Integer) -> String? = Kex.Intrinsic.Fun.convertTo(this, String, radix)
 
-  # Writes the number with a culture's decimal separator and digit grouping.
-  # An exponent passes through unchanged. Returns +None+ for an invalid
-  # culture (see +Culture.valid?+).
-  #
-  # @param String [Type] the target type
-  # @param culture [Culture] the culture to render with
-  # @return [String?] the text, or +None+ for an invalid culture
-  #
-  # @example
-  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-  #   (1500.5).to(String, culture: hu)              # => Just("1\u{A0}500,5")
-  #   42.to(String, culture: hu)                    # => Just("42")
-  let to(String, culture: Culture) -> String? = Culture.renderNumber(this.showValue, culture)
-
-  # Writes the number by a digit pattern, then with a culture's separators.
-  # The pattern sets the digits as in +to(String, format)+; the culture only
-  # changes the separators. Returns +None+ for an invalid pattern or
-  # culture.
-  #
-  # @param String [Type] the target type
-  # @param format [NumberFormat] the pattern
-  # @param culture [Culture] the culture to render with
-  # @return [String?] the text, or +None+
-  #
-  # @example
-  #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
-  #   (1234.5).to(String, Number.format`#.00`, culture: hu)              # => Just("1\u{A0}234,50")
-  let to(String, format: NumberFormat, culture: Culture) -> String? do
-    match this.to(String, format) do
-      Just(text) => Culture.renderNumber(text, culture)
-      None => None
-    end
-  end
-
   private do
     # +text+ with leading zeros up to +width+ characters.
     let leadingZeros(text: String, width: Integer) -> String do
@@ -897,8 +1006,5 @@ make Number do
       return trailingZeros(text.take(text.count - 1), width) if text.count > width && text.endsWith?("0")
       return text
     end
-
-    # (Culture rendering lives in +Culture.renderNumber+; these helpers
-    # moved there with it.)
   end
 end
