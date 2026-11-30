@@ -7,19 +7,6 @@ not a wishlist.
 Verify the state of a section before acting on it; `make test-all` and
 `make spec-beam` are the two commands that show it.
 
-## Interpreter crashes on the no-argument `String.split`
-
-```kex
-main do
-  IO.printLine("hi".split.join("|"))   # Internal error: <garbled bytes>
-end
-```
-
-The error message itself is corrupted, which points at a memory bug rather
-than a plain failure. BEAM handles the same program correctly (`h|i`), so this
-is interpreter-only, in the no-argument `split` path (`split :> [String]` in
-`src/prelude/string.kex`). Pre-existing; unrelated to any recent regex work.
-
 ## Interpolating tags are typed as if they cannot fail
 
 `` regex$`^${x}` `` returns a bare `Regex`, on the grounds that the

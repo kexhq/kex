@@ -1,6 +1,6 @@
-[B, C, A]
+["B", "C", "A"]
 B
 A
-[big, mid, small]
-[second, first]
-[second, first]
+["big", "mid", "small"]
+["second", "first"]
+["second", "first"]

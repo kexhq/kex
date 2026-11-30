@@ -1,0 +1,32 @@
+# Two types may use the same constructor name with different payloads. BEAM
+# kept one display entry per tag, so the other type's values printed as
+# Erlang terms there: `Error((InvalidEscape, x, 2))` and `Error(:ReadFailed)`,
+# where the walker prints `Error(InvalidEscape(x, 2))` and `Error(ReadFailed)`
+# (kexhq/kex#852). The registry now also keys each constructor by its arity.
+using JSON
+using Digest
+
+type Shape = Mark(Integer, Integer) | Plain
+
+module Right do
+  type Other = Mark | Wide(String)
+end
+
+main do
+  # JSON's InvalidEscape(String, Integer) against URI's nullary InvalidEscape.
+  let escape = JSON.parse("\"a\\x\"")
+  IO.printLine("${escape}")
+  IO.printLine(escape.inspected)
+  # FileHandle's nullary ReadFailed against FS's ReadFailed(FilePath).
+  let digest = Digest.fileSha256("/nonexistent/kex-spec")
+  IO.printLine("${digest}")
+  IO.printLine(digest.inspected)
+  IO.printLine("${FS.File.read("/nonexistent/kex-spec")}")
+
+  # The same clash between two of the program's own types.
+  let pair: Shape = Mark(1, 2)
+  let bare: Right.Other = Right.Mark
+  IO.printLine("${pair} ${bare}")
+  IO.printLine(Type.of(pair).name)
+  IO.printLine(Type.of(bare).name)
+end

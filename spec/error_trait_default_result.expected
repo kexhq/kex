@@ -1,7 +1,9 @@
-spec/error_trait_default_result.kex:16:1: [KEXET-0001]: Error, type mismatch: expected String, got Integer
+spec/error_trait_default_result.kex:16:53: [KEXET-0127]: Error, `viaTrait` declared to return String but body returns Integer
    |
 16 | let viaTrait(item: Pricing) -> String = item.doubled
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                ------   ^^^^^^^^^^^^ this has type Integer
+   |                                |
+   |                                expected because of this return type
 spec/error_trait_default_result.kex:18:47: [KEXET-0001]: Error, type mismatch: expected String, got Integer
    |
 18 |   let direct: String = Box { size: 2 }.doubled

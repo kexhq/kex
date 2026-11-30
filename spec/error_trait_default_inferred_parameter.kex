@@ -1,0 +1,26 @@
+# The same for a trait default: `firstWhere` calls `pred` with no argument,
+# so a block taking one is refused, from a top-level function as from `main`.
+trait Folds<T> do
+  fold :> A -> (A -> T -> A) -> A
+
+  let firstWhere(pred) -> T? = this.fold(None) do |acc, item|
+    match acc do
+      Just(_) => acc
+      None    => pred() then Just(item) else None
+    end
+  end
+end
+
+record Box<X> do
+  items : [X]
+end
+
+make Box<X>, implement: Folds<X> do
+  let fold(acc, f) = this.items.reduce(acc, f)
+end
+
+let longest(box: Box<String>) -> String? = box.firstWhere { |s| s.length > 1 }
+
+main do
+  IO.printLine(longest(Box { items: ["x", "yy"] }).inspected)
+end

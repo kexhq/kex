@@ -1,7 +1,7 @@
 checked 1
-Error(too big)
+Error("too big")
 none large
-Error(large 200)
+Error("large 200")
 hello 5
 not positive
 hello -1

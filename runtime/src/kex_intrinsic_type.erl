@@ -38,7 +38,7 @@ index_of(Wanted, [_ | Rest], Index) -> index_of(Wanted, Rest, Index + 1).
 'recordValues'(X) when is_tuple(X), tuple_size(X) > 0 ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    case variant_metadata(Tag) of
+    case variant_metadata(Tag, Arity) of
         {Arity, _} -> 'None';
         _ ->
             case record_fields(Tag) of
@@ -71,7 +71,7 @@ type_of({'Error', V}) -> with(<<"Result">>, [named(<<"?">>), type_of(V)]);
 type_of(X) when is_tuple(X), tuple_size(X) > 0 ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    case variant_metadata(Tag) of
+    case variant_metadata(Tag, Arity) of
         {Arity, Owner} -> named(atom_to_binary(Owner, utf8));
         _ ->
             case is_atom(Tag) andalso record_fields(Tag) of
@@ -85,7 +85,7 @@ type_of(X) when is_tuple(X), tuple_size(X) > 0 ->
 type_of(X) when is_atom(X) ->
     %% A nullary constructor lowers to a bare atom; the registry says which
     %% ADT it belongs to.
-    case variant_metadata(X) of
+    case variant_metadata(X, 0) of
         {0, Owner} -> named(atom_to_binary(Owner, utf8));
         _ ->
             %% Empty records also lower to bare atoms. Their nominal tag is
@@ -346,9 +346,7 @@ record_fields(Tag) when is_atom(Tag) ->
     maps:get(Tag, persistent_term:get(kex_display_records, #{}), undefined);
 record_fields(_) -> undefined.
 
-variant_metadata(Tag) when is_atom(Tag) ->
-    maps:get(Tag, persistent_term:get(kex_display_variants, #{}), undefined);
-variant_metadata(_) -> undefined.
+variant_metadata(Tag, Arity) -> kex_io:variant_metadata(Tag, Arity).
 
 named(Name) -> {'Type', Name, [], true}.
 with(Name, Args) -> {'Type', Name, Args, true}.

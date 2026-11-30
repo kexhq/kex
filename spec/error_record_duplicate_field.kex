@@ -1,0 +1,13 @@
+# A record declares each field once. A second `y : Integer` checked clean, and
+# BEAM then refused the record with "ambiguous record layout for field `y`"
+# and no location to point at. Found by the garbage fuzzer doubling a chunk of
+# spec/tuple_param_pattern.kex.
+record Point do
+  x : Integer = 0
+  y : Integer = 0
+  y : Integer = 0
+end
+
+main do
+  IO.printLine(Point { x: 1 }.x)
+end

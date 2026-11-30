@@ -1,0 +1,5 @@
+spec/error_binding_value_line.kex:11:29: [KEXEP-0005]: Error, expected a new line after the binding's value, got LowerIdent [initial]
+   |
+11 |   let (weight, _) = initial initial.float(-1.0..1.0)
+   |                             ^^^^^^^
+Aborted: 1 syntax error. Fix them before running.

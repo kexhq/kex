@@ -1,0 +1,13 @@
+# `<` on two Binaries passed the checker, then both backends raised "cannot
+# compare Binary and Binary" (kexhq/kex#852). Binaries now order byte by
+# byte, a prefix before the longer binary, and implement Comparable.
+main do
+  let a = Binary.fromBytes([1, 2])
+  let b = Binary.fromBytes([1, 3])
+  let prefix = Binary.fromBytes([1])
+  IO.printLine("${a < b} ${a > b} ${a <= a} ${a >= b}")
+  IO.printLine("${prefix < a} ${Binary.empty < prefix} ${Binary.fromBytes([9]) < Binary.fromBytes([10, 0])}")
+  IO.printLine("${a.compare(b)} ${b.compare(a)} ${a.compare(Binary.fromBytes([1, 2]))}")
+  IO.printLine([b, prefix, a, Binary.empty].sort.map(~hex))
+  IO.printLine([b, prefix, a].max.map(~hex))
+end

@@ -187,6 +187,20 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
         t->node = MakeTuple{two(atomLit(tag), std::move(metadata))};
         varPairs.push_back(std::move(t));
     }
+    // The same metadata keyed by `{Tag, Arity}`, for every shape a tag is
+    // declared with. A tag shared by two types (JSON's `InvalidEscape(String,
+    // Integer)`, URI's nullary `InvalidEscape`) has one entry above, so the
+    // other type's values printed as bare tuples or atoms on BEAM;
+    // kex_io:variant_metadata/2 reads these first.
+    for (const auto& [shape, owner] : variantShapes) {
+        auto metadata = std::make_unique<Expr>();
+        metadata->node = MakeTuple{two(litInt(shape.second), atomLit(owner))};
+        auto key = std::make_unique<Expr>();
+        key->node = MakeTuple{two(atomLit(shape.first), litInt(shape.second))};
+        auto t = std::make_unique<Expr>();
+        t->node = MakeTuple{two(std::move(key), std::move(metadata))};
+        varPairs.push_back(std::move(t));
+    }
     // Which module implements the methods of the records and ADTs defined
     // here. A capability's override branch cannot name a local function —
     // the value replacing it is implemented in another unit — so it

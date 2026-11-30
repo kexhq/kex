@@ -18,10 +18,10 @@ true
 true
 [false, true]
 true
-[X, Y]
+["X", "Y"]
 a
 b
-[HI]
+["HI"]
 [11, 12]
 7
 HI Ada!

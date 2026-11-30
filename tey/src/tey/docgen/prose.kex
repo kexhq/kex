@@ -111,7 +111,7 @@ module Tey.Docgen.Prose do
     let title = document.frontmatter.title.empty? then urlPath else document.frontmatter.title
     # The raw `.md` rendering is the source as authored, minus its
     # frontmatter — the same split the parser read, rejoined.
-    let (_, bodyLines) = Tey.Docgen.Md.splitFrontmatter(text.replace("\r\n", "\n").split("\n"))
+    let (_, bodyLines) = Tey.Docgen.Md.splitFrontmatter(text.replace("\r\n", "\n").split("\n", -1))
     return ProsePage {
       page: SourcePage { source: fileName, urlPath: urlPath, title: title, entities: [] },
       order: document.frontmatter.order,

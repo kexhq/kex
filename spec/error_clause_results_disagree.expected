@@ -1,0 +1,5 @@
+spec/error_clause_results_disagree.kex:8:19: [KEXET-0527]: Error, clause 2 of `firstTwo` returns (B?, C?, Integer), but clause 1, which takes the same arguments, returns (B, C): a call can reach either, so they must answer one type
+  |
+8 | let firstTwo(_) = (None, None, 0)
+  |                   ^^^^^^^^^^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

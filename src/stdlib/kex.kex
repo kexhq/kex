@@ -24,13 +24,16 @@ end
 
 # Types with a short text form for users.
 #
-# Interpolation, printing and +to(String)+ use +Showable+. A string shows
-# without quotes, +Just(x)+ shows as +x+, and +None+ shows as an empty
-# string. Use +Inspectable+ to see a value's structure.
+# Interpolation, printing and +to(String)+ use +Showable+. A string on its own
+# shows without quotes, +Just(x)+ and +Ok(x)+ as +x+, and +None+ as nothing.
+# What a value holds (the elements of a list, tuple or map, a record's
+# fields, a constructor's payload) is written as it inspects, strings in
+# quotes. Use +Inspectable+ to see a value's whole structure.
 #
-#   "hello".showValue          # => "hello"
-#   Just("hello").showValue    # => "hello"
-#   None.showValue             # => ""
+#   "hello".showValue            # => "hello"
+#   Just("hello").showValue      # => "hello"
+#   Error("no").showValue        # => "Error(\"no\")"
+#   ["a", "b"].showValue         # => "[\"a\", \"b\"]"
 trait Showable do
   # Returns the value's text for users.
   #
@@ -53,21 +56,21 @@ make Showable do
   let to(String) -> String? = Just(this.showValue)
 end
 
+# An +Optional+ on its own shows what it holds, and +None+ shows as nothing:
+# +Just("a")+ shows as +a+. Inside another value it is written as it inspects,
+# +[Just("a")]+.
 make Optional<Showable>, implement: Showable do
   let showValue(@Just(x)) -> String = x.showValue
   let showValue(@None) -> String = ""
 end
 
 # Showing a +Result+ shows what it carries, so +Ok(42)+ shows as +42+, but an
-# +Error+ keeps its marker: +Error(bad)+. Without it a failure and a success
-# would print alike.
-#
-# The marker matches how an error appears inside a collection,
-# +[1, Error(Bad(no))]+, since elements are written structurally. Inspecting
-# a result, or matching on it, is unaffected.
+# +Error+ keeps its marker: +Error(Bad("x"))+. Without it a failure and a
+# success would print alike. Its payload is written as it inspects, as
+# everything a value holds is, so a String in it keeps its quotes.
 make Result<X, E>, implement: Showable do
   let showValue(@Ok(x)) -> String = x.showValue
-  let showValue(@Error(e)) -> String = "Error(${e.showValue})"
+  let showValue(@Error(e)) -> String = "Error(${e.inspectValue(false)})"
 end
 
 # The running toolchain: its backend, version and optional features.

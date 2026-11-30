@@ -120,6 +120,9 @@ value(_) -> throw(unsupported).
 %% json.kex's objectKey: a String key as-is; anything else by its text, minus
 %% the leading colon an atom's text carries.
 key(K) when is_binary(K) -> K;
+%% An atom's own name: its text form quotes one that is not a plain
+%% identifier (`:"two words"`), and those quotes are not part of the key.
+key(K) when is_atom(K) -> atom_to_binary(K, utf8);
 key(K) ->
     case kex_io:to_string_bin(K) of
         <<$:, Rest/binary>> -> Rest;

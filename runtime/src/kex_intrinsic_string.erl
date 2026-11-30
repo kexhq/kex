@@ -4,10 +4,10 @@
 %% representation); the typed string stdlib lives in the Kex prelude
 %% (src/stdlib/string.kex). Receiver is the first argument.
 -module(kex_intrinsic_string).
--export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2,
+-export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
-          byteSize/1, byteAt/2, bytePart/3]).
+          byteSize/1]).
 
 %% upperCase/lowerCase also take a Char ({'Char', N}) — Char in, Char out
 %% ('h'.upperCase → 'H'). A Char cannot expand, so it takes the SIMPLE
@@ -71,6 +71,26 @@ at(S, I) when is_integer(I), I >= 0 ->
     end;
 at(_S, _I) -> 'None'.
 
+%% A cursor's view of a String by byte offset, for `Parsing.Input`.
+%% charAtByte/2 is the Char whose encoding starts at byte Offset, or None at
+%% or past the end; matching a sub-binary there is O(1). `at/2` counts
+%% characters from the start, which means walking the binary, so a parser
+%% calling it once per character was quadratic (kexhq/kex#852).
+charAtByte(S, Off) when is_binary(S), is_integer(Off), Off >= 0, Off < byte_size(S) ->
+    case S of
+        <<_:Off/binary, C/utf8, _/binary>> -> {'Just', {'Char', C}};
+        _ -> 'None'
+    end;
+charAtByte(_, _) -> 'None'.
+
+%% byteSlice/3 — the text of the Count bytes from byte offset From, clamped to
+%% S, sharing S's storage. A cursor only ever passes offsets on character
+%% boundaries, which it got from charAtByte/2, so the slice is whole text.
+byteSlice(S, From, Count) when is_binary(S), is_integer(From), is_integer(Count) ->
+    Start = min(max(From, 0), byte_size(S)),
+    binary:part(S, Start, min(max(Count, 0), byte_size(S) - Start));
+byteSlice(_, _, _) -> <<>>.
+
 %% bytes/1 — the string's UTF-8 encoding, one integer per byte. `chars` is the
 %% TEXT view and this is the STORAGE view: "é" is one Char and two bytes.
 bytes(S) when is_binary(S) -> binary_to_list(S);
@@ -78,24 +98,11 @@ bytes(_) -> [].
 
 %% The STORAGE view without materialising it. `bytes` builds a list, so
 %% `s.bytes.count` on a megabyte costs a million cons cells just to answer a
-%% number; these three answer from the binary itself.
+%% number; this answers from the binary itself. Indexing and slicing bytes
+%% is Binary's (`s.to(Binary)`): a cut through a character would make a
+%% String that is not UTF-8, which BEAM's own string functions reject.
 byteSize(S) when is_binary(S) -> byte_size(S);
 byteSize(_) -> 0.
-
-%% Out of range is 'None', matching `at` on every other indexed type rather
-%% than the badarg binary:at/2 would raise.
-byteAt(S, I) when is_binary(S), is_integer(I), I >= 0, I < byte_size(S) ->
-    {'Just', binary:at(S, I)};
-byteAt(_, _) -> 'None'.
-
-%% Clamped rather than raising: a slice past the end yields what is there,
-%% the way `take`/`drop` already behave.
-bytePart(S, Off, Len) when is_binary(S), is_integer(Off), is_integer(Len) ->
-    Size = byte_size(S),
-    Start = min(max(Off, 0), Size),
-    Count = min(max(Len, 0), Size - Start),
-    binary:part(S, Start, Count);
-bytePart(_, _, _) -> <<>>.
 
 %% graphemeCount/1 — the string's length in extended grapheme clusters
 %% (Unicode UAX #29): `"e\x{301}"` (e + combining acute) and `"\r\n"` each
@@ -105,21 +112,26 @@ bytePart(_, _, _) -> <<>>.
 %% (see kex_intrinsic_list:length/1's comment) but the right one here.
 graphemeCount(S) -> string:length(S).
 
-%% fromBytes/1 — the inverse. A String is TEXT, so bytes outside 0..255 or a
-%% malformed UTF-8 sequence answer None rather than building a binary that
-%% would decode to replacement characters.
+%% fromBytes/1 — the inverse, as Ok(String), or Error(InvalidUtf8(Offset))
+%% (FileHandle's ReadError, as a text read reports it) at the first byte that
+%% is not part of valid UTF-8. A String is TEXT, so the bytes are never turned
+%% into replacement characters. A value outside 0..255 is no byte at all, and
+%% is reported at its own offset.
 fromBytes(Values) when is_list(Values) ->
-    case lists:all(fun(B) -> is_integer(B) andalso B >= 0 andalso B =< 255 end,
-                   Values) of
-        false -> 'None';
-        true ->
+    case first_non_byte(Values, 0) of
+        {bad, At} -> {'Error', {'InvalidUtf8', At}};
+        ok ->
             Bin = list_to_binary(Values),
             case unicode:characters_to_binary(Bin, utf8, utf8) of
-                Valid when is_binary(Valid) -> {'Just', Valid};
-                _ -> 'None'
+                Valid when is_binary(Valid) -> {'Ok', Valid};
+                {_, _, Rest} -> {'Error', {'InvalidUtf8', byte_size(Bin) - byte_size(Rest)}}
             end
     end;
-fromBytes(_) -> 'None'.
+fromBytes(_) -> {'Error', {'InvalidUtf8', 0}}.
+
+first_non_byte([], _) -> ok;
+first_non_byte([B | Rest], At) when is_integer(B), B >= 0, B =< 255 -> first_non_byte(Rest, At + 1);
+first_non_byte(_, At) -> {bad, At}.
 
 fromCodepoint(Value)
   when is_integer(Value), Value >= 0, Value =< 16#10ffff,
@@ -127,18 +139,56 @@ fromCodepoint(Value)
     {'Just', unicode:characters_to_binary([Value])};
 fromCodepoint(_) -> 'None'.
 
-%% No-sep split — break into individual 1-char Strings ("hi" → ["h","i"]).
-split(S) -> [<<C/utf8>> || C <- unicode:characters_to_list(S)].
+%% split/1 — Ruby's bare `split`: the runs of non-whitespace, where
+%% whitespace is what `Char.space?` and `trim` call it. No empty fields.
+split(S) -> [unicode:characters_to_binary(W) || W <- words(unicode:characters_to_list(S))].
+
+words(Cps) ->
+    case lists:dropwhile(fun kex_unicode_category:is_space/1, Cps) of
+        [] -> [];
+        Rest ->
+            {Word, Tail} = lists:splitwith(fun(C) -> not kex_unicode_category:is_space(C) end, Rest),
+            [Word | words(Tail)]
+    end.
+
+%% split/2 and split/3 follow Ruby, for a String separator as for a Regex:
+%% "" gives no fields, trailing empty fields are dropped unless Limit is
+%% non-zero, and a positive Limit caps the field count, leaving the rest of
+%% the string unsplit in the last field.
 %% A Regex separator dispatches to the regex engine, so `str.split(re)` and
 %% `str.split(",")` share one UFCS name — mirroring the same branch in
 %% src/interpreter/stdlib/string.cxx. Constructing a Regex needs `using Regex`,
-%% so this clause is unreachable without it.
-split(S, {'Regex.Regex', _} = Regex) -> kex_intrinsic_regex:split(S, Regex, 0);
-%% An empty separator is the string form of `.chars` — one part per character,
-%% the same answer `split/1` gives. `string:split/3` returns the whole string
-%% for it instead, which is where the walker and BEAM disagreed.
-split(S, <<>>) -> split(S);
-split(S, Sep) -> string:split(S, Sep, all).
+%% so that clause is unreachable without it.
+split(S, Sep) -> split(S, Sep, 0).
+
+split(S, {'Regex.Regex', _} = Regex, Limit) -> kex_intrinsic_regex:split(S, Regex, Limit);
+split(<<>>, _Sep, _Limit) -> [];
+%% An empty separator is the string form of `.chars`: one field per character.
+split(S, <<>>, Limit) ->
+    Chars = [<<C/utf8>> || C <- unicode:characters_to_list(S)],
+    case Limit > 0 andalso length(Chars) > Limit of
+        true ->
+            {Head, Tail} = lists:split(Limit - 1, Chars),
+            Head ++ [iolist_to_binary(Tail)];
+        false -> Chars
+    end;
+%% By codepoint, as every String function counts. `string:split/3` works on
+%% grapheme clusters, so a combining mark or the `\r` of a `\r\n` pair hid a
+%% separator the walker found. Both sides are valid UTF-8, so a byte match
+%% can only start and end on codepoint boundaries.
+split(S, Sep, Limit) when Limit > 0 -> split_capped(S, Sep, Limit);
+split(S, Sep, 0) -> drop_trailing_empty(binary:split(S, Sep, [global]));
+split(S, Sep, _Negative) -> binary:split(S, Sep, [global]).
+
+split_capped(S, _Sep, 1) -> [S];
+split_capped(S, Sep, Limit) ->
+    case binary:split(S, Sep) of
+        [Field, Rest] -> [Field | split_capped(Rest, Sep, Limit - 1)];
+        Whole -> Whole
+    end.
+
+drop_trailing_empty(Fields) ->
+    lists:reverse(lists:dropwhile(fun(F) -> F =:= <<>> end, lists:reverse(Fields))).
 
 %% Global literal replacement. Empty pattern follows Ruby's boundary
 %% semantics: "abc".replace("", "-") => "-a-b-c-".
@@ -156,5 +206,9 @@ replace(S, Pattern, Replacement) ->
 'endsWith?'(S, Suf) ->
     Sz = byte_size(Suf),
     byte_size(S) >= Sz andalso binary:part(S, byte_size(S) - Sz, Sz) =:= Suf.
-%% contains?/2 — substring search (string:find returns nomatch when absent).
+%% contains?/2 — substring search by codepoint, the unit `indexOf` uses.
+%% `string:find/2` matches grapheme clusters, so `"e\x{301}"` did not
+%% contain `"e"` on BEAM while its `indexOf("e")` was `Just(0)`.
+'contains?'(_S, <<>>) -> true;
+'contains?'(S, Sub) when is_binary(S), is_binary(Sub) -> binary:match(S, Sub) =/= nomatch;
 'contains?'(S, Sub) -> string:find(S, Sub) =/= nomatch.

@@ -38,8 +38,8 @@ first/last: 1 9
 join: 10,9,8,7,6
 contains: true false false
 contains down: true false true
-[a, d, g]
-[e, d, c, b, a]
-[e, d, c, b, a]
+['a', 'd', 'g']
+['e', 'd', 'c', 'b', 'a']
+['e', 'd', 'c', 'b', 'a']
 ('a'..'e').by(2)
 true

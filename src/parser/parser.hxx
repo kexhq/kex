@@ -241,6 +241,8 @@ private:
     auto foundText() const -> std::string;
     auto syncToTopLevel() -> void;
     auto syncToStatement() -> void;
+    // After a `let` or `var` value: its line ends there (or its construct closes).
+    auto endBindingValue() -> void;
 
     std::vector<Token> m_tokens;
     std::string_view m_filename;

@@ -82,5 +82,11 @@ kind(Value) when is_list(Value) -> list;
 kind(Value) when is_map(Value) -> map;
 kind({'Char', _}) -> char;
 kind(Value) when is_atom(Value) -> atom;
+%% A Binary and a Range are tagged tuples here, but no Kex tuple: the walker
+%% calls them `other` too. As `tuple`, JSON.stringify wrote a Binary's
+%% bytes as `["Binary","\u0001"]` and a Range as `"1..3"` (kexhq/kex#852).
+kind({'Binary', Bin}) when is_binary(Bin) -> other;
+kind({'Range', _, _}) -> other;
+kind({'Range', _, _, _}) -> other;
 kind(Value) when is_tuple(Value) -> tuple;
 kind(_) -> other.

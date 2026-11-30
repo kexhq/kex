@@ -728,6 +728,58 @@ auto TypeChecker::check(
             }
         }
 
+        // A top-level `make` or trait providing a function, under a key no
+        // function name can have. A function calling one is checked after the
+        // block that defines it, so the call meets the parameter types its
+        // body inferred: checked first, `w.pick { |c| c }` met `pick(pred) =
+        // pred()` with `pred` still open and passed (kexhq/kex#929's fuzz).
+        const auto itemKey = [](size_t index) { return "#" + std::to_string(index); };
+        std::unordered_map<std::string, std::vector<size_t>> providers;
+        std::map<size_t, std::vector<const ast::FunctionDef*>> provided;
+        const auto provide = [&](const ast::FunctionDef* fn, size_t index) {
+            if (fn) {
+                provided[index].push_back(fn);
+                auto& indices = providers[fn->name];
+                if (indices.empty() || indices.back() != index) {
+                    indices.push_back(index);
+                }
+            }
+        };
+        for (size_t i = 0; i < program.items.size(); i++) {
+            if (const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&program.items[i]);
+                make && *make) {
+                for (const auto& member : (*make)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    } else if (const auto* block =
+                                   std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&member);
+                               block && *block) {
+                        for (const auto& inner : (*block)->items) {
+                            if (const auto* fn =
+                                    std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                                provide(fn->get(), i);
+                            }
+                        }
+                    }
+                }
+            } else if (const auto* trait =
+                           std::get_if<std::unique_ptr<ast::TraitDef>>(&program.items[i]);
+                       trait && *trait) {
+                for (const auto& member : (*trait)->body) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
+                        provide(fn->get(), i);
+                    }
+                }
+            }
+        }
+        const auto dependOnProviders = [&](const std::string& name, std::set<std::string>& out) {
+            if (const auto found = providers.find(name); found != providers.end()) {
+                for (const auto index : found->second) {
+                    out.insert(itemKey(index));
+                }
+            }
+        };
+
         // Collect direct call-dependencies for each FunctionDef.
         // Only user-defined function names are tracked; imported package
         // functions are outside this compilation unit and need no ordering.
@@ -740,6 +792,7 @@ auto TypeChecker::check(
                     if (topLevelValues.count(call->name)) {
                         out.insert(valueKey(call->name));
                     }
+                    dependOnProviders(call->name, out);
                 } else if (const auto* tagged = std::get_if<ast::TaggedLiteral>(&e.kind)) {
                     if (userFns.count(tagged->tag)) {
                         out.insert(tagged->tag);
@@ -748,6 +801,7 @@ auto TypeChecker::check(
                     if (userFns.count(method->method)) {
                         out.insert(method->method);
                     }
+                    dependOnProviders(method->method, out);
                 } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
                     if (topLevelValues.count(id->name)) {
                         out.insert(valueKey(id->name));
@@ -789,6 +843,22 @@ auto TypeChecker::check(
             d.erase(valueKey(name));
             deps[valueKey(name)] = std::move(d);
             fnOrder.emplace_back(valueKey(name), index);
+        }
+        // A providing block is ordered only when a function reaches it, so
+        // the rest keep their place after the functions.
+        for (const auto& [index, fns] : provided) {
+            std::set<std::string> d;
+            for (const auto* fn : fns) {
+                for (const auto& clause : fn->clauses) {
+                    for (const auto& ex : clause.body) {
+                        if (ex) {
+                            collectCalls(*ex, d);
+                        }
+                    }
+                }
+            }
+            d.erase(itemKey(index));
+            deps[itemKey(index)] = std::move(d);
         }
         // Source order among the nodes, so diagnostics come in the order written.
         std::stable_sort(fnOrder.begin(), fnOrder.end(), [](const auto& left, const auto& right) {
@@ -833,6 +903,13 @@ auto TypeChecker::check(
                 // Once, however many names its pattern binds.
                 if (valuesChecked.insert(value->second).second) {
                     checkTopLevel(program.items[value->second]);
+                }
+                continue;
+            }
+            if (name.starts_with('#')) {
+                const auto index = std::stoul(name.substr(1));
+                if (valuesChecked.insert(index).second) {
+                    checkTopLevel(program.items[index]);
                 }
                 continue;
             }
@@ -1644,17 +1721,31 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
             // ADT is never guessed at: an unimported `Message` must not become
             // Net.HTTP.WebSocket.Message over a local `type Message = :hello`
             // that is resolved after this.
-            const auto match = resolve_core::matchSuffix(m_recordFields, "." + name);
+            const auto suffix = "." + name;
+            for (const auto& [record, _] : m_recordFields) {
+                if (record.ends_with(suffix)) {
+                    cached->second.push_back(record);
+                }
+            }
+            std::sort(cached->second.begin(), cached->second.end());
+        }
+        // Among the records a short name reaches here: an imported module's
+        // only under a `using` that loads it (shortTypeNameReaches). `Input`
+        // with no `using Parsing` is no `Parsing.Input`.
+        std::optional<std::string> unique;
+        for (const auto& record : cached->second) {
+            if (!shortTypeNameReaches(record)) {
+                continue;
+            }
             // Ambiguous answers the bare name at once, as it always has; no
             // match goes on to the aliases below.
-            if (match.kind == resolve_core::SuffixMatchKind::Unique) {
-                cached->second = match.name;
-            } else if (match.kind == resolve_core::SuffixMatchKind::Ambiguous) {
-                cached->second = name;
+            if (unique) {
+                return name;
             }
+            unique = record;
         }
-        if (cached->second) {
-            return *cached->second;
+        if (unique) {
+            return *unique;
         }
     }
     // A leading portion of `name` is a KNOWN ALIAS (`using Geometry, as:
@@ -1703,6 +1794,72 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
     return name;
 }
 
+auto TypeChecker::shortNameReaches(const std::string& module) const -> bool {
+    if (!m_importedInterfaces) {
+        return true;
+    }
+    const auto found = m_importedInterfaces->modules.find(module);
+    if (found == m_importedInterfaces->modules.end()) {
+        return true;
+    }
+    if (found->second.automaticImport || withinModule(module) || m_localModules.contains(module)) {
+        return true;
+    }
+    // Any `using` of the program, wherever it is written: loading is not
+    // scoped, the runtimes load a module for the whole program.
+    const auto& unit = found->second.unit;
+    return std::any_of(
+        m_importedModulePaths.begin(), m_importedModulePaths.end(), [&](const auto& named) {
+            if (module == named || module.starts_with(named + ".")) {
+                return true;
+            }
+            if (unit.empty()) {
+                return false;
+            }
+            const auto imported = m_importedInterfaces->modules.find(named);
+            return imported != m_importedInterfaces->modules.end() && imported->second.unit == unit;
+        });
+}
+
+auto TypeChecker::shortTypeNameReaches(const std::string& type) const -> bool {
+    if (m_programRecords.contains(type) || !m_importedInterfaces) {
+        return true;
+    }
+    if (m_importedInterfaces->modules.contains(type)) {
+        return shortNameReaches(type);
+    }
+    return shortNameReaches(kex::mangle::scopeOf(type));
+}
+
+// Declared under the bare name itself: this program's, or a type at the top
+// level of an imported file.
+auto TypeChecker::bareTypeDeclared(const std::string& name) const -> bool {
+    return m_declaredTypeNames.count(name) || m_recordFields.count(name) ||
+           m_adtVariants.count(name) || m_typeAliases.count(name) || m_distinctTypes.count(name) ||
+           m_traits.lookup(name);
+}
+
+auto TypeChecker::unreachedImportedTypes(const std::string& name) const
+    -> std::vector<std::string> {
+    if (!m_importedInterfaces || !m_importedInterfaces->typeNames.contains(name) ||
+        bareTypeDeclared(name)) {
+        return {};
+    }
+    const auto suffix = "." + name;
+    std::vector<std::string> candidates;
+    for (const auto& type : m_importedInterfaces->typeNames) {
+        if (!type.ends_with(suffix)) {
+            continue;
+        }
+        if (shortTypeNameReaches(type)) {
+            return {};
+        }
+        candidates.push_back(type);
+    }
+    std::sort(candidates.begin(), candidates.end());
+    return candidates;
+}
+
 // Resolves a bare module segment against the modules `using` brought into
 // scope, when `name` is not itself a registered module — `Set.from([…])`
 // after `using Data.Set` writes the receiver as `Set`, but the module is
@@ -1720,11 +1877,14 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
 //      module (`using Net.HTTP` aliases bare `Status` to `Net.HTTP.Status`).
 //      Two imports aliasing the same bare segment is an ambiguity — leave
 //      `name` unresolved rather than guessing.
-//   3. A globally unique module whose last segment is `name`, the same
-//      last-resort `resolveRecordName` takes for record names — this is what
-//      lets `UnorderedSet.from(…)` work from the same `using Data.Set` that
-//      only aliases `Set` under rule 2, since `Data.Set` and `Data.UnorderedSet`
-//      share a file but not a parent/child relationship.
+//   3. A unique module whose last segment is `name`, among those a short name
+//      reaches (shortNameReaches: the prelude's, and those a `using` loaded),
+//      the same last resort `resolveRecordName` takes for record names. This
+//      is what lets `UnorderedSet.from(…)` work from the same `using
+//      Data.Set` that only aliases `Set` under rule 2, since `Data.Set` and
+//      `Data.UnorderedSet` share a file but not a parent/child relationship.
+//      With no `using` loading it, neither runtime has the module: the walker
+//      said `undefined function: UnorderedSet.from`, BEAM `undef`.
 auto TypeChecker::resolveModulePath(const std::string& name, const std::string& member) const
     -> std::string {
     auto resolved = resolveImportedModulePath(name, member);
@@ -1871,7 +2031,7 @@ auto TypeChecker::resolveImportedModulePath(
     for (const auto& [candidate, _] : m_importedInterfaces->modules) {
         if (candidate.size() <= suffix.size() ||
             candidate.compare(candidate.size() - suffix.size(), suffix.size(), suffix) != 0 ||
-            !exportsMember(candidate)) {
+            !exportsMember(candidate) || !shortNameReaches(candidate)) {
             continue;
         }
         if (unique && *unique != candidate) {
@@ -5361,7 +5521,7 @@ auto TypeChecker::resolveTypeExprNode(
                     (void)isNominal;
                     return Type::named(qualified);
                 }
-                if (!namesDeclaredType(qualified, last)) {
+                if (!namesDeclaredType(qualified, last) || !unreachedImportedTypes(last).empty()) {
                     reportUnknownType(node, typeExpr.location);
                 }
                 return Type::named(resolveRecordName(last));
@@ -5495,7 +5655,8 @@ auto TypeChecker::resolveTypeExprNode(
                         return Type::named(qualified, std::move(args));
                     }
                 }
-                if (!namesDeclaredType(node.name.dotted(), name)) {
+                if (!namesDeclaredType(node.name.dotted(), name) ||
+                    (node.name.parts.size() == 1 && !unreachedImportedTypes(name).empty())) {
                     reportUnknownType(node.name, typeExpr.location);
                 }
                 return Type::named(resolveRecordName(name), std::move(args));
@@ -6056,10 +6217,17 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // `let (a, b) = 1`, or `{ |(a, b)| a }` over a list of Integers,
                 // was accepted and failed only when it ran: the walker with an
                 // undefined `a`, BEAM with a badmatch.
+                // A record is no tuple either: `let (w, _) = generator` with a
+                // Random.Generator left `w` undefined on the walker, and BEAM, whose
+                // records are tuples, bound it to a field.
+                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                const bool record =
+                    expected && (std::holds_alternative<RecordType>(expected->kind) ||
+                                 (named && findRecordFields(*named) != m_recordFields.end()));
                 if (expected && (std::holds_alternative<PrimitiveType>(expected->kind) ||
                                  std::holds_alternative<ListType>(expected->kind) ||
                                  std::holds_alternative<MapType>(expected->kind) ||
-                                 std::holds_alternative<FuncType>(expected->kind))) {
+                                 std::holds_alternative<FuncType>(expected->kind) || record)) {
                     error(
                         diag::Code::TuplePatternNeverMatches, pat.location,
                         {{"type", typeToString(expected)}});
@@ -7400,6 +7568,53 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // instance of it rather than all of them sharing one variable.
         generalizeSignature(checkedSignature, typeVarMark, bodyType);
         signatures.push_back(std::move(checkedSignature));
+    }
+
+    // Clauses one call can reach must answer one type. Each clause is its own
+    // signature, and a call takes the first whose parameters accept it, so
+    // `let g(0) = (1, 2)` beside `let g(_) = (1, 2, 3)` typed `g(1)` as a pair:
+    // `let (p, q) = g(1)` checked clean and BEAM failed the match. Clauses that
+    // take different types (`to(String)` beside `to(Float)`) are overloads and
+    // answer what they like; generic letters match anything here, so only a
+    // real conflict between two concrete shapes is reported.
+    if (!declared && clauseContracts.empty() && signatures.size() > 1) {
+        for (std::size_t later = 1; later < signatures.size(); ++later) {
+            const auto& clause = def.clauses[later];
+            if (clause.returnAnnotation) {
+                continue;
+            }
+            for (std::size_t earlier = 0; earlier < later; ++earlier) {
+                const auto& first = signatures[earlier];
+                const auto& second = signatures[later];
+                if (def.clauses[earlier].returnAnnotation ||
+                    first.params.size() != second.params.size() || !first.result ||
+                    !second.result) {
+                    continue;
+                }
+                std::vector<int> journal;
+                auto* const outer = std::exchange(m_substJournal, &journal);
+                bool overlap = true;
+                for (std::size_t pi = 0; overlap && pi < first.params.size(); ++pi) {
+                    overlap = unify(first.params[pi], second.params[pi]);
+                }
+                const bool disagree = overlap && !unify(first.result, second.result);
+                m_substJournal = outer;
+                for (const int id : journal) {
+                    m_subst.erase(id);
+                }
+                if (disagree) {
+                    error(
+                        diag::Code::ClauseResultsDisagree,
+                        clause.body.empty() ? def.location : clause.body.back()->location,
+                        {{"name", def.name},
+                         {"clause", std::to_string(later + 1)},
+                         {"earlier", std::to_string(earlier + 1)},
+                         {"type", typeToString(resolve(second.result))},
+                         {"other", typeToString(resolve(first.result))}});
+                    break;
+                }
+            }
+        }
     }
 
     if (!m_inMakeBlock) {
@@ -9993,6 +10208,33 @@ auto TypeChecker::bareFunctionReachable(const std::string& name) const -> bool {
     return reached && !reached->empty();
 }
 
+auto TypeChecker::captureNameKnown(const std::string& name) const -> bool {
+    for (const auto& [_, trait] : m_traits.all()) {
+        for (const auto& required : trait.requiredMethods) {
+            if (required.name == name) {
+                return true;
+            }
+        }
+        if (std::find(trait.defaultMethods.begin(), trait.defaultMethods.end(), name) !=
+            trait.defaultMethods.end()) {
+            return true;
+        }
+    }
+    for (const auto& [_, fields] : m_recordFields) {
+        if (fields.count(name)) {
+            return true;
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [_, fields] : m_importedInterfaces->recordFieldNames) {
+            if (fields.count(name)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
     if (!m_declarationsRegistered) {
         return true;
@@ -10113,6 +10355,25 @@ auto TypeChecker::reportUndefined(
     }
 }
 
+auto TypeChecker::reportUnreachedName(
+    const std::string& what,
+    const std::string& name,
+    const std::vector<std::string>& candidates,
+    const SourceLocation& at) -> void {
+    const auto& codes = undefinedCodes(what);
+    if (candidates.size() == 1) {
+        error(
+            codes.notImported, at,
+            {{"name", name}, {"module", kex::mangle::scopeOf(candidates.front())}});
+        return;
+    }
+    std::string owners;
+    for (const auto& candidate : candidates) {
+        owners += (owners.empty() ? "`" : ", `") + candidate + "`";
+    }
+    error(codes.notVisible, at, {{"name", name}, {"owners", owners}});
+}
+
 } // namespace kex::semantic
 
 namespace kex::semantic {
@@ -10145,21 +10406,43 @@ auto TypeChecker::reportUnknownType(const ast::TypeName& name, const SourceLocat
     if (!m_reportUnknownTypes || !m_reportedUnknownTypes.insert(&name).second) {
         return;
     }
+    // Out of reach is decided by the `using`s around the name, here.
+    auto unreached = name.parts.size() == 1 ? unreachedImportedTypes(name.parts.front())
+                                            : std::vector<std::string>{};
     // While declarations are still being registered a name may be one
     // registered later (a trait an ADT payload names): judged once they all
     // are (reportPendingUnknownTypes).
     if (!m_declarationsRegistered) {
-        m_pendingUnknownTypes.push_back({&name, at});
+        m_pendingUnknownTypes.push_back({&name, at, std::move(unreached)});
         return;
     }
-    error(diag::Code::UnknownType, at, {{"name", name.dotted()}});
+    if (!reportUnreachedType(name, unreached, at)) {
+        error(diag::Code::UnknownType, at, {{"name", name.dotted()}});
+    }
+}
+
+// A bare name only a module nobody imported here declares says which module
+// that is (`Input` of `Parsing.Input`): the type is not unknown, it is out of
+// reach.
+auto TypeChecker::reportUnreachedType(
+    const ast::TypeName& name, const std::vector<std::string>& unreached, const SourceLocation& at)
+    -> bool {
+    if (name.parts.size() != 1 || unreached.empty() || bareTypeDeclared(name.parts.front())) {
+        return false;
+    }
+    reportUnreachedName("constructor or type", name.parts.front(), unreached, at);
+    return true;
 }
 
 auto TypeChecker::reportPendingUnknownTypes() -> void {
     m_declarationsRegistered = true;
-    for (const auto& [name, at] : m_pendingUnknownTypes) {
-        if (!namesDeclaredType(name->dotted(), name->parts.empty() ? "" : name->parts.back())) {
-            error(diag::Code::UnknownType, at, {{"name", name->dotted()}});
+    for (const auto& pending : m_pendingUnknownTypes) {
+        const auto& name = *pending.name;
+        if (reportUnreachedType(name, pending.unreached, pending.at)) {
+            continue;
+        }
+        if (!namesDeclaredType(name.dotted(), name.parts.empty() ? "" : name.parts.back())) {
+            error(diag::Code::UnknownType, pending.at, {{"name", name.dotted()}});
         }
     }
     m_pendingUnknownTypes.clear();

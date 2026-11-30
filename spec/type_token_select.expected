@@ -1,4 +1,4 @@
-[ada@example.com, bob@example.com]
+["ada@example.com", "bob@example.com"]
 [Just(36), None]
 Admin
 2

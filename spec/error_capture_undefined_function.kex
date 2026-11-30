@@ -1,0 +1,6 @@
+# A capture passed as an argument names a function that exists: `~doubled`
+# with no `doubled` anywhere checked clean, as an Unknown function, and failed
+# on both backends at the call.
+main do
+  IO.printLine([1, 2, 3].map(~doubled).inspected)
+end

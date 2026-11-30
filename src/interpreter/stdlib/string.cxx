@@ -51,6 +51,49 @@ auto graphemeClusterCount(const std::string& text) -> int64_t {
 
 } // namespace
 
+auto regexsupport::splitLiteral(const std::string& subject, const std::string& sep, int64_t limit)
+    -> std::vector<ValuePtr> {
+    std::vector<ValuePtr> fields;
+    // Ruby: "".split(",") is [], whatever the limit.
+    if (subject.empty()) {
+        return fields;
+    }
+    auto capped = [limit, &fields] {
+        return limit > 0 && static_cast<int64_t>(fields.size()) >= limit - 1;
+    };
+    size_t start = 0;
+    if (sep.empty()) {
+        // One field per CHARACTER, not per byte: splitting on "" is the
+        // string form of `.chars`, and a byte loop cut "é" in half.
+        while (start < subject.size() && !capped()) {
+            auto width = utf8::sequenceLength(subject, start);
+            fields.push_back(Value::string(subject.substr(start, width)));
+            start += width;
+        }
+        if (start < subject.size()) {
+            fields.push_back(Value::string(subject.substr(start)));
+        }
+        return fields;
+    }
+    size_t pos = 0;
+    while (!capped() && (pos = subject.find(sep, start)) != std::string::npos) {
+        fields.push_back(Value::string(subject.substr(start, pos - start)));
+        start = pos + sep.size();
+    }
+    fields.push_back(Value::string(subject.substr(start)));
+    // Any non-zero limit keeps the trailing empty fields, as in Ruby.
+    if (limit == 0) {
+        while (!fields.empty()) {
+            auto* last = std::get_if<StringValue>(&fields.back()->data);
+            if (!last || !last->value.empty()) {
+                break;
+            }
+            fields.pop_back();
+        }
+    }
+    return fields;
+}
+
 auto Evaluator::registerStringBuiltins() -> void {
     defineModule("String");
     defineModule("Char");
@@ -140,6 +183,41 @@ auto Evaluator::registerStringBuiltins() -> void {
             return Value::none();
         }
         return Value::just(Value::character(cps[static_cast<size_t>(idx->value)]));
+    });
+
+    // A cursor's view of a String by byte offset, for `Parsing.Input`: the
+    // Char whose encoding starts at `offset`, or None at or past the end.
+    // `at` counts characters from the start, which BEAM can only do by
+    // walking the binary, so a parser calling it per character was quadratic
+    // there (kexhq/kex#852).
+    defineIntrinsic("String.charAtByte", [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        auto* offset = args.size() < 2 ? nullptr : std::get_if<IntValue>(&args[1]->data);
+        if (!str || !offset || offset->value < 0 ||
+            static_cast<size_t>(offset->value) >= str->value.size()) {
+            return Value::none();
+        }
+        const auto at = static_cast<size_t>(offset->value);
+        const auto width = utf8::sequenceLength(str->value, at);
+        const auto decoded = utf8::decode(std::string_view(str->value).substr(at, width));
+        return decoded.empty() ? Value::none() : Value::just(Value::character(decoded.front()));
+    });
+
+    // The text of `count` bytes from byte offset `from`, clamped to the
+    // string, for `Parsing.Input`. A cursor only passes offsets on character
+    // boundaries, which it got from `charAtByte`, so the slice is whole text.
+    defineIntrinsic("String.byteSlice", [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        auto* from = args.size() < 2 ? nullptr : std::get_if<IntValue>(&args[1]->data);
+        auto* count = args.size() < 3 ? nullptr : std::get_if<IntValue>(&args[2]->data);
+        if (!str || !from || !count) {
+            return Value::string("");
+        }
+        const auto size = static_cast<int64_t>(str->value.size());
+        const auto start = std::min(std::max(from->value, int64_t{0}), size);
+        const auto take = std::min(std::max(count->value, int64_t{0}), size - start);
+        return Value::string(
+            str->value.substr(static_cast<size_t>(start), static_cast<size_t>(take)));
     });
 
     // c.digit? -> Bool — true for '0'..'9'. UFCS-callable on a Char.
@@ -244,53 +322,17 @@ auto Evaluator::registerStringBuiltins() -> void {
 
     // The same STORAGE view, without materialising it. `bytes` builds a list,
     // so `s.bytes.count` on a megabyte costs a million values just to answer a
-    // number; these three read the buffer directly. Written for a driver
-    // handing back a BLOB (docs/sql-types-plan.md, "Bytes"), where the whole
-    // point is not to walk the payload.
+    // number; this reads the buffer directly. Written for a driver handing
+    // back a BLOB (docs/sql-types-plan.md, "Bytes"), where the whole point is
+    // not to walk the payload. Indexing and slicing bytes is Binary's
+    // (`s.to(Binary)`): a cut through a character would make a String that
+    // is not UTF-8.
     defineIntrinsic("String.byteSize", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {
             return Value::integer(0);
         }
         auto* str = std::get_if<StringValue>(&args[0]->data);
         return Value::integer(str ? static_cast<int64_t>(str->value.size()) : 0);
-    });
-
-    // Out of range is None, matching `at` on every other indexed type.
-    defineIntrinsic("String.byteAt", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 2) {
-            return Value::none();
-        }
-        auto* str = std::get_if<StringValue>(&args[0]->data);
-        auto* index = std::get_if<IntValue>(&args[1]->data);
-        if (!str || !index) {
-            return Value::none();
-        }
-        const auto at = index->value;
-        if (at < 0 || static_cast<size_t>(at) >= str->value.size()) {
-            return Value::none();
-        }
-        return Value::just(
-            Value::integer(
-                static_cast<int64_t>(
-                    static_cast<unsigned char>(str->value[static_cast<size_t>(at)]))));
-    });
-
-    // Clamped rather than raising, the way `take`/`drop` already behave.
-    defineIntrinsic("String.bytePart", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 3) {
-            return Value::string("");
-        }
-        auto* str = std::get_if<StringValue>(&args[0]->data);
-        auto* offset = std::get_if<IntValue>(&args[1]->data);
-        auto* count = std::get_if<IntValue>(&args[2]->data);
-        if (!str || !offset || !count) {
-            return Value::string("");
-        }
-        const auto size = static_cast<int64_t>(str->value.size());
-        const auto start = std::min(std::max(offset->value, int64_t{0}), size);
-        const auto take = std::min(std::max(count->value, int64_t{0}), size - start);
-        return Value::string(
-            str->value.substr(static_cast<size_t>(start), static_cast<size_t>(take)));
     });
 
     // Kex.Intrinsic.String.graphemeCount — backs the prelude's
@@ -307,34 +349,34 @@ auto Evaluator::registerStringBuiltins() -> void {
         return Value::integer(graphemeClusterCount(str->value));
     });
 
+    // Ok(String), or Error(InvalidUtf8(offset)) at the first byte that is not
+    // part of well-formed UTF-8: FileHandle's ReadError, as a text read
+    // reports it. A String is UTF-8 TEXT, so arbitrary bytes are not a String,
+    // and they are never turned into replacement characters. A value outside
+    // 0..255 is no byte at all, and is reported at its own offset.
     defineIntrinsic("String.fromBytes", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* list = std::get_if<ListValue>(&args[0]->data);
+        auto invalidAt = [](size_t offset) {
+            return Value::error(
+                Value::variant(
+                    "InvalidUtf8", "ReadError", {Value::integer(static_cast<int64_t>(offset))}));
+        };
+        auto* list = args.empty() ? nullptr : std::get_if<ListValue>(&args[0]->data);
         if (!list) {
-            return Value::none();
+            return invalidAt(0);
         }
         std::string out;
         out.reserve(list->elements.size());
         for (const auto& element : list->elements) {
             auto* byte = std::get_if<IntValue>(&element->data);
             if (!byte || byte->value < 0 || byte->value > 255) {
-                return Value::none();
+                return invalidAt(out.size());
             }
             out += static_cast<char>(byte->value);
         }
-        // A String is UTF-8 TEXT, so arbitrary bytes are not a String. Reject
-        // rather than build one that later decodes to replacement characters.
-        for (std::size_t i = 0; i < out.size();) {
-            auto width = utf8::sequenceLength(out, i);
-            auto lead = static_cast<unsigned char>(out[i]);
-            if (width == 1 && lead >= 0x80) {
-                return Value::none();
-            }
-            i += width;
+        if (auto offset = utf8::invalidOffset(out)) {
+            return invalidAt(*offset);
         }
-        return Value::just(Value::string(std::move(out)));
+        return Value::ok(Value::string(std::move(out)));
     });
 
     defineIntrinsic("String.fromCodepoint", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -454,44 +496,43 @@ auto Evaluator::registerStringBuiltins() -> void {
         // A Regex separator dispatches to the regex engine, so `str.split(re)`
         // and `str.split(",")` share this one UFCS name. Constructing a Regex
         // requires `using Regex`, so this path is unreachable without it.
-        if (args.size() >= 2 && regexsupport::isRegex(args[1])) {
-            int64_t limit = 0;
-            if (args.size() >= 3) {
-                if (auto* i = std::get_if<IntValue>(&args[2]->data)) {
-                    limit = i->value;
-                }
+        int64_t limit = 0;
+        if (args.size() >= 3) {
+            if (auto* i = std::get_if<IntValue>(&args[2]->data)) {
+                limit = i->value;
             }
+        }
+        if (args.size() >= 2 && regexsupport::isRegex(args[1])) {
             if (auto fields = regexsupport::split(str->value, args[1], limit)) {
                 return Value::list(std::move(*fields));
             }
             return Value::list({});
         }
 
-        std::string sep = "";
         if (args.size() >= 2) {
-            if (auto* s = std::get_if<StringValue>(&args[1]->data)) {
-                sep = s->value;
-            }
+            auto* sep = std::get_if<StringValue>(&args[1]->data);
+            return Value::list(
+                regexsupport::splitLiteral(str->value, sep ? sep->value : "", limit));
         }
 
-        std::vector<ValuePtr> parts;
-        if (sep.empty()) {
-            // One part per CHARACTER, not per byte: splitting on "" is the
-            // string form of `.chars`, and a byte loop cut "é" in half. The
-            // BEAM runtime's separator-less `split/1` has always been
-            // per-codepoint, so this was a backend divergence too.
-            for (auto cp : utf8::decode(str->value)) {
-                parts.push_back(Value::string(utf8::encode(cp)));
+        // No separator: Ruby's bare `split`, on runs of whitespace (what
+        // `Char.space?` and `trim` call whitespace), with no empty fields.
+        std::vector<ValuePtr> words;
+        auto codepoints = utf8::decode(str->value);
+        auto space = [](char32_t cp) {
+            return utf8::categories::inRanges(utf8::categories::spaceRanges, cp);
+        };
+        auto at = codepoints.begin();
+        while (true) {
+            at = std::find_if_not(at, codepoints.end(), space);
+            if (at == codepoints.end()) {
+                break;
             }
-        } else {
-            size_t start = 0, pos;
-            while ((pos = str->value.find(sep, start)) != std::string::npos) {
-                parts.push_back(Value::string(str->value.substr(start, pos - start)));
-                start = pos + sep.size();
-            }
-            parts.push_back(Value::string(str->value.substr(start)));
+            auto end = std::find_if(at, codepoints.end(), space);
+            words.push_back(Value::string(utf8::encodeAll({at, end})));
+            at = end;
         }
-        return Value::list(std::move(parts));
+        return Value::list(std::move(words));
     });
 
     defineIntrinsic("String.replace", [](std::vector<ValuePtr> args) -> ValuePtr {

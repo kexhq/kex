@@ -1,0 +1,29 @@
+null
+null
+[null,null,"x"]
+"two words"
+{"two words":1}
+"plain"
+"tab\there \"q\" \\ é \u0001"
+{ "a": 1 }
+
+[1, 2]
+
+Error(InvalidEscape("x", 2))
+Error(UnexpectedCharacter("]", 8))
+Error(InvalidLiteral("true", 6))
+Error(UnexpectedEnd(5))
+Error(UnexpectedCharacter("}", 4984))
+4985
+h
+é
+l
+ö
+héllo 5  wörld
+wörld
+true
+Error(Expected("wörld", 5))
+true
+
+l llo l é
+true
