@@ -170,7 +170,7 @@ type OneKind = First | Second
 )KEX");
         write("lib/two/widget.kex", R"KEX(module Two.Widget
 
-type TwoKind = Other | Another
+type TwoKind = Third | Fourth
 )KEX");
         write("lib/statuses.kex", R"KEX(module Statuses
 
@@ -588,7 +588,7 @@ main do
   IO.printLine(UsesRoute.summarized())
   IO.printLine(Type.of(Kinds.Red).constructors.map(&.name))
   IO.printLine(Type.of(One.Widget.First).constructors.map(&.name))
-  IO.printLine(Type.of(Two.Widget.Other).constructors.map(&.name))
+  IO.printLine(Type.of(Two.Widget.Third).constructors.map(&.name))
   IO.printLine(Notes.take("a"))
   with Notes = Notes.Local { prefix: "with:" } do
     IO.printLine(Notes.take("b"))

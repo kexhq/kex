@@ -1,17 +1,17 @@
 -module(kex_intrinsic_url).
 -export([parse/1, build/4, normalize/1, resolve/2, scheme/1, host/1, query/1]).
 
-%% Mirrors the walker's URL::parse: URI.parse's checks with its kinds (an
-%% empty authority, as in `file:///`, is InvalidSyntax "malformed URL"),
-%% then a scheme and an authority are required.
+%% Mirrors the walker's URL::parse: URI.parse's checks with its kinds, then
+%% a scheme and a host are required (`file:///etc` has an empty one).
 parse(Text) ->
     case kex_intrinsic_uri:parse(Text) of
         {'Ok', _} ->
             {ok, Parts} = kex_intrinsic_uri:components(Text),
             case Parts of
                 #{scheme := undefined} -> error_value('NotAbsolute', <<"URL requires a scheme">>);
-                #{authority := false} ->
+                #{authority := undefined} ->
                     error_value('MissingAuthority', <<"URL requires an authority">>);
+                #{host := <<>>} -> error_value('MissingAuthority', <<"URL requires a host">>);
                 _ -> {'Ok', {'URI.URL', Text}}
             end;
         {'Error', {'URI.URIError', 'InvalidSyntax', <<"malformed URI reference">>, Position}} ->
@@ -30,15 +30,14 @@ build(Scheme, Host, Path, Query) ->
             Segments/binary, Tail/binary>>).
 
 normalize({'URI.URL', Text}) -> case kex_intrinsic_uri:normalize({'URI.URI', Text}) of {'URI.URI', N} -> {'URI.URL', N} end.
+%% As the walker's URL.resolve: the resolved parts, not a reparse of their
+%% text, must have a host.
 resolve({'URI.URL', Base}, Ref) ->
-    case kex_intrinsic_uri:resolve({'URI.URI', Base}, Ref) of
-        {'Ok', {'URI.URI', V}} -> case parse(V) of
-            {'Error', {'URI.URIError', 'MissingAuthority', _, Position}} ->
-                {'Error', {'URI.URIError', 'MissingAuthority',
-                           <<"resolved URL has no authority">>, Position}};
-            Result -> Result
-        end;
-        E -> E
+    case kex_intrinsic_uri:resolvedParts({'URI.URI', Base}, Ref) of
+        {ok, #{host := Host} = Parts} when is_binary(Host), Host =/= <<>> ->
+            {'Ok', {'URI.URL', kex_intrinsic_uri:composed(Parts)}};
+        {ok, _} -> error_value('MissingAuthority', <<"resolved URL has no authority">>);
+        error -> error_value('InvalidSyntax', <<"malformed URI">>)
     end.
 %% The scheme is case-insensitive and reported lower-cased (RFC 3986 3.1).
 scheme({'URI.URL', Text}) ->

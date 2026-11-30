@@ -1457,7 +1457,7 @@ int main() {
                 "    FS.File.open(\"/nonexistent/kex/path/xyz\", FS.Read).try\n"
                 "    \"opened\"\n"
                 "  rescue\n"
-                "    OpenFailed(_) => \"failed\"\n"
+                "    OpenFailed(_, NotFound) => \"failed\"\n"
                 "  end\n"
                 "end\n");
             assertEqual(std::get<StringValue>(result->data).value, std::string("failed"));
@@ -1469,6 +1469,9 @@ int main() {
             assertTrue(error && error->tag == "Error" && !error->args.empty());
             const auto* failure = std::get_if<VariantValue>(&error->args[0]->data);
             assertTrue(failure && failure->tag == "ReadFailed");
+            assertTrue(failure->args.size() == 2);
+            const auto* reason = std::get_if<VariantValue>(&failure->args[1]->data);
+            assertTrue(reason && reason->tag == "NotFound");
         });
 
         it("filesystem text reads are wrapped in Result", []() {
@@ -1528,6 +1531,9 @@ int main() {
             assertTrue(error && error->tag == "Error" && !error->args.empty());
             const auto* failure = std::get_if<VariantValue>(&error->args[0]->data);
             assertTrue(failure && failure->tag == "DeleteFailed");
+            assertTrue(failure->args.size() == 2);
+            const auto* reason = std::get_if<VariantValue>(&failure->args[1]->data);
+            assertTrue(reason && reason->tag == "NotFound");
         });
 
         it("readLines materializes a list of lines", [scratchPath]() {

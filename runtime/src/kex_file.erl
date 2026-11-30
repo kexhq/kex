@@ -76,6 +76,25 @@ mocked_dir(P) -> lists:member(pth(P), plist(kex_mock_dirs)).
 %% Normalize any Kex String shape (binary or [Char]) to a binary path.
 pth(P) -> kex_io:to_string_bin(P).
 
+%% Why a filesystem operation failed, as an FS.FileErrorReason: the POSIX
+%% error the file module reports, named as the walker names errno
+%% (fileErrorReason in file.cxx), so both backends answer the same value.
+reason(enoent) -> 'NotFound';
+reason(eacces) -> 'PermissionDenied';
+reason(eperm) -> 'PermissionDenied';
+reason(eisdir) -> 'IsDirectory';
+reason(eexist) -> 'Exists';
+reason(enotempty) -> 'NotEmpty';
+reason(Reason) when is_atom(Reason) -> {'Other', atom_to_binary(Reason)};
+reason(_) -> {'Other', <<"eio">>}.
+
+%% Ok(Value) or Error(Reason) from a file-module answer.
+result(ok, Value) -> {'Ok', Value};
+result({ok, _}, Value) -> {'Ok', Value};
+result({error, Reason}, _) -> {'Error', reason(Reason)}.
+
+unit_result(Answer) -> result(Answer, {}).
+
 %% ── File ────────────────────────────────────────────────────────────────
 exists(Path) ->
     case mock_content(Path) of
@@ -112,7 +131,7 @@ read(Path) ->
         undefined ->
             case file:read_file(pth(Path)) of
                 {ok, Bin} -> file_text_result(Path, Bin);
-                _         -> {'Error', {'ReadFailed', pth(Path)}}
+                {error, Reason} -> {'Error', {'ReadFailed', pth(Path), reason(Reason)}}
             end;
         C -> file_text_result(Path, C)
     end.
@@ -127,7 +146,7 @@ read_bytes(Path) ->
     case mock_content(Path) of
         undefined -> case file:read_file(pth(Path)) of
             {ok, Bin} -> {'Ok', {'Binary', Bin}};
-            _ -> {'Error', {'ReadFailed', pth(Path)}}
+            {error, Reason} -> {'Error', {'ReadFailed', pth(Path), reason(Reason)}}
         end;
         Bin -> {'Ok', {'Binary', Bin}}
     end.
@@ -140,7 +159,7 @@ write_bytes(Path, {'Binary', Bin}) ->
 write_bytes(Path, Bin) when is_binary(Bin) ->
     write_result(Path, Bin).
 
-%% File.write(path, content) → Ok(Unit) | Error(WriteFailed(path))
+%% File.write(path, content) → Ok(Unit) | Error(WriteFailed(path, reason))
 write(Path, Content) ->
     write_result(Path, kex_io:to_string_bin(Content)).
 
@@ -148,87 +167,80 @@ write_result(Path, Bin) ->
     case mock_content(Path) of
         undefined ->
             case file:write_file(pth(Path), Bin) of
-                ok -> {'Ok', 'Kex.Unit'};
-                _  -> {'Error', {'WriteFailed', pth(Path)}}
+                ok -> {'Ok', {}};
+                {error, Reason} -> {'Error', {'WriteFailed', pth(Path), reason(Reason)}}
             end;
         _ ->
             put({kex_mock_file, pth(Path)}, Bin),
-            {'Ok', 'Kex.Unit'}
+            {'Ok', {}}
     end.
 
-%% File.append(path, content) → true | false
+%% File.append(path, content) → Ok(Unit) | Error(reason)
 append(Path, Content) ->
     case mock_content(Path) of
         undefined ->
-            case file:write_file(pth(Path), kex_io:to_string_bin(Content), [append]) of
-                ok -> true;
-                _  -> false
-            end;
+            unit_result(file:write_file(pth(Path), kex_io:to_string_bin(Content), [append]));
         C ->
             put({kex_mock_file, pth(Path)},
                 <<C/binary, (kex_io:to_string_bin(Content))/binary>>),
-            true
+            {'Ok', {}}
     end.
 
-%% File.size(path) → Just(Int) | None
+%% File.size(path) → Ok(Int) | Error(reason)
 size(Path) ->
     case mock_content(Path) of
         undefined ->
             case file:read_file_info(pth(Path)) of
                 %% #file_info.size is index 2, .type 3: a directory has no
                 %% file size, as the walker reports.
-                {ok, Info} when element(3, Info) =/= directory -> {'Just', element(2, Info)};
-                _          -> 'None'
+                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'IsDirectory'};
+                {ok, Info} -> {'Ok', element(2, Info)};
+                Failed -> result(Failed, none)
             end;
-        C -> {'Just', byte_size(C)}
+        C -> {'Ok', byte_size(C)}
     end.
 
-%% File.delete(path) → true | false
+%% File.delete(path) → Ok(Unit) | Error(reason). Only a file: unlink(2) on a
+%% directory is EPERM or EISDIR depending on the system, so a directory is
+%% refused up front as IsDirectory, the same answer the walker gives.
 delete(Path) ->
     case mock_content(Path) of
         undefined ->
-            case file:delete(pth(Path)) of
-                ok -> true;
-                _  -> false
+            case file:read_link_info(pth(Path), [raw]) of
+                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'IsDirectory'};
+                _ -> unit_result(file:delete(pth(Path)))
             end;
         _ ->
             erase({kex_mock_file, pth(Path)}),
             put(kex_mock_files, lists:delete(pth(Path), plist(kex_mock_files))),
-            true
+            {'Ok', {}}
     end.
 
-%% File.copy / File.rename → true | false
+%% File.copy / File.rename → Ok(Unit) | Error(reason)
 copy(From, To) ->
     case mock_content(From) of
-        undefined ->
-            case file:copy(pth(From), pth(To)) of
-                {ok, _} -> true;
-                _       -> false
-            end;
-        Content -> mock_file(To, Content), true
+        undefined -> unit_result(file:copy(pth(From), pth(To)));
+        Content -> mock_file(To, Content), {'Ok', {}}
     end.
 
 rename(From, To) ->
     case mock_content(From) of
-        undefined ->
-            case file:rename(pth(From), pth(To)) of
-                ok -> true;
-                _  -> false
-            end;
+        undefined -> unit_result(file:rename(pth(From), pth(To)));
         Content ->
             mock_file(To, Content),
             delete(From)
     end.
 
-%% File.changeMode(path, mode) → Bool: chmod with a numeric mode.
+%% File.changeMode(path, mode) → Ok(Unit) | Error(reason): chmod with a
+%% numeric mode. A mode outside 0..0o7777 is EINVAL.
 changeMode(Path, Mode) when is_integer(Mode), Mode >= 0, Mode =< 8#7777 ->
     case mock_content(Path) of
-        undefined -> file:change_mode(pth(Path), Mode) =:= ok;
-        _ -> true
+        undefined -> unit_result(file:change_mode(pth(Path), Mode));
+        _ -> {'Ok', {}}
     end;
-changeMode(_, _) -> false.
+changeMode(_, _) -> {'Error', reason(einval)}.
 
-%% File.feed(path) → Just(Feed<String>) | None.
+%% File.feed(path) → Ok(Feed<String>) | Error(reason).
 %%
 %% A real one-shot feed over an open device, read a line at a time — not the
 %% eager list lines/1 answers, which is what this used to be. A mocked file is
@@ -238,10 +250,10 @@ feed(Path) ->
     case mock_content(Path) of
         undefined ->
             case file:open(pth(Path), [read, binary]) of
-                {ok, Dev}   -> {'Just', kex_intrinsic_feed:of_device(Dev)};
-                {error, _}  -> 'None'
+                {ok, Dev} -> {'Ok', kex_intrinsic_feed:of_device(Dev)};
+                Failed -> result(Failed, none)
             end;
-        C -> {'Just', kex_intrinsic_feed:elements(split_lines(C))}
+        C -> {'Ok', kex_intrinsic_feed:elements(split_lines(C))}
     end.
 
 %% FS.File.open(path, mode) -> Result<FileHandle<R,W>, FileError>
@@ -252,9 +264,9 @@ open(Path, Mode) ->
             %% [read, write] would create a missing one.
             Missing = Mode =:= 'ReadWrite' andalso not filelib:is_regular(pth(Path)),
             case Missing orelse file:open(pth(Path), mode_flags(Mode)) of
-                true -> {'Error', {'OpenFailed', pth(Path)}};
+                true -> {'Error', {'OpenFailed', pth(Path), missing_reason(Path)}};
                 {ok, Dev} -> {'Ok', {'FileHandle', Dev, pth(Path)}};
-                {error, _Reason} -> {'Error', {'OpenFailed', pth(Path)}}
+                {error, Reason} -> {'Error', {'OpenFailed', pth(Path), reason(Reason)}}
             end;
         _ ->
             prepare_mock_open(Path, Mode),
@@ -270,6 +282,14 @@ prepare_mock_open(Path, 'Append') ->
     put({kex_mock_pos, P}, byte_size(mock_content(P)));
 prepare_mock_open(Path, _) ->
     put({kex_mock_pos, pth(Path)}, 0).
+
+%% Why a path that is not a regular file cannot be opened ReadWrite.
+missing_reason(Path) ->
+    case file:read_file_info(pth(Path)) of
+        {ok, Info} when element(3, Info) =:= directory -> 'IsDirectory';
+        {ok, _} -> {'Other', <<"einval">>};
+        Failed -> element(2, result(Failed, none))
+    end.
 
 mode_flags('Read')      -> [read, binary];
 mode_flags('Write')     -> [write, binary];
@@ -400,17 +420,22 @@ read_rest(Dev, Acc) ->
 %% error, or standard input.
 handle_put(H, Content) when is_binary(Content) -> handle_put(H, {'Binary', Content});
 handle_put({'FileHandle', stdout, _}, {'Binary', Bin}) ->
-    kex_io:print_binary(Bin), {'Ok', 'Kex.Unit'};
+    kex_io:print_binary(Bin), {'Ok', {}};
 handle_put({'FileHandle', stderr, _}, {'Binary', Bin}) ->
-    kex_io:print_error_binary(Bin), {'Ok', 'Kex.Unit'};
+    kex_io:print_error_binary(Bin), {'Ok', {}};
 handle_put({'FileHandle', mock, Path}, {'Binary', Bin}) ->
-    mock_append(Path, Bin), {'Ok', 'Kex.Unit'};
-handle_put({'FileHandle', Dev, _}, {'Binary', Bin}) when Dev =/= stdin ->
+    mock_append(Path, Bin), {'Ok', {}};
+handle_put({'FileHandle', stdin, _}, _) -> {'Error', {'WriteFailed', <<"ebadf">>}};
+handle_put({'FileHandle', Dev, _}, {'Binary', Bin}) ->
     case file:write(Dev, Bin) of
-        ok -> {'Ok', 'Kex.Unit'};
-        _ -> {'Error', 'WriteFailed'}
+        ok -> {'Ok', {}};
+        %% A closed device: its io server has gone.
+        {error, terminated} -> {'Error', {'WriteFailed', <<"closed">>}};
+        {error, Reason} when is_atom(Reason) ->
+            {'Error', {'WriteFailed', atom_to_binary(Reason)}};
+        _ -> {'Error', {'WriteFailed', <<"eio">>}}
     end;
-handle_put(_, _) -> {'Error', 'WriteFailed'}.
+handle_put(_, _) -> {'Error', {'WriteFailed', <<"einval">>}}.
 
 %% getChunk(Limit) → Result<Binary?, ReadError>: up to Limit bytes, None at
 %% the end. Standard input answers a line at a time, newline included, so an
@@ -481,12 +506,12 @@ handle_seek({'FileHandle', Std, _}, _) when Std =:= stdout; Std =:= stderr; Std 
     {'Error', 'ReadFailed'};
 handle_seek({'FileHandle', Dev, _}, Offset) when Dev =/= mock, is_integer(Offset), Offset >= 0 ->
     case file:position(Dev, {bof, Offset}) of
-        {ok, _} -> {'Ok', 'Kex.Unit'};
+        {ok, _} -> {'Ok', {}};
         {error, _} -> {'Error', 'ReadFailed'}
     end;
 handle_seek({'FileHandle', mock, Path}, Offset) when is_integer(Offset), Offset >= 0 ->
     set_mock_pos(Path, Offset),
-    {'Ok', 'Kex.Unit'};
+    {'Ok', {}};
 handle_seek(_, _) -> {'Error', 'ReadFailed'}.
 
 %% reset → Result<Void, ReadError>. The same as seek(0).
@@ -542,20 +567,21 @@ basename(P)  -> to_bin(filename:basename(pth(P))).
 dirname(P)   -> to_bin(filename:dirname(pth(P))).
 extension(P) -> to_bin(filename:extension(pth(P))).
 join(A, B)   -> to_bin(filename:join(pth(A), pth(B))).
-absolute(P)  -> {'Just', to_bin(filename:absname(pth(P)))}.
+absolute(P)  -> {'Ok', to_bin(filename:absname(pth(P)))}.
 
-%% FS.File.canonical(path) → Ok(canonical) | Error(ReadFailed(path)): the
-%% absolute path with every `.`, `..` and symlink resolved, like realpath(3).
-%% Fails when any component does not exist or a link chain loops (#334).
+%% FS.File.canonical(path) → Ok(canonical) | Error(ReadFailed(path, reason)):
+%% the absolute path with every `.`, `..` and symlink resolved, like
+%% realpath(3). Fails when any component does not exist or a link chain loops
+%% (#334).
 canonical(P) ->
     Path = pth(P),
     case real_walk(filename:split(filename:absname(Path)), [], 0) of
         {ok, Parts} -> {'Ok', to_bin(filename:join(Parts))};
-        error -> {'Error', {'ReadFailed', Path}}
+        {error, Reason} -> {'Error', {'ReadFailed', Path, reason(Reason)}}
     end.
 
 %% Done holds the resolved components so far, innermost first.
-real_walk(_, _, Hops) when Hops > 40 -> error;
+real_walk(_, _, Hops) when Hops > 40 -> {error, eloop};
 real_walk([], Done, _) -> {ok, lists:reverse(Done)};
 real_walk([<<".">> | Rest], Done, Hops) -> real_walk(Rest, Done, Hops);
 real_walk([<<"..">> | Rest], [Root], Hops) -> real_walk(Rest, [Root], Hops);
@@ -568,8 +594,10 @@ real_walk([Part | Rest], Done, Hops) ->
             Parent = filename:join(lists:reverse(Done)),
             Resolved = filename:split(to_bin(filename:absname(Target, Parent))),
             real_walk(Resolved ++ Rest, [], Hops + 1);
+        %% A component past a regular file is ENOTDIR, as realpath says.
+        {ok, Info} when element(3, Info) =/= directory, Rest =/= [] -> {error, enotdir};
         {ok, _} -> real_walk(Rest, [Part | Done], Hops);
-        _ -> error
+        Failed -> Failed
     end.
 
 %% FS.File.symlink?(path): true for a symlink, dangling or not (lstat).
@@ -579,7 +607,7 @@ real_walk([Part | Rest], Done, Hops) ->
         _ -> false
     end.
 
-%% info(Path) -> Just({Kind, Size, ModifiedEpochSeconds}) | None, from one
+%% info(Path) -> Ok({Kind, Size, ModifiedEpochSeconds}) | Error(reason), from one
 %% lstat: a symlink is reported as itself, not as what it points at. `raw`
 %% skips the file server, which matters to a caller stat-ing every entry of a
 %% tree (kexhq/kex#401). A mocked file is a regular file, modified at the
@@ -590,10 +618,10 @@ info(Path) ->
             case file:read_link_info(pth(Path), [{time, posix}, raw]) of
                 {ok, Info} ->
                     %% #file_info: size is index 2, type 3, mtime 6.
-                    {'Just', {info_kind(element(3, Info)), element(2, Info), element(6, Info)}};
-                _ -> 'None'
+                    {'Ok', {info_kind(element(3, Info)), element(2, Info), element(6, Info)}};
+                Failed -> result(Failed, none)
             end;
-        C -> {'Just', {file, byte_size(C), 0}}
+        C -> {'Ok', {file, byte_size(C), 0}}
     end.
 
 info_kind(regular) -> file;
@@ -651,78 +679,64 @@ strip_sep(Path) ->
 dir_create(P) ->
     Path = pth(P),
     case mocked_dir(Path) of
-        true -> true;
-        false ->
-            case filelib:ensure_path(Path) of
-                ok -> true;
-                _  -> false
-            end
+        true -> {'Ok', {}};
+        false -> unit_result(filelib:ensure_path(Path))
     end.
 
+%% An empty directory only. OTP reports a directory with entries as EEXIST,
+%% which rmdir(2) may also use for it, so that is NotEmpty here.
 dir_delete(P) ->
     Path = pth(P),
     case mocked_dir(Path) of
         true ->
             put(kex_mock_dirs, lists:delete(Path, plist(kex_mock_dirs))),
-            true;
+            {'Ok', {}};
         false ->
             case file:del_dir(Path) of
-                ok -> true;
-                _  -> false
+                {error, eexist} -> {'Error', 'NotEmpty'};
+                Answer -> unit_result(Answer)
             end
     end.
 
 %% Only a directory tree: file:del_dir_r would delete a plain file too, so a
-%% file, a symlink or a missing path answers false without touching it.
+%% file or a symlink answers ENOTDIR without touching it.
 dir_delete_all(P) ->
     Path = pth(P),
-    case file:read_link_info(Path) of
+    case file:read_link_info(Path, [raw]) of
         {ok, Info} when element(3, Info) =:= directory ->  %% #file_info.type
-            case file:del_dir_r(Path) of
-                ok -> true;
-                _  -> false
-            end;
-        _ -> false
+            unit_result(file:del_dir_r(Path));
+        {ok, _} -> {'Error', reason(enotdir)};
+        Failed -> result(Failed, none)
     end.
 
-%% list/files/directories → Just([String]) | 'None'. Mocked directories list
-%% their registered direct children.
+%% list/files/directories → Ok([String]) | Error(reason). Mocked directories
+%% list their registered direct children.
 dir_list(P) ->
     case mocked_dir(P) of
         true ->
-            {'Just', mock_children(P, plist(kex_mock_files)) ++
-                     mock_children(P, plist(kex_mock_dirs))};
-        false ->
-            case file:list_dir(pth(P)) of
-                {ok, Names} -> {'Just', lists:sort([to_bin(N) || N <- Names])};
-                _           -> 'None'
-            end
+            {'Ok', mock_children(P, plist(kex_mock_files)) ++
+                   mock_children(P, plist(kex_mock_dirs))};
+        false -> dir_entries(pth(P), fun(_) -> true end)
     end.
 
 dir_files(P) ->
     case mocked_dir(P) of
-        true -> {'Just', mock_children(P, plist(kex_mock_files))};
-        false ->
-            Dir = pth(P),
-            case file:list_dir(Dir) of
-                {ok, Names} ->
-                    {'Just', lists:sort([to_bin(N) || N <- Names,
-                        filelib:is_regular(filename:join(Dir, N))])};
-                _ -> 'None'
-            end
+        true -> {'Ok', mock_children(P, plist(kex_mock_files))};
+        false -> dir_entries(pth(P), fun filelib:is_regular/1)
     end.
 
 dir_directories(P) ->
     case mocked_dir(P) of
-        true -> {'Just', mock_children(P, plist(kex_mock_dirs))};
-        false ->
-            Dir = pth(P),
-            case file:list_dir(Dir) of
-                {ok, Names} ->
-                    {'Just', lists:sort([to_bin(N) || N <- Names,
-                        filelib:is_dir(filename:join(Dir, N))])};
-                _ -> 'None'
-            end
+        true -> {'Ok', mock_children(P, plist(kex_mock_dirs))};
+        false -> dir_entries(pth(P), fun filelib:is_dir/1)
+    end.
+
+%% The sorted names in Dir whose full path passes Keep.
+dir_entries(Dir, Keep) ->
+    case file:list_dir(Dir) of
+        {ok, Names} ->
+            {'Ok', lists:sort([to_bin(N) || N <- Names, Keep(filename:join(Dir, N))])};
+        Failed -> result(Failed, none)
     end.
 
 %% Direct children of a mocked dir among the registered paths, as basenames.

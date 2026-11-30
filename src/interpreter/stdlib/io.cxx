@@ -1,5 +1,6 @@
 #include "../evaluator.hxx"
 #include "../../common/color.hxx"
+#include "../../common/utf8.hxx"
 #include <iostream>
 
 #ifdef __EMSCRIPTEN__
@@ -363,16 +364,21 @@ auto Evaluator::registerIOBuiltins() -> void {
                 m_mockIOInputLines.pop_front();
                 return Value::just(Value::string("\n"));
             }
-            char c = front[0];
-            front.erase(0, 1);
-            return Value::just(Value::string(std::string(1, c)));
+            // A character, not a byte: the whole UTF-8 sequence, as BEAM's
+            // io:get_chars answers it.
+            const auto width = utf8::sequenceLength(front, 0);
+            auto character = front.substr(0, width);
+            front.erase(0, width);
+            return Value::just(Value::string(std::move(character)));
         }
 #ifdef __EMSCRIPTEN__
         switch (browserBufferLine()) {
             case ReadKind::Eof: return Value::none();
             case ReadKind::Line: {
-                auto character = browserInputBuffer().substr(0, 1);
-                browserInputBuffer().erase(0, 1);
+                auto& buffer = browserInputBuffer();
+                const auto width = buffer.empty() ? 1 : utf8::sequenceLength(buffer, 0);
+                auto character = buffer.substr(0, width);
+                buffer.erase(0, width);
                 return Value::just(Value::string(character));
             }
             case ReadKind::NoReader: break; // Node, where stdin works as it always has.
@@ -381,7 +387,20 @@ auto Evaluator::registerIOBuiltins() -> void {
         int c = std::cin.get();
         if (c == EOF)
             return Value::none();
-        return Value::just(Value::string(std::string(1, static_cast<char>(c))));
+        std::string character(1, static_cast<char>(c));
+        const auto lead = static_cast<unsigned char>(c);
+        const std::size_t width = lead < 0x80             ? 1
+                                  : (lead & 0xE0) == 0xC0 ? 2
+                                  : (lead & 0xF0) == 0xE0 ? 3
+                                  : (lead & 0xF8) == 0xF0 ? 4
+                                                          : 1;
+        // The rest of the sequence, stopping at a byte that does not continue
+        // it, which stays unread.
+        while (character.size() < width && std::cin.peek() != EOF &&
+               (std::cin.peek() & 0xC0) == 0x80) {
+            character += static_cast<char>(std::cin.get());
+        }
+        return Value::just(Value::string(std::move(character)));
     });
 
     // ── Mock.IO ──────────────────────────────────────────────────────

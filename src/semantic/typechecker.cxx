@@ -2553,6 +2553,15 @@ auto TypeChecker::constructorResultType(
     if (!scope.empty() && !found) {
         return nullptr;
     }
+    // A spelling constructors of several arities share (the prelude's
+    // `WriteFailed(reason)` and FS's `WriteFailed(path, reason)`): the one
+    // found by name alone, but taking another number of values, is not the
+    // one meant. Left to the imported-constructor lookup, which matches the
+    // count.
+    if (found && scope.empty() && found->payloadTypes.size() != argTypes.size() &&
+        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name)) {
+        return nullptr;
+    }
     if (!found) {
         // A payload constructor whose spelling two ADTs share (`Text(s)`):
         // its ADT is the one in scope.

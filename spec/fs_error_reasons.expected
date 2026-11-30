@@ -1,0 +1,44 @@
+read missing: ReadFailed NotFound
+read directory: ReadFailed IsDirectory
+read bytes of directory: ReadFailed IsDirectory
+read past a file: ReadFailed Other("enotdir")
+read denied: ReadFailed PermissionDenied
+open missing: OpenFailed NotFound
+open directory: OpenFailed IsDirectory
+open missing read-write: OpenFailed NotFound
+lines missing: ReadFailed NotFound
+feed missing: ReadFailed NotFound
+size missing: ReadFailed NotFound
+size directory: ReadFailed IsDirectory
+info missing: ReadFailed NotFound
+canonical missing: ReadFailed NotFound
+write into missing directory: WriteFailed NotFound
+write onto directory: WriteFailed IsDirectory
+write into locked: WriteFailed PermissionDenied
+append onto directory: WriteFailed IsDirectory
+append past a file: WriteFailed Other("enotdir")
+delete missing: DeleteFailed NotFound
+delete directory: DeleteFailed IsDirectory
+directory still there: true
+copy missing: CopyFailed NotFound
+copy directory: CopyFailed IsDirectory
+copy onto directory: CopyFailed IsDirectory
+rename missing: RenameFailed NotFound
+rename onto directory: RenameFailed IsDirectory
+mode missing: ModeFailed NotFound
+mode out of range: ModeFailed Other("einval")
+create over a file: CreateFailed Exists
+create past a file: CreateFailed Other("enotdir")
+create existing: ok
+delete full directory: DeleteFailed NotEmpty
+delete file as directory: DeleteFailed Other("enotdir")
+delete missing directory: DeleteFailed NotFound
+deleteAll file: DeleteFailed Other("enotdir")
+deleteAll missing: DeleteFailed NotFound
+list missing: ReadFailed NotFound
+list file: ReadFailed Other("enotdir")
+files missing: ReadFailed NotFound
+directories file: ReadFailed Other("enotdir")
+list locked: ReadFailed PermissionDenied
+matched NotFound
+true

@@ -18,8 +18,8 @@ main do
   IO.printLine(describe(Shades.Tint(3)))
   IO.printLine(describe(Shades.Dark))
   match FS.File.read("/nonexistent/kex-spec") do
-    Error(FS.ReadFailed(_)) => IO.printLine("read failed")
-    Error(FS.OpenFailed(_)) => IO.printLine("open failed")
+    Error(FS.ReadFailed(_, FS.NotFound)) => IO.printLine("read failed")
+    Error(FS.OpenFailed(_, _)) => IO.printLine("open failed")
     _ => IO.printLine("other")
   end
 end

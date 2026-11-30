@@ -1,11 +1,15 @@
 #include <algorithm>
+#include <cerrno>
 #include "../evaluator.hxx"
 #include "../../common/string_utils.hxx"
 #include "../../common/utf8.hxx"
+#include "../../common/well_known.hxx"
 #include "lazy.hxx"
 #include <filesystem>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <sstream>
 #include <iostream>
@@ -73,9 +77,104 @@ static auto optionalTextReadResult(std::optional<std::string> text) -> ValuePtr 
     return Value::ok(Value::just(Value::string(std::move(*text))));
 }
 
+// The POSIX name of an errno value, lowercase, as BEAM's file module reports
+// it (`enotdir`), so FS.Other carries the same text on both backends.
+static auto errnoName(int code) -> std::string {
+    static const std::pair<int, const char*> names[] = {
+        {ENOENT, "enoent"},
+        {EACCES, "eacces"},
+        {EPERM, "eperm"},
+        {EISDIR, "eisdir"},
+        {EEXIST, "eexist"},
+        {ENOTEMPTY, "enotempty"},
+        {ENOTDIR, "enotdir"},
+        {ELOOP, "eloop"},
+        {ENAMETOOLONG, "enametoolong"},
+        {EXDEV, "exdev"},
+        {EBUSY, "ebusy"},
+        {EROFS, "erofs"},
+        {ENOSPC, "enospc"},
+#ifdef EDQUOT
+        {EDQUOT, "edquot"},
+#endif
+        {EFBIG, "efbig"},
+        {EMFILE, "emfile"},
+        {ENFILE, "enfile"},
+        {EMLINK, "emlink"},
+        {EINVAL, "einval"},
+        {EBADF, "ebadf"},
+        {EPIPE, "epipe"},
+        {EIO, "eio"},
+        {ETXTBSY, "etxtbsy"},
+        {ENXIO, "enxio"},
+        {ENODEV, "enodev"},
+        {EAGAIN, "eagain"},
+        {EINTR, "eintr"},
+        {ENOMEM, "enomem"},
+        {EFAULT, "efault"},
+        {ESPIPE, "espipe"},
+        {EOVERFLOW, "eoverflow"},
+    };
+    for (const auto& [value, name] : names) {
+        if (value == code) {
+            return name;
+        }
+    }
+    return "eio";
+}
+
+// Why a filesystem operation failed, as an FS.FileErrorReason. The same
+// mapping as `reason/1` in runtime/src/kex_file.erl.
+static auto fileErrorReason(int code) -> ValuePtr {
+    switch (code) {
+        case ENOENT: return Value::variant("NotFound", "FileErrorReason");
+        case EACCES:
+        case EPERM: return Value::variant("PermissionDenied", "FileErrorReason");
+        case EISDIR: return Value::variant("IsDirectory", "FileErrorReason");
+        case EEXIST: return Value::variant("Exists", "FileErrorReason");
+        case ENOTEMPTY: return Value::variant("NotEmpty", "FileErrorReason");
+        default:
+            return Value::variant("Other", "FileErrorReason", {Value::string(errnoName(code))});
+    }
+}
+
+static auto fileErrorReason(const std::error_code& ec) -> ValuePtr {
+    return fileErrorReason(ec.value() ? ec.value() : EIO);
+}
+
+// The errno a failed fstream open left behind. A stream does not keep it,
+// so the caller clears errno first; when the library left it clear, a stat
+// of the path tells the commonest cases apart.
+static auto openErrno(const std::string& path) -> int {
+    if (errno) {
+        return errno;
+    }
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+        return errno ? errno : ENOENT;
+    }
+    return S_ISDIR(info.st_mode) ? EISDIR : EACCES;
+}
+
+// A FileError variant for `path` with its reason.
+static auto fileError(const char* tag, const std::string& path, ValuePtr reason) -> ValuePtr {
+    return Value::error(Value::variant(tag, "FileError", {Value::string(path), std::move(reason)}));
+}
+
+// Ok(()) or Error(reason) from a std::filesystem error code.
+static auto unitResult(const std::error_code& ec) -> ValuePtr {
+    return ec ? Value::error(fileErrorReason(ec)) : Value::ok(Value::tuple({}));
+}
+
 // A failed FS.File.write / writeBytes, naming the path it failed on.
-static auto writeFailed(const std::string& path) -> ValuePtr {
-    return Value::error(Value::variant("WriteFailed", "FileError", {Value::string(path)}));
+static auto writeFailed(const std::string& path, int code) -> ValuePtr {
+    return fileError("WriteFailed", path, fileErrorReason(code));
+}
+
+// A failed handle write: WriteError's reason text, as BEAM's handle_put
+// gives it.
+static auto handleWriteFailed(const std::string& reason) -> ValuePtr {
+    return Value::error(Value::variant("WriteFailed", "WriteError", {Value::string(reason)}));
 }
 
 // A directory opens as an fstream on Linux and only fails at the first read,
@@ -192,17 +291,12 @@ auto Evaluator::registerFileBuiltins() -> void {
         std::shared_ptr<std::fstream> fs;
         if (!isMocked) {
             if (isDirectoryPath(path)) {
-                auto fileError = std::make_shared<Value>();
-                fileError->data =
-                    VariantValue{"OpenFailed", "FileError", {Value::string(path)}, {}, {}};
-                return Value::error(fileError);
+                return fileError("OpenFailed", path, fileErrorReason(EISDIR));
             }
+            errno = 0;
             fs = std::make_shared<std::fstream>(path, *flags | std::ios::binary);
             if (!fs->is_open()) {
-                auto fileError = std::make_shared<Value>();
-                fileError->data =
-                    VariantValue{"OpenFailed", "FileError", {Value::string(path)}, {}, {}};
-                return Value::error(fileError);
+                return fileError("OpenFailed", path, fileErrorReason(openErrno(path)));
             }
         } else {
             fs = std::make_shared<std::fstream>();
@@ -477,13 +571,12 @@ auto Evaluator::registerFileBuiltins() -> void {
     // String is its UTF-8 bytes. The write that reports failure: a closed
     // handle, a device error, or standard input.
     reg("FileHandle.put", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        auto failed = [] { return Value::error(Value::variant("WriteFailed", "WriteError")); };
         if (args.size() < 2) {
-            return failed();
+            return handleWriteFailed("einval");
         }
         auto* h = std::get_if<FileHandleValue>(&args[0]->data);
         if (!h) {
-            return failed();
+            return handleWriteFailed("einval");
         }
         std::string bytes;
         if (auto* value = std::get_if<BinaryValue>(&args[1]->data)) {
@@ -491,7 +584,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         } else if (auto* text = std::get_if<StringValue>(&args[1]->data)) {
             bytes = text->value;
         } else {
-            return failed();
+            return handleWriteFailed("einval");
         }
         if (h->path == kStdoutPath || h->path == kStderrPath) {
             if (m_mockIO) {
@@ -501,23 +594,24 @@ auto Evaluator::registerFileBuiltins() -> void {
             } else {
                 std::cerr.write(bytes.data(), bytes.size());
             }
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (h->path == kStdinPath) {
-            return failed();
+            return handleWriteFailed("ebadf");
         }
         if (auto it = m_mockFiles.find(h->path); it != m_mockFiles.end()) {
             it->second.append(bytes);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
-            return failed();
+            return handleWriteFailed("closed");
         }
+        errno = 0;
         h->stream->write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         if (h->stream->bad()) {
-            return failed();
+            return handleWriteFailed(errnoName(errno ? errno : EIO));
         }
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // handle.getChunk(limit) -> Result<Binary?, ReadError>: up to +limit+
@@ -647,7 +741,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         const auto pos = static_cast<size_t>(offset->value);
         if (m_mockFiles.count(h->path)) {
             setMockCursor(h->path, pos);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
             return readError("ReadFailed");
@@ -658,7 +752,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         h->stream->clear();
         h->stream->seekg(static_cast<std::streamoff>(pos));
         h->stream->seekp(static_cast<std::streamoff>(pos));
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // handle.reset -> Result<Void, ReadError>
@@ -675,7 +769,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         }
         if (m_mockFiles.count(h->path)) {
             setMockCursor(h->path, 0);
-            return Value::ok(Value::unit());
+            return Value::ok(Value::tuple({}));
         }
         if (!h->stream || !h->stream->is_open()) {
             return readError("ReadFailed");
@@ -683,7 +777,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         h->stream->clear();
         h->stream->seekg(0);
         h->stream->seekp(0);
-        return Value::ok(Value::unit());
+        return Value::ok(Value::tuple({}));
     });
 
     // Public FileHandle spellings are Kex methods; these aliases keep their
@@ -715,8 +809,13 @@ auto Evaluator::registerFileBuiltins() -> void {
             // there is nothing to read from stdout or stderr.
             auto feed = m_intrinsicEnv->get("File.feed");
             auto* function = feed ? std::get_if<FunctionValue>(&feed->data) : nullptr;
-            return function && function->native ? function->native({Value::string(handle->path)})
-                                                : Value::none();
+            auto fed = function && function->native
+                           ? function->native({Value::string(handle->path)})
+                           : nullptr;
+            auto* answer = fed ? std::get_if<VariantValue>(&fed->data) : nullptr;
+            return answer && answer->tag == kex::names::kOkConstructor && !answer->args.empty()
+                       ? Value::just(answer->args[0])
+                       : Value::none();
         }
         auto stream = handle->stream;
         return Value::just(lazy::feedValue([stream]() -> ValuePtr {
@@ -730,134 +829,113 @@ auto Evaluator::registerFileBuiltins() -> void {
 
     // File.read(path) -> Result<String, FileError>
     reg("File.read", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::error(Value::variant("ReadFailed", "FileError", {Value::string("")}));
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::error(Value::variant("ReadFailed", "FileError", {Value::string("")}));
-        }
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
         auto finish = [&](std::string content) -> ValuePtr {
             if (auto offset = utf8::invalidOffset(content)) {
                 return Value::error(
                     Value::variant(
                         "InvalidUtf8", "FileError",
-                        {Value::string(pathStr->value),
-                         Value::integer(static_cast<int64_t>(*offset))}));
+                        {Value::string(path), Value::integer(static_cast<int64_t>(*offset))}));
             }
             return Value::ok(Value::string(std::move(content)));
         };
-        if (auto mocked = mockFileContent(pathStr->value)) {
+        if (auto mocked = mockFileContent(path)) {
             return finish(*mocked);
         }
-        if (isDirectoryPath(pathStr->value)) {
-            return Value::error(
-                Value::variant("ReadFailed", "FileError", {Value::string(pathStr->value)}));
+        if (isDirectoryPath(path)) {
+            return fileError("ReadFailed", path, fileErrorReason(EISDIR));
         }
-        std::ifstream file(pathStr->value, std::ios::binary);
+        errno = 0;
+        std::ifstream file(path, std::ios::binary);
         if (!file.is_open()) {
-            return Value::error(
-                Value::variant("ReadFailed", "FileError", {Value::string(pathStr->value)}));
+            return fileError("ReadFailed", path, fileErrorReason(openErrno(path)));
         }
         std::ostringstream buf;
         buf << file.rdbuf();
         if (file.bad()) {
-            return Value::error(
-                Value::variant("ReadFailed", "FileError", {Value::string(pathStr->value)}));
+            return fileError("ReadFailed", path, fileErrorReason(errno ? errno : EIO));
         }
         return finish(buf.str());
     });
 
     reg("File.readBytes", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        auto* path = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
-        const auto name = path ? path->value : std::string{};
-        if (!path) {
-            return Value::error(Value::variant("ReadFailed", "FileError", {Value::string(name)}));
-        }
+        const auto name = args.empty() ? std::string{} : args[0]->toString();
         if (auto mocked = mockFileContent(name)) {
             return Value::ok(Value::binary({mocked->begin(), mocked->end()}));
         }
         if (isDirectoryPath(name)) {
-            return Value::error(Value::variant("ReadFailed", "FileError", {Value::string(name)}));
+            return fileError("ReadFailed", name, fileErrorReason(EISDIR));
         }
+        errno = 0;
         std::ifstream file(name, std::ios::binary);
         if (!file) {
-            return Value::error(Value::variant("ReadFailed", "FileError", {Value::string(name)}));
+            return fileError("ReadFailed", name, fileErrorReason(openErrno(name)));
         }
         std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(file), {});
-        return file.bad()
-                   ? Value::error(Value::variant("ReadFailed", "FileError", {Value::string(name)}))
-                   : Value::ok(Value::binary(std::move(bytes)));
+        return file.bad() ? fileError("ReadFailed", name, fileErrorReason(errno ? errno : EIO))
+                          : Value::ok(Value::binary(std::move(bytes)));
     });
 
+    // Writes `bytes` to `path`, replacing it or adding to its end, and
+    // answers the errno it failed with, or 0.
+    auto writeFile = [](const std::string& path, const std::string& bytes, bool append) -> int {
+        if (isDirectoryPath(path)) {
+            return EISDIR;
+        }
+        errno = 0;
+        std::ofstream file(path, std::ios::binary | (append ? std::ios::app : std::ios::trunc));
+        if (!file.is_open()) {
+            return openErrno(path);
+        }
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        file.flush();
+        return file ? 0 : (errno ? errno : EIO);
+    };
+
     // File.writeBytes(path, bytes) -> Result<Void, FileError>
-    reg("File.writeBytes", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 2) {
-            return writeFailed("");
-        }
-        auto* path = std::get_if<StringValue>(&args[0]->data);
-        if (!path) {
-            return writeFailed("");
-        }
-        auto* value = std::get_if<BinaryValue>(&args[1]->data);
+    reg("File.writeBytes", [this, writeFile](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        auto* value = args.size() < 2 ? nullptr : std::get_if<BinaryValue>(&args[1]->data);
         if (!value) {
-            return writeFailed(path->value);
+            return writeFailed(path, EINVAL);
         }
         const std::string bytes(value->bytes.begin(), value->bytes.end());
-        if (m_mockFiles.count(path->value)) {
-            m_mockFiles[path->value] = bytes;
-            return Value::ok(Value::unit());
+        if (m_mockFiles.count(path)) {
+            m_mockFiles[path] = bytes;
+            return Value::ok(Value::tuple({}));
         }
-        std::ofstream file(path->value, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            return writeFailed(path->value);
-        }
-        file.write(bytes.data(), bytes.size());
-        return file ? Value::ok(Value::unit()) : writeFailed(path->value);
+        const int failure = writeFile(path, bytes, false);
+        return failure ? writeFailed(path, failure) : Value::ok(Value::tuple({}));
     });
 
     // File.write(path, content) -> Result<Void, FileError>
-    reg("File.write", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    reg("File.write", [this, writeFile](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
         if (args.size() < 2) {
-            return writeFailed("");
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return writeFailed("");
+            return writeFailed(path, EINVAL);
         }
         std::string content = args[1]->toString();
-        if (m_mockFiles.count(pathStr->value)) {
-            m_mockFiles[pathStr->value] = content;
-            return Value::ok(Value::unit());
+        if (m_mockFiles.count(path)) {
+            m_mockFiles[path] = content;
+            return Value::ok(Value::tuple({}));
         }
-        std::ofstream file(pathStr->value, std::ios::binary | std::ios::trunc);
-        if (!file.is_open()) {
-            return writeFailed(pathStr->value);
-        }
-        file << content;
-        return file ? Value::ok(Value::unit()) : writeFailed(pathStr->value);
+        const int failure = writeFile(path, content, false);
+        return failure ? writeFailed(path, failure) : Value::ok(Value::tuple({}));
     });
 
-    // File.append(path, content) -> Bool
-    reg("File.append", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    // File.append(path, content) -> Result<Void, FileErrorReason>
+    reg("File.append", [this, writeFile](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
-            return Value::boolean(false);
+            return Value::error(fileErrorReason(EINVAL));
         }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::boolean(false);
-        }
+        const auto path = args[0]->toString();
         std::string content = args[1]->toString();
-        if (m_mockFiles.count(pathStr->value)) {
-            m_mockFiles[pathStr->value] += content;
-            return Value::boolean(true);
+        if (m_mockFiles.count(path)) {
+            m_mockFiles[path] += content;
+            return Value::ok(Value::tuple({}));
         }
-        std::ofstream file(pathStr->value, std::ios::binary | std::ios::app);
-        if (!file.is_open()) {
-            return Value::boolean(false);
-        }
-        file << content;
-        return Value::boolean(static_cast<bool>(file));
+        const int failure = writeFile(path, content, true);
+        return failure ? Value::error(fileErrorReason(failure)) : Value::ok(Value::tuple({}));
     });
 
     // File.exists?(path) -> Bool  /  File.file?(path) -> Bool
@@ -896,85 +974,84 @@ auto Evaluator::registerFileBuiltins() -> void {
         return Value::boolean(std::filesystem::is_directory(pathStr->value, ec));
     });
 
-    // File.delete(path) -> Bool
+    // File.delete(path) -> Result<Void, FileErrorReason>. Only a file: a
+    // directory is refused as IsDirectory, as BEAM refuses it, where
+    // std::filesystem::remove would delete an empty one.
     reg("File.delete", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::boolean(false);
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::boolean(false);
-        }
-        if (m_mockFiles.count(pathStr->value)) {
-            m_mockFiles.erase(pathStr->value);
-            m_mockFiles.erase("__mock_pos__" + pathStr->value);
-            return Value::boolean(true);
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (m_mockFiles.count(path)) {
+            m_mockFiles.erase(path);
+            m_mockFiles.erase("__mock_pos__" + path);
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
-        bool removed = std::filesystem::remove(pathStr->value, ec);
-        return Value::boolean(removed && !ec);
+        if (std::filesystem::is_directory(std::filesystem::symlink_status(path, ec))) {
+            return Value::error(fileErrorReason(EISDIR));
+        }
+        return ::unlink(path.c_str()) == 0 ? Value::ok(Value::tuple({}))
+                                           : Value::error(fileErrorReason(errno));
     });
 
-    // File.copy(src, dst) -> Bool
+    // File.copy(src, dst) -> Result<Void, FileErrorReason>
     reg("File.copy", [this](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
-            return Value::boolean(false);
+            return Value::error(fileErrorReason(EINVAL));
         }
-        auto* src = std::get_if<StringValue>(&args[0]->data);
-        auto* dst = std::get_if<StringValue>(&args[1]->data);
-        if (!src || !dst) {
-            return Value::boolean(false);
-        }
-        auto srcMock = m_mockFiles.find(src->value);
+        const auto src = args[0]->toString();
+        const auto dst = args[1]->toString();
+        auto srcMock = m_mockFiles.find(src);
         if (srcMock != m_mockFiles.end()) {
-            m_mockFiles[dst->value] = srcMock->second;
-            return Value::boolean(true);
+            m_mockFiles[dst] = srcMock->second;
+            return Value::ok(Value::tuple({}));
+        }
+        // Only regular files copy; std::filesystem reports a directory at
+        // either end as "not supported", where BEAM says EISDIR.
+        struct stat info{};
+        if (::stat(src.c_str(), &info) != 0) {
+            return Value::error(fileErrorReason(errno));
+        }
+        if (S_ISDIR(info.st_mode) || isDirectoryPath(dst)) {
+            return Value::error(fileErrorReason(EISDIR));
         }
         std::error_code ec;
-        std::filesystem::copy_file(
-            src->value, dst->value, std::filesystem::copy_options::overwrite_existing, ec);
-        return Value::boolean(!ec);
+        std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+        return unitResult(ec);
     });
 
-    // File.rename(src, dst) -> Bool
+    // File.rename(src, dst) -> Result<Void, FileErrorReason>
     reg("File.rename", [this](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
-            return Value::boolean(false);
+            return Value::error(fileErrorReason(EINVAL));
         }
-        auto* src = std::get_if<StringValue>(&args[0]->data);
-        auto* dst = std::get_if<StringValue>(&args[1]->data);
-        if (!src || !dst) {
-            return Value::boolean(false);
-        }
-        auto srcMock = m_mockFiles.find(src->value);
+        const auto src = args[0]->toString();
+        const auto dst = args[1]->toString();
+        auto srcMock = m_mockFiles.find(src);
         if (srcMock != m_mockFiles.end()) {
-            m_mockFiles[dst->value] = std::move(srcMock->second);
+            m_mockFiles[dst] = std::move(srcMock->second);
             m_mockFiles.erase(srcMock);
-            return Value::boolean(true);
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
-        std::filesystem::rename(src->value, dst->value, ec);
-        return Value::boolean(!ec);
+        std::filesystem::rename(src, dst, ec);
+        return unitResult(ec);
     });
 
-    // File.changeMode(path, mode) -> Bool  (chmod with a numeric mode)
+    // File.changeMode(path, mode) -> Result<Void, FileErrorReason>  (chmod
+    // with a numeric mode; one outside 0..0o7777 is EINVAL)
     reg("File.changeMode", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.size() < 2) {
-            return Value::boolean(false);
+        auto* mode = args.size() < 2 ? nullptr : std::get_if<IntValue>(&args[1]->data);
+        if (!mode || mode->value < 0 || mode->value > 07777) {
+            return Value::error(fileErrorReason(EINVAL));
         }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        auto* mode = std::get_if<IntValue>(&args[1]->data);
-        if (!pathStr || !mode || mode->value < 0 || mode->value > 07777) {
-            return Value::boolean(false);
-        }
-        if (m_mockFiles.count(pathStr->value)) {
-            return Value::boolean(true);
+        const auto path = args[0]->toString();
+        if (m_mockFiles.count(path)) {
+            return Value::ok(Value::tuple({}));
         }
         std::error_code ec;
         std::filesystem::permissions(
-            pathStr->value, static_cast<std::filesystem::perms>(mode->value),
+            path, static_cast<std::filesystem::perms>(mode->value),
             std::filesystem::perm_options::replace, ec);
-        return Value::boolean(!ec);
+        return unitResult(ec);
     });
 
     // File.lines(path) -> [String]?
@@ -1005,7 +1082,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         return Value::just(Value::list(std::move(result)));
     });
 
-    // File.feed(path) -> Feed<String>?
+    // File.feed(path) -> Result<Feed<String>, FileErrorReason>
     //
     // A `Feed`, not a `Stream`, and read a line at a time off a handle held
     // open for the feed's lifetime — which is the whole point of the
@@ -1014,20 +1091,14 @@ auto Evaluator::registerFileBuiltins() -> void {
     // memory before returning. A one-shot feed is what a file honestly is:
     // reading consumes, and rewinding is not on offer.
     reg("File.feed", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
 
         // A mocked file is a string that is already resident, so there is
         // nothing to stream off disk — walk it as a feed anyway, so a test
         // sees the same consuming semantics the real thing has.
-        if (auto mocked = mockFileContent(pathStr->value)) {
+        if (auto mocked = mockFileContent(path)) {
             auto text = std::make_shared<std::istringstream>(*mocked);
-            return Value::just(lazy::feedValue([text]() -> ValuePtr {
+            return Value::ok(lazy::feedValue([text]() -> ValuePtr {
                 std::string line;
                 if (!std::getline(*text, line)) {
                     return nullptr;
@@ -1036,14 +1107,15 @@ auto Evaluator::registerFileBuiltins() -> void {
             }));
         }
 
-        if (isDirectoryPath(pathStr->value)) {
-            return Value::none();
+        if (isDirectoryPath(path)) {
+            return Value::error(fileErrorReason(EISDIR));
         }
-        auto file = std::make_shared<std::ifstream>(pathStr->value, std::ios::binary);
+        errno = 0;
+        auto file = std::make_shared<std::ifstream>(path, std::ios::binary);
         if (!file->is_open()) {
-            return Value::none();
+            return Value::error(fileErrorReason(openErrno(path)));
         }
-        return Value::just(lazy::feedValue([file]() -> ValuePtr {
+        return Value::ok(lazy::feedValue([file]() -> ValuePtr {
             // A file has an end: past the last line the feed is spent, not
             // producing None forever (issue #215). pullFeed latches on the
             // first null, so the handle closes with the last reference.
@@ -1055,25 +1127,20 @@ auto Evaluator::registerFileBuiltins() -> void {
         }));
     });
 
-    // File.size(path) -> Int?
+    // File.size(path) -> Result<Integer, FileErrorReason>
     reg("File.size", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (auto mocked = mockFileContent(path)) {
+            return Value::ok(Value::integer(static_cast<int64_t>(mocked->size())));
         }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
+        struct stat info{};
+        if (::stat(path.c_str(), &info) != 0) {
+            return Value::error(fileErrorReason(errno));
         }
-        auto mocked = mockFileContent(pathStr->value);
-        if (mocked) {
-            return Value::just(Value::integer(static_cast<int64_t>((*mocked).size())));
+        if (S_ISDIR(info.st_mode)) {
+            return Value::error(fileErrorReason(EISDIR));
         }
-        std::error_code ec;
-        auto sz = std::filesystem::file_size(pathStr->value, ec);
-        if (ec) {
-            return Value::none();
-        }
-        return Value::just(Value::integer(static_cast<int64_t>(sz)));
+        return Value::ok(Value::integer(static_cast<int64_t>(info.st_size)));
     });
 
     // File.basename(path) -> String
@@ -1126,22 +1193,16 @@ auto Evaluator::registerFileBuiltins() -> void {
         return Value::string((std::filesystem::path(base->value) / part->value).string());
     });
 
-    // File.absolute(path) -> String?
+    // File.absolute(path) -> Result<String, FileErrorReason>
     reg("File.absolute", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
         std::error_code ec;
-        auto abs = std::filesystem::absolute(pathStr->value, ec);
+        auto abs = std::filesystem::absolute(path, ec);
         if (ec) {
-            return Value::none();
+            return Value::error(fileErrorReason(ec));
         }
         auto canon = std::filesystem::weakly_canonical(abs, ec);
-        return Value::just(Value::string(ec ? abs.string() : canon.string()));
+        return Value::ok(Value::string(ec ? abs.string() : canon.string()));
     });
 
     // File.canonical(path) -> Result<String, FileError>: realpath(3), so every
@@ -1153,37 +1214,30 @@ auto Evaluator::registerFileBuiltins() -> void {
         if (!ec) {
             return Value::ok(Value::string(canon.string()));
         }
-        auto fileError = std::make_shared<Value>();
-        fileError->data = VariantValue{"ReadFailed", "FileError", {Value::string(path)}, {}, {}};
-        return Value::error(fileError);
+        return fileError("ReadFailed", path, fileErrorReason(ec));
     });
 
-    // File.info(path) -> ((Atom, Integer, Integer))?: kind, size and
-    // modification time in epoch seconds, from one lstat (kexhq/kex#401).
-    // Whole seconds, because that is all OTP's file_info reports on BEAM.
+    // File.info(path) -> Result<(Atom, Integer, Integer), FileErrorReason>:
+    // kind, size and modification time in epoch seconds, from one lstat
+    // (kexhq/kex#401). Whole seconds, because that is all OTP's file_info
+    // reports on BEAM.
     reg("File.info", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
-        if (auto mocked = mockFileContent(pathStr->value)) {
-            return Value::just(
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (auto mocked = mockFileContent(path)) {
+            return Value::ok(
                 Value::tuple(
                     {Value::atom("file"), Value::integer(static_cast<int64_t>(mocked->size())),
                      Value::integer(0)}));
         }
         struct stat info{};
-        if (::lstat(pathStr->value.c_str(), &info) != 0) {
-            return Value::none();
+        if (::lstat(path.c_str(), &info) != 0) {
+            return Value::error(fileErrorReason(errno));
         }
         const char* kind = S_ISREG(info.st_mode)   ? "file"
                            : S_ISDIR(info.st_mode) ? "directory"
                            : S_ISLNK(info.st_mode) ? "symlink"
                                                    : "other";
-        return Value::just(
+        return Value::ok(
             Value::tuple(
                 {Value::atom(kind), Value::integer(static_cast<int64_t>(info.st_size)),
                  Value::integer(static_cast<int64_t>(info.st_mtime))}));
@@ -1241,60 +1295,46 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
             std::filesystem::is_regular_file(pathStr->value, ec));
     });
 
-    // Directory.create(path) -> Bool  (creates including parents)
+    // Directory.create(path) -> Result<Void, FileErrorReason>  (creates
+    // including parents; a directory already there is fine, anything else
+    // there is Exists, as BEAM's filelib:ensure_path says)
     reg("Directory.create", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::boolean(false);
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (m_mockDirs.count(path)) {
+            return Value::ok(Value::tuple({}));
         }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::boolean(false);
-        }
-        if (m_mockDirs.count(pathStr->value)) {
-            return Value::boolean(true);
+        struct stat info{};
+        if (::stat(path.c_str(), &info) == 0) {
+            return S_ISDIR(info.st_mode) ? Value::ok(Value::tuple({}))
+                                         : Value::error(fileErrorReason(EEXIST));
         }
         std::error_code ec;
-        std::filesystem::create_directories(pathStr->value, ec);
-        return Value::boolean(!ec);
+        std::filesystem::create_directories(path, ec);
+        return unitResult(ec);
     });
 
-    // Directory.delete(path) -> Bool  (empty directory only)
+    // Directory.delete(path) -> Result<Void, FileErrorReason>  (empty
+    // directory only). rmdir(2) itself, which never removes a file; some
+    // systems report a directory with entries as EEXIST, as OTP always does.
     reg("Directory.delete", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::boolean(false);
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (m_mockDirs.count(path)) {
+            m_mockDirs.erase(path);
+            return Value::ok(Value::tuple({}));
         }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::boolean(false);
+        if (::rmdir(path.c_str()) == 0) {
+            return Value::ok(Value::tuple({}));
         }
-        if (m_mockDirs.count(pathStr->value)) {
-            m_mockDirs.erase(pathStr->value);
-            return Value::boolean(true);
-        }
-        // A directory function never removes a file: std::filesystem::remove
-        // takes either, so check first (symlink_status: a link is not one).
-        std::error_code ec;
-        if (!std::filesystem::is_directory(std::filesystem::symlink_status(pathStr->value, ec))) {
-            return Value::boolean(false);
-        }
-        bool removed = std::filesystem::remove(pathStr->value, ec);
-        return Value::boolean(removed && !ec);
+        return Value::error(fileErrorReason(errno == EEXIST ? ENOTEMPTY : errno));
     });
 
-    // Directory.deleteAll(path) -> Bool  (recursive)
+    // Directory.deleteAll(path) -> Result<Void, FileErrorReason>  (recursive)
     reg("Directory.deleteAll", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::boolean(false);
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::boolean(false);
-        }
-        if (m_mockDirs.count(pathStr->value)) {
-            m_mockDirs.erase(pathStr->value);
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (m_mockDirs.count(path)) {
+            m_mockDirs.erase(path);
             // Remove all mocked files under this directory
-            const auto& dirPath = pathStr->value;
-            std::string prefix = dirPath;
+            std::string prefix = path;
             if (!prefix.empty() && prefix.back() != '/') {
                 prefix += '/';
             }
@@ -1305,153 +1345,119 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
                     ++it;
                 }
             }
-            return Value::boolean(true);
+            return Value::ok(Value::tuple({}));
         }
-        // Only a directory tree: a file, a symlink or a missing path is false.
+        // Only a directory tree: a file or a symlink is ENOTDIR, untouched.
+        struct stat info{};
+        if (::lstat(path.c_str(), &info) != 0) {
+            return Value::error(fileErrorReason(errno));
+        }
+        if (!S_ISDIR(info.st_mode)) {
+            return Value::error(fileErrorReason(ENOTDIR));
+        }
         std::error_code ec;
-        if (!std::filesystem::is_directory(std::filesystem::symlink_status(pathStr->value, ec))) {
-            return Value::boolean(false);
-        }
-        auto removed = std::filesystem::remove_all(pathStr->value, ec);
-        return Value::boolean(removed > 0 && !ec);
+        std::filesystem::remove_all(path, ec);
+        return unitResult(ec);
     });
 
-    // Directory.list(path) -> [String]?  (entry names, not full paths)
-    reg("Directory.list", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
-        const auto& dirPath = pathStr->value;
-
-        if (m_mockDirs.count(dirPath)) {
-            // Collect names of mocked files/dirs directly under this path
-            std::string prefix = dirPath;
-            if (!prefix.empty() && prefix.back() != '/') {
-                prefix += '/';
-            }
-            std::vector<ValuePtr> entries;
-            for (const auto& [p, _] : m_mockFiles) {
-                if (p.rfind(prefix, 0) == 0 && p.find('/', prefix.size()) == std::string::npos) {
-                    entries.push_back(Value::string(std::filesystem::path(p).filename().string()));
-                }
-            }
-            for (const auto& d : m_mockDirs) {
-                if (d != dirPath && d.rfind(prefix, 0) == 0 &&
-                    d.find('/', prefix.size()) == std::string::npos) {
-                    entries.push_back(Value::string(std::filesystem::path(d).filename().string()));
-                }
-            }
-            return Value::just(Value::list(std::move(entries)));
-        }
-
-        std::error_code ec;
-        if (!std::filesystem::is_directory(dirPath, ec)) {
-            return Value::none();
+    // The sorted names of a mocked directory's direct children among
+    // `paths`, as BEAM's mock_children lists them.
+    auto mockChildren = [](const std::string& dirPath, const auto& paths) {
+        std::string prefix = dirPath;
+        if (!prefix.empty() && prefix.back() != '/') {
+            prefix += '/';
         }
         std::vector<std::string> names;
-        for (const auto& entry : std::filesystem::directory_iterator(dirPath, ec)) {
-            if (!ec) {
-                names.push_back(entry.path().filename().string());
+        for (const auto& entry : paths) {
+            const std::string& p = [&]() -> const std::string& {
+                if constexpr (requires { entry.first; }) {
+                    return entry.first;
+                } else {
+                    return entry;
+                }
+            }();
+            if (p != dirPath && p.rfind(prefix, 0) == 0 &&
+                p.find('/', prefix.size()) == std::string::npos) {
+                names.push_back(std::filesystem::path(p).filename().string());
             }
         }
         std::sort(names.begin(), names.end());
+        return names;
+    };
+    auto nameList = [](std::vector<std::string> names) -> ValuePtr {
         std::vector<ValuePtr> entries;
-        for (auto& nm : names) {
-            entries.push_back(Value::string(nm));
+        for (auto& name : names) {
+            entries.push_back(Value::string(std::move(name)));
         }
-        return Value::just(Value::list(std::move(entries)));
-    });
-
-    // Directory.files(path) -> [String]?
-    reg("Directory.files", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
-        const auto& dirPath = pathStr->value;
-
-        if (m_mockDirs.count(dirPath)) {
-            std::string prefix = dirPath;
-            if (!prefix.empty() && prefix.back() != '/') {
-                prefix += '/';
-            }
-            std::vector<ValuePtr> files;
-            for (const auto& [p, _] : m_mockFiles) {
-                if (p.rfind(prefix, 0) == 0 && p.find('/', prefix.size()) == std::string::npos) {
-                    files.push_back(Value::string(std::filesystem::path(p).filename().string()));
-                }
-            }
-            return Value::just(Value::list(std::move(files)));
-        }
-
+        return Value::list(std::move(entries));
+    };
+    // Ok(the sorted names in `dirPath` that `keep` takes) or Error(reason).
+    // The iterator's own error answers, so an unreadable directory is
+    // PermissionDenied rather than an empty listing.
+    auto listDirectory =
+        [nameList](
+            const std::string& dirPath,
+            const std::function<bool(const std::filesystem::directory_entry&)>& keep) -> ValuePtr {
         std::error_code ec;
-        if (!std::filesystem::is_directory(dirPath, ec)) {
-            return Value::none();
+        std::filesystem::directory_iterator it(dirPath, ec);
+        if (ec) {
+            return Value::error(fileErrorReason(ec));
         }
         std::vector<std::string> names;
-        for (const auto& entry : std::filesystem::directory_iterator(dirPath, ec)) {
-            if (!ec && std::filesystem::is_regular_file(entry.path(), ec)) {
-                names.push_back(entry.path().filename().string());
+        for (; it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            if (ec) {
+                return Value::error(fileErrorReason(ec));
             }
+            if (keep(*it)) {
+                names.push_back(it->path().filename().string());
+            }
+        }
+        if (ec) {
+            return Value::error(fileErrorReason(ec));
         }
         std::sort(names.begin(), names.end());
-        std::vector<ValuePtr> files;
-        for (auto& nm : names) {
-            files.push_back(Value::string(nm));
-        }
-        return Value::just(Value::list(std::move(files)));
-    });
+        return Value::ok(nameList(std::move(names)));
+    };
 
-    // Directory.dirs(path) -> [String]?
-    reg("Directory.directories", [this](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* pathStr = std::get_if<StringValue>(&args[0]->data);
-        if (!pathStr) {
-            return Value::none();
-        }
-        const auto& dirPath = pathStr->value;
+    // Directory.list(path) -> Result<[String], FileErrorReason>  (entry
+    // names, not full paths)
+    reg("Directory.list",
+        [this, mockChildren, nameList, listDirectory](std::vector<ValuePtr> args) -> ValuePtr {
+            const auto path = args.empty() ? std::string{} : args[0]->toString();
+            if (m_mockDirs.count(path)) {
+                auto names = mockChildren(path, m_mockFiles);
+                auto dirs = mockChildren(path, m_mockDirs);
+                names.insert(names.end(), dirs.begin(), dirs.end());
+                return Value::ok(nameList(std::move(names)));
+            }
+            return listDirectory(path, [](const auto&) { return true; });
+        });
 
-        if (m_mockDirs.count(dirPath)) {
-            std::string prefix = dirPath;
-            if (!prefix.empty() && prefix.back() != '/') {
-                prefix += '/';
+    // Directory.files(path) -> Result<[String], FileErrorReason>
+    reg("Directory.files",
+        [this, mockChildren, nameList, listDirectory](std::vector<ValuePtr> args) -> ValuePtr {
+            const auto path = args.empty() ? std::string{} : args[0]->toString();
+            if (m_mockDirs.count(path)) {
+                return Value::ok(nameList(mockChildren(path, m_mockFiles)));
             }
-            std::vector<ValuePtr> dirs;
-            for (const auto& d : m_mockDirs) {
-                if (d != dirPath && d.rfind(prefix, 0) == 0 &&
-                    d.find('/', prefix.size()) == std::string::npos) {
-                    dirs.push_back(Value::string(std::filesystem::path(d).filename().string()));
-                }
-            }
-            return Value::just(Value::list(std::move(dirs)));
-        }
+            return listDirectory(path, [](const auto& entry) {
+                std::error_code ec;
+                return std::filesystem::is_regular_file(entry.path(), ec);
+            });
+        });
 
-        std::error_code ec;
-        if (!std::filesystem::is_directory(dirPath, ec)) {
-            return Value::none();
-        }
-        std::vector<std::string> names;
-        for (const auto& entry : std::filesystem::directory_iterator(dirPath, ec)) {
-            if (!ec && std::filesystem::is_directory(entry.path(), ec)) {
-                names.push_back(entry.path().filename().string());
+    // Directory.directories(path) -> Result<[String], FileErrorReason>
+    reg("Directory.directories",
+        [this, mockChildren, nameList, listDirectory](std::vector<ValuePtr> args) -> ValuePtr {
+            const auto path = args.empty() ? std::string{} : args[0]->toString();
+            if (m_mockDirs.count(path)) {
+                return Value::ok(nameList(mockChildren(path, m_mockDirs)));
             }
-        }
-        std::sort(names.begin(), names.end());
-        std::vector<ValuePtr> dirs;
-        for (auto& nm : names) {
-            dirs.push_back(Value::string(nm));
-        }
-        return Value::just(Value::list(std::move(dirs)));
-    });
+            return listDirectory(path, [](const auto& entry) {
+                std::error_code ec;
+                return std::filesystem::is_directory(entry.path(), ec);
+            });
+        });
 
     // Directory.current() -> String
     reg("Directory.current", [](std::vector<ValuePtr>) -> ValuePtr {

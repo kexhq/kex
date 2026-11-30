@@ -67,7 +67,8 @@ type URIErrorKind = InvalidSyntax | InvalidEscape | InvalidAuthority | InvalidPo
 #
 # The text must be ASCII, with anything else already percent-encoded; use
 # +URI.fromIRI+ for text a person typed. Use +URL.parse+ when the input must
-# be a complete URL with a scheme and host.
+# be a complete URL with a scheme and host. An empty authority, as in
+# +file:///etc/hosts+, is a valid URI.
 #
 # @param text [String] an absolute URI or a relative reference
 # @return [Result<URI, URIError>] the reference, or what is wrong with it
@@ -98,7 +99,7 @@ module URL do
   # Parses an absolute URL with a scheme and host.
   #
   # A relative reference is a +NotAbsolute+ error, and a URI without a host,
-  # such as +mailto:ada@example.com+, is +MissingAuthority+.
+  # such as +mailto:ada@example.com+ or +file:///etc/hosts+, is +MissingAuthority+.
   #
   # @param text [String] the complete URL
   # @return [Result<URL, URIError>] the URL, or what is wrong with it
@@ -170,6 +171,7 @@ module Query do
   #
   # @param text [String] the query, without the leading +?+
   # @return [Result<Query, URIError>] the entries, or an +InvalidEscape+ error
+  #   for a malformed escape or one that is not UTF-8 text, such as +%FF+
   #
   # @example
   #   Query.parse("tag=kex&tag=beam&debug").try.entries
@@ -224,9 +226,10 @@ make URI, implement: Showable, Inspectable do
   # Returns the URI in RFC 3986 normal form.
   #
   # The scheme and host are lowercased, needless percent escapes are
-  # decoded, and +.+ and +..+ path segments are resolved. Parsing never does
-  # this by itself, because signatures, cache keys and logs may depend on the
-  # exact text.
+  # decoded, and +.+ and +..+ segments are resolved in a path that starts
+  # with +/+. A relative path such as +../x+ keeps them, since they decide
+  # what it resolves to. Parsing never does this by itself, because
+  # signatures, cache keys and logs may depend on the exact text.
   #
   # @return [URI] the normalized URI
   #

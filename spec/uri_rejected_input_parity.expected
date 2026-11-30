@@ -18,8 +18,8 @@ URI http://[::1]:/: InvalidPort  URI port must be a number from 0 to 65535
 URL http://[::1]:/: InvalidPort  URI port must be a number from 0 to 65535
 URI 1http://e.com/: InvalidSyntax  malformed URI reference
 URL 1http://e.com/: InvalidSyntax  malformed URL
-URI http:///path: InvalidSyntax  malformed URI reference
-URL http:///path: InvalidSyntax  malformed URL
+URI http:///path: ok scheme=http host= query=
+URL http:///path: MissingAuthority  URL requires a host
 URI http://e.com/%zz: InvalidEscape 13 invalid URI text
 URL http://e.com/%zz: InvalidEscape 13 invalid URI text
 URI http://e.com/a b: InvalidSyntax 14 invalid URI text

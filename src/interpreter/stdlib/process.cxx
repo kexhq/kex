@@ -685,6 +685,43 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::unit();
     });
 
+    // Process.exit(pid, reason) — an exit signal, as erlang:exit/2 sends it
+    // to a process that does not trap exits: `:normal` leaves another
+    // process alone, and any other reason stops it. Sent to the caller
+    // itself, any reason ends it, through the same error any uncaught
+    // failure takes. Linked processes are not taken along (see
+    // Scheduler::link).
+    defineIntrinsic("Process.exit", [](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        auto* p = std::get_if<ProcessValue>(&args[0]->data);
+        if (!p) {
+            if (auto* server = std::get_if<ServerValue>(&args[0]->data)) {
+                server->scheduler->terminate(server->pid);
+            }
+            return Value::unit();
+        }
+        auto* reason = std::get_if<AtomValue>(&args[1]->data);
+        if (p->pid == p->scheduler->currentProcessId()) {
+            throw ProgramError("process exited: " + args[1]->toString());
+        }
+        if (!reason || reason->name != "normal") {
+            p->scheduler->terminate(p->pid);
+        }
+        return Value::unit();
+    });
+
+    // pid.monitor / ref.demonitor — the walker delivers no DOWN messages (see
+    // Scheduler::link), so a monitor is a Reference that stands for nothing
+    // and stopping it has nothing to stop. Both answer as on BEAM, where a
+    // program that only sets one up and takes it down sees no difference.
+    defineIntrinsic("Process.monitor", [this](std::vector<ValuePtr>) -> ValuePtr {
+        return Value::record("Reference", {{"id", Value::integer(m_nextMonitor++)}});
+    });
+    defineIntrinsic(
+        "Process.demonitor", [](std::vector<ValuePtr>) -> ValuePtr { return Value::unit(); });
+
     // pid.alive?() — true until that process's fiber has finished (whether
     // by a normal return or an uncaught exception caught by its own
     // fiber's outer handler — see Scheduler::spawn/runToCompletion).

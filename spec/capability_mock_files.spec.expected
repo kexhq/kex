@@ -5,7 +5,7 @@ name = "demo"
 true
 (missing)
 false
-Error(WriteFailed("kex.toml"))
+Error(WriteFailed("kex.toml", PermissionDenied))
 name = "demo"
 
 # readme.md

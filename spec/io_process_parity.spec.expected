@@ -1,0 +1,15 @@
+write: true
+append: Ok(())
+handle write: true
+handle writeLine: Ok(())
+seek: Ok(())
+reset: true
+delete: true
+getChar: Just("ñ") Just("x")
+ENV after set: Just("set")
+env param after set: None
+bump: Ok(1)
+demonitored
+alive after normal exit: true
+alive after kill: false
+spawned here

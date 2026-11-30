@@ -1,6 +1,6 @@
 -module(kex_intrinsic_uri).
 -export([parse/1, fromIRI/1, normalize/1, resolve/2, scheme/1, host/1, query/1,
-         components/1, queryParse/1, queryEncode/1, formFrom/1, formParse/1, formEncode/1,
+         components/1, resolvedParts/2, composed/1, queryParse/1, queryEncode/1, formFrom/1, formParse/1, formEncode/1,
          idnaHost/1, redacted/1]).
 
 %% The same checks, in the same order and with the same kinds and positions,
@@ -33,9 +33,10 @@ check_bytes(<<_, Rest/binary>>, I) -> check_bytes(Rest, I + 1).
 
 %% The parts of a URI reference, read as the walker's parseURI reads them,
 %% check for check and kind for kind, so both backends accept the same texts
-%% and report the same parts: {ok, #{scheme, authority, host, port, query}},
-%% or {error, Kind, Message}. uri_string:parse is not used for this: it
-%% accepts a space, an empty authority and any port, rejects IP literals the
+%% and report the same parts: {ok, #{scheme, authority, userinfo, host, port,
+%% path, query, fragment}}, each a binary or undefined (path a binary), or
+%% {error, Kind, Message}. uri_string:parse is not used for this: it
+%% accepts a space and any port, rejects IP literals the
 %% walker accepts (`[fe80::1%25eth0]`, `[v1.fe]`), and reports a rejection by
 %% returning {error, _, _} rather than by raising.
 components(Text) ->
@@ -59,15 +60,22 @@ read_components(Text) ->
         true -> {lower(scheme_of(binary:part(Text, 0, Colon))), Colon + 1};
         false -> {undefined, 0}
     end,
-    Parts = #{scheme => Scheme, authority => false, host => undefined,
-              port => undefined, query => Query},
+    Fragment = case FragmentAt < Size of
+        true -> binary:part(Text, FragmentAt + 1, Size - FragmentAt - 1);
+        false -> undefined
+    end,
+    Parts = #{scheme => Scheme, authority => undefined, userinfo => undefined,
+              host => undefined, port => undefined, path => binary:part(Text, Start, End - Start),
+              query => Query, fragment => Fragment},
     case binary:part(Text, Start, min(2, Size - Start)) of
         <<"//">> ->
+            %% RFC 3986 allows an empty authority and an empty host
+            %% (`file:///etc`): only a URL needs a host.
             AuthorityEnd = min(find(Text, $/, Start + 2), End),
             Authority = binary:part(Text, Start + 2, AuthorityEnd - Start - 2),
-            Authority =/= <<>> orelse reject_syntax(),
-            {Host, Port} = host_port(Authority),
-            Parts#{authority => true, host => Host, port => Port};
+            {UserInfo, Host, Port} = host_port(Authority),
+            Parts#{authority => Authority, userinfo => UserInfo, host => Host, port => Port,
+                   path => binary:part(Text, AuthorityEnd, End - AuthorityEnd)};
         _ -> Parts
     end.
 
@@ -89,25 +97,25 @@ scheme_char(C) -> alpha(C) orelse (C >= $0 andalso C =< $9) orelse C =:= $+ orel
                   C =:= $- orelse C =:= $..
 alpha(C) -> (C >= $a andalso C =< $z) orelse (C >= $A andalso C =< $Z).
 
-%% An authority names a host, an IP literal keeps its brackets, and a port
-%% is a number from 0 to 65535.
+%% An authority names a host, which may be empty, an IP literal keeps its
+%% brackets, and a port is a number from 0 to 65535, kept as written.
 host_port(Authority) ->
-    HostPort = case binary:matches(Authority, <<"@">>) of
-        [] -> Authority;
+    {UserInfo, HostPort} = case binary:matches(Authority, <<"@">>) of
+        [] -> {undefined, Authority};
         Ats -> {At, 1} = lists:last(Ats),
-               binary:part(Authority, At + 1, byte_size(Authority) - At - 1)
+               {binary:part(Authority, 0, At),
+                binary:part(Authority, At + 1, byte_size(Authority) - At - 1)}
     end,
     {Host, Port} = split_port(HostPort),
-    Host =/= <<>> orelse reject_syntax(),
     case Port of
         <<>> ->
-            binary:last(HostPort) =/= $: orelse reject_port(),
-            {Host, undefined};
+            (HostPort =:= <<>> orelse binary:last(HostPort) =/= $:) orelse reject_port(),
+            {UserInfo, Host, undefined};
         _ ->
             lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Port))
                 orelse reject_port(),
             binary_to_integer(Port) =< 65535 orelse reject_port(),
-            {Host, binary_to_integer(Port)}
+            {UserInfo, Host, Port}
     end.
 
 split_port(<<"[", _/binary>> = HostPort) ->
@@ -156,11 +164,80 @@ normalize(Value) -> {'URI.URI', normalized(source(Value))}.
 resolve(Base, Reference) ->
     case components(source(Base)) of
         {ok, #{scheme := Scheme}} when Scheme =/= undefined ->
-            try {'Ok', {'URI.URI', unicode:characters_to_binary(
-                                       uri_string:resolve(source(Reference), source(Base)))}}
-            catch _:_ -> uri_error('InvalidSyntax', <<"could not resolve URI">>) end;
+            case resolvedParts(Base, Reference) of
+                {ok, Parts} -> {'Ok', {'URI.URI', composed(Parts)}};
+                error -> uri_error('NotAbsolute', <<"base URI must be absolute">>)
+            end;
         _ -> uri_error('NotAbsolute', <<"base URI must be absolute">>)
     end.
+
+%% The parts of Reference resolved against Base, for URI.resolve and
+%% URL.resolve.
+resolvedParts(Base, Reference) ->
+    case {components(source(Base)), components(source(Reference))} of
+        {{ok, B}, {ok, R}} -> {ok, resolved(B, R)};
+        _ -> error
+    end.
+
+%% RFC 3986 5.2.2 (strict), as the walker's `resolved`: the base's fragment
+%% is dropped, and the result is not normalized beyond removing dot segments.
+resolved(_, #{scheme := S, path := Path} = R) when S =/= undefined ->
+    R#{path := remove_dot_segments(Path)};
+resolved(#{scheme := S}, #{authority := A, path := Path} = R) when A =/= undefined ->
+    R#{scheme := S, path := remove_dot_segments(Path)};
+resolved(B, #{path := <<>>, query := Q} = R) ->
+    Query = case Q of undefined -> maps:get(query, B); _ -> Q end,
+    (inherit(B, R))#{path := maps:get(path, B), query := Query};
+resolved(B, #{path := <<"/", _/binary>> = Path} = R) ->
+    (inherit(B, R))#{path := remove_dot_segments(Path)};
+resolved(#{authority := A, path := <<>>} = B, #{path := Path} = R) when A =/= undefined ->
+    (inherit(B, R))#{path := remove_dot_segments(<<"/", Path/binary>>)};
+resolved(#{path := BasePath} = B, #{path := Path} = R) ->
+    Directory = case binary:matches(BasePath, <<"/">>) of
+        [] -> <<>>;
+        Slashes -> {At, 1} = lists:last(Slashes), binary:part(BasePath, 0, At + 1)
+    end,
+    (inherit(B, R))#{path := remove_dot_segments(<<Directory/binary, Path/binary>>)}.
+
+inherit(B, R) ->
+    R#{scheme := maps:get(scheme, B), authority := maps:get(authority, B),
+       userinfo := maps:get(userinfo, B), host := maps:get(host, B), port := maps:get(port, B)}.
+
+%% RFC 3986 5.2.4, step for step, as the walker's removeDotSegments:
+%% `/a/b/..` is `/a/`, and an empty segment (`a//b`) is kept.
+remove_dot_segments(Path) -> remove_dot_segments(Path, []).
+remove_dot_segments(<<>>, Out) -> iolist_to_binary(lists:reverse(Out));
+remove_dot_segments(<<"../", Rest/binary>>, Out) -> remove_dot_segments(Rest, Out);
+remove_dot_segments(<<"./", Rest/binary>>, Out) -> remove_dot_segments(Rest, Out);
+remove_dot_segments(<<"/./", Rest/binary>>, Out) -> remove_dot_segments(<<"/", Rest/binary>>, Out);
+remove_dot_segments(<<"/.">>, Out) -> remove_dot_segments(<<"/">>, Out);
+remove_dot_segments(<<"/../", Rest/binary>>, Out) ->
+    remove_dot_segments(<<"/", Rest/binary>>, drop_segment(Out));
+remove_dot_segments(<<"/..">>, Out) -> remove_dot_segments(<<"/">>, drop_segment(Out));
+remove_dot_segments(<<".">>, Out) -> remove_dot_segments(<<>>, Out);
+remove_dot_segments(<<"..">>, Out) -> remove_dot_segments(<<>>, Out);
+remove_dot_segments(<<"/", Rest/binary>>, Out) ->
+    Next = find(Rest, $/, 0),
+    remove_dot_segments(binary:part(Rest, Next, byte_size(Rest) - Next),
+                        [<<"/", (binary:part(Rest, 0, Next))/binary>> | Out]);
+remove_dot_segments(Path, Out) ->
+    Next = find(Path, $/, 0),
+    remove_dot_segments(binary:part(Path, Next, byte_size(Path) - Next),
+                        [binary:part(Path, 0, Next) | Out]).
+
+%% Each element of Out is one segment the loop wrote, so dropping the last
+%% one is the RFC's "remove the last segment and its preceding /".
+drop_segment([]) -> [];
+drop_segment([_ | Out]) -> Out.
+
+%% RFC 3986 5.3: the text of a URI's parts.
+composed(Parts) ->
+    iolist_to_binary(
+        [case maps:get(scheme, Parts) of undefined -> []; S -> [S, $:] end,
+         case maps:get(authority, Parts) of undefined -> []; A -> [<<"//">>, A] end,
+         maps:get(path, Parts),
+         case maps:get(query, Parts) of undefined -> []; Q -> [$?, Q] end,
+         case maps:get(fragment, Parts) of undefined -> []; F -> [$#, F] end]).
 
 scheme(Value) ->
     case components(source(Value)) of
@@ -170,7 +247,8 @@ scheme(Value) ->
 
 host(Value) ->
     case components(source(Value)) of
-        {ok, #{host := Host}} when is_binary(Host) -> {'Just', {'URI.Host', Host, lower(Host)}};
+        {ok, #{host := Host}} when is_binary(Host), Host =/= <<>> ->
+            {'Just', {'URI.Host', Host, lower(Host)}};
         _ -> 'None'
     end.
 
@@ -210,12 +288,73 @@ encode_byte(C, _) when (C >= $a andalso C =< $z) orelse (C >= $A andalso C =< $Z
                            (C >= $0 andalso C =< $9) orelse C == $- orelse C == $. orelse C == $_ orelse C == $~ -> <<C>>;
 encode_byte(C, _) -> io_lib:format("%~2.16.0B", [C]).
 
+%% A component decoded from its percent escapes; a malformed escape, or bytes
+%% that are not UTF-8 text (`%FF`), raise, as the walker's decodeComponent
+%% rejects them. uri_string:percent_decode returns its errors instead.
 decode(Text, Form) ->
     Input = case Form of true -> binary:replace(Text, <<"+">>, <<" ">>, [global]); false -> Text end,
-    uri_string:percent_decode(Input).
+    Decoded = percent_decode(Input, []),
+    true = is_binary(unicode:characters_to_binary(Decoded)),
+    Decoded.
 
+percent_decode(<<$%, A, B, Rest/binary>>, Out) ->
+    true = hex(A) andalso hex(B),
+    percent_decode(Rest, [list_to_integer([A, B], 16) | Out]);
+percent_decode(<<$%, _/binary>>, _) -> error(invalid_escape);
+percent_decode(<<C, Rest/binary>>, Out) -> percent_decode(Rest, [C | Out]);
+percent_decode(<<>>, Out) -> list_to_binary(lists:reverse(Out)).
+
+%% RFC 3986 6.2.2 and 6.2.3, as the walker's `normalized`: the scheme and
+%% host lowercased, every escape upper-cased and an escaped unreserved
+%% character decoded, dot segments removed from a path that starts with `/`
+%% (a relative path such as `../x` means something else without them), the
+%% default port of http and https dropped, and an empty http or https path
+%% written as `/`. uri_string:normalize is not used: it removes dot segments
+%% from relative paths too, and writes `http:` as `http:/`.
 normalized(Text) ->
-    try unicode:characters_to_binary(uri_string:normalize(Text)) catch _:_ -> Text end.
+    case components(Text) of
+        {ok, Parts} -> normalized_parts(Parts);
+        _ -> Text
+    end.
+
+normalized_parts(#{scheme := Scheme, authority := Authority} = Parts) ->
+    Web = Scheme =:= <<"http">> orelse Scheme =:= <<"https">>,
+    Path = case escapes(maps:get(path, Parts)) of
+        <<"/", _/binary>> = Absolute -> remove_dot_segments(Absolute);
+        <<>> when Authority =/= undefined, Web -> <<"/">>;
+        Relative -> Relative
+    end,
+    iolist_to_binary(
+        [case Scheme of undefined -> []; _ -> [Scheme, $:] end,
+         case Authority of
+             undefined -> [];
+             _ -> [<<"//">>,
+                   case maps:get(userinfo, Parts) of undefined -> []; U -> [U, $@] end,
+                   lower(maps:get(host, Parts)),
+                   case {Scheme, maps:get(port, Parts)} of
+                       {_, undefined} -> [];
+                       {<<"http">>, <<"80">>} -> [];
+                       {<<"https">>, <<"443">>} -> [];
+                       {_, Port} -> [$:, Port]
+                   end]
+         end,
+         Path,
+         case maps:get(query, Parts) of undefined -> []; Q -> [$?, escapes(Q)] end,
+         case maps:get(fragment, Parts) of undefined -> []; F -> [$#, escapes(F)] end]).
+
+escapes(Text) -> iolist_to_binary(escapes_list(Text)).
+escapes_list(<<$%, A, B, Rest/binary>>) ->
+    Byte = list_to_integer([A, B], 16),
+    case unreserved(Byte) of
+        true -> [Byte | escapes_list(Rest)];
+        false -> [$%, upper_hex(A), upper_hex(B) | escapes_list(Rest)]
+    end;
+escapes_list(<<C, Rest/binary>>) -> [C | escapes_list(Rest)];
+escapes_list(<<>>) -> [].
+upper_hex(C) when C >= $a, C =< $f -> C - 32;
+upper_hex(C) -> C.
+unreserved(C) -> alpha(C) orelse (C >= $0 andalso C =< $9) orelse C =:= $- orelse
+                 C =:= $. orelse C =:= $_ orelse C =:= $~.
 source({'URI.URI', Text}) -> Text; source({'URI.URL', Text}) -> Text.
 %% The walker's redactedURI: the password, from the authority's first `:` to
 %% its last `@`, is written as `***`. Read from the text, not uri_string, so a

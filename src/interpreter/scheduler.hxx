@@ -153,6 +153,13 @@ public:
     auto link(ProcessId other) -> void;
     auto unlink(ProcessId other) -> void;
 
+    // `Process.exit(pid, reason)` on another process: it stops where it is
+    // suspended and never runs again. Its fiber is left suspended, to be
+    // unwound with the others when the scheduler goes, and it takes no
+    // linked process with it (see `link`). Returns false for a process that
+    // had already finished.
+    auto terminate(ProcessId id) -> bool;
+
     // Task.start { block }: spawns a process that calls `blockFn` (a
     // zero-arg FunctionValue — the evaluated `{ ... }` block) and, on
     // completion, sends `(:task_done, result)` back to whichever process
@@ -163,6 +170,10 @@ public:
     // instead — there's no OS-level monitor/DOWN signal to lean on, so
     // catching here is what replaces it.
     auto startTask(ValuePtr blockFn) -> ProcessId;
+
+    // A process that calls `blockFn` (a zero-arg FunctionValue) and sends
+    // nothing when it ends: `Node.spawn` on this, the only node.
+    auto spawnBlock(ValuePtr blockFn) -> ProcessId;
 
     // Blocks (same yield/timeout mechanics as blockingReceive, but scanning
     // for a specific task's reply rather than arbitrary Kex patterns) until

@@ -664,8 +664,10 @@ module OptionParser do
         return OptionParser.walk(options, commands, rest, values, [...arguments, argument], false)
       end
 
-      let equals = argument.startsWith?("--") then argument.split("=", 2) else [argument]
-      let spelling = equals.first.or(argument)
+      # `--name=value` splits at its first `=` only: the value may hold more.
+      let cut = argument.startsWith?("--") then argument.indexOf('=') else None
+      let spelling = cut.map { |at| argument.take(at) }.or(argument)
+      let inlineValue = cut.map { |at| argument.drop(at + 1) }
       match OptionParser.findOption(options, spelling) do
         # An option the tool itself does not know, meeting the line AFTER a
         # command word, is the command's own vocabulary: `tey docs build
@@ -680,7 +682,7 @@ module OptionParser do
         end
         Just(option) =>
           OptionParser.consume(OptionParser.findOption(options, spelling), options, commands,
-                               rest, values, arguments, equals.second, spelling)
+                               rest, values, arguments, inlineValue, spelling)
       end
     end
 

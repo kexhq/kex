@@ -17,7 +17,7 @@ namespace {
 
 struct ParsedURI {
     std::string source, scheme, authority, userinfo, host, port, path, query, fragment;
-    bool hasAuthority = false, hasQuery = false, hasFragment = false;
+    bool hasAuthority = false, hasUserinfo = false, hasQuery = false, hasFragment = false;
 };
 
 auto uriError(
@@ -142,13 +142,13 @@ auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = n
         if (authorityEnd == std::string::npos || authorityEnd > end) {
             authorityEnd = end;
         }
+        // RFC 3986 allows an empty authority and an empty host (`file:///etc`):
+        // only a URL needs a host.
         out.authority = source.substr(start + 2, authorityEnd - start - 2);
-        if (out.authority.empty()) {
-            return std::nullopt;
-        }
         auto at = out.authority.rfind('@');
         std::string hostport = out.authority;
         if (at != std::string::npos) {
+            out.hasUserinfo = true;
             out.userinfo = out.authority.substr(0, at);
             hostport = out.authority.substr(at + 1);
         }
@@ -176,9 +176,6 @@ auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = n
             if (out.host.find(':') != std::string::npos) {
                 return badAuthority();
             }
-        }
-        if (out.host.empty()) {
-            return std::nullopt;
         }
         if (!out.port.empty()) {
             if (!std::all_of(out.port.begin(), out.port.end(), [](unsigned char c) {
@@ -226,6 +223,10 @@ auto hexValue(char c) -> unsigned {
     return c <= '9' ? c - '0' : (std::tolower(c) - 'a' + 10);
 }
 
+auto utf8Codepoints(const std::string& text) -> std::optional<std::vector<uint32_t>>;
+
+// A component decoded from its percent escapes, or nothing when an escape is
+// malformed or the bytes it decodes to are not UTF-8 text (`%FF`).
 auto decodeComponent(const std::string& text, bool plus) -> std::optional<std::string> {
     std::string out;
     for (size_t i = 0; i < text.size(); ++i) {
@@ -241,6 +242,9 @@ auto decodeComponent(const std::string& text, bool plus) -> std::optional<std::s
         } else {
             out += text[i];
         }
+    }
+    if (!utf8Codepoints(out)) {
+        return std::nullopt;
     }
     return out;
 }
@@ -332,63 +336,122 @@ auto queryEncode(const ValuePtr& query, bool form) -> std::string {
     return out;
 }
 
-auto removeDotSegments(const std::string& input) -> std::string {
-    const bool absolute = !input.empty() && input.front() == '/';
-    const bool trailing = !input.empty() && input.back() == '/';
-    std::vector<std::string> parts;
-    size_t start = 0;
-    while (start <= input.size()) {
-        auto slash = input.find('/', start);
-        auto part =
-            input.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
-        if (part == "..") {
-            if (!parts.empty()) {
-                parts.pop_back();
-            }
-        } else if (!part.empty() && part != ".") {
-            parts.push_back(part);
+auto lowerASCII(std::string text) -> std::string;
+
+// RFC 3986 5.2.4, step for step: `/a/b/..` is `/a/`, and an empty segment
+// (`a//b`) is kept. kex_intrinsic_uri:remove_dot_segments does the same.
+auto removeDotSegments(std::string input) -> std::string {
+    std::string out;
+    auto dropLastSegment = [&out] {
+        auto slash = out.rfind('/');
+        out.erase(slash == std::string::npos ? 0 : slash);
+    };
+    while (!input.empty()) {
+        if (input.starts_with("../")) {
+            input.erase(0, 3);
+        } else if (input.starts_with("./")) {
+            input.erase(0, 2);
+        } else if (input.starts_with("/./")) {
+            input.erase(0, 2);
+        } else if (input == "/.") {
+            input = "/";
+        } else if (input.starts_with("/../")) {
+            input.erase(0, 3);
+            dropLastSegment();
+        } else if (input == "/..") {
+            input = "/";
+            dropLastSegment();
+        } else if (input == "." || input == "..") {
+            input.clear();
+        } else {
+            auto next = input.find('/', input.front() == '/' ? 1 : 0);
+            out += input.substr(0, next);
+            input.erase(0, next);
         }
-        if (slash == std::string::npos) {
-            break;
-        }
-        start = slash + 1;
-    }
-    std::string out = absolute ? "/" : "";
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i) {
-            out += '/';
-        }
-        out += parts[i];
-    }
-    if (trailing && !out.empty() && out.back() != '/') {
-        out += '/';
     }
     return out;
 }
 
-auto normalized(const ParsedURI& uri) -> std::string {
+// RFC 3986 5.3: the text of a URI's parts.
+auto composed(const ParsedURI& uri) -> std::string {
     std::string out;
     if (!uri.scheme.empty()) {
         out += uri.scheme + ":";
     }
     if (uri.hasAuthority) {
+        out += "//" + uri.authority;
+    }
+    out += uri.path;
+    if (uri.hasQuery) {
+        out += "?" + uri.query;
+    }
+    if (uri.hasFragment) {
+        out += "#" + uri.fragment;
+    }
+    return out;
+}
+
+// RFC 3986 5.2.2 (strict): `reference` resolved against the absolute `base`.
+// The base's fragment is dropped, and the result is not normalized beyond
+// removing dot segments. kex_intrinsic_uri:resolved does the same.
+auto resolved(const ParsedURI& base, const ParsedURI& reference) -> ParsedURI {
+    ParsedURI target = reference;
+    if (!reference.scheme.empty()) {
+        target.path = removeDotSegments(reference.path);
+        return target;
+    }
+    target.scheme = base.scheme;
+    if (reference.hasAuthority) {
+        target.path = removeDotSegments(reference.path);
+        return target;
+    }
+    target.hasAuthority = base.hasAuthority;
+    target.authority = base.authority;
+    target.hasUserinfo = base.hasUserinfo;
+    target.userinfo = base.userinfo;
+    target.host = base.host;
+    target.port = base.port;
+    if (reference.path.empty()) {
+        target.path = base.path;
+        if (!reference.hasQuery) {
+            target.hasQuery = base.hasQuery;
+            target.query = base.query;
+        }
+    } else if (reference.path.front() == '/') {
+        target.path = removeDotSegments(reference.path);
+    } else if (base.hasAuthority && base.path.empty()) {
+        target.path = removeDotSegments("/" + reference.path);
+    } else {
+        auto slash = base.path.rfind('/');
+        target.path = removeDotSegments(
+            (slash == std::string::npos ? "" : base.path.substr(0, slash + 1)) + reference.path);
+    }
+    return target;
+}
+
+// RFC 3986 6.2.2 and 6.2.3, the same as kex_intrinsic_uri:normalized: the
+// scheme and host lowercased, every escape upper-cased and an escaped
+// unreserved character decoded, dot segments removed from a path that starts
+// with `/` (a relative path such as `../x` means something else without
+// them), the default port of http and https dropped, and an empty http or
+// https path written as `/`.
+auto normalized(const ParsedURI& uri) -> std::string {
+    std::string out;
+    if (!uri.scheme.empty()) {
+        out += uri.scheme + ":";
+    }
+    const bool web = uri.scheme == "http" || uri.scheme == "https";
+    if (uri.hasAuthority) {
         out += "//";
-        if (!uri.userinfo.empty()) {
+        if (uri.hasUserinfo) {
             out += uri.userinfo + "@";
         }
-        auto host = uri.host;
-        std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
-        out += host;
+        out += lowerASCII(uri.host);
         if (!uri.port.empty() && !((uri.scheme == "http" && uri.port == "80") ||
                                    (uri.scheme == "https" && uri.port == "443"))) {
             out += ":" + uri.port;
         }
     }
-    // RFC 3986 6.2.2.2: an escaped unreserved character is decoded (`%7E` is
-    // `~`), and every other escape is written in upper case, as BEAM's
-    // uri_string:normalize does.
     auto escapes = [](const std::string& text) {
         std::string result;
         for (size_t i = 0; i < text.size(); ++i) {
@@ -411,7 +474,13 @@ auto normalized(const ParsedURI& uri) -> std::string {
         }
         return result;
     };
-    out += escapes(removeDotSegments(uri.path));
+    auto path = escapes(uri.path);
+    if (path.starts_with('/')) {
+        path = removeDotSegments(path);
+    } else if (path.empty() && uri.hasAuthority && web) {
+        path = "/";
+    }
+    out += path;
     if (uri.hasQuery) {
         out += "?" + escapes(uri.query);
     }
@@ -476,7 +545,9 @@ auto utf8Codepoints(const std::string& text) -> std::optional<std::vector<uint32
             }
             cp = (cp << 6) | (d & 0x3f);
         }
-        if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        // An overlong form (`C0 80`) is no UTF-8, as Erlang's unicode module holds.
+        constexpr uint32_t kSmallest[] = {0, 0x80, 0x800, 0x10000};
+        if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp < kSmallest[extra]) {
             return std::nullopt;
         }
         out.push_back(cp);
@@ -838,13 +909,9 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         return Value::ok(uriRecord("URI.URI", source));
     });
-    // The same checks as URI.parse, with the same kinds, then a scheme and an
-    // authority are required.
-    defineIntrinsic("URL.parse", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty() || !textOf(args[0])) {
-            return uriError("InvalidSyntax", "URL must be text");
-        }
-        const auto& source = *textOf(args[0]);
+    // The same checks as URI.parse, with the same kinds, then a scheme and a
+    // host are required. URL.build checks the text it builds with it too.
+    auto parseURL = [](const std::string& source) -> ValuePtr {
         if (auto error = uriTextError(source)) {
             return error;
         }
@@ -861,7 +928,16 @@ auto Evaluator::registerNetBuiltins() -> void {
         if (!parsed->hasAuthority) {
             return uriError("MissingAuthority", "URL requires an authority");
         }
+        if (parsed->host.empty()) {
+            return uriError("MissingAuthority", "URL requires a host");
+        }
         return Value::ok(uriRecord("URI.URL", source));
+    };
+    defineIntrinsic("URL.parse", [parseURL](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.empty() || !textOf(args[0])) {
+            return uriError("InvalidSyntax", "URL must be text");
+        }
+        return parseURL(*textOf(args[0]));
     });
     defineIntrinsic("URI.fromIRI", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty() || !textOf(args[0])) {
@@ -902,7 +978,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         return Value::ok(uriRecord("URI.URI", encoded));
     });
-    defineIntrinsic("URL.build", [](std::vector<ValuePtr> args) -> ValuePtr {
+    defineIntrinsic("URL.build", [parseURL](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 4 || !textOf(args[0]) || !textOf(args[1])) {
             return uriError("InvalidSyntax", "URL.build requires scheme, host, path, and query");
         }
@@ -924,11 +1000,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         if (!query.empty()) {
             source += "?" + query;
         }
-        auto parsed = parseURI(source, true);
-        if (!parsed) {
-            return uriError("InvalidSyntax", "built URL is invalid");
-        }
-        return Value::ok(uriRecord("URI.URL", source));
+        return parseURL(source);
     });
     defineIntrinsic("URI.normalize", [](std::vector<ValuePtr> args) -> ValuePtr {
         auto text = args.empty() ? nullptr : textOf(args[0]);
@@ -1032,30 +1104,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         if (!base || !ref || base->scheme.empty()) {
             return uriError("NotAbsolute", "base URI must be absolute");
         }
-        if (!ref->scheme.empty()) {
-            return Value::ok(uriRecord("URI.URI", normalized(*ref)));
-        }
-        ParsedURI target = *ref;
-        target.scheme = base->scheme;
-        if (!ref->hasAuthority) {
-            target.hasAuthority = base->hasAuthority;
-            target.authority = base->authority;
-            target.userinfo = base->userinfo;
-            target.host = base->host;
-            target.port = base->port;
-            if (ref->path.empty()) {
-                target.path = base->path;
-                if (!ref->hasQuery) {
-                    target.hasQuery = base->hasQuery;
-                    target.query = base->query;
-                }
-            } else if (ref->path.front() != '/') {
-                auto slash = base->path.rfind('/');
-                target.path =
-                    (slash == std::string::npos ? "" : base->path.substr(0, slash + 1)) + ref->path;
-            }
-        }
-        return Value::ok(uriRecord("URI.URI", normalized(target)));
+        return Value::ok(uriRecord("URI.URI", composed(resolved(*base, *ref))));
     });
     defineIntrinsic("URL.resolve", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2 || !textOf(args[0]) || !textOf(args[1])) {
@@ -1065,31 +1114,11 @@ auto Evaluator::registerNetBuiltins() -> void {
         if (!base || !ref) {
             return uriError("InvalidSyntax", "malformed URI");
         }
-        ParsedURI target = *ref;
-        if (target.scheme.empty()) {
-            target.scheme = base->scheme;
-            if (!target.hasAuthority) {
-                target.hasAuthority = true;
-                target.authority = base->authority;
-                target.userinfo = base->userinfo;
-                target.host = base->host;
-                target.port = base->port;
-                if (target.path.empty()) {
-                    target.path = base->path;
-                } else if (target.path.front() != '/') {
-                    auto slash = base->path.rfind('/');
-                    target.path = base->path.substr(0, slash + 1) + target.path;
-                }
-                if (!target.hasQuery && target.path == base->path) {
-                    target.hasQuery = base->hasQuery;
-                    target.query = base->query;
-                }
-            }
-        }
-        if (!target.hasAuthority) {
+        auto target = resolved(*base, *ref);
+        if (!target.hasAuthority || target.host.empty()) {
             return uriError("MissingAuthority", "resolved URL has no authority");
         }
-        return Value::ok(uriRecord("URI.URL", normalized(target)));
+        return Value::ok(uriRecord("URI.URL", composed(target)));
     });
 
     defineIntrinsic("Net.port", [](std::vector<ValuePtr> args) -> ValuePtr {

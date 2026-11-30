@@ -1,0 +1,21 @@
+# A trait method called on a parameter typed by the trait reaches the
+# implementation of the argument's type, also when that type has type
+# arguments (kexhq/kex#853). With `using FS`, BEAM ran `FS.File.read(handle)`
+# for `h.read` on a `FileHandle<CanRead, CannotWrite>` passed as `Readable`,
+# taking the handle for a path.
+
+using FS
+
+foul slurp(h: Readable) -> Result<String, ReadError> = h.read
+foul firstLine(h: Readable) -> String? = h.getLine
+
+main do
+  let path = "${FS.Directory.current}/.kex_spec_trait_dispatch.txt"
+  FS.File.write(path, "a\nb\n")
+  IO.printLine(FS.File.open(path, Read).map { |h| slurp(h) }.inspectValue(false))
+  IO.printLine(FS.File.open(path, Read).map { |h| firstLine(h) }.inspectValue(false))
+  let handle = FS.File.open(path, Read).try
+  IO.printLine(slurp(handle).inspectValue(false))
+  handle.close
+  FS.File.delete(path)
+end

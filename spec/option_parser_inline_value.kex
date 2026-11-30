@@ -1,0 +1,22 @@
+# `--name=value` splits at its first `=` only, so a value holding `=` keeps
+# it (kexhq/kex#853): `--name=a=b` used to give `name = "a"`.
+
+using OptionParser
+
+foul show(cli: OptionConfig, args: [String]) -> Void do
+  match cli.parse(args) do
+    Ok(parsed) => IO.printLine("${args} => ${parsed.values.entries.sort}")
+    Error(e) => IO.printLine("${args} => ${OptionParser.errorMessage(e)}")
+  end
+end
+
+main do
+  let cli = OptionParser.define("demo", "d")
+    .string("name", Just('n'), "who", Just("world"), false)
+    .flag("verbose", Just('v'), "talk")
+  show(cli, ["--name=a=b"])
+  show(cli, ["--name=key=value=more"])
+  show(cli, ["--name="])
+  show(cli, ["--name=plain"])
+  show(cli, ["--verbose=yes"])
+end
