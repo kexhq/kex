@@ -2,10 +2,13 @@
 #include "../src/lexer/lexer.hxx"
 #include "../src/parser/parser.hxx"
 #include "../src/interpreter/evaluator.hxx"
+#include "../src/interpreter/fiber.hxx"
 #include "../src/common/runtime_dir.hxx"
 #include "../src/driver/dependencies.hxx"
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 
 using namespace kex;
@@ -2946,6 +2949,39 @@ int main() {
                 "  IO.printLine(1.0e308 * 0.5)\n"
                 "end\n");
             assertEqual(out, std::string("3.0\n0.0\n5.0e307\n"));
+        });
+    });
+
+    describe("Interpreter — Fibers", []() {
+        // Compiled code may address a slot of an aligned frame as
+        // `sp | offset`, so a fiber whose stack pointer is not 16-byte
+        // aligned writes to the wrong addresses: under wasm, musl's
+        // inet_pton wrote `ip[4]` over `ip[0]`. An `alignas(16)` local is
+        // only aligned when the stack pointer is. The fibers stay alive so
+        // each stack is a fresh allocation, the small allocations between
+        // them move where it lands, and every other size is 8 bytes past a
+        // multiple of 16: an unaligned buffer or an unaligned top shows.
+        it("runs every fiber on a 16-byte aligned stack", []() {
+            std::vector<std::unique_ptr<char[]>> nudges;
+            std::vector<std::unique_ptr<kex::interpreter::Fiber>> fibers;
+            int misaligned = 0;
+            for (int i = 0; i < 16; ++i) {
+                nudges.push_back(std::make_unique<char[]>(8));
+                const std::size_t stackSize = 64 * 1024 + (i % 2) * 8;
+                auto probeAddress = std::make_shared<std::uintptr_t>(0);
+                fibers.push_back(
+                    std::make_unique<kex::interpreter::Fiber>(
+                        [probeAddress]() {
+                            alignas(16) volatile char probe[16] = {};
+                            *probeAddress = reinterpret_cast<std::uintptr_t>(&probe[0]);
+                        },
+                        stackSize));
+                fibers.back()->resume();
+                if (*probeAddress % 16 != 0) {
+                    ++misaligned;
+                }
+            }
+            assertEqual(misaligned, 0);
         });
     });
 

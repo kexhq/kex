@@ -323,18 +323,36 @@ namespace {
 auto fiberTrampoline(void* arg) -> void {
     static_cast<Fiber*>(arg)->trampolineBody();
 }
+
+// The wasm C ABI keeps the stack pointer 16-byte aligned, and compiled code
+// relies on it: a slot in an aligned frame may be addressed as `sp | offset`
+// rather than `sp + offset`, which is the same address only when `sp` is
+// aligned.
+constexpr std::size_t kStackAlignment = 16;
 } // namespace
 
 Fiber::Fiber(EntryFn entry, std::size_t stackSize)
     : m_entry(std::move(entry)), m_impl(std::make_unique<Impl>()) {
     m_stackSize = stackSize;
-    m_impl->stack.resize(stackSize);
+    // emscripten_fiber_init starts the stack pointer at exactly
+    // `c_stack + c_stack_size`, and malloc only promises 8-byte alignment,
+    // so the stack is placed at the first 16-byte boundary of a buffer with
+    // room to spare, its size rounded down to keep the top aligned too. A
+    // stack 8 bytes off broke whatever compiled code counted on alignment
+    // whenever the allocator happened to return such an address: musl's
+    // inet_pton wrote `ip[4]` over `ip[0]` (`0x…d58 | 8 == 0x…d58`), and
+    // IPv6 text came back scrambled.
+    m_impl->stack.resize(stackSize + kStackAlignment);
+    const auto raw = reinterpret_cast<std::uintptr_t>(m_impl->stack.data());
+    const auto aligned = (raw + kStackAlignment - 1) & ~std::uintptr_t{kStackAlignment - 1};
+    auto* const stack = m_impl->stack.data() + (aligned - raw);
+    const auto usable = stackSize & ~std::size_t{kStackAlignment - 1};
     // Emscripten's own asyncify scratch buffer, separate from the C stack —
     // see emscripten_fiber_init's signature.
     m_impl->asyncifyStack.resize(stackSize);
     emscripten_fiber_init(
-        &m_impl->ctx, &fiberTrampoline, this, m_impl->stack.data(), m_impl->stack.size(),
-        m_impl->asyncifyStack.data(), m_impl->asyncifyStack.size());
+        &m_impl->ctx, &fiberTrampoline, this, stack, usable, m_impl->asyncifyStack.data(),
+        m_impl->asyncifyStack.size());
 }
 
 Fiber::~Fiber() = default;
