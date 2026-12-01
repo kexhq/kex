@@ -153,8 +153,8 @@ describe("Rational comparison and conversion") do
   end
 
   it("answers predicates") do
-    assert(Rational.from(4, 2).integer?)
-    assert(!Rational.from(1, 2).integer?)
+    assert(Rational.from(4, 2).whole?)
+    assert(!Rational.from(1, 2).whole?)
     assert(Rational.ZERO.zero?)
     assert(Rational.from(1, 2).positive?)
     assert(Rational.from(-1, 2).negative?)
