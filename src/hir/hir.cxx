@@ -111,6 +111,7 @@ Program::Program(
     m_shownThrough = &m_owned->shownThroughDistinct;
     m_inheritedDefaults = &m_owned->inheritedDefaults;
     m_stringPatterns = &m_owned->stringPatterns;
+    m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
     m_successWrappers = &m_owned->successWrappers;
     for (const auto& [expr, target] : targets) {
@@ -327,10 +328,6 @@ auto Program::recordAnnotatedBy(const ast::TypeExpr& type) const -> std::string 
 
 auto Program::recordOfPattern(const ast::RecordPattern& pattern) const -> std::string {
     return m_analysis ? m_analysis->recordOfPattern(pattern) : std::string{};
-}
-
-auto Program::isTypeSelector(const ast::Pattern& pattern) const -> bool {
-    return m_analysis && m_analysis->isTypeSelector(pattern);
 }
 
 auto Program::traitsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {
@@ -590,6 +587,15 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     for (const auto* pattern : *m_stringPatterns) {
         visit(pattern);
     }
+    if (m_analysis) {
+        for (const auto& [pattern, _] : m_analysis->checker().typeSelectorPatterns()) {
+            visit(pattern);
+        }
+    } else if (m_typeSelectors) {
+        for (const auto& [pattern, _] : *m_typeSelectors) {
+            visit(pattern);
+        }
+    }
     if (m_successWrappers) {
         for (const auto& [expr, _] : *m_successWrappers) {
             visit(expr);
@@ -612,10 +618,11 @@ auto mayNameType(const ast::Expr& expr) -> bool {
            (call && call->args.empty() && call->namedArgs.empty() && !call->block);
 }
 
-// A type name the checker typed `Type<X>`, as the `Type` record of X.
-auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
+// A checker type `Type<X>`, as the `Type` record of X. `bareName` says it
+// was written as one bare name, which can name a trait.
+auto typeRecordOf(const semantic::TypePtr& type, bool bareName)
     -> std::optional<semantic::StructuredType> {
-    if (!type || !mayNameType(expr)) {
+    if (!type) {
         return std::nullopt;
     }
     const auto* named = std::get_if<semantic::NamedType>(&type->kind);
@@ -633,13 +640,34 @@ auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
     // which no value answers better: its name is what a `parse(Number, text)`
     // clause matches.
     if (const auto* bound = std::get_if<semantic::ConstrainedType>(&written->kind);
-        bound && std::holds_alternative<ast::UpperIdentifier>(expr.kind)) {
+        bound && bareName) {
         return semantic::StructuredType{bound->traitName, {}};
     }
     return semantic::structuredTypeOf(written);
 }
 
+// A type name the checker typed `Type<X>`, as the `Type` record of X.
+auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
+    -> std::optional<semantic::StructuredType> {
+    if (!mayNameType(expr)) {
+        return std::nullopt;
+    }
+    return typeRecordOf(type, std::holds_alternative<ast::UpperIdentifier>(expr.kind));
+}
+
 } // namespace
+
+auto Program::typeSelectorOf(const ast::Pattern& pattern) const -> std::string {
+    if (m_analysis) {
+        const auto record = typeRecordOf(m_analysis->typeSelectorOf(pattern), true);
+        return record ? record->name : std::string{};
+    }
+    if (!m_typeSelectors) {
+        return {};
+    }
+    const auto found = m_typeSelectors->find(&pattern);
+    return found == m_typeSelectors->end() ? std::string{} : found->second;
+}
 
 auto Program::typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType> {
     return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr)) : std::nullopt;
@@ -689,6 +717,13 @@ auto ProgramSet::destructuresString(const ast::Pattern& pattern) const -> bool {
         }
     }
     return m_base && m_base->destructuresString(pattern);
+}
+
+auto ProgramSet::typeSelectorOf(const ast::Pattern& pattern) const -> std::string {
+    return newestAnswer<std::string>(
+        m_owners, &pattern, m_base, std::string{},
+        [&](const Program& p) { return p.typeSelectorOf(pattern); },
+        [](const std::string& name) { return !name.empty(); });
 }
 
 } // namespace kex::hir

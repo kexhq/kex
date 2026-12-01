@@ -327,9 +327,11 @@ public:
         const auto found = m_checker.makeTargetTraits().find(&method);
         return found == m_checker.makeTargetTraits().end() ? std::string{} : found->second;
     }
-    // Whether `pattern`, a parameter, is a bare type name taking that type.
-    auto isTypeSelector(const ast::Pattern& pattern) const -> bool {
-        return m_checker.typeSelectorPatterns().contains(&pattern);
+    // The `Type<X>` that `pattern`, a parameter written as a bare type name,
+    // takes; null for any other pattern.
+    auto typeSelectorOf(const ast::Pattern& pattern) const -> TypePtr {
+        const auto found = m_checker.typeSelectorPatterns().find(&pattern);
+        return found == m_checker.typeSelectorPatterns().end() ? nullptr : found->second;
     }
     auto dictionaryTypeOf(const ast::Expr& value) const -> std::string {
         return m_checker.dictionaryTypeOf(value);

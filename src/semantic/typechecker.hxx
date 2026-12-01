@@ -365,8 +365,9 @@ public:
         return m_decidedCalls;
     }
     // The parameters written as a bare type name, which take that type as a
-    // value (typeSelectorParameter): `let to(String)`.
-    auto typeSelectorPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+    // value (typeSelectorParameter): `let to(String)`, each with the
+    // `Type<X>` it takes.
+    auto typeSelectorPatterns() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_typeSelectorPatterns;
     }
     // The trait each parameter declared as one names, which the parameter
@@ -1309,7 +1310,7 @@ private:
     std::unordered_set<const ast::Expr*> m_capturesIntoFoul;
     ShownThrough m_shownThroughDistinct;
     std::unordered_map<const ast::Expr*, DecidedCall> m_decidedCalls;
-    std::unordered_set<const ast::Pattern*> m_typeSelectorPatterns;
+    std::unordered_map<const ast::Pattern*, TypePtr> m_typeSelectorPatterns;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;
@@ -1665,6 +1666,10 @@ private:
     auto aliasReachedAs(const std::string& written) const -> std::optional<TypePtr>;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
+    // The record a construction's written name reaches through a type alias
+    // (`OtherGreeter { … }` for `type OtherGreeter = Greet`), with any type
+    // arguments the alias applies; null when the name aliases no record.
+    auto recordThroughAlias(const std::string& written) const -> TypePtr;
     // Whether the built-in `op` cannot apply to `type`: a record or ADT,
     // declared here or imported, a tuple, map or open record, a list for
     // anything but `+`, a distinct type over one of those, or a value typed

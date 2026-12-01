@@ -4,7 +4,7 @@
 # argument that varies with a type lambda, `make Tagged<_, E>`, and keeps the
 # rest (the tag stays a String). `bumped` is written once for every Mappable:
 # `F` binds to the constructor it is called with, and its result is that
-# constructor applied again. Was examples/typesystem_audit/08_hkt_attempt.kex.
+# constructor applied again.
 
 trait Mappable<F<_>> do
   fmap : F<A> -> (A -> B) -> F<B>

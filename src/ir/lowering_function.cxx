@@ -32,20 +32,22 @@ auto Lowering::lowerParam(const ast::Param& p) -> PatternPtr {
 
 // A parameter written as a type name (`let to(value, String)`) takes that
 // type as a value, which is its `Type` record `{'Type', Name, Args, Pure}`:
-// the pattern matches the record's name. Which parameters are, the checker
-// decided (typeSelectorParameter).
+// the pattern matches the record's name. Which parameters are, and the name
+// each matches, the checker decided (typeSelectorParameter): a module's own
+// type is named by its identity, so `make Integer do let to(Rational)` in
+// `module Rational` matches `Rational.Rational`, not the `Rational` written.
 auto Lowering::typeNameParameter(const ast::Pattern& p) -> PatternPtr {
-    if (!hir->isTypeSelector(p)) {
+    auto name = hir->typeSelectorOf(p);
+    if (name.empty()) {
         return nullptr;
     }
-    const auto& name = std::get<ast::ConstructorPattern>(p.kind).name;
     auto record = std::make_unique<Pattern>();
     record->kind = PatKind::Construct;
     record->tag = kex::names::kTypeRecord;
     auto text = std::make_unique<Pattern>();
     text->kind = PatKind::Lit;
     text->litKind = LitKind::String;
-    text->litText = name;
+    text->litText = std::move(name);
     record->args.push_back(std::move(text));
     for (int field = 0; field < 2; ++field) {
         record->args.push_back(wildPat());
