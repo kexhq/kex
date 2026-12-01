@@ -1699,7 +1699,11 @@ auto TypeChecker::recordThroughAlias(const std::string& written) const -> TypePt
     if (!target) {
         return nullptr;
     }
-    target = expandTypeAliases(target);
+    return recordTarget(target);
+}
+
+auto TypeChecker::recordTarget(const TypePtr& type) const -> TypePtr {
+    const auto target = expandTypeAliases(type);
     const auto* named = std::get_if<NamedType>(&target->kind);
     if (!named || !named->variant.empty()) {
         return nullptr;
@@ -1708,6 +1712,36 @@ auto TypeChecker::recordThroughAlias(const std::string& written) const -> TypePt
         m_recordFields.count(named->name) ||
         (m_importedInterfaces && m_importedInterfaces->recordArities.count(named->name));
     return isRecord ? target : nullptr;
+}
+
+auto TypeChecker::recordBehindDistinct(const TypePtr& type) const -> TypePtr {
+    const auto backing = distinctBacking(type);
+    if (!backing || typesEqual(backing, type)) {
+        return type;
+    }
+    if (const auto record = recordTarget(backing)) {
+        return record;
+    }
+    return type;
+}
+
+auto TypeChecker::distinctOverRecord(const std::string& written) const
+    -> std::optional<DistinctRecord> {
+    // The identity an annotation spelling `written` resolves to, so the
+    // construction's type is the annotation's.
+    auto found = m_distinctTypes.find(resolveDistinctName(written));
+    if (const auto dot = written.rfind('.');
+        found == m_distinctTypes.end() && dot != std::string::npos) {
+        found = m_distinctTypes.find(resolveDistinctName(written.substr(dot + 1)));
+    }
+    if (found == m_distinctTypes.end() || !found->second.backingType) {
+        return std::nullopt;
+    }
+    const auto record = recordTarget(found->second.backingType);
+    if (!record) {
+        return std::nullopt;
+    }
+    return DistinctRecord{found->first, found->second.typeParams.size(), record};
 }
 
 auto TypeChecker::resolveRecordName(const std::string& name) const -> std::string {

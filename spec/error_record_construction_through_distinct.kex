@@ -1,0 +1,32 @@
+# kex: check-only
+# A construction through a distinct type is checked as the record behind it,
+# with the distinct type's arguments in place, and the value it builds is the
+# distinct type: not another one over the same record. A distinct type over a
+# non-record still names no record.
+record Key do
+  modulus : Integer
+end
+
+distinct type PublicKey = Key
+distinct type PrivateKey = Key
+
+record Box<A> do
+  items : [A]
+end
+
+distinct type Counts = Box<Integer>
+distinct type Tagged<A> = Box<A>
+distinct type UserId = Integer
+
+let unlock(key: PrivateKey) -> Integer = key.modulus
+let labels(tagged: Tagged<String>) -> [String] = tagged.items
+
+main do
+  IO.inspect(PublicKey { modulus: "n" })
+  IO.inspect(PublicKey { exponent: 3 })
+  IO.inspect(PublicKey {})
+  IO.inspect(Counts { items: ["a"] })
+  IO.inspect(unlock(PublicKey { modulus: 33 }))
+  IO.inspect(labels(Tagged { items: [1] }))
+  IO.inspect(UserId { value: 1 })
+end

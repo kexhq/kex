@@ -1,0 +1,133 @@
+# Public/private key cryptography, worked through with textbook RSA.
+#
+# Teaching material, not a cipher to use: real RSA needs random primes of
+# 1024+ bits and padding (OAEP for encryption, PSS for signatures). The
+# arithmetic below is the whole idea, though, and Kex's +Integer+ has no
+# width limit, so the numbers can be as large as we like.
+#
+# The idea in one paragraph: pick two secret primes +p+ and +q+ and publish
+# their product +n+. Anyone can raise a number to the public exponent +e+
+# modulo +n+, but undoing that needs the private exponent +d+, and finding
+# +d+ needs +p+ and +q+, which means factoring +n+, which is hard.
+
+record Key do
+  modulus : Integer
+  exponent : Integer
+end
+
+# Private and public keys look the same, but they are different. We must make
+# sure they are handled distinctly.
+distinct type PublicKey  = Key
+distinct type PrivateKey = Key
+
+module RSA do
+  # base^exponent mod modulus by square-and-multiply: log2(exponent) steps
+  # instead of computing the enormous power first.
+  modPow : Integer -> Integer -> Integer -> Integer
+  let modPow(_, 0, _) = 1
+  let modPow(base, exponent, modulus) do
+    let half = modPow(base, exponent / 2, modulus)
+    let squared = (half * half).modulo(modulus)
+    exponent.even? then squared else (squared * base).modulo(modulus)
+  end
+
+  # Extended Euclid: returns (g, x, y) with a*x + b*y == g == gcd(a, b).
+  extendedGcd : Integer -> Integer -> (Integer, Integer, Integer)
+  let extendedGcd(a, 0) = (a, 1, 0)
+  let extendedGcd(a, b) do
+    let (g, x, y) = extendedGcd(b, a.modulo(b))
+    (g, y, x - a.div(b) * y)
+  end
+
+  # The number d with a*d == 1 (mod m), when gcd(a, m) is 1.
+  let modInverse(a: Integer, m: Integer) -> Integer do
+    let (_, x, _) = extendedGcd(a, m)
+    x.modulo(m)
+  end
+
+  # Builds a key pair from two primes. +e+ is the usual public exponent.
+  let generate(p: Integer, q: Integer) -> (PublicKey, PrivateKey) do
+    let n = p * q
+    let phi = (p - 1) * (q - 1)    # how many numbers below n are coprime to it
+    let e = 65537
+    let d = modInverse(e, phi)     # e * d == 1 (mod phi), the secret
+    (PublicKey { modulus: n, exponent: e }, PrivateKey { modulus: n, exponent: d })
+  end
+
+  # Anyone with the public key can lock a message...
+  let encrypt(m: Integer, key: PublicKey) -> Integer = modPow(m, key.exponent, key.modulus)
+
+  # ...only the private key unlocks it.
+  let decrypt(c: Integer, key: PrivateKey) -> Integer = modPow(c, key.exponent, key.modulus)
+
+  # Signing runs the same arithmetic the other way round: only the private
+  # key can produce the signature, anyone can check it with the public key.
+  let sign(m: Integer, key: PrivateKey) -> Integer = modPow(m, key.exponent, key.modulus)
+
+  let verify?(m: Integer, signature: Integer, key: PublicKey) -> Bool do
+    modPow(signature, key.exponent, key.modulus) == m
+  end
+end
+
+# Text becomes one number: each character's codepoint is a digit in base
+# 1_114_112 (one past the largest codepoint). RSA only works on numbers below
+# the modulus, so a message has to stay shorter than n allows; real systems
+# encrypt a short random key this way and the message with that key.
+let BASE = 1114112
+
+let textToNumber(text: String) -> Integer do
+  text.reduce(0) { |acc, c| acc * BASE + c.codepoint }
+end
+
+let numberToText(n: Integer) -> String do
+  return "" if n == 0
+  numberToText(n / BASE) + String.fromCodepoint(n.modulo(BASE)).or("?")
+end
+
+# Shows a big number as its first and last digits, so the output stays readable.
+let abbreviate(n: Integer) -> String do
+  let digits = "${n}"
+  return digits if digits.length <= 24
+  "${digits.take(10)}...${digits.drop(digits.length - 10)} (${digits.length} digits)"
+end
+
+main do
+  # Two Mersenne primes, 2^127 - 1 and 2^521 - 1. Famous, so hardly secret,
+  # but n comes out at 196 digits, room for a sentence of text.
+  let p = 2^127 - 1
+  let q = 2^521 - 1
+  let (publicKey, privateKey) = RSA.generate(p, q)
+
+  IO.printLine("1. Alice makes a key pair from two secret primes p and q")
+  IO.printLine("   public  n = p * q: ${abbreviate(publicKey.modulus)}")
+  IO.printLine("   public  e:         ${publicKey.exponent}")
+  IO.printLine("   private d:         ${abbreviate(privateKey.exponent)}")
+  IO.printLine("")
+
+  let message = "Meet me at noon"
+  let m = textToNumber(message)
+  IO.printLine("2. Bob turns \"${message}\" into a number m < n")
+  IO.printLine("   m = ${abbreviate(m)}")
+  IO.printLine("")
+
+  let c = RSA.encrypt(m, publicKey)
+  IO.printLine("3. Bob encrypts it with Alice's PUBLIC key: c = m^e mod n")
+  IO.printLine("   c = ${abbreviate(c)}")
+  IO.printLine("")
+
+  let back = RSA.decrypt(c, privateKey)
+  IO.printLine("4. Alice decrypts with her PRIVATE key: m = c^d mod n")
+  IO.printLine("   \"${numberToText(back)}\"")
+  IO.printLine("")
+
+  let note = textToNumber("I owe Bob 5 EUR")
+  let signature = RSA.sign(note, privateKey)
+  IO.printLine("5. Alice signs a note with her PRIVATE key: s = m^d mod n")
+  IO.printLine("   s = ${abbreviate(signature)}")
+  IO.printLine("")
+
+  let forged = textToNumber("I owe Bob 500 EUR")
+  IO.printLine("6. Anyone checks it with her PUBLIC key: s^e mod n == m?")
+  IO.printLine("   \"I owe Bob 5 EUR\":   ${RSA.verify?(note, signature, publicKey)}")
+  IO.printLine("   \"I owe Bob 500 EUR\": ${RSA.verify?(forged, signature, publicKey)}")
+end
