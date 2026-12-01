@@ -1,0 +1,72 @@
+# A distinct type over a record constructs that record and types it as the
+# distinct type, as `PublicKey { … }` in examples/rsa.kex does. It was
+# rejected with "unknown record type `PublicKey`", which left `.as(PublicKey)`
+# on a `Key { … }` as the only way to build one.
+# See record_construction_through_alias.kex for a plain (indistinct) alias.
+
+record Key do
+  modulus : Integer
+  exponent : Integer = 3
+end
+
+distinct type PublicKey = Key
+distinct type PrivateKey = Key
+
+make PublicKey do
+  let describe -> String = "public ${this.modulus}^${this.exponent}"
+end
+
+record Box<A> do
+  items : [A]
+end
+
+distinct type Tagged<A> = Box<A>
+distinct type Counts = Box<Integer>
+
+record Pair<A, B> do
+  first : A
+  second : B
+end
+
+distinct type Flipped<A, B> = Pair<B, A>
+
+module Accounts do
+  record Account do
+    owner : String
+  end
+
+  distinct type Frozen = Account
+
+  let frozen(owner: String) -> Frozen = Frozen { owner: owner }
+end
+
+using Accounts
+
+let showPublic(key: PublicKey) -> String = key.describe
+let showPrivate(key: PrivateKey) -> String = "private ${key.modulus}^${key.exponent}"
+# A distinct type goes where its backing record is expected.
+let modulusOf(key: Key) -> Integer = key.modulus
+let firstOf(tagged: Tagged<String>) -> String = tagged.items.first.or("none")
+let secondOf(flipped: Flipped<Integer, String>) -> Integer = flipped.second
+
+main do
+  let pub = PublicKey { modulus: 33, exponent: 7 }
+  let priv : PrivateKey = PrivateKey { modulus: 33 }
+  IO.printLine(showPublic(pub))
+  IO.printLine(showPrivate(priv))
+  IO.printLine("${modulusOf(pub)}")
+  IO.printLine("${pub}")
+
+  # Erased at run time: the value is the record.
+  match priv do
+    Key { exponent: e } => IO.printLine("a Key with exponent ${e}")
+  end
+
+  IO.printLine(firstOf(Tagged { items: ["a", "b"] }))
+  IO.printLine("sum ${Counts { items: [1, 2, 3] }.items.sum}")
+  IO.printLine("${secondOf(Flipped { first: "one", second: 2 })}")
+
+  IO.printLine(Accounts.frozen("Ann").owner)
+  IO.printLine(Frozen { owner: "Bo" }.owner)
+  IO.printLine(Accounts.Frozen { owner: "Cy" }.owner)
+end

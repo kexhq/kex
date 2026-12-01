@@ -300,6 +300,12 @@ auto Program::typeVariableReceiverOf(const ast::Expr& call) const -> std::string
 }
 
 auto Program::recordOf(const ast::Expr& expr) const -> std::string {
+    // A construction typed as a distinct type still builds its record.
+    if (m_analysis) {
+        if (auto built = m_analysis->recordConstructedBy(expr); !built.empty()) {
+            return built;
+        }
+    }
     const auto type = typeOf(expr);
     const auto* named = type ? std::get_if<semantic::NamedType>(&type->kind) : nullptr;
     return named ? named->name : std::string{};
@@ -523,6 +529,12 @@ auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
 auto ProgramSet::typeValueOf(const ast::Expr& expr) const
     -> std::optional<semantic::StructuredType> {
     return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr)) : std::nullopt;
+}
+
+auto ProgramSet::recordOf(const ast::Expr& expr) const -> std::string {
+    return newestAnswer<std::string>(
+        m_owners, &expr, m_base, {}, [&](const Program& p) { return p.recordOf(expr); },
+        [](const std::string& r) { return !r.empty(); });
 }
 
 auto ProgramSet::receiverTypeOf(const ast::Expr& call) const -> std::string {

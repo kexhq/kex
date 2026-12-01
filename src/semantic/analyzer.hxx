@@ -310,6 +310,11 @@ public:
         const auto found = m_checker.recordPatterns().find(&pattern);
         return found == m_checker.recordPatterns().end() ? std::string{} : found->second;
     }
+    // The record a construction builds, or "".
+    auto recordConstructedBy(const ast::Expr& construction) const -> std::string {
+        const auto found = m_checker.constructedRecords().find(&construction);
+        return found == m_checker.constructedRecords().end() ? std::string{} : found->second;
+    }
     auto declaredTypeOf(const ast::TypeExpr& type) const -> StructuredType {
         return m_checker.declaredTypeOf(type);
     }

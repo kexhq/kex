@@ -163,7 +163,9 @@ public:
     auto typeArgumentsOf(const ast::MethodCall& call) const
         -> const std::vector<semantic::TypeArgument>*;
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string;
-    // The record `expr` builds (a construction), as the checker typed it; "".
+    // The record `expr` builds (a construction), as the checker found it —
+    // the record behind a distinct type the construction is typed as —
+    // else the record `expr` is typed as; "".
     auto recordOf(const ast::Expr& expr) const -> std::string;
     auto recordOfPattern(const ast::RecordPattern& pattern) const -> std::string;
     // The record a written type annotation names, as the checker resolved it
@@ -277,6 +279,8 @@ public:
     auto targetOf(const ast::UnaryOp& op) const -> const Target&;
     auto typeOf(const ast::Expr& expr) const -> semantic::TypePtr;
     auto typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType>;
+    // The record a construction builds (Program::recordOf).
+    auto recordOf(const ast::Expr& expr) const -> std::string;
     auto receiverTypeOf(const ast::Expr& call) const -> std::string;
     auto literalIsFloat(const ast::Expr& literal) const -> bool;
     auto passedAsJust(const ast::Expr& argument) const -> bool;

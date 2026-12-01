@@ -3497,6 +3497,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // (kexhq/kex#891). An alias applying arguments (`type IntBox =
                 // Box<Integer>`) fixes them for the values to be checked against.
                 std::vector<TypePtr> aliasArgs;
+                std::optional<DistinctRecord> distinct;
+                std::vector<TypePtr> distinctSlots;
                 if (!contextualRecordType && !m_recordFields.count(recordName) &&
                     !(m_importedInterfaces &&
                       m_importedInterfaces->recordArities.count(recordName))) {
@@ -3504,10 +3506,30 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (!aliased && recordName != sourceName) {
                         aliased = recordThroughAlias(recordName);
                     }
+                    // `PublicKey { … }` for `distinct type PublicKey = Key`
+                    // builds a Key, typed PublicKey: the distinct type is
+                    // erased at run time, so the value is the record.
+                    if (!aliased) {
+                        distinct = distinctOverRecord(sourceName);
+                        if (distinct) {
+                            aliased = distinct->record;
+                        }
+                    }
                     if (aliased) {
                         const auto& target = std::get<NamedType>(aliased->kind);
                         recordName = target.name;
                         aliasArgs = target.typeArgs;
+                    }
+                    // A slot the distinct type leaves to its own parameter is
+                    // the record's own slot while the values are checked; the
+                    // parameter is read back from it for the result.
+                    if (distinct) {
+                        distinctSlots = aliasArgs;
+                        for (size_t i = 0; i < aliasArgs.size(); ++i) {
+                            if (std::holds_alternative<TypeVar>(aliasArgs[i]->kind)) {
+                                aliasArgs[i] = Type::genericLetter(-static_cast<int>(i + 1));
+                            }
+                        }
                     }
                 }
                 // Naming a qualified record is a reference to its MODULE: the
@@ -3711,19 +3733,38 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // spelling matches a `Box<A>` receiver or reads `.items` back as
                 // `[Integer]` (kexhq/kex#203). Slots no field pinned stay open,
                 // which is what `Box { items: [] }` deserves.
+                m_constructedRecords[&expr] = recordName;
                 const size_t paramCount =
                     record == m_recordFields.end() ? 0 : recordTypeParamCount(record->second);
-                // A literal names the program's own record when it has one of
-                // a prelude record's name.
-                if (paramCount == 0) {
-                    return ownType(Type::named(recordName));
-                }
                 std::vector<TypePtr> typeArgs(paramCount, Type::unknown());
                 for (const auto& [slot, bound] : typeParamSlots) {
                     const auto index = static_cast<size_t>(-slot - 1);
                     if (index < typeArgs.size()) {
                         typeArgs[index] = bound;
                     }
+                }
+                if (distinct) {
+                    // Each of the distinct type's parameters is what the
+                    // record's slot it is written in was filled with:
+                    // `Tagged { items: [1] }` for `distinct type Tagged<A> =
+                    // Box<A>` is a `Tagged<Integer>`.
+                    std::vector<TypePtr> distinctArgs(distinct->typeParamCount, Type::unknown());
+                    for (size_t i = 0; i < distinctSlots.size() && i < typeArgs.size(); ++i) {
+                        const auto* letter = std::get_if<TypeVar>(&distinctSlots[i]->kind);
+                        if (!letter || letter->id >= 0) {
+                            continue;
+                        }
+                        const auto index = static_cast<size_t>(-letter->id - 1);
+                        if (index < distinctArgs.size()) {
+                            distinctArgs[index] = typeArgs[i];
+                        }
+                    }
+                    return Type::named(distinct->distinctName, std::move(distinctArgs));
+                }
+                // A literal names the program's own record when it has one of
+                // a prelude record's name.
+                if (paramCount == 0) {
+                    return ownType(Type::named(recordName));
                 }
                 return ownType(Type::named(recordName, std::move(typeArgs)));
             } else if constexpr (std::is_same_v<T, ast::TrailingIf>) {
@@ -7202,7 +7243,8 @@ auto TypeChecker::checkCallCore(
     // A known record field is not an unrelated imported zero-argument
     // method with the same spelling (`Version.patch` vs HTTP.patch).
     if (isMethodCall && argTypes.size() == 1) {
-        auto receiver = resolve(argTypes.front());
+        // A distinct type over a record reads that record's fields.
+        auto receiver = recordBehindDistinct(resolve(argTypes.front()));
         const auto mayReadField = [&]() {
             if (!methodCall || methodCall->parenthesized || methodCall->mutating) {
                 return false;
@@ -7941,7 +7983,7 @@ auto TypeChecker::checkCallCore(
         // Resolve TypeVars first — the receiver may have been constrained by
         // a previous inference step.
         if (!argTypes.empty()) {
-            auto receiver = resolve(argTypes[0]);
+            auto receiver = recordBehindDistinct(resolve(argTypes[0]));
             if (auto* named = std::get_if<NamedType>(&receiver->kind)) {
                 auto ri = findRecordFields(*named);
                 if (ri != m_recordFields.end()) {

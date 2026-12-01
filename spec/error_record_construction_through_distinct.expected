@@ -1,0 +1,42 @@
+spec/error_record_construction_through_distinct.kex:25:35: [KEXET-0454]: Error, `PublicKey.modulus` expects Integer, but got String
+   |
+25 |   IO.inspect(PublicKey { modulus: "n" })
+   |                                   ^^^
+spec/error_record_construction_through_distinct.kex:26:36: [KEXET-0452]: Error, record `PublicKey` has no field `exponent`. It has modulus
+   |
+26 |   IO.inspect(PublicKey { exponent: 3 })
+   |                                    ^
+spec/error_record_construction_through_distinct.kex:26:14: [KEXET-0455]: Error, missing mandatory field `modulus` constructing `PublicKey`
+   |
+26 |   IO.inspect(PublicKey { exponent: 3 })
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_record_construction_through_distinct.kex:27:14: [KEXET-0455]: Error, missing mandatory field `modulus` constructing `PublicKey`
+   |
+27 |   IO.inspect(PublicKey {})
+   |              ^^^^^^^^^^^^
+spec/error_record_construction_through_distinct.kex:28:30: [KEXET-0454]: Error, `Counts.items` expects [Integer], but got [String]
+   |
+28 |   IO.inspect(Counts { items: ["a"] })
+   |                              ^^^^^
+spec/error_record_construction_through_distinct.kex:29:21: [KEXET-0491]: Error, `unlock` expects argument 1 to be PrivateKey, but got PublicKey
+
+unlock : PrivateKey -> Integer
+   |
+21 | let unlock(key: PrivateKey) -> Integer = key.modulus
+   |                 ---------- expected because of this parameter
+  ...
+29 |   IO.inspect(unlock(PublicKey { modulus: 33 }))
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^ this has type PublicKey
+spec/error_record_construction_through_distinct.kex:30:21: [KEXET-0491]: Error, `labels` expects argument 1 to be Tagged<String>, but got Tagged<Integer>
+
+labels : Tagged<String> -> [String]
+   |
+22 | let labels(tagged: Tagged<String>) -> [String] = tagged.items
+   |                    -------------- expected because of this parameter
+  ...
+30 |   IO.inspect(labels(Tagged { items: [1] }))
+   |                     ^^^^^^^^^^^^^^^^^^^^^ this has type Tagged<Integer>
+spec/error_record_construction_through_distinct.kex:31:14: [KEXET-0457]: Error, unknown record type `UserId`
+   |
+31 |   IO.inspect(UserId { value: 1 })
+   |              ^^^^^^^^^^^^^^^^^^^
