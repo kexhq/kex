@@ -8,8 +8,8 @@
 # other mode, because the check runs first (there was nothing to report — the
 # compiler simply stopped responding).
 #
-# This says nothing about the SEPARATE soundness hole that `id(5)` is not
-# specialized to Integer — see examples/typesystem_audit/.
+# The separate soundness hole, `id(5)` not being specialized to Integer, is
+# pinned by spec/error_polymorphic_instantiation.kex.
 
 let id(x) = x
 

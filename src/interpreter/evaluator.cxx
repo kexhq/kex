@@ -4190,7 +4190,15 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     typeName = record->typeName;
                 } else {
-                    typeName = resolveRecordTypeName(node.typeName);
+                    // The record the checker typed the construction as, which
+                    // follows a type alias to its record (kexhq/kex#891); the
+                    // written name only resolves a record of that name.
+                    const auto checked = m_programs.typeOf(expr);
+                    const auto* named =
+                        checked ? std::get_if<semantic::NamedType>(&checked->kind) : nullptr;
+                    typeName = named && m_recordDefs.count(named->name)
+                                   ? named->name
+                                   : resolveRecordTypeName(node.typeName);
                     // A `Mock.*` stand-in is test-only like the mock functions are
                     // (issue #144): building one is where a program starts to
                     // lie about the world, so that is where the grant is checked.
@@ -6258,12 +6266,17 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                         }
                     }
                     // A type named as a value is its `Type` record: `String` matches
-                    // the record whose name is "String".
+                    // the record whose name is "String". A parameter the checker
+                    // decided takes a type (typeSelectorOf) matches that type's
+                    // identity: `Rational.Rational` for `Rational` in
+                    // `module Rational`.
                     if (auto* type = std::get_if<RecordValue>(&value->data);
                         type && type->typeName == kex::names::kTypeRecord) {
+                        const auto selected = m_programs.typeSelectorOf(pattern);
+                        const auto& wanted = selected.empty() ? pat.name : selected;
                         if (auto name = type->fields.find("name"); name != type->fields.end()) {
                             if (auto* text = std::get_if<StringValue>(&name->second->data)) {
-                                if (text->value == pat.name) {
+                                if (text->value == wanted) {
                                     return true;
                                 }
                             }

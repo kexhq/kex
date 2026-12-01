@@ -66,6 +66,9 @@ struct Answers {
     std::unordered_map<const ast::Expr*, std::string> successWrappers;
     // The list patterns that take a String apart (destructuresString).
     std::unordered_set<const ast::Pattern*> stringPatterns;
+    // The parameters written as a bare type name, each with the name of the
+    // `Type` record it matches (typeSelectorOf).
+    std::unordered_map<const ast::Pattern*, std::string> typeSelectors;
 };
 
 class Program {
@@ -181,9 +184,11 @@ public:
     // dictionary the method takes for its receiver; "" for any other method,
     // and for a loaded program.
     auto makeTargetTraitOf(const ast::FunctionDef& method) const -> std::string;
-    // Whether `pattern`, a parameter, is a bare type name taking that type as
-    // a value (`let to(String)`); false for a loaded program.
-    auto isTypeSelector(const ast::Pattern& pattern) const -> bool;
+    // For `pattern`, a parameter written as a bare type name that takes that
+    // type as a value (`let to(String)`), the name of the `Type` record it
+    // matches: the type's identity, `Rational.Rational` for `Rational` in
+    // `module Rational`. "" for any other pattern.
+    auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
     // The traits a `make` block implements, each as the checker resolved its
     // `implement:` name, in written order; null when it names none.
     auto traitsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
@@ -226,6 +231,8 @@ private:
     const decltype(Answers::shownThroughDistinct)* m_shownThrough = nullptr;
     const decltype(Answers::inheritedDefaults)* m_inheritedDefaults = nullptr;
     const decltype(Answers::stringPatterns)* m_stringPatterns = nullptr;
+    // Only for a loaded program: an analysed one asks the checker.
+    const decltype(Answers::typeSelectors)* m_typeSelectors = nullptr;
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
     const decltype(Answers::successWrappers)* m_successWrappers = nullptr;
     std::unique_ptr<Answers> m_owned;
@@ -286,6 +293,7 @@ public:
     // The same, by the last expression of a clause's or a block's body.
     auto successWrapperAfter(const ast::Expr& last) const -> std::string;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
+    auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
 
 private:
     std::vector<const Program*> m_programs;

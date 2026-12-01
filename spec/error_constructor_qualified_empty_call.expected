@@ -1,0 +1,12 @@
+spec/error_constructor_qualified_empty_call.kex:14:27: [KEXET-0102]: Error, `Tint` takes 1 value, but got 0
+   |
+14 |   IO.printLine(Shades.Tint())
+   |                ^^^^^^^^^^^^^
+spec/error_constructor_qualified_empty_call.kex:15:28: [KEXET-0103]: Error, `Blend` takes 2 values, but got 0
+   |
+15 |   IO.printLine(Shades.Blend())
+   |                ^^^^^^^^^^^^^^
+spec/error_constructor_qualified_empty_call.kex:16:16: [KEXET-0102]: Error, `Shaded` takes 1 value, but got 0
+   |
+16 |   IO.printLine(Shaded())
+   |                ^^^^^^^^

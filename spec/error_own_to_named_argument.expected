@@ -6,6 +6,8 @@ to : Atom -> Type<String> -> String?
 
 to : Binary -> Type<String> -> String?
 
+to : Integer -> Type<Rational.Rational> -> Rational.Rational?
+
 to : Measure<A> -> Type<String> -> String?
 
 to : Showable -> Type<String> -> String?

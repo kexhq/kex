@@ -1916,6 +1916,25 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // module constants. Imported constructors are ordinary typed
                 // module exports and continue through checkCall below.
                 if (node.args.empty() && node.namedArgs.empty() && !node.block && node.receiver) {
+                    // `Shades.Tint()` calls a constructor that takes values with
+                    // none: the walker built it without its payload and BEAM had
+                    // no function of that arity.
+                    const auto checkEmptyCall = [&](std::size_t arity) {
+                        if (!node.parenthesized || arity == 0) {
+                            return;
+                        }
+                        if (arity == 1) {
+                            error(
+                                diag::Code::ConstructorArityOne, expr.location,
+                                {{"name", node.method}, {"given", "0"}});
+                        } else {
+                            error(
+                                diag::Code::ConstructorArity, expr.location,
+                                {{"name", node.method},
+                                 {"count", std::to_string(arity)},
+                                 {"given", "0"}});
+                        }
+                    };
                     std::function<std::optional<std::string>(const ast::Expr&)> localModulePath;
                     localModulePath = [&](const ast::Expr& receiver) -> std::optional<std::string> {
                         if (const auto* root = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
@@ -1943,6 +1962,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                         diag::Code::PrivateNameAccess, expr.location,
                                         {{"name", node.method}, {"module", *path}});
                                 }
+                                checkEmptyCall(constructor->second.arity);
                                 m_decidedCalls[&expr] = {
                                     CallKind::Constructor, constructor->second.typeName.empty()
                                                                ? node.method
@@ -2003,6 +2023,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                     const auto& typeName = constructor->second.typeName.empty()
                                                                ? node.method
                                                                : constructor->second.typeName;
+                                    checkEmptyCall(constructor->second.arity);
                                     m_decidedCalls[&expr] = {CallKind::Constructor, typeName};
                                     if (constructor->second.arity == 0 &&
                                         !constructor->second.typeName.empty()) {
@@ -3470,7 +3491,25 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     sourceName = named->name;
                     contextualRecordType = receiver;
                 }
-                const auto recordName = resolveRecordName(sourceName);
+                auto recordName = resolveRecordName(sourceName);
+                // `OtherGreeter { … }` for `type OtherGreeter = Greet` builds a
+                // Greet, as the annotation `OtherGreeter` already means one
+                // (kexhq/kex#891). An alias applying arguments (`type IntBox =
+                // Box<Integer>`) fixes them for the values to be checked against.
+                std::vector<TypePtr> aliasArgs;
+                if (!contextualRecordType && !m_recordFields.count(recordName) &&
+                    !(m_importedInterfaces &&
+                      m_importedInterfaces->recordArities.count(recordName))) {
+                    auto aliased = recordThroughAlias(sourceName);
+                    if (!aliased && recordName != sourceName) {
+                        aliased = recordThroughAlias(recordName);
+                    }
+                    if (aliased) {
+                        const auto& target = std::get<NamedType>(aliased->kind);
+                        recordName = target.name;
+                        aliasArgs = target.typeArgs;
+                    }
+                }
                 // Naming a qualified record is a reference to its MODULE: the
                 // record's `make` block and field defaults live in that source,
                 // and on BEAM the module has to be in the build at all
@@ -3485,6 +3524,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 std::unordered_set<std::string> supplied;
                 // Type arguments recovered from the values, slot by slot.
                 std::unordered_map<int, TypePtr> typeParamSlots;
+                // The alias's arguments come first: first binding wins.
+                for (size_t i = 0; i < aliasArgs.size(); ++i) {
+                    bindRecordTypeParams(
+                        Type::genericLetter(-static_cast<int>(i + 1)), aliasArgs[i],
+                        typeParamSlots);
+                }
                 for (const auto& entry : node.fields) {
                     const auto& fieldName = entry.name;
                     const auto& val = entry.value;
@@ -3499,7 +3544,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (!entry.spread && record != m_recordFields.end() && writtenFunction(*val)) {
                         if (const auto field = record->second.find(fieldName);
                             field != record->second.end()) {
-                            fieldExpectation = field->second;
+                            fieldExpectation =
+                                aliasArgs.empty()
+                                    ? field->second
+                                    : substituteInterfaceGenerics(field->second, aliasArgs);
                         }
                     }
                     const auto outerExpectation =
@@ -3591,7 +3639,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         }
                         continue;
                     }
-                    auto expected = resolve(declared->second);
+                    auto expected = resolve(
+                        aliasArgs.empty()
+                            ? declared->second
+                            : substituteInterfaceGenerics(declared->second, aliasArgs));
                     bindRecordTypeParams(expected, valueType, typeParamSlots);
                     // A field written `Float` is a bound, so open: the note comes
                     // first (decision 2: `Point { x: 2 }` builds a Float).
@@ -10170,8 +10221,11 @@ auto TypeChecker::checkCallCore(
     // `person.name` on a record without a `name` field: no function named
     // `name` takes a Person either, so what is wrong is the field. It was
     // reported as `name` expecting a Weekday, the first unrelated function of
-    // that name (the plan's §11, item 9).
-    if (argumentOff && isMethodCall && offIndex == 0 && argTypes.size() == 1 && !argTypes.empty()) {
+    // that name (the plan's §11, item 9). A qualified name is never a field:
+    // `Math.log(z)` on a Complex is an argument `Math.log` does not take, not
+    // a field `Math.log` the record lacks (kexhq/kex#895).
+    if (argumentOff && isMethodCall && offIndex == 0 && argTypes.size() == 1 && !argTypes.empty() &&
+        sourceName(name).find('.') == std::string::npos) {
         if (const auto* named = std::get_if<NamedType>(&resolve(argTypes[0])->kind)) {
             const auto record = findRecordFields(*named);
             if (record != m_recordFields.end() && !record->second.contains(sourceName(name))) {
