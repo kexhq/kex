@@ -1,4 +1,6 @@
 # Calcuates the average of its args
+#
+# kex: args 1 2 3
 
 foul printUsageAndExitWith(message: String) -> Void do
   IO.printError(message)

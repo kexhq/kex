@@ -13,6 +13,6 @@ record Rect do
   height : Float = 0.0
 end
 
-let circleArea(c) = 3.14159265 * c.radius * c.radius
+let circleArea(c: Circle) -> Float = 3.14159265 * c.radius * c.radius
 
-let rectArea(r) = r.width * r.height
+let rectArea(r: Rect) -> Float = r.width * r.height

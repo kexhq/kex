@@ -243,6 +243,14 @@ auto Lowering::lowerFunctionGroup(
             // against the fresh var substituted for the pattern, since
             // there is no `p.name` to test against directly.
             std::vector<std::pair<std::string, std::string>> recordDispatchTargets;
+            // A make function whose receiver is matched by its shape
+            // (`let handle({ routes }, request)`, `let f(@B(n))`) still has
+            // `this` in the body, and a bare call to a sibling passes it
+            // along: bind it to the variable the receiver landed in, or the
+            // body named an unbound variable on BEAM (kexhq/kex#803).
+            const auto bindsReceiver = [&](const ast::Param& p) {
+                return &p == &clause.params.front() && implicitThisName.empty();
+            };
             for (const auto& p : clause.params) {
                 if (!p.name && p.pattern) {
                     auto& pk = (*p.pattern)->kind;
@@ -253,6 +261,9 @@ auto Lowering::lowerFunctionGroup(
                         vp->name = rv;
                         fc.params.push_back(std::move(vp));
                         recordPatterns.push_back({rv, rp});
+                        if (bindsReceiver(p)) {
+                            subst["this"] = rv;
+                        }
                         if (!rp->typeName.empty()) {
                             recordDispatchTargets.push_back({hir->recordOfPattern(*rp), rv});
                         }
@@ -269,6 +280,9 @@ auto Lowering::lowerFunctionGroup(
                         vp->kind = PatKind::Var;
                         vp->name = rv;
                         fc.params.push_back(std::move(vp));
+                        if (bindsReceiver(p)) {
+                            subst["this"] = rv;
+                        }
                         if (rgp->start) {
                             if (auto* sv = std::get_if<ast::VarPattern>(&rgp->start->kind)) {
                                 prefix.push_back(
@@ -287,13 +301,11 @@ auto Lowering::lowerFunctionGroup(
                     }
                 }
                 auto lowered = lowerParam(p);
-                // A receiver matched by its shape (`let same(@B(n), m)`) is
-                // still `this` in the body: bound beside its parts, or the
-                // body's `this` was an unbound variable on BEAM
-                // (kexhq/kex#803). Only the first parameter is the receiver;
-                // a later `@Hour` is an argument's shape.
-                if (&p == &clause.params.front() && implicitThisName.empty() && p.pattern &&
-                    *p.pattern && std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {
+                // `@B(n)` binds `this` beside its parts. Only the first
+                // parameter is the receiver; a later `@Hour` is an
+                // argument's shape.
+                if (bindsReceiver(p) && p.pattern && *p.pattern &&
+                    std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {
                     if (lowered->kind == PatKind::Wild) {
                         lowered->kind = PatKind::Var;
                         lowered->name = "this";

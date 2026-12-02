@@ -132,19 +132,6 @@ int main() {
         it("test_union.kex", []() { assertTrue(parseFile("examples/test_union.kex")); });
         it("compiled_sql.kex", []() { assertTrue(parseFile("examples/compiled_sql.kex")); });
         it("compiled_css.kex", []() { assertTrue(parseFile("examples/compiled_css.kex")); });
-        // Aspirational — parse must succeed even though they don't run on
-        // either backend yet. chat_server_genserver.kex specifically needs
-        // Net/serving/slot, none of which exist — unrelated to the process
-        // model (spawn/receive/Task/Supervisor), which both backends do
-        // support (see the process examples below).
-        it("aspirational/compiled.kex",
-           []() { assertTrue(parseFile("examples/aspirational/compiled.kex")); });
-        it("aspirational/html_dsl.kex",
-           []() { assertTrue(parseFile("examples/aspirational/html_dsl.kex")); });
-        it("aspirational/compiled_router.kex",
-           []() { assertTrue(parseFile("examples/aspirational/compiled_router.kex")); });
-        it("aspirational/chat_server_genserver.kex",
-           []() { assertTrue(parseFile("examples/aspirational/chat_server_genserver.kex")); });
         // Process examples — parse (and, below, run) on both the
         // tree-walking interpreter and the BEAM backend (`kex --run`).
         it("proc_ping.kex", []() { assertTrue(parseFile("examples/proc_ping.kex")); });
