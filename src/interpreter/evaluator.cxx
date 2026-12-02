@@ -4841,9 +4841,7 @@ auto Evaluator::evalBinaryOp(
                 auto* ll = std::get_if<ListValue>(&left->data);
                 auto* rl = std::get_if<ListValue>(&right->data);
                 if (ll && rl) {
-                    std::vector<ValuePtr> elems = ll->elements.toVector();
-                    elems.insert(elems.end(), rl->elements.begin(), rl->elements.end());
-                    return Value::list(std::move(elems));
+                    return Value::sharedList(ListElements::concat(ll->elements, rl->elements));
                 }
             }
             if (auto lt = textContent(left)) {

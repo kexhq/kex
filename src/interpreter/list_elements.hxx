@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -38,10 +39,11 @@ public:
     using Iterator = std::reverse_iterator<const std::shared_ptr<Value>*>;
 
     ListElements() = default;
-    // The elements in list order; reversed once into the buffer.
-    explicit ListElements(std::vector<std::shared_ptr<Value>> elements)
-        : m_buffer(std::make_shared<Buffer>(elements.rbegin(), elements.rend())),
-          m_size(elements.size()) {}
+    // The elements in list order, reversed in place to become the buffer.
+    explicit ListElements(std::vector<std::shared_ptr<Value>> elements) : m_size(elements.size()) {
+        std::reverse(elements.begin(), elements.end());
+        m_buffer = std::make_shared<Buffer>(std::move(elements));
+    }
 
     auto size() const -> std::size_t {
         return m_size;
@@ -93,18 +95,30 @@ public:
 
     // The list without its first `n` elements (all of them when `n` is more).
     auto drop(std::size_t n) const -> ListElements {
-        auto result = *this;
-        result.m_size = n >= m_size ? 0 : m_size - n;
-        return result;
+        return n >= m_size ? ListElements() : window(m_offset, m_size - n);
     }
 
     // The first `n` elements (all of them when `n` is more).
     auto take(std::size_t n) const -> ListElements {
-        auto result = *this;
-        if (n < m_size) {
-            result.m_offset = m_offset + m_size - n;
-            result.m_size = n;
-        }
+        return n >= m_size ? *this : window(m_offset + m_size - n, n);
+    }
+
+    // `a + b`: one buffer, filled once. Back to front, so `b` comes first.
+    static auto concat(const ListElements& a, const ListElements& b) -> ListElements {
+        ListElements result;
+        result.m_buffer = std::make_shared<Buffer>();
+        result.m_buffer->reserve(a.m_size + b.m_size);
+        b.appendWindowTo(*result.m_buffer);
+        a.appendWindowTo(*result.m_buffer);
+        result.m_size = a.m_size + b.m_size;
+        return result;
+    }
+
+    // The list back to front: its list order is the new buffer's order.
+    auto reversed() const -> ListElements {
+        ListElements result;
+        result.m_buffer = std::make_shared<Buffer>(begin(), end());
+        result.m_size = m_size;
         return result;
     }
 
@@ -133,6 +147,35 @@ public:
 
 private:
     using Buffer = std::vector<std::shared_ptr<Value>>;
+
+    // The `size` elements from `offset` on: the same buffer, unless they are
+    // under half of it. Then they are copied, so a short slice or tail of a
+    // long list does not keep all of it alive (`take(2)` of 100,000 elements
+    // held every one). A walk with `[h | t]` copies at each halving, which
+    // keeps it linear.
+    auto window(std::size_t offset, std::size_t size) const -> ListElements {
+        ListElements result;
+        if (size == 0) {
+            return result;
+        }
+        if (2 * size < m_buffer->size()) {
+            const auto from = m_buffer->begin() + static_cast<std::ptrdiff_t>(offset);
+            result.m_buffer =
+                std::make_shared<Buffer>(from, from + static_cast<std::ptrdiff_t>(size));
+        } else {
+            result.m_buffer = m_buffer;
+            result.m_offset = offset;
+        }
+        result.m_size = size;
+        return result;
+    }
+
+    auto appendWindowTo(Buffer& into) const -> void {
+        if (m_buffer) {
+            const auto from = m_buffer->begin() + static_cast<std::ptrdiff_t>(m_offset);
+            into.insert(into.end(), from, from + static_cast<std::ptrdiff_t>(m_size));
+        }
+    }
     std::shared_ptr<Buffer> m_buffer;
     std::size_t m_offset = 0;
     std::size_t m_size = 0;

@@ -90,9 +90,7 @@ auto Evaluator::registerListBuiltins() -> void {
         if (!list) {
             return args[0];
         }
-        auto reversed = list->elements.toVector();
-        std::reverse(reversed.begin(), reversed.end());
-        return Value::list(std::move(reversed));
+        return Value::sharedList(list->elements.reversed());
     });
 
     reg("push", [](std::vector<ValuePtr> args) -> ValuePtr {

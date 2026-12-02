@@ -3029,6 +3029,30 @@ int main() {
             assertEqual(integers(list.drop(1).cons(Value::integer(0))), std::string("0 2 3 4"));
         });
 
+        it("copies a slice under half its buffer, so it frees the rest", [integers]() {
+            std::vector<ValuePtr> elements;
+            for (int64_t i = 1; i <= 100; i++) {
+                elements.push_back(Value::integer(i));
+            }
+            const ListElements list(std::move(elements));
+            assertFalse(list.take(2).sharesBufferWith(list), "a short prefix held the list");
+            assertFalse(list.drop(98).sharesBufferWith(list), "a short tail held the list");
+            assertTrue(list.drop(50).sharesBufferWith(list), "half a list copied");
+            assertEqual(integers(list.take(2)), std::string("1 2"));
+            assertEqual(integers(list.drop(98)), std::string("99 100"));
+            assertEqual(integers(list.take(60).drop(58)), std::string("59 60"));
+        });
+
+        it("concatenates and reverses windows in list order", [integers]() {
+            const ListElements list(
+                {Value::integer(1), Value::integer(2), Value::integer(3), Value::integer(4)});
+            const auto front = list.take(2);
+            const auto back = list.drop(2);
+            assertEqual(integers(ListElements::concat(back, front)), std::string("3 4 1 2"));
+            assertEqual(integers(ListElements::concat(front, ListElements())), std::string("1 2"));
+            assertEqual(integers(list.drop(1).reversed()), std::string("4 3 2"));
+        });
+
         it("copies a tail once something else was consed onto it", [integers]() {
             // Built by conses, so its buffer has room for one more.
             const auto tail = ListElements().cons(Value::integer(4)).cons(Value::integer(3));
