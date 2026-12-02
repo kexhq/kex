@@ -2868,7 +2868,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
             if constexpr (std::is_same_v<T, ast::IntLiteral>) {
                 // An integer literal a Float takes is a float (decision 2).
                 if (m_programs.literalIsFloat(expr)) {
-                    return Value::floating(std::stod(node.value));
+                    const double v = std::strtod(node.value.c_str(), nullptr);
+                    if (auto error = nonFiniteFloatError(v, "Float literal " + node.value)) {
+                        throw RuntimeError(*error, expr.location);
+                    }
+                    return Value::floating(v);
                 }
                 try {
                     return Value::integer(std::stoll(node.value));
@@ -2878,15 +2882,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     return Value::bigInteger(mpz_class(node.value));
                 }
             } else if constexpr (std::is_same_v<T, ast::FloatLiteral>) {
-                // A literal too large for a double (1.0e999) rounds to Infinity,
-                // which is not a Kex Float — report it as the out-of-range
-                // literal it is rather than letting it through.
-                double v = 0.0;
-                try {
-                    v = std::stod(node.value);
-                } catch (const std::out_of_range&) {
-                    throw RuntimeError("Float literal out of range: " + node.value, expr.location);
-                }
+                // The lexer already refuses a literal too large for a double
+                // (1.0e999); this guards an AST built some other way. strtod,
+                // not std::stod: stod throws on underflow too, and a subnormal
+                // literal (5.0e-324) is a Float, as on the BEAM.
+                const double v = std::strtod(node.value.c_str(), nullptr);
                 if (auto error = nonFiniteFloatError(v, "Float literal " + node.value)) {
                     throw RuntimeError(*error, expr.location);
                 }
@@ -6118,7 +6118,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     return false;
                 }
                 if (pat.literal.type == TokenType::Float) {
-                    const double literal = std::stod(pat.literal.value);
+                    const double literal = std::strtod(pat.literal.value.c_str(), nullptr);
                     if (auto* fv = std::get_if<FloatValue>(&value->data)) {
                         return fv->value == literal;
                     }
@@ -6565,20 +6565,20 @@ auto Evaluator::registerBuiltins() -> void {
                     std::holds_alternative<BigIntValue>(val->data)) {
                     return Value::just(val);
                 }
+                // Truncated exactly: a cast through int64_t is undefined past 2^63.
                 if (auto* f = std::get_if<FloatValue>(&val->data)) {
-                    return Value::just(Value::integer(static_cast<int64_t>(f->value)));
+                    return Value::just(integerFromDouble(std::trunc(f->value)));
                 }
                 if (auto* ch = std::get_if<CharValue>(&val->data)) {
                     return Value::just(Value::integer(static_cast<int64_t>(ch->value)));
                 }
+                // As Integer.parse reads it in the default culture: a sign and
+                // digits, nothing else (" 42" is None), at any size. The BEAM
+                // twin is kex_intrinsic_number:to_integer/1.
                 if (auto* s = std::get_if<StringValue>(&val->data)) {
-                    try {
-                        size_t parsed = 0;
-                        auto v = std::stoll(s->value, &parsed);
-                        if (parsed == s->value.size()) {
-                            return Value::just(Value::integer(v));
-                        }
-                    } catch (...) {}
+                    if (auto parsed = parseIntegerInBase(s->value, 10)) {
+                        return Value::just(integerResult(*parsed));
+                    }
                 }
                 return Value::none();
             }
@@ -6593,19 +6593,18 @@ auto Evaluator::registerBuiltins() -> void {
                 if (std::holds_alternative<FloatValue>(val->data)) {
                     return Value::just(val);
                 }
+                // An Integer past the Float range has no Float (GMP gives
+                // Infinity), as 1e999 has none.
                 if (auto i = asInteger(val)) {
-                    return Value::just(Value::floating(i->get_d()));
+                    const double v = i->get_d();
+                    return std::isfinite(v) ? Value::just(Value::floating(v)) : Value::none();
                 }
+                // As Float.parse reads it in the default culture (no " 5",
+                // ".5" or "5."); the BEAM twin is kex_intrinsic_number:to_float/1.
                 if (auto* s = std::get_if<StringValue>(&val->data)) {
-                    try {
-                        size_t parsed = 0;
-                        auto v = std::stod(s->value, &parsed);
-                        // std::stod accepts "nan"/"inf", which are not Kex
-                        // Float values — see nonFiniteFloatError.
-                        if (parsed == s->value.size() && !nonFiniteFloatError(v, "to(Float)")) {
-                            return Value::just(Value::floating(v));
-                        }
-                    } catch (...) {}
+                    if (auto v = parseFloatText(s->value)) {
+                        return Value::just(Value::floating(*v));
+                    }
                 }
                 return Value::none();
             }

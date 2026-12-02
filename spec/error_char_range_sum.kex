@@ -1,0 +1,8 @@
+# kex: check-only
+# A Char range has no sum or product: a type error, not a run-time crash
+# (kexhq/kex#850).
+main do
+  IO.printLine(('a'..'c').sum)
+  IO.printLine(('a'..'c').product)
+  IO.printLine((1..4).sum)
+end

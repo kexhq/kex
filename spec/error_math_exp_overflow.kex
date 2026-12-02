@@ -1,0 +1,5 @@
+# Math.exp past the Float range overflows on both backends (kexhq/kex#845).
+main do
+  IO.printLine(Math.exp(0.0))
+  IO.printLine(Math.exp(1000.0))
+end

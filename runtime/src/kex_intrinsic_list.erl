@@ -66,7 +66,8 @@ uniq_seen([H | T], Seen, Acc) ->
         true -> uniq_seen(T, Seen, Acc);
         false -> uniq_seen(T, Seen#{H => true}, [H | Acc])
     end.
-flatten(L) -> lists:flatten(as_list(L)).
+%% Exactly one level, as documented: lists:flatten/1 would flatten every level.
+flatten(L) -> lists:append(as_list(L)).
 %% A negative count takes nothing and drops nothing, as the interpreter does.
 take(_L, N) when N =< 0 -> [];
 take(L, N) -> lists:sublist(as_list(L), N).

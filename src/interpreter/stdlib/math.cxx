@@ -6,14 +6,48 @@ namespace kex::interpreter {
 
 namespace {
 
+// Thrown by toDouble for an Integer no Float holds; `reg` turns it into the
+// error naming the function, as kex_intrinsic_math:float_of/2 does.
+struct TooLargeForFloat {};
+
+// A big Integer converts through GMP, not to 0.0.
 auto toDouble(const ValuePtr& val) -> double {
-    if (auto* i = std::get_if<IntValue>(&val->data)) {
-        return static_cast<double>(i->value);
-    }
     if (auto* f = std::get_if<FloatValue>(&val->data)) {
         return f->value;
     }
+    if (auto i = asInteger(val)) {
+        const double v = i->get_d();
+        if (!std::isfinite(v)) {
+            throw TooLargeForFloat{};
+        }
+        return v;
+    }
     return 0.0;
+}
+
+// A logarithm (`log` natural, base 2 or base 10; `lnBase` is ln of its base)
+// of a number. A positive Integer of any size has one, shifted into the Float
+// range: ln(x) = ln(x >> s) + s * ln(2), keeping its top 53 bits (which a
+// double holds exactly), as kex_intrinsic_math:log_in/4 computes it, so both
+// backends answer the same digits.
+auto logarithm(const ValuePtr& val, double (*log)(double), double lnBase) -> double {
+    if (auto i = asInteger(val); i && sgn(*i) > 0 && !std::isfinite(i->get_d())) {
+        const auto shift = static_cast<mp_bitcnt_t>(mpz_sizeinbase(i->get_mpz_t(), 2) - 53);
+        mpz_class top;
+        mpz_fdiv_q_2exp(top.get_mpz_t(), i->get_mpz_t(), shift);
+        return (std::log(top.get_d()) + static_cast<double>(shift) * std::log(2.0)) / lnBase;
+    }
+    return log(toDouble(val));
+}
+
+auto naturalLog(double x) -> double {
+    return std::log(x);
+}
+auto binaryLog(double x) -> double {
+    return std::log2(x);
+}
+auto decimalLog(double x) -> double {
+    return std::log10(x);
 }
 
 // Domain errors (Math.sqrt(-1.0)) and overflow (Math.exp(1000.0)) raise
@@ -34,7 +68,13 @@ auto finite(double v, const char* what) -> ValuePtr {
 // math.kex and require no runtime ABI entry.
 auto Evaluator::registerMathBuiltins() -> void {
     auto reg = [this](const std::string& name, NativeFunc fn) {
-        defineIntrinsic(name, std::move(fn));
+        defineIntrinsic(name, [name, fn = std::move(fn)](std::vector<ValuePtr> args) -> ValuePtr {
+            try {
+                return fn(std::move(args));
+            } catch (const TooLargeForFloat&) {
+                throw ProgramError(name + ": the Integer is too large for a Float");
+            }
+        });
     };
 
     reg("Float.scaleUnit", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -110,17 +150,23 @@ auto Evaluator::registerMathBuiltins() -> void {
         if (args.empty()) {
             return Value::floating(0.0);
         }
-        auto x = std::log(toDouble(args[0]));
+        auto x = logarithm(args[0], naturalLog, 1.0);
         if (args.size() < 2) {
             return finite(x, "Math.log");
         }
-        return finite(x / std::log(toDouble(args[1])), "Math.log");
+        return finite(x / logarithm(args[1], naturalLog, 1.0), "Math.log");
     });
     reg("Math.log2", [](std::vector<ValuePtr> args) -> ValuePtr {
-        return finite(std::log2(args.empty() ? 0.0 : toDouble(args[0])), "Math.log2");
+        if (args.empty()) {
+            return finite(std::log2(0.0), "Math.log2");
+        }
+        return finite(logarithm(args[0], binaryLog, std::log(2.0)), "Math.log2");
     });
     reg("Math.log10", [](std::vector<ValuePtr> args) -> ValuePtr {
-        return finite(std::log10(args.empty() ? 0.0 : toDouble(args[0])), "Math.log10");
+        if (args.empty()) {
+            return finite(std::log10(0.0), "Math.log10");
+        }
+        return finite(logarithm(args[0], decimalLog, std::log(10.0)), "Math.log10");
     });
     reg("Math.hypot", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {

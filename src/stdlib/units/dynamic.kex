@@ -57,15 +57,24 @@ make DynamicUnit do
       "(${@notation})·(${other.notation})")
   end
 
-  let /(other: DynamicUnit) -> Result<DynamicUnit, UnitError> = unit(
-    @scale / other.scale, @dimension / other.dimension,
-    "(${@notation})/(${other.notation})"
-  )
+  # Returns the quotient of two units, +ScaleOverflow+ when the scales
+  # overflow and +InvalidScale+ when they underflow.
+  let /(other: DynamicUnit) -> Result<DynamicUnit, UnitError> do
+    # Float division raises on overflow, so validate before dividing.
+    return Error(ScaleOverflow) if other.scale < 1.0 && @scale > 1.7976931348623157e308 * other.scale
+    unit(@scale / other.scale, @dimension / other.dimension,
+      "(${@notation})/(${other.notation})")
+  end
 
-  let pow(exponent: Integer) -> Result<DynamicUnit, UnitError> = unit(
-    Math.pow(@scale, exponent), @dimension ^ exponent,
-    "(${@notation})^${exponent}"
-  )
+  # Returns the unit raised to +exponent+, +ScaleOverflow+ when the scale
+  # overflows and +InvalidScale+ when it underflows.
+  let pow(exponent: Integer) -> Result<DynamicUnit, UnitError> do
+    # Math.pow raises on overflow, so validate first: the power overflows
+    # once exponent * ln(scale) passes ln of the largest Float, 709.78...
+    return Error(ScaleOverflow) if exponent * Math.log(@scale) > 709.78
+    unit(Math.pow(@scale, exponent), @dimension ^ exponent,
+      "(${@notation})^${exponent}")
+  end
 
   let named(notation: String) -> DynamicUnit = DynamicUnit {
     scale: @scale, dimension: @dimension, notation: notation

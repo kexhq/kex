@@ -1,0 +1,16 @@
+# A derived measure holds its value in base units, so its symbol is the base
+# unit's (kexhq/kex#845): 1.kilometer / 1.second printed 1000.0 km/s. And a
+# negative-zero imaginary part prints its own sign, not 3.0+-0.0i.
+
+using Units.SI
+
+main do
+  IO.printLine(((1.kilometer / 1.second).to(String)).inspected)
+  IO.printLine(((100.meter / 10.second).to(String)).inspected)
+  IO.printLine(((1.kilometer / 2.minute).to(String)).inspected)
+  IO.printLine(((1.kilometer / 1.second / 1.second).to(String)).inspected)
+
+  IO.printLine(Complex.from(3.0, -0.0).showValue)
+  IO.printLine(Complex.from(3.0, 0.0).showValue)
+  IO.printLine(Complex.from(3, -4).showValue)
+end

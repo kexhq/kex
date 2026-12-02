@@ -1,0 +1,32 @@
+"5" -> Just(5.0) / true
+"-5" -> Just(-5.0) / true
+"+5" -> Just(5.0) / true
+" 5" -> None / false
+"5 " -> None / false
+".5" -> None / false
+"5." -> None / false
+"1e3" -> Just(1000.0) / true
+"1E3" -> Just(1000.0) / true
+"2.5e-3" -> Just(0.0025) / true
+"+1.5" -> Just(1.5) / true
+"-0.5" -> Just(-0.5) / true
+"1e999" -> None / false
+"nan" -> None / false
+"inf" -> None / false
+"1,5" -> None / false
+"+-5" -> None / false
+"+" -> None / false
+"" -> None / false
+"99999999999999999999999" -> Just(1.0e23) / true
+"42" -> Just(42) / true
+"-42" -> Just(-42) / true
+"+42" -> Just(42) / true
+" 42" -> None / false
+"42 " -> None / false
+"4.2" -> None / false
+"1e3" -> None / false
+"+-1" -> None / false
+"+" -> None / false
+"" -> None / false
+"99999999999999999999999" -> Just(99999999999999999999999) / true
+"-99999999999999999999999" -> Just(-99999999999999999999999) / true

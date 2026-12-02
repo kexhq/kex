@@ -2,9 +2,8 @@
 # Infinity — any operation producing one raises `badarith` — so Kex raises on
 # both backends rather than letting either value exist.
 #
-# The raising itself is asserted in tests/interpreter_test.cxx, not here: the
-# message differs by backend (BEAM reports a bare "badarith"), and this suite
-# diffs walker output against BEAM output.
+# The raising itself is asserted in spec/error_math_*.kex, one failure per
+# program, and in tests/interpreter_test.cxx.
 
 # Text spelling NaN or Infinity is not a number: there are no digits in it.
 ["nan", "NaN", "-nan", "inf", "-inf", "Infinity", "infinity"].each do |t|

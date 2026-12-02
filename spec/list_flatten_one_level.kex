@@ -1,0 +1,9 @@
+# flatten removes exactly one level of nesting, on both backends
+# (kexhq/kex#850: BEAM used to flatten every level).
+main do
+  IO.printLine([[[1, 2]], [[3]]].flatten)
+  IO.printLine([[1, 2], [3, 4]].flatten)
+  IO.printLine([[], [1], []].flatten)
+  IO.printLine([["a", "b"], ["c"]].flatten)
+  IO.printLine([[[[1]]]].flatten.flatten)
+end

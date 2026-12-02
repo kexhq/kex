@@ -1,0 +1,6 @@
+# x.sqrt of a negative number raises, as Math.sqrt does, rather than giving
+# NaN on the walker and a bare badarith on the BEAM (kexhq/kex#845).
+main do
+  IO.printLine(4.0.sqrt)
+  IO.printLine((-1.0).sqrt)
+end

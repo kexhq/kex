@@ -1,0 +1,49 @@
+# Integers past int64 and Floats past 2^63 compute the same on both backends
+# (kexhq/kex#845). The walker turned a big Integer into 0.0 in `sqrt` and the
+# Math functions, and cast floor/ceil/round/truncation through int64_t, which
+# is undefined past 2^63 and gave -9223372036854775808.
+
+main do
+  # A big Integer is its value as a Float, not 0.0.
+  IO.printLine(2.pow(100).sqrt)
+  IO.printLine(Math.sqrt(2.pow(100)))
+  IO.printLine(Math.cbrt(2.pow(90)))
+  IO.printLine(Math.log(2.pow(100), 2))
+
+  # A logarithm takes an Integer of any size, even one no Float holds.
+  IO.printLine(Math.log(2.pow(2000)).round)
+  IO.printLine(Math.log2(2.pow(2000)).round)
+  IO.printLine(Math.log10(10.pow(400)).round)
+  IO.printLine(Math.log10(10.pow(400) * 3))
+
+  # Rounding a large Float gives its exact Integer.
+  IO.printLine(1.0e20.floor)
+  IO.printLine(1.0e30.round)
+  IO.printLine((-1.0e25).ceil)
+  IO.printLine((-1.0e25).toInteger)
+  IO.printLine(1.0e25.to(Integer))
+  IO.printLine(Math.floor(1.0e20))
+  IO.printLine(2.5.round)
+  IO.printLine((-2.5).round)
+  IO.printLine((-7.9).to(Integer))
+
+  # An Integer no Float holds has no Float, as 1e999 has none.
+  IO.printLine((2.pow(1100).to(Float)).inspected)
+  IO.printLine((2.pow(1000).to(Float).present?).inspected)
+
+  # Hypot scales instead of squaring, so it does not overflow.
+  IO.printLine(Math.hypot(1.0e200, 1.0e200))
+  IO.printLine(Math.hypot(1.0e-200, 1.0e-200))
+  IO.printLine(Math.hypot(3.0, 4.0))
+  IO.printLine(Math.hypot(0.0, 0.0))
+
+  # In-range answers are what they always were.
+  IO.printLine(Math.log(8.0, 2.0))
+  IO.printLine(Math.log2(8.0))
+  IO.printLine(Math.log10(1000.0))
+  IO.printLine(Math.pow(-8.0, 3.0))
+
+  # The smallest subnormal is a Float literal.
+  IO.printLine(5.0e-324)
+  IO.printLine(5.0e-324 > 0.0)
+end

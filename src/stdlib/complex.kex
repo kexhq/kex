@@ -103,7 +103,10 @@ make Complex, implement: Showable do
   # @example
   #   Complex.from(3, -4).showValue   # => "3-4i"
   let showValue -> String do
-    return @im < 0 then "${@re}${@im}i" else "${@re}+${@im}i"
+    # By the text, not `@im < 0`: a negative zero is not below zero, but it
+    # prints its sign (3.0-0.0i, never 3.0+-0.0i).
+    let im = "${@im}"
+    return im.startsWith?("-") then "${@re}${im}i" else "${@re}+${im}i"
   end
 
   # Returns the real and imaginary parts as a pair.

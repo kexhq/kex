@@ -235,8 +235,9 @@ auto parseIntegerInBase(const std::string& text, int base) -> std::optional<mpz_
             return std::nullopt;
         }
     }
+    // mpz_set_str reads a "-" but not a "+".
     mpz_class out;
-    if (mpz_set_str(out.get_mpz_t(), text.c_str(), base) != 0) {
+    if (mpz_set_str(out.get_mpz_t(), text.c_str() + (text[0] == '+' ? 1 : 0), base) != 0) {
         return std::nullopt;
     }
     return out;

@@ -63,4 +63,15 @@ describe("compositional runtime measures") do
     assert(large.scaled(-1.0, "negative").ok? == false)
     assert((small * small).ok? == false)
   end
+
+  it("answers ScaleOverflow from pow and / instead of raising") do
+    let large = unit(1.0e300, Dimensions.one, "large").try
+    let small = unit(1.0e-300, Dimensions.one, "small").try
+    assert(large.pow(2) == Error(ScaleOverflow))
+    assert(small.pow(-2) == Error(ScaleOverflow))
+    assert((large / small) == Error(ScaleOverflow))
+    assert(large.pow(1).ok?)
+    assert(small.pow(2).ok? == false)
+    assert((large / large).try.scale == 1.0)
+  end
 end

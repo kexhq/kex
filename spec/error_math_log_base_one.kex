@@ -1,0 +1,6 @@
+# A logarithm in base 1 divides by ln(1) = 0 and overflows, as the walker
+# computes it (kexhq/kex#845).
+main do
+  IO.printLine(Math.log(8, 2))
+  IO.printLine(Math.log(8, 1))
+end

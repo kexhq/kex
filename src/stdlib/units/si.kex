@@ -528,8 +528,10 @@ private do
   let productSymbol(:volume, _, _) = "m^3"
   let productSymbol(_, left, right) = "${left}·${right}"
 
-  let quotientSymbol(:speed, left, _) = "${left}/s"
-  let quotientSymbol(:acceleration, left, _) = "${left}/s"
+  # The quotient holds canonical (base-unit) values, so its symbol is the
+  # base unit too: 1.kilometer / 1.second is 1000.0 m/s, never km/s.
+  let quotientSymbol(:speed, _, _) = "m/s"
+  let quotientSymbol(:acceleration, _, _) = "m/s^2"
   let quotientSymbol(:power, _, _) = "W"
   let quotientSymbol(:pressure, _, _) = "Pa"
   let quotientSymbol(:resistance, _, _) = "Ω"

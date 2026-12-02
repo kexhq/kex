@@ -126,23 +126,6 @@ make A is Discrete => Range<A>, implement: Enumerable<A>, Foldable<A> do
   map :> (A -> B) -> [B]
   let map(f) = this.items.map(f)
 
-  # Returns the sum of the range's elements.
-  #
-  # @return [Number] the sum
-  #
-  # @example
-  #   (1..10).sum   # => 55
-  #   (1..1).sum    # => 1
-  let sum = this.reduce(0) { |acc, n| acc + n }
-
-  # Returns the product of the range's elements.
-  #
-  # @return [Number] the product
-  #
-  # @example
-  #   (1..5).product   # => 120   (five factorial)
-  let product = this.reduce(1) { |acc, n| acc * n }
-
   # Returns the range counted by +step+ from its first endpoint towards its
   # last.
   #
@@ -503,4 +486,27 @@ make A is Discrete => Range<A>, implement: Enumerable<A>, Foldable<A> do
       end
     end
   end
+end
+
+# Arithmetic over an +Integer+ range. A +Char+ range has no sum: +('a'..'c').sum+
+# is a type error.
+make Range<Integer> do
+  # Returns the sum of the range's elements.
+  #
+  # @return [Integer] the sum
+  #
+  # @example
+  #   (1..10).sum   # => 55
+  #   (1..1).sum    # => 1
+  sum :> Integer
+  let sum = this.reduce(0) { |acc, n| acc + n }
+
+  # Returns the product of the range's elements.
+  #
+  # @return [Integer] the product
+  #
+  # @example
+  #   (1..5).product   # => 120   (five factorial)
+  product :> Integer
+  let product = this.reduce(1) { |acc, n| acc * n }
 end
