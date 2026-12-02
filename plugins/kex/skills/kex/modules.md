@@ -111,6 +111,7 @@ end
 - Everything is public unless it sits in the module's `private do ... end`
   block, which goes after the public functions.
 - Inside a module, call its own functions by their bare names.
-- Standard-library modules outside the prelude work the same way: write
-  `FS.File.read` or `JSON.parse` for a use or two, or `using FS` to call its
-  names bare. `kex -s <Name>` says which module a name is in.
+- A standard-library module outside the prelude is different: its name is in
+  scope only after a `using`, so `FS.File.read` needs `using FS` (or `using
+  FS, only: [...]`) first. A spec (`*.spec.kex`) also has `Mock` without one.
+  `kex -s <Name>` says which module a name is in.

@@ -3,6 +3,7 @@
 # Closeable: one bound for files, listeners, and connections.
 
 using Net.Socket
+using FS
 
 foul shutdown(first: Closeable, second: Closeable) -> Void do
   first.close

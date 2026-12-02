@@ -3,6 +3,7 @@
 
 using Net.DNS
 using Net.IP, only: [Address]
+using Net
 
 main do
   let loopback = Address.parse("127.0.0.1").try

@@ -1,6 +1,7 @@
 module Tey.Manifest
 
 using Kex.AST
+using FS
 
 type DependencySource =
   | WorkspaceSource

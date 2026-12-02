@@ -10,6 +10,8 @@
 # package's handbook are all treated the same. Naming the units and putting
 # several of them together into one site is left to the caller.
 
+using FS
+
 module Tey.Docgen.Prose do
   using Tey.Docgen.Model, only: [PackageModel, SourcePage]
 

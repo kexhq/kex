@@ -1,3 +1,5 @@
+using FS
+
 describe("Tey build targets") do
   let root = "/tmp/tey_targets_spec_${DateTime.epochNanos()}"
   let checkout = FS.Directory.current

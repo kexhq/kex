@@ -6,6 +6,7 @@
 #   kex --allow-mocks examples/file_modes.kex
 
 using FS
+using Mock
 
 # Put capability requirements in helper signatures. Any readable handle can
 # call readAll; any writable handle can call writeText.

@@ -6,6 +6,7 @@
 # really happened.
 
 using Net.Socket
+using Mock
 
 main do
   let listener = TCP.bind("127.0.0.1:0").try

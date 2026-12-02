@@ -1,0 +1,23 @@
+# The standard-library modules whose names every spec (a `*.spec.kex` file)
+# has in scope without a +using+, on top of the prelude's.
+#
+# A spec is the one kind of program allowed to install mocks without asking
+# (+--allow-mocks+), so the modules only tests use are in scope there and
+# nowhere else. Each entry puts the module's NAME in scope, as a +using+ of it
+# would; its members stay qualified (+Mock.FS+, not a bare +FS+ that would
+# hide the real one). Any other program that needs one, like a file that
+# checks a mock is refused outside a test, writes its +using+ itself.
+#
+#   using FS
+#
+#   describe("reading a file") do
+#     it("sees what the mock holds") do
+#       Mock.FS.File("notes.txt", "hello")
+#       assert(FS.File.read("notes.txt") == Ok("hello"))
+#     end
+#   end
+#
+# Like prelude.kex, this file only lists modules: one bare +using+ per line,
+# each naming a sibling stdlib source.
+
+using Mock

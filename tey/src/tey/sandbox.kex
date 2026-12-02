@@ -1,5 +1,7 @@
 module Tey.Sandbox
 
+using FS
+
 # What a plugin process may do besides reading files and computing.
 #
 # A plugin is code from a dependency, run on the user's machine. When the

@@ -2,6 +2,8 @@ module Tey.Snapshot
 
 using Tey.Manifest, only: [ManifestPackage]
 using Tey.Plugin, only: [approved?]
+using Digest
+using FS
 
 # Copies a path dependency into the cache as an immutable snapshot named by
 # its content digest, and returns its lockfile entry.

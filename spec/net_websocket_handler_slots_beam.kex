@@ -10,6 +10,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 foul echoUntilClosed(socket: Connection) -> Void do
   match socket.receiveMessage do

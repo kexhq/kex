@@ -2394,8 +2394,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // (`Web.Server.build`, removed by the network rewrite) checked
                 // cleanly and died at run time (kexhq/kex#408).
                 if (writtenPath && importedPath) {
-                    if (auto problem =
-                            namespaceCallProblem(*writtenPath, *importedPath, node.method)) {
+                    if (auto problem = namespaceCallProblem(
+                            *writtenPath, *importedPath, node.method,
+                            node.receiver->location.file)) {
                         error(problem->first, node.receiver->location, problem->second);
                         for (const auto& a : node.args) {
                             if (a) {
@@ -3472,6 +3473,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // this, `User { name: 42 }` on `name : String` was accepted and
                 // only surfaced later — or not at all.
                 std::string sourceName = node.typeName;
+                reportUnimportedModule(kex::mangle::scopeOf(sourceName), &node, expr.location);
                 TypePtr contextualRecordType;
                 if (sourceName == names::kThisType || sourceName == kex::names::kNewType) {
                     if (!m_inMakeBlock || !m_currentMakeType) {
@@ -3871,6 +3873,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // `String`, and both backends failed when it ran. A `make`
                     // function of the type the module names counts
                     // (`~String.upperCase`): its receiver is the first argument.
+                    reportUnimportedModule(node.module, &node, expr.location);
                     const auto modulePath = resolveModulePath(node.module, node.name);
                     const bool knownModule =
                         m_localModules.contains(modulePath) ||
@@ -4755,8 +4758,10 @@ auto TypeChecker::typeSelectorParameter(const ast::Param& param) -> TypePtr {
 // Only a module compiled in this unit is checked for the member, since only
 // there is its whole source at hand.
 auto TypeChecker::namespaceCallProblem(
-    const std::string& written, const std::string& resolved, const std::string& method)
-    -> std::optional<std::pair<diag::Code, diag::Args>> {
+    const std::string& written,
+    const std::string& resolved,
+    const std::string& method,
+    std::string_view file) -> std::optional<std::pair<diag::Code, diag::Args>> {
     const auto rootEnd = written.find('.');
     const auto root = written.substr(0, rootEnd);
     const auto tail = rootEnd == std::string::npos ? std::string{} : written.substr(rootEnd);
@@ -4808,6 +4813,9 @@ auto TypeChecker::namespaceCallProblem(
                 return path == entry.first || path.rfind(entry.first + ".", 0) == 0;
             });
     };
+    // The standard-library module a `using` would have brought the path in
+    // with: the outermost one it is written inside (`FS` for `FS.File`).
+    std::string unimported;
     const auto moduleKnown = [&](const std::string& path) {
         for (const auto& module : m_localModules) {
             if (relatedTo(path, module)) {
@@ -4824,6 +4832,19 @@ auto TypeChecker::namespaceCallProblem(
         }
         if (m_importedInterfaces) {
             for (const auto& [module, _] : m_importedInterfaces->modules) {
+                // A module's name is in scope like any other name: a standard
+                // library module outside the prelude only once a `using` brings
+                // it in. This build's own modules stay reachable by name.
+                if (standardModuleOutOfScope(module, file)) {
+                    if (relatedTo(path, module)) {
+                        const bool holdsPath = module == path || path.rfind(module + ".", 0) == 0;
+                        const auto named = holdsPath ? module : path;
+                        if (unimported.empty() || named.size() < unimported.size()) {
+                            unimported = named;
+                        }
+                    }
+                    continue;
+                }
                 if (relatedTo(path, module) ||
                     (module.rfind("Kex.", 0) == 0 && relatedTo(path, module.substr(4)))) {
                     return true;
@@ -4894,10 +4915,16 @@ auto TypeChecker::namespaceCallProblem(
             m_capabilities.count(root) || m_traits.get(root) != nullptr ||
             lookupVar(root) != nullptr || constantInScope(root) ||
             std::any_of(
-                m_moduleConstructors.begin(), m_moduleConstructors.end(),
-                [&](const auto& entry) { return entry.first == root || entry.second.count(root); });
+                m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& entry) {
+                    return (entry.first == root && !standardModuleOutOfScope(root, file)) ||
+                           entry.second.count(root);
+                });
         if (rootIsSomething) {
             return std::nullopt;
+        }
+        // A standard-library module named in full, but not imported.
+        if (!unimported.empty()) {
+            return std::pair{diag::Code::ModuleNotImported, diag::Args{{"module", unimported}}};
         }
         // A module's last segment, where no `using` loads it: name the module.
         // Not past one of this program's own (`using Protocol, except:
@@ -11219,6 +11246,7 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
     m_typeDeclaringModules.clear();
     m_declaredTypeNames.clear();
     m_reportedUnknownTypes.clear();
+    m_reportedUnimportedModules.clear();
     m_reportedTypeSplices.clear();
     m_pendingUnknownTypes.clear();
     m_declarationsRegistered = false;

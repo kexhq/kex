@@ -4,6 +4,7 @@
 # and a failure to open never runs the block.
 
 using Net.Socket
+using FS
 
 main do
   let listener = TCP.bind("127.0.0.1:0").try

@@ -2,6 +2,8 @@
 # guide the compiler carries. These cases pin that they appear by default, that
 # `--skip-agent` (agentFiles: false) leaves all of them out, and that none of
 # them carries a copy of the guide to go stale.
+using FS
+
 describe("Tey scaffold: files for AI agents") do
   let root = "/tmp/tey_scaffold_agent_spec_${DateTime.epochNanos()}"
   let agentFiles = ["AGENTS.md", "CLAUDE.md", ".claude/skills/kex/SKILL.md"]

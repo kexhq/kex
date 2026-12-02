@@ -101,6 +101,20 @@ and a name added to the module later cannot appear here without an edit. See
 [STYLE.md](../STYLE.md) §7 for the full ladder — qualified call, `as:`,
 `only:`, then bare `using`.
 
+### Module names in scope
+
+A module's name is a name like any other: a qualified name (`Culture.of`,
+`FS.File.read`, `Net.HTTP.Server`) works only where its module's name is in
+scope. The program's own modules and the prelude's always are. A
+standard-library module outside the prelude is in scope only after a `using`
+of it in any form (`using Culture`, `using FS, only: [File]`, `using Net.HTTP,
+as: Web`); without one, every spelling of a name inside it is refused
+(KEXET-0530), whether a call, a value, a type, a record literal, a pattern or a
+`~` reference.
+
+A spec (`*.spec.kex`) sees the modules `src/stdlib/spec_prelude.kex` lists on
+top of the prelude: `Mock`, which only tests use.
+
 ### Scope
 
 Three placements, narrowest first:

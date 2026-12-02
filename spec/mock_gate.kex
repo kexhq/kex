@@ -8,6 +8,9 @@
 # so the runtime treats it as an ordinary program. The golden output IS the
 # refusal, and both backends must refuse identically.
 
+using FS
+using Mock
+
 main do
   IO.printLine("before: ${FS.File.exists?("/nonexistent/kex/path/xyz")}")
   Mock.FS.File("/nonexistent/kex/path/xyz", "forged")

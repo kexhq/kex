@@ -1,5 +1,7 @@
 # A `-` taking only `this` is the unary one; one taking another value is
 # binary. A type may declare both, and `-x` calls the unary one.
+using Complex
+
 type Direction = North | South
 
 make Direction do

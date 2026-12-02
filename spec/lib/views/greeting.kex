@@ -1,5 +1,7 @@
 module Views.Greeting
 
+using Template, as: Template
+
 # `render` is unannotated on purpose: the stdlib `Template` module this
 # expansion pulls into the build declares its own `render(source, context)`,
 # and a bare call here has to find THIS module's binding (kexhq/kex#385).

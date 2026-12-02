@@ -7,6 +7,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 record ChatSession do
   messageCount : Integer = 0

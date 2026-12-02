@@ -1,0 +1,28 @@
+spec/error_opt_in_module_without_using.kex:8:20: [KEXET-0530]: Error, `Culture` is not imported here: a standard-library module outside the prelude is in scope only after `using Culture`
+  |
+8 | let read(settings: Culture.NumberSettings) -> Char = settings.decimalSeparator
+  |                    ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_opt_in_module_without_using.kex:10:45: [KEXET-0530]: Error, `FS` is not imported here: a standard-library module outside the prelude is in scope only after `using FS`
+   |
+10 | let mode(write: Bool) = write then FS.Write else FS.Read
+   |                                    ^^^^^^^^
+spec/error_opt_in_module_without_using.kex:10:57: [KEXET-0530]: Error, `FS` is not imported here: a standard-library module outside the prelude is in scope only after `using FS`
+   |
+10 | let mode(write: Bool) = write then FS.Write else FS.Read
+   |                                                  ^^^^^^^
+spec/error_opt_in_module_without_using.kex:13:18: [KEXET-0530]: Error, `Culture` is not imported here: a standard-library module outside the prelude is in scope only after `using Culture`
+   |
+13 |   let settings = Culture.NumberSettings { decimalSeparator: ',', groups: None }
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_opt_in_module_without_using.kex:15:16: [KEXET-0530]: Error, `Culture` is not imported here: a standard-library module outside the prelude is in scope only after `using Culture`
+   |
+15 |   IO.printLine(Culture.of("hu-HU").inspect)
+   |                ^^^^^^^
+spec/error_opt_in_module_without_using.kex:16:14: [KEXET-0530]: Error, `Culture` is not imported here: a standard-library module outside the prelude is in scope only after `using Culture`
+   |
+16 |   let find = ~Culture.of
+   |              ^^^^^^^^^^^
+spec/error_opt_in_module_without_using.kex:19:5: [KEXET-0530]: Error, `FS` is not imported here: a standard-library module outside the prelude is in scope only after `using FS`
+   |
+19 |     FS.Write => IO.printLine("write")
+   |     ^^^^^^^^

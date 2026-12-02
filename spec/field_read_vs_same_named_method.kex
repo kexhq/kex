@@ -11,6 +11,8 @@
 # makes no difference, so it is the method NAME alone, not a type collision.
 # Reading the field through a pattern match instead works, which is the
 # workaround Rodolfo carries.
+using Net
+
 module Web do
   using Net.HTTP, only: [Route]
 

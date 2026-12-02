@@ -9,6 +9,7 @@
 
 using Net.Socket
 using Net.HTTP
+using Net
 
 main do
   let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try

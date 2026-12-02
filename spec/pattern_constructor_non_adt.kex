@@ -3,6 +3,8 @@
 # all. `Ok`/`Error` arms against a Bool never fire: the program built and
 # died with "no matching clause for false" (kexhq/kex#490).
 
+using FS
+
 record Point do
   x : Integer
   y : Integer

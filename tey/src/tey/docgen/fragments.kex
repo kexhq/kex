@@ -21,6 +21,9 @@
 # unit directory is a version, each sidecar a read-only page, and +nav.json+
 # the version's page tree.
 
+using FS
+using JSON
+
 module Tey.Docgen.Fragments do
   using Tey.Docgen.Model, only: [Entity, TypeDecl, RecordDecl, TraitDecl, MakeDecl, ModuleDecl, FuncDecl, ConstDecl, FunctionEntry, SourcePage, PackageModel, kindOf, nameOf, qualifiedNameOf, anchorOf, memberAnchorOf]
 

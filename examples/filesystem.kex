@@ -5,6 +5,7 @@
 #   kex --allow-mocks examples/filesystem.kex
 
 using FS
+using Mock
 
 # A simple log writer that appends timestamped entries.
 # Declared outside main so the spec can load it.

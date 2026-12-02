@@ -11,6 +11,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 foul slow(_request: Request<Binary>, _context: Context) -> Response<Binary> do
   Task.sleep(20.millisecond)

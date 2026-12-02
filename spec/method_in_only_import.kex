@@ -3,6 +3,7 @@
 # names `Server` keeps `Net.HTTP.Server.localAddress` in reach as a method
 # (kexhq/kex#570).
 using Net.HTTP, only: [Server]
+using Net
 
 foul address(running: Net.HTTP.Server.Running) = running.localAddress
 

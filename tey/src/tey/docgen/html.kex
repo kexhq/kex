@@ -5,6 +5,8 @@
 # Like +Tey.Docgen.Markdown+, it walks the typed +PackageModel+, so nothing
 # here parses Markdown or JSON.
 
+using Template
+
 module Tey.Docgen.Html do
   using Tey.Docgen.Model, only: [Entity, TypeDecl, RecordDecl, TraitDecl, MakeDecl, ModuleDecl, FuncDecl, ConstDecl, TypeEntry, RecordEntry, TraitEntry, MakeEntry, ModuleEntry, FunctionEntry, ConstantEntry, VariantEntry, Doc, SourcePage, PackageModel, VersionEntry, LinkEntry, kindOf, nameOf, anchorOf, memberAnchorOf, ownerSlugOf, baseTypeOf]
 

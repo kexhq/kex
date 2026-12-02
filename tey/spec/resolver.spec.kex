@@ -1,6 +1,7 @@
 using Tey.Manifest, only: [Dependency, GitSource, ManifestPackage, WorkspaceSource]
 using Tey.Resolver, only: [resolveWorkspace]
 using Tey.Workspace, only: [Context, Member]
+using FS
 
 describe("Tey.Resolver.resolveWorkspace") do
   it("locks workspace members, their edges, and the selected compiler") do

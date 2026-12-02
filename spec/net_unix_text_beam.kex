@@ -3,6 +3,7 @@
 # Text-oriented Unix helpers: string paths.
 
 using Net.Socket
+using FS
 
 main do
   match Unix.Address.path("relative.sock") do

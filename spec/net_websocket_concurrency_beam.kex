@@ -11,6 +11,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 # Pushes from another task, then stays busy for longer than the client
 # waits for the push.

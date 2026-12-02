@@ -4,6 +4,8 @@
 # from the repository root (`make test-fuzz` does). Generated programs, fake
 # compilers and findings all live in one temporary directory.
 
+using FS
+
 foul scratchDirectory -> String do
   match FS.Directory.createTemporary("kex-fuzz-test") do
     Ok(path) => path

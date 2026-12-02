@@ -1,5 +1,9 @@
-# A constructor declared in a module: qualified it needs no `using` (the
-# build pulls the module in), and `using` brings the bare name into scope.
+# A constructor declared in a module is written qualified (`FS.Write`,
+# `Shades.Light`), and a `using` brings the bare name into scope. A
+# standard-library module outside the prelude, like `FS`, needs its `using`
+# for either: only the program's own modules are in scope by name.
+using FS
+
 module Shades do
   type Shade = Light | Dark
 end

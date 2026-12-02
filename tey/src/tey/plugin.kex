@@ -1,6 +1,7 @@
 module Tey.Plugin
 
 using Tey.Manifest, only: [Plugin, PluginCapability, PluginOperation]
+using Digest
 
 record Binding do
   approvalKey : String

@@ -8,6 +8,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 # `Net.HTTP.ClientOptions` (pooled HTTP client) and `Net.HTTP.WebSocket.ClientOptions`
 # (this file's own handshake options) share a bare name; `except:` above

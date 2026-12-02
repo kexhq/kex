@@ -1,3 +1,5 @@
+using FS
+
 describe("Tey program receipts integration") do
   let root = "/tmp/tey_programs_install_spec_${DateTime.epochNanos()}"
   let home = "${root}/home"

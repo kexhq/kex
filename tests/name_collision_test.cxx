@@ -104,6 +104,8 @@ end
 let wrap(incoming: Net.HTTP.Request<Binary>) -> Request = Request { incoming: incoming }
 )KEX"},
                  {"main.kex", R"KEX(using Metro.Request, only: [Request]
+using Net
+using URI
 
 let describe(request: Request) -> String = "${request.verb} ${request.code}"
 
@@ -141,7 +143,10 @@ end
 
 let wrap(incoming: Incoming) -> Request = Request { incoming: incoming }
 )KEX"},
-                 {"main.kex", R"KEX(main do
+                 {"main.kex", R"KEX(using Net
+using URI
+
+main do
   let incoming = Net.HTTP.Request { method: "GET", target: URI.parse("http://example.com/a").try, headers: Net.HTTP.Headers.empty, body: Binary.empty }
   let request = Metro.Request.wrap(incoming)
   IO.printLine("${request.verb} ${request.code}")
@@ -433,7 +438,9 @@ end
 
         it("does not lend a method's defaults to another receiver (kexhq/kex#475)", []() {
             expectOnBothBackends(
-                {{"main.kex", R"KEX(record Builder do
+                {{"main.kex", R"KEX(using URI
+
+record Builder do
   table : String = ""
 end
 
@@ -494,6 +501,8 @@ end
         it("reads a field in a module's embedded template (kexhq/kex#533)", []() {
             expectOnBothBackends(
                 {{"lib/views.kex", R"KEX(module Lib.Views
+
+using Template
 
 record Card do
   name : String

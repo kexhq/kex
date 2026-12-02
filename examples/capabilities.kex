@@ -13,6 +13,8 @@
 
 # Every member of a capability is `foul`, and its body is what runs outside
 # any `with`. Here that is the real filesystem.
+using FS
+
 capability Notes do
   foul load(name: String) -> String? = match FS.File.read("notes/${name}.txt") do
     Ok(text) => Just(text.trim)

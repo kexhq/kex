@@ -4,6 +4,7 @@
 
 using Net.Socket
 using Net.IP, only: [Address]
+using Net
 
 main do
   let listener = TCP.listen(

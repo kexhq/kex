@@ -1,5 +1,7 @@
 module Tey.SelfUpdate
 
+using FS
+
 # Upgrades Tey itself (+tey upgrade+) when it was installed from a release
 # archive by +install.sh+. A Tey installed by Homebrew is refused; upgrade it
 # with +brew upgrade tey+.

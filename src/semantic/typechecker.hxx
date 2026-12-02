@@ -586,6 +586,13 @@ private:
     auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
+    // A qualified type name whose module is a standard-library one no `using`
+    // brought in (`Culture.Culture` without `using Culture`): reported once.
+    auto reportUnimportedQualifier(const ast::TypeName& name, const SourceLocation& at) -> void;
+    // The same for any name written inside `modulePath` (a record literal's
+    // `Culture.NumberSettings`, a pattern's `FS.Write`), once per `site`.
+    auto reportUnimportedModule(
+        const std::string& modulePath, const void* site, const SourceLocation& at) -> void;
     // Reports a bare type name that names only `unreached` (imported types
     // out of reach, unreachedImportedTypes); whether there were any.
     auto reportUnreachedType(
@@ -973,8 +980,10 @@ private:
     // Why `written.method(...)` names nothing callable, if it does not: an
     // unknown module, or a local module without that member.
     auto namespaceCallProblem(
-        const std::string& written, const std::string& resolved, const std::string& method)
-        -> std::optional<std::pair<diag::Code, diag::Args>>;
+        const std::string& written,
+        const std::string& resolved,
+        const std::string& method,
+        std::string_view file) -> std::optional<std::pair<diag::Code, diag::Args>>;
     // Whether module `path` shares its name with a type (`DateTime`,
     // `Map`): its calls then also reach that type's static functions, which
     // `make` blocks declare, so its own members are not all it answers.
@@ -1356,6 +1365,7 @@ private:
     // written names already reported.
     bool m_reportUnknownTypes = true;
     std::unordered_set<const ast::TypeName*> m_reportedUnknownTypes;
+    std::unordered_set<const void*> m_reportedUnimportedModules;
     // Type splices already reported outside a generated declaration (KEXEC-0058).
     std::unordered_set<const ast::TypeExpr*> m_reportedTypeSplices;
     bool m_declarationsRegistered = false;
@@ -1765,6 +1775,12 @@ private:
     // among the modules it has loaded, and BEAM calls what the checker chose.
     // A module no interface describes is not this rule's to refuse.
     auto shortNameReaches(const std::string& module) const -> bool;
+    // A standard-library module outside the prelude that no `using` brought
+    // in: its name is not in scope here, so neither is anything qualified
+    // by it (`Culture.of` without `using Culture`). Never in a standard-library
+    // source `file`: the library's modules reach each other by name, as a
+    // program's own do; nor, for the spec prelude's, in a `*.spec.kex`.
+    auto standardModuleOutOfScope(const std::string& module, std::string_view file) const -> bool;
     // The same for an imported type: its own module's, or else the module
     // declaring it (`Parsing` for `Parsing.Input`).
     auto shortTypeNameReaches(const std::string& type) const -> bool;

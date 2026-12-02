@@ -6,6 +6,8 @@
 # function only some other type has: `Culture.named(...)` checked clean
 # because `Type.named` exists. Both are refused.
 
+using Culture
+
 main do
   IO.inspect(Time.now)
   IO.inspect(Time.monotonic)

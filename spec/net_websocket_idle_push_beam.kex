@@ -12,6 +12,7 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
+using Net
 
 record Registry do
   sockets : [Connection] = []

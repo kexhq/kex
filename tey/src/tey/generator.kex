@@ -1,6 +1,7 @@
 module Tey.Generator
 
 using JSON
+using FS
 
 # A change a generator plugin asks for: write a file with the given content,
 # or delete a file. Paths are relative to the workspace.

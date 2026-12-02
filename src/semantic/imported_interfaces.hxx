@@ -80,6 +80,10 @@ struct ImportedModuleInterface {
     // of the program would, bare and by UFCS. The prelude's are reached
     // through its receiver functions instead.
     bool compiledApart = false;
+    // Declared by the standard library. Outside the prelude, its name is in
+    // scope only where a `using` brings it in: `Culture.of` needs `using
+    // Culture`, as any other name declared elsewhere would.
+    bool standardLibrary = false;
     // What it is compiled with (KexiStructuralMetadata::unitId; the source
     // file, for an interface read from source), "" when unknown. A `using`
     // of one module loads its whole unit, so its siblings there are in reach

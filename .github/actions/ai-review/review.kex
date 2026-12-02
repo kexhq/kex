@@ -19,6 +19,7 @@
 # GraphQL; `--jq` flattens each response to one small object per line.
 using JSON
 using Regex
+using FS
 
 main(args, env) do
   let config = Config.read(env).orFail
