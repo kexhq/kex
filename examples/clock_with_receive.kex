@@ -4,6 +4,8 @@
 #
 # A `receive` with no clauses and only an `after` is how a process sleeps:
 # there is no message it could accept, so it waits out the timeout.
+#
+# kex: runs-forever
 
 # Alternative: use Task.sleep
 foul sleep(ms: Int) do

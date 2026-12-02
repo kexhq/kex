@@ -8,6 +8,9 @@
 #   time ./kex ./fib.kx.beam              # BEAM
 #
 # Bump N below to widen the gap (each +5 ≈ 10x the work).
+#
+# The walker takes about a minute, so `make run-examples` runs it on BEAM only.
+# kex: run-beam
 
 let fib(n: Int) -> Int do
   return n if n < 2

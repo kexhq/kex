@@ -1,6 +1,7 @@
 #include "evaluator.hxx"
 #include "../common/stack_guard.hxx"
 #include "../common/name_case.hxx"
+#include "../ast/function_groups.hxx"
 #include "../ast/type_splices.hxx"
 #include "../semantic/analyzer.hxx"
 #include "../common/utf8.hxx"
@@ -447,13 +448,21 @@ auto Evaluator::resolvePendingExports() -> void {
 auto Evaluator::ensureModuleLoaded(
     const std::string& moduleName, SourceLocation loc, const std::string& currentModule)
     -> std::string {
-    if (m_moduleRegistry.contains(moduleName)) {
+    const auto loaded = [this](const std::string& name) {
+        const auto it = m_moduleRegistry.find(name);
+        return it != m_moduleRegistry.end() && !it->second.parentOnly;
+    };
+    if (loaded(moduleName)) {
         return moduleName;
     }
 
     module::Resolver resolver(m_moduleRoots);
     auto resolved = resolver.resolve(moduleName, currentModule);
     if (!resolved) {
+        // A parent with no file of its own is a namespace, nothing to load.
+        if (m_moduleRegistry.contains(moduleName)) {
+            return moduleName;
+        }
         if (module::Resolver::isForeignNamespace(moduleName)) {
             throw RuntimeError("foreign module interop is not implemented: " + moduleName, loc);
         }
@@ -475,7 +484,7 @@ auto Evaluator::ensureModuleLoaded(
     // Found through the file of a module enclosing it (`Culture.Culture` in
     // culture.kex, `module Culture`), not by its own path.
     const bool throughEnclosing = resolved->enclosing;
-    if (m_moduleRegistry.contains(canonicalName)) {
+    if (loaded(canonicalName)) {
         return canonicalName;
     }
     if (!m_loadingModules.insert(canonicalName).second) {
@@ -1219,8 +1228,11 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
             const auto qualified = moduleName.substr(0, next);
             const auto owner = moduleName.substr(0, dot);
             m_env->define(kex::mangle::qualify(owner, child), Value::module(qualified));
-            auto& parentEntry = m_moduleRegistry[owner];
-            parentEntry.submodules[child] = qualified;
+            auto [parentEntry, created] = m_moduleRegistry.try_emplace(owner);
+            if (created) {
+                parentEntry->second.parentOnly = true;
+            }
+            parentEntry->second.submodules[child] = qualified;
             dot = next;
         }
     }
@@ -2122,6 +2134,13 @@ auto Evaluator::execFunctionDef(
                         m_env->define("new", args[0], /*isMutable=*/true);
                     } else if (isMethod && (args.size() > clause.params.size() || receiverByType)) {
                         // Legacy fallback: more args than declared params → first is receiver.
+                        m_env->define("this", args[0]);
+                        m_env->define("new", args[0], /*isMutable=*/true);
+                    } else if (
+                        isMethod && argOffset == 0 && !args.empty() &&
+                        ast::takesReceiverPattern(clause)) {
+                        // A receiver matched by its shape (`let handle({ routes },
+                        // request)`) is still `this` in the body, as `@Pat` is.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
                     }
@@ -3577,6 +3596,14 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         return callFunction(
                             decided, std::move(args), std::move(namedArgs), expr.location);
                     }
+                    // A module only named so far as the parent of one that
+                    // loaded (`Net`, after `using Net.Socket`) runs its own
+                    // file now, or `Net.UDP` found no constructor of its own.
+                    if (const auto it = m_moduleRegistry.find(namespaceName);
+                        it != m_moduleRegistry.end() && it->second.parentOnly) {
+                        namespaceName =
+                            ensureModuleLoaded(namespaceName, expr.location, m_currentModule);
+                    }
                     std::string dispatchName = node.method;
                     const auto mangled = kex::mangle::qualify(namespaceName, node.method);
                     if (auto target = m_env->get(mangled)) {
@@ -4336,6 +4363,16 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     fnName = mangled;
                     defKey = mangled; // defs register under the same mangled name
+                } else if (!node.isOperator) {
+                    // A bare `~double` inside `module App` names App's function,
+                    // as the checker decided it: captured by its bare name, a
+                    // call from outside the module found nothing.
+                    if (const auto& target = m_programs.targetOf(expr);
+                        target.kind == hir::TargetKind::FunctionReference &&
+                        target.owner != fnName && m_env->get(target.owner)) {
+                        fnName = target.owner;
+                        defKey = target.owner;
+                    }
                 }
 
                 // Determine arity: `!` is unary, other operators binary; user

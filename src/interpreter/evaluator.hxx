@@ -608,6 +608,9 @@ private:
     struct ModuleEntry {
         std::unordered_map<std::string, ValuePtr> exports;
         std::unordered_map<std::string, std::string> submodules;
+        // Only named as the parent of a module that loaded (`Net` for
+        // `Net.Socket`): its own file, if it has one, has not run yet.
+        bool parentOnly = false;
     };
     struct PendingExport {
         std::string owner;

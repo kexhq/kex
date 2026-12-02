@@ -3,6 +3,8 @@
 # connection handler tracking a counter by hand. Runs on the BEAM backend
 # only — `Net.HTTP.Server` and `Net.HTTP.WebSocket` are unavailable on the
 # tree-walking interpreter (see docs/networking.md).
+#
+# kex: run-beam
 
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
