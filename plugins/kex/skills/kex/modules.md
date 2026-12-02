@@ -115,6 +115,8 @@ end
   module named after the type, beside its `record`: `Culture.Culture.of` in
   full, `Culture.of` under `using Culture`. A module and a type may share a
   name, and the `using` never brings `of` in bare.
+  A tagged-literal tag stays at the module's top level instead: `re` under
+  `using Regex`, as in `` re`\d+` ``.
 - Standard-library modules outside the prelude work the same way: write
   `FS.File.read` or `JSON.parse` for a use or two, or `using FS` to call its
   names bare. `kex -s <Name>` says which module a name is in.

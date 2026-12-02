@@ -225,6 +225,9 @@ the `using`, `Culture.of` is an error: the module `Culture` has no `of`.
 Functions of the module itself, like `timeNames`, stay at its top level and
 are `Culture.timeNames` either way.
 
+A tagged-literal tag is the exception: it stays at its module's top level, so
+`using Regex` brings `re` in bare and `` re`\d+` `` reads as a literal.
+
 ## Access
 
 ```kex
