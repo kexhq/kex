@@ -111,6 +111,10 @@ end
 - Everything is public unless it sits in the module's `private do ... end`
   block, which goes after the public functions.
 - Inside a module, call its own functions by their bare names.
+- A type's functions that take no receiver (`of`, `DEFAULT`, `from`) go in a
+  module named after the type, beside its `record`: `Culture.Culture.of` in
+  full, `Culture.of` under `using Culture`. A module and a type may share a
+  name, and the `using` never brings `of` in bare.
 - Standard-library modules outside the prelude work the same way: write
   `FS.File.read` or `JSON.parse` for a use or two, or `using FS` to call its
   names bare. `kex -s <Name>` says which module a name is in.

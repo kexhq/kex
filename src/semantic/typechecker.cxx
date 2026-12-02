@@ -8786,7 +8786,7 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
         // A module of this program keeps its own signatures, and the
         // prelude's are reached through its receiver functions already.
         if (!module.compiledApart || m_localModules.contains(moduleName) ||
-            !moduleMemberImported(moduleName, name)) {
+            !moduleMemberImported(moduleName, name, /*bare=*/!asMethod)) {
             continue;
         }
         if (auto functions = module.exports.find(name); functions != module.exports.end()) {
@@ -8847,7 +8847,10 @@ auto TypeChecker::importedFunctionVisible(
             }
         }
     }
-    return moduleMemberImported(function.sourceModule, function.sourceName);
+    // Named bare, it is a bare name: a function of a module nested in the one
+    // a `using` brings in (`Culture.Culture.of` under `using Culture`) is
+    // reached through that module, `Culture.of`, never as `of`.
+    return moduleMemberImported(function.sourceModule, function.sourceName, !throughReceiver);
 }
 
 auto TypeChecker::moduleMemberImported(

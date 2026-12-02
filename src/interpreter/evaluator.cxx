@@ -472,6 +472,9 @@ auto Evaluator::ensureModuleLoaded(
         throw RuntimeError("unknown module: " + moduleName, loc);
     }
     const auto canonicalName = resolved->moduleName;
+    // Found through the file of a module enclosing it (`Culture.Culture` in
+    // culture.kex, `module Culture`), not by its own path.
+    const bool throughEnclosing = resolved->enclosing;
     if (m_moduleRegistry.contains(canonicalName)) {
         return canonicalName;
     }
@@ -554,7 +557,8 @@ auto Evaluator::ensureModuleLoaded(
         // identity before executing it, just as the compiled module loader does.
         for (auto& item : program->items) {
             auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-            if (!module || !*module || (*module)->name.find('.') != std::string::npos) {
+            if (!module || !*module || (*module)->name.find('.') != std::string::npos ||
+                throughEnclosing) {
                 continue;
             }
             const auto dot = canonicalName.rfind('.');

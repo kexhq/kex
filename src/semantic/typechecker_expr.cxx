@@ -4864,7 +4864,8 @@ auto TypeChecker::namespaceCallProblem(
             if (m_importedInterfaces) {
                 for (const auto& [module, interface] : m_importedInterfaces->modules) {
                     if (auto exported = interface.exports.find(name);
-                        exported != interface.exports.end() && moduleMemberImported(module, name)) {
+                        exported != interface.exports.end() &&
+                        moduleMemberImported(module, name, /*bare=*/true)) {
                         return true;
                     }
                 }
