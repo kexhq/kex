@@ -1746,6 +1746,13 @@ auto Evaluator::execFunctionDef(
     }
 
     m_functionDefs[regName].push_back(&def);
+    if (hasImplicitReceiver) {
+        if (m_functionDefs[regName].size() == 1) {
+            m_makeOnlyFunctions.insert(regName);
+        }
+    } else {
+        m_makeOnlyFunctions.erase(regName);
+    }
     for (const auto& clause : def.clauses) {
         auto& owners = m_clauseOwners[&clause];
         if (std::find(owners.begin(), owners.end(), regName) == owners.end()) {
@@ -5237,10 +5244,13 @@ auto Evaluator::callFunction(
     if (!m_currentModule.empty() && !kex::mangle::hasScope(name)) {
         // Innermost module first, then each enclosing one — the same lexical
         // rule the resolver applies, so `Outer.Inner` sees `Outer`'s names
-        // and every module body sees the file's.
+        // and every module body sees the file's. A type's own function is not
+        // one of a module's names, even of the module named like the type:
+        // in `module Rational`, `text.to(Integer)` is not `make Rational`'s
+        // `to(Integer)`.
         for (auto scope = m_currentModule; !scope.empty();) {
             const auto scopedName = kex::mangle::qualify(scope, name);
-            if (m_env->get(scopedName)) {
+            if (m_env->get(scopedName) && !m_makeOnlyFunctions.contains(scopedName)) {
                 lookupName = scopedName;
                 break;
             }
