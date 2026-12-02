@@ -14,7 +14,7 @@ make Label do
 end
 
 main do
-  let uri = URI.parse("https://example.com/a").try
+  let uri = URI.URI.parse("https://example.com/a").try
   IO.printLine(uri.string)
   IO.printLine(Label { text: "x" }.string)
 end
