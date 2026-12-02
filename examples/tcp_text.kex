@@ -1,3 +1,7 @@
+# Real TCP sockets, which only the BEAM backend has.
+#
+# kex: run-beam
+
 using Net.Socket
 
 main do

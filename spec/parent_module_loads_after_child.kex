@@ -1,0 +1,8 @@
+# Loading `Net.Socket` first must not leave `Net` looking loaded: `Net.UDP` is
+# Net's own constructor, not the `UDP` capability `using Net.Socket` brings in.
+using Net.Socket
+
+main do
+  IO.printLine(Net.UDP.to(String))
+  IO.printLine(Net.TCP.to(String))
+end

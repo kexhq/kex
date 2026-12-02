@@ -5,10 +5,10 @@ record Vec2 do
   y : Float = 0.0
 end
 
-let add(a, b) = Vec2 { x: a.x + b.x, y: a.y + b.y }
+let add(a: Vec2, b: Vec2) -> Vec2 = Vec2 { x: a.x + b.x, y: a.y + b.y }
 
-let scaleVec(v, s) = Vec2 { x: v.x * s, y: v.y * s }
+let scaleVec(v: Vec2, s: Float) -> Vec2 = Vec2 { x: v.x * s, y: v.y * s }
 
-let vecLength(v) = (v.x * v.x + v.y * v.y).sqrt()
+let vecLength(v: Vec2) -> Float = (v.x * v.x + v.y * v.y).sqrt()
 
-let dot(a, b) = a.x * b.x + a.y * b.y
+let dot(a: Vec2, b: Vec2) -> Float = a.x * b.x + a.y * b.y

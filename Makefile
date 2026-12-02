@@ -1,5 +1,5 @@
 .PHONY: docs
-.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples spec-wasm test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
+.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples run-examples run-examples-beam spec-wasm test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
 
 BUILD_DIR = build
 KEX = $(BUILD_DIR)/kex
@@ -53,6 +53,7 @@ help:
 	@echo "  make docs         Generate this checkout's reference into ../docs/generated"
 	@echo "  make parse        Parse all examples (syntax check)"
 	@echo "  make check-examples  Type-check all examples"
+	@echo "  make run-examples    Run all examples on the walker (run-examples-beam: BEAM)"
 	@echo "  make repl         Start the REPL"
 	@echo "  make install      Install kex to $(BINDIR)"
 	@echo "  make uninstall    Remove kex from $(BINDIR)"
@@ -187,7 +188,8 @@ web-demo: build-wasm
 # Every suite gates, on both backends: a walker/BEAM difference is a build
 # failure, not a note.
 test-all: test spec-orphans check-examples spec spec-prelude spec-stdlib spec-examples \
-          spec-beam spec-prelude-beam spec-stdlib-beam spec-examples-beam spec-test-json \
+          run-examples spec-beam spec-prelude-beam spec-stdlib-beam spec-examples-beam \
+          run-examples-beam spec-test-json \
           verify-hir-stdlib build-tey
 
 # The compiler built with AddressSanitizer and UBSan (KEX_SANITIZE), in its
@@ -592,6 +594,7 @@ spec-stdlib: build
 spec-examples-beam: BACKEND_FLAGS = --run
 spec-examples-beam: BACKEND_NAME = through BEAM
 spec-examples: BACKEND_FLAGS = --run-walker
+spec-examples: BACKEND_NAME = on the walker
 spec-examples spec-examples-beam: build
 	@echo "Running example specs $(BACKEND_NAME)..."
 	@failed=0; passed=0; \
@@ -644,16 +647,59 @@ spec-stdlib-beam: build
 check-examples: build
 	@echo "Type-checking all examples..."
 	@failed=0; passed=0; \
-	for f in examples/*.kex; do \
+	for f in $$(find examples -name '*.kex' | sort); do \
 		if output=$$($(KEX) --check --no-colors "$$f" 2>&1); then \
 			passed=$$((passed + 1)); \
 		else \
-			printf "  \033[31m✗\033[0m %s\n" "$$(basename $$f)"; \
+			printf "  \033[31m✗\033[0m %s\n" "$$f"; \
 			echo "$$output" | grep error | head -3 | sed 's/^/    /'; \
 			failed=$$((failed + 1)); \
 		fi; \
 	done; \
 	echo ""; echo "  $$passed passed, $$failed failed"; [ $$failed -eq 0 ]
+
+# Run every example that is not a spec, on each backend, and fail on a non-zero
+# exit. Only that: the output is not compared, the example specs check that.
+# A file's own markers say how it runs:
+#   # kex: run-beam          BEAM only (Erlang interop, real sockets)
+#   # kex: interpreter-only  the walker only
+#   # kex: runs-forever      a server or clock: passes if still running after
+#                            RUN_FOREVER_SECONDS (needs `timeout`)
+#   # kex: allow-mocks       uses Mock.* outside a spec
+#   # kex: args 1 2 3        the program's arguments
+RUN_EXAMPLE_TIMEOUT ?= 60
+RUN_FOREVER_SECONDS ?= 3
+run-examples-beam: BACKEND_FLAGS = --run
+run-examples-beam: BACKEND_NAME = through BEAM
+run-examples-beam: BACKEND_SKIP = interpreter-only
+run-examples: BACKEND_FLAGS = --run-walker
+run-examples: BACKEND_NAME = on the walker
+run-examples: BACKEND_SKIP = run-beam
+run-examples run-examples-beam: build
+	@echo "Running examples $(BACKEND_NAME)..."
+	@failed=0; passed=0; skipped=0; \
+	for f in $$(find examples -name '*.kex' ! -name '*.spec.kex' | sort); do \
+		if grep -q "# kex: $(BACKEND_SKIP)" "$$f"; then skipped=$$((skipped + 1)); continue; fi; \
+		flags="$(BACKEND_FLAGS) --no-colors"; \
+		if grep -q "# kex: allow-mocks" "$$f"; then flags="$$flags --allow-mocks"; fi; \
+		args=$$(sed -n 's/^# kex: args //p' "$$f" | head -1); \
+		limit=$(RUN_EXAMPLE_TIMEOUT); forever=0; \
+		if grep -q "# kex: runs-forever" "$$f"; then \
+			if [ -z "$(TIMEOUT_CMD)" ]; then skipped=$$((skipped + 1)); continue; fi; \
+			limit=$(RUN_FOREVER_SECONDS); forever=1; \
+		fi; \
+		rc=0; \
+		output=$$($(if $(TIMEOUT_CMD),$(TIMEOUT_CMD) --kill-after=5 $$limit,) $(KEX) $$flags "$$f" $$args </dev/null 2>&1) || rc=$$?; \
+		if [ $$rc -eq 0 ] || { [ $$forever -eq 1 ] && [ $$rc -eq 124 ]; }; then \
+			passed=$$((passed + 1)); \
+		else \
+			if [ $$rc -eq 124 ]; then why="timed out after $${limit}s"; else why="exit $$rc"; fi; \
+			printf "  \033[31m✗\033[0m %s (%s)\n" "$$f" "$$why"; \
+			echo "$$output" | grep -v 'issues/new' | tail -3 | sed 's/^/    /'; \
+			failed=$$((failed + 1)); \
+		fi; \
+	done; \
+	echo ""; echo "  $$passed passed, $$failed failed, $$skipped skipped"; [ $$failed -eq 0 ]
 
 parse: build
 	@echo "Parsing all examples..."

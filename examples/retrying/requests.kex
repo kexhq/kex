@@ -43,9 +43,9 @@ main do
   end
 
   match outcome do
-    Done(Ok(response)) => IO.printLine(response.body.to(String).try)
-    Done(Error(error)) => IO.printLine("stopped: ${error.message}")
-    Again(last) => IO.printLine("retry budget exhausted: ${last}")
+    Retry.Done(Ok(response)) => IO.printLine(response.body.to(String).try)
+    Retry.Done(Error(error)) => IO.printLine("stopped: ${error.message}")
+    Retry.Again(last) => IO.printLine("retry budget exhausted: ${last}")
   end
 end
 

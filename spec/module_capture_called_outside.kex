@@ -1,0 +1,16 @@
+# `~double` captured inside a module names that module's function, so the
+# capture works when called from outside it.
+
+module Doubling do
+  let double(n: Int) -> Int = n * 2
+
+  let doubler = ~double
+
+  let makeDoubler() -> (Int -> Int) = ~double
+end
+
+main do
+  IO.printLine(Doubling.doubler(3).to(String))
+  IO.printLine(Doubling.makeDoubler()(4).to(String))
+  IO.printLine([1, 2].map(Doubling.doubler).to(String))
+end

@@ -1,0 +1,25 @@
+# A make function whose receiver is matched by its shape (`{ items }`, a
+# range) still has `this`, and a bare call to a sibling passes it along.
+
+record Basket do
+  items : [Int] = []
+  limit : Int = 3
+end
+
+make Basket do
+  let total({ items }) -> Int = items.sum
+
+  let full?({ items }) -> Bool = items.count >= this.limit
+
+  let fits?({ items }, extra: Int) -> Bool = roomFor?(items.count + extra)
+
+  let roomFor?(count: Int) -> Bool = count <= @limit
+end
+
+main do
+  let basket = Basket { items: [1, 2] }
+  IO.printLine(basket.total.to(String))
+  IO.printLine(basket.full?.to(String))
+  IO.printLine(basket.fits?(1).to(String))
+  IO.printLine(basket.fits?(2).to(String))
+end

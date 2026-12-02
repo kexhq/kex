@@ -24,6 +24,8 @@
 # supervisor calls the same block again to restart it. Workers register a
 # name, so the rest of the system finds the current incarnation by name
 # instead of holding a pid that dies with it.
+#
+# kex: run-beam
 
 # --------------------------------------------------------------------
 # Workers
