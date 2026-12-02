@@ -10,7 +10,7 @@ main do
   IO.printLine(((1.kilometer / 2.minute).to(String)).inspected)
   IO.printLine(((1.kilometer / 1.second / 1.second).to(String)).inspected)
 
-  IO.printLine(Complex.from(3.0, -0.0).showValue)
-  IO.printLine(Complex.from(3.0, 0.0).showValue)
-  IO.printLine(Complex.from(3, -4).showValue)
+  IO.printLine(Complex.Complex.from(3.0, -0.0).showValue)
+  IO.printLine(Complex.Complex.from(3.0, 0.0).showValue)
+  IO.printLine(Complex.Complex.from(3, -4).showValue)
 end
