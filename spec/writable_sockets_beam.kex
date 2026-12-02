@@ -5,7 +5,6 @@
 # see docs/issue-cross-unit-trait-dict.md.)
 
 using Net.Socket
-using FS
 
 foul report(out: Writable, lines: [String]) -> Void do
   lines.each { |line| out.printLine(line) }

@@ -5,8 +5,6 @@
 # declarations as the file they test, so pages for them would repeat every
 # entry.
 
-using FS
-
 module Tey.Docgen.Scan do
   foul sourceFiles(sourceDir: String) -> [String] do
     return filesWithSuffix(sourceDir, ".kex")

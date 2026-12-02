@@ -19,8 +19,6 @@
 #
 # This is the shape Rodolfo's spec has, and why it still reads headers through
 # `getAll(name).first`.
-using Net
-
 module Dsl do
   record Env do
     name : String

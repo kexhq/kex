@@ -14,8 +14,6 @@
 # Tey passes everything after +docs+ through to these options, so no +--+
 # is needed, though +tey docs -- build ...+ also works.
 
-using OptionParser
-
 module Tey.Docgen.Cli do
   # Returns the options and the +build+, +prose+ and +serve+ subcommands of
   # +tey docs+, from which its help is generated too.

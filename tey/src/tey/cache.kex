@@ -1,8 +1,6 @@
 module Tey.Cache
 
 using Tey.Git, only: [execute]
-using Digest
-using FS
 
 # Returns the cache directory: +TEY_CACHE+, or +~/.cache/tey+, or
 # +.tey-cache+ when +HOME+ is not set.

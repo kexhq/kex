@@ -14,8 +14,6 @@
 #   package "demo" do
 #     version("0.1.0")
 #   end
-using FS
-
 let package(name: String, body: Block<Void>) -> Void do
 end
 

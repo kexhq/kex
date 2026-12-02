@@ -9,8 +9,6 @@ using Tey.Cache, only: [packagePath]
 using Tey.Manifest, only: [read]
 using Tey.Workspace, only: [Context, Member]
 using Tey.Plugin, only: [approved?]
-using Digest
-using FS
 
 # Returns a fingerprint of the workspace members' manifests and
 # +.teyignore+ files. It changes whenever the lockfile may need resolving

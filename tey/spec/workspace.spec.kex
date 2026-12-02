@@ -1,5 +1,4 @@
 using Tey.Workspace, only: [Context, discover]
-using FS
 
 describe("Tey.Workspace.discover") do
   before { Mock.FS.clear() }

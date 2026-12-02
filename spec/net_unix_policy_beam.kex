@@ -2,7 +2,6 @@
 # Offline filesystem-domain coverage for explicit stale-path and timeout policy.
 
 using Net.Socket
-using FS
 
 main do
   let protectedPath = "/tmp/kex-net-unix-protected.txt"

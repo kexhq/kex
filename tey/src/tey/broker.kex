@@ -2,7 +2,6 @@ module Tey.Broker
 
 using JSON
 using Tey.Manifest, only: [Plugin]
-using FS
 
 # Tey's side of a plugin command's requests.
 #

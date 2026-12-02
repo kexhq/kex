@@ -1,7 +1,6 @@
 using Tey.Local, only: [Override, load, set, validateAgainstLock]
 using Tey.Manifest, only: [WorkspaceSource]
 using Tey.Workspace, only: [Context, Member]
-using FS
 
 describe("Tey.Local") do
   before { Mock.FS.clear() }

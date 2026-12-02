@@ -3,8 +3,6 @@
 # function it does not have is reported by the checker rather than failing at
 # run time. A spelling that differs only in case — like the old
 # `Process.whereis`, since renamed `whereIs` — comes with the right one.
-using Digest
-
 main do
   IO.printLine(Process.whereis(:logger))
   IO.printLine(Digest.sha512("text"))

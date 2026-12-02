@@ -12,7 +12,6 @@
 
 using Net.HTTP
 using Net.Socket
-using Net
 
 foul pong(
   _request: Request<Binary>,

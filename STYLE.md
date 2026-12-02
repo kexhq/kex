@@ -487,10 +487,7 @@ in scope, which is worth fixing at the declaration rather than papering over at
 (`Math.Constants.pi`) beats any `using` for a module referenced two or three
 times. The ladder, narrowest first: a qualified call, then `as:` for a long
 path, then `using M, only: [...]` in the tightest scope that needs it, and only
-then a bare `using M`. A qualified call needs its module's name in scope: the
-prelude's and the program's own modules are, but a standard-library module
-outside the prelude is only after a `using`, so for `FS` or `JSON` the ladder
-starts at `using M, only: [...]`.
+then a bare `using M`.
 
 ### Re-exporting
 

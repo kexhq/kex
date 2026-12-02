@@ -309,11 +309,10 @@ is in `kex --skill tey`). `kex -s` lists the rest: JSON, regular expressions,
 files, paths, dates and times, sets, queues.
 
 `IO`, `List`, `Map`, `String`, `Math`, `Process` and the rest of the prelude
-need nothing. Everything else is outside the prelude, and its name means
-nothing until a `using` brings it in: after `using FS`, write `FS.File.read`
-or the bare names; `kex -s <Name>` says which module. Your own modules are
-found by name: see `kex --skill modules`. A program of more than a few files
-should be a package: see `kex --skill tey`.
+need nothing. Everything else is outside the prelude: write its qualified
+name (`FS.File.read`) or bring its names in with `using`; `kex -s <Name>` says
+which module. Your own files work the same way: see `kex --skill modules`. A program of more
+than a few files should be a package: see `kex --skill tey`.
 
 ```kex
 using FS                                     # not: require, import

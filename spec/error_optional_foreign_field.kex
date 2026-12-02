@@ -6,8 +6,6 @@
 # is reported once, with the advice to map over the optional, and not again
 # as a call to an unrelated `name : Weekday -> String`.
 
-using Culture
-
 main do
   IO.inspect(Culture.of("hu-HU").names)
   IO.inspect(Culture.of("hu-HU").name)

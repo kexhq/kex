@@ -1,6 +1,5 @@
 using Net.Socket
 using Net, except: [TCP, UDP, Unix, TLS]
-using Mock
 
 main do
   with Net.Socket.TCP = Mock.TCP {} do

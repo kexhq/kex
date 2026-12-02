@@ -1,7 +1,6 @@
 module Tey.Workspace
 
 using Tey.Manifest, only: [ManifestPackage, ManifestWorkspace, WorkspaceSource]
-using FS
 
 record Member do
   memberRoot : String

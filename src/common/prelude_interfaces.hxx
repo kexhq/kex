@@ -1926,9 +1926,6 @@ inline auto preludeInterfaceSnapshot(const std::string& runtimeDir, bool checked
                             std::move(interfaces),
                             sourceSemanticInterfaces(standardLibrarySourceFiles(), false, true));
     phase(checkedStdlib ? "opt-in stdlib checked" : "opt-in stdlib from source");
-    for (auto& [_, module] : merged.modules) {
-        module.standardLibrary = true;
-    }
 
     if (cachePath) {
         auto bytes = kex::beam::serializeImportedInterfaces(merged);

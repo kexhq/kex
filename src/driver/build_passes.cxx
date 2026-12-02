@@ -228,23 +228,6 @@ auto overlayOnView(const semantic::ImportedInterfaces& view, semantic::ImportedI
     // a merged program (`make Router` in `Net.HTTP`, filed under
     // `Kex.Net.HTTP.Router`), and the merge keeps the first description.
     auto given = view;
-    // A standard-library module stays one when this build compiles it: its
-    // name is in scope only where a `using` brings it in, or the prelude's.
-    for (auto& [name, module] : below.modules) {
-        for (auto owner = name; !owner.empty();) {
-            if (const auto described = view.modules.find(owner); described != view.modules.end()) {
-                module.standardLibrary = described->second.standardLibrary;
-                // And a prelude module stays one, whichever description wins.
-                if (owner == name) {
-                    module.automaticImport =
-                        module.automaticImport || described->second.automaticImport;
-                }
-                break;
-            }
-            const auto dot = owner.rfind('.');
-            owner.resize(dot == std::string::npos ? 0 : dot);
-        }
-    }
     // A type's `make` functions are filed under the type (`Regex.Match`),
     // inside the module this build compiles (`Regex`).
     const auto builtHere = [&](std::string module) {

@@ -1,5 +1,4 @@
 using Tey.Toolchain
-using FS
 
 # What `tey kex use` will accept, and what `latest` resolves to.
 #

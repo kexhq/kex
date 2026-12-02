@@ -4,9 +4,6 @@
 # manifests, versions.json, llms.txt, llms-full.txt, robots.txt and
 # sitemap.xml) or, with +--format fragments+, HTML fragments for a host site.
 
-using FS
-using JSON
-
 module Tey.Docgen.Index do
   using Tey.Docgen.Model, only: [PackageModel, SourcePage, VersionEntry, LinkEntry, kindOf, nameOf, lineOf]
 

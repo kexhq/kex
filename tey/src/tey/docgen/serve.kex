@@ -1,9 +1,6 @@
 # +tey docs serve+: serves a generated site from its output directory over
 # HTTP on localhost.
 
-using FS
-using Net
-
 module Tey.Docgen.Serve do
   using Net.HTTP, only: [Context, Headers, Request, Response, Router, Server]
   using Net.Socket, only: [TCP]

@@ -1,5 +1,4 @@
 using Tey.Snapshot, only: [cachedPath, create, verify]
-using FS
 
 describe("Tey.Snapshot.create") do
   let root = "/tmp/tey_snapshot_spec_${DateTime.epochNanos()}"

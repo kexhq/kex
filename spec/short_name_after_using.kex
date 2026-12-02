@@ -5,8 +5,6 @@
 using Data.Set
 using Net.HTTP
 using Parsing
-using FS
-using JSON
 
 let remaining(cursor: Input) -> Integer = cursor.input.count - cursor.pos
 

@@ -4,8 +4,6 @@
 # rendered and escaped; the layout's own holes are escaped once, as usual.
 # Layouts nest by nesting the calls.
 
-using Template
-
 let frame = Template.html(Kex.embed("lib/compiled/layout/frame.html.ket"))
 let site = Template.html(Kex.embed("lib/compiled/layout/site.html.ket"))
 let form = Template.html(Kex.embed("lib/compiled/layout/signin.html.ket"))

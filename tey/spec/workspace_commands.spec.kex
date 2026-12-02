@@ -1,5 +1,3 @@
-using FS
-
 describe("Tey workspace command scope integration") do
   let root = "/tmp/tey_workspace_commands_spec_${DateTime.epochNanos()}"
   let checkout = FS.Directory.current
@@ -32,8 +30,6 @@ describe("Tey workspace command scope integration") do
       end
     `)
     FS.File.write("${root}/packages/child/src/main.kex", `
-      using FS
-
       main do
         IO.printLine(FS.Directory.current)
       end
@@ -155,8 +151,6 @@ describe("Tey workspace command scope integration") do
       end
     `)
     let rootSpec = `
-      using FS
-
       describe("root") do
         it("runs") do
           FS.File.write("$ROOT$/root-tested", "yes")
@@ -173,8 +167,6 @@ describe("Tey workspace command scope integration") do
       end
     `)
     let childSpec = `
-      using FS
-
       describe("child") do
         it("must not run") do
           FS.File.write("$ROOT$/child-tested", "yes")

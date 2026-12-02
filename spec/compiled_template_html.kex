@@ -4,8 +4,6 @@
 # use. Called positionally — see compiled_template_text.kex's header comment
 # for why (kexhq/kex#309).
 
-using Template
-
 main do
   let page = Template.html(`<p><%= body %></p><p><%== raw %></p>`)
   IO.printLine(page("<b>Tom & Jerry</b>", "<i>already safe</i>"))

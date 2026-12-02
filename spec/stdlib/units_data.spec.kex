@@ -1,5 +1,4 @@
 using Units.Data
-using FS
 
 let checkFileSize(file: FS.FileInfo) -> String do
   if file.size > 30.megabyte

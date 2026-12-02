@@ -2,8 +2,6 @@ module Tey.Toolchain
 
 using Tey.Cache, only: [root]
 using Tey.Git, only: [execute]
-using FS
-using JSON
 
 # What the selected compiler reports about itself through +kex --info+.
 #

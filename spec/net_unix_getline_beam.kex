@@ -3,7 +3,6 @@
 # Unix line reading: FileHandle-style getLine over a stream socket.
 
 using Net.Socket
-using FS
 
 main do
   let path = "/tmp/kex-unix-getline-spec.sock"

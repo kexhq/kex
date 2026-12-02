@@ -1,5 +1,4 @@
 using FS
-using JSON
 
 foul readPackageJson(path: String) -> Result<Map<String, Any>, JSON.JSONError> do
   let file = FS.File.open(path, FS.Read).try

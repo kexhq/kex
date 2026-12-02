@@ -5,8 +5,6 @@
 # This is the only place where the typed model records are turned into plain
 # maps with atom keys, ready for +JSON.stringify+.
 
-using JSON
-
 module Tey.Docgen.Json do
   using Tey.Docgen.Model, only: [Entity, TypeEntry, RecordEntry, TraitEntry, MakeEntry, ModuleEntry, FunctionEntry, ConstantEntry, VariantEntry, FieldEntry, Doc, SourcePage, PackageModel, SearchEntry, kindOf, nameOf, qualifiedNameOf, lineOf, anchorOf, memberAnchorOf]
 

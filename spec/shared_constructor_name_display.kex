@@ -5,7 +5,6 @@
 # (kexhq/kex#852). The registry now also keys each constructor by its arity.
 using JSON
 using Digest
-using FS, only: [File]
 
 type Shape = Mark(Integer, Integer) | Plain
 

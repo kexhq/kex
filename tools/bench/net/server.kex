@@ -4,7 +4,6 @@
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
-using Net
 
 foul echo(socket: Connection) -> Void do
   match socket.receiveMessage.try do

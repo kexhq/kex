@@ -949,8 +949,6 @@ int main() {
 
         it("renders filesystem read Results and EOF Optionals", []() {
             auto out = runRepl(
-                "using FS\n"
-                "using Mock\n"
                 "Mock.FS.File(\"optional.txt\", \"contents\")\n"
                 "FS.File.read(\"optional.txt\")\n"
                 "let reader = FS.File.open(\"optional.txt\", FS.Read).try\n"
@@ -1338,8 +1336,7 @@ int main() {
         // `Culture.Culture` completed to nothing, after `.try` or not
         // (kexhq/kex#700).
         it("completes the fields of a record a loaded module declares", []() {
-            const std::string input = "using Culture\n"
-                                      "let c = Culture.DEFAULT\n"
+            const std::string input = "let c = Culture.DEFAULT\n"
                                       "/complete c.\n"
                                       "/complete Culture.of(\"hu-HU\").try.\n"
                                       "/complete Culture.of(\"hu-HU\").try.numbers.dec\n";
@@ -1443,8 +1440,6 @@ int main() {
 
         it("renders filesystem read Results and EOF Optionals", []() {
             auto out = runBeamRepl(
-                "using FS\n"
-                "using Mock\n"
                 "Mock.FS.File(\"optional.txt\", \"contents\")\n"
                 "FS.File.read(\"optional.txt\")\n"
                 "let reader = FS.File.open(\"optional.txt\", FS.Read).try\n"
@@ -1730,7 +1725,6 @@ int main() {
 
         it("accesses parsed JSON values in the BEAM REPL", []() {
             auto out = runBeamRepl(
-                "using JSON\n"
                 "let source = `{ \"active\": true }`\n"
                 // A parsed value is an `Any` until a type pattern narrows it.
                 "let config = match JSON.parse(source).try do\n"

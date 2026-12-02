@@ -5,8 +5,6 @@
 # Lowering used to guard this by reading the receiver's type itself; the
 # checker's recorded target now decides it.
 
-using URI
-
 record Label do
   text : String
 end

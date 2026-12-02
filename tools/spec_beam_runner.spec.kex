@@ -6,8 +6,6 @@
 
 # What one `make spec-beam` run did: its exit status, its output, and how many
 # times it invoked the compiler.
-using FS
-
 record RunnerResult do
   exitCode : Integer
   output : String

@@ -2645,13 +2645,13 @@ int main() {
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
             messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex","languageId":"kex","version":1,"text":"using FS\ncapability Clock do\n  foul now() -> Integer = 42\nend\nrecord Stamper do\n  prefix : String\nend\nmake Stamper do\n  foul stamp -> String = \"${@prefix} ${Clock.now()}\"\nend\nfoul viaMake -> String = Stamper { prefix: \"at\" }.stamp\nfoul viaFile -> String = FS.File.read(\"x\").or(\"\")\nfoul viaTime -> String = Time.now.to(String).or(\"\")\n"}}})");
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex","languageId":"kex","version":1,"text":"capability Clock do\n  foul now() -> Integer = 42\nend\nrecord Stamper do\n  prefix : String\nend\nmake Stamper do\n  foul stamp -> String = \"${@prefix} ${Clock.now()}\"\nend\nfoul viaMake -> String = Stamper { prefix: \"at\" }.stamp\nfoul viaFile -> String = FS.File.read(\"x\").or(\"\")\nfoul viaTime -> String = Time.now.to(String).or(\"\")\n"}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":10,"character":7}}})");
+                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":9,"character":7}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":11,"character":7}}})");
+                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":10,"character":7}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":12,"character":7}}})");
+                R"({"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-caps2.kex"},"position":{"line":11,"character":7}}})");
             messages += frame(R"({"jsonrpc":"2.0","id":5,"method":"shutdown"})");
             messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
 
@@ -2688,11 +2688,11 @@ int main() {
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
             messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex","languageId":"kex","version":1,"text":"using FS\nfoul run() -> Void do\n  let task = { FS.File.read(\"x\") }\n  let plain = { 1 + 1 }\n  IO.printLine(task())\n  IO.printLine(plain())\nend\n"}}})");
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex","languageId":"kex","version":1,"text":"foul run() -> Void do\n  let task = { FS.File.read(\"x\") }\n  let plain = { 1 + 1 }\n  IO.printLine(task())\n  IO.printLine(plain())\nend\n"}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex"},"position":{"line":2,"character":7}}})");
+                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex"},"position":{"line":1,"character":7}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex"},"position":{"line":3,"character":7}}})");
+                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-block-caps.kex"},"position":{"line":2,"character":7}}})");
             messages += frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})");
             messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
 

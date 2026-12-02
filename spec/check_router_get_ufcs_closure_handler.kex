@@ -7,7 +7,6 @@
 # `Router.get` resolves correctly and `Server.start` accepts the result.
 using Net.HTTP, except: [ClientOptions]
 using Net.Socket
-using Net
 
 main do
   let router = Router.build.get("/socket", { |request, context| Response.text(200, "hi") })

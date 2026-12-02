@@ -1,6 +1,5 @@
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
-#include "../common/prelude_loader.hxx"
 #include "../ast/clone.hxx"
 #include "../ast/walk.hxx"
 #include "../common/mangle.hxx"
@@ -1896,47 +1895,6 @@ auto TypeChecker::shortNameReaches(const std::string& module) const -> bool {
             const auto imported = m_importedInterfaces->modules.find(named);
             return imported != m_importedInterfaces->modules.end() && imported->second.unit == unit;
         });
-}
-
-auto TypeChecker::standardModuleOutOfScope(const std::string& module, std::string_view file) const
-    -> bool {
-    if (!m_importedInterfaces || kex::isStandardLibrarySource(file)) {
-        return false;
-    }
-    // A spec has the spec prelude's modules in scope (spec_prelude.kex: `Mock`).
-    if (file.ends_with(".spec.kex")) {
-        for (const auto& granted : kex::specPreludeModules()) {
-            if (module == granted || module.starts_with(granted + ".")) {
-                return false;
-            }
-        }
-    }
-    const auto found = m_importedInterfaces->modules.find(module);
-    if (found == m_importedInterfaces->modules.end() || !found->second.standardLibrary ||
-        shortNameReaches(module)) {
-        return false;
-    }
-    // Or a `using` in force here: a function's own, or a block's.
-    const auto imports = [&](const ImportSelection& import) {
-        return module == import.module || module.starts_with(import.module + ".");
-    };
-    if (std::any_of(m_declarationImports.begin(), m_declarationImports.end(), imports)) {
-        return false;
-    }
-    for (const auto& scope : m_importScopeStack) {
-        if (std::any_of(scope.begin(), scope.end(), imports)) {
-            return false;
-        }
-    }
-    // Inside a prelude module (`Kex.AST` in `Kex`), it is in scope as that is.
-    for (auto owner = kex::mangle::scopeOf(module); !owner.empty();
-         owner = kex::mangle::scopeOf(owner)) {
-        if (const auto enclosing = m_importedInterfaces->modules.find(owner);
-            enclosing != m_importedInterfaces->modules.end() && enclosing->second.automaticImport) {
-            return false;
-        }
-    }
-    return true;
 }
 
 auto TypeChecker::shortTypeNameReaches(const std::string& type) const -> bool {
@@ -5662,7 +5620,6 @@ auto TypeChecker::resolveTypeExprNode(
                         return Type::named(last);
                     }
                 } else {
-                    reportUnimportedQualifier(node, typeExpr.location);
                     // `FileMode.Write`: a nullary variant of the ADT the rest of
                     // the name resolves to, which is how a constructor is written
                     // as a type.
@@ -5846,7 +5803,6 @@ auto TypeChecker::resolveTypeExprNode(
                 // `Net.HTTP.Request<Binary>` written inside a module declaring
                 // its own `Request` resolved to that local record by its last
                 // segment alone (kexhq/kex#476).
-                reportUnimportedQualifier(node.name, typeExpr.location);
                 if (node.name.parts.size() > 1) {
                     std::string qualified = node.name.dotted();
                     if (auto nominal = qualifiedNominalType(qualified)) {
@@ -6268,7 +6224,6 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     bindPatternVars(*node.inner, expected);
                 }
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
-                reportUnimportedModule(node.module, &node, pat.location);
                 // Give each payload binding the type the constructor declares, the
                 // way a record pattern below takes field types from the record.
                 // Without it a binding had no type until some later use forced one,
@@ -10646,46 +10601,6 @@ auto TypeChecker::reportUnknownType(const ast::TypeName& name, const SourceLocat
     if (!reportUnreachedType(name, unreached, at)) {
         error(diag::Code::UnknownType, at, {{"name", name.dotted()}});
     }
-}
-
-auto TypeChecker::reportUnimportedQualifier(const ast::TypeName& name, const SourceLocation& at)
-    -> void {
-    if (!m_reportUnknownTypes || name.parts.size() < 2) {
-        return;
-    }
-    std::string modulePath;
-    for (std::size_t i = 0; i + 1 < name.parts.size(); ++i) {
-        modulePath += (i == 0 ? "" : ".") + name.parts[i];
-    }
-    reportUnimportedModule(modulePath, &name, at);
-}
-
-auto TypeChecker::reportUnimportedModule(
-    const std::string& modulePath, const void* site, const SourceLocation& at) -> void {
-    if (modulePath.empty() || !m_importedInterfaces) {
-        return;
-    }
-    // The deepest module the path is written inside decides (`Net.HTTP` is
-    // in scope under `using Net.HTTP`); the outermost is the one to import.
-    std::string outermost;
-    std::string deepest;
-    for (std::size_t end = modulePath.find('.');; end = modulePath.find('.', end + 1)) {
-        const auto prefix = modulePath.substr(0, end);
-        if (m_importedInterfaces->modules.contains(prefix)) {
-            deepest = prefix;
-            if (outermost.empty()) {
-                outermost = prefix;
-            }
-        }
-        if (end == std::string::npos) {
-            break;
-        }
-    }
-    if (deepest.empty() || !standardModuleOutOfScope(deepest, at.file) ||
-        !m_reportedUnimportedModules.insert(site).second) {
-        return;
-    }
-    error(diag::Code::ModuleNotImported, at, {{"module", outermost}});
 }
 
 // A bare name only a module nobody imported here declares says which module

@@ -9,7 +9,6 @@ using JSON
 using Tey.Manifest, only: [LocalOverride, ManifestPackage]
 using Tey.Workspace, only: [Context]
 using Tey.Plugin, only: [fingerprints]
-using FS
 
 # A local override: the package name, the checkout it points at, the
 # +package.local.kex+ that declares it, and the checkout's manifest.

@@ -1,5 +1,4 @@
 using Units.Dynamic
-using Dimensions
 
 module DynamicUnitFixtures do
   record Length do

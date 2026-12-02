@@ -1,7 +1,5 @@
 module Tey.Host
 
-using FS
-
 # Finds the system's package manager, so Tey can print the exact command that
 # installs something missing. Tey never runs these commands itself, since
 # installing system packages needs privileges it should not ask for.

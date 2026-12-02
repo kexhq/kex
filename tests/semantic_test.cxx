@@ -1327,8 +1327,7 @@ int main() {
                            semantic::typeToString(function.signature.result) == "Read";
                 }));
 
-            assertFalse(noErrors("main do FS.Read end\n"));
-            assertTrue(noErrors("using FS\nmain do FS.Read end\n"));
+            assertTrue(noErrors("main do FS.Read end\n"));
             assertTrue(noErrors("using FS\nmain do Read end\n"));
         });
 
@@ -3531,7 +3530,6 @@ int main() {
 
         it("keeps custom DNS resolvers nominal and checks their options", []() {
             assertTrue(noErrors(
-                "using Net\n"
                 "using Net.DNS\n"
                 "using Net.IP, only: [Address]\n"
                 "main do\n"

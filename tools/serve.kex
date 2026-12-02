@@ -2,8 +2,6 @@
 # in. `.wasm` must be `application/wasm` for instantiateStreaming to accept it.
 using Net.HTTP
 using Net.Socket
-using FS
-using Net
 
 main(args) do
   let port = Integer.parse(args.first.or("8743")).or(8743)

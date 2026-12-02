@@ -1,5 +1,4 @@
 using Tey.Generator, only: [DeleteFile, Operation, WriteFile]
-using FS
 
 describe("Tey.Generator protocol") do
   it("decodes versioned write and delete operations") do

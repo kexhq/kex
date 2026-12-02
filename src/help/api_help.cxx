@@ -814,7 +814,7 @@ auto ApiIndex::fromStandardLibrary(std::ostream& warnings) -> ApiIndex {
         std::vector<std::filesystem::path> sources;
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
             if (entry.is_regular_file() && entry.path().extension() == ".kex" &&
-                entry.path() != *manifest && entry.path().filename() != kSpecPreludeManifest) {
+                entry.path() != *manifest) {
                 sources.push_back(entry.path());
             }
         }

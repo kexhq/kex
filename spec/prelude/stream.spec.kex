@@ -1,7 +1,5 @@
 # kex: no-check
 
-using FS
-
 describe("Stream.from") do
   it("produces elements starting from the seed") do
     let naturals = Stream.from(0) { |n| n + 1 }

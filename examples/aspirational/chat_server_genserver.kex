@@ -11,8 +11,6 @@
 # are not yet implemented — this file shows the target surface syntax
 # discussed in design, not working code.
 
-using Net
-
 record ChatRoom do
   members: [Socket]
 end

@@ -512,7 +512,6 @@ int main() {
 
         it("Mock.FS dispatches through its companion module", []() {
             auto out = emit(
-                "using Mock\n"
                 "main do\n"
                 "  Mock.FS.File(\"a.txt\", \"hello\")\n"
                 "  Mock.FS.Directory(\"cache\")\n"

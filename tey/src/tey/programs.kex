@@ -12,8 +12,6 @@
 module Tey.Programs
 
 using JSON
-using Digest
-using FS
 
 record Receipt do
   name : String

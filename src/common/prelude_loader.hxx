@@ -137,11 +137,6 @@ inline auto manifestVocabularyFile() -> std::string {
     return {};
 }
 
-// The manifest of the modules whose names every `*.spec.kex` has in scope on
-// top of the prelude's (`Mock`): beside prelude.kex, and like it no module of
-// its own.
-inline constexpr std::string_view kSpecPreludeManifest = "spec_prelude.kex";
-
 inline auto preludeManifestPath(const std::filesystem::path& root)
     -> std::optional<std::filesystem::path> {
     auto manifest = root / "prelude.kex";
@@ -152,15 +147,18 @@ inline auto preludeManifestPath(const std::filesystem::path& root)
     return std::nullopt;
 }
 
-// The modules a manifest (prelude.kex, spec_prelude.kex) lists, in order: one
-// bare `using Module.Name` per line, beside blank lines and comments.
-inline auto manifestModules(const std::filesystem::path& manifest) -> std::vector<std::string> {
-    std::ifstream input(manifest);
-    if (!input) {
-        throw std::runtime_error("cannot read prelude manifest: " + manifest.string());
+inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vector<std::string> {
+    auto manifest = preludeManifestPath(root);
+    if (!manifest) {
+        return {};
     }
-    std::vector<std::string> modules;
-    std::unordered_set<std::string> seen;
+
+    std::ifstream input(*manifest);
+    if (!input) {
+        throw std::runtime_error("cannot read prelude manifest: " + manifest->string());
+    }
+    std::vector<std::string> files;
+    std::unordered_set<std::string> importedModules;
     std::string line;
     size_t lineNumber = 0;
     while (std::getline(input, line)) {
@@ -172,7 +170,7 @@ inline auto manifestModules(const std::filesystem::path& manifest) -> std::vecto
         constexpr std::string_view prefix = "using ";
         auto fail = [&](const std::string& message) {
             throw std::runtime_error(
-                manifest.string() + ":" + std::to_string(lineNumber) + ": " + message);
+                manifest->string() + ":" + std::to_string(lineNumber) + ": " + message);
         };
         if (line.compare(first, prefix.size(), prefix) != 0) {
             fail("expected a bare `using Module.Name` entry");
@@ -183,9 +181,11 @@ inline auto manifestModules(const std::filesystem::path& manifest) -> std::vecto
         if (module.empty() || module.find_first_of(" ,") != std::string::npos) {
             fail("expected exactly one module name after `using`");
         }
-        if (!seen.insert(module).second) {
+        if (!importedModules.insert(module).second) {
             fail("duplicate prelude import: " + module);
         }
+
+        std::filesystem::path relative;
         std::stringstream segments(module);
         std::string segment;
         while (std::getline(segments, segment, '.')) {
@@ -195,25 +195,8 @@ inline auto manifestModules(const std::filesystem::path& manifest) -> std::vecto
                 })) {
                 fail("invalid module name: " + module);
             }
-        }
-        modules.push_back(std::move(module));
-    }
-    return modules;
-}
-
-inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vector<std::string> {
-    auto manifest = preludeManifestPath(root);
-    if (!manifest) {
-        return {};
-    }
-    std::vector<std::string> files;
-    for (const auto& module : manifestModules(*manifest)) {
-        // The file the module resolver finds it in: snake_case
-        // (`FileHandle` → `file_handle.kex`), as STYLE.md names files.
-        std::filesystem::path relative;
-        std::stringstream segments(module);
-        std::string segment;
-        while (std::getline(segments, segment, '.')) {
+            // The file the module resolver finds it in: snake_case
+            // (`FileHandle` → `file_handle.kex`), as STYLE.md names files.
             relative /= kex::snakeCased(segment);
         }
         relative += ".kex";
@@ -227,26 +210,6 @@ inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vect
         files.push_back(source.string());
     }
     return files;
-}
-
-// The modules whose names a spec (`*.spec.kex`) has in scope on top of the
-// prelude's, as spec_prelude.kex beside the first available `prelude.kex`
-// lists them: `Mock`. Read once.
-inline auto specPreludeModules() -> const std::vector<std::string>& {
-    static const std::vector<std::string> modules = [] {
-        for (const auto& root : standardLibraryRootCandidates()) {
-            if (!preludeManifestPath(root)) {
-                continue;
-            }
-            const auto manifest = root / kSpecPreludeManifest;
-            std::error_code ec;
-            return std::filesystem::is_regular_file(manifest, ec) && !ec
-                       ? manifestModules(manifest)
-                       : std::vector<std::string>{};
-        }
-        return std::vector<std::string>{};
-    }();
-    return modules;
 }
 
 // Returns the sources imported by the first available `prelude.kex` manifest.
@@ -282,7 +245,6 @@ inline auto standardLibrarySourceFiles() -> std::vector<std::string> {
             for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec)) {
                 if (entry.path().extension() == ".kex" &&
                     entry.path().filename() != "prelude.kex" &&
-                    entry.path().filename() != kSpecPreludeManifest &&
                     !automatic.contains(entry.path().lexically_normal().string())) {
                     result.push_back(entry.path().string());
                 }

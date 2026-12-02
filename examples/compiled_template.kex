@@ -19,8 +19,6 @@
 # Template.text/.html lowers to resolve by the call site's written order
 # instead of by name.
 
-using Template
-
 record Dependency do
   name : String
   version : String

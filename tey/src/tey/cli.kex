@@ -6,9 +6,6 @@ using Tey.Manifest, only: [Command]
 using Tey.Programs, only: [InstallOptions]
 using Tey.SelfUpdate, only: [UpgradeOutcome]
 using Tey.Toolchain, only: [installSource, use]
-using FS
-using OptionParser
-using JSON, only: [stringify]
 
 # Returns Tey's built-in options and commands as one +OptionConfig+.
 #
