@@ -1,0 +1,5 @@
+# Math.hypot overflows only when the result itself does (kexhq/kex#845).
+main do
+  IO.printLine(Math.hypot(3.0e300, 4.0e300))
+  IO.printLine(Math.hypot(1.5e308, 1.5e308))
+end

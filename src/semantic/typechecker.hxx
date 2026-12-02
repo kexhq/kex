@@ -365,8 +365,9 @@ public:
         return m_decidedCalls;
     }
     // The parameters written as a bare type name, which take that type as a
-    // value (typeSelectorParameter): `let to(String)`.
-    auto typeSelectorPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+    // value (typeSelectorParameter): `let to(String)`, each with the
+    // `Type<X>` it takes.
+    auto typeSelectorPatterns() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_typeSelectorPatterns;
     }
     // The trait each parameter declared as one names, which the parameter
@@ -441,6 +442,11 @@ public:
     auto recordPatterns() const
         -> const std::unordered_map<const ast::RecordPattern*, std::string>& {
         return m_recordPatterns;
+    }
+    // The record each construction builds: the one it is typed as, or the
+    // record behind the distinct type it is typed as (`PublicKey { … }`).
+    auto constructedRecords() const -> const std::unordered_map<const ast::Expr*, std::string>& {
+        return m_constructedRecords;
     }
     // The trait each method of a `make` for one is made for.
     auto makeTargetTraits() const
@@ -1309,7 +1315,7 @@ private:
     std::unordered_set<const ast::Expr*> m_capturesIntoFoul;
     ShownThrough m_shownThroughDistinct;
     std::unordered_map<const ast::Expr*, DecidedCall> m_decidedCalls;
-    std::unordered_set<const ast::Pattern*> m_typeSelectorPatterns;
+    std::unordered_map<const ast::Pattern*, TypePtr> m_typeSelectorPatterns;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;
@@ -1320,6 +1326,7 @@ private:
     // Integer literals a Float takes (noteFloatLiteral).
     std::unordered_set<const ast::Expr*> m_floatLiterals;
     std::unordered_map<const ast::RecordPattern*, std::string> m_recordPatterns;
+    std::unordered_map<const ast::Expr*, std::string> m_constructedRecords;
     std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedRecords;
     // Every declared type (record or not) a written type name means.
     std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedTypes;
@@ -1665,6 +1672,25 @@ private:
     auto aliasReachedAs(const std::string& written) const -> std::optional<TypePtr>;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
+    // The record a construction's written name reaches through a type alias
+    // (`OtherGreeter { … }` for `type OtherGreeter = Greet`), with any type
+    // arguments the alias applies; null when the name aliases no record.
+    auto recordThroughAlias(const std::string& written) const -> TypePtr;
+    // `type`, its aliases expanded, when that is a record; null otherwise.
+    auto recordTarget(const TypePtr& type) const -> TypePtr;
+    // The distinct type a construction's written name spells and the record
+    // behind it (`PublicKey { … }` for `distinct type PublicKey = Key`), the
+    // record carrying the arguments the distinct type applies to it.
+    struct DistinctRecord {
+        std::string distinctName;
+        std::size_t typeParamCount = 0;
+        TypePtr record;
+    };
+    auto distinctOverRecord(const std::string& written) const -> std::optional<DistinctRecord>;
+    // The record a distinct type `type` stands for, its arguments applied
+    // (`Box<String>` for `Tagged<String>`, `distinct type Tagged<A> =
+    // Box<A>`); `type` itself when it is no distinct type over a record.
+    auto recordBehindDistinct(const TypePtr& type) const -> TypePtr;
     // Whether the built-in `op` cannot apply to `type`: a record or ADT,
     // declared here or imported, a tuple, map or open record, a list for
     // anything but `+`, a distinct type over one of those, or a value typed

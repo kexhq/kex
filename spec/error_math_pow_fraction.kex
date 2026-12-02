@@ -1,0 +1,5 @@
+# A negative base with a fractional exponent is undefined (kexhq/kex#845).
+main do
+  IO.printLine(Math.pow(8.0, 0.5))
+  IO.printLine(Math.pow(-8.0, 0.5))
+end

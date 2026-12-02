@@ -4,6 +4,8 @@
 # FileHandle exposes. Mock.FS keeps this example self-contained — and since
 # Mock.* is test-only, run it as:
 #   kex --allow-mocks examples/file_modes.kex
+#
+# kex: allow-mocks
 
 using FS
 

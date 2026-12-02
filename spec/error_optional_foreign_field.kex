@@ -7,7 +7,7 @@
 # as a call to an unrelated `name : Weekday -> String`.
 
 main do
-  IO.inspect(Culture.of("hu-HU").names)
-  IO.inspect(Culture.of("hu-HU").name)
-  IO.inspect(Culture.of("hu-HU").map { |c| c.name })
+  IO.inspect(Culture.Culture.of("hu-HU").names)
+  IO.inspect(Culture.Culture.of("hu-HU").name)
+  IO.inspect(Culture.Culture.of("hu-HU").map { |c| c.name })
 end

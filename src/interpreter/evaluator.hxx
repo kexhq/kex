@@ -608,6 +608,9 @@ private:
     struct ModuleEntry {
         std::unordered_map<std::string, ValuePtr> exports;
         std::unordered_map<std::string, std::string> submodules;
+        // Only named as the parent of a module that loaded (`Net` for
+        // `Net.Socket`): its own file, if it has one, has not run yet.
+        bool parentOnly = false;
     };
     struct PendingExport {
         std::string owner;
@@ -624,6 +627,11 @@ private:
     std::unique_ptr<Scheduler> m_scheduler;
     std::string m_output;
     std::unordered_map<std::string, std::vector<const ast::FunctionDef*>> m_functionDefs;
+    // The names in m_functionDefs that only a `make` block defines: a type's
+    // own functions, `Frac.to` for `make Frac`. A module named like the type
+    // (`module Frac`) files its functions under the same prefix, and its
+    // bodies must not take these for its own.
+    std::unordered_set<std::string> m_makeOnlyFunctions;
     // The names each clause is filed under in m_functionDefs: one, or one per
     // member of a union `make` target. The checker names the clause a call
     // selected, and this finds the function the walker defined from it.

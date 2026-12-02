@@ -26,66 +26,73 @@ record Complex do
   im : Number
 end
 
-# The additive identity, +0+0i+.
-let ZERO = Complex { re: 0, im: 0 }
-# The multiplicative identity, +1+0i+.
-let ONE = Complex { re: 1, im: 0 }
-# The imaginary unit, +0+1i+.
-let I = Complex { re: 0, im: 1 }
-# The negative imaginary unit, +0-1i+.
-let NEG_I = Complex { re: 0, im: -1 }
+# The type's own functions: +Complex.Complex.from+, or +Complex.from+ under
+# +using Complex+.
+module Complex do
+  # The additive identity, +0+0i+.
+  let ZERO = Complex { re: 0, im: 0 }
 
-# Builds a complex number from its rectangular parts.
-#
-# @param re [Number] the real part
-# @param im [Number] the imaginary part
-# @return [Complex] +re + im·i+
-#
-# @example
-#   Complex.from(3, 4).showValue   # => "3+4i"
-let from(re: Number, im: Number) -> Complex = Complex { re: re, im: im }
+  # The multiplicative identity, +1+0i+.
+  let ONE = Complex { re: 1, im: 0 }
 
-# Builds a complex number from a +(re, im)+ pair, as +rectangular+ returns,
-# so +Complex.from(z.rectangular)+ is +z+.
-#
-# @param parts [(Number, Number)] the real and the imaginary part
-# @return [Complex] +re + im·i+
-#
-# @example
-#   Complex.from((3, 4)).im   # => 4
-let from(parts: (Number, Number)) -> Complex do
-  let (re, im) = parts
-  return Complex { re: re, im: im }
-end
+  # The imaginary unit, +0+1i+.
+  let I = Complex { re: 0, im: 1 }
 
-# Builds a complex number from its polar parts: a distance from the origin and
-# an angle in radians.
-#
-# @param radius [Number] distance from the origin
-# @param theta [Number] angle in radians
-# @return [Complex] the same number, held by its rectangular parts
-#
-# @example A quarter turn
-#   Complex.fromPolar(2, Math.PI / 2).im   # approximately 2.0
-let fromPolar(radius: Number, theta: Number) -> Complex do
-  return Complex {
-    re: radius * Math.cos(theta),
-    im: radius * Math.sin(theta)
-  }
-end
+  # The negative imaginary unit, +0-1i+.
+  let NEG_I = Complex { re: 0, im: -1 }
 
-# Builds a complex number from a +(radius, theta)+ pair, as +polar+ returns,
-# so +Complex.fromPolar(z.polar)+ is +z+ up to rounding.
-#
-# @param parts [(Number, Number)] the distance from the origin and the angle
-#   in radians
-# @return [Complex] the same number, held by its rectangular parts
-#
-# @example
-#   Complex.fromPolar((2, 0)).re   # => 2.0
-let fromPolar(parts: (Number, Number)) -> Complex do
-  let (radius, theta) = parts
-  return Complex.fromPolar(radius, theta)
+  # Builds a complex number from its rectangular parts.
+  #
+  # @param re [Number] the real part
+  # @param im [Number] the imaginary part
+  # @return [Complex] +re + im·i+
+  #
+  # @example
+  #   Complex.from(3, 4).showValue   # => "3+4i"
+  let from(re: Number, im: Number) -> Complex = Complex { re: re, im: im }
+
+  # Builds a complex number from a +(re, im)+ pair, as +rectangular+ returns,
+  # so +Complex.from(z.rectangular)+ is +z+.
+  #
+  # @param parts [(Number, Number)] the real and the imaginary part
+  # @return [Complex] +re + im·i+
+  #
+  # @example
+  #   Complex.from((3, 4)).im   # => 4
+  let from(parts: (Number, Number)) -> Complex do
+    let (re, im) = parts
+    return Complex { re: re, im: im }
+  end
+
+  # Builds a complex number from its polar parts: a distance from the origin and
+  # an angle in radians.
+  #
+  # @param radius [Number] distance from the origin
+  # @param theta [Number] angle in radians
+  # @return [Complex] the same number, held by its rectangular parts
+  #
+  # @example A quarter turn
+  #   Complex.fromPolar(2, Math.PI / 2).im   # approximately 2.0
+  let fromPolar(radius: Number, theta: Number) -> Complex do
+    return Complex {
+      re: radius * Math.cos(theta),
+      im: radius * Math.sin(theta)
+    }
+  end
+
+  # Builds a complex number from a +(radius, theta)+ pair, as +polar+ returns,
+  # so +Complex.fromPolar(z.polar)+ is +z+ up to rounding.
+  #
+  # @param parts [(Number, Number)] the distance from the origin and the angle
+  #   in radians
+  # @return [Complex] the same number, held by its rectangular parts
+  #
+  # @example
+  #   Complex.fromPolar((2, 0)).re   # => 2.0
+  let fromPolar(parts: (Number, Number)) -> Complex do
+    let (radius, theta) = parts
+    return Complex.fromPolar(radius, theta)
+  end
 end
 
 make Complex, implement: Showable do
@@ -96,7 +103,10 @@ make Complex, implement: Showable do
   # @example
   #   Complex.from(3, -4).showValue   # => "3-4i"
   let showValue -> String do
-    return @im < 0 then "${@re}${@im}i" else "${@re}+${@im}i"
+    # By the text, not `@im < 0`: a negative zero is not below zero, but it
+    # prints its sign (3.0-0.0i, never 3.0+-0.0i).
+    let im = "${@im}"
+    return im.startsWith?("-") then "${@re}${im}i" else "${@re}+${im}i"
   end
 
   # Returns the real and imaginary parts as a pair.

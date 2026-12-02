@@ -1,0 +1,19 @@
+# A type's own function is not one of its same-named module's: in
+# `module Frac`, `text.to(Integer)` is String's conversion, not
+# `make Frac`'s `to(Integer)`, which the walker took for the module's own.
+record Frac do
+  n : Integer
+end
+
+make Frac do
+  let to(Integer) -> Integer? = Just(@n)
+end
+
+module Frac do
+  let parse(text: String) -> Integer? = text.to(Integer)
+end
+
+main do
+  IO.inspect(Frac.parse("5"))
+  IO.inspect(Frac { n: 7 }.to(Integer))
+end

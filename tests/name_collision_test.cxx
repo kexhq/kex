@@ -108,7 +108,7 @@ let wrap(incoming: Net.HTTP.Request<Binary>) -> Request = Request { incoming: in
 let describe(request: Request) -> String = "${request.verb} ${request.code}"
 
 main do
-  let incoming = Net.HTTP.Request { method: "GET", target: URI.parse("http://example.com/a").try, headers: Net.HTTP.Headers.empty, body: Binary.empty }
+  let incoming = Net.HTTP.Request { method: "GET", target: URI.URI.parse("http://example.com/a").try, headers: Net.HTTP.Headers.empty, body: Binary.empty }
   let request = Metro.Request.wrap(incoming)
   IO.printLine(describe(request))
   IO.printLine(request.verb == "GET")
@@ -142,7 +142,7 @@ end
 let wrap(incoming: Incoming) -> Request = Request { incoming: incoming }
 )KEX"},
                  {"main.kex", R"KEX(main do
-  let incoming = Net.HTTP.Request { method: "GET", target: URI.parse("http://example.com/a").try, headers: Net.HTTP.Headers.empty, body: Binary.empty }
+  let incoming = Net.HTTP.Request { method: "GET", target: URI.URI.parse("http://example.com/a").try, headers: Net.HTTP.Headers.empty, body: Binary.empty }
   let request = Metro.Request.wrap(incoming)
   IO.printLine("${request.verb} ${request.code}")
 end
@@ -445,7 +445,7 @@ end
 
 main do
   IO.printLine(Builder {}.string(:id, primaryKey: true))
-  let parsed = URI.parse("https://example.com/a?b=1").try
+  let parsed = URI.URI.parse("https://example.com/a?b=1").try
   IO.printLine(parsed.string)
 end
 )KEX"}},

@@ -1,0 +1,20 @@
+# `s.to(Integer)` and `s.to(Float)` read a String the way Integer.parse and
+# Float.parse read it in the default culture, on both backends
+# (kexhq/kex#845): an optional sign, digits, and for a Float an optional
+# ".digits" and exponent. The walker used std::stoll/std::stod, which skip
+# leading spaces and read ".5" and "5.", and stopped at int64; the BEAM used
+# string:to_float, which needs a ".".
+
+main do
+  let floats = ["5", "-5", "+5", " 5", "5 ", ".5", "5.", "1e3", "1E3", "2.5e-3", "+1.5",
+    "-0.5", "1e999", "nan", "inf", "1,5", "+-5", "+", "", "99999999999999999999999"]
+  floats.each do |text|
+    IO.printLine("\"${text}\" -> ${text.to(Float).map { |v| "Just(${v})" }.or("None")} / ${Float.parse(text).ok?}")
+  end
+
+  let integers = ["42", "-42", "+42", " 42", "42 ", "4.2", "1e3", "+-1", "+", "",
+    "99999999999999999999999", "-99999999999999999999999"]
+  integers.each do |text|
+    IO.printLine("\"${text}\" -> ${text.to(Integer).map { |v| "Just(${v})" }.or("None")} / ${Integer.parse(text).ok?}")
+  end
+end

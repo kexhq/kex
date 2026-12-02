@@ -1,6 +1,7 @@
 #include "evaluator.hxx"
 #include "../common/stack_guard.hxx"
 #include "../common/name_case.hxx"
+#include "../ast/function_groups.hxx"
 #include "../ast/type_splices.hxx"
 #include "../semantic/analyzer.hxx"
 #include "../common/utf8.hxx"
@@ -447,13 +448,21 @@ auto Evaluator::resolvePendingExports() -> void {
 auto Evaluator::ensureModuleLoaded(
     const std::string& moduleName, SourceLocation loc, const std::string& currentModule)
     -> std::string {
-    if (m_moduleRegistry.contains(moduleName)) {
+    const auto loaded = [this](const std::string& name) {
+        const auto it = m_moduleRegistry.find(name);
+        return it != m_moduleRegistry.end() && !it->second.parentOnly;
+    };
+    if (loaded(moduleName)) {
         return moduleName;
     }
 
     module::Resolver resolver(m_moduleRoots);
     auto resolved = resolver.resolve(moduleName, currentModule);
     if (!resolved) {
+        // A parent with no file of its own is a namespace, nothing to load.
+        if (m_moduleRegistry.contains(moduleName)) {
+            return moduleName;
+        }
         if (module::Resolver::isForeignNamespace(moduleName)) {
             throw RuntimeError("foreign module interop is not implemented: " + moduleName, loc);
         }
@@ -472,7 +481,10 @@ auto Evaluator::ensureModuleLoaded(
         throw RuntimeError("unknown module: " + moduleName, loc);
     }
     const auto canonicalName = resolved->moduleName;
-    if (m_moduleRegistry.contains(canonicalName)) {
+    // Found through the file of a module enclosing it (`Culture.Culture` in
+    // culture.kex, `module Culture`), not by its own path.
+    const bool throughEnclosing = resolved->enclosing;
+    if (loaded(canonicalName)) {
         return canonicalName;
     }
     if (!m_loadingModules.insert(canonicalName).second) {
@@ -554,7 +566,8 @@ auto Evaluator::ensureModuleLoaded(
         // identity before executing it, just as the compiled module loader does.
         for (auto& item : program->items) {
             auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-            if (!module || !*module || (*module)->name.find('.') != std::string::npos) {
+            if (!module || !*module || (*module)->name.find('.') != std::string::npos ||
+                throughEnclosing) {
                 continue;
             }
             const auto dot = canonicalName.rfind('.');
@@ -1215,8 +1228,11 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
             const auto qualified = moduleName.substr(0, next);
             const auto owner = moduleName.substr(0, dot);
             m_env->define(kex::mangle::qualify(owner, child), Value::module(qualified));
-            auto& parentEntry = m_moduleRegistry[owner];
-            parentEntry.submodules[child] = qualified;
+            auto [parentEntry, created] = m_moduleRegistry.try_emplace(owner);
+            if (created) {
+                parentEntry->second.parentOnly = true;
+            }
+            parentEntry->second.submodules[child] = qualified;
             dot = next;
         }
     }
@@ -1742,6 +1758,13 @@ auto Evaluator::execFunctionDef(
     }
 
     m_functionDefs[regName].push_back(&def);
+    if (hasImplicitReceiver) {
+        if (m_functionDefs[regName].size() == 1) {
+            m_makeOnlyFunctions.insert(regName);
+        }
+    } else {
+        m_makeOnlyFunctions.erase(regName);
+    }
     for (const auto& clause : def.clauses) {
         auto& owners = m_clauseOwners[&clause];
         if (std::find(owners.begin(), owners.end(), regName) == owners.end()) {
@@ -2111,6 +2134,13 @@ auto Evaluator::execFunctionDef(
                         m_env->define("new", args[0], /*isMutable=*/true);
                     } else if (isMethod && (args.size() > clause.params.size() || receiverByType)) {
                         // Legacy fallback: more args than declared params → first is receiver.
+                        m_env->define("this", args[0]);
+                        m_env->define("new", args[0], /*isMutable=*/true);
+                    } else if (
+                        isMethod && argOffset == 0 && !args.empty() &&
+                        ast::takesReceiverPattern(clause)) {
+                        // A receiver matched by its shape (`let handle({ routes },
+                        // request)`) is still `this` in the body, as `@Pat` is.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
                     }
@@ -2857,7 +2887,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
             if constexpr (std::is_same_v<T, ast::IntLiteral>) {
                 // An integer literal a Float takes is a float (decision 2).
                 if (m_programs.literalIsFloat(expr)) {
-                    return Value::floating(std::stod(node.value));
+                    const double v = std::strtod(node.value.c_str(), nullptr);
+                    if (auto error = nonFiniteFloatError(v, "Float literal " + node.value)) {
+                        throw RuntimeError(*error, expr.location);
+                    }
+                    return Value::floating(v);
                 }
                 try {
                     return Value::integer(std::stoll(node.value));
@@ -2867,15 +2901,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     return Value::bigInteger(mpz_class(node.value));
                 }
             } else if constexpr (std::is_same_v<T, ast::FloatLiteral>) {
-                // A literal too large for a double (1.0e999) rounds to Infinity,
-                // which is not a Kex Float — report it as the out-of-range
-                // literal it is rather than letting it through.
-                double v = 0.0;
-                try {
-                    v = std::stod(node.value);
-                } catch (const std::out_of_range&) {
-                    throw RuntimeError("Float literal out of range: " + node.value, expr.location);
-                }
+                // The lexer already refuses a literal too large for a double
+                // (1.0e999); this guards an AST built some other way. strtod,
+                // not std::stod: stod throws on underflow too, and a subnormal
+                // literal (5.0e-324) is a Float, as on the BEAM.
+                const double v = std::strtod(node.value.c_str(), nullptr);
                 if (auto error = nonFiniteFloatError(v, "Float literal " + node.value)) {
                     throw RuntimeError(*error, expr.location);
                 }
@@ -3566,6 +3596,14 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         return callFunction(
                             decided, std::move(args), std::move(namedArgs), expr.location);
                     }
+                    // A module only named so far as the parent of one that
+                    // loaded (`Net`, after `using Net.Socket`) runs its own
+                    // file now, or `Net.UDP` found no constructor of its own.
+                    if (const auto it = m_moduleRegistry.find(namespaceName);
+                        it != m_moduleRegistry.end() && it->second.parentOnly) {
+                        namespaceName =
+                            ensureModuleLoaded(namespaceName, expr.location, m_currentModule);
+                    }
                     std::string dispatchName = node.method;
                     const auto mangled = kex::mangle::qualify(namespaceName, node.method);
                     if (auto target = m_env->get(mangled)) {
@@ -4195,7 +4233,13 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     typeName = record->typeName;
                 } else {
-                    typeName = resolveRecordTypeName(node.typeName);
+                    // The record the checker found the construction builds,
+                    // which follows a type alias (kexhq/kex#891) or a distinct
+                    // type to its record; the written name only resolves a
+                    // record of that name.
+                    const auto checked = m_programs.recordOf(expr);
+                    typeName = m_recordDefs.count(checked) ? checked
+                                                           : resolveRecordTypeName(node.typeName);
                     // A `Mock.*` stand-in is test-only like the mock functions are
                     // (issue #144): building one is where a program starts to
                     // lie about the world, so that is where the grant is checked.
@@ -4324,6 +4368,16 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     fnName = mangled;
                     defKey = mangled; // defs register under the same mangled name
+                } else if (!node.isOperator) {
+                    // A bare `~double` inside `module App` names App's function,
+                    // as the checker decided it: captured by its bare name, a
+                    // call from outside the module found nothing.
+                    if (const auto& target = m_programs.targetOf(expr);
+                        target.kind == hir::TargetKind::FunctionReference &&
+                        target.owner != fnName && m_env->get(target.owner)) {
+                        fnName = target.owner;
+                        defKey = target.owner;
+                    }
                 }
 
                 // Determine arity: `!` is unary, other operators binary; user
@@ -5230,10 +5284,13 @@ auto Evaluator::callFunction(
     if (!m_currentModule.empty() && !kex::mangle::hasScope(name)) {
         // Innermost module first, then each enclosing one — the same lexical
         // rule the resolver applies, so `Outer.Inner` sees `Outer`'s names
-        // and every module body sees the file's.
+        // and every module body sees the file's. A type's own function is not
+        // one of a module's names, even of the module named like the type:
+        // in `module Rational`, `text.to(Integer)` is not `make Rational`'s
+        // `to(Integer)`.
         for (auto scope = m_currentModule; !scope.empty();) {
             const auto scopedName = kex::mangle::qualify(scope, name);
-            if (m_env->get(scopedName)) {
+            if (m_env->get(scopedName) && !m_makeOnlyFunctions.contains(scopedName)) {
                 lookupName = scopedName;
                 break;
             }
@@ -6101,7 +6158,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     return false;
                 }
                 if (pat.literal.type == TokenType::Float) {
-                    const double literal = std::stod(pat.literal.value);
+                    const double literal = std::strtod(pat.literal.value.c_str(), nullptr);
                     if (auto* fv = std::get_if<FloatValue>(&value->data)) {
                         return fv->value == literal;
                     }
@@ -6272,12 +6329,17 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                         }
                     }
                     // A type named as a value is its `Type` record: `String` matches
-                    // the record whose name is "String".
+                    // the record whose name is "String". A parameter the checker
+                    // decided takes a type (typeSelectorOf) matches that type's
+                    // identity: `Rational.Rational` for `Rational` in
+                    // `module Rational`.
                     if (auto* type = std::get_if<RecordValue>(&value->data);
                         type && type->typeName == kex::names::kTypeRecord) {
+                        const auto selected = m_programs.typeSelectorOf(pattern);
+                        const auto& wanted = selected.empty() ? pat.name : selected;
                         if (auto name = type->fields.find("name"); name != type->fields.end()) {
                             if (auto* text = std::get_if<StringValue>(&name->second->data)) {
-                                if (text->value == pat.name) {
+                                if (text->value == wanted) {
                                     return true;
                                 }
                             }
@@ -6554,20 +6616,20 @@ auto Evaluator::registerBuiltins() -> void {
                     std::holds_alternative<BigIntValue>(val->data)) {
                     return Value::just(val);
                 }
+                // Truncated exactly: a cast through int64_t is undefined past 2^63.
                 if (auto* f = std::get_if<FloatValue>(&val->data)) {
-                    return Value::just(Value::integer(static_cast<int64_t>(f->value)));
+                    return Value::just(integerFromDouble(std::trunc(f->value)));
                 }
                 if (auto* ch = std::get_if<CharValue>(&val->data)) {
                     return Value::just(Value::integer(static_cast<int64_t>(ch->value)));
                 }
+                // As Integer.parse reads it in the default culture: a sign and
+                // digits, nothing else (" 42" is None), at any size. The BEAM
+                // twin is kex_intrinsic_number:to_integer/1.
                 if (auto* s = std::get_if<StringValue>(&val->data)) {
-                    try {
-                        size_t parsed = 0;
-                        auto v = std::stoll(s->value, &parsed);
-                        if (parsed == s->value.size()) {
-                            return Value::just(Value::integer(v));
-                        }
-                    } catch (...) {}
+                    if (auto parsed = parseIntegerInBase(s->value, 10)) {
+                        return Value::just(integerResult(*parsed));
+                    }
                 }
                 return Value::none();
             }
@@ -6582,19 +6644,18 @@ auto Evaluator::registerBuiltins() -> void {
                 if (std::holds_alternative<FloatValue>(val->data)) {
                     return Value::just(val);
                 }
+                // An Integer past the Float range has no Float (GMP gives
+                // Infinity), as 1e999 has none.
                 if (auto i = asInteger(val)) {
-                    return Value::just(Value::floating(i->get_d()));
+                    const double v = i->get_d();
+                    return std::isfinite(v) ? Value::just(Value::floating(v)) : Value::none();
                 }
+                // As Float.parse reads it in the default culture (no " 5",
+                // ".5" or "5."); the BEAM twin is kex_intrinsic_number:to_float/1.
                 if (auto* s = std::get_if<StringValue>(&val->data)) {
-                    try {
-                        size_t parsed = 0;
-                        auto v = std::stod(s->value, &parsed);
-                        // std::stod accepts "nan"/"inf", which are not Kex
-                        // Float values — see nonFiniteFloatError.
-                        if (parsed == s->value.size() && !nonFiniteFloatError(v, "to(Float)")) {
-                            return Value::just(Value::floating(v));
-                        }
-                    } catch (...) {}
+                    if (auto v = parseFloatText(s->value)) {
+                        return Value::just(Value::floating(*v));
+                    }
                 }
                 return Value::none();
             }

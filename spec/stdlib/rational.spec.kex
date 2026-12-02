@@ -1,0 +1,179 @@
+using Rational
+
+describe("Rational construction") do
+  it("keeps fractions in lowest terms with a positive denominator") do
+    assert(Rational.from(2, 4) == Rational.from(1, 2))
+    assert(Rational.from(6, -4).parts == (-3, 2))
+    assert(Rational.from(-6, -4).parts == (3, 2))
+    assert(Rational.from(0, -5) == Rational.ZERO)
+    assert(Rational.from(5).parts == (5, 1))
+    assert(Rational.from((10, 4)).parts == (5, 2))
+  end
+
+  it("keeps big integers exact") do
+    let big = 2.pow(100)
+    let r = Rational.from(big * 3, big * 4)
+    assert(r.parts == (3, 4))
+  end
+
+  it("parses fractions and integers") do
+    assert(Rational.parse("6/8") == Just(Rational.from(3, 4)))
+    assert(Rational.parse("-3/4") == Just(Rational.from(-3, 4)))
+    assert(Rational.parse("3/-4") == Just(Rational.from(-3, 4)))
+    assert(Rational.parse("5") == Just(Rational.from(5)))
+    assert(Rational.parse("1/0") == None)
+    assert(Rational.parse("1/2/3") == None)
+    assert(Rational.parse("a/2") == None)
+    assert(Rational.parse("") == None)
+  end
+end
+
+describe("Rational arithmetic") do
+  it("adds, subtracts, multiplies and divides exactly") do
+    let half = Rational.from(1, 2)
+    let third = Rational.from(1, 3)
+    assert(half + third == Rational.from(5, 6))
+    assert(half - third == Rational.from(1, 6))
+    assert(half * third == Rational.from(1, 6))
+    assert(half / third == Rational.from(3, 2))
+    assert(third + third + third == Rational.ONE)
+    assert(-half == Rational.from(-1, 2))
+  end
+
+  it("combines fractions with integers") do
+    let half = Rational.from(1, 2)
+    assert(half + 1 == Rational.from(3, 2))
+    assert(half - 1 == Rational.from(-1, 2))
+    assert(Rational.from(1, 6) * 3 == half)
+    assert(Rational.from(3, 2) / 3 == half)
+    assert(Rational.from(3, 2) / -3 == -half)
+  end
+
+  it("raises to integer powers") do
+    let twoThirds = Rational.from(2, 3)
+    assert(twoThirds ^ 2 == Rational.from(4, 9))
+    assert(twoThirds ^ -2 == Rational.from(9, 4))
+    assert(twoThirds ^ 0 == Rational.ONE)
+    assert(Rational.from(-1, 2) ^ 3 == Rational.from(-1, 8))
+  end
+
+  it("raises to fractional powers as floats") do
+    let root: Float = Rational.from(4, 9) ^ Rational.from(1, 2)
+    assert(Math.abs(root - 2.0 / 3.0) < 0.0000001)
+    assert(Math.abs((Rational.from(8) ^ Rational.from(2, 3)) - 4.0) < 0.0000001)
+    assert(Rational.from(5, 7) ^ Rational.ZERO == 1.0)
+    assert(Rational.from(2) ^ Rational.from(-1) == 0.5)
+  end
+
+  it("takes reciprocals and magnitudes") do
+    assert(Rational.from(-3, 4).reciprocal == Rational.from(-4, 3))
+    assert(Rational.from(-3, 4).abs == Rational.from(3, 4))
+  end
+
+  it("is a group under addition") do
+    let r = Rational.from(2, 5)
+    assert(r.combine(Rational.identity) == r)
+    assert(r.combine(r.inverse) == Rational.ZERO)
+    assert(r.repeat(5) == Rational.from(2))
+  end
+end
+
+describe("Rational rounding") do
+  it("floors, ceils, truncates and rounds") do
+    let up = Rational.from(7, 2)
+    let down = Rational.from(-7, 2)
+    assert(up.floor == 3 && up.ceil == 4 && up.truncate == 3 && up.round == 4)
+    assert(down.floor == -4 && down.ceil == -3 && down.truncate == -3 && down.round == -4)
+    assert(Rational.from(1, 3).round == 0)
+    assert(Rational.from(-2, 3).round == -1)
+    assert(Rational.from(4).floor == 4 && Rational.from(4).ceil == 4)
+  end
+
+  it("rounds to decimal places exactly") do
+    let r = Rational.from(7, 3)
+    assert(r.floor(2) == Rational.from(233, 100))
+    assert(r.ceil(2) == Rational.from(234, 100))
+    assert((-r).floor(1) == Rational.from(-24, 10))
+    assert((-r).ceil(1) == Rational.from(-23, 10))
+    assert((-r).truncate(1) == Rational.from(-23, 10))
+    assert(Rational.from(2, 3).round(2) == Rational.from(67, 100))
+    assert(Rational.from(-5, 8).round(2) == Rational.from(-63, 100))
+    assert(Rational.from(5, 8).round(2) == Rational.from(63, 100))
+    assert(r.round(0) == Rational.from(2))
+  end
+
+  it("rounds to tens and hundreds with negative digits") do
+    assert(Rational.from(1234).floor(-2) == Rational.from(1200))
+    assert(Rational.from(1234).ceil(-2) == Rational.from(1300))
+    assert(Rational.from(1250).round(-2) == Rational.from(1300))
+    assert(Rational.from(-1250).round(-2) == Rational.from(-1300))
+  end
+end
+
+describe("Rational division") do
+  it("divides with a floored quotient by fractions") do
+    let twoThirds = Rational.from(2, 3)
+    assert(Rational.from(7, 2).div(twoThirds) == 5)
+    assert(Rational.from(7, 2).modulo(twoThirds) == Rational.from(1, 6))
+    assert(Rational.from(-7, 2).div(twoThirds) == -6)
+    assert(Rational.from(-7, 2).modulo(twoThirds) == Rational.from(1, 2))
+    assert(Rational.from(7, 2).modulo(-twoThirds) == Rational.from(-1, 2))
+    assert(Rational.from(7, 2).divmod(twoThirds) == (5, Rational.from(1, 6)))
+  end
+
+  it("divides with a floored quotient by integers") do
+    assert(Rational.from(7, 2).div(2) == 1)
+    assert(Rational.from(7, 2).modulo(2) == Rational.from(3, 2))
+    assert(Rational.from(-7, 2).div(2) == -2)
+    assert(Rational.from(-7, 2).modulo(2) == Rational.from(1, 2))
+    assert(Rational.from(7, 2).divmod(2) == (1, Rational.from(3, 2)))
+  end
+
+  it("keeps quotient times divisor plus remainder equal to the dividend") do
+    let dividends = [Rational.from(7, 2), Rational.from(-7, 2), Rational.from(5, 9), Rational.ZERO]
+    let divisors = [Rational.from(2, 3), Rational.from(-2, 3), Rational.from(1, 7)]
+    dividends.each do |a|
+      divisors.each do |b|
+        let (q, r) = a.divmod(b)
+        assert(b * q + r == a)
+      end
+    end
+  end
+end
+
+describe("Rational comparison and conversion") do
+  it("orders by value") do
+    let third = Rational.from(1, 3)
+    let half = Rational.from(1, 2)
+    assert(third.compare(half) == Less)
+    assert(third < half && half > third)
+    assert(Rational.from(-1, 2) < Rational.ZERO)
+    assert(half.max(third) == half)
+    assert([half, Rational.from(-1), third].sort == [Rational.from(-1), third, half])
+  end
+
+  it("answers predicates") do
+    assert(Rational.from(4, 2).whole?)
+    assert(!Rational.from(1, 2).whole?)
+    assert(Rational.ZERO.zero?)
+    assert(Rational.from(1, 2).positive?)
+    assert(Rational.from(-1, 2).negative?)
+  end
+
+  it("converts to floats, integers and text") do
+    assert(Rational.from(1, 4).to(Float) == Just(0.25))
+    assert(Rational.from(6, 3).to(Integer) == Just(2))
+    assert(Rational.from(1, 2).to(Integer) == None)
+    assert(Rational.from(-3, 4).showValue == "-3/4")
+    assert(Rational.from(4, 2).showValue == "2")
+    assert(Rational.from(1, 2).to(String) == Just("1/2"))
+    assert("${Rational.from(1, 2)}" == "1/2")
+  end
+
+  it("converts integers to fractions") do
+    assert(1.to(Rational) == Just(Rational.ONE))
+    assert((-4).to(Rational) == Just(Rational.from(-4)))
+    assert(1.to(Rational).into { |r| Just(r / 3) } == Just(Rational.from(1, 3)))
+    assert(2.pow(100).to(Rational) == Just(Rational.from(2.pow(100))))
+  end
+end

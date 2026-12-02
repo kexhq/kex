@@ -171,3 +171,13 @@ module App do
     Http.Server.listen(8080, router)
   end
 end
+
+main do
+  App.start(App.router)
+
+  ["/", "/users", "/missing"].each do |path|
+    let request = Http.Request { method: :get, path: path, headers: {} }
+    let response = App.router.handle(request)
+    IO.printLine("GET ${path} -> ${response.status} ${response.body}")
+  end
+end

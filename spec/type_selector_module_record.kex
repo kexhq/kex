@@ -1,0 +1,24 @@
+# A parameter written as a type name takes that type as a value, and a type a
+# module declares is named by its identity: `Box` in `module Shapes` is the
+# `Type` record named `Shapes.Box`. Both backends matched the name as written,
+# so `kind(Box)` never took `Shapes.Box`, and the stdlib's
+# `make Integer do let to(Rational)` answered None through the generic `to`.
+module Shapes do
+  record Box do
+    side : Integer
+  end
+
+  record Ring do
+    radius : Integer
+  end
+
+  let kind(Box) -> String = "box"
+  let kind(Ring) -> String = "ring"
+  let kind(t: Any) -> String = "other"
+end
+
+main do
+  IO.printLine(Shapes.kind(Shapes.Box))
+  IO.printLine(Shapes.kind(Shapes.Ring))
+  IO.printLine(Shapes.kind(String))
+end

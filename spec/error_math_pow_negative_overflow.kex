@@ -1,0 +1,6 @@
+# An overflowing Math.pow keeps the sign of its result on both backends
+# (kexhq/kex#845).
+main do
+  IO.printLine(Math.pow(-10.0, 3.0))
+  IO.printLine(Math.pow(-10.0, 401.0))
+end

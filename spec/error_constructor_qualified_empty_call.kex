@@ -1,0 +1,17 @@
+# kex: check-only
+# A module's constructor that takes values, called through the module with
+# none: `Shades.Tint()` checked clean, then the walker built a Tint with no
+# payload and BEAM had no Tint/0 (found by `make fuzz-metamorphic`). It is
+# refused as the bare `Shaded()` is; `Shades.Light` names a value and is fine.
+module Shades do
+  type Shade = Light | Dark | Tint(Integer) | Blend(Integer, Integer)
+end
+
+type Local = Plain | Shaded(Integer)
+
+main do
+  IO.printLine(Shades.Light)
+  IO.printLine(Shades.Tint())
+  IO.printLine(Shades.Blend())
+  IO.printLine(Shaded())
+end

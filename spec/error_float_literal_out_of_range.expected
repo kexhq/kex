@@ -1,0 +1,4 @@
+spec/error_float_literal_out_of_range.kex:7:16: [KEXEL-0023]: Error, the Float literal 1.0e999 is out of range: a Float is finite, at most about 1.8e308
+  |
+7 |   IO.printLine(1.0e999)
+  |                ^^^^^^^

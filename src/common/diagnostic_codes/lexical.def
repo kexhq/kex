@@ -21,3 +21,4 @@ KEX_DIAGNOSTIC(UnterminatedCharLiteral, "KEXEL-0019", "unterminated char literal
 KEX_DIAGNOSTIC(EmptyCharLiteral, "KEXEL-0020", "empty char literal")
 KEX_DIAGNOSTIC(UnterminatedQuotedAtom, "KEXEL-0021", "unterminated quoted atom")
 KEX_DIAGNOSTIC(EmptyQuotedAtom, "KEXEL-0022", "empty quoted atom")
+KEX_DIAGNOSTIC(FloatLiteralOutOfRange, "KEXEL-0023", "the Float literal {literal} is out of range: a Float is finite, at most about 1.8e308")

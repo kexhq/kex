@@ -1,6 +1,6 @@
-spec/error_make_sibling_arity.kex:17:17: [KEXET-0491]: Error, `sum` expects argument 1 to be Range<A>, but got [Shelf.Book]
+spec/error_make_sibling_arity.kex:17:17: [KEXET-0491]: Error, `sum` expects argument 1 to be Range<Integer>, but got [Shelf.Book]
 
-sum : Range<A> -> Integer
+sum : Range<Integer> -> Integer
 
 sum : [Number] -> Number
 

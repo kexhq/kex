@@ -60,7 +60,7 @@ module Date do
   #   let d = Date.of(2026, 11, 7).try
   #   d.to(String, Date.format`yyyy-MM-dd`)        # => Just("2026-11-07")
   #   d.to(String, Date.format`EEE, d MMM yyyy`)   # => Just("Sat, 7 Nov 2026")
-  #   d.to(String, Date.format`d MMMM yyyy`, culture: Culture.of("HU_HU").or(Culture.DEFAULT))
+  #   d.to(String, Date.format`d MMMM yyyy`, culture: Culture.Culture.of("HU_HU").or(Culture.Culture.DEFAULT))
   #   # => Just("7 november 2026")
   format : [String] -> [Any] -> DateFormat
   let format(parts, values) do

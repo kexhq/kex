@@ -204,6 +204,16 @@ int main() {
             assertEqual(firstToken("0o88").type, TokenType::Error);
         });
 
+        // A Float is finite: a literal no double holds is an error before
+        // either backend sees it; one that underflows is still a Float.
+        it("rejects a float literal too large to represent", []() {
+            auto tok = firstToken("1.0e999");
+            assertEqual(tok.type, TokenType::Error);
+            assertTrue(tok.value.find("1.0e999 is out of range") != std::string::npos);
+            assertEqual(firstToken("5.0e-324").type, TokenType::Float);
+            assertEqual(firstToken("1.7976931348623157e308").type, TokenType::Float);
+        });
+
         // Normalized to a form both std::stod and Erlang accept: a fraction
         // part is required before the exponent, and `E` is lowercased.
         it("tokenizes float exponents", []() {

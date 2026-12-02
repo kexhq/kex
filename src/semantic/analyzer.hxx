@@ -310,6 +310,11 @@ public:
         const auto found = m_checker.recordPatterns().find(&pattern);
         return found == m_checker.recordPatterns().end() ? std::string{} : found->second;
     }
+    // The record a construction builds, or "".
+    auto recordConstructedBy(const ast::Expr& construction) const -> std::string {
+        const auto found = m_checker.constructedRecords().find(&construction);
+        return found == m_checker.constructedRecords().end() ? std::string{} : found->second;
+    }
     auto declaredTypeOf(const ast::TypeExpr& type) const -> StructuredType {
         return m_checker.declaredTypeOf(type);
     }
@@ -327,9 +332,11 @@ public:
         const auto found = m_checker.makeTargetTraits().find(&method);
         return found == m_checker.makeTargetTraits().end() ? std::string{} : found->second;
     }
-    // Whether `pattern`, a parameter, is a bare type name taking that type.
-    auto isTypeSelector(const ast::Pattern& pattern) const -> bool {
-        return m_checker.typeSelectorPatterns().contains(&pattern);
+    // The `Type<X>` that `pattern`, a parameter written as a bare type name,
+    // takes; null for any other pattern.
+    auto typeSelectorOf(const ast::Pattern& pattern) const -> TypePtr {
+        const auto found = m_checker.typeSelectorPatterns().find(&pattern);
+        return found == m_checker.typeSelectorPatterns().end() ? nullptr : found->second;
     }
     auto dictionaryTypeOf(const ast::Expr& value) const -> std::string {
         return m_checker.dictionaryTypeOf(value);

@@ -1681,6 +1681,69 @@ auto TypeChecker::declaresOperatorFor(const TypePtr& type, const std::string& op
     return std::any_of(imported.begin(), imported.end(), owns);
 }
 
+auto TypeChecker::recordThroughAlias(const std::string& written) const -> TypePtr {
+    // The lookups an annotation naming `written` makes for an alias: its
+    // own name (a module's alias is registered by its last segment), one an
+    // import or an enclosing module reaches, then a qualified spelling's
+    // nominal identity.
+    TypePtr target = declaredTypeAlias(written);
+    if (!target) {
+        if (const auto reached = aliasReachedAs(written)) {
+            target = *reached;
+        } else if (written.find('.') != std::string::npos) {
+            if (const auto nominal = qualifiedNominalType(written)) {
+                target = Type::named(*nominal);
+            }
+        }
+    }
+    if (!target) {
+        return nullptr;
+    }
+    return recordTarget(target);
+}
+
+auto TypeChecker::recordTarget(const TypePtr& type) const -> TypePtr {
+    const auto target = expandTypeAliases(type);
+    const auto* named = std::get_if<NamedType>(&target->kind);
+    if (!named || !named->variant.empty()) {
+        return nullptr;
+    }
+    const bool isRecord =
+        m_recordFields.count(named->name) ||
+        (m_importedInterfaces && m_importedInterfaces->recordArities.count(named->name));
+    return isRecord ? target : nullptr;
+}
+
+auto TypeChecker::recordBehindDistinct(const TypePtr& type) const -> TypePtr {
+    const auto backing = distinctBacking(type);
+    if (!backing || typesEqual(backing, type)) {
+        return type;
+    }
+    if (const auto record = recordTarget(backing)) {
+        return record;
+    }
+    return type;
+}
+
+auto TypeChecker::distinctOverRecord(const std::string& written) const
+    -> std::optional<DistinctRecord> {
+    // The identity an annotation spelling `written` resolves to, so the
+    // construction's type is the annotation's.
+    auto found = m_distinctTypes.find(resolveDistinctName(written));
+    if (const auto dot = written.rfind('.');
+        found == m_distinctTypes.end() && dot != std::string::npos) {
+        found = m_distinctTypes.find(resolveDistinctName(written.substr(dot + 1)));
+    }
+    if (found == m_distinctTypes.end() || !found->second.backingType) {
+        return std::nullopt;
+    }
+    const auto record = recordTarget(found->second.backingType);
+    if (!record) {
+        return std::nullopt;
+    }
+    return DistinctRecord{found->first, found->second.typeParams.size(), record};
+}
+
 auto TypeChecker::resolveRecordName(const std::string& name) const -> std::string {
     // ADTs share the records' identity rule: one declared inside
     // `module Kex` is `Kex.Backend`, so it can never be mistaken for a
@@ -7049,8 +7112,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             // A bare type name takes that type as a value, whatever says what
             // the parameter's type is (`to : A -> Type<T> -> T?` for
             // `let to(value, String)`).
-            if (typeSelectorParameter(param)) {
-                m_typeSelectorPatterns.insert(param.pattern->get());
+            if (auto selector = typeSelectorParameter(param)) {
+                m_typeSelectorPatterns[param.pattern->get()] = std::move(selector);
             }
             // Use declared param type if available and the annotation covers
             // this position; fall back to inline annotation or fresh TypeVar.
@@ -8723,7 +8786,7 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
         // A module of this program keeps its own signatures, and the
         // prelude's are reached through its receiver functions already.
         if (!module.compiledApart || m_localModules.contains(moduleName) ||
-            !moduleMemberImported(moduleName, name)) {
+            !moduleMemberImported(moduleName, name, /*bare=*/!asMethod)) {
             continue;
         }
         if (auto functions = module.exports.find(name); functions != module.exports.end()) {
@@ -8784,7 +8847,10 @@ auto TypeChecker::importedFunctionVisible(
             }
         }
     }
-    return moduleMemberImported(function.sourceModule, function.sourceName);
+    // Named bare, it is a bare name: a function of a module nested in the one
+    // a `using` brings in (`Culture.Culture.of` under `using Culture`) is
+    // reached through that module, `Culture.of`, never as `of`.
+    return moduleMemberImported(function.sourceModule, function.sourceName, !throughReceiver);
 }
 
 auto TypeChecker::moduleMemberImported(

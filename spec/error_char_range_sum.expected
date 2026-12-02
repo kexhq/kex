@@ -1,0 +1,20 @@
+spec/error_char_range_sum.kex:5:17: [KEXET-0491]: Error, `sum` expects argument 1 to be Range<Integer>, but got Range<Char>
+
+sum : Range<Integer> -> Integer
+
+sum : [Number] -> Number
+
+sum : [A] -> (A -> Number) -> Number
+  |
+5 |   IO.printLine(('a'..'c').sum)
+  |                ^^^^^^^^^^ this has type Range<Char>
+spec/error_char_range_sum.kex:6:17: [KEXET-0491]: Error, `product` expects argument 1 to be Range<Integer>, but got Range<Char>
+
+product : Range<Integer> -> Integer
+
+product : [Number] -> Number
+
+product : [A] -> (A -> Number) -> Number
+  |
+6 |   IO.printLine(('a'..'c').product)
+  |                ^^^^^^^^^^ this has type Range<Char>

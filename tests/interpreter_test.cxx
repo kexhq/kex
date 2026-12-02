@@ -2890,9 +2890,7 @@ int main() {
     // A Kex Float is always finite. Erlang floats cannot represent NaN or
     // Infinity — every operation that would produce one raises badarith — so
     // the walker raises too, or the two backends would silently disagree.
-    // The raising itself is asserted here rather than in spec/ because the
-    // message differs by backend (BEAM reports a bare "badarith"), and the
-    // spec suite diffs walker output against BEAM output.
+    // Both report the same message; spec/error_math_*.kex check it on each.
     describe("Interpreter — Floats are always finite", []() {
         auto raises = [](const std::string& expr, const std::string& fragment) {
             try {
@@ -2935,11 +2933,8 @@ int main() {
                 "exponentiation overflow should raise");
         });
 
-        it("rejects a float literal too large to represent", [&]() {
-            assertTrue(
-                raises("1.0e999", "Float literal out of range"),
-                "an out-of-range float literal should raise");
-        });
+        // A literal too large for a Float (1.0e999) is a lexer error now:
+        // tests/lexer_test.cxx.
 
         it("still computes finite results", [&]() {
             auto out = runOutput(
