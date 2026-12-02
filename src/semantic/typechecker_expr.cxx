@@ -4864,7 +4864,8 @@ auto TypeChecker::namespaceCallProblem(
             if (m_importedInterfaces) {
                 for (const auto& [module, interface] : m_importedInterfaces->modules) {
                     if (auto exported = interface.exports.find(name);
-                        exported != interface.exports.end() && moduleMemberImported(module, name)) {
+                        exported != interface.exports.end() &&
+                        moduleMemberImported(module, name, /*bare=*/true)) {
                         return true;
                     }
                 }
@@ -4972,7 +4973,35 @@ auto TypeChecker::namespaceCallProblem(
             m_typeAliases.count(next) || m_nullaryConstructors.contains(next) ||
             constructorResultType(next, {}) != nullptr ||
             (m_moduleConstructors.count(deepest) && m_moduleConstructors.at(deepest).count(next));
-        if (!held) {
+        // Or the type's own module holds it, which a `using` lets the module
+        // be left out of: under `using Geo`, `Geo.ORIGIN` is `Geo.Geo.ORIGIN`.
+        const auto heldThroughUsing = [&] {
+            const auto holdsMember = [&](const ImportSelection& import) {
+                if (import.alias || !m_localModules.contains(import.module + "." + root) ||
+                    !moduleMemberImported(import.module, root)) {
+                    return false;
+                }
+                const auto member = import.module + "." + written;
+                return m_userSignatures.count(member) ||
+                       m_scopedDeclaredSignatures.count(
+                           kex::mangle::scopeOf(member) + "\n" + kex::mangle::memberOf(member)) ||
+                       m_localModules.contains(member);
+            };
+            for (const auto& import : m_declarationImports) {
+                if (holdsMember(import)) {
+                    return true;
+                }
+            }
+            for (const auto& scope : m_importScopeStack) {
+                for (const auto& import : scope) {
+                    if (holdsMember(import)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        if (!held && !heldThroughUsing()) {
             return std::pair{
                 diag::Code::ModuleHasNoModule, diag::Args{{"module", deepest}, {"name", next}}};
         }
@@ -4986,8 +5015,17 @@ auto TypeChecker::namespaceCallProblem(
     if (m_importedInterfaces && m_importedInterfaces->modules.count(path)) {
         return std::nullopt;
     }
+    // A module that also names a type in reach: the call is the type's. Not
+    // one only the suffix guess finds: without `using Geo`, `Geo.of` is not
+    // `Geo.Geo.of`, the same as for a stdlib module.
     if (moduleNamesType(path)) {
-        return std::nullopt;
+        const auto last = kex::mangle::memberOf(path);
+        const auto record = resolveRecordName(last);
+        const auto owner = kex::mangle::scopeOf(record);
+        if (!m_recordFields.count(record) || record == last || withinModule(owner) ||
+            moduleMemberImported(owner, last)) {
+            return std::nullopt;
+        }
     }
     if (m_userSignatures.count(kex::mangle::qualify(path, method)) ||
         m_scopedDeclaredSignatures.count(path + "\n" + method) ||

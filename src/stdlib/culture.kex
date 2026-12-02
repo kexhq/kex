@@ -124,297 +124,326 @@ record Culture do
   time : TimeSettings? = None
 end
 
-# The culture used when none is given: a +.+ decimal point, no grouping and
-# no time settings. +Float.parse(s)+ and +Float.parse(s, culture: DEFAULT)+ give the
-# same result. It suits text written by programs, such as protocols,
-# data files and logs.
-DEFAULT : Culture
-let DEFAULT = Culture {
-  name: "default",
-  numbers: NumberSettings { decimalSeparator: '.', groups: None }
-}
+# The type's own functions: +Culture.Culture.of+, or +Culture.of+ under
+# +using Culture+.
+module Culture do
+  # The culture used when none is given: a +.+ decimal point, no grouping and
+  # no time settings. +Float.parse(s)+ and +Float.parse(s, culture: DEFAULT)+ give the
+  # same result. It suits text written by programs, such as protocols,
+  # data files and logs.
+  DEFAULT : Culture
+  let DEFAULT = Culture {
+    name: "default",
+    numbers: NumberSettings { decimalSeparator: '.', groups: None }
+  }
 
-# Returns the preset culture for +code+, or +None+ for an unknown tag.
-#
-# Case does not matter and +-+ reads as +_+, so +"hu-HU"+ and +"HU_HU"+ find
-# the same culture.
-#
-# @param code [String] the ISO tag, such as +"HU_HU"+
-# @return [Culture?] the culture, or +None+
-#
-# @example
-#   Culture.of("HU_HU").or(Culture.DEFAULT).name   # => "HU_HU"
-#   Culture.of("hu-HU").or(Culture.DEFAULT).name   # => "HU_HU"
-#   Culture.of("XX_YY")                            # => None
-of : String -> Culture?
-let of(code) do
-  let want = normalizeTag(code)
-  let rows = [
-    ("AF", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("AF_ZA", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("AM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("AM_ET", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("AR", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_AE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_BH", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_DZ", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_EG", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_JO", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_KW", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_LB", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_LY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_MA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_OM", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_QA", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_SA", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_SD", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_TN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("AR_YE", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("AZ", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("AZ_AZ", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("BE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("BE_BY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("BG", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("BG_BG", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("BN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("BN_BD", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("BN_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("BS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("BS_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("CA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("CA_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("CS", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("CS_CZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("CY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("CY_GB", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("DA", ',', Just(('.', [3])), [:day, :month, :year], '.', '.'),
-    ("DA_DK", ',', Just(('.', [3])), [:day, :month, :year], '.', '.'),
-    ("DE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_AT", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_BE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_CH", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_DE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_LI", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '.', ':'),
-    ("DE_LU", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("EL", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("EL_CY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("EL_GR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("EN", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("EN_AE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_AU", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_CA", '.', Just((',', [3])), [:year, :month, :day], '-', ':'),
-    ("EN_GB", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_GH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_IE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_IL", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("EN_KE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_NG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_NZ", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_PH", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("EN_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("EN_US", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("EN_ZA", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_AR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_BO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_CL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
-    ("ES_CO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_CR", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_CU", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_DO", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_EC", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_GT", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_HN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_MX", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_NI", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_PA", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("ES_PE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_PR", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("ES_PY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_SV", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_US", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_UY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ES_VE", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("ET", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("ET_EE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("EU", ',', Just(('.', [3])), [:year, :month, :day], '/', ':'),
-    ("EU_ES", ',', Just(('.', [3])), [:year, :month, :day], '/', ':'),
-    ("FA", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
-    ("FA_AF", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
-    ("FA_IR", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
-    ("FI", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', '.'),
-    ("FI_FI", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', '.'),
-    ("FO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("FO_FO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("FR", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
-    ("FR_BE", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
-    ("FR_CA", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', 'h'),
-    ("FR_CH", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '.', ':'),
-    ("FR_FR", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
-    ("FR_LU", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("FR_MC", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
-    ("GA", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("GA_IE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("GL", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("GL_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("GU", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("GU_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("HE", '.', Just((',', [3])), [:day, :month, :year], '.', ':'),
-    ("HE_IL", '.', Just((',', [3])), [:day, :month, :year], '.', ':'),
-    ("HI", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("HI_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("HR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("HR_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("HR_HR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("HU", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '.', ':'),
-    ("HU_HU", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '.', ':'),
-    ("HY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("HY_AM", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("ID", ',', Just(('.', [3])), [:day, :month, :year], '/', '.'),
-    ("ID_ID", ',', Just(('.', [3])), [:day, :month, :year], '/', '.'),
-    ("IS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("IS_IS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("IT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("IT_CH", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '/', ':'),
-    ("IT_IT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("JA", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("JA_JP", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("KA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("KA_GE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("KK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("KK_KZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("KM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("KM_KH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("KN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("KN_IN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("KO", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
-    ("KO_KP", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
-    ("KO_KR", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
-    ("KY", ',', Just(('\u{A0}', [3])), [:year, :day, :month], '-', ':'),
-    ("KY_KG", ',', Just(('\u{A0}', [3])), [:year, :day, :month], '-', ':'),
-    ("LO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("LO_LA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("LT", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("LT_LT", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("LV", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("LV_LV", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("MK", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("MK_MK", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("ML", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("ML_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("MN", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
-    ("MN_MN", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
-    ("MR", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("MR_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("MS", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("MS_BN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("MS_MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("MS_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("MT", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("MT_MT", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
-    ("MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("MY_MM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("NB", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("NB_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("NE", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
-    ("NE_IN", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
-    ("NE_NP", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
-    ("NL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
-    ("NL_BE", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("NL_NL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
-    ("NN", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("NN_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("NO_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("PL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("PL_PL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("PT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("PT_AO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("PT_BR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("PT_MZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("PT_PT", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("RO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("RO_MD", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("RO_RO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("RU", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("RU_BY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("RU_KZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("RU_RU", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("RU_UA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SK_SK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SL", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SL_SI", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SQ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SQ_AL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SQ_MK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("SR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SR_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SR_CYRL_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SR_LATN_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SR_ME", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SR_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("SV", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("SV_FI", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', '.'),
-    ("SV_SE", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
-    ("SW", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("SW_KE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("SW_TZ", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("TA", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("TA_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("TA_LK", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("TA_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("TE", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("TE_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
-    ("TH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("TH_TH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("TR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("TR_CY", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("TR_TR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
-    ("UK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("UK_UA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
-    ("UR", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("UR_IN", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
-    ("UR_PK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("UZ_CYRL_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("UZ_LATN_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("UZ_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
-    ("VI", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("VI_VN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
-    ("XH", '.', Just(('\u{A0}', [3])), [:month, :day, :year], '/', ':'),
-    ("XH_ZA", '.', Just(('\u{A0}', [3])), [:month, :day, :year], '/', ':'),
-    ("ZH", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ZH_CN", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ZH_HANS_CN", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ZH_HANT_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ZH_HANT_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ZH_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ZH_MO", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-    ("ZH_SG", '.', Just((',', [3])), [:year, :month, :day], '\u{5E74}', ':'),
-    ("ZH_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
-    ("ZU", '.', Just((',', [3])), [:year, :month, :day], '-', ':'),
-    ("ZU_ZA", '.', Just((',', [3])), [:year, :month, :day], '-', ':')
-  ]
-  var found: Culture? = None
-  rows.each do |tag, decimal, groups, order, dateSeparator, timeSeparator|
-    if tag == want
-      let numbers = NumberSettings { decimalSeparator: decimal, groups: groups }
-      let time = TimeSettings {
-        dateOrder: order,
-        dateSeparator: dateSeparator,
-        timeSeparator: timeSeparator,
-        twelveHour?: twelveHour?(tag),
-        names: languageNames(tag.split("_").first.or(tag))
-      }
-      found = Just(Culture { name: tag, numbers: numbers, time: Just(time) })
+  # Returns the preset culture for +code+, or +None+ for an unknown tag.
+  #
+  # Case does not matter and +-+ reads as +_+, so +"hu-HU"+ and +"HU_HU"+ find
+  # the same culture.
+  #
+  # @param code [String] the ISO tag, such as +"HU_HU"+
+  # @return [Culture?] the culture, or +None+
+  #
+  # @example
+  #   Culture.of("HU_HU").or(Culture.DEFAULT).name   # => "HU_HU"
+  #   Culture.of("hu-HU").or(Culture.DEFAULT).name   # => "HU_HU"
+  #   Culture.of("XX_YY")                            # => None
+  of : String -> Culture?
+  let of(code) do
+    let want = normalizeTag(code)
+    let rows = [
+      ("AF", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("AF_ZA", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("AM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("AM_ET", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("AR", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_AE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_BH", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_DZ", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_EG", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_JO", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_KW", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_LB", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_LY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_MA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_OM", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_QA", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_SA", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_SD", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_TN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("AR_YE", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("AZ", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("AZ_AZ", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("BE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("BE_BY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("BG", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("BG_BG", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("BN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("BN_BD", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("BN_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("BS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("BS_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("CA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("CA_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("CS", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("CS_CZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("CY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("CY_GB", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("DA", ',', Just(('.', [3])), [:day, :month, :year], '.', '.'),
+      ("DA_DK", ',', Just(('.', [3])), [:day, :month, :year], '.', '.'),
+      ("DE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_AT", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_BE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_CH", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_DE", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_LI", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '.', ':'),
+      ("DE_LU", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("EL", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("EL_CY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("EL_GR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("EN", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("EN_AE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_AU", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_CA", '.', Just((',', [3])), [:year, :month, :day], '-', ':'),
+      ("EN_GB", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_GH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_IE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_IL", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("EN_KE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_NG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_NZ", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_PH", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("EN_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("EN_US", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("EN_ZA", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_AR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_BO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_CL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
+      ("ES_CO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_CR", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_CU", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_DO", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_EC", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_GT", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_HN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_MX", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_NI", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_PA", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("ES_PE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_PR", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("ES_PY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_SV", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_US", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_UY", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ES_VE", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("ET", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("ET_EE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("EU", ',', Just(('.', [3])), [:year, :month, :day], '/', ':'),
+      ("EU_ES", ',', Just(('.', [3])), [:year, :month, :day], '/', ':'),
+      ("FA", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
+      ("FA_AF", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
+      ("FA_IR", '\u{66B}', Just(('\u{66C}', [3])), [:year, :month, :day], '/', ':'),
+      ("FI", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', '.'),
+      ("FI_FI", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', '.'),
+      ("FO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("FO_FO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("FR", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
+      ("FR_BE", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
+      ("FR_CA", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', 'h'),
+      ("FR_CH", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '.', ':'),
+      ("FR_FR", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
+      ("FR_LU", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("FR_MC", ',', Just(('\u{202F}', [3])), [:day, :month, :year], '/', ':'),
+      ("GA", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("GA_IE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("GL", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("GL_ES", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("GU", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("GU_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("HE", '.', Just((',', [3])), [:day, :month, :year], '.', ':'),
+      ("HE_IL", '.', Just((',', [3])), [:day, :month, :year], '.', ':'),
+      ("HI", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("HI_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("HR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("HR_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("HR_HR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("HU", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '.', ':'),
+      ("HU_HU", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '.', ':'),
+      ("HY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("HY_AM", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("ID", ',', Just(('.', [3])), [:day, :month, :year], '/', '.'),
+      ("ID_ID", ',', Just(('.', [3])), [:day, :month, :year], '/', '.'),
+      ("IS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("IS_IS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("IT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("IT_CH", '.', Just(('\u{2019}', [3])), [:day, :month, :year], '/', ':'),
+      ("IT_IT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("JA", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("JA_JP", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("KA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("KA_GE", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("KK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("KK_KZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("KM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("KM_KH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("KN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("KN_IN", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("KO", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
+      ("KO_KP", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
+      ("KO_KR", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
+      ("KY", ',', Just(('\u{A0}', [3])), [:year, :day, :month], '-', ':'),
+      ("KY_KG", ',', Just(('\u{A0}', [3])), [:year, :day, :month], '-', ':'),
+      ("LO", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("LO_LA", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("LT", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("LT_LT", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("LV", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("LV_LV", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("MK", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("MK_MK", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("ML", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("ML_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("MN", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
+      ("MN_MN", '.', Just((',', [3])), [:year, :month, :day], '.', ':'),
+      ("MR", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("MR_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("MS", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("MS_BN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("MS_MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("MS_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("MT", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("MT_MT", '.', Just((',', [3])), [:month, :day, :year], '/', ':'),
+      ("MY", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("MY_MM", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("NB", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("NB_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("NE", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
+      ("NE_IN", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
+      ("NE_NP", '.', Just((',', [3, 2])), [:year, :month, :day], '-', ':'),
+      ("NL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
+      ("NL_BE", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("NL_NL", ',', Just(('.', [3])), [:day, :month, :year], '-', ':'),
+      ("NN", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("NN_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("NO_NO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("PL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("PL_PL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("PT", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("PT_AO", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("PT_BR", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("PT_MZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("PT_PT", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("RO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("RO_MD", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("RO_RO", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("RU", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("RU_BY", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("RU_KZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("RU_RU", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("RU_UA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SK_SK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SL", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SL_SI", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SQ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SQ_AL", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SQ_MK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("SR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SR_BA", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SR_CYRL_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SR_LATN_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SR_ME", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SR_RS", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("SV", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("SV_FI", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', '.'),
+      ("SV_SE", ',', Just(('\u{A0}', [3])), [:year, :month, :day], '-', ':'),
+      ("SW", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("SW_KE", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("SW_TZ", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("TA", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("TA_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("TA_LK", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("TA_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("TE", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("TE_IN", '.', Just((',', [3, 2])), [:day, :month, :year], '/', ':'),
+      ("TH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("TH_TH", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("TR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("TR_CY", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("TR_TR", ',', Just(('.', [3])), [:day, :month, :year], '.', ':'),
+      ("UK", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("UK_UA", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '.', ':'),
+      ("UR", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("UR_IN", '\u{66B}', Just(('\u{66C}', [3])), [:day, :month, :year], '/', ':'),
+      ("UR_PK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("UZ_CYRL_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("UZ_LATN_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("UZ_UZ", ',', Just(('\u{A0}', [3])), [:day, :month, :year], '/', ':'),
+      ("VI", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("VI_VN", ',', Just(('.', [3])), [:day, :month, :year], '/', ':'),
+      ("XH", '.', Just(('\u{A0}', [3])), [:month, :day, :year], '/', ':'),
+      ("XH_ZA", '.', Just(('\u{A0}', [3])), [:month, :day, :year], '/', ':'),
+      ("ZH", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ZH_CN", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ZH_HANS_CN", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ZH_HANT_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ZH_HANT_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ZH_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ZH_MO", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
+      ("ZH_SG", '.', Just((',', [3])), [:year, :month, :day], '\u{5E74}', ':'),
+      ("ZH_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
+      ("ZU", '.', Just((',', [3])), [:year, :month, :day], '-', ':'),
+      ("ZU_ZA", '.', Just((',', [3])), [:year, :month, :day], '-', ':')
+    ]
+    var found: Culture? = None
+    rows.each do |tag, decimal, groups, order, dateSeparator, timeSeparator|
+      if tag == want
+        let numbers = NumberSettings { decimalSeparator: decimal, groups: groups }
+        let time = TimeSettings {
+          dateOrder: order,
+          dateSeparator: dateSeparator,
+          timeSeparator: timeSeparator,
+          twelveHour?: twelveHour?(tag),
+          names: languageNames(tag.split("_").first.or(tag))
+        }
+        found = Just(Culture { name: tag, numbers: numbers, time: Just(time) })
+      end
     end
+    found
   end
-  found
+  # Returns the machine's culture, named by the first of +LC_ALL+,
+  # +LC_NUMERIC+ and +LANG+ that is set. Falls back to +DEFAULT+ when none is
+  # set or the first one set names no known culture.
+  #
+  # Parsing and printing never read the locale themselves, so read it once
+  # and pass it on:
+  #
+  #   let culture = Culture.local
+  #   Float.parse(input, culture: culture)
+  #
+  # @return [Culture] the machine's culture, or +DEFAULT+
+  local : Culture
+  foul local do
+    if let Just(tag) = envNonEmpty("LC_ALL")
+      return cultureFromTag(tag)
+    end
+    if let Just(tag) = envNonEmpty("LC_NUMERIC")
+      return cultureFromTag(tag)
+    end
+    if let Just(tag) = envNonEmpty("LANG")
+      return cultureFromTag(tag)
+    end
+    DEFAULT
+  end
+
 end
 
 # Returns +true+ when the culture's number settings are usable. With
@@ -481,31 +510,6 @@ let renderNumber(text, culture: Culture) do
     Just(frac) => Just(head + decimal + frac + exponent)
     None => Just(head + exponent)
   end
-end
-
-# Returns the machine's culture, named by the first of +LC_ALL+,
-# +LC_NUMERIC+ and +LANG+ that is set. Falls back to +DEFAULT+ when none is
-# set or the first one set names no known culture.
-#
-# Parsing and printing never read the locale themselves, so read it once
-# and pass it on:
-#
-#   let culture = Culture.local
-#   Float.parse(input, culture: culture)
-#
-# @return [Culture] the machine's culture, or +DEFAULT+
-local : Culture
-foul local do
-  if let Just(tag) = envNonEmpty("LC_ALL")
-    return cultureFromTag(tag)
-  end
-  if let Just(tag) = envNonEmpty("LC_NUMERIC")
-    return cultureFromTag(tag)
-  end
-  if let Just(tag) = envNonEmpty("LANG")
-    return cultureFromTag(tag)
-  end
-  DEFAULT
 end
 
 # Reading numbers written in a culture. With +using Culture+, these
@@ -886,6 +890,6 @@ private do
   foul cultureFromTag(tag: String) -> Culture do
     let bare = tag.split(".").first.or("")
     let clean = bare.split("@").first.or("")
-    of(clean).or(DEFAULT)
+    Culture.of(clean).or(Culture.DEFAULT)
   end
 end

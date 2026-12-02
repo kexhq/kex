@@ -1336,15 +1336,15 @@ int main() {
         // `Culture.Culture` completed to nothing, after `.try` or not
         // (kexhq/kex#700).
         it("completes the fields of a record a loaded module declares", []() {
-            const std::string input = "let c = Culture.DEFAULT\n"
+            const std::string input = "let c = Culture.Culture.DEFAULT\n"
                                       "/complete c.\n"
-                                      "/complete Culture.of(\"hu-HU\").try.\n"
-                                      "/complete Culture.of(\"hu-HU\").try.numbers.dec\n";
+                                      "/complete Culture.Culture.of(\"hu-HU\").try.\n"
+                                      "/complete Culture.Culture.of(\"hu-HU\").try.numbers.dec\n";
             for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
                 for (const auto* expected :
                      {"  c.name\n", "  c.numbers\n", "  c.time\n",
-                      "  Culture.of(\"hu-HU\").try.name\n",
-                      "  Culture.of(\"hu-HU\").try.numbers.decimalSeparator\n"}) {
+                      "  Culture.Culture.of(\"hu-HU\").try.name\n",
+                      "  Culture.Culture.of(\"hu-HU\").try.numbers.decimalSeparator\n"}) {
                     assertTrue(out.find(expected) != std::string::npos, out);
                 }
             }

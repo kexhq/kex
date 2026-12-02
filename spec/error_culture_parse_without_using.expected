@@ -1,4 +1,4 @@
 spec/error_culture_parse_without_using.kex:5:27: [KEXET-0472]: Error, `Float.parse` expects 1 argument(s), got 2
   |
-5 |   IO.printLine(Float.parse("1,44", culture: Culture.DEFAULT).inspected)
-  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+5 |   IO.printLine(Float.parse("1,44", culture: Culture.Culture.DEFAULT).inspected)
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

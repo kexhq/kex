@@ -20,6 +20,42 @@ record URI do
   source : String
 end
 
+# The type's own functions: +URI.URI.parse+, or +URI.parse+ under
+# +using URI+.
+module URI do
+  # Parses an RFC 3986 URI reference, which may be relative.
+  #
+  # The text must be ASCII, with anything else already percent-encoded; use
+  # +URI.fromIRI+ for text a person typed. Use +URL.parse+ when the input must
+  # be a complete URL with a scheme and host. An empty authority, as in
+  # +file:///etc/hosts+, is a valid URI.
+  #
+  # @param text [String] an absolute URI or a relative reference
+  # @return [Result<URI, URIError>] the reference, or what is wrong with it
+  #
+  # @example Resolving an image link found in a document
+  #   let reference = URI.parse("../images/logo.svg").try
+  #   let absolute = base.resolve(reference).try
+  parse : String -> Result<URI, URIError>
+  let parse(text) = Kex.Intrinsic.URI.parse(text)
+
+  # Converts an internationalized address (an IRI) to an ASCII URI.
+  #
+  # The host is converted with IDNA, and the rest of the non-ASCII text is
+  # percent-encoded as UTF-8. Use it for addresses people type or paste;
+  # +parse+ rejects non-ASCII text.
+  #
+  # @param text [String] the internationalized address
+  # @return [Result<URI, URIError>] the converted URI, or why it cannot be
+  #   converted
+  #
+  # @example
+  #   URI.fromIRI("https://münich.example/straße").try.string
+  #   # => "https://xn--mnich-kva.example/stra%C3%9Fe"
+  fromIRI : String -> Result<URI, URIError>
+  let fromIRI(text) = Kex.Intrinsic.URI.fromIRI(text)
+end
+
 # An absolute URI with a host, such as an HTTP URL.
 #
 # Every +URL+ has a scheme and a host, so +scheme+ and +host+ return them
@@ -62,38 +98,6 @@ end
 
 # What kind of problem a +URIError+ reports.
 type URIErrorKind = InvalidSyntax | InvalidEscape | InvalidAuthority | InvalidPort | NonASCII | NotAbsolute | NotHierarchical | MissingAuthority | UnsupportedScheme
-
-# Parses an RFC 3986 URI reference, which may be relative.
-#
-# The text must be ASCII, with anything else already percent-encoded; use
-# +URI.fromIRI+ for text a person typed. Use +URL.parse+ when the input must
-# be a complete URL with a scheme and host. An empty authority, as in
-# +file:///etc/hosts+, is a valid URI.
-#
-# @param text [String] an absolute URI or a relative reference
-# @return [Result<URI, URIError>] the reference, or what is wrong with it
-#
-# @example Resolving an image link found in a document
-#   let reference = URI.parse("../images/logo.svg").try
-#   let absolute = base.resolve(reference).try
-parse : String -> Result<URI, URIError>
-let parse(text) = Kex.Intrinsic.URI.parse(text)
-
-# Converts an internationalized address (an IRI) to an ASCII URI.
-#
-# The host is converted with IDNA, and the rest of the non-ASCII text is
-# percent-encoded as UTF-8. Use it for addresses people type or paste;
-# +parse+ rejects non-ASCII text.
-#
-# @param text [String] the internationalized address
-# @return [Result<URI, URIError>] the converted URI, or why it cannot be
-#   converted
-#
-# @example
-#   URI.fromIRI("https://münich.example/straße").try.string
-#   # => "https://xn--mnich-kva.example/stra%C3%9Fe"
-fromIRI : String -> Result<URI, URIError>
-let fromIRI(text) = Kex.Intrinsic.URI.fromIRI(text)
 
 module URL do
   # Parses an absolute URL with a scheme and host.

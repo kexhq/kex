@@ -472,6 +472,9 @@ auto Evaluator::ensureModuleLoaded(
         throw RuntimeError("unknown module: " + moduleName, loc);
     }
     const auto canonicalName = resolved->moduleName;
+    // Found through the file of a module enclosing it (`Culture.Culture` in
+    // culture.kex, `module Culture`), not by its own path.
+    const bool throughEnclosing = resolved->enclosing;
     if (m_moduleRegistry.contains(canonicalName)) {
         return canonicalName;
     }
@@ -554,7 +557,8 @@ auto Evaluator::ensureModuleLoaded(
         // identity before executing it, just as the compiled module loader does.
         for (auto& item : program->items) {
             auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-            if (!module || !*module || (*module)->name.find('.') != std::string::npos) {
+            if (!module || !*module || (*module)->name.find('.') != std::string::npos ||
+                throughEnclosing) {
                 continue;
             }
             const auto dot = canonicalName.rfind('.');
@@ -1742,6 +1746,13 @@ auto Evaluator::execFunctionDef(
     }
 
     m_functionDefs[regName].push_back(&def);
+    if (hasImplicitReceiver) {
+        if (m_functionDefs[regName].size() == 1) {
+            m_makeOnlyFunctions.insert(regName);
+        }
+    } else {
+        m_makeOnlyFunctions.erase(regName);
+    }
     for (const auto& clause : def.clauses) {
         auto& owners = m_clauseOwners[&clause];
         if (std::find(owners.begin(), owners.end(), regName) == owners.end()) {
@@ -5233,10 +5244,13 @@ auto Evaluator::callFunction(
     if (!m_currentModule.empty() && !kex::mangle::hasScope(name)) {
         // Innermost module first, then each enclosing one — the same lexical
         // rule the resolver applies, so `Outer.Inner` sees `Outer`'s names
-        // and every module body sees the file's.
+        // and every module body sees the file's. A type's own function is not
+        // one of a module's names, even of the module named like the type:
+        // in `module Rational`, `text.to(Integer)` is not `make Rational`'s
+        // `to(Integer)`.
         for (auto scope = m_currentModule; !scope.empty();) {
             const auto scopedName = kex::mangle::qualify(scope, name);
-            if (m_env->get(scopedName)) {
+            if (m_env->get(scopedName) && !m_makeOnlyFunctions.contains(scopedName)) {
                 lookupName = scopedName;
                 break;
             }

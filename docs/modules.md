@@ -192,6 +192,42 @@ with the same short name in different modules can declare the same function
 names: `Metro.Connection.Connection.send` and `Net.Connection.send` remain
 separate implementations, selected by the receiver's record identity.
 
+### A type's own functions
+
+A module and a type may share a name. A function that belongs to a type but
+takes no receiver of it (a lookup, a constant, a way to build one) lives in a
+module named after the type, declared beside it. At the top level that is
+`record Date` with `module Date do ... end`; inside a module, the same pair
+nests:
+
+```kex
+module Culture                       # culture.kex
+
+record Culture do
+  name : String
+  numbers : NumberSettings
+end
+
+module Culture do
+  let DEFAULT = Culture { name: "default", numbers: ... }
+  let of(code: String) -> Culture? = ...
+end
+
+let timeNames(culture: Culture) -> TimeNames = ...
+```
+
+`of` is the type's function, so its fully qualified name is
+`Culture.Culture.of`, and that works anywhere without a `using`. `using
+Culture` brings `Culture` (the type and its module) in bare, so `Culture.of` and
+`Culture.DEFAULT` work under it. It does not bring `of` or `DEFAULT` in bare:
+they are reached through their type, so two types' `of` never collide. Without
+the `using`, `Culture.of` is an error: the module `Culture` has no `of`.
+Functions of the module itself, like `timeNames`, stay at its top level and
+are `Culture.timeNames` either way.
+
+A tagged-literal tag is the exception: it stays at its module's top level, so
+`using Regex` brings `re` in bare and `` re`\d+` `` reads as a literal.
+
 ## Access
 
 ```kex

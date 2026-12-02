@@ -2,5 +2,5 @@
 # `culture:` is Culture's: without `using Culture`, only the prelude's
 # Float.parse is reached, and it takes no culture.
 main do
-  IO.printLine(Float.parse("1,44", culture: Culture.DEFAULT).inspected)
+  IO.printLine(Float.parse("1,44", culture: Culture.Culture.DEFAULT).inspected)
 end
