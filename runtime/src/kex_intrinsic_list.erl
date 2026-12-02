@@ -59,13 +59,30 @@ sort(L, Fun) ->
     lists:sort(LessOrEqual, as_list(L)).
 %% Order-preserving, keeping the FIRST occurrence — `uniq` is a filter, not a
 %% sort, so lists:usort/1 is the wrong primitive here.
+%% A number or measure is a duplicate by Kex `==`, as on the walker and in
+%% `contains?`: `[-0.0, 0.0].uniq` and `[1, 1.0].uniq` keep one element. Any
+%% other element is compared exactly, a number inside it included, so a list
+%% of tuples costs what it always did. Each element is looked up by its key,
+%% so the scan stays linear.
 uniq(L)    -> uniq_seen(as_list(L), #{}, []).
 uniq_seen([], _Seen, Acc) -> lists:reverse(Acc);
 uniq_seen([H | T], Seen, Acc) ->
-    case maps:is_key(H, Seen) of
+    Key = eq_key(H),
+    case maps:is_key(Key, Seen) of
         true -> uniq_seen(T, Seen, Acc);
-        false -> uniq_seen(T, Seen#{H => true}, [H | Acc])
+        false -> uniq_seen(T, Seen#{Key => true}, [H | Acc])
     end.
+
+%% The key Kex `==` gives a number or measure: a whole Float is its Integer
+%% (so -0.0 is 0), a measure its dimension and canonical quantity.
+eq_key(X) when is_float(X) ->
+    case trunc(X) of
+        I when I == X -> I;
+        _ -> X
+    end;
+eq_key({'Measure', Canonical, _, {'UnitDefinition', _, Dimension, _}}) ->
+    {'Measure', Dimension, eq_key(Canonical)};
+eq_key(X) -> X.
 %% Exactly one level, as documented: lists:flatten/1 would flatten every level.
 flatten(L) -> lists:append(as_list(L)).
 %% A negative count takes nothing and drops nothing, as the interpreter does.
@@ -152,11 +169,25 @@ list_get(List, Idx, _Default) when is_integer(Idx), Idx >= 0, Idx < erlang:lengt
 list_get(_List, _Idx, Default) ->
     Default.
 
-%% list.indexOf(value) -> Just(index) | None (0-based). No lists:indexOf/2 BIF.
-index_of(Value, List) -> index_of(Value, List, 0).
+%% list.indexOf(value) -> Just(index) | None (0-based). A number or measure is
+%% found by Kex `==`, as `uniq` keys it; anything else exactly. No
+%% lists:indexOf/2 BIF.
+index_of(Value, List) when is_number(Value) -> index_of_number(Value, List, 0);
+index_of({'Measure', _, _, {'UnitDefinition', _, _, _}} = Value, List) -> index_of(Value, List, 0);
+index_of(Value, List) -> index_of_exact(Value, List, 0).
+%% A number is `==` only to a number, and Erlang's `==` is Kex's there.
+index_of_number(_Value, [], _I) -> 'None';
+index_of_number(Value, [H | _], I) when H == Value -> {'Just', I};
+index_of_number(Value, [_ | Rest], I) -> index_of_number(Value, Rest, I + 1).
+index_of_exact(_Value, [], _I) -> 'None';
+index_of_exact(Value, [Value | _], I) -> {'Just', I};
+index_of_exact(Value, [_ | Rest], I) -> index_of_exact(Value, Rest, I + 1).
 index_of(_Value, [], _I) -> 'None';
-index_of(Value, [Value | _], I) -> {'Just', I};
-index_of(Value, [_ | Rest], I) -> index_of(Value, Rest, I + 1).
+index_of(Value, [H | Rest], I) ->
+    case kex_intrinsic_number:eq(H, Value) of
+        true -> {'Just', I};
+        false -> index_of(Value, Rest, I + 1)
+    end.
 
 %% list.product — no lists:product/1 BIF.
 list_product(List) -> lists:foldl(fun(E, A) -> A * E end, 1, List).

@@ -1,0 +1,15 @@
+# `uniq` and `indexOf` treat numbers as `==` does, on both backends: -0.0 is
+# 0.0, 1 is 1.0, and a measure is its quantity (#703).
+main do
+  let negativeZero = 0.0 * -1.0
+  IO.printLine("${[negativeZero, 0.0].uniq}")
+  IO.printLine("${[0.0, negativeZero].uniq}")
+  IO.printLine("${[1, 1.0, 2, 2.5, 2.5].uniq}")
+  IO.printLine("${["a", "b", "a"].uniq}")
+  IO.printLine("${[1.minute, 60.second].uniq.length}")
+  IO.printLine("${[3, 0.0].indexOf(negativeZero)}")
+  IO.printLine("${[1, 2].indexOf(2.0)}")
+  IO.printLine("${[1, 2].indexOf(3)}")
+  IO.printLine("${["x", "y"].indexOf("y")}")
+  IO.printLine("${[1.minute].indexOf(60.second)}")
+end
