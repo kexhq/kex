@@ -1081,7 +1081,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         std::vector<ValuePtr> entries;
         if (!args.empty()) {
             if (auto* list = std::get_if<ListValue>(&args[0]->data)) {
-                for (auto& item : list->elements) {
+                for (const auto& item : list->elements) {
                     auto* tuple = std::get_if<TupleValue>(&item->data);
                     if (!tuple || tuple->elements.size() != 2) {
                         continue;

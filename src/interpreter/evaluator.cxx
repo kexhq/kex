@@ -3870,11 +3870,16 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 if (node.rest) {
                     auto tailVal = eval(**node.rest);
                     if (auto* tailList = std::get_if<ListValue>(&tailVal->data)) {
-                        elements.insert(
-                            elements.end(), tailList->elements.begin(), tailList->elements.end());
-                    } else {
-                        elements.push_back(tailVal);
+                        // `[a, b | rest]` is `[a | [b | rest]]`: consed onto
+                        // `rest` from the last head back, sharing its buffer
+                        // rather than copying it (list_elements.hxx).
+                        auto result = tailList->elements;
+                        for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+                            result = result.cons(std::move(*it));
+                        }
+                        return Value::sharedList(std::move(result));
                     }
+                    elements.push_back(tailVal);
                 }
                 return Value::list(std::move(elements));
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
@@ -4890,9 +4895,7 @@ auto Evaluator::evalBinaryOp(
                 auto* ll = std::get_if<ListValue>(&left->data);
                 auto* rl = std::get_if<ListValue>(&right->data);
                 if (ll && rl) {
-                    std::vector<ValuePtr> elems = ll->elements;
-                    elems.insert(elems.end(), rl->elements.begin(), rl->elements.end());
-                    return Value::list(std::move(elems));
+                    return Value::sharedList(ListElements::concat(ll->elements, rl->elements));
                 }
             }
             if (auto lt = textContent(left)) {
@@ -6234,24 +6237,33 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     if (!text) {
                         return false;
                     }
-                    const auto codepoints = utf8::decode(text->value);
-                    if (!fits(codepoints.size())) {
+                    // Only the Chars the pattern names are decoded, and the
+                    // tail is the bytes after them: decoding the whole string
+                    // and encoding its tail back made a function recursing on
+                    // `[c | rest]` cost a decode of everything left per Char.
+                    const std::string_view bytes = text->value;
+                    std::vector<char32_t> heads;
+                    std::size_t at = 0;
+                    while (heads.size() < pat.elements.size() && at < bytes.size()) {
+                        const auto width = utf8::sequenceLength(bytes, at);
+                        heads.push_back(utf8::decodeAt(bytes, at, width));
+                        at += width;
+                    }
+                    const bool fitsHeads = heads.size() == pat.elements.size();
+                    if (!fitsHeads || (!pat.rest && at < bytes.size())) {
                         return false;
                     }
-                    for (size_t i = 0; i < pat.elements.size(); i++) {
+                    for (size_t i = 0; i < heads.size(); i++) {
                         if (!matchPattern(
-                                *pat.elements[i], Value::character(codepoints[i]), isMutable)) {
+                                *pat.elements[i], Value::character(heads[i]), isMutable)) {
                             return false;
                         }
                     }
                     if (!pat.rest) {
                         return true;
                     }
-                    std::string tail;
-                    for (size_t i = pat.elements.size(); i < codepoints.size(); i++) {
-                        tail += utf8::encode(codepoints[i]);
-                    }
-                    return matchPattern(**pat.rest, Value::string(std::move(tail)), isMutable);
+                    return matchPattern(
+                        **pat.rest, Value::string(std::string(bytes.substr(at))), isMutable);
                 }
                 const auto* list = std::get_if<ListValue>(&value->data);
                 if (!list || !fits(list->elements.size())) {
@@ -6266,8 +6278,10 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 if (!pat.rest) {
                     return true;
                 }
-                std::vector<ValuePtr> rest(elements.begin() + pat.elements.size(), elements.end());
-                return matchPattern(**pat.rest, Value::list(std::move(rest)), isMutable);
+                // The tail shares the list's buffer (list_elements.hxx), so a
+                // function recursing on `[h | t]` walks a list in linear time.
+                return matchPattern(
+                    **pat.rest, Value::sharedList(elements.drop(pat.elements.size())), isMutable);
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
                 // Match None
                 if (pat.name == "None") {

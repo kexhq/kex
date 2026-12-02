@@ -2980,5 +2980,102 @@ int main() {
         });
     });
 
+    // A list built or taken apart a cons at a time copies nothing
+    // (list_elements.hxx): with a copy per cons, it cost time quadratic in its
+    // length. What the lists hold is spec/list_shared_tails.kex's to check.
+    describe("Interpreter — list conses and tails share one buffer", []() {
+        // The list as its elements read, in order: "1 2 3".
+        const auto integers = [](const ListElements& list) {
+            std::string out;
+            for (const auto& element : list) {
+                out += (out.empty() ? "" : " ") + element->toString();
+            }
+            return out;
+        };
+
+        it("conses onto the end of a list's own buffer", [integers]() {
+            const auto first = ListElements().cons(Value::integer(1));
+            auto built = first;
+            // A full buffer is copied into one of twice the capacity, so
+            // 1000 conses move to a new buffer about log2(1000) times. With a
+            // copy per cons it was 1000.
+            int copies = 0;
+            for (int64_t i = 2; i <= 1000; i++) {
+                const auto next = built.cons(Value::integer(i));
+                copies += next.sharesBufferWith(built) ? 0 : 1;
+                built = next;
+            }
+            assertEqual(built.size(), size_t{1000});
+            assertTrue(
+                copies <= 10, "1000 conses copied the list " + std::to_string(copies) + " times");
+            assertEqual(built.front()->toString(), std::string("1000"));
+            assertEqual(built.back()->toString(), std::string("1"));
+            assertEqual(integers(first), std::string("1"));
+        });
+
+        it("takes tails, prefixes and suffixes without copying", [integers]() {
+            const ListElements list(
+                {Value::integer(1), Value::integer(2), Value::integer(3), Value::integer(4)});
+            assertTrue(list.drop(1).sharesBufferWith(list), "drop copied");
+            assertTrue(list.take(2).sharesBufferWith(list), "take copied");
+            assertEqual(integers(list.drop(1)), std::string("2 3 4"));
+            assertEqual(integers(list.take(2)), std::string("1 2"));
+            assertEqual(integers(list.drop(9)), std::string(""));
+            assertEqual(integers(list.drop(1).cons(Value::integer(0))), std::string("0 2 3 4"));
+        });
+
+        it("copies a slice under half its buffer, so it frees the rest", [integers]() {
+            std::vector<ValuePtr> elements;
+            for (int64_t i = 1; i <= 100; i++) {
+                elements.push_back(Value::integer(i));
+            }
+            const ListElements list(std::move(elements));
+            assertFalse(list.take(2).sharesBufferWith(list), "a short prefix held the list");
+            assertFalse(list.drop(98).sharesBufferWith(list), "a short tail held the list");
+            assertTrue(list.drop(50).sharesBufferWith(list), "half a list copied");
+            assertEqual(integers(list.take(2)), std::string("1 2"));
+            assertEqual(integers(list.drop(98)), std::string("99 100"));
+            assertEqual(integers(list.take(60).drop(58)), std::string("59 60"));
+        });
+
+        it("concatenates and reverses windows in list order", [integers]() {
+            const ListElements list(
+                {Value::integer(1), Value::integer(2), Value::integer(3), Value::integer(4)});
+            const auto front = list.take(2);
+            const auto back = list.drop(2);
+            assertEqual(integers(ListElements::concat(back, front)), std::string("3 4 1 2"));
+            assertEqual(integers(ListElements::concat(front, ListElements())), std::string("1 2"));
+            assertEqual(integers(list.drop(1).reversed()), std::string("4 3 2"));
+        });
+
+        it("copies a tail once something else was consed onto it", [integers]() {
+            // Built by conses, so its buffer has room for one more.
+            const auto tail = ListElements().cons(Value::integer(4)).cons(Value::integer(3));
+            const auto a = tail.cons(Value::integer(1));
+            const auto b = tail.cons(Value::integer(2));
+            assertTrue(a.sharesBufferWith(tail), "the first cons copied");
+            assertFalse(b.sharesBufferWith(tail), "the second cons wrote into the shared buffer");
+            assertEqual(integers(a), std::string("1 3 4"));
+            assertEqual(integers(b), std::string("2 3 4"));
+            assertEqual(integers(tail), std::string("3 4"));
+        });
+
+        it("keeps iterating while the list it walks grows", [integers]() {
+            const ListElements list({Value::integer(1), Value::integer(2)});
+            std::vector<ListElements> grown;
+            std::string seen;
+            for (const auto& element : list) {
+                // Each cons pushes onto the buffer the loop reads, and may
+                // reallocate it.
+                for (int i = 0; i < 64; i++) {
+                    grown.push_back((grown.empty() ? list : grown.back()).cons(element));
+                }
+                seen += (seen.empty() ? "" : " ") + element->toString();
+            }
+            assertEqual(seen, std::string("1 2"));
+            assertEqual(integers(list), std::string("1 2"));
+        });
+    });
+
     return runAll();
 }
