@@ -367,16 +367,21 @@ due.addMonths(1).iso                     # "2026-08-30"; clamps when needed
 let moment = DateTime.parse("2026-07-30T14:03:00+02:00").try
 moment.utc.iso                           # "2026-07-30T12:03:00Z"
 moment.epochSeconds                      # 1785412980
-moment.compareTo(other)                  # Less | Equal | Greater, by instant
+moment.compare(other)                    # Less | Equal | Greater, by instant
 
 DateTime.now()                               # foul: reads the host clock
 ```
+
+`Date`, `Time`, `DateTime` and `Duration` are `Comparable`, so `<`, `max` and a
+list's `sort`, `min` and `max` order them: a `DateTime` by instant, whatever its
+offset. A list's `sort`, `min` and `max` need a `Comparable` element type; for
+anything else, pass a block to `sort` or use `sortBy`, `minBy` and `maxBy`.
 
 Each type has a module of its own — `Date.of`, `Date.parse`, `Date.fromEpochDay`,
 `Time.of`, `Time.parse`, `Time.midnight`, `DateTime.of`, `DateTime.parse`,
 `DateTime.fromEpochSeconds` — and all three answer `now()` and `utcNow()`
 (`Date.today()` reads better where you want a day). Shared calendar helpers
-(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`, `Time.errorMessage`)
+(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`)
 live in `module Time`. Use UFCS to call functions with these record values as their first argument.
 
 Zones are fixed offsets only — UTC, an explicit `+02:00`, or the system zone's

@@ -1,8 +1,8 @@
 # kex: check-only
-# A value given for an intersection must be every member: a list is Showable
-# but not Comparable.
+# A value given for an intersection must be every member: a list of Bools is
+# Showable but not Comparable (a list is Comparable only when its elements are).
 let describe(value: Showable & Comparable) -> String = "${value} ${value > value}"
 
 main do
-  IO.printLine(describe([1]))
+  IO.printLine(describe([true]))
 end

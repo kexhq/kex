@@ -118,7 +118,8 @@ module Date do
 
   # Parses an ISO 8601 calendar date such as +2026-07-30+.
   #
-  # The year needs at least four digits, the month and day exactly two.
+  # The year needs at least four digits, the month and day exactly two. A
+  # leading +-+ is a negative year, as +iso+ writes one: +-0005-01-01+.
   # Text of the wrong shape is +InvalidFormat+; a well-formed day that does
   # not exist is +InvalidDate+.
   #
@@ -127,20 +128,21 @@ module Date do
   #
   # @example
   #   Date.parse("2026-07-30").map { |d| d.iso }   # => Ok("2026-07-30")
+  #   Date.parse("-0005-01-01").map { |d| d.year } # => Ok(-5)
   #   Date.parse("nope")                           # => Error(InvalidFormat("nope"))
   #   Date.parse("2026-02-30")                     # => Error(InvalidDate(2026, 2, 30))
   let parse(text: String) -> Result<Date, TimeError> do
-    let parts = text.split("-", -1)
-    # A leading "-" would be a negative year, which this deliberately rejects.
+    let negative = text.startsWith?("-")
+    let parts = (negative then text.drop(1) else text).split("-", -1)
     return Error(InvalidFormat(text)) if parts.count != 3
     # At least four year digits (a wider year renders as-is, so it parses
     # back); exactly two for the month and the day.
     let yearText = parts.at(0).or("")
     return Error(InvalidFormat(text)) if yearText.count < 4
-    let year = Time.digitsIn(yearText, text).try
+    let digits = Time.digitsIn(yearText, text).try
     let month = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
     let day = Time.fixedDigitsIn(parts.at(2).or(""), 2, text).try
-    return Date.of(year, month, day)
+    return Date.of(negative then 0 - digits else digits, month, day)
   end
 
   # Returns today's date in this machine's zone, the same as +Date.today()+.
@@ -220,7 +222,7 @@ module Date do
   end
 end
 
-make Date, implement: Inspectable, Showable do
+make Date, implement: Inspectable, Showable, Comparable do
   # Writes the date as a record, for debugging output.
   #
   # @param colors [Bool] whether to include ANSI color escapes
@@ -507,17 +509,18 @@ make Date, implement: Inspectable, Showable do
   #   Date.of(2026, 8, 1).try.after?(Date.of(2026, 7, 30).try)   # => true
   let after?(other: Date) -> Bool = this.epochDay > other.epochDay
 
-  # Compares this date with +other+.
+  # Compares this date with +other+. It makes +Date+ +Comparable+, so +<+,
+  # +max+ and a list's +sort+, +min+ and +max+ order dates by the calendar.
   #
   # @param other [Date] the date to compare against
   # @return [Ordering] +Less+, +Equal+ or +Greater+
   #
   # @example
-  #   Date.of(2026, 7, 30).try.compareTo(Date.of(2026, 8, 1).try)   # => Less
+  #   Date.of(2026, 7, 30).try.compare(Date.of(2026, 8, 1).try)   # => Less
   #
   # @example Sorting dates
-  #   dates.sort { |a, b| a.compareTo(b) == Less }
-  let compareTo(other: Date) -> Ordering do
+  #   dates.sort   # earliest first
+  let compare(other: Date) -> Ordering do
     return Less if this.epochDay < other.epochDay
     return Greater if this.epochDay > other.epochDay
     return Equal
@@ -542,9 +545,19 @@ make Date, implement: Inspectable, Showable do
   #   # => "2026-07-30T09:00:00Z"
   let at(time: Time, offset: Duration) -> DateTime = DateTime { date: this, time: time, offset: offset }
 
-  # No `date.tomorrow`/`date.yesterday` functions: on BEAM a make-block function
-  # flattens onto the same name as the `Date.tomorrow()`/`Date.yesterday()`
-  # module functions and one of the two has to win. The module functions
-  # win: `Date.tomorrow()` is the spelling people reach for, and
-  # `date.addDays(1)` already says the rest.
+  # Returns the day after this date.
+  #
+  # @return [Date] the next day
+  #
+  # @example
+  #   Date.of(2026, 12, 31).try.tomorrow.iso   # => "2027-01-01"
+  let tomorrow -> Date = this.addDays(1)
+
+  # Returns the day before this date.
+  #
+  # @return [Date] the previous day
+  #
+  # @example
+  #   Date.of(2026, 3, 1).try.yesterday.iso   # => "2026-02-28"
+  let yesterday -> Date = this.addDays(-1)
 end

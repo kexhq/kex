@@ -811,9 +811,20 @@ inline auto makeTypeLambdaHoles(const MakeDef& make) -> std::vector<std::size_t>
 
 // Each bound of `make A is Discrete => Range<A>` (#651) as the position of the
 // type argument it names and the trait as written: {{0, "Discrete"}}.
+// A list target, `make X is Comparable => [X]`, bounds its element as
+// position 0.
 inline auto makeTypeArgBounds(const MakeDef& make)
     -> std::vector<std::pair<std::size_t, std::string>> {
     std::vector<std::pair<std::size_t, std::string>> bounds;
+    if (const auto* list = make.target ? std::get_if<ListType>(&make.target->kind) : nullptr) {
+        const auto* name = list->element ? std::get_if<TypeName>(&list->element->kind) : nullptr;
+        for (const auto& [variable, trait] : make.typeParamBounds) {
+            if (name && name->parts.size() == 1 && name->parts[0] == variable) {
+                bounds.emplace_back(0, trait.dotted());
+            }
+        }
+        return bounds;
+    }
     const auto* generic = make.target ? std::get_if<GenericType>(&make.target->kind) : nullptr;
     if (!generic) {
         return bounds;

@@ -10871,15 +10871,21 @@ auto TypeChecker::unmetReceiverBound(const Signature& signature, const TypePtr& 
         return std::nullopt;
     }
     const auto resolved = resolve(receiver);
-    const auto* named = std::get_if<NamedType>(&resolved->kind);
-    if (!named) {
+    // A list's element is its one type argument (`make X is Comparable =>
+    // [X]`, kexhq/kex#848).
+    std::vector<TypePtr> typeArgs;
+    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
+        typeArgs.push_back(list->element);
+    } else if (const auto* named = std::get_if<NamedType>(&resolved->kind)) {
+        typeArgs = named->typeArgs;
+    } else {
         return std::nullopt;
     }
     for (const auto& [index, trait] : signature.receiverBounds) {
-        if (index >= named->typeArgs.size()) {
+        if (index >= typeArgs.size() || !typeArgs[index]) {
             continue;
         }
-        const auto argument = resolve(named->typeArgs[index]);
+        const auto argument = resolve(typeArgs[index]);
         // Not yet known: the call cannot be judged here.
         if (!isConcreteValue(argument)) {
             continue;
