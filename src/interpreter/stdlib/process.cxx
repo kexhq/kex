@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <limits>
 #include <chrono>
 #include <random>
 #include <unordered_map>
@@ -206,23 +207,19 @@ auto Evaluator::registerProcessBuiltins() -> void {
         if (args.empty()) {
             return Value::unit();
         }
-        // A Duration is a time Measure (units.kex): its canonical value is
-        // the span in seconds.
-        auto* duration = std::get_if<RecordValue>(&args[0]->data);
-        if (!duration || duration->typeName != names::kMeasureRecord) {
-            return Value::unit();
+        // A Duration is a time Measure (duration.kex): its canonical value is
+        // the span in Integer nanoseconds. A plain Integer is milliseconds.
+        int64_t nanoseconds = 0;
+        if (const auto* milliseconds = std::get_if<IntValue>(&args[0]->data)) {
+            nanoseconds = milliseconds->value > std::numeric_limits<int64_t>::max() / 1000000
+                              ? std::numeric_limits<int64_t>::max()
+                              : milliseconds->value * 1000000;
+        } else if (const auto span = durationNanoseconds(args[0])) {
+            nanoseconds = span->fits_slong_p() ? span->get_si()
+                          : sgn(*span) > 0     ? std::numeric_limits<int64_t>::max()
+                                               : 0;
         }
-        auto found = duration->fields.find(names::kMeasureCanonical);
-        if (found == duration->fields.end()) {
-            return Value::unit();
-        }
-        double seconds = 0.0;
-        if (auto* value = std::get_if<FloatValue>(&found->second->data)) {
-            seconds = value->value;
-        } else if (auto* value = std::get_if<IntValue>(&found->second->data)) {
-            seconds = value->value;
-        }
-        if (seconds <= 0.0) {
+        if (nanoseconds <= 0) {
             return Value::unit();
         }
         // Inside a process the sleep yields to the scheduler, as a BEAM
@@ -231,7 +228,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         // timeout until the task had finished (spec/task_await_timeout).
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                  std::chrono::duration<double>(seconds));
+                                  std::chrono::nanoseconds(nanoseconds));
         if (m_scheduler && m_scheduler->inProcess()) {
             // A message arriving wakes the sleeper early: sleep on.
             for (auto now = std::chrono::steady_clock::now(); now < deadline;
@@ -273,14 +270,14 @@ auto Evaluator::registerProcessBuiltins() -> void {
             strings.push_back(string->value);
         }
 
-        // Optional third argument: milliseconds before the child is killed.
+        // Optional third argument: how long before the child is killed, a
+        // Duration or Integer milliseconds.
         std::optional<int64_t> timeoutMs;
         if (args.size() == 3) {
-            const auto* limit = std::get_if<IntValue>(&args[2]->data);
-            if (!limit)
+            timeoutMs = timeoutMilliseconds(args[2]);
+            if (!timeoutMs)
                 return Value::error(Value::string(
-                    "Process.run timeout must be an integer number of milliseconds"));
-            timeoutMs = limit->value < 0 ? 0 : limit->value;
+                    "Process.run timeout must be a Duration or Integer milliseconds"));
         }
 
         if (!executableExists(strings.front()))
@@ -770,9 +767,8 @@ auto Evaluator::registerProcessBuiltins() -> void {
 
         std::optional<int64_t> timeoutMs;
         if (args.size() > 1) {
-            if (auto* iv = std::get_if<IntValue>(&args[1]->data)) {
-                timeoutMs = iv->value;
-            }
+            // A Duration or Integer milliseconds; `:infinity` waits forever.
+            timeoutMs = timeoutMilliseconds(args[1]);
         }
 
         auto msg = t->scheduler->awaitTaskMessage(t->pid, timeoutMs);

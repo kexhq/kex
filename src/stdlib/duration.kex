@@ -1,108 +1,203 @@
 # Elapsed time. A +Duration+ is a +Measure<Quantity.Time>+ (see units.kex)
-# holding a number of seconds. This file adds the functions a span of time has
-# beyond those of every measure, its ISO 8601 form, and the +Duration+ module
-# for zero spans and UTC offsets.
+# whose +canonical+ value is an exact +Integer+ count of nanoseconds, so a
+# span of centuries adds back to the nanosecond it came from. This file
+# declares the type, the time units and the +5.second+ constructors, the
+# functions a span has beyond those of every measure, its ISO 8601 form, and
+# the +Duration+ module for zero spans and UTC offsets.
+
+# A span of time, which is any measure of time.
+#
+# +Time+, +Date+ and +DateTime+ take one: +Date.today() + 3.day+. Every
+# timeout takes one too: +Task.sleep(500.millisecond)+.
+type Duration = Measure<Quantity.Time>
+
+# The units of time, from nanoseconds to weeks. The base unit is the
+# nanosecond: a time measure holds a whole number of them.
+type TimeUnit = Nanosecond | Microsecond | Millisecond
+              | Second | Minute | Hour | Day | Week
+
+make TimeUnit, implement: Unit do
+  let factor(@Nanosecond) = 1.0
+  let factor(@Microsecond) = 1000.0
+  let factor(@Millisecond) = 1000000.0
+  let factor(@Second) = 1000000000.0
+  let factor(@Minute) = 60000000000.0
+  let factor(@Hour) = 3600000000000.0
+  let factor(@Day) = 86400000000000.0
+  let factor(@Week) = 604800000000000.0
+
+  let kind = :time
+
+  let symbol(@Nanosecond) = "ns"
+  let symbol(@Microsecond) = "μs"
+  let symbol(@Millisecond) = "ms"
+  let symbol(@Second) = "s"
+  let symbol(@Minute) = "min"
+  let symbol(@Hour) = "h"
+  let symbol(@Day) = "d"
+  let symbol(@Week) = "wk"
+end
+
+# Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+.
+#
+# The measure is shown in the unit you named, so +90.minute+ prints as
+# minutes, though it holds 5,400,000,000,000 nanoseconds.
+make Integer do
+  # This many nanoseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in nanoseconds
+  #
+  # @example
+  #   100.nanosecond.to(String)   # => Just("100.0 ns")
+  let nanosecond -> Duration = this.timeMeasure(1, Nanosecond)
+
+  # This many microseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in microseconds
+  #
+  # @example
+  #   250.microsecond.to(String)   # => Just("250.0 μs")
+  let microsecond -> Duration = this.timeMeasure(1000, Microsecond)
+
+  # This many milliseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in milliseconds
+  #
+  # @example
+  #   500.millisecond.to(String)   # => Just("500.0 ms")
+  let millisecond -> Duration = this.timeMeasure(1000000, Millisecond)
+
+  # This many seconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in seconds
+  #
+  # @example
+  #   5.second.to(String)   # => Just("5.0 s")
+  let second -> Duration = this.timeMeasure(1000000000, Second)
+
+  # This many minutes, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in minutes
+  #
+  # @example
+  #   90.minute.to(String, in: Hour)   # => Just("1.5 h")
+  let minute -> Duration = this.timeMeasure(60000000000, Minute)
+
+  # This many hours, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in hours
+  #
+  # @example
+  #   (1.hour + 30.minute).showValue   # => "1.5 h"
+  let hour -> Duration = this.timeMeasure(3600000000000, Hour)
+
+  # This many days, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in days
+  #
+  # @example
+  #   1.day.convertTo(Hour).map { |m| m.showValue }   # => Ok("24.0 h")
+  let day -> Duration = this.timeMeasure(86400000000000, Day)
+
+  # This many weeks, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in weeks
+  #
+  # @example
+  #   2.week.to(String)   # => Just("2.0 wk")
+  let week -> Duration = this.timeMeasure(604800000000000, Week)
+
+  private do
+    # This many units of +nanosPerUnit+ nanoseconds each, shown in +unit+.
+    let timeMeasure(nanosPerUnit: Integer, unit: TimeUnit) -> Duration = Measure {
+      canonical: this * nanosPerUnit,
+      value: this * 1.0,
+      unit: UnitDefinition {
+        conversionFactor: unit.factor, dimension: :time, notation: unit.symbol
+      }
+    }
+  end
+end
+
+# Time measures from a +Float+, for fractional amounts: +1.5.hour+,
+# +0.25.second+. The span is rounded to the nearest nanosecond.
+make Float do
+  # This many nanoseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in nanoseconds
+  let nanosecond -> Duration = this.timeMeasure(Nanosecond)
+
+  # This many microseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in microseconds
+  let microsecond -> Duration = this.timeMeasure(Microsecond)
+
+  # This many milliseconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in milliseconds
+  #
+  # @example
+  #   2.5.millisecond.to(String)   # => Just("2.5 ms")
+  let millisecond -> Duration = this.timeMeasure(Millisecond)
+
+  # This many seconds, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in seconds
+  #
+  # @example
+  #   0.25.second.to(String)   # => Just("0.25 s")
+  let second -> Duration = this.timeMeasure(Second)
+
+  # This many minutes, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in minutes
+  let minute -> Duration = this.timeMeasure(Minute)
+
+  # This many hours, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in hours
+  #
+  # @example
+  #   1.5.hour.to(String)   # => Just("1.5 h")
+  let hour -> Duration = this.timeMeasure(Hour)
+
+  # This many days, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in days
+  let day -> Duration = this.timeMeasure(Day)
+
+  # This many weeks, as a +Duration+.
+  #
+  # @return [Duration] the span, displayed in weeks
+  let week -> Duration = this.timeMeasure(Week)
+
+  private do
+    # This many +unit+s, rounded to the nearest nanosecond.
+    let timeMeasure(unit: TimeUnit) -> Duration = Measure {
+      canonical: (this * unit.factor).round,
+      value: this,
+      unit: UnitDefinition {
+        conversionFactor: unit.factor, dimension: :time, notation: unit.symbol
+      }
+    }
+  end
+end
 
 # Functions on a +Duration+ beyond those every measure has.
 make Measure<Quantity.Time> do
-  let wholeNanoseconds -> Integer = Time.truncatedBy(this.canonical, 0.000000001)
-  let wholeMicroseconds -> Integer = Time.truncatedBy(this.canonical, 0.000001)
-
-  # Returns the same span with its sign flipped.
+  # Returns the span as a whole number of nanoseconds, exactly.
   #
-  # @return [Duration] the negated span
+  # @return [Integer] the nanoseconds
   #
   # @example
-  #   90.minute.negated.negative?   # => true
-  let negated -> Duration = this.inOwnUnit(0.0 - this.canonical)
+  #   7.nanosecond.wholeNanoseconds   # => 7
+  #   1.5.second.wholeNanoseconds     # => 1500000000
+  let wholeNanoseconds -> Integer = nearestNanosecond(@canonical)
 
-  # Multiplies the span by a plain number.
+  # Returns the whole microseconds in the span, truncated toward zero.
   #
-  # The span must come first: write `1.day * 3`, not `3 * 1.day`.
-  #
-  # @param factor [Number] the factor to multiply by
-  # @return [Duration] the scaled span
-  #
-  # @example
-  #   (90.minute * 2).wholeHours   # => 3
-  let *(factor: Number) -> Duration = this.inOwnUnit(this.canonical * Kex.Intrinsic.Fun.convertTo(factor, Float).or(0.0))
-
-  # Divides the span by a plain number.
-  #
-  # @param divisor [Number] the number to divide by
-  # @return [Duration] the scaled span
-  #
-  # @example
-  #   (90.minute / 2).wholeMinutes   # => 45
-  let /(divisor: Number) -> Duration = this.inOwnUnit(this.canonical / Kex.Intrinsic.Fun.convertTo(divisor, Float).or(1.0))
-
-  # Returns the span's length without its sign.
-  #
-  # @return [Duration] the absolute span
-  #
-  # @example
-  #   (1.hour - 90.minute).abs.wholeMinutes   # => 30
-  let abs -> Duration = this.inOwnUnit(this.canonical < 0.0 then 0.0 - this.canonical else this.canonical)
-
-  # Returns +true+ when the span is exactly zero.
-  #
-  # @return [Bool] +true+ for a zero span
-  #
-  # @example
-  #   Duration.zero().zero?   # => true
-  let zero? -> Bool = this.canonical == 0.0
-
-  # Returns +true+ when the span points backwards.
-  #
-  # +until+ returns a negative span when the other moment is earlier, so this
-  # tells you which came first.
-  #
-  # @return [Bool] +true+ for a negative span
-  #
-  # @example
-  #   date.until(other).negative?   # => true when `other` is earlier
-  let negative? -> Bool = this.canonical < 0.0
-
-  # Returns +true+ when the span points forwards.
-  #
-  # @return [Bool] +true+ for a positive span
-  #
-  # @example
-  #   90.minute.positive?   # => true
-  let positive? -> Bool = this.canonical > 0.0
-
-  # Returns +true+ when this span is shorter than +other+.
-  #
-  # @param other [Duration] the span to compare against
-  # @return [Bool] +true+ when this span is shorter
-  #
-  # @example
-  #   30.minute.shorterThan?(1.hour)   # => true
-  #
-  # @example Enforcing a timeout
-  #   if started.until(DateTime.utcNow()).longerThan?(30.second)
-  #     IO.printError("timed out")
-  #   end
-  let shorterThan?(other: Duration) -> Bool = this.canonical < other.canonical
-
-  # Returns +true+ when this span is longer than +other+.
-  #
-  # @param other [Duration] the span to compare against
-  # @return [Bool] +true+ when this span is longer
-  #
-  # @example
-  #   90.minute.longerThan?(1.hour)   # => true
-  let longerThan?(other: Duration) -> Bool = this.canonical > other.canonical
-
-  # Returns the span's length in seconds, fraction included. +wholeSeconds+
-  # gives an Integer.
-  #
-  # @return [Float] the seconds
-  #
-  # @example
-  #   1.5.minute.seconds        # => 90.0
-  #   500.millisecond.seconds   # => 0.5
-  let seconds -> Float = this.canonical
+  # @return [Integer] the microseconds
+  let wholeMicroseconds -> Integer = this.wholeNanoseconds / 1000
 
   # Returns the whole milliseconds in the span, truncated toward zero.
   #
@@ -110,7 +205,7 @@ make Measure<Quantity.Time> do
   #
   # @example
   #   500.millisecond.wholeMilliseconds   # => 500
-  let wholeMilliseconds -> Integer = Time.truncatedBy(this.canonical, 0.001)
+  let wholeMilliseconds -> Integer = this.wholeNanoseconds / 1000000
 
   # Returns the whole seconds in the span, truncated toward zero.
   #
@@ -118,7 +213,7 @@ make Measure<Quantity.Time> do
   #
   # @example
   #   2.hour.wholeSeconds   # => 7200
-  let wholeSeconds -> Integer = Time.truncatedBy(this.canonical, 1.0)
+  let wholeSeconds -> Integer = this.wholeNanoseconds / 1000000000
 
   # Returns the whole minutes in the span, truncated toward zero.
   #
@@ -127,7 +222,7 @@ make Measure<Quantity.Time> do
   # @example
   #   90.minute.wholeMinutes   # => 90
   #   1.5.hour.wholeMinutes    # => 90
-  let wholeMinutes -> Integer = Time.truncatedBy(this.canonical, 60.0)
+  let wholeMinutes -> Integer = this.wholeNanoseconds / 60000000000
 
   # Returns the whole hours in the span, truncated toward zero, so a partial
   # hour does not count.
@@ -136,7 +231,7 @@ make Measure<Quantity.Time> do
   #
   # @example
   #   90.minute.wholeHours   # => 1
-  let wholeHours -> Integer = Time.truncatedBy(this.canonical, 3600.0)
+  let wholeHours -> Integer = this.wholeNanoseconds / 3600000000000
 
   # Returns the whole days in the span, truncated toward zero.
   #
@@ -148,7 +243,7 @@ make Measure<Quantity.Time> do
   # @example
   #   36.hour.wholeDays   # => 1
   #   2.week.wholeDays    # => 14
-  let wholeDays -> Integer = Time.truncatedBy(this.canonical, 86400.0)
+  let wholeDays -> Integer = this.wholeNanoseconds / 86400000000000
 
   # Returns the whole weeks in the span, truncated toward zero.
   #
@@ -156,11 +251,127 @@ make Measure<Quantity.Time> do
   #
   # @example
   #   14.day.wholeWeeks   # => 2
-  let wholeWeeks -> Integer = Time.truncatedBy(this.canonical, 604800.0)
+  let wholeWeeks -> Integer = this.wholeNanoseconds / 604800000000000
 
-  # Ordering a span against another by length is +compare+, which every
-  # +Measure+ has (units.kex): +90.minute.compare(60.minute)+ is +Greater+,
-  # and +spans.sort+ puts the shortest first.
+  # Returns the span's length in seconds, fraction included. +wholeSeconds+
+  # gives an Integer.
+  #
+  # @return [Float] the seconds
+  #
+  # @example
+  #   1.5.minute.seconds        # => 90.0
+  #   500.millisecond.seconds   # => 0.5
+  let seconds -> Float = this.wholeNanoseconds / 1000000000.0
+
+  # Returns the same span with its sign flipped.
+  #
+  # @return [Duration] the negated span
+  #
+  # @example
+  #   90.minute.negated.negative?   # => true
+  let negated -> Duration = this.inOwnUnit(0 - this.wholeNanoseconds)
+
+  # Returns the span's length without its sign.
+  #
+  # @return [Duration] the absolute span
+  #
+  # @example
+  #   (1.hour - 90.minute).abs.wholeMinutes   # => 30
+  let abs -> Duration = this.inOwnUnit(this.wholeNanoseconds.abs)
+
+  # Returns +true+ when the span is exactly zero.
+  #
+  # @return [Bool] +true+ for a zero span
+  #
+  # @example
+  #   Duration.zero().zero?   # => true
+  let zero? -> Bool = this.wholeNanoseconds == 0
+
+  # Returns +true+ when the span points backwards.
+  #
+  # +until+ returns a negative span when the other moment is earlier, so this
+  # tells you which came first.
+  #
+  # @return [Bool] +true+ for a negative span
+  #
+  # @example
+  #   date.until(other).negative?   # => true when `other` is earlier
+  let negative? -> Bool = this.wholeNanoseconds < 0
+
+  # Returns +true+ when the span points forwards.
+  #
+  # @return [Bool] +true+ for a positive span
+  #
+  # @example
+  #   90.minute.positive?   # => true
+  let positive? -> Bool = this.wholeNanoseconds > 0
+
+  # Multiplies the span by a plain number.
+  #
+  # The span must come first: write +1.day * 3+, not +3 * 1.day+. The result
+  # is rounded to the nearest nanosecond.
+  #
+  # @param factor [Number] the factor to multiply by
+  # @return [Duration] the scaled span
+  #
+  # @example
+  #   (90.minute * 2).wholeHours   # => 3
+  #   (1.day * 0.5).showValue      # => "0.5 d"
+  let *(factor: Number) -> Duration = this.inOwnUnit(nearestNanosecond(this.wholeNanoseconds * factor))
+
+  # Divides the span by a plain number.
+  #
+  # An Integer divisor truncates toward zero, as Integer +/+ does; a Float
+  # one rounds to the nearest nanosecond.
+  #
+  # @param divisor [Number] the number to divide by
+  # @return [Duration] the scaled span
+  #
+  # @example
+  #   (90.minute / 2).wholeMinutes   # => 45
+  let /(divisor: Number) -> Duration = this.inOwnUnit(nearestNanosecond(this.wholeNanoseconds / divisor))
+
+  # Returns the span in ISO 8601 form, in hours, minutes and seconds.
+  #
+  # Fractions of a second are written as a +Time+'s +iso+ writes them. A zero
+  # span is +PT0S+, and a negative one starts with +-+.
+  #
+  # String interpolation shows a span as every measure shows, as value and
+  # unit (+"90.0 s"+); +iso+ gives the standard form.
+  #
+  # @return [String] the ISO 8601 duration
+  #
+  # @example
+  #   90.minute.iso          # => "PT1H30M"
+  #   500.millisecond.iso    # => "PT0.500S"
+  #   (-2).second.iso        # => "-PT2S"
+  #   Duration.zero().iso    # => "PT0S"
+  iso :> String
+  let iso do
+    let total = this.wholeNanoseconds
+    let sign = total < 0 then "-" else ""
+    let span = total.abs
+    let hours = span / 3600000000000
+    let minutes = span.modulo(3600000000000) / 60000000000
+    let nanos = span.modulo(60000000000)
+    let fraction = Time.formatFraction(nanos.modulo(1000000000))
+    let secondsPart = (nanos == 0) then "" else "${nanos / 1000000000}${fraction}S"
+    let hoursPart = hours == 0 then "" else "${hours}H"
+    let minutesPart = minutes == 0 then "" else "${minutes}M"
+    let body = "${hoursPart}${minutesPart}${secondsPart}"
+    return "${sign}PT${body.empty? then "0S" else body}"
+  end
+
+  # Ordering spans by length is +compare+ and +<+, which every +Measure+ has
+  # (units.kex): +90.minute.compare(60.minute)+ is +Greater+, +30.minute <
+  # 1.hour+ is +true+, and +spans.sort+ puts the shortest first.
+
+  private do
+    # A nanosecond count as an Integer: a span's canonical value always is
+    # one, and a Float (from a fractional factor, or a Measure built by hand)
+    # is rounded to the nearest.
+    let nearestNanosecond(total: Number) -> Integer = Kex.Intrinsic.Number.round(total)
+  end
 end
 
 # Building elapsed spans, and UTC offsets.
@@ -196,35 +407,3 @@ module Duration do
   end
 end
 
-# A span's ISO 8601 form. String interpolation shows a span as every measure
-# shows, as value and unit (+"90.0 s"+); +iso+ gives the standard form.
-make Measure<Quantity.Time> do
-  # Returns the span in ISO 8601 form, in hours, minutes and seconds.
-  #
-  # Fractions of a second are written as a +Time+'s +iso+ writes them. A zero
-  # span is +PT0S+, and a negative one starts with +-+.
-  #
-  # @return [String] the ISO 8601 duration
-  #
-  # @example
-  #   90.minute.iso          # => "PT1H30M"
-  #   500.millisecond.iso    # => "PT0.500S"
-  #   (-2).second.iso        # => "-PT2S"
-  #   Duration.zero().iso     # => "PT0S"
-  iso :> String
-  let iso do
-    let total = this.wholeNanoseconds
-    let sign = total < 0 then "-" else ""
-    let span = total.abs
-    let hours = span / 3600000000000
-    let minutes = span.modulo(3600000000000) / 60000000000
-    let nanos = span.modulo(60000000000)
-    let fraction = Time.formatFraction(nanos.modulo(1000000000))
-    let secondsPart = (nanos == 0) then "" else "${nanos / 1000000000}${fraction}S"
-    let hoursPart = hours == 0 then "" else "${hours}H"
-    let minutesPart = minutes == 0 then "" else "${minutes}M"
-    let body = "${hoursPart}${minutesPart}${secondsPart}"
-    return "${sign}PT${body.empty? then "0S" else body}"
-  end
-
-end

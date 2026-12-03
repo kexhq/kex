@@ -188,7 +188,7 @@ auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
         // an after branch is a receive that blocks forever instead of
         // expiring, so it yields None like the walker does
         // (scheduler.hxx:115).
-        r.timeout = lower(*n.timeout);
+        r.timeout = lowerReceiveTimeout(*n.timeout);
         r.afterBody = n.afterBody ? lower(*n.afterBody) : lit(LitKind::None, "none");
     }
     auto e = std::make_unique<Expr>();
@@ -661,7 +661,7 @@ auto Lowering::lowerLoopBodyFrom(
             r.clauses.push_back(std::move(rc));
         }
         if (re->timeout) {
-            r.timeout = lower(*re->timeout);
+            r.timeout = lowerReceiveTimeout(*re->timeout);
             auto snap = subst;
             r.afterBody =
                 re->afterBody ? lowerLoopArmU(*re->afterBody, loopFn, mutVars, armEnd) : armEnd();

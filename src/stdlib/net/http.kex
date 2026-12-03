@@ -124,7 +124,8 @@ record PoolOptions do
   perOrigin : Integer = 8
   total : Integer = 128
   queuedRequests : Integer = 256
-  idleExpiryMilliseconds : Integer = 30000
+  # How long an idle pooled connection is kept before it is closed.
+  idleExpiry : Duration = 30.second
 end
 
 # Options owned by an explicit HTTP client.

@@ -1,0 +1,17 @@
+receive: Duration
+receive: Integer
+receive: Integer variable
+function: receive gave up after a Duration
+await Duration: Error(:timeout)
+await Integer: Error(:timeout)
+await in time: 42
+default timeout: 5000 ms
+within Duration: 2000 ms
+within Integer: 1500 ms
+call within Duration: 3
+call within Integer: 3
+sleep Duration: done
+sleep Integer: done
+run Duration: timed out after 300ms
+run Integer: timed out after 300ms
+run in time: in time

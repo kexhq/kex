@@ -83,4 +83,4 @@ prepare_path(Path,true)->case file:read_link_info(Path) of
     {ok,_}->error_value('UnsupportedOption',<<"removeStale refuses to remove a non-socket path">>);
     {error,R}->error_value('Backend',diag(R))
 end.
-timeout_ms(Seconds)->max(0,round(Seconds*1000)).
+timeout_ms(Nanos)->kex_intrinsic_time:nanos_ms(Nanos).

@@ -3499,19 +3499,19 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
                         }
-                        auto timeout = eval(*node.args[0]);
-                        auto* milliseconds = std::get_if<IntValue>(&timeout->data);
+                        const auto milliseconds = timeoutMilliseconds(eval(*node.args[0]));
                         if (!milliseconds) {
                             throw RuntimeError(
-                                "Server.within expects Integer milliseconds", expr.location);
+                                "Server.within expects a Duration or Integer milliseconds",
+                                expr.location);
                         }
-                        return Value::server(server->pid, server->scheduler, milliseconds->value);
+                        return Value::server(server->pid, server->scheduler, *milliseconds);
                     }
                     if (node.method == "process") {
                         return Value::process(server->pid, server->scheduler);
                     }
                     if (node.method == "timeout") {
-                        return Value::integer(server->timeoutMs);
+                        return durationFromMilliseconds(server->timeoutMs);
                     }
                     if (node.method == "link") {
                         server->scheduler->link(server->pid);
@@ -3551,8 +3551,8 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     for (const auto& [name, value] : node.namedArgs) {
                         if (name == "within") {
                             auto configured = value ? eval(*value) : Value::none();
-                            if (auto* ms = std::get_if<IntValue>(&configured->data)) {
-                                timeout = ms->value;
+                            if (const auto ms = timeoutMilliseconds(configured)) {
+                                timeout = *ms;
                             } else if (auto* atom = std::get_if<AtomValue>(&configured->data);
                                        atom && atom->name == "infinity") {
                                 timeout.reset();

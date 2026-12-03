@@ -553,6 +553,15 @@ auto isConcreteValue(const TypePtr& type) -> bool {
     return !std::holds_alternative<NeverType>(type->kind) && isFullyConcrete(type);
 }
 
+auto isDurationType(const TypePtr& type) -> bool {
+    const auto* named = type ? std::get_if<NamedType>(&type->kind) : nullptr;
+    if (!named || named->name != kex::names::kMeasureRecord || named->typeArgs.size() != 1) {
+        return false;
+    }
+    const auto* dimension = std::get_if<NamedType>(&named->typeArgs.front()->kind);
+    return dimension && dimension->name == kex::names::kTimeQuantityType;
+}
+
 auto isConcreteOrBound(const TypePtr& type) -> bool {
     return isConcreteValue(type) || std::holds_alternative<ConstrainedType>(type->kind);
 }

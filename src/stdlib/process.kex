@@ -94,9 +94,9 @@ record Server<X> do
   # The underlying typed process handle.
   process : Process<X>
 
-  # How long a call waits for a reply, in milliseconds. +within+ gives a copy
-  # of the handle with a different value.
-  timeout : Integer = 5000
+  # How long a call waits for a reply. +within+ gives a copy of the handle
+  # with a different value.
+  timeout : Duration = 5000.millisecond
 end
 
 # Spawning servers, running external commands, and operations on the calling
@@ -153,7 +153,7 @@ module Process do
   foul run(command, args) = Kex.Intrinsic.Process.run(command, args)
 
   # Runs an executable like +run+, and kills it if it is still running after
-  # +timeoutMs+ milliseconds.
+  # +timeout+.
   #
   # On timeout the child's process group gets SIGTERM, then SIGKILL after a
   # short grace period, so anything the child forked dies with it. The call
@@ -164,15 +164,27 @@ module Process do
   #
   # @param command [String] the executable to run
   # @param args [[String]] its arguments, one per element
-  # @param timeoutMs [Integer] milliseconds before the child is killed
+  # @param timeout [Duration] how long before the child is killed
   # @return [Result<ProcessResult, String>] the captured result, or why it
   #   could not start or that it timed out
   #
   # @example
-  #   match Process.run("sleep", ["30"], 300) do
+  #   match Process.run("sleep", ["30"], 300.millisecond) do
   #     Error(error) => IO.printLine(error)   # prints: timed out after 300ms
   #     Ok(result) => IO.printLine(result.exitCode)
   #   end
+  run : String -> [String] -> Duration -> Result<ProcessResult, String>
+  foul run(command, args, timeout) = Kex.Intrinsic.Process.run(command, args, timeout)
+
+  # Runs an executable like +run+ with a timeout of +timeoutMs+ milliseconds.
+  # The +Duration+ form above is the one to write; this one is kept for code
+  # that passes an Integer.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @param timeoutMs [Integer] milliseconds before the child is killed
+  # @return [Result<ProcessResult, String>] the captured result, or why it
+  #   could not start or that it timed out
   run : String -> [String] -> Integer -> Result<ProcessResult, String>
   foul run(command, args, timeoutMs) = Kex.Intrinsic.Process.run(command, args, timeoutMs)
 
@@ -425,19 +437,28 @@ make Process<X> do
 end
 
 make Server<X> do
-  # Returns a handle on the same server with a different call timeout, in
-  # milliseconds.
+  # Returns a handle on the same server with a different call timeout.
   #
   # The server and other handles on it are unchanged, so one slow call can be
   # given longer without affecting anyone else.
   #
-  # @param timeout [Integer] the call timeout in milliseconds
+  # An Integer is still accepted, as milliseconds, for code written before
+  # timeouts took a Duration.
+  #
+  # @param timeout [Duration] the call timeout
   # @return [Server<X>] a view of the server with that timeout
   #
   # @example Giving one call longer to answer
-  #   api.within(30000).rebuildIndex()
+  #   api.within(30.second).rebuildIndex()
+  within :> Duration -> Server<X>
   within :> Integer -> Server<X>
-  let within(timeout) = New { timeout: timeout }
+  let within(timeout) do
+    let span = match timeout do
+      milliseconds: Integer => milliseconds.millisecond
+      given: Duration => given
+    end
+    return New { timeout: span }
+  end
 
   # Links the calling process to the server. See +Process.link+.
   #
@@ -506,6 +527,14 @@ module Task do
   sleep : Duration -> Void
   foul sleep(duration) = Kex.Intrinsic.Task.sleep(duration)
 
+  # Suspends the calling process for +milliseconds+. The +Duration+ form above
+  # is the one to write; this one is kept for code that passes an Integer.
+  #
+  # @param milliseconds [Integer] how long to sleep, in milliseconds
+  # @return [Void]
+  sleep : Integer -> Void
+  foul sleep(milliseconds) = Kex.Intrinsic.Task.sleep(milliseconds)
+
   # Runs +f+ in a new process and returns a handle on its result.
   #
   # The block starts at once. To run several pieces of work at the same time,
@@ -554,17 +583,26 @@ make Task<X> do
   await :> Result<X, Any>
   let await = Kex.Intrinsic.Process.await(this, :infinity)
 
-  # Waits for the task's result, giving up after +timeout+ milliseconds.
+  # Waits for the task's result, giving up after +timeout+.
   #
   # Returns +Error(:timeout)+ if the task has not finished in time. The task
   # keeps running.
   #
-  # @param timeout [Integer] how long to wait, in milliseconds
+  # @param timeout [Duration] how long to wait
   # @return [Result<X, Any>] the result or failure reason
   #
   # @example
   #   let t = Task.start do Task.sleep(2.second) end
-  #   t.await(100)   # => Error(:timeout)
+  #   t.await(100.millisecond)   # => Error(:timeout)
+  await :> Duration -> Result<X, Any>
+  let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
+
+  # Waits for the task's result, giving up after +timeout+ milliseconds. The
+  # +Duration+ form above is the one to write; this one is kept for code that
+  # passes an Integer.
+  #
+  # @param timeout [Integer] how long to wait, in milliseconds
+  # @return [Result<X, Any>] the result or failure reason
   await :> Integer -> Result<X, Any>
   let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
 end

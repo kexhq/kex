@@ -298,7 +298,7 @@ end
 private do
   let byteThreshold(measure: Measure<D>) -> Float do
     assert(measure.kind == :data, "Byte counts require a data-size threshold")
-    return measure.canonical
+    return measure.canonical * 1.0
   end
 
   let amount(value) = Kex.Intrinsic.Fun.convertTo(value, Float).or(0.0)

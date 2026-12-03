@@ -8,9 +8,11 @@
 %% left until then, so a server sending a byte at a time cannot hold a
 %% request open past `timeout` (kexhq/kex#484).
 
-open({'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued, Idle}, Request})
+open({'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued,
+                                  {'Measure', IdleNanos, _, _}}, Request})
   when is_integer(PerOrigin), PerOrigin > 0, is_integer(Total), Total > 0,
-       is_integer(Queued), Queued >= 0, is_integer(Idle), Idle >= 0 ->
+       is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0 ->
+    Idle = kex_intrinsic_time:nanos_ms(IdleNanos),
     case request_limits(Request) of
         {ok, Defaults} ->
             Pid = spawn(fun() -> loop(#{}, Total, Idle, 0, 0, Defaults) end),
@@ -321,7 +323,8 @@ recv({tls, S}, Count, Timeout) -> ssl:recv(S, Count, Timeout).
 transport_close({tcp, S}) -> gen_tcp:close(S); transport_close({tls, S}) -> ssl:close(S).
 remaining(#{deadline := Deadline}) ->
     max(0, Deadline - erlang:monotonic_time(millisecond)).
-milliseconds(Seconds) -> max(1, round(Seconds * 1000)).
+%% A Duration's Integer nanoseconds as milliseconds, at least one.
+milliseconds(Nanos) -> max(1, kex_intrinsic_time:nanos_ms(Nanos)).
 bool_int(true) -> 1; bool_int(false) -> 0.
 call(Pid, Message, Timeout) ->
     case is_process_alive(Pid) of

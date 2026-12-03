@@ -2784,7 +2784,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                    atom->literal == "infinity";
                         }();
                         if (!infinity && !containsOpenType(resolved) &&
-                            !typesEqual(resolved, Type::integer())) {
+                            !typesEqual(resolved, Type::integer()) && !isDurationType(resolved)) {
                             error(
                                 diag::Code::WithinNotMilliseconds,
                                 arg ? arg->location : expr.location,
@@ -3332,12 +3332,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     popScope();
                 }
-                // `after timeout:` waits a number of milliseconds: anything else
+                // `after timeout:` waits a Duration or Integer milliseconds: anything else
                 // (`Just(70)`, `"kex"`) checked clean, then BEAM raised
                 // `timeout_value` and the walker never woke.
                 if (node.timeout && *node.timeout) {
                     if (const auto waited = resolve(inferExpr(**node.timeout));
-                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer())) {
+                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer()) &&
+                        !isDurationType(waited)) {
                         error(
                             diag::Code::AfterTimeoutNotInteger, (*node.timeout)->location,
                             {{"type", typeToString(waited)}});

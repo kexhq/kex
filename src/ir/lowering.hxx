@@ -578,6 +578,10 @@ struct Lowering {
     static auto foulKey(const std::string& mod, const std::string& fn, int arity) -> std::string;
 
     auto callE(std::string mod, std::string fn, int arity, std::vector<ExprPtr> args) -> ExprPtr;
+    // A receive's `after timeout:` value as the milliseconds Core Erlang waits:
+    // an Integer literal as it is, anything else (a Duration, an Integer
+    // variable, `:infinity`) through `kex_intrinsic_time:timeout_ms`.
+    auto lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr;
     auto intrin(Op op, std::vector<ExprPtr> args) -> ExprPtr;
 
     auto withTestSummary(ExprPtr body) -> ExprPtr;

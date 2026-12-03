@@ -90,8 +90,8 @@ main do
   let task1 = Task.start { fetchUser(id) }
   let task2 = Task.start { fetchPosts(id) }
 
-  let user  = task1.await(timeout: 5000)
-  let posts = task2.await(timeout: 5000)
+  let user  = task1.await(timeout: 5.second)
+  let posts = task2.await(timeout: 5.second)
   # `await` returns Result<User, TaskError> / Result<[Post], TaskError> —
   # handle with match or into rather than short-circuiting syntax.
 end
@@ -138,7 +138,7 @@ The timeout belongs to the `after` clause it governs:
 ```kex
 receive do
   msg => handle(msg)
-after timeout: 5000
+after timeout: 5.second
   handleTimeout()
 end
 ```
@@ -149,15 +149,16 @@ body runs to the receive's own `end` — there is no second block to close.
 A receive with no clauses and only an `after` is how a process waits:
 
 ```kex
-foul sleep(ms: Int) do
+foul pause(span: Duration) do
   receive do
-  after timeout: ms
+  after timeout: span
   end
 end
 ```
 
-`after timeout: 0` polls the mailbox without blocking, and a receive with no
-`after` blocks until a message matches.
+The timeout is a `Duration`; Integer milliseconds are still accepted.
+`after timeout: 0.second` polls the mailbox without blocking, and a receive
+with no `after` blocks until a message matches.
 
 ## Hot Code Reload
 

@@ -32,9 +32,10 @@
 run(Command, Args) ->
     run_with(Command, Args, infinity).
 
-%% Time-budgeted run: the child is killed when `TimeoutMs` milliseconds pass
-%% with it still running, and the call answers a timeout Error rather than
-%% the child's output. The budget bounds the whole call.
+%% Time-budgeted run: the child is killed when `TimeoutMs` (a Duration or
+%% Integer milliseconds) passes with it still running, and the call answers
+%% a timeout Error rather than the child's output. The budget bounds the
+%% whole call.
 run(Command, Args, TimeoutMs) ->
     case normalize_timeout(TimeoutMs) of
         {ok, Timeout} -> run_with(Command, Args, Timeout);
@@ -43,8 +44,10 @@ run(Command, Args, TimeoutMs) ->
 
 normalize_timeout(N) when is_integer(N), N >= 0 -> {ok, N};
 normalize_timeout(N) when is_integer(N) -> {ok, 0};
+normalize_timeout({'Measure', Nanos, _, {'UnitDefinition', _, time, _}}) when is_integer(Nanos) ->
+    {ok, kex_intrinsic_time:nanos_ms(Nanos)};
 normalize_timeout(_) ->
-    {error, <<"Process.run timeout must be an integer number of milliseconds">>}.
+    {error, <<"Process.run timeout must be a Duration or Integer milliseconds">>}.
 
 run_with(Command, Args, Timeout) ->
     case os:find_executable(unicode:characters_to_list(Command)) of
@@ -397,10 +400,11 @@ collect_port(Port, Chunks, Deadline) ->
 %% pid.alive?() — check if the process is currently alive.
 'alive?'(Pid) -> erlang:is_process_alive(Pid).
 
-%% task.await(timeout) — await a task's result. The timeout is in milliseconds;
+%% task.await(timeout) — await a task's result. The timeout is a Duration or
+%% Integer milliseconds;
 %% defaults to 'infinity' in Core Erlang's receive-after construct. Returns
 %% {'Just', Value} on the normal 'kex_result' message, or 'None' on timeout.
-'await'(Task, Timeout) -> kex_task:await(Task, Timeout).
+'await'(Task, Timeout) -> kex_task:await(Task, kex_intrinsic_time:timeout_ms(Timeout)).
 
 %% ref.demonitor() — stop monitoring. The receiver is the reference returned
 %% by pid.monitor(). Returns 'true'.
@@ -430,12 +434,13 @@ spawn(State) ->
 
 'spawnServing'(State, Module, Slots) ->
     case gen_server:start_link(?MODULE, {State, Module, Slots}, []) of
-        {ok, Pid} -> {'Server', Pid, 5000};
+        {ok, Pid} -> {'Server', Pid, kex_intrinsic_time:milliseconds(5000)};
         {error, Reason} -> erlang:error(Reason)
     end.
 
 server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
-    Effective = case Timeout of default -> DefaultTimeout; _ -> Timeout end,
+    Effective = kex_intrinsic_time:timeout_ms(
+                  case Timeout of default -> DefaultTimeout; _ -> Timeout end),
     Request = list_to_tuple([Method | Args]),
     try gen_server:call(Pid, Request, Effective) of
         Reply -> {'Ok', Reply}

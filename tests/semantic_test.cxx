@@ -2022,8 +2022,8 @@ int main() {
             assertTrue(noErrors(
                 "main do\n"
                 "  let measure: Duration = 2.5.second\n"
-                "  let duration: Duration = (measure.canonical).second\n"
-                "  let converted: Result<Duration, String> = measure.convert(Millisecond)\n"
+                "  let duration: Duration = measure.wholeSeconds.second\n"
+                "  let converted: Result<Duration, String> = measure.convertTo(Millisecond)\n"
                 "end\n"));
         });
 

@@ -408,6 +408,9 @@ auto containsTypeVariable(const TypePtr& type) -> bool;
 // The type of a value an expression actually answers: fully concrete, and
 // not Never (which answers nothing).
 auto isConcreteValue(const TypePtr& type) -> bool;
+// A Duration: a time Measure, `Measure<Quantity.Time>`. Timeouts take one or
+// Integer milliseconds.
+auto isDurationType(const TypePtr& type) -> bool;
 // A type a contract holds a value to: a concrete one, or a bare trait bound
 // (`area :> Float` takes any Float, never a String).
 auto isConcreteOrBound(const TypePtr& type) -> bool;

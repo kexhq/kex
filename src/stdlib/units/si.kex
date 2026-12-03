@@ -324,90 +324,69 @@ end
 # Each is declared with the dimension of its result, so the checker knows
 # that +2.newton * 3.meter+ is a +Measure<Quantity.Energy>+. A product with no
 # dimension declared here, such as +2.meter * 3.second+, is a type error.
-# +times+ and +per+ are the named forms of +*+ and +/+. A dimension of your
-# own declares its products the same way, in its own module.
+# A dimension of your own declares its products the same way, in its own
+# module.
 #
 # @example
 #   (2.newton * 3.meter).to(String)         # => Just("6.0 J")
 #   (100.meter / 10.second).to(String)      # => Just("10.0 m/s")
-#   100.meter.per(10.second).to(String)     # => Just("10.0 m/s")
 #   (12.volt * 2.ampere).to(String)         # => Just("24.0 W")
 #   (40.meter * 51.meter).to(String)        # => Just("2040.0 m^2")
 #   (2.meter * (3.meter * 4.meter)).to(String)   # => Just("24.0 m^3")
 make Measure<Quantity.Mass> do
   let *(other: Measure<Quantity.Acceleration>) -> Measure<Quantity.Force> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Acceleration>) -> Measure<Quantity.Force> = this * other
 end
 
 make Measure<Quantity.Acceleration> do
   let *(other: Measure<Quantity.Mass>) -> Measure<Quantity.Force> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Mass>) -> Measure<Quantity.Force> = this * other
 end
 
 make Measure<Quantity.Force> do
   let *(other: Measure<Quantity.Length>) -> Measure<Quantity.Energy> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Length>) -> Measure<Quantity.Energy> = this * other
   let /(other: Measure<Quantity.Length>) -> Measure<Quantity.Pressure> = divideMeasures(this, other)
-  let per(other: Measure<Quantity.Length>) -> Measure<Quantity.Pressure> = this / other
 end
 
 make Measure<Quantity.Length> do
   let *(other: Measure<Quantity.Force>) -> Measure<Quantity.Energy> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Force>) -> Measure<Quantity.Energy> = this * other
   let *(other: Measure<Quantity.Length>) -> Measure<Quantity.Area> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Length>) -> Measure<Quantity.Area> = this * other
   let *(other: Measure<Quantity.Area>) -> Measure<Quantity.Volume> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Area>) -> Measure<Quantity.Volume> = this * other
   let /(other: Measure<Quantity.Time>) -> Measure<Quantity.Speed> = divideMeasures(this, other)
-  let per(other: Measure<Quantity.Time>) -> Measure<Quantity.Speed> = this / other
 end
 
 make Measure<Quantity.Area> do
   let *(other: Measure<Quantity.Length>) -> Measure<Quantity.Volume> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Length>) -> Measure<Quantity.Volume> = this * other
 end
 
 make Measure<Quantity.Speed> do
   let /(other: Measure<Quantity.Time>) -> Measure<Quantity.Acceleration> = divideMeasures(this, other)
-  let per(other: Measure<Quantity.Time>) -> Measure<Quantity.Acceleration> = this / other
 end
 
 make Measure<Quantity.Voltage> do
   let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Power> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Current>) -> Measure<Quantity.Power> = this * other
   let /(other: Measure<Quantity.Current>) -> Measure<Quantity.Resistance> = divideMeasures(this, other)
-  let per(other: Measure<Quantity.Current>) -> Measure<Quantity.Resistance> = this / other
 end
 
 make Measure<Quantity.Current> do
   let *(other: Measure<Quantity.Voltage>) -> Measure<Quantity.Power> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Voltage>) -> Measure<Quantity.Power> = this * other
   let *(other: Measure<Quantity.Resistance>) -> Measure<Quantity.Voltage> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Resistance>) -> Measure<Quantity.Voltage> = this * other
   let *(other: Measure<Quantity.Time>) -> Measure<Quantity.Charge> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Time>) -> Measure<Quantity.Charge> = this * other
 end
 
 make Measure<Quantity.Resistance> do
   let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Voltage> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Current>) -> Measure<Quantity.Voltage> = this * other
 end
 
 make Measure<Quantity.Power> do
   let *(other: Measure<Quantity.Time>) -> Measure<Quantity.Energy> = multiplyMeasures(this, other)
-  let times(other: Measure<Quantity.Time>) -> Measure<Quantity.Energy> = this * other
 end
 
 make Measure<Quantity.Time> do
   let *(other: Measure<Quantity.Power>) -> Measure<Quantity.Energy> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Power>) -> Measure<Quantity.Energy> = this * other
   let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Charge> = multiplyMeasures(other, this)
-  let times(other: Measure<Quantity.Current>) -> Measure<Quantity.Charge> = this * other
 end
 
 make Measure<Quantity.Energy> do
   let /(other: Measure<Quantity.Time>) -> Measure<Quantity.Power> = divideMeasures(this, other)
-  let per(other: Measure<Quantity.Time>) -> Measure<Quantity.Power> = this / other
 end
 
 private do
@@ -474,13 +453,20 @@ private do
   let multiplyMeasures(left, right) do
     let kind = productKind(left.kind, right.kind)
     let symbol = productSymbol(kind, left.symbol, right.symbol)
-    return derived(left.canonical * right.canonical, kind, symbol)
+    return derived(siValue(left) * siValue(right), kind, symbol)
   end
 
   let divideMeasures(left, right) do
     let kind = quotientKind(left.kind, right.kind)
     let symbol = quotientSymbol(kind, left.symbol, right.symbol)
-    return derived(left.canonical / right.canonical, kind, symbol)
+    return derived(siValue(left) / siValue(right), kind, symbol)
+  end
+
+  # A measure's value in its SI base unit: seconds for time, whose canonical
+  # value is Integer nanoseconds, and the canonical value for the rest.
+  let siValue(measure) -> Float do
+    let canonical: Float = measure.canonical * 1.0
+    return measure.kind == :time then canonical / 1000000000.0 else canonical
   end
 
   let derived(value, kind, symbol) = Measure {

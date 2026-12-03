@@ -366,13 +366,12 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   #   started.until(DateTime.utcNow()).wholeSeconds
   #
   # @example Enforcing a deadline
-  #   if started.until(DateTime.utcNow()).longerThan?(30.second)
+  #   if started.until(DateTime.utcNow()) > 30.second
   #     IO.printError("timed out")
   #   end
   let until(other: DateTime) -> Duration do
-    let whole = (other.epochSeconds - this.epochSeconds) * 1.0
-    let fraction = (other.time.nanosecond - this.time.nanosecond) / 1000000000.0
-    return (whole + fraction).second
+    let seconds = other.epochSeconds - this.epochSeconds
+    return 0.second.inOwnUnit(seconds * 1000000000 + other.time.nanosecond - this.time.nanosecond)
   end
 
   # Returns +true+ when this instant is earlier than +other+, whatever offsets

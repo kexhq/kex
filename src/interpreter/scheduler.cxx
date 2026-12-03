@@ -685,8 +685,9 @@ auto Scheduler::blockingReceive(const ast::ReceiveExpr& expr) -> ValuePtr {
     std::optional<std::chrono::steady_clock::time_point> deadline;
     if (expr.timeout) {
         auto timeoutVal = m_evaluator.eval(**expr.timeout);
-        if (auto* iv = std::get_if<IntValue>(&timeoutVal->data)) {
-            deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(iv->value);
+        // Integer milliseconds or a Duration.
+        if (const auto ms = timeoutMilliseconds(timeoutVal)) {
+            deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(*ms);
         }
         // Anything else (e.g. an `:infinity` atom) — no deadline, blocks
         // forever, same as `after` being absent entirely.
