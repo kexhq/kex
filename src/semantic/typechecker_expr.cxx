@@ -8468,8 +8468,13 @@ auto TypeChecker::checkCallCore(
     // meaningfully checked against any signature here — reporting a
     // mismatch against the wrong (imported or unrelated) candidate would be
     // actively misleading, so bail out rather than guess.
+    //
+    // In a trait's default, though, `This` is the default's own type, `this`
+    // has it, and a generic parameter takes it like any type: bailing out
+    // there left `others.reduce(this) { ... }` undecided, which the checker
+    // passed and the BEAM could not lower.
     for (const auto& argType : argTypes) {
-        if (isThisPlaceholder(argType) && !answeredByRequirement) {
+        if (isThisPlaceholder(argType) && !answeredByRequirement && !m_currentTrait) {
             return Type::unknown();
         }
     }
