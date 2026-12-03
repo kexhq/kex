@@ -1,0 +1,8 @@
+spec/error_nested_stdlib_make_needs_using.kex:9:20: [KEXET-0415]: Error, `<` is not defined for Integer and Measure<Quantity.Length>
+  |
+9 |   IO.printLine(5 < 1.meter)
+  |                ^^^^^^^^^^^
+spec/error_nested_stdlib_make_needs_using.kex:10:16: [KEXET-0148]: Error, undefined name: `Set`. `Data.Set` is not imported here
+   |
+10 |   IO.printLine(Set.from([1]).count)
+   |                ^^^

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <sstream>
@@ -147,7 +148,13 @@ inline auto preludeManifestPath(const std::filesystem::path& root)
     return std::nullopt;
 }
 
-inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vector<std::string> {
+// The prelude's sources by compilation tier, as `root`'s `prelude.kex` lists
+// them. A tier is a run of `using` lines, and a blank line ends it; comment
+// lines are skipped and end nothing. The tiers compile one after another, each
+// in the order the manifest lists it, so the manifest alone says what the
+// prelude holds and in what order.
+inline auto preludeTiersFromRoot(const std::filesystem::path& root)
+    -> std::vector<std::vector<std::string>> {
     auto manifest = preludeManifestPath(root);
     if (!manifest) {
         return {};
@@ -157,14 +164,20 @@ inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vect
     if (!input) {
         throw std::runtime_error("cannot read prelude manifest: " + manifest->string());
     }
-    std::vector<std::string> files;
+    std::vector<std::vector<std::string>> tiers(1);
     std::unordered_set<std::string> importedModules;
     std::string line;
     size_t lineNumber = 0;
     while (std::getline(input, line)) {
         ++lineNumber;
-        const auto first = line.find_first_not_of(" \t");
-        if (first == std::string::npos || line[first] == '#') {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos) {
+            if (!tiers.back().empty()) {
+                tiers.emplace_back();
+            }
+            continue;
+        }
+        if (line[first] == '#') {
             continue;
         }
         constexpr std::string_view prefix = "using ";
@@ -207,20 +220,48 @@ inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vect
                 "prelude imports missing standard-library source: " + module + " (" +
                 source.string() + ")");
         }
-        files.push_back(source.string());
+        tiers.back().push_back(source.string());
+    }
+    if (tiers.back().empty()) {
+        tiers.pop_back();
+    }
+    return tiers;
+}
+
+// The prelude's sources in manifest order, which is their compilation order:
+// tier after tier.
+inline auto preludeFilesFromRoot(const std::filesystem::path& root) -> std::vector<std::string> {
+    std::vector<std::string> files;
+    for (auto& tier : preludeTiersFromRoot(root)) {
+        files.insert(
+            files.end(), std::make_move_iterator(tier.begin()),
+            std::make_move_iterator(tier.end()));
     }
     return files;
 }
 
-// Returns the sources imported by the first available `prelude.kex` manifest.
-// Manifest order is preserved because it is the declaration order users see.
-inline auto preludeSourceFiles() -> std::vector<std::string> {
+// The standard library's root: the directory holding the first available
+// `prelude.kex`. Every stdlib source lives under it, at any depth.
+inline auto standardLibraryRoot() -> std::optional<std::filesystem::path> {
     for (const auto& root : standardLibraryRootCandidates()) {
         if (preludeManifestPath(root)) {
-            return preludeFilesFromRoot(root);
+            return root;
         }
     }
-    return {};
+    return std::nullopt;
+}
+
+// Returns the sources imported by the first available `prelude.kex` manifest,
+// in manifest order.
+inline auto preludeSourceFiles() -> std::vector<std::string> {
+    const auto root = standardLibraryRoot();
+    return root ? preludeFilesFromRoot(*root) : std::vector<std::string>{};
+}
+
+// The same sources grouped by tier (preludeTiersFromRoot).
+inline auto preludeSourceTiers() -> std::vector<std::vector<std::string>> {
+    const auto root = standardLibraryRoot();
+    return root ? preludeTiersFromRoot(*root) : std::vector<std::vector<std::string>>{};
 }
 
 // Returns the first available opt-in standard-library source set. This mirrors
@@ -259,31 +300,36 @@ inline auto standardLibrarySourceFiles() -> std::vector<std::string> {
     return files;
 }
 
-// The opt-in stdlib modules beside the prelude sources in `root`: what one
+// Whether `file` lies under the directory `root`, at any depth.
+inline auto isUnderDirectory(const std::filesystem::path& file, const std::filesystem::path& root)
+    -> bool {
+    const auto relative = file.lexically_normal().lexically_relative(root.lexically_normal());
+    return !relative.empty() && *relative.begin() != ".." && *relative.begin() != ".";
+}
+
+// The opt-in stdlib modules under `root`, nested ones included: what one
 // checked stdlib program holds after the tier-ordered prelude. BEAM's prelude
 // build and the walker's prelude check both read it.
 inline auto optInStdlibSources(const std::filesystem::path& root) -> std::vector<std::string> {
     auto files = standardLibrarySourceFiles();
-    std::erase_if(
-        files, [&](const auto& file) { return std::filesystem::path(file).parent_path() != root; });
+    std::erase_if(files, [&](const auto& file) { return !isUnderDirectory(file, root); });
     return files;
 }
 
 // Sources compiled into the installed stdlib artifact: the manifest-selected
-// prelude plus opt-in modules stored directly at the stdlib root. Nested
-// library modules remain independently loadable source dependencies.
+// prelude, then every opt-in module under the stdlib root, nested or not.
 inline auto standardLibraryArtifactSourceFiles() -> std::vector<std::string> {
     static const std::vector<std::string> files = [] {
-        auto result = preludeSourceFiles();
+        const auto root = standardLibraryRoot();
+        if (!root) {
+            return std::vector<std::string>{};
+        }
+        auto result = preludeFilesFromRoot(*root);
         if (result.empty()) {
             return result;
         }
-        const auto root = std::filesystem::path(result.front()).parent_path();
-        for (const auto& source : standardLibrarySourceFiles()) {
-            if (std::filesystem::path(source).parent_path() == root) {
-                result.push_back(source);
-            }
-        }
+        auto optIn = optInStdlibSources(*root);
+        result.insert(result.end(), optIn.begin(), optIn.end());
         return result;
     }();
     return files;

@@ -227,6 +227,7 @@ auto lowerProgram(
             const auto arity = std::to_string(fd.clauses[0].params.size());
             if (!fd.isFoul) {
                 L.pureFnArities.insert(fd.name + "/" + arity);
+                L.ownPureArities.insert(fd.name + "/" + arity);
             } else {
                 L.topLevelFoulArities.insert(fd.name + "/" + arity);
             }
@@ -364,6 +365,9 @@ auto lowerProgram(
                 L.definedFnArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
                 if (!fd->isFoul) {
                     L.pureFnArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
+                    L.ownPureArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
+                } else {
+                    L.foulMakeArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
                 }
                 if (!fd->clauses.empty()) {
                     // A make-block method reaches its receiver one of two ways:
@@ -1387,6 +1391,30 @@ auto lowerProgram(
                 owners.push_back(owner);
             }
         }
+        // An implementation taking trait dictionaries is called at its source
+        // arity too, through the wrapper makeDictionaryWrapper gives it
+        // (`convertTo/Measure`/2 building the `Unit` dictionary for /3). Where
+        // another owner has a dispatcher at that arity, it routes this owner
+        // there as well: that dispatcher takes the name the plain wrapper
+        // would have had, and with Units.Dynamic's `convertTo` compiled into
+        // the stdlib, `measure.convertTo(unit)` ended at "undefined function".
+        for (const auto& fn : mod.functions) {
+            if (fn.dictionaryTraits.empty() || fn.name.rfind(prefix, 0) != 0) {
+                continue;
+            }
+            const int sourceArity = fn.arity - static_cast<int>(fn.dictionaryTraits.size());
+            const auto suffix = fn.name.substr(prefix.size());
+            if (suffix.find(',') != std::string::npos) {
+                continue;
+            }
+            auto others = ownersByArity.find(sourceArity);
+            if (others == ownersByArity.end() || others->second.empty() ||
+                std::find(others->second.begin(), others->second.end(), suffix) !=
+                    others->second.end()) {
+                continue;
+            }
+            others->second.push_back(suffix);
+        }
         for (const auto& [arity, owners] : ownersByArity) {
             if (arity < 1 || owners.empty()) {
                 continue;
@@ -1837,7 +1865,7 @@ auto lowerProgram(
 
 auto lowerProgramTiered(
     const ast::Program& prog,
-    const std::array<size_t, 5>& tierBounds,
+    const std::vector<size_t>& tierBounds,
     const std::string& fileStem,
     const LowerContext& context) -> Module {
     // The prelude still lowers as one merged module, so the output is
@@ -1845,12 +1873,12 @@ auto lowerProgramTiered(
     // The bounds only validate the tier partition for now; they become
     // load-bearing when tiers compile to separate units and cross-tier
     // receiver calls must route through imported interfaces.
-    for (size_t t = 0; t < 4; t++) {
+    for (size_t t = 0; t + 1 < tierBounds.size(); t++) {
         if (tierBounds[t] > tierBounds[t + 1]) {
             throw LowerError(diag::Code::NonMonotonicTierBounds);
         }
     }
-    if (tierBounds[4] != prog.items.size()) {
+    if (tierBounds.empty() || tierBounds.back() != prog.items.size()) {
         throw LowerError(diag::Code::TierBoundsIncomplete);
     }
     return lowerProgram(prog, fileStem, context);

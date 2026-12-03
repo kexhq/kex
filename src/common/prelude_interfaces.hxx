@@ -28,16 +28,28 @@
 
 namespace kex {
 
-inline auto preludeSourceHash(const std::vector<std::string>& files) -> kex::beam::Hash128 {
-    auto canonicalFiles = files;
-    std::sort(
-        canonicalFiles.begin(), canonicalFiles.end(), [](const auto& left, const auto& right) {
-            return std::filesystem::path(left).filename().string() <
-                   std::filesystem::path(right).filename().string();
-        });
+// The digest of the stdlib sources `files`, all under `root`, that the
+// artifact records and a load checks. Each file is named by its path under the
+// root (`net/http/web_socket.kex`), so two nested files of one name stay
+// apart, and the manifest is hashed too: it decides the compilation order.
+inline auto
+preludeSourceHash(const std::vector<std::string>& files, const std::filesystem::path& root)
+    -> kex::beam::Hash128 {
+    std::vector<std::pair<std::string, std::string>> named; // name under root, path
+    for (const auto& file : files) {
+        named.emplace_back(
+            std::filesystem::path(file)
+                .lexically_normal()
+                .lexically_relative(root.lexically_normal())
+                .generic_string(),
+            file);
+    }
+    if (const auto manifest = preludeManifestPath(root)) {
+        named.emplace_back("prelude.kex", manifest->string());
+    }
+    std::sort(named.begin(), named.end());
     std::vector<uint8_t> bytes;
-    for (const auto& file : canonicalFiles) {
-        const auto name = std::filesystem::path(file).filename().string();
+    for (const auto& [name, file] : named) {
         bytes.insert(bytes.end(), name.begin(), name.end());
         bytes.push_back(0);
         const auto contents = readFileBytes(file);
@@ -80,7 +92,8 @@ inline auto preludeRegistry(const std::string& runtimeDir) -> const kex::beam::K
             std::find_if(unit->modules.begin(), unit->modules.end(), [](const auto& module) {
                 return module.chunk.metadata.role == kex::beam::KexiModuleRole::Entry;
             });
-        if (entry == unit->modules.end() || entry->chunk.sourceHash != preludeSourceHash(files)) {
+        if (entry == unit->modules.end() ||
+            entry->chunk.sourceHash != preludeSourceHash(files, *standardLibraryRoot())) {
             throw std::runtime_error(
                 "invalid prebuilt standard library: source digest mismatch — "
                 "rebuild the stdlib artifacts");
