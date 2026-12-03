@@ -110,7 +110,7 @@ open(Address, Port, Router, MaximumHandlers, Backlog, Grace) ->
                               MaximumHandlers, Backlog) end),
     receive
         {Ref, ok, Endpoint} -> {'Ok', {'Net.HTTP.Server.Running', Pid, Endpoint, Grace}};
-        {Ref, error, Reason} -> net_error('Connect', diagnostic(Reason))
+        {Ref, error, Reason} -> net_error(kex_intrinsic_net:failure_kind('Connect', Reason), diagnostic(Reason))
     after 11000 ->
         exit(Pid, kill), net_error('Timeout', <<"HTTP server bind timed out">>)
     end.
@@ -545,5 +545,5 @@ reason(_) -> <<"Response">>.
 join_methods(Methods) -> iolist_to_binary(lists:join(<<", ">>, Methods)).
 parse_address(Host) -> case inet:parse_address(binary_to_list(Host)) of {ok, A} -> {ok, A}; _ -> {error, <<"server endpoint must contain an IP address">>} end.
 address_text(Address) -> list_to_binary(inet:ntoa(Address)).
-diagnostic(Value) -> unicode:characters_to_binary(io_lib:format("~p", [Value])).
+diagnostic(Value) -> kex_intrinsic_net:failure_message(Value).
 net_error(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'HTTPServer', Message, 'None', 'None'}}.
