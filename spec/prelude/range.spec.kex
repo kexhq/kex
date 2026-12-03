@@ -64,8 +64,8 @@ describe("Range — Enumerable via reduce") do
     assert((1..3).into { |n| [n, n * 10] } == [1, 10, 2, 20, 3, 30])
   end
 
-  it("collect works on ranges") do
-    let result = (1..5).collect { |n| n.even? then Just(n) else None }
+  it("filterMap works on ranges") do
+    let result = (1..5).filterMap { |n| n.even? then Just(n) else None }
     assert(result == [2, 4])
   end
 end

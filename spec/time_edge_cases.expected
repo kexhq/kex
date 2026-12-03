@@ -1,0 +1,17 @@
+tomorrow 2027-01-01 yesterday 2026-02-28
+module functions still read the clock: true
+2026-7-30 14:3:5.250000000
+epochNanos 1785412985250000000
+epochNanos() reads the clock: true
+message: not a calendar date: 2026-2-30
+as Errorable: cannot parse as a date/time: nope
+iso -0005-01-01
+parsed back -5
+instant -0005-01-01T00:00:00Z
+pattern -0005-01-01
+still rejects Error(InvalidFormat("-5-01-01"))
+carried 00:00:12
+borrowed 00:00:09.500
+wrapped 00:00:00.500
+round trip true
+ZH_SG dd/MM/yyyy

@@ -43,7 +43,7 @@ auto typesExactlyEqual(const TypePtr& a, const TypePtr& b) -> bool {
             if constexpr (std::is_same_v<AT, PrimitiveType>) {
                 return at.kind == bt->kind && at.literal == bt->literal;
             } else if constexpr (std::is_same_v<AT, SizedIntType>) {
-                return at.bits == bt->bits && at.isSigned == bt->isSigned;
+                return at.bits == bt->bits && at.isSigned == bt->isSigned && at.byte == bt->byte;
             } else if constexpr (std::is_same_v<AT, SizedFloatType>) {
                 return at.bits == bt->bits;
             } else if constexpr (std::is_same_v<AT, NamedType>) {
@@ -401,6 +401,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
         Type::voidType(),
         Type::int32(),
         Type::uint8(),
+        Type::byte(),
         Type::float32(),
         Type::float64(),
         Type::named("Result", {Type::named("Integer"), Type::named("String")}),

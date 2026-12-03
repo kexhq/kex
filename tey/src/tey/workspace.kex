@@ -97,7 +97,7 @@ end
 
 let memberDependencies(member: Member) -> [String] do
   let manifest: ManifestPackage = member.memberManifest
-  return manifest.manifestDependencies.collect do |dependency|
+  return manifest.manifestDependencies.filterMap do |dependency|
     match dependency.manifestSource do
       WorkspaceSource => Just(dependency.manifestName)
       _ => None

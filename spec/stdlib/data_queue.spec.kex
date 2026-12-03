@@ -109,7 +109,7 @@ describe("Queue — higher-order operations") do
     assert(Queue.from([1, 2, 3]).reduce("") { |acc, x| "${acc}${x}" } == "123")
   end
 
-  it("Foldable queries come for free") do
+  it("Enumerable queries come for free") do
     let q = Queue.from([1, 2, 3])
     assert(q.any? { |x| x > 2 })
     assert(q.all? { |x| x > 0 })

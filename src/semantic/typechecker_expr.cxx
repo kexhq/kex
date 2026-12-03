@@ -1273,7 +1273,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 auto declared = declaredBindingType(
                     node.type, valueType, expr.location, node.value ? node.value.get() : nullptr);
                 if (declared && node.value) {
-                    checkByteLiterals(*node.value, declared);
+                    checkSizedLiterals(*node.value, declared);
                 }
                 if (auto* varPat = std::get_if<ast::VarPattern>(&node.pattern->kind)) {
                     // `x : Type.of(y)` on the line above `let x = 34`: a top-level
@@ -1722,6 +1722,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             {{"type", typeToString(resolved)}});
 
                         return Type::unknown();
+                    }
+                    // Negation is arithmetic, and arithmetic on a sized
+                    // integer answers an Integer (kexhq/kex#847): `-Int8.MIN`
+                    // is 128, and `-b` of a Byte is no Byte.
+                    if (std::holds_alternative<SizedIntType>(resolved->kind)) {
+                        return Type::integer();
                     }
                     return resolved;
                 }
@@ -5379,6 +5385,21 @@ auto TypeChecker::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
 auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitName) const -> bool {
     if (m_traits.satisfies(type, traitName)) {
         return true;
+    }
+    // Tuples and lists order element by element, a shorter prefix first, on
+    // both backends, so one is Comparable when its elements are: a list of
+    // pairs still sorts once `sort` asks for Comparable (kexhq/kex#848).
+    if (traitName == kex::names::kComparableTrait) {
+        if (const auto* tuple = std::get_if<TupleType>(&type->kind)) {
+            return !tuple->elements.empty() &&
+                   std::all_of(
+                       tuple->elements.begin(), tuple->elements.end(), [&](const TypePtr& e) {
+                           return e && satisfiesTrait(resolve(e), traitName);
+                       });
+        }
+        if (const auto* list = std::get_if<ListType>(&type->kind)) {
+            return list->element && satisfiesTrait(resolve(list->element), traitName);
+        }
     }
     // A nullary constructor's value type is the constructor name (`Dog`,
     // `Meter`), but the conformance is declared on the ADT that owns it
@@ -9421,7 +9442,7 @@ auto TypeChecker::checkCallCore(
                             if (modules.size() == 1 && dispatcher) {
                                 m_resolvedCalls[methodCall] = dispatcherTarget(*dispatcher);
                             } else if (modules.empty()) {
-                                // A trait default it inherits (`set.any?`, Foldable's):
+                                // A trait default it inherits (`set.any?`, Enumerable's):
                                 // its home module forwards that to where its unit
                                 // emitted it, under the method's own name.
                                 auto inherited = target;
@@ -9806,7 +9827,7 @@ auto TypeChecker::checkCallCore(
         }
         for (std::size_t i = 0; i < argExprs.size() && i < matched.params.size(); ++i) {
             if (argExprs[i]) {
-                checkByteLiterals(*argExprs[i], applyGenerics(resolve(matched.params[i])));
+                checkSizedLiterals(*argExprs[i], applyGenerics(resolve(matched.params[i])));
                 // The selected overload's parameter is final: a Float one takes
                 // an integer literal as a float.
                 noteFloatLiteral(*argExprs[i], applyGenerics(resolve(matched.params[i])));
@@ -10869,47 +10890,70 @@ auto TypeChecker::genericConflict(
 
 namespace kex::semantic {
 
-// A literal where a Byte goes is checked against the range a Byte holds:
-// `let b: Byte = 300`, `Binary.fromBytes([1, 300])`, `g(-1)` for `g(b: Byte)`.
-// The literal's own type is Integer, which a Byte parameter takes.
-auto TypeChecker::checkByteLiterals(const ast::Expr& value, const TypePtr& expected) -> void {
-    const auto isByte = [](const TypePtr& type) {
-        const auto* sized = type ? std::get_if<SizedIntType>(&type->kind) : nullptr;
-        return sized && sized->bits == 8 && !sized->isSigned;
+// A literal where a sized integer goes is checked against the range that
+// type holds: `let b: Byte = 300`, `let n: Int8 = 200`,
+// `Binary.fromBytes([1, 300])`, `g(-1)` for `g(b: UInt16)`. The literal's own
+// type is Integer, which a sized parameter takes.
+auto TypeChecker::checkSizedLiterals(const ast::Expr& value, const TypePtr& expected) -> void {
+    const auto sizedOf = [](const TypePtr& type) {
+        return type ? std::get_if<SizedIntType>(&type->kind) : nullptr;
     };
-    const auto check = [](const ast::Expr& literal) {
+    // The largest magnitude on each side: `Int8` holds -128..127.
+    const auto limits = [](const SizedIntType& sized) {
+        const auto bits = static_cast<unsigned>(sized.bits);
+        const std::uint64_t positive = sized.isSigned ? (std::uint64_t{1} << (bits - 1)) - 1
+                                       : bits == 64   ? ~std::uint64_t{0}
+                                                      : (std::uint64_t{1} << bits) - 1;
+        const std::uint64_t negative = sized.isSigned ? std::uint64_t{1} << (bits - 1) : 0;
+        return std::pair{negative, positive};
+    };
+    const auto fits = [&](const ast::Expr& literal, const SizedIntType& sized) {
+        const auto [negative, positive] = limits(sized);
+        const ast::Expr* number = &literal;
+        bool negated = false;
         if (const auto* unary = std::get_if<ast::UnaryOp>(&literal.kind);
             unary && unary->op == TokenType::Minus && unary->operand &&
             std::holds_alternative<ast::IntLiteral>(unary->operand->kind)) {
-            return false;
+            number = unary->operand.get();
+            negated = true;
         }
-        const auto* integer = std::get_if<ast::IntLiteral>(&literal.kind);
+        const auto* integer = std::get_if<ast::IntLiteral>(&number->kind);
         if (!integer) {
             return true;
         }
         try {
             std::size_t parsed = 0;
-            const auto number = std::stoull(integer->value, &parsed, 0);
-            return parsed == integer->value.size() && number <= 255;
+            const auto magnitude = std::stoull(integer->value, &parsed, 10);
+            return parsed == integer->value.size() && magnitude <= (negated ? negative : positive);
         } catch (...) {
             return false;
         }
     };
+    const auto report = [&](const ast::Expr& literal, const SizedIntType& sized) {
+        const auto [negative, positive] = limits(sized);
+        const auto low = negative == 0 ? std::string{"0"} : "-" + std::to_string(negative);
+        error(
+            diag::Code::SizedIntLiteralRange, literal.location,
+            {{"type", typeToString(std::make_shared<Type>(Type{sized}))},
+             {"low", low},
+             {"high", std::to_string(positive)}});
+    };
     const auto target = resolve(expected);
-    if (isByte(target)) {
-        if (!check(value)) {
-            error(diag::Code::ByteLiteralRange, value.location);
+    if (const auto* sized = sizedOf(target)) {
+        if (!fits(value, *sized)) {
+            report(value, *sized);
         }
         return;
     }
     const auto* list = std::get_if<ListType>(&target->kind);
     const auto* written = std::get_if<ast::ListExpr>(&value.kind);
-    if (!list || !written || !isByte(list->element)) {
+    const auto* element = list ? sizedOf(resolve(list->element)) : nullptr;
+    if (!element || !written) {
         return;
     }
-    for (const auto& element : written->elements) {
-        if (element && !check(*element)) {
-            error(diag::Code::ByteLiteralRange, element->location);
+    for (const auto& each : written->elements) {
+        if (each && !fits(*each, *element)) {
+            report(*each, *element);
         }
     }
 }
