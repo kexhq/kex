@@ -638,6 +638,13 @@ private:
     // (`module Frac`) files its functions under the same prefix, and its
     // bodies must not take these for its own.
     std::unordered_set<std::string> m_makeOnlyFunctions;
+    // Which definitions under each name in m_functionDefs take the receiver
+    // (a `make` block's) and which do not (a module's): `module Date`'s
+    // `tomorrow()` and `make Date`'s `tomorrow` share `Date.tomorrow`, and
+    // `date.tomorrow` must not run the module's, dropping the date
+    // (kexhq/kex#848).
+    std::unordered_map<std::string, std::unordered_set<const ast::FunctionDef*>> m_receiverDefs;
+    std::unordered_map<std::string, std::unordered_set<const ast::FunctionDef*>> m_receiverlessDefs;
     // The names each clause is filed under in m_functionDefs: one, or one per
     // member of a union `make` target. The checker names the clause a call
     // selected, and this finds the function the walker defined from it.

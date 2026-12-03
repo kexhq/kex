@@ -5380,6 +5380,21 @@ auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitNa
     if (m_traits.satisfies(type, traitName)) {
         return true;
     }
+    // Tuples and lists order element by element, a shorter prefix first, on
+    // both backends, so one is Comparable when its elements are: a list of
+    // pairs still sorts once `sort` asks for Comparable (kexhq/kex#848).
+    if (traitName == kex::names::kComparableTrait) {
+        if (const auto* tuple = std::get_if<TupleType>(&type->kind)) {
+            return !tuple->elements.empty() &&
+                   std::all_of(
+                       tuple->elements.begin(), tuple->elements.end(), [&](const TypePtr& e) {
+                           return e && satisfiesTrait(resolve(e), traitName);
+                       });
+        }
+        if (const auto* list = std::get_if<ListType>(&type->kind)) {
+            return list->element && satisfiesTrait(resolve(list->element), traitName);
+        }
+    }
     // A nullary constructor's value type is the constructor name (`Dog`,
     // `Meter`), but the conformance is declared on the ADT that owns it
     // (`make Animal, implement: Speaker`). Lift to the owner and retry —

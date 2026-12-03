@@ -1,0 +1,11 @@
+max 2026-01-01 min 2025-12-31
+sorted ["2025-12-31", "2026-01-01"]
+d2 < d1: true, max: 2026-01-01, compare: Greater
+instants: max 2026-07-30T12:00:00Z min 2026-07-30T13:00:00+02:00
+instants sorted ["2026-07-30T13:00:00+02:00", "2026-07-30T12:00:00Z"]
+same instant: Equal
+before? true after? true Less
+times sorted ["09:30:00", "09:30:00.000000500", "14:00:00"] max 14:00:00
+spans sorted ["PT1M30S", "PT2M", "PT1H"]
+longest PT1H
+span compare Greater

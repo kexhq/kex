@@ -1823,6 +1823,7 @@ auto Evaluator::execFunctionDef(
     }
 
     m_functionDefs[regName].push_back(&def);
+    (hasImplicitReceiver ? m_receiverDefs : m_receiverlessDefs)[regName].insert(&def);
     if (hasImplicitReceiver) {
         if (m_functionDefs[regName].size() == 1) {
             m_makeOnlyFunctions.insert(regName);
@@ -2012,7 +2013,20 @@ auto Evaluator::execFunctionDef(
                     orderedClauses.emplace_back(funcDef, &clause);
                 }
             }
-            if (isMethod && !args.empty()) {
+            // Whether a definition under this name takes the receiver: a
+            // module function filed beside a make block's (`Date.tomorrow()`
+            // beside `date.tomorrow`) does not, whichever was defined last.
+            const auto withReceiver = m_receiverDefs.find(regName);
+            const auto withoutReceiver = m_receiverlessDefs.find(regName);
+            const auto takesReceiver = [&](const ast::FunctionDef* candidate) {
+                const bool receiver =
+                    withReceiver != m_receiverDefs.end() && withReceiver->second.count(candidate);
+                const bool receiverless = withoutReceiver != m_receiverlessDefs.end() &&
+                                          withoutReceiver->second.count(candidate);
+                return receiver == receiverless ? isMethod : receiver;
+            };
+            const bool anyTakesReceiver = isMethod || withReceiver != m_receiverDefs.end();
+            if (anyTakesReceiver) {
                 std::stable_partition(
                     orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
                         const auto& params = entry.second->params;
@@ -2024,9 +2038,10 @@ auto Evaluator::execFunctionDef(
                         }
                         // An `@Pat` first parameter is the receiver itself.
                         const size_t receiverSlot =
-                            !params.empty() && params[0].pattern && *params[0].pattern &&
-                                    std::holds_alternative<ast::ThisPattern>(
-                                        (*params[0].pattern)->kind)
+                            !takesReceiver(entry.first) ||
+                                    (!params.empty() && params[0].pattern && *params[0].pattern &&
+                                     std::holds_alternative<ast::ThisPattern>(
+                                         (*params[0].pattern)->kind))
                                 ? 0
                                 : 1;
                         return args.size() >= required + receiverSlot &&
@@ -2059,7 +2074,7 @@ auto Evaluator::execFunctionDef(
                         return declared && !runtimeTypeMatches(args[0], *declared);
                     }();
                     size_t argOffset = 0;
-                    if (!firstParamIsThisPattern && isMethod && !args.empty() &&
+                    if (!firstParamIsThisPattern && takesReceiver(funcDef) && !args.empty() &&
                         (args.size() == requiredParams + 1 || args.size() > clause.params.size() ||
                          receiverByType)) {
                         argOffset = 1;
@@ -2192,17 +2207,21 @@ auto Evaluator::execFunctionDef(
                             m_env->define("this", args[0]);
                             m_env->define("new", args[0], /*isMutable=*/true);
                         }
-                    } else if (isMethod && !args.empty() && args.size() == requiredParams + 1) {
+                    } else if (
+                        takesReceiver(funcDef) && !args.empty() &&
+                        args.size() == requiredParams + 1) {
                         // Type-scoped method called with exactly required-params + 1 args:
                         // the extra arg is the receiver.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
-                    } else if (isMethod && (args.size() > clause.params.size() || receiverByType)) {
+                    } else if (
+                        takesReceiver(funcDef) &&
+                        (args.size() > clause.params.size() || receiverByType)) {
                         // Legacy fallback: more args than declared params → first is receiver.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
                     } else if (
-                        isMethod && argOffset == 0 && !args.empty() &&
+                        takesReceiver(funcDef) && argOffset == 0 && !args.empty() &&
                         ast::takesReceiverPattern(clause)) {
                         // A receiver matched by its shape (`let handle({ routes },
                         // request)`) is still `this` in the body, as `@Pat` is.

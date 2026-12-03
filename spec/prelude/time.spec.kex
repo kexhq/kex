@@ -105,10 +105,10 @@ describe("Time") do
   it("orders instants by the moment, not by the rendering") do
     let local = DateTime.parse("2026-07-30T14:03:00+02:00").try
     let utc = DateTime.parse("2026-07-30T12:03:00Z").try
-    assert(local.compareTo(utc) == Equal)
+    assert(local.compare(utc) == Equal)
     assert(local.before?(local + 1.hour))
     assert((local + 1.hour).after?(local))
-    assert(local.compareTo(local + 1.second) == Less)
+    assert(local.compare(local + 1.second) == Less)
   end
 
   it("adds and subtracts durations from instants") do
@@ -145,17 +145,17 @@ describe("Time") do
     # "2:03 pm", not about "03 pm".
     match Time.parse("2:03 pm") do
       Ok(_) => assert(false)
-      Error(error) => assert(Time.errorMessage(error) ==
+      Error(error) => assert(error.message ==
                              "cannot parse as a date/time: 2:03 pm")
     end
     match Date.parse("20x6-07-30") do
       Ok(_) => assert(false)
-      Error(error) => assert(Time.errorMessage(error) ==
+      Error(error) => assert(error.message ==
                              "cannot parse as a date/time: 20x6-07-30")
     end
     match DateTime.parse("2026-07-30T14:03:00+0z:00") do
       Ok(_) => assert(false)
-      Error(error) => assert(Time.errorMessage(error) ==
+      Error(error) => assert(error.message ==
                              "cannot parse as a date/time: 2026-07-30T14:03:00+0z:00")
     end
   end
@@ -172,11 +172,11 @@ describe("Time") do
   it("describes what went wrong") do
     match Date.of(2026, 2, 30) do
       Ok(_) => assert(false)
-      Error(error) => assert(Time.errorMessage(error) == "not a calendar date: 2026-2-30")
+      Error(error) => assert(error.message == "not a calendar date: 2026-2-30")
     end
     match Date.parse("nope") do
       Ok(_) => assert(false)
-      Error(error) => assert(Time.errorMessage(error) == "cannot parse as a date/time: nope")
+      Error(error) => assert(error.message == "cannot parse as a date/time: nope")
     end
   end
 
@@ -201,8 +201,8 @@ describe("Time") do
     assert((1.hour + 30.minute).wholeMinutes == 90)
     assert((1.hour - 30.minute).wholeMinutes == 30)
     assert(1.hour.negated.wholeMinutes == -60)
-    assert(30.minute.compareTo(1.hour) == Less)
-    assert(1.hour.compareTo(60.minute) == Equal)
+    assert(30.minute.compare(1.hour) == Less)
+    assert(1.hour.compare(60.minute) == Equal)
     assert(Duration.zero().wholeSeconds == 0)
     assert(Duration.utcOffset(-5, 30).wholeSeconds == -19800)
   end
@@ -213,11 +213,11 @@ describe("Time") do
     let clock = Time.now()
     # All three read the same clock, so the date and time components of the
     # instant agree with the standalone readings (barring a midnight tick).
-    assert(date.compareTo(moment.date) == Equal)
+    assert(date.compare(moment.date) == Equal)
     assert(clock.hour == moment.time.hour)
-    assert(Date.today().compareTo(Date.now()) == Equal)
-    assert(Date.utcNow().compareTo(DateTime.utcNow().date) == Equal)
-    assert(Date.utcToday().compareTo(Date.utcNow()) == Equal)
+    assert(Date.today().compare(Date.now()) == Equal)
+    assert(Date.utcNow().compare(DateTime.utcNow().date) == Equal)
+    assert(Date.utcToday().compare(Date.utcNow()) == Equal)
     assert(Time.utcNow().hour == DateTime.utcNow().time.hour)
   end
 
@@ -226,10 +226,10 @@ describe("Time") do
     let utc = DateTime.utcNow()
     # Same instant rendered two ways, so the civil days can differ but the
     # epoch seconds cannot drift by more than the time between the calls.
-    assert(now.compareTo(now.utc) == Equal)
+    assert(now.compare(now.utc) == Equal)
     assert(utc.offset.wholeSeconds == 0)
     assert(now.until(utc).wholeSeconds.abs <= 5)
-    assert(Date.today().compareTo(DateTime.now().date) == Equal)
+    assert(Date.today().compare(DateTime.now().date) == Equal)
     assert(DateTime.epochNanos() > 1750000000000000000)
   end
 

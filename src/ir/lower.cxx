@@ -543,6 +543,7 @@ auto lowerProgram(
             for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, md)) {
                 if (!typeName.empty()) {
                     L.localTypeModules[typeName] = path;
+                    L.makePathsByType[typeName].insert(path);
                 }
             }
         };
@@ -697,6 +698,11 @@ auto lowerProgram(
         } else if (auto* md = std::get_if<std::unique_ptr<ast::MakeDef>>(&item)) {
             if (*md) {
                 preMake(**md);
+                for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, **md)) {
+                    if (!typeName.empty()) {
+                        L.makePathsByType[typeName].insert("");
+                    }
+                }
             }
         } else if (auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
             if (*module) {

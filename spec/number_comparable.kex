@@ -60,8 +60,8 @@ main do
   IO.printLine(add(4.1, 6.44))
   IO.printLine(add(4, 6.44))
 
-  IO.printLine("-- Duration.compareTo delegates to Number.compare --")
-  IO.printLine(1.second.compareTo(2.second))
-  IO.printLine(2.second.compareTo(1.second))
-  IO.printLine(1.second.compareTo(1.second))
+  IO.printLine("-- Duration.compare delegates to Number.compare --")
+  IO.printLine(1.second.compare(2.second))
+  IO.printLine(2.second.compare(1.second))
+  IO.printLine(1.second.compare(1.second))
 end

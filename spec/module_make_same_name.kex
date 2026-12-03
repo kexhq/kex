@@ -1,0 +1,38 @@
+# A type's module function and its make-block function may share a name:
+# `Box.later()` takes no receiver, `box.later` takes the box. Both are filed
+# under `Box.later`, and the walker used to run whichever definition came
+# first for both calls, so `box.later` answered the module function's 99 and
+# dropped the box. That is why Date had no `date.tomorrow` beside
+# `Date.tomorrow()` (kexhq/kex#848). Either order of the two blocks works.
+
+record Box do
+  v : Integer
+end
+
+module Box do
+  let later() -> Integer = 99
+end
+
+make Box do
+  let later -> Integer = this.v + 1
+  let plus(by: Integer) -> Integer = this.v + by
+end
+
+record Crate do
+  v : Integer
+end
+
+make Crate do
+  let later -> Integer = this.v + 2
+end
+
+module Crate do
+  let later() -> Integer = 77
+end
+
+main do
+  let box = Box { v: 1 }
+  IO.printLine("${box.later} ${Box.later()} ${box.plus(5)}")
+  let crate = Crate { v: 1 }
+  IO.printLine("${crate.later} ${Crate.later()}")
+end
