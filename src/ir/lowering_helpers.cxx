@@ -213,7 +213,22 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
     // one never defined, and a capability replaced by a stand-in from an
     // opt-in module died `undef` (kexhq/kex#143). `localTypeModules` holds
     // each make target by its identity, which is what `records` is keyed by.
+    //
+    // A record with a make block beside its own declaration keeps that
+    // module, even when another module of the unit extends it: the prelude's
+    // `make Date` (with `compare`) is at the top level, and `Culture`'s
+    // `make Date` (with `to`) used to claim Date for `Kex.Culture`, so
+    // `[d1, d2].max` found no `compare` there and fell back to term order
+    // (kexhq/kex#848).
     auto ownerModuleFor = [&](const std::string& name) {
+        if (auto record = records.find(name);
+            record != records.end() && localRecordNames.count(name)) {
+            auto paths = makePathsByType.find(name);
+            if (paths != makePathsByType.end() && paths->second.count(record->second.owner)) {
+                return record->second.owner.empty() ? moduleName
+                                                    : names::moduleAtom(record->second.owner);
+            }
+        }
         auto declaring = localTypeModules.find(name);
         if (declaring == localTypeModules.end()) {
             if (auto owner = externalMethodOwners.find(name); owner != externalMethodOwners.end()) {
@@ -285,7 +300,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
                 parts.push_back(binaryLit(field.name));
                 const auto& type = field.type;
                 parts.push_back(structuredTypeLiteral(type));
-                parts.push_back(litBool(type.name == "Option"));
+                parts.push_back(litBool(type.name == names::kOptionalType));
                 parts.push_back(litBool(field.hasDefault));
                 // The default itself, as a fun evaluated only when
                 // `Type.construct` needs it (kexhq/kex#487).

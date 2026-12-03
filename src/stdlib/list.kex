@@ -14,8 +14,8 @@
 #   [].first.or(0)        # => 0
 #   [1, 2].at(9).or(0)    # => 0
 #
-# Lists implement +Enumerable+ and +Foldable+, which supply +map+, +filter+,
-# +find+, +all?+ and +reduce+.
+# Lists implement +Enumerable+, which supplies +map+, +filter+, +find+, +all?+
+# and the rest; the list keeps faster implementations of its own for most.
 #
 # @example Building a report line by line
 #   users
@@ -58,7 +58,7 @@ make [[Y]] do
   let flatten = Kex.Intrinsic.List.flatten(this)
 end
 
-make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Applicable do
+make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   # Returns the first element wrapped in +Just+, or +None+ if the list is empty.
   #
   # @return [X?]
@@ -68,6 +68,15 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   #   [].first          # => None
   first :> X?
   let first = Kex.Intrinsic.List.first(this)
+
+  # Returns the list itself: +Enumerable+'s +items+, which every collection
+  # answers with its items as a list.
+  #
+  # @return [[X]] this list
+  #
+  # @example
+  #   [1, 2].items   # => [1, 2]
+  let items -> [X] = this
 
   # Returns the second element wrapped in +Just+, or +None+ if the list has
   # fewer than two elements.
@@ -477,8 +486,8 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   # @return [[Y]]
   #
   # @example
-  #   [1, 2, 3, 4].collect { |n| n > 2 then Just(n * 10) else None }   # => [30, 40]
-  collect :> (X -> Y?) -> [Y]
+  #   [1, 2, 3, 4].filterMap { |n| n > 2 then Just(n * 10) else None }   # => [30, 40]
+  filterMap :> (X -> Y?) -> [Y]
 
   # Returns the first +n+ elements.
   #
@@ -584,15 +593,6 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   zip :> [Y] -> [(X, Y)]
   let zip(other) = Kex.Intrinsic.List.zip(this, other)
 
-  # Returns the elements sorted in ascending natural order.
-  #
-  # @return [[X]]
-  #
-  # @example
-  #   [3, 1, 2].sort   # => [1, 2, 3]
-  sort :> [X]
-  let sort = Kex.Intrinsic.List.sort(this)
-
   # Returns the elements sorted by a comparator, which returns +true+ when its
   # first argument belongs before its second.
   #
@@ -603,29 +603,6 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   #   [3, 1, 2].sort { |a, b| a > b }   # => [3, 2, 1]
   sort :> (X -> X -> Bool) -> [X]
   let sort(comp) = Kex.Intrinsic.List.sort(this, comp)
-
-  # Returns the smallest element wrapped in +Just+, or +None+ for an empty
-  # list. Elements compare in the same natural order +sort+ uses.
-  #
-  # @return [X?] the smallest element, or +None+
-  #
-  # @example
-  #   [3, 1, 2].min          # => Just(1)
-  #   ["pear", "fig"].min    # => Just("fig")
-  #   [].min                 # => None
-  min :> X?
-  let min = Kex.Intrinsic.List.min(this)
-
-  # Returns the largest element wrapped in +Just+, or +None+ for an empty
-  # list. Elements compare in the same natural order +sort+ uses.
-  #
-  # @return [X?] the largest element, or +None+
-  #
-  # @example
-  #   [3, 1, 2].max          # => Just(3)
-  #   ["pear", "fig"].max    # => Just("pear")
-  max :> X?
-  let max = Kex.Intrinsic.List.max(this)
 
   # Maps each element through +f+ and multiplies the results.
   #
@@ -797,4 +774,43 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
 
   join :> String
   let join = Kex.Intrinsic.List.join(this)
+end
+
+# Ordering a list by its elements' own order. Only a list of a +Comparable+
+# type has these, so +[date1, date2].max+ asks +Date+'s +compare+, and a list
+# of a type with no order of its own is a type error rather than a sort by
+# whatever its fields happen to hold. +sort+ with a block, +sortBy+, +minBy+
+# and +maxBy+ work on any list.
+make X is Comparable => [X] do
+  # Returns the elements sorted in ascending natural order.
+  #
+  # @return [[X]]
+  #
+  # @example
+  #   [3, 1, 2].sort   # => [1, 2, 3]
+  sort :> [X]
+  let sort = Kex.Intrinsic.List.sort(this)
+
+  # Returns the smallest element wrapped in +Just+, or +None+ for an empty
+  # list. Elements compare in the same natural order +sort+ uses.
+  #
+  # @return [X?] the smallest element, or +None+
+  #
+  # @example
+  #   [3, 1, 2].min          # => Just(1)
+  #   ["pear", "fig"].min    # => Just("fig")
+  #   [].min                 # => None
+  min :> X?
+  let min = Kex.Intrinsic.List.min(this)
+
+  # Returns the largest element wrapped in +Just+, or +None+ for an empty
+  # list. Elements compare in the same natural order +sort+ uses.
+  #
+  # @return [X?] the largest element, or +None+
+  #
+  # @example
+  #   [3, 1, 2].max          # => Just(3)
+  #   ["pear", "fig"].max    # => Just("pear")
+  max :> X?
+  let max = Kex.Intrinsic.List.max(this)
 end

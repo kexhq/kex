@@ -1,0 +1,27 @@
+# The types of an opt-in stdlib module are reached through that module:
+# qualified, or bare after a `using` (kexhq/kex#840).
+let qualified(x: OptionParser.OptionKind) -> String = match x do
+  OptionParser.FlagValue => "flag"
+  _ => "other"
+end
+
+module Imported do
+  using OptionParser, only: [OptionKind, OptionParseError]
+
+  let kind(x: OptionKind) -> String = match x do
+    FlagValue => "flag"
+    _ => "other"
+  end
+
+  let error -> OptionParseError = UnknownOption("--wat")
+end
+
+let label(tick: Mock.Tick) -> String = "tick"
+
+main do
+  IO.printLine(qualified(OptionParser.FlagValue))
+  IO.printLine(qualified(OptionParser.StringValue))
+  IO.printLine(Imported.kind(OptionParser.FlagValue))
+  IO.printLine(OptionParser.errorMessage(Imported.error))
+  IO.printLine(label({ DateTime.now }))
+end

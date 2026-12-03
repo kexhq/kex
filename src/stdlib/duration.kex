@@ -158,17 +158,9 @@ make Measure<Quantity.Time> do
   #   14.day.wholeWeeks   # => 2
   let wholeWeeks -> Integer = Time.truncatedBy(this.canonical, 604800.0)
 
-  # Orders this span against another by length.
-  #
-  # @param other [Duration] the span to compare against
-  # @return [Ordering] +Less+, +Equal+ or +Greater+
-  #
-  # @example
-  #   90.minute.compareTo(60.minute)   # => Greater
-  #
-  # @example Sorting by length
-  #   spans.sort { |a, b| a.compareTo(b) == Less }
-  let compareTo(other: Duration) -> Ordering = this.canonical.compare(other.canonical)
+  # Ordering a span against another by length is +compare+, which every
+  # +Measure+ has (units.kex): +90.minute.compare(60.minute)+ is +Greater+,
+  # and +spans.sort+ puts the shortest first.
 end
 
 # Building elapsed spans, and UTC offsets.

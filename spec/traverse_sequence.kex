@@ -22,4 +22,17 @@ main do
   IO.printLine(Algebra.traverse([1, 2]) { |n| checked(n) }.inspected)
   IO.printLine(gather(["3", "4"]) { |s| s.to(Integer) }.inspected)
   IO.printLine(gather([1, -1]) { |n| checked(n) }.inspected)
+
+  # Gathering puts each item in front and reverses once, so the order of the
+  # results, which failure wins, and the order of collected failures are
+  # pinned here: the first Error, every Invalid in list order, and a list's
+  # combinations with the first element varying slowest.
+  IO.printLine(Algebra.sequence([Ok(1), Error("first"), Error("second")]).inspected)
+  IO.printLine(Algebra.traverse([-1, 2, -3]) { |n| checked(n) }.inspected)
+  IO.printLine(Algebra.sequence([[1, 2], [10, 20]]).inspected)
+  IO.printLine(Algebra.sequence([Just(1), None, Just(3)]).inspected)
+  let none: [String] = []
+  IO.printLine(Algebra.traverse(none) { |s| s.to(Integer) }.inspected)
+  let many = Algebra.traverse((1..20000).items) { |n| Just(n) }
+  IO.printLine(many.map { |xs| (xs.count, xs.first, xs.last) }.inspected)
 end

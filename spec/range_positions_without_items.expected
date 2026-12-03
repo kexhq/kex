@@ -1,0 +1,25 @@
+1000000000000 : Integer
+Just(1000) : Optional<Integer>
+Just(1000000000000) : Optional<Integer>
+Just(1000000000000) : Optional<Integer>
+Just(1000000000000) : Optional<Integer>
+false : Bool
+[10, 7, 4, 1] : [Integer]
+4 : Integer
+Just(10) : Optional<Integer>
+Just(1) : Optional<Integer>
+Just(1) : Optional<Integer>
+Just(10) : Optional<Integer>
+[1, 4, 7, 10] : [Integer]
+Just(7) : Optional<Integer>
+0 : Integer
+Just(7) : Optional<Integer>
+None : Optional
+None : Optional
+0 : Integer
+true : Bool
+None : Optional
+Just('e') : Optional<Char>
+5 : Integer
+Just('c') : Optional<Char>
+Just('e') : Optional<Char>

@@ -744,6 +744,46 @@ auto Evaluator::resolveNamespaceAlias(const std::string& name, SourceLocation lo
     return unique;
 }
 
+auto Evaluator::usingModuleNamed(const std::string& name, const ast::Expr& call)
+    -> std::optional<std::string> {
+    auto lastSegmentOf = [](const std::string& module) {
+        const auto dot = module.rfind('.');
+        return dot == std::string::npos ? module : module.substr(dot + 1);
+    };
+    std::vector<std::string> candidates;
+    for (const auto& scope : m_usingModules) {
+        for (const auto& imported : scope) {
+            if (lastSegmentOf(imported) == name) {
+                candidates.push_back(imported);
+            }
+            if (auto it = m_moduleRegistry.find(imported); it != m_moduleRegistry.end()) {
+                if (auto sub = it->second.submodules.find(name);
+                    sub != it->second.submodules.end()) {
+                    candidates.push_back(sub->second);
+                }
+            }
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+    if (candidates.empty()) {
+        return std::nullopt;
+    }
+    // Of several (`Net.DNS` and its `Net.DNS.DNS` after `using Net.DNS`),
+    // the one whose function the checker selected.
+    if (const auto* selected =
+            m_programs.empty() ? nullptr : m_programs.selectedSignatureOf(call)) {
+        const auto module = kex::mangle::scopeOf(selected->name);
+        if (std::find(candidates.begin(), candidates.end(), module) != candidates.end()) {
+            return module;
+        }
+    }
+    if (candidates.size() == 1) {
+        return candidates.front();
+    }
+    return std::nullopt;
+}
+
 auto Evaluator::defineImported(
     const std::string& bindingName,
     const std::string& logicalName,
@@ -774,6 +814,24 @@ auto Evaluator::defineImported(
     }
 
     if (existing && existing->module != sourceModule) {
+        // A module and a value do not collide: a module is named only as a
+        // call's receiver or a path's head, a value everywhere else, as the
+        // checker keeps them. `using Net` brings the NetOperation constructor
+        // `TCP`, `using Net.Socket` the module `TCP`. The value keeps the
+        // binding; the receiver `TCP` still finds the module through the
+        // `using` (resolveNamespaceAlias).
+        const auto standing = m_env->get(bindingName);
+        const bool newIsModule = value && std::holds_alternative<ModuleValue>(value->data);
+        const bool standingIsModule =
+            standing && std::holds_alternative<ModuleValue>(standing->data);
+        if (standing && newIsModule != standingIsModule) {
+            if (newIsModule) {
+                return;
+            }
+            *existing = {sourceModule, explicitImport};
+            m_env->define(bindingName, std::move(value));
+            return;
+        }
         if (explicitImport && !existing->explicitImport) {
             *existing = {sourceModule, true};
         } else if (!explicitImport && existing->explicitImport) {
@@ -813,6 +871,33 @@ auto Evaluator::defineImported(
 }
 
 namespace {
+
+// The values a sized integer type holds, `Int8` -128..127, or nothing for a
+// name that is no sized integer. `Byte` is `UInt8`.
+auto sizedIntegerRange(const std::string& name) -> std::optional<std::pair<mpz_class, mpz_class>> {
+    struct Width {
+        std::string_view name;
+        int bits;
+        bool isSigned;
+    };
+    static constexpr Width kWidths[] = {
+        {"Byte", 8, false},    {"UInt8", 8, false},   {"UInt16", 16, false},
+        {"UInt32", 32, false}, {"UInt64", 64, false}, {"Int8", 8, true},
+        {"Int16", 16, true},   {"Int32", 32, true},   {"Int64", 64, true},
+    };
+    for (const auto& width : kWidths) {
+        if (width.name != name) {
+            continue;
+        }
+        mpz_class span;
+        mpz_ui_pow_ui(span.get_mpz_t(), 2, width.isSigned ? width.bits - 1 : width.bits);
+        if (width.isSigned) {
+            return std::pair{mpz_class(-span), mpz_class(span - 1)};
+        }
+        return std::pair{mpz_class(0), mpz_class(span - 1)};
+    }
+    return std::nullopt;
+}
 
 // The walker's prelude, and what one check of the whole stdlib decided about
 // it. The program is the prelude's declarations in file order, as the walker
@@ -1227,7 +1312,14 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
             const auto child = moduleName.substr(dot + 1, next - dot - 1);
             const auto qualified = moduleName.substr(0, next);
             const auto owner = moduleName.substr(0, dot);
-            m_env->define(kex::mangle::qualify(owner, child), Value::module(qualified));
+            // A value the owner declared under the same name keeps it: the
+            // constructor `Net.DNS` beside the module `Net.DNS`, which a
+            // dotted call still finds through the registry.
+            const auto segment = kex::mangle::qualify(owner, child);
+            if (auto standing = m_env->get(segment);
+                !standing || std::holds_alternative<ModuleValue>(standing->data)) {
+                m_env->define(segment, Value::module(qualified));
+            }
             auto [parentEntry, created] = m_moduleRegistry.try_emplace(owner);
             if (created) {
                 parentEntry->second.parentOnly = true;
@@ -1758,6 +1850,7 @@ auto Evaluator::execFunctionDef(
     }
 
     m_functionDefs[regName].push_back(&def);
+    (hasImplicitReceiver ? m_receiverDefs : m_receiverlessDefs)[regName].insert(&def);
     if (hasImplicitReceiver) {
         if (m_functionDefs[regName].size() == 1) {
             m_makeOnlyFunctions.insert(regName);
@@ -1947,7 +2040,20 @@ auto Evaluator::execFunctionDef(
                     orderedClauses.emplace_back(funcDef, &clause);
                 }
             }
-            if (isMethod && !args.empty()) {
+            // Whether a definition under this name takes the receiver: a
+            // module function filed beside a make block's (`Date.tomorrow()`
+            // beside `date.tomorrow`) does not, whichever was defined last.
+            const auto withReceiver = m_receiverDefs.find(regName);
+            const auto withoutReceiver = m_receiverlessDefs.find(regName);
+            const auto takesReceiver = [&](const ast::FunctionDef* candidate) {
+                const bool receiver =
+                    withReceiver != m_receiverDefs.end() && withReceiver->second.count(candidate);
+                const bool receiverless = withoutReceiver != m_receiverlessDefs.end() &&
+                                          withoutReceiver->second.count(candidate);
+                return receiver == receiverless ? isMethod : receiver;
+            };
+            const bool anyTakesReceiver = isMethod || withReceiver != m_receiverDefs.end();
+            if (anyTakesReceiver) {
                 std::stable_partition(
                     orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
                         const auto& params = entry.second->params;
@@ -1959,9 +2065,10 @@ auto Evaluator::execFunctionDef(
                         }
                         // An `@Pat` first parameter is the receiver itself.
                         const size_t receiverSlot =
-                            !params.empty() && params[0].pattern && *params[0].pattern &&
-                                    std::holds_alternative<ast::ThisPattern>(
-                                        (*params[0].pattern)->kind)
+                            !takesReceiver(entry.first) ||
+                                    (!params.empty() && params[0].pattern && *params[0].pattern &&
+                                     std::holds_alternative<ast::ThisPattern>(
+                                         (*params[0].pattern)->kind))
                                 ? 0
                                 : 1;
                         return args.size() >= required + receiverSlot &&
@@ -1994,7 +2101,7 @@ auto Evaluator::execFunctionDef(
                         return declared && !runtimeTypeMatches(args[0], *declared);
                     }();
                     size_t argOffset = 0;
-                    if (!firstParamIsThisPattern && isMethod && !args.empty() &&
+                    if (!firstParamIsThisPattern && takesReceiver(funcDef) && !args.empty() &&
                         (args.size() == requiredParams + 1 || args.size() > clause.params.size() ||
                          receiverByType)) {
                         argOffset = 1;
@@ -2127,17 +2234,21 @@ auto Evaluator::execFunctionDef(
                             m_env->define("this", args[0]);
                             m_env->define("new", args[0], /*isMutable=*/true);
                         }
-                    } else if (isMethod && !args.empty() && args.size() == requiredParams + 1) {
+                    } else if (
+                        takesReceiver(funcDef) && !args.empty() &&
+                        args.size() == requiredParams + 1) {
                         // Type-scoped method called with exactly required-params + 1 args:
                         // the extra arg is the receiver.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
-                    } else if (isMethod && (args.size() > clause.params.size() || receiverByType)) {
+                    } else if (
+                        takesReceiver(funcDef) &&
+                        (args.size() > clause.params.size() || receiverByType)) {
                         // Legacy fallback: more args than declared params → first is receiver.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
                     } else if (
-                        isMethod && argOffset == 0 && !args.empty() &&
+                        takesReceiver(funcDef) && argOffset == 0 && !args.empty() &&
                         ast::takesReceiverPattern(clause)) {
                         // A receiver matched by its shape (`let handle({ routes },
                         // request)`) is still `this` in the body, as `@Pat` is.
@@ -2667,7 +2778,7 @@ auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& ca
     // A receiver function the checker chose by the receiver's type (the
     // prelude's `List.map` for a list): that type's implementation, when it
     // has one at this call's arity. A Map's `count(pred)` is declared on Map
-    // but its body is Foldable's, while `Map.count` is the zero-argument one:
+    // but its body is Enumerable's, while `Map.count` is the zero-argument one:
     // the value decides that call, as BEAM's dispatcher does.
     if (const auto owner = m_programs.receiverTypeOf(expr); !owner.empty()) {
         const auto name = ownMethodName(owner, call.method);
@@ -3412,6 +3523,15 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                     : ensureModuleLoaded(
                                           upperIdent->name, expr.location, m_currentModule);
                             isNamespaceCall = true;
+                        } else if (
+                            existing && std::holds_alternative<VariantValue>(existing->data)) {
+                            // A constructor and a module the `using`s bring under
+                            // one name (`TCP` from `using Net` and from `using
+                            // Net.Socket`): as a receiver the name is the module.
+                            if (auto module = usingModuleNamed(upperIdent->name, expr)) {
+                                namespaceName = *module;
+                                isNamespaceCall = true;
+                            }
                         } else if (!isKnownVariant && !existing) {
                             auto resolved =
                                 (!m_currentModule.empty())
@@ -6633,9 +6753,12 @@ auto Evaluator::registerBuiltins() -> void {
                 }
                 return Value::none();
             }
-            if (targetName == "Byte") {
+            // A sized integer takes an Integer inside its range and answers
+            // None for anything else, alike for every width. The BEAM twin
+            // is kex_intrinsic_fun:convertTo/2.
+            if (auto range = sizedIntegerRange(targetName)) {
                 auto integer = asInteger(val);
-                if (integer && *integer >= 0 && *integer <= 255) {
+                if (integer && *integer >= range->first && *integer <= range->second) {
                     return Value::just(integerResult(*integer));
                 }
                 return Value::none();

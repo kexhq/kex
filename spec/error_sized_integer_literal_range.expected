@@ -1,0 +1,45 @@
+spec/error_sized_integer_literal_range.kex:9:17: [KEXET-0493]: Error, Int8 literal must be in -128..127
+  |
+9 |   let c: Int8 = 200
+  |                 ^^^
+spec/error_sized_integer_literal_range.kex:10:17: [KEXET-0493]: Error, Int8 literal must be in -128..127
+   |
+10 |   let d: Int8 = -129
+   |                 ^^^^
+spec/error_sized_integer_literal_range.kex:11:18: [KEXET-0493]: Error, Int16 literal must be in -32768..32767
+   |
+11 |   let e: Int16 = 32768
+   |                  ^^^^^
+spec/error_sized_integer_literal_range.kex:12:18: [KEXET-0493]: Error, Int32 literal must be in -2147483648..2147483647
+   |
+12 |   let f: Int32 = -2147483649
+   |                  ^^^^^^^^^^^
+spec/error_sized_integer_literal_range.kex:13:18: [KEXET-0493]: Error, Int64 literal must be in -9223372036854775808..9223372036854775807
+   |
+13 |   let g: Int64 = 9223372036854775808
+   |                  ^^^^^^^^^^^^^^^^^^^
+spec/error_sized_integer_literal_range.kex:14:18: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+14 |   let h: UInt8 = 256
+   |                  ^^^
+spec/error_sized_integer_literal_range.kex:15:19: [KEXET-0493]: Error, UInt16 literal must be in 0..65535
+   |
+15 |   let i: UInt16 = -1
+   |                   ^^
+spec/error_sized_integer_literal_range.kex:16:19: [KEXET-0493]: Error, UInt32 literal must be in 0..4294967295
+   |
+16 |   let j: UInt32 = 4294967296
+   |                   ^^^^^^^^^^
+spec/error_sized_integer_literal_range.kex:17:19: [KEXET-0493]: Error, UInt64 literal must be in 0..18446744073709551615
+   |
+17 |   let k: UInt64 = 18446744073709551616
+   |                   ^^^^^^^^^^^^^^^^^^^^
+spec/error_sized_integer_literal_range.kex:19:24: [KEXET-0493]: Error, Int16 literal must be in -32768..32767
+   |
+19 |   let m: [Int16] = [1, 40000]
+   |                        ^^^^^
+spec/error_sized_integer_literal_range.kex:20:22: [KEXET-0493]: Error, UInt16 literal must be in 0..65535
+   |
+20 |   IO.printLine(takes(70000))
+   |                      ^^^^^
+Aborted: 11 type errors. Fix them before running, or skip the check with --no-check.

@@ -1,0 +1,33 @@
+# An integer range's `count`, `first`, `last`, `at`, `min` and `max` are
+# arithmetic on its endpoints and step (kexhq/kex#851): a range of a trillion
+# elements answers them without building its list. A Char range answers the
+# same, and an empty range answers None.
+main do
+  let huge = 1..1000000000000
+  IO.inspect(huge.count)
+  IO.inspect(huge.at(999))
+  IO.inspect(huge.at(-1))
+  IO.inspect(huge.last)
+  IO.inspect(huge.max)
+  IO.inspect(huge.empty?)
+  let down = (10..1).by(-3)
+  IO.inspect(down.items)
+  IO.inspect(down.count)
+  IO.inspect(down.first)
+  IO.inspect(down.last)
+  IO.inspect(down.min)
+  IO.inspect(down.max)
+  IO.inspect(down.sort)
+  IO.inspect(down.at(1))
+  IO.inspect(down.get(9, 0))
+  IO.inspect(down.second)
+  IO.inspect((5..1).first)
+  IO.inspect((5..1).last)
+  IO.inspect((5..1).count)
+  IO.inspect((5..1).empty?)
+  IO.inspect((5..1).min)
+  IO.inspect(('a'..'e').by(2).last)
+  IO.inspect(('a'..'e').count)
+  IO.inspect(('a'..'e').at(2))
+  IO.inspect(('a'..'e').max)
+end
