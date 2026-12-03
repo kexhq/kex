@@ -4993,8 +4993,9 @@ auto TypeChecker::checkPatternMatrix(
         }
         return chosen;
     };
-    const auto ownerOf = [&](const std::string& name, std::size_t args)
-        -> std::optional<std::pair<std::string, std::size_t>> {
+    const auto ownerOf =
+        [&](const std::string& name,
+            std::size_t args) -> std::optional<std::pair<std::string, std::size_t>> {
         const auto adt = m_adtOfConstructor.find(name);
         if (adt == m_adtOfConstructor.end()) {
             return moduleOwnerOf(name);
