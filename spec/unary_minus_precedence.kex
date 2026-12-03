@@ -1,0 +1,23 @@
+# Prefix `-` binds more tightly than a call on its operand, so `-7.abs` is
+# `(-7).abs`. `^` keeps the mathematical reading: `-2 ^ 2` is `-(2 ^ 2)`.
+# `!` still applies to the whole chain: `!xs.empty?` is `!(xs.empty?)`.
+main do
+  let x = 7
+  let xs = [3, 1, 2]
+  IO.printLine(-7.abs)
+  IO.printLine(-x.abs)
+  IO.printLine(-(x.abs))
+  IO.printLine(-7.div(2))
+  IO.printLine(-7.modulo(2))
+  IO.printLine(-2.5.round)
+  IO.printLine(-(xs.first.or(0)))
+  IO.printLine(- -x.abs)
+  IO.printLine(-2 ^ 2)
+  IO.printLine((-2) ^ 2)
+  IO.printLine(-x.abs ^ 2)
+  IO.printLine(-Math.PI.floor)
+  IO.printLine(3 - -2)
+  IO.printLine(10 - 7.abs)
+  IO.printLine(!xs.empty?)
+  IO.printLine([-1, -2].map { |n| -n.abs })
+end

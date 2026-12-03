@@ -2049,12 +2049,16 @@ auto Parser::parseMultiplication() -> ast::ExprPtr {
 }
 
 auto Parser::parseUnary() -> ast::ExprPtr {
-    // Prefix `-` and `!`. There is no `not` keyword (nor `and` / `or`); `!`
-    // is the only logical negation.
-    if (check(TokenType::Minus) || check(TokenType::Bang)) {
+    if (check(TokenType::Minus)) {
+        return parseNegation();
+    }
+    // Prefix `!`. There is no `not` keyword (nor `and` / `or`); `!` is the
+    // only logical negation. It applies to the whole postfix chain:
+    // `!xs.empty?` is `!(xs.empty?)`.
+    if (check(TokenType::Bang)) {
         auto loc = currentLocation();
         auto opType = advance().type;
-        // Each `-` or `!` is one level more (`- - - x`).
+        // Each `!` is one level more (`! ! x`).
         const NestingGuard nested(*this);
         auto operand = parseUnary();
 
@@ -2074,9 +2078,40 @@ auto Parser::parseUnary() -> ast::ExprPtr {
     return parsePower();
 }
 
-auto Parser::parsePower() -> ast::ExprPtr {
-    auto left = parsePostfix();
+// Prefix `-` binds more tightly than a call or index on its operand:
+// `-7.abs` is `(-7).abs`, 7, and `-x.abs` is `(-x).abs`. Exponentiation keeps
+// the mathematical reading: `-2 ^ 2` is `-(2 ^ 2)`, -4.
+auto Parser::parseNegation() -> ast::ExprPtr {
+    auto loc = currentLocation();
+    advance();
+    // Each `-` is one level more (`- - x`).
+    const NestingGuard nested(*this);
+    // A qualified name is not a value to negate: in `-Complex.Complex.from(1,
+    // 2)` and `-Math.PI` the `-` takes the whole call.
+    if (check(TokenType::UpperIdent) && peekNext().type == TokenType::Dot) {
+        auto expr = std::make_unique<ast::Expr>();
+        expr->location = loc;
+        expr->kind = ast::UnaryOp{TokenType::Minus, parsePower()};
+        return complete(std::move(expr));
+    }
+    auto operand = check(TokenType::Minus) ? parseNegation() : parsePrimary();
+    auto negate = [&](ast::ExprPtr inner) {
+        auto expr = std::make_unique<ast::Expr>();
+        expr->location = loc;
+        expr->kind = ast::UnaryOp{TokenType::Minus, std::move(inner)};
+        return complete(std::move(expr));
+    };
+    if (check(TokenType::Caret)) {
+        return negate(parsePowerTail(std::move(operand)));
+    }
+    return parsePowerTail(parsePostfixTail(negate(std::move(operand))));
+}
 
+auto Parser::parsePower() -> ast::ExprPtr {
+    return parsePowerTail(parsePostfix());
+}
+
+auto Parser::parsePowerTail(ast::ExprPtr left) -> ast::ExprPtr {
     // Exponentiation is right-associative and binds more tightly than unary
     // negation: `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`, while `-2 ^ 2` is `-(2 ^ 2)`.
     if (check(TokenType::Caret)) {

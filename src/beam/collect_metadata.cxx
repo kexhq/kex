@@ -325,8 +325,11 @@ auto convertSemanticType(const kex::semantic::TypePtr& type, bool generics = fal
                     case kex::semantic::PrimitiveType::Void: return kexiPrimitive("Void");
                 }
             } else if constexpr (std::is_same_v<T, kex::semantic::SizedIntType>) {
+                // `Byte` keeps the name it was written with (`UInt8` is the same type).
                 return kexiPrimitive(
-                    std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
+                    node.byte
+                        ? std::string(kex::names::kByteType)
+                        : std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::SizedFloatType>) {
                 return kexiPrimitive("Float" + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::NamedType>) {

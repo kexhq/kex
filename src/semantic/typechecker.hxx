@@ -1581,8 +1581,8 @@ private:
         const std::vector<TypePtr>& argTypes,
         const std::function<TypePtr(std::size_t, const TypePtr&)>& selectedType)
         -> std::optional<std::pair<std::size_t, TypePtr>>;
-    // Errors when an integer literal where a Byte goes is out of its range.
-    auto checkByteLiterals(const ast::Expr& value, const TypePtr& expected) -> void;
+    // Errors when an integer literal where a sized integer goes is out of its range.
+    auto checkSizedLiterals(const ast::Expr& value, const TypePtr& expected) -> void;
     auto checkConstructorPayloads(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,

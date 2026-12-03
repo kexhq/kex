@@ -1,0 +1,19 @@
+# kex: check-only
+# Arithmetic on sized values answers an Integer, so a result goes back into
+# a sized type through `.to`, never silently, and a diagnostic names the
+# sized type the program declared (`Int64` printed as "Int", `UInt8` as
+# "Byte") (kexhq/kex#847).
+main do
+  let small: Int8 = 100
+  let sum: Int8 = small + small
+  let checked: Int8 = (small + small).to(Int8).or(0)
+  let wide: Int64 = 5
+  let product: Int64 = wide * 2
+  let octet: UInt8 = 7
+  let bumped: UInt8 = octet + 1
+  let flipped: Int8 = -small
+  let narrowed = sum.as(UInt16)
+  let integer: Integer = 300
+  let forced = integer.as(Int32)
+  IO.printLine("${checked} ${product} ${bumped} ${flipped} ${narrowed} ${forced}")
+end
