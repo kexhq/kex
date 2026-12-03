@@ -4,7 +4,15 @@ sum : Range<Integer> -> Integer
 
 sum : [Number] -> Number
 
+sum : Range<A> -> (A -> Number) -> Number
+
+sum : String -> (Char -> Number) -> Number
+
 sum : [A] -> (A -> Number) -> Number
+
+sum : Enumerable -> (A -> Number) -> Number
+
+sum : {A: B} -> ((A, B) -> Number) -> Number
   |
 5 |   IO.printLine(('a'..'c').sum)
   |                ^^^^^^^^^^ this has type Range<Char>

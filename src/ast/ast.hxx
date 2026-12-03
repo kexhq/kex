@@ -769,7 +769,7 @@ struct MakeDef {
     bool isServing = false;
     std::vector<std::string> implements; // trait names claimed by this block
     // The type arguments each claim writes, beside `implements`: `Char` in
-    // `make String, implement: Foldable<Char>`. Empty for a bare claim.
+    // `make String, implement: Enumerable<Char>`. Empty for a bare claim.
     std::vector<std::vector<TypeExprPtr>> implementArgs;
     // The bound on a type parameter of the target: `make A is Discrete =>
     // Range<A>` (#651) applies only where the argument satisfies the trait, so

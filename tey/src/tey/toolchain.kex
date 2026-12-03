@@ -82,7 +82,7 @@ foul availableVersions -> [String] or! String do
   match Tey.Git.tags(Tey.Toolchain.repository) do
     Error(error) => return Error(error)
     Ok(names) => do
-      let versions = names.collect do |tag|
+      let versions = names.filterMap do |tag|
         Tey.Toolchain.versionOf(tag)
       end
       return Ok(Tey.Toolchain.newestFirst(versions))

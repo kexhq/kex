@@ -188,7 +188,7 @@ The stdlib's `Functor`, `Bindable`, `Monad` and `Applicable`
 (and `Validation` for `Applicable`), and generic code takes any of them with
 a bound: `let incremented(M is Monad => xs: M<Integer>) -> M<Integer>`.
 The other traits that work today are covered in `docs/types.md`
-(`Comparable`, `Equatable`, `Enumerable`, `Foldable`).
+(`Comparable`, `Equatable`, `Enumerable`).
 
 ### Type parameter convention
 
