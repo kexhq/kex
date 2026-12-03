@@ -1,0 +1,56 @@
+# kex: skip-beam
+# kex: skip-wasm
+# The checker's guard (#856): checked for the walker, a call that cannot work
+# there warns, naming what it reaches and how to guard it, unless
+# `X.module.supports?(&.f)` or `X.module.supported?` guards it, in an `if` or
+# after `if !... return ... end` (the calls here pass the Result on to
+# `outcome`, unexamined). A Result examined where it is made (a
+# `match`, a `let`, `.error?`) does not warn either: it gets
+# Error(UnsupportedBackend) and deals with it as with any error.
+using Net.Socket
+
+module App.Server do
+  # Passed on unexamined, unguarded: warns.
+  foul serveSecurely(endpoint: TCP.Endpoint, config: TLS.ClientConfig) = TLS.connect(endpoint, config)
+
+  # Guarded by the one function.
+  foul guarded(endpoint: TCP.Endpoint, config: TLS.ClientConfig) -> String do
+    if TLS.module.supports?(&.connect)
+      outcome(TLS.connect(endpoint, config))
+    else
+      "TLS is not supported here"
+    end
+  end
+
+  # Guarded by the whole module, returning early when it is missing.
+  foul early(endpoint: TCP.Endpoint, config: TLS.ClientConfig) -> String do
+    if !TLS.module.supported?
+      return "TLS is not supported here"
+    end
+    outcome(TLS.connect(endpoint, config))
+  end
+
+  let outcome(result: Result<TLSConnection, Net.NetError>) -> String do
+    match result do
+      Ok(_) => "connected"
+      Error(_) => "refused"
+    end
+  end
+
+  # Examined where it is made.
+  foul examined(endpoint: TCP.Endpoint, config: TLS.ClientConfig) -> Bool = TLS.connect(endpoint, config).error?
+end
+
+main do
+  match Net.Port.from(443) do
+    Ok(port) => do
+      let endpoint = TCP.Endpoint.host("localhost", port)
+      let config = TLS.ClientConfig { serverName: "localhost" }
+      IO.printLine(App.Server.serveSecurely(endpoint, config).error?)
+      IO.printLine(App.Server.guarded(endpoint, config))
+      IO.printLine(App.Server.early(endpoint, config))
+      IO.printLine(App.Server.examined(endpoint, config))
+    end
+    Error(_) => IO.printLine("no port")
+  end
+end

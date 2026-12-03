@@ -9,6 +9,7 @@
 #include "../common/diagnostics.hxx"
 #include "../common/digest.hxx"
 #include "../common/prelude_interfaces.hxx"
+#include "../common/backend_tables.hxx"
 #include "../common/runtime_dir.hxx"
 #include "../common/string_utils.hxx"
 #include "../common/timings.hxx"
@@ -533,6 +534,11 @@ auto HirAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
     // The providers lowering will see, so the check counts a call's the same.
     checked.analyzer->setLinkedModules(
         providerModules(*analyses.result<UnitExternalsAnalysis>(unit)));
+    // Checked for the BEAM it compiles for (#856): a call there that cannot
+    // work warns.
+    if (unit.isEntry()) {
+        checked.analyzer->setTargetBackends({beamBackendTable()});
+    }
     checked.clean = checked.analyzer->analyze(unit.ast);
     checked.diagnostics = checked.analyzer->diagnostics();
     if (checked.clean) {

@@ -15,6 +15,13 @@
 namespace kex::interpreter {
 namespace {
 
+// Why `X.module` counts a function reaching these as unsupported on the
+// walker (#856): each is defined, and answers an UnsupportedBackend error.
+constexpr const char* kDnsMockOnly =
+    "DNS is available only through a mock on the tree-walking backend";
+constexpr const char* kHttpClientMissing =
+    "HTTP client is not available on the tree-walking backend";
+
 struct ParsedURI {
     std::string source, scheme, authority, userinfo, host, port, path, query, fragment;
     bool hasAuthority = false, hasUserinfo = false, hasQuery = false, hasFragment = false;
@@ -1131,25 +1138,6 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         return Value::ok(Value::record("Net.Port", {{"value", integerResult(*value)}}));
     });
-    defineIntrinsic("Net.support", [](std::vector<ValuePtr>) -> ValuePtr {
-        auto support = [](bool compiled, bool usable) {
-            return Value::record(
-                "Net.SupportValue",
-                {{"compiled?", Value::boolean(compiled)}, {"usable?", Value::boolean(usable)}});
-        };
-        return Value::record(
-            "Net.SupportReport", {
-                                     {"dns", support(false, false)},
-                                     {"tcp", support(false, false)},
-                                     {"udp", support(false, false)},
-                                     {"unix", support(false, false)},
-                                     {"tls", support(false, false)},
-                                     {"httpClient", support(false, false)},
-                                     {"httpServer", support(false, false)},
-                                     {"webSocketClient", support(false, false)},
-                                     {"webSocketServer", support(false, false)},
-                                 });
-    });
     defineIntrinsic("Net.unsupported", [](std::vector<ValuePtr> args) -> ValuePtr {
         auto operation =
             args.empty() || !textOf(args[0]) ? std::string("Backend") : *textOf(args[0]);
@@ -1190,6 +1178,7 @@ auto Evaluator::registerNetBuiltins() -> void {
             "UnsupportedBackend", "DNS",
             "DNS is available only through a mock on the tree-walking backend");
     });
+    markUnavailable("NetDNS.addresses", kDnsMockOnly);
     for (const char* name :
          {"NetDNS.resolverDefault", "NetDNS.resolver", "NetDNS.resolverWith",
           "NetDNS.resolverAddresses", "NetDNS.lookup"}) {
@@ -1198,6 +1187,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "DNS",
                 "DNS is available only through a mock on the tree-walking backend");
         });
+        markUnavailable(name, kDnsMockOnly);
     }
     defineIntrinsic("NetDNS.clear", [](std::vector<ValuePtr>) { return Value::unit(); });
     defineIntrinsic("NetDNS.close", [](std::vector<ValuePtr>) { return Value::unit(); });
@@ -1210,12 +1200,14 @@ auto Evaluator::registerNetBuiltins() -> void {
                                         {"evictions", Value::integer(0)}});
     });
     for (const char* name :
-         {"NetWebSocket.connect", "NetWebSocket.send", "NetWebSocket.receiveMessage"}) {
+         {"NetWebSocket.connect", "NetWebSocket.send", "NetWebSocket.receiveMessage",
+          "NetWebSocket.receiveMessageWithin"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) -> ValuePtr {
             return netError(
                 "UnsupportedBackend", "WebSocketClient",
                 "WebSocket clients are unavailable on the tree-walking backend");
         });
+        markUnavailable(name, "WebSocket clients are unavailable on the tree-walking backend");
     }
     // Unlike the other WebSocket/HTTP-server intrinsics, `upgrade`'s declared
     // return type is `Response<Binary>`, not a `Result` — so the walker
@@ -1233,6 +1225,9 @@ auto Evaluator::registerNetBuiltins() -> void {
                 {"body", Value::binary({message.begin(), message.end()})},
             });
     });
+    markUnavailable(
+        "NetWebSocket.upgrade",
+        "WebSocket server upgrades are unavailable on the tree-walking backend");
     defineIntrinsic("NetWebSocket.session", [](std::vector<ValuePtr>) {
         return Value::record("Net.HTTP.WebSocket.Session", {{"subprotocol", Value::none()}});
     });
@@ -1523,6 +1518,8 @@ auto Evaluator::registerNetBuiltins() -> void {
             "UnsupportedBackend", "HTTPClient",
             "HTTP client is not available on the tree-walking backend");
     });
+    markUnavailable("NetHTTP.get", kHttpClientMissing);
+    markUnavailable("NetHTTP.request", kHttpClientMissing);
     for (const char* name :
          {"NetHTTPServer.start", "NetHTTPServer.serve", "NetHTTPServer.stop",
           "NetHTTPServer.join"}) {
@@ -1531,6 +1528,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "HTTPServer",
                 "HTTP server is not available on the tree-walking backend");
         });
+        markUnavailable(name, "HTTP server is not available on the tree-walking backend");
     }
     defineIntrinsic(
         "NetHTTPServer.running?", [](std::vector<ValuePtr>) { return Value::boolean(false); });
@@ -1544,6 +1542,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "HTTPClient",
                 "HTTP client is not available on the tree-walking backend");
         });
+        markUnavailable(name, kHttpClientMissing);
     }
     defineIntrinsic("NetHTTPClient.statistics", [](std::vector<ValuePtr>) {
         return Value::record(
@@ -1557,6 +1556,9 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "Net.HTTP.ClientCloseReport", {{"closedConnections", Value::integer(0)}}));
     });
 
+    auto socketsMockOnly = [](const std::string& operation) {
+        return operation + " is available only through a mock on the tree-walking backend";
+    };
     auto unsupportedSocket = [](const std::string& operation) {
         return [operation](std::vector<ValuePtr>) {
             return netError(
@@ -1572,20 +1574,24 @@ auto Evaluator::registerNetBuiltins() -> void {
           "NetTCP.receiveLineWithin", "NetTCP.shutdownWrite", "NetTCP.localAddress",
           "NetTCP.peerAddress"}) {
         defineIntrinsic(name, unsupportedSocket("TCP"));
+        markUnavailable(name, socketsMockOnly("TCP"));
     }
     for (const char* name :
          {"NetUDP.bind", "NetUDP.bindWith", "NetUDP.sendTo", "NetUDP.receiveFrom",
           "NetUDP.localAddress", "NetUDP.joinMulticast", "NetUDP.leaveMulticast"}) {
         defineIntrinsic(name, unsupportedSocket("UDP"));
+        markUnavailable(name, socketsMockOnly("UDP"));
     }
     for (const char* name :
          {"NetUnix.connect", "NetUnix.connectWith", "NetUnix.listen", "NetUnix.listenWith",
           "NetUnix.accept", "NetUnix.sendAll", "NetUnix.receiveChunk", "NetUnix.receiveExactly",
           "NetUnix.receiveUntil", "NetUnix.receiveLine", "NetUnix.shutdownWrite"}) {
         defineIntrinsic(name, unsupportedSocket("Unix"));
+        markUnavailable(name, socketsMockOnly("Unix"));
     }
     for (const char* name : {"NetTLS.connect", "NetTLS.sendAll", "NetTLS.receiveChunk"}) {
         defineIntrinsic(name, unsupportedSocket("TLS"));
+        markUnavailable(name, socketsMockOnly("TLS"));
     }
     for (const char* name : {"NetTCP.close", "NetUDP.close", "NetUnix.close", "NetTLS.close"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) { return Value::unit(); });

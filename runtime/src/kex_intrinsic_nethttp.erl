@@ -1,7 +1,19 @@
 -module(kex_intrinsic_nethttp).
 -export([headers/1, parseHeaders/1, addHeader/3, removeHeader/2,
          getHeader/2, getAllHeaders/2, status/1, get/1, request/4, request/5,
-         responseBinary/3, responseText/2, responseEmpty/1, redactedHeaders/1]).
+         responseBinary/3, responseText/2, responseEmpty/1, redactedHeaders/1,
+         kex_probe/1]).
+
+%% Whether a function can run here (#856): requests go through inets' httpc.
+kex_probe(get) -> needs_inets();
+kex_probe(request) -> needs_inets();
+kex_probe(_) -> ok.
+
+needs_inets() ->
+    case kex_intrinsic_module:missing_application([inets]) of
+        none -> ok;
+        _ -> {unavailable, <<"the inets application is not available">>}
+    end.
 
 headers(Entries) ->
     case lists:all(fun valid/1, Entries) of

@@ -462,6 +462,14 @@ public:
         -> const std::unordered_map<const ast::MethodCall*, StaticTypeAnswer>& {
         return m_staticTypeOfCalls;
     }
+    // Each `X.module` (#857), with the module it names, resolved.
+    auto moduleInfoCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+        return m_moduleInfoCalls;
+    }
+    // Each `info.supports?(&.f)` (#856), with the function it names.
+    auto supportsCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+        return m_supportsCalls;
+    }
     auto referencedModules() const -> const std::unordered_set<std::string>& {
         return m_referencedModules;
     }
@@ -1382,6 +1390,15 @@ private:
         std::unordered_map<std::string, std::vector<const ImportedFunction*>>>
         m_operatorImports;
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
+    std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
+    std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
+    // `X.module` and `info.supports?(&.f)` (#857, #856): their type, or null
+    // for any other call.
+    auto checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto moduleThroughImports(
+        const std::string& written, const std::function<bool(const std::string&)>& isModule) const
+        -> std::optional<std::string>;
     std::unordered_set<std::string> m_referencedModules;
     // Source module identities declared by the current compilation unit.
     // Local modules take precedence over package interfaces with the same name.

@@ -251,6 +251,12 @@ auto Evaluator::registerProcessBuiltins() -> void {
     // the ModuleValue namespace-dispatch branch in eval() (ast::MethodCall),
     // the same convention used by the remaining public-native namespaces.
     defineModule("Process");
+#ifdef __EMSCRIPTEN__
+    // The browser has no programs to run: `Process.module.supports?(&.run)`
+    // is false there (#856).
+    markUnavailable("Process.run", "process execution is unavailable in wasm");
+    markUnavailable("Process.stream", "process execution is unavailable in wasm");
+#endif
 
     defineIntrinsic("Process.run", []([[maybe_unused]] std::vector<ValuePtr> args) -> ValuePtr {
 #ifdef __EMSCRIPTEN__

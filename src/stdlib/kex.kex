@@ -73,15 +73,18 @@ make Result<X, E>, implement: Showable do
   let showValue(@Error(e)) -> String = "Error(${e.inspectValue(false)})"
 end
 
-# The running toolchain: its backend, version and optional features.
+# The running toolchain: its backend and version, and what every module is.
 #
-#   Kex.BACKEND                  # => Interpreter
-#   Kex.BACKEND.compiled?        # => false
-#   Kex.VERSION.release          # => "0.4.0"
-#   Kex.Feature.has?(Kex.FileSystem)   # => true
+#   Kex.BACKEND                        # => Interpreter
+#   Kex.BACKEND.compiled?              # => false
+#   Kex.VERSION.release                # => "0.4.0"
+#   Net.Socket.TLS.module.supported?   # => false under `kex -R`
 module Kex do
   # The backend running the program: the tree-walking +Interpreter+ or the
   # +Beam+ virtual machine.
+  #
+  # It names the backend. To ask whether something works here, ask the
+  # module: +FS.module.supported?+, +Process.module.supports?(&.run)+.
   type Backend = Interpreter | Beam
 
   make Backend do
@@ -115,16 +118,44 @@ module Kex do
     let beam? = this == Beam
   end
 
-  # A capability that some builds leave out. Check it with
-  # +Kex.Feature.has?+ before relying on it.
+  # One public function of a module, as +X.module+ lists it: one entry for
+  # each arity it is declared at.
   #
-  # +FileSystem+ means the program can read and write the host's files
-  # (+FS+). +ExternalPrograms+ means it can run other programs
-  # (+Process.run+, +Process.stream+); the browser build cannot.
+  #   Math.module.functions.any? { |f| f.name == "sqrt" }   # => true
+  record FunctionInfo do
+    name : String
+    arity : Integer
+    signature : String
+  end
+
+  # A module, as the compiler describes it. Every module has one, the
+  # program's own included: +X.module+, where +module+ is a keyword. Nothing
+  # declares it.
   #
-  # Kex's own processes (+spawn+, +receive+) exist on every backend.
-  # Networking support is reported separately by +Net.Support.current+.
-  type Feature = FileSystem | ExternalPrograms
+  # +name+ and +functions+ are the same on every backend. +supported?+,
+  # +whyNot+ and +unsupported+ answer for the backend and the machine running
+  # the program: a function is supported when every intrinsic it reaches,
+  # through the functions it calls, exists here and is usable now (the
+  # interpreter has no sockets; TLS needs Erlang's +ssl+ application).
+  #
+  # +X.module.supports?(&.f)+ asks the same about one function. +&.f+ names
+  # a public function of +X+, every overload of it, and is never called: a
+  # name +X+ does not declare is a check error.
+  #
+  #   Net.Socket.TLS.module.name                  # => "Net.Socket.TLS"
+  #   Net.Socket.TLS.module.supported?            # => false under `kex -R`
+  #   Net.Socket.TLS.module.supports?(&.connect)  # => true on BEAM with ssl
+  #   Process.module.supports?(&.run)             # => true, except in a browser
+  #
+  # +whyNot+ says why, for the first function that cannot run: on BEAM
+  # without +ssl+, +Just("the ssl application is not available")+.
+  record Module do
+    name : String
+    functions : [FunctionInfo]
+    supported? : Bool
+    whyNot : String?
+    unsupported : [FunctionInfo]
+  end
 
   # The backend running this program. Ask it with +interpreted?+,
   # +compiled?+ or +beam?+.
@@ -325,29 +356,6 @@ module Kex do
   #   let stamp = Kex.hash(paths.map { |path| (path, FS.File.info(path).try) })
   hash : Any -> Integer
   let hash(value) = Kex.Intrinsic.Kex.hash(value)
-
-  # Which optional capabilities this build includes. Networking is reported
-  # separately by +Net.Support+.
-  module Feature do
-    # Returns +true+ when this build includes +f+.
-    #
-    # @param f [Feature] the capability to ask about
-    # @return [Bool] +true+ when it is available
-    #
-    # @example
-    #   Kex.Feature.has?(Kex.ExternalPrograms)   # => true, except in a browser
-    has? : Feature -> Bool
-    let has?(f) = Kex.Intrinsic.Kex.featureHas?(f)
-
-    # Returns every optional capability this build includes.
-    #
-    # @return [[Feature]] the available capabilities
-    #
-    # @example
-    #   Kex.Feature.list   # => [FileSystem, ExternalPrograms]
-    list : [Feature]
-    let list = Kex.Intrinsic.Kex.featureList()
-  end
 
   private do
     # Two pre-release channels in semantic-versioning order: no channel ("")

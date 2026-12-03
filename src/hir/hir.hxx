@@ -9,6 +9,7 @@
 #include "../ast/ast.hxx"
 #include "../semantic/decided_call.hxx"
 #include "../semantic/imported_interfaces.hxx"
+#include "../semantic/module_info.hxx"
 #include "../semantic/traits.hxx"
 #include "../semantic/type_test.hxx"
 #include "../semantic/types.hxx"
@@ -102,6 +103,11 @@ public:
     auto typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType>;
     // The checker's compile-time answer to `Type.of(x)` at `call`, or null.
     auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
+    // What `X.module` describes (#857), and the function `info.supports?(&.f)`
+    // names (#856): null for any other call, and in a program read back from
+    // a cache, whose prelude writes neither.
+    auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;
+    auto supportsNameOf(const ast::MethodCall& call) const -> const std::string*;
     // The signature the checker selected for `call`, or null.
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     // The same, for the call node inside the expression (what lowering holds).
@@ -287,6 +293,8 @@ public:
     auto typeArgumentsOf(const ast::Expr& call) const -> const std::vector<semantic::TypeArgument>*;
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string;
     auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
+    auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;
+    auto supportsNameOf(const ast::MethodCall& call) const -> const std::string*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const

@@ -664,6 +664,15 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
         appendTypeArguments(lowered, *types);
         return lowered;
     }
+    // `X.module.supported?` folds there (#856), before any field read.
+    if (const auto* literal =
+            n.receiver ? std::get_if<ast::MethodCall>(&n.receiver->kind) : nullptr;
+        literal && literal->method == names::kModuleMember && n.method == "supported?" &&
+        n.args.empty() && !n.block) {
+        if (auto folded = foldModuleCall(n)) {
+            return folded;
+        }
+    }
     // `App.Models.User` as a value is that type's token, the same atom a
     // bare `User` is (kexhq/kex#509): what `select(as: App.Models.User)`
     // passes and `Type.of` reads. Sum types are registered by bare name.

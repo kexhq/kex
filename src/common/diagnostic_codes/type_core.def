@@ -98,3 +98,7 @@ KEX_DIAGNOSTIC(AnnotationArityMismatch, "KEXWT-0001", "type annotation for '{nam
 // 0: a literal, literal arithmetic, or a `let` bound to one (kexhq/kex#702).
 // It fails at run time on both backends, whatever the dividend.
 KEX_DIAGNOSTIC(DivisionByConstantZero, "KEXWT-0002", "division by zero: the divisor of `{operator}` is always 0, so this fails at run time")
+// A call in the program's own code to a function that cannot work on the
+// backend it is checked for (#856): it reaches an intrinsic that backend lacks
+// or never runs. A guard (`if X.module.supports?(&.f)`) silences it.
+KEX_DIAGNOSTIC(UnsupportedOnBackend, "KEXWT-0003", "{caller} reaches {function}, which {backend} does not support ({reason}): guard it with `if {module}.module.supports?(&.{name})`, or handle Error(UnsupportedBackend)")

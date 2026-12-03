@@ -517,6 +517,8 @@ void collectFromFunctionDef(
     exp.isFoul = fd.isFoul;
     exp.requiredCapabilities =
         analysis ? analysis->capabilitiesToCall(fd) : std::vector<std::string>{};
+    exp.reachedIntrinsics =
+        analysis ? analysis->reachedIntrinsicsOf(fd) : std::vector<std::string>{};
     if (analysis) {
         if (const auto* signatures = analysis->functionSignatures(&fd);
             signatures && !signatures->empty()) {
@@ -672,6 +674,8 @@ auto receiverFunctionFromDef(
     receiverFunction.isFoul = fd.isFoul;
     receiverFunction.requiredCapabilities =
         analysis ? analysis->capabilitiesToCall(fd) : std::vector<std::string>{};
+    receiverFunction.reachedIntrinsics =
+        analysis ? analysis->reachedIntrinsicsOf(fd) : std::vector<std::string>{};
     receiverFunction.beamArity = receiverBeamArity(fd, firstParamIsReceiver, clause);
     if (receiverNeedsDictionary) {
         ++receiverFunction.beamArity;

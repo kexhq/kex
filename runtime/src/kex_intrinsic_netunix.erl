@@ -3,7 +3,15 @@
 -export([address/1, connect/1, connectWith/2, listen/1, listenWith/2,
          accept/1, sendAll/2, receiveChunk/2,
          receiveExactly/2, receiveUntil/3, receiveLine/2, shutdownWrite/1,
-         close/1, 'closed?'/1]).
+         close/1, 'closed?'/1, kex_probe/1]).
+
+%% Whether a function can run here (#856): Unix sockets need a Unix.
+kex_probe(address) -> ok;
+kex_probe(_) ->
+    case os:type() of
+        {unix, _} -> ok;
+        _ -> {unavailable, <<"Unix domain sockets need a Unix operating system">>}
+    end.
 
 address(Path) when is_binary(Path), byte_size(Path)>0, byte_size(Path)<104 ->
     case Path of <<"/",_/binary>> -> {'Ok',{'Net.Socket.Unix.Address',Path}}; _ -> error_value('Parse',<<"Unix socket path must be absolute">>) end;

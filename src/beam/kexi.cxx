@@ -372,6 +372,7 @@ auto exportToTerm(const KexiExport& exp) -> TermPtr {
     fields.push_back(Term::list(std::move(defaults)));
     fields.push_back(stringsToTerm(exp.requiredCapabilities));
     fields.push_back(stringsToTerm(exp.typeParameters));
+    fields.push_back(stringsToTerm(exp.reachedIntrinsics));
     return Term::tuple(std::move(fields));
 }
 
@@ -402,6 +403,9 @@ auto termToExport(const TermPtr& term) -> KexiExport {
     }
     if (t.size() > 10) {
         e.typeParameters = termToStrings(t[10]);
+    }
+    if (t.size() > 11) {
+        e.reachedIntrinsics = termToStrings(t[11]);
     }
     return e;
 }
@@ -478,6 +482,7 @@ auto receiverFunctionToTerm(const KexiReceiverFunction& m) -> TermPtr {
     fields.push_back(Term::boolean(m.foreignTarget));
     fields.push_back(stringsToTerm(m.requiredCapabilities));
     fields.push_back(boundsToTerm(m.receiverBounds));
+    fields.push_back(stringsToTerm(m.reachedIntrinsics));
     return Term::tuple(std::move(fields));
 }
 
@@ -522,6 +527,9 @@ auto termToReceiverFunction(const TermPtr& term) -> KexiReceiverFunction {
     }
     if (t.size() > 16) {
         m.receiverBounds = termToBounds(t[16]);
+    }
+    if (t.size() > 17) {
+        m.reachedIntrinsics = termToStrings(t[17]);
     }
     return m;
 }

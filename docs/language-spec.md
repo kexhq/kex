@@ -1698,6 +1698,43 @@ module Shop do
 end
 ```
 
+### Module info
+
+A module is no value: `show(Math)` is an error. `X.module` is the one way to
+get a value for a module. It answers a `Kex.Module` record the compiler
+provides for every module, the program's own and libraries' included:
+
+```kex
+Math.module.name                          # "Math"
+Math.module.functions                     # [Kex.FunctionInfo]: name, arity, signature
+Net.Socket.TLS.module.supported?          # every public function works here, now
+Net.Socket.TLS.module.supports?(&.connect)
+Net.Socket.TLS.module.whyNot              # String?: why not, e.g. "the ssl application is not available"
+Net.Socket.TLS.module.unsupported         # [Kex.FunctionInfo]: the public functions that don't
+```
+
+`module` is a keyword: no function can be named `module`, and `.module`
+follows only a module path (`x.module` on a value is an error).
+
+`name` and `functions` are **static**: the same on every backend.
+`supported?`, `supports?`, `whyNot` and `unsupported` are **dynamic**: they
+answer for the backend and the machine running the program. Nothing declares
+them. A function is supported when every intrinsic it reaches, through the
+functions it calls, exists on the running backend and is usable now; the
+backends' intrinsic tables and their environment probes (is Erlang's `ssl`
+application there, is this a Unix) decide it. A module is supported when all
+of its public functions are.
+
+`supports?(&.name)` is a form the compiler recognises: `&.name` names a public
+function of the module, covering every overload of it, and is never called.
+On a literal `X.module`, a name `X` does not declare is a check error (`Net.Socket.TLS
+has no function conect`), and any other argument is one too.
+
+This works because declarations do not depend on the backend: every stdlib
+and library function is declared for every backend, and what differs lives
+behind intrinsics or interop (`BEAM.lists.reverse`), which count as
+intrinsics of their backend.
+
 ### Nested Visibility Rules
 
 Inside `private`/`public` blocks, the parser accepts: functions (`let`/`foul`),
@@ -2568,16 +2605,13 @@ Run Kex source in an isolated evaluator. The options record has fields:
 | `Evaluator.runExpression(source)` | `Result<Any, String>` |
 | `Evaluator.runExpression(source, opts)` | `Result<Any, String>` |
 
-### 23.20 Kex (Backend / Feature Introspection)
+### 23.20 Kex (Backend Introspection)
 
-Both types live under `Kex`, so their constructors are qualified too — this
-keeps `FS`, `Http` and `Process` from colliding with the modules of the same
-name in the global namespace.
+`Kex.Backend` lives under `Kex`, so its constructors are qualified too.
 
 ```kex
 module Kex do
   type Backend = Interpreter | Beam
-  type Feature = FileSystem | ExternalPrograms
 end
 ```
 
@@ -2586,11 +2620,10 @@ end
 | `Kex.BACKEND` | Active backend (`Kex.Interpreter` or `Kex.Beam`) |
 | `Kex.BACKEND.interpreted?` / `.compiled?` / `.beam?` | Which kind of backend it is |
 | `Kex.VERSION` | The running toolchain's version (`.release`, `.number`, `.revision`) |
-| `Kex.Feature.has?(f)` | Whether this build includes `f`: `FileSystem`, `ExternalPrograms` |
-| `Kex.Feature.list` | All the features this build includes |
+| `X.module` | The module `X`, described: its functions and what of it runs here (§ Module info) |
 
 ```kex
-if Kex.Feature.has?(Kex.ExternalPrograms)
+if Process.module.supports?(&.run)
   IO.printLine(Process.run("git", ["rev-parse", "HEAD"]))
 end
 ```
@@ -2720,6 +2753,7 @@ kex -c file.kex         # compile to BEAM (.beam)
 kex -R file.kex         # run on the tree-walk interpreter
 kex -i                  # interactive tree-walk REPL
 kex -C file.kex         # semantic check only
+kex --features file.kex  # what the program reaches that each backend lacks
 kex -n file.kex         # skip semantic check
 kex -p file.kex         # print AST
 kex -l file.kex         # print token stream

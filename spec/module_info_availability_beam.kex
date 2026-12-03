@@ -1,0 +1,25 @@
+# kex: run-beam
+# What `X.module` says can run on BEAM (#856), derived from the intrinsics
+# each function reaches through its calls: interop is BEAM's own, and TLS is
+# supported where Erlang's ssl application is. The same program as
+# spec/module_info_availability_walker.kex, which gives the walker's answers.
+using Net.Socket
+
+module App.Server do
+  let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+  foul serveSecurely(endpoint: TCP.Endpoint, config: TLS.ClientConfig) = TLS.connect(endpoint, config)
+  let plain(n: Integer) -> Integer = n
+end
+
+main do
+  let server = App.Server.module
+  IO.printLine(server.supported?)
+  IO.printLine(server.supports?(&.backwards))
+  IO.printLine(server.supports?(&.serveSecurely))
+  IO.printLine(server.supports?(&.plain))
+  IO.printLine(server.whyNot.inspected)
+  IO.printLine(server.unsupported.map { |f| f.name })
+  IO.printLine(Net.Socket.TLS.module.supports?(&.connect))
+  IO.printLine(Process.module.supports?(&.exit))
+  IO.printLine(Math.module.supported?)
+end

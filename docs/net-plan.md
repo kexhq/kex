@@ -61,8 +61,8 @@ or backend-specific structures.
   `Net.HTTP.WebSocket`.
 - `using Control.Retry` provides generic retry policies.
 - `using Mock` provides `Mock.Net.HTTP`, `.DNS`, `.Socket`, and `.WebSocket`.
-- `Net.Support` replaces networking entries formerly exposed through prelude
-  `Kex.Feature`.
+- Whether a transport works here is its module's answer: `Net.Socket.TLS.module.supported?`
+  (`X.module`, #856). `Net.Support` and `Kex.Feature` are gone.
 
 Internal imports may satisfy public type dependencies, but importing one module
 must not inject unrelated unqualified names.
@@ -806,15 +806,14 @@ Windows remains unsupported.
 - Browser WebSockets expose text/binary/open/close/subprotocol behavior. Raw
   frames, ping/pong control, custom handshake headers, and TLS controls return
   typed unsupported errors.
-- `Net.Support` reports both compiled and currently usable granular
-  capabilities.
+- `X.module.supported?` and `X.module.supports?(&.f)` report what works in the
+  browser, derived from the intrinsics each function reaches.
 - Required CI uses headless Chromium with local HTTP/WebSocket fixtures; Node
   remains for non-browser wasm tests.
 
 ```kex
 # Proposed browser-portable subset.
-let support = Net.Support.current
-if support.httpClient.usable? then
+if Net.HTTP.Client.module.supported? then
   Net.HTTP.get("/api/status", browserCredentials: Net.HTTP.Omit).try
 else
   Error(UnsupportedBackend(Net.HTTPClient))
@@ -845,7 +844,7 @@ were applied.
 | WebSocket client | Full | Mock only | Browser message subset |
 | WebSocket server/raw frames | Full | Mock only | Unsupported |
 | Scripted capability mocks | Full | Full | Full |
-| Granular `Net.Support` | Full | Full | Full |
+| `X.module.supported?` | Full | Full | Full |
 
 ## Default resource profile
 

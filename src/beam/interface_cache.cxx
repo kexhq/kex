@@ -29,8 +29,9 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // Bump with ANY shape change below, or a change to what an entry holds
 // (6: an imported trait keeps every overload of a required name; 7: a
 // written `Any` is the atom `any`, UnknownType::written; 8: a module keeps
-// its unit): old files must read as bad-version, never misparse.
-constexpr int kVersion = 8;
+// its unit; 9: a signature keeps the intrinsics it reaches): old files must
+// read as bad-version, never misparse.
+constexpr int kVersion = 9;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -45,7 +46,7 @@ namespace schema {
 constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
-constexpr size_t kSignature = 12;
+constexpr size_t kSignature = 13;
 constexpr size_t kFn = 17;
 constexpr size_t kTrait = 6;
 constexpr size_t kAdt = 9;
@@ -399,7 +400,7 @@ auto signatureToTerm(const kex::semantic::Signature& sig) -> TermPtr {
          typeToTerm(sig.result), Term::boolean(sig.isFoul), required, Term::list(std::move(names)),
          Term::binary(sig.makeModule), Term::binary(sig.declaringModule),
          stringsTerm(sig.requiredCapabilities), boundsTerm(sig.receiverBounds),
-         stringsTerm(sig.typeParameters)},
+         stringsTerm(sig.typeParameters), stringsTerm(sig.reachedIntrinsics)},
         schema::kSignature, "signature");
 }
 
@@ -443,6 +444,11 @@ auto signatureFromSax(SaxReader& sax) -> kex::semantic::Signature {
     const auto typeParameterCount = sax.beginList();
     for (size_t i = 0; i < typeParameterCount; ++i) {
         sig.typeParameters.push_back(sax.readBinary());
+    }
+    sax.endList();
+    const auto intrinsicCount = sax.beginList();
+    for (size_t i = 0; i < intrinsicCount; ++i) {
+        sig.reachedIntrinsics.push_back(sax.readBinary());
     }
     sax.endList();
     return sig;

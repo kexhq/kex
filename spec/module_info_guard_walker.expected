@@ -1,0 +1,8 @@
+spec/module_info_guard_walker.kex:14:85: [KEXWT-0003]: Warning, serveSecurely reaches Net.Socket.TLS.connect, which the walker does not support (TLS is available only through a mock on the tree-walking backend): guard it with `if Net.Socket.TLS.module.supports?(&.connect)`, or handle Error(UnsupportedBackend)
+   |
+14 |   foul serveSecurely(endpoint: TCP.Endpoint, config: TLS.ClientConfig) = TLS.connect(endpoint, config)
+   |                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+true
+TLS is not supported here
+TLS is not supported here
+true

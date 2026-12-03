@@ -1,0 +1,37 @@
+# `X.module` (#857): every module, the program's own included, has a
+# compiler-provided description. Its static half (`name`, `functions`) is the
+# same on every backend; a module whose functions reach no intrinsic is
+# supported everywhere.
+module Geometry do
+  let square(n: Integer) -> Integer = n * n
+  let cube(n: Integer) -> Integer = n * square(n)
+
+  module Units do
+    let metres(n: Float) -> Float = n
+  end
+
+  private do
+    let helper(n: Integer) -> Integer = n
+  end
+end
+
+main do
+  let info = Geometry.module
+  IO.printLine(info.name)
+  info.functions.each do |function|
+    IO.printLine("${function.name}/${function.arity}: ${function.signature}")
+  end
+  IO.printLine(info.supported?)
+  IO.printLine(info.whyNot.inspected)
+  IO.printLine(info.unsupported.length)
+  IO.printLine(info.supports?(&.cube))
+  IO.printLine(Geometry.module.supports?(&.square))
+  IO.printLine(Geometry.Units.module.name)
+
+  # A stdlib module, through its interface.
+  IO.printLine(Math.module.name)
+  IO.printLine(Math.module.functions.any? { |f| f.name == "sqrt" })
+  IO.printLine(Math.module.supported?)
+  IO.printLine(Math.module.supports?(&.sqrt))
+  IO.printLine(Geometry.module == Geometry.module)
+end

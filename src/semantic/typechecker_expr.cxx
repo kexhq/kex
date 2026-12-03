@@ -1875,6 +1875,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `X.module` and `info.supports?(&.f)`: the compiler's own
+                // (#857, #856), never a function a module declares.
+                if (node.method == names::kModuleMember) {
+                    return checkModuleInfoCall(expr, node);
+                }
+                if (node.method == names::kSupportsCall) {
+                    if (auto checked = checkSupportsCall(expr, node)) {
+                        return checked;
+                    }
+                }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
                 // bounded type variable, answered by the bound trait's requirement
                 // at that type. No value carries A, so the type itself is passed

@@ -240,6 +240,8 @@ add_library(kex_lib
     src/lexer/lexer.cxx
     src/parser/parser.cxx
     src/semantic/analyzer.cxx
+    src/semantic/module_reach.cxx
+    src/semantic/backend_table.cxx
     src/semantic/declaration_validator.cxx
     src/semantic/receiver_conflicts.cxx
     src/semantic/types.cxx
@@ -310,6 +312,7 @@ add_library(kex_lib
     src/cache/separate_unit.cxx
     src/common/digest.cxx
     src/common/runtime_dir.cxx
+    src/common/backend_tables.cxx
     src/common/process.cxx
     src/common/diagnostics.cxx
     src/common/build_info.cxx
@@ -855,6 +858,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     target_link_options(interpreter_test PRIVATE -sNODERAWFS=1)
 endif()
 add_test(NAME interpreter_test COMMAND interpreter_test)
+
+if(KEX_HAS_RUNTIME_BEAMS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+    # The walker's intrinsic table against the BEAM runtime's exports (#856).
+    add_executable(intrinsic_parity_test tests/intrinsic_parity_test.cxx)
+    target_link_libraries(intrinsic_parity_test PRIVATE kex_lib)
+    target_include_directories(intrinsic_parity_test PRIVATE tests)
+    add_dependencies(intrinsic_parity_test kex_runtime_beams)
+    add_test(NAME intrinsic_parity_test
+        COMMAND intrinsic_parity_test ${KEX_RUNTIME_BEAM_DIR})
+    # `kex --features`: what a program reaches that each backend lacks.
+    add_test(NAME features_cli_test
+        COMMAND kex --features ${CMAKE_SOURCE_DIR}/spec/module_info_guard_walker.kex)
+    set_tests_properties(features_cli_test PROPERTIES PASS_REGULAR_EXPRESSION
+        "the walker \\(kex -R\\): 4 calls cannot work.*\\(guarded\\).*BEAM: everything this program reaches is supported")
+endif()
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # Compile the browser REPL entry point natively as a lightweight contract
