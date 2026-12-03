@@ -120,8 +120,28 @@ auto compilePreludeCore(
             mergeFile(f);
         }
     }
+    // An opt-in file keeps its names inside its module: anything else at its
+    // file scope would join the automatically imported module, visible with
+    // no `using` to the checker and BEAM but not the walker (kexhq/kex#840).
     for (const auto& f : optInFiles) {
+        const auto first = merged.items.size();
         mergeFile(f);
+        for (size_t i = first; i < merged.items.size(); i++) {
+            const auto& item = merged.items[i];
+            if (std::holds_alternative<std::unique_ptr<kex::ast::ModuleDef>>(item) ||
+                std::holds_alternative<std::unique_ptr<kex::ast::UsingBlock>>(item) ||
+                std::holds_alternative<std::unique_ptr<kex::ast::Pragma>>(item)) {
+                continue;
+            }
+            const auto* location = std::visit(
+                [](const auto& node) -> const kex::SourceLocation* { return &node->location; },
+                item);
+            std::cerr << "error: prelude source: " << location->file << ":" << location->line << ":"
+                      << location->column
+                      << ": an opt-in stdlib file declares this outside its module; move it "
+                         "inside the module\n";
+            parsed = false;
+        }
     }
     if (!parsed) {
         return false;

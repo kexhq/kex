@@ -1,0 +1,13 @@
+spec/error_opt_in_file_scope_names.kex:7:13: [KEXET-0154]: Error, undefined constructor or type: `OptionKind`. `OptionParser.OptionKind` is not imported here
+  |
+7 | let kind(x: OptionKind) -> String = match x do
+  |             ^^^^^^^^^^
+spec/error_opt_in_file_scope_names.kex:8:3: [KEXET-0138]: Error, `FlagValue` is a constructor of OptionParser.OptionKind, declared in module OptionParser: write `OptionParser.FlagValue`, or bring it in with `using OptionParser`
+  |
+8 |   FlagValue => "flag"
+  |   ^^^^^^^^^
+spec/error_opt_in_file_scope_names.kex:13:21: [KEXET-0138]: Error, `FlagValue` is a constructor of OptionParser.OptionKind, declared in module OptionParser: write `OptionParser.FlagValue`, or bring it in with `using OptionParser`
+   |
+13 |   IO.printLine(kind(FlagValue))
+   |                     ^^^^^^^^^
+Aborted: 3 type errors. Fix them before running, or skip the check with --no-check.
