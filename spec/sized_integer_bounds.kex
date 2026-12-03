@@ -1,0 +1,51 @@
+# A sized integer (`Int8` … `UInt64`, `Byte`) is an Integer the type says
+# stays in its range (kexhq/kex#847). `.to` checks that range for every sized
+# type alike, answering None outside it (`5.to(Int8)` was None and
+# `5.to(Byte)` Just(5)), and arithmetic on sized values answers an Integer
+# that goes back through `.to` explicitly.
+
+let shown(value: Integer?) -> String = value.map { |n| "${n}" }.or("None")
+
+let row(name: String, values: [Integer?]) -> String do
+  "${name} ${values.map { |v| shown(v) }.join(" ")}"
+end
+
+main do
+  IO.printLine(row("Byte", [5.to(Byte), 255.to(Byte), 256.to(Byte), (-1).to(Byte)]))
+  IO.printLine(row("UInt8", [5.to(UInt8), 255.to(UInt8), 256.to(UInt8)]))
+  IO.printLine(row("UInt16", [65535.to(UInt16), 65536.to(UInt16), (-1).to(UInt16)]))
+  IO.printLine(row("UInt32", [4294967295.to(UInt32), 4294967296.to(UInt32)]))
+  IO.printLine(row("UInt64", [
+    18446744073709551615.to(UInt64),
+    18446744073709551616.to(UInt64)
+  ]))
+  IO.printLine(row("Int8", [
+    5.to(Int8),
+    (-128).to(Int8),
+    127.to(Int8),
+    128.to(Int8),
+    (-129).to(Int8)
+  ]))
+  IO.printLine(row("Int16", [(-32768).to(Int16), 32768.to(Int16)]))
+  IO.printLine(row("Int32", [2147483647.to(Int32), (-2147483649).to(Int32)]))
+  IO.printLine(row("Int64", [
+    (-9223372036854775808).to(Int64),
+    9223372036854775808.to(Int64)
+  ]))
+  # Only an Integer converts: text and floats answer None, as for Byte.
+  IO.printLine(row("other", ["5".to(Int8), 5.0.to(Int8)]))
+
+  # Arithmetic leaves the range behind: the sum is an Integer.
+  let high: Int8 = Int8.MAX
+  let sum: Integer = high + 1
+  IO.printLine("sum ${sum} ${shown(sum.to(Int8))} ${shown((sum - 1).to(Int8))}")
+  let byte: Byte = 200
+  let doubled = byte * 2
+  IO.printLine("doubled ${doubled} ${shown(doubled.to(Byte))}")
+  let negated = -Int8.MIN
+  IO.printLine("negated ${negated} ${shown(negated.to(Int8))}")
+  # A narrower sized integer widens unchecked.
+  let small: Int8 = -5
+  let wide: Int16 = small.as(Int16)
+  IO.printLine("wide ${wide}")
+end
