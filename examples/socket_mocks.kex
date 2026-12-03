@@ -1,5 +1,5 @@
 using Net.Socket
-using Net, except: [TCP, UDP, Unix, TLS]
+using Net
 
 main do
   # A bare mock refuses everything with a canned MockEmpty error.

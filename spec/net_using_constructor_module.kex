@@ -1,0 +1,55 @@
+# `using Net` brings the NetOperation constructors DNS, IP, TCP, UDP, Unix
+# and TLS; `using Net.Socket`, `Net.DNS` and `Net.IP` bring modules of the
+# same names. A module is named only as a receiver or a path's head, so the
+# two never collide, on either backend (kexhq/kex#854).
+
+using Net
+using Net.Socket
+using Net.DNS
+using Net.IP
+
+main do
+  let endpoint = TCP.Endpoint.parse("127.0.0.1:9").try
+  IO.printLine(endpoint.host)
+  IO.printLine(UDP.Endpoint.parse("127.0.0.1:53").try.port.string)
+  IO.printLine(Name.parse("example.test").try.ascii)
+  IO.printLine(IP.Address.parse("::1").try.string)
+
+  let operations : [NetOperation] = [DNS, IP, TCP, UDP, Unix, TLS]
+  IO.printLine(operations.count)
+  # The qualified constructor, though `Net.DNS` is also a module.
+  IO.printLine(operations.first.or(HTTPClient) == Net.DNS)
+
+  # Building ports, addresses and networks fails as an IP operation.
+  let built = [
+    Port.from(70000).map { |port| port.string },
+    IP.Address.parse("nope").map { |address| address.string },
+    IP.Network.parse("10.0.0.0/40").map { |network| network.string }
+  ]
+  built.each do |result|
+    match result do
+      Error(error) => IO.printLine("${error.kind} ${error.operation}")
+      Ok(_) => IO.printLine("must fail")
+    end
+  end
+
+  with Net.Socket.TCP = Mock.TCP {} do
+    match TCP.connectTo("127.0.0.1:9") do
+      Error(error) => IO.printLine("${error.kind == MockEmpty} ${error.operation == TCP}")
+      Ok(_) => IO.printLine("the mock must refuse")
+    end
+  end
+  let injected = NetError { kind: Connect, operation: TCP, message: "refused" }
+  with Net.Socket.TCP = Mock.TCP { failure: Just(injected) } do
+    match TCP.connectTo("127.0.0.1:9") do
+      Error(error) => IO.printLine(error.message)
+      Ok(_) => IO.printLine("the mock must refuse")
+    end
+  end
+  with Net.Socket.UDP = Mock.UDP {} do
+    match UDP.bindTo("127.0.0.1:0") do
+      Error(error) => IO.printLine(error.message)
+      Ok(_) => IO.printLine("the mock must refuse")
+    end
+  end
+end

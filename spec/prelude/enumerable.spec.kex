@@ -1,6 +1,6 @@
 # kex: no-check
 
-describe("Foldable defaults") do
+describe("Enumerable defaults") do
   it("each visits every item") do
     var total = 0
     (1..3).each { |item| total = total + item }

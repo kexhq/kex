@@ -39,9 +39,6 @@ inline auto structuredTypeOfDeclared(const ast::TypeExpr& type) -> StructuredTyp
         if (joined == kex::names::kFloat32Type || joined == kex::names::kFloat64Type) {
             return std::string("Float");
         }
-        if (joined == kex::names::kOptionalType) {
-            return std::string("Option");
-        }
         return joined;
     };
     return std::visit(
@@ -82,7 +79,7 @@ inline auto structuredTypeOfDeclared(const ast::TypeExpr& type) -> StructuredTyp
             } else if constexpr (std::is_same_v<T, ast::MapType>) {
                 return {"Map", {of(t.key), of(t.value)}};
             } else if constexpr (std::is_same_v<T, ast::OptionalType>) {
-                return {"Option", {of(t.inner)}};
+                return {kex::names::kOptionalType, {of(t.inner)}};
             } else if constexpr (std::is_same_v<T, ast::BlockType>) {
                 return {"Function", {of(t.inner)}};
             } else if constexpr (std::is_same_v<T, ast::AtomType>) {

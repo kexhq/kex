@@ -820,7 +820,10 @@ call(Pid, Message, Wait) ->
         error_value('Timeout', <<"WebSocket operation timed out">>)
     end.
 native_error(timeout, _) -> error_value('Timeout', <<"WebSocket operation timed out">>);
-native_error(Kind, Reason) -> error_value(Kind, unicode:characters_to_binary(io_lib:format("~p", [Reason]))).
+native_error('Connect', Reason) ->
+    error_value(kex_intrinsic_net:failure_kind('Connect', Reason),
+                kex_intrinsic_net:failure_message(Reason));
+native_error(Kind, Reason) -> error_value(Kind, kex_intrinsic_net:failure_message(Reason)).
 %% A Duration's Integer nanoseconds as milliseconds.
 timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
 error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'WebSocketClient', Message, 'None', 'None'}}.

@@ -1,9 +1,9 @@
-String Foldable
+String Enumerable
 Integer Number Discrete
 Discrete
 Number
-Foldable
-Foldable
+Enumerable
+Enumerable
 Shape
 Shape
 Label

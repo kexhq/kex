@@ -21,8 +21,8 @@ connectWith({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
     start_owner(fun() ->
         gen_tcp:connect(binary_to_list(Host), Port, SocketOptions,
                         timeout_ms(Timeout))
-    end, 'Net.Socket.TCP.TCPConnection', 'Connect');
-connectWith(_, _) -> net_error('Parse','Connect',<<"invalid TCP connect options">>).
+    end, 'Net.Socket.TCP.TCPConnection', 'TCP');
+connectWith(_, _) -> net_error('Parse','TCP',<<"invalid TCP connect options">>).
 
 listen(Endpoint) ->
     listenWith(Endpoint, {'Net.Socket.TCP.ListenOptions',128,true,true,true,0,0}).
@@ -39,14 +39,14 @@ listenWith({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
                  {backlog,Backlog},{nodelay,NoDelay},{keepalive,KeepAlive},{ip,IP}]));
             _ -> {error, bad_address}
         end
-    end, 'Net.Socket.TCP.TCPListener', 'Connect');
-listenWith(_, _) -> net_error('Parse','Connect',<<"invalid TCP listen options">>).
+    end, 'Net.Socket.TCP.TCPListener', 'TCP');
+listenWith(_, _) -> net_error('Parse','TCP',<<"invalid TCP listen options">>).
 
 accept({'Net.Socket.TCP.TCPListener', Owner}) -> call(Owner, accept).
 acceptWithin({'Net.Socket.TCP.TCPListener',Owner}, {'Measure', Nanos, _, _})
   when is_integer(Nanos), Nanos >= 0 ->
     Timeout=timeout_ms(Nanos), call(Owner,{accept,Timeout},Timeout+1000);
-acceptWithin(_,_) -> net_error('Parse','Connect',<<"invalid TCP accept timeout">>).
+acceptWithin(_,_) -> net_error('Parse','TCP',<<"invalid TCP accept timeout">>).
 sendAll({'Net.Socket.TCP.TCPConnection', Owner}, {'Binary', Data}) -> call(Owner, {send, Data}).
 receiveChunk({'Net.Socket.TCP.TCPConnection', Owner}, Limit) -> call(Owner, {recv_chunk, Limit}).
 receiveChunkWithin({'Net.Socket.TCP.TCPConnection',Owner},Limit,{'Measure', Nanos, _, _})
@@ -92,13 +92,13 @@ owner(Socket, Tag, Buffer) ->
         {call, From, Ref, accept} when Tag == 'Net.Socket.TCP.TCPListener' ->
             Reply = case gen_tcp:accept(Socket, 30000) of
                 {ok, Accepted} -> handoff(Accepted);
-                {error, R} -> net_error(classify(R), 'Connect', diagnostic(R))
+                {error, R} -> net_error(classify(R),'TCP',diagnostic(R))
             end,
             From ! {Ref, Reply}, owner(Socket, Tag, Buffer);
         {call,From,Ref,{accept,Timeout}} when Tag == 'Net.Socket.TCP.TCPListener' ->
             Reply=case gen_tcp:accept(Socket,Timeout) of
                 {ok,Accepted}->handoff(Accepted);
-                {error,R}->net_error(classify(R),'Connect',diagnostic(R))
+                {error,R}->net_error(classify(R),'TCP',diagnostic(R))
             end,
             From!{Ref,Reply},owner(Socket,Tag,Buffer);
         {call, From, Ref, {send, Data}} ->
@@ -139,7 +139,7 @@ handoff(Socket) ->
     Pid = spawn(fun() -> receive {Ref, Socket} -> owner(Socket, 'Net.Socket.TCP.TCPConnection', <<>>) end end),
     case gen_tcp:controlling_process(Socket, Pid) of
         ok -> Pid ! {Ref, Socket}, {'Ok', {'Net.Socket.TCP.TCPConnection', Pid}};
-        {error, R} -> exit(Pid, kill), gen_tcp:close(Socket), net_error(classify(R), 'Connect', diagnostic(R))
+        {error, R} -> exit(Pid, kill), gen_tcp:close(Socket), net_error(classify(R),'TCP',diagnostic(R))
     end.
 
 recv_chunk(_, Limit, Buffer) when not is_integer(Limit); Limit =< 0 ->
@@ -269,6 +269,6 @@ buffer_options(0,Receive,Options)->[{recbuf,Receive}|Options];
 buffer_options(Send,Receive,Options)->[{sndbuf,Send},{recbuf,Receive}|Options].
 timeout_ms(Nanos)->kex_intrinsic_time:nanos_ms(Nanos).
 
-classify(econnrefused) -> 'Connect'; classify(timeout) -> 'Timeout'; classify(closed) -> 'Closed'; classify(_) -> 'Backend'.
-diagnostic(Reason) -> unicode:characters_to_binary(io_lib:format("~p", [Reason])).
+classify(Reason) -> kex_intrinsic_net:failure_kind('Backend', Reason).
+diagnostic(Reason) -> kex_intrinsic_net:failure_message(Reason).
 net_error(Kind, Operation, Message) -> {'Error', {'Net.NetError', Kind, Operation, Message, 'None', 'None'}}.

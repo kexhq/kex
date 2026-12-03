@@ -1,21 +1,21 @@
-# Three files (set.kex, stack.kex, queue.kex) all declare `module Data`.
-# Importing two of them at once proves that shared header merges cleanly —
-# each file's own nested constructor module (`Data.Set`, `Data.Stack`) stays
-# distinct, so `Set.from`/`Stack.from` resolve to the right one.
-#
-# `Data.Stack` and `Data.Set` both declare bare `from`/`empty` in their own
-# constructor modules, so importing both unqualified would collide on those
-# two names — `except:` on the second import keeps this file to the
-# qualified spellings (`Set.from`, `Stack.from`) it actually uses.
+# Data.Set, Data.Stack and Data.Queue each declare their own file module
+# (`module Data.Set`), and their constructors live in a module named after
+# the type (`Data.Set.Set.from`). Importing them together therefore brings in
+# no bare `from` or `empty` to collide on (kexhq/kex#851): `Set.from`,
+# `Stack.from` and `Queue.empty` are the spellings, and each resolves to its
+# own module.
+using Data.Queue
 using Data.Set
-using Data.Stack, except: [from, empty]
+using Data.Stack
 
-describe("Data — two files sharing the header module") do
-  it("resolves Set and Stack independently after both are imported") do
+describe("Data — several collection modules imported together") do
+  it("resolves Set, Stack and Queue independently after all are imported") do
     let s = Set.from([1, 2, 3])
     let stack = Stack.from([1, 2, 3])
+    let queue = Queue.empty.enqueue(1)
     assert(s.items == [1, 2, 3])
     assert(stack.items == [1, 2, 3])
+    assert(queue.items == [1])
   end
 
   it("keeps each type's own receiver functions distinct") do

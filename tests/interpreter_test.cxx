@@ -2128,7 +2128,7 @@ int main() {
             auto result =
                 run("main do\n"
                     "  let f = Feed.Elements([1])\n"
-                    "  f.collect\n"
+                    "  f.items\n"
                     "  f.spent?\n"
                     "end\n");
             assertEqual(std::get<BoolValue>(result->data).value, true);
@@ -2242,7 +2242,7 @@ int main() {
         it("collects Just results, dropping None", []() {
             auto result =
                 run("main do\n"
-                    "  [1, 2, 3, 4].collect { |n| n.even? then Just(n * 10) else None }\n"
+                    "  [1, 2, 3, 4].filterMap { |n| n.even? then Just(n * 10) else None }\n"
                     "end\n");
             auto& list = std::get<ListValue>(result->data);
             assertEqual(list.elements.size(), size_t(2));
@@ -2263,7 +2263,7 @@ int main() {
         it("collects over a range via Enumerable", []() {
             auto result =
                 run("main do\n"
-                    "  (1..5).collect { |n| n.modulo(2) == 0 then Just(n * n) else None }\n"
+                    "  (1..5).filterMap { |n| n.modulo(2) == 0 then Just(n * n) else None }\n"
                     "end\n");
             auto& list = std::get<ListValue>(result->data);
             assertEqual(list.elements.size(), size_t(2));

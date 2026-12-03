@@ -279,8 +279,12 @@ module Algebra do
   #   Algebra.traverse(["1", "2"]) { |s| s.to(Integer) }   # => Just([1, 2])
   #   Algebra.traverse(["1", "x"]) { |s| s.to(Integer) }   # => None
   let traverse(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> do
-    return xs.reduce(F.wrap([])) do |gathered, x|
-      gathered.with(f(x)) { |done, item| done + [item] }
+    # Gathered from the last step back, so each step puts its item in front
+    # instead of copying the list to append it. With the step as the left
+    # operand of +with+, the first failure still wins and a +Validation+'s
+    # failures stay in list order; +f+ still runs in list order.
+    return xs.map(f).reverse.reduce(F.wrap([])) do |gathered, step|
+      step.with(gathered) { |item, done| [item, ...done] }
     end
   end
 

@@ -531,7 +531,7 @@ module HTTP do
   #   let headers = Headers.empty.add("Authorization", "Bearer ${token}").try
   #   HTTP.request("GET", url, headers).try
   request : String -> String -> Headers -> Binary -> Result<Response<Binary>, NetError>
-  let request(method, url, headers = Headers.empty, body = Binary.empty) = Kex.Intrinsic.NetHTTP.request(method, url, headers, body)
+  foul request(method, url, headers = Headers.empty, body = Binary.empty) = Kex.Intrinsic.NetHTTP.request(method, url, headers, body)
   # Sends a one-off request with its own time and size limits.
   #
   # For status 200 and 206 the request is abandoned as soon as the body passes
@@ -542,31 +542,31 @@ module HTTP do
   # @example
   #   HTTP.request("GET", url, Headers.empty, Binary.empty, RequestOptions { timeout: 2.second })
   request : String -> String -> Headers -> Binary -> RequestOptions -> Result<Response<Binary>, NetError>
-  let request(method, url, headers, body, options) = Kex.Intrinsic.NetHTTP.request(method, url, headers, body, options)
+  foul request(method, url, headers, body, options) = Kex.Intrinsic.NetHTTP.request(method, url, headers, body, options)
   # Sends a one-off GET request.
   #
   # @example
   #   HTTP.get("https://example.test/").try
   get : String -> Result<Response<Binary>, NetError>
-  let get(url) = Kex.Intrinsic.NetHTTP.get(url)
+  foul get(url) = Kex.Intrinsic.NetHTTP.get(url)
   # Sends a one-off DELETE request with an empty body.
   delete : String -> Result<Response<Binary>, NetError>
-  let delete(url) = request("DELETE", url, Headers.empty, Binary.empty)
+  foul delete(url) = request("DELETE", url, Headers.empty, Binary.empty)
   # Sends a one-off HEAD request; the response body is empty.
   head : String -> Result<Response<Binary>, NetError>
-  let head(url) = request("HEAD", url, Headers.empty, Binary.empty)
+  foul head(url) = request("HEAD", url, Headers.empty, Binary.empty)
   # Sends a one-off OPTIONS request.
   options : String -> Result<Response<Binary>, NetError>
-  let options(url) = request("OPTIONS", url, Headers.empty, Binary.empty)
+  foul options(url) = request("OPTIONS", url, Headers.empty, Binary.empty)
   # Sends a one-off POST request with a binary body.
   post : String -> Binary -> Result<Response<Binary>, NetError>
-  let post(url, body) = request("POST", url, Headers.empty, body)
+  foul post(url, body) = request("POST", url, Headers.empty, body)
   # Sends a one-off PUT request with a binary body.
   put : String -> Binary -> Result<Response<Binary>, NetError>
-  let put(url, body) = request("PUT", url, Headers.empty, body)
+  foul put(url, body) = request("PUT", url, Headers.empty, body)
   # Sends a one-off PATCH request with a binary body.
   patch : String -> Binary -> Result<Response<Binary>, NetError>
-  let patch(url, body) = request("PATCH", url, Headers.empty, body)
+  foul patch(url, body) = request("PATCH", url, Headers.empty, body)
 end
 
 private do

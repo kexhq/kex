@@ -130,19 +130,19 @@ describe("List — find, any?, all?") do
   end
 end
 
-describe("List — into and collect") do
+describe("List — into and filterMap") do
   it("into maps and flattens one level") do
     assert([1, 2, 3].into { |n| [n, n * 10] } == [1, 10, 2, 20, 3, 30])
     assert([].into { |n| [n] } == [])
   end
 
-  it("collect keeps and unwraps Just results") do
-    let result = [1, 2, 3, 4].collect { |n| n > 2 then Just(n * 10) else None }
+  it("filterMap keeps and unwraps Just results") do
+    let result = [1, 2, 3, 4].filterMap { |n| n > 2 then Just(n * 10) else None }
     assert(result == [30, 40])
   end
 
-  it("collect on empty list returns empty") do
-    assert([].collect { |n| Just(n) } == [])
+  it("filterMap on empty list returns empty") do
+    assert([].filterMap { |n| Just(n) } == [])
   end
 end
 

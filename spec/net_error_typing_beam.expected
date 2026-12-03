@@ -1,0 +1,12 @@
+Parse IP raw:false
+Parse IP raw:false
+Parse IP raw:false
+Connect TCP raw:false
+connection refused
+Parse HTTPClient raw:false
+Parse HTTPClient raw:false
+Connect HTTPClient raw:false
+connection refused
+Connect HTTPClient raw:false
+webSocketServer: true
+tls: true

@@ -67,8 +67,8 @@ recv_until(S,D,L,Buffer,Timeout)->case binary:match(Buffer,D)of
 end.
 handoff(S,Path,ReceiveTimeout)->Ref=make_ref(),P=spawn(fun()->receive{Ref,S}->loop(S,connection,Path,<<>>,ReceiveTimeout,30000)end end),case gen_tcp:controlling_process(S,P)of ok->P!{Ref,S},{'Ok',{'Net.Socket.Unix.UnixConnection',P}};{error,E}->exit(P,kill),gen_tcp:close(S),error_value(kind(E),diag(E))end.
 call(P,Q)->case is_process_alive(P)of false->error_value('Closed',<<"Unix socket is closed">>);true->R=make_ref(),P!{call,self(),R,Q},receive{R,V}->V after 31000->error_value('Timeout',<<"Unix socket operation timed out">>)end end.
-kind(timeout)->'Timeout';kind(closed)->'Closed';kind(_)->'Backend'.
-diag(E)->unicode:characters_to_binary(io_lib:format("~p",[E])).
+kind(E)->kex_intrinsic_net:failure_kind('Backend',E).
+diag(E)->kex_intrinsic_net:failure_message(E).
 error_value(K,M)->{'Error',{'Net.NetError',K,'Unix',M,'None','None'}}.
 
 prepare_path(Path,false)->case file:read_link_info(Path) of

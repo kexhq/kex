@@ -31,10 +31,10 @@ leaveMulticast({'Net.Socket.UDP.Socket', Owner}, Group, Interface) ->
     membership(Owner, drop_membership, Group, Interface).
 
 start(Open, Timeout) -> Parent=self(), Ref=make_ref(), Pid=spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Timeout);{error,R}->Parent!{Ref,error,R} end end),
-    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error('Backend',diag(R)) after 10000->exit(Pid,kill),net_error('Timeout',<<"UDP bind timed out">>) end.
+    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) after 10000->exit(Pid,kill),net_error('Timeout',<<"UDP bind timed out">>) end.
 loop(Socket, Timeout) -> receive
     {call,From,Ref,{send,Host,Port,Data}} ->
-        Reply=case gen_udp:send(Socket,binary_to_list(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error('Backend',diag(R)) end,
+        Reply=case gen_udp:send(Socket,binary_to_list(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,{'receive',Limit}} ->
         Reply=case is_integer(Limit) andalso Limit>0 andalso Limit=<65535 of
@@ -42,7 +42,7 @@ loop(Socket, Timeout) -> receive
             true->case gen_udp:recv(Socket,65535,Timeout) of
                 {ok,{_,_,Data}} when byte_size(Data)>Limit->{'Error',{'Net.NetError','Limit','UDP',<<"datagram exceeds receive limit">>,'None',{'Just',byte_size(Data)}}};
                 {ok,{IP,Port,Data}}->{'Ok',{'Net.Socket.UDP.Datagram',{'Net.Socket.UDP.Endpoint',iolist_to_binary(inet:ntoa(IP)),{'Net.Port',Port}},{'Binary',Data}}};
-                {error,R}->net_error(case R of timeout->'Timeout';closed->'Closed';_->'Backend' end,diag(R)) end end,
+                {error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,{membership,Action,Group,Interface}} ->
         Reply=case inet:setopts(Socket,[{Action,{Group,Interface}}]) of
@@ -72,5 +72,5 @@ membership(_, _, _, _) -> net_error('Parse', <<"invalid multicast membership">>)
 %% A Duration's Integer nanoseconds as milliseconds.
 timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
 call(Owner,Req)->case is_process_alive(Owner) of false->net_error('Closed',<<"UDP socket is closed">>);true->Ref=make_ref(),Owner!{call,self(),Ref,Req},receive{Ref,R}->R after 31000->net_error('Timeout',<<"UDP operation timed out">>)end end.
-diag(R)->unicode:characters_to_binary(io_lib:format("~p",[R])).
+diag(R)->kex_intrinsic_net:failure_message(R).
 net_error(K,M)->{'Error',{'Net.NetError',K,'UDP',M,'None','None'}}.

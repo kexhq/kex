@@ -4075,7 +4075,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const auto& written = def.implements[claim];
         const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
         // The trait's parameters as this claim fills them, read with the
-        // target's letters: `make [X], implement: Foldable<X>` makes the
+        // target's letters: `make [X], implement: Enumerable<X>` makes the
         // defaults' `T` this list's `X`.
         auto letters = targetVars;
         if (const auto* trait = m_traits.get(traitIdentity);
@@ -6104,7 +6104,14 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
             if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
                 std::optional<size_t> expected;
                 bool isRecord = false;
-                if (auto it = m_constructorArity.find(node.name); it != m_constructorArity.end()) {
+                // The bare-name table holds top-level constructors only. A
+                // qualified `FS.ReadFailed(path, why)` names the module's own,
+                // not the prelude's nullary `ReadFailed` of the same spelling.
+                if (!node.module.empty()) {
+                    // Checked against its declaring type by
+                    // checkPatternConstructorOwner.
+                } else if (auto it = m_constructorArity.find(node.name);
+                           it != m_constructorArity.end()) {
                     expected = it->second;
                 } else if (auto record = m_recordFields.find(node.name);
                            record != m_recordFields.end()) {
@@ -7897,7 +7904,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                     bound.result = bindThis(bound.result, inheritor);
                     // What the clause writes is its contract, which this copy
                     // read with the type's claim (`-> T?` is `Char?` for
-                    // `implement: Foldable<Char>`): only what it leaves
+                    // `implement: Enumerable<Char>`): only what it leaves
                     // unwritten comes from the body.
                     const auto& written = *signature.clause;
                     const std::size_t offset = receiverIsFirstParam ? 0 : 1;

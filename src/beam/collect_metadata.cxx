@@ -148,7 +148,7 @@ struct TraitExportScope {
     std::set<std::string> identities;
     std::unordered_map<std::string, std::set<std::string>> usings;
     // The declarations, by identity: what a claim with arguments
-    // (`Foldable<Char>`) reads the defaults from.
+    // (`Enumerable<Char>`) reads the defaults from.
     std::unordered_map<std::string, const kex::ast::TraitDef*> defs;
 };
 thread_local const TraitExportScope* tTraitExportScope = nullptr;
@@ -163,7 +163,7 @@ auto exportedTraitDef(const std::string& identity) -> const kex::ast::TraitDef* 
 }
 
 // `type` with each bare name in `filled` replaced: a trait's parameters as one
-// implementor's claim fills them (`T?` is `Char?` under `Foldable<Char>`).
+// implementor's claim fills them (`T?` is `Char?` under `Enumerable<Char>`).
 auto substituteNamed(
     const KexiTypePtr& type, const std::unordered_map<std::string, KexiTypePtr>& filled)
     -> KexiTypePtr {
@@ -705,7 +705,7 @@ auto receiverFunctionFromDef(
             // A trait inside a module keeps the checked types: its annotation
             // names its module's types bare (`FilePath` in FS.File), which a
             // reader elsewhere cannot resolve. A top-level trait's names need no
-            // module (Foldable's `find -> T?`).
+            // module (Enumerable's `find -> T?`).
             const bool moduleTrait =
                 receiverIsTrait && receiverTrait.find('.') != std::string::npos;
             const auto open = [moduleTrait](const kex::semantic::TypePtr& type) {
@@ -1233,7 +1233,7 @@ void collectFromMakeDef(
             }
         }
     }
-    // What a claim with arguments (`implement: Foldable<Char>`) makes of the
+    // What a claim with arguments (`implement: Enumerable<Char>`) makes of the
     // trait's defaults: each one whose result is written, as this type has
     // it (`find -> T?` is `Char?` on String). Type-only: the body is the
     // trait's, which lowering splices in as before.
@@ -1310,7 +1310,7 @@ void collectFromTraitDef(
     meta.traitDefs.push_back(std::move(traitMetadata));
 
     // Named `_`, which no signature can write: a default written with the
-    // trait's own `T` (Foldable's `find -> T?`) keeps it, where a receiver
+    // trait's own `T` (Enumerable's `find -> T?`) keeps it, where a receiver
     // named `T` took it over.
     auto receiverType = kexiConstrained("_", identity);
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;

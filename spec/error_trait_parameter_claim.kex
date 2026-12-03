@@ -1,7 +1,7 @@
 # kex: check-only
 # What a default answers follows the claim: on a Word (`Folds<Char>`) it is a
 # `Char?`, so taking it as a `String?` is a mismatch, and so is a String's
-# `find` (Foldable<Char>) taken as an Integer.
+# `find` (Enumerable<Char>) taken as an Integer.
 
 trait Folds<T> do
   fold :> A -> (A -> T -> A) -> A

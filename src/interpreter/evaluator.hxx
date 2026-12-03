@@ -347,6 +347,12 @@ private:
     // see that function's comment for the precedence rules.
     auto resolveNamespaceAlias(const std::string& name, SourceLocation loc)
         -> std::optional<std::string>;
+    // The module a `using` brought in under the bare `name` (its last
+    // segment, or a child of an imported module), for a receiver that also
+    // names an imported constructor. Of several, the one whose function the
+    // checker selected for `call`.
+    auto usingModuleNamed(const std::string& name, const ast::Expr& call)
+        -> std::optional<std::string>;
     auto resolvePendingExports() -> void;
     // `program` is loaded first, unless it is null: already loaded.
     auto runCompileTime(
