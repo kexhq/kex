@@ -2667,7 +2667,7 @@ auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& ca
     // A receiver function the checker chose by the receiver's type (the
     // prelude's `List.map` for a list): that type's implementation, when it
     // has one at this call's arity. A Map's `count(pred)` is declared on Map
-    // but its body is Foldable's, while `Map.count` is the zero-argument one:
+    // but its body is Enumerable's, while `Map.count` is the zero-argument one:
     // the value decides that call, as BEAM's dispatcher does.
     if (const auto owner = m_programs.receiverTypeOf(expr); !owner.empty()) {
         const auto name = ownMethodName(owner, call.method);

@@ -1,0 +1,18 @@
+# Every Feed function that reads it advances its cursor, so each is `foul`
+# (kexhq/kex#851), and `items` drains what is left into a list (it was
+# `collect`). Called from `main`, each still reaches the feed's own function
+# on both backends, beside the pure List and Stream ones of the same name.
+main do
+  let feed = Feed.Elements([1, 2, 3, 4, 5, 6])
+  IO.inspect(feed.take(2))
+  IO.inspect(feed.drop(1).take(1))
+  IO.inspect(feed.map { |n| n * 10 }.take(1))
+  IO.inspect(feed.filter(~even?).take(5))
+  IO.inspect(feed.items)
+  IO.inspect(feed.spent?)
+  let rest = Feed.Elements(["a", "b"])
+  rest.each { |s| IO.inspect(s) }
+  IO.inspect(rest.items)
+  IO.inspect([1, 2, 3].take(2))
+  IO.inspect(Stream.from(1) { |n| n + 1 }.take(2))
+end

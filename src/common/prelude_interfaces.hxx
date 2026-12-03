@@ -344,7 +344,7 @@ inline auto collectImplementedTraitNames(const Item& item, std::unordered_set<st
 // method` on BEAM only (the tree-walk interpreter re-parses the prelude
 // wholesale and never hits this gap) (kexhq/kex#235).
 //
-// Fixed generically, not by special-casing Enumerable/Foldable: whenever the
+// Fixed generically, not by special-casing Enumerable/Enumerable: whenever the
 // assembled program claims a trait it does not itself declare, search the
 // prelude's own source files for that trait's declaration and merge just the
 // trait node in — the same node a prelude-tier type would already have found
@@ -438,7 +438,7 @@ inline auto backfillExternalTraitDefaults(
 
 // A trait as the checker needs it: the signatures it REQUIRES, and the names
 // of the methods it supplies a default body for. Without the latter, a type
-// that claims the trait (`make Range, implement: Foldable`) looks like it has
+// that claims the trait (`make Range, implement: Enumerable`) looks like it has
 // no `each` at all, because an inherited default is registered nowhere else.
 inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic::TraitDef {
     kex::semantic::TraitDef result;
@@ -512,9 +512,9 @@ inline auto sourceSemanticInterfaces(
     kex::semantic::ImportedInterfaces ifaces;
 
     // Parsed up front, because a signature cannot be resolved correctly until
-    // EVERY trait name is known: `each : Foldable -> ...` in list.kex names a
+    // EVERY trait name is known: `each : Enumerable -> ...` in list.kex names a
     // trait declared in enumerable.kex, and resolving it before that file is
-    // read would yield a nominal type named "Foldable" that no receiver
+    // read would yield a nominal type named "Enumerable" that no receiver
     // matches. Tier order does not save us — traits are referenced across
     // tiers in both directions.
     std::vector<ast::Program> programs;
@@ -793,7 +793,7 @@ inline auto sourceSemanticInterfaces(
     };
 
     // Every top-level trait the sources declare, by name: what a claim with
-    // arguments (`implement: Foldable<Char>`) reads the defaults from, as the
+    // arguments (`implement: Enumerable<Char>`) reads the defaults from, as the
     // KexI writer does for a prebuilt prelude.
     std::unordered_map<std::string, const ast::TraitDef*> declaredTraits;
     for (const auto& program : programs) {
@@ -964,7 +964,7 @@ inline auto sourceSemanticInterfaces(
             }
             // What a claim with arguments makes of the trait's defaults: each
             // one whose result is written, as this type has it (`find -> T?` is
-            // `Char?` on String under `Foldable<Char>`).
+            // `Char?` on String under `Enumerable<Char>`).
             std::unordered_set<std::string> ownFunctions;
             for (const auto& item : make.body) {
                 if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);

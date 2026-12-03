@@ -9421,7 +9421,7 @@ auto TypeChecker::checkCallCore(
                             if (modules.size() == 1 && dispatcher) {
                                 m_resolvedCalls[methodCall] = dispatcherTarget(*dispatcher);
                             } else if (modules.empty()) {
-                                // A trait default it inherits (`set.any?`, Foldable's):
+                                // A trait default it inherits (`set.any?`, Enumerable's):
                                 // its home module forwards that to where its unit
                                 // emitted it, under the method's own name.
                                 auto inherited = target;

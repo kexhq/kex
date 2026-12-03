@@ -20,9 +20,9 @@
 # +==+ compares +items+, so it calls them equal. Map keys and record patterns
 # compare the fields themselves, so to them the two queues differ.
 #
-# Updates return a new queue. +enqueue!+ and +dequeue!+ rebind the variable
-# instead.
-module Data
+# Updates return a new queue. +enqueue!+ rebinds the variable to the result;
+# +dequeue+ answers an optional pair, so it has no +!+ form.
+module Data.Queue
 
 # A first-in-first-out queue: +front+ holds the elements next in line,
 # +back+ the newest ones in reverse.
@@ -53,10 +53,10 @@ module Queue do
   let empty -> Queue<A> = Queue { front: [], back: [] }
 end
 
-make Queue<A>, implement: Enumerable<A>, Foldable<A>, Monoid, Showable do
+make Queue<A>, implement: Enumerable<A>, Monoid, Showable do
   # Folds the elements from front to back.
   #
-  # The other +Enumerable+ and +Foldable+ functions are built on this one.
+  # The other +Enumerable+ functions are built on this one.
   #
   # @param acc [B] the initial accumulator
   # @param f [B -> A -> B] combines the accumulator with each element
@@ -208,4 +208,47 @@ make Queue<A>, implement: Blankable do
   #   Queue.from([1]).blank?     # => false
   blank? :> Bool
   let blank? = @front.empty? && @back.empty?
+end
+
+# Ordering a queue by its elements' own order, for elements of a +Comparable+
+# type.
+make A is Comparable => Queue<A> do
+  # Returns the elements in ascending order, as a list.
+  #
+  # @return [[A]] the elements, sorted
+  #
+  # @example
+  #   Queue.from([3, 1, 2]).sort   # => [1, 2, 3]
+  sort :> [A]
+  let sort = this.items.sort
+
+  # Returns the smallest element, or +None+ for an empty queue.
+  #
+  # @return [A?] the smallest element, or +None+
+  #
+  # @example
+  #   Queue.from([3, 1, 2]).min   # => Just(1)
+  min :> A?
+  let min = this.items.min
+
+  # Returns the largest element, or +None+ for an empty queue.
+  #
+  # @return [A?] the largest element, or +None+
+  #
+  # @example
+  #   Queue.from([3, 1, 2]).max   # => Just(3)
+  max :> A?
+  let max = this.items.max
+end
+
+# Arithmetic over a queue of numbers.
+make Queue<Number> do
+  # Returns the sum of the elements, +0+ for an empty queue.
+  #
+  # @return [Number] the sum
+  #
+  # @example
+  #   Queue.from([3, 1, 2]).sum   # => 6
+  sum :> Number
+  let sum = this.items.sum
 end

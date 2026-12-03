@@ -49,8 +49,8 @@ types).
 
 ## Common operations
 
-String is `Foldable`/`Enumerable`, so it has the collection operations plus
-string-specific ones. Selected functions (see `src/stdlib/string.kex`):
+String is `Enumerable` over its characters, so it has the collection operations
+plus string-specific ones. Selected functions (see `src/stdlib/string.kex`):
 
 | Function | Result | Notes |
 |---|---|---|

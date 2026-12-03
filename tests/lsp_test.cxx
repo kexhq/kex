@@ -2733,7 +2733,7 @@ int main() {
     });
 
     describe("Kex LSP algebra traits", []() {
-        // Applicable's `with`, Monad's `into` and `wrap`, Foldable<T>'s `find`
+        // Applicable's `with`, Monad's `into` and `wrap`, Enumerable<T>'s `find`
         // and `is?`, as an editor sees them.
         const std::string source =
             "let combined(a: Integer?, b: Integer?) -> Integer? = a.with(b) { |x, y| x + y }\n"

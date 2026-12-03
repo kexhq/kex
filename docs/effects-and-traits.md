@@ -176,8 +176,7 @@ end
 > foul trait functions describe the intended design. They are **not yet
 > implemented** — `trait` today is `trait Name (<params>)? do … end` with no
 > `for:` clause and no `<_>` hole. The concrete traits that work today are
-> covered in `docs/types.md` (`Comparable`, `Equatable`, `Enumerable`,
-> `Foldable`).
+> covered in `docs/types.md` (`Comparable`, `Equatable`, and `Enumerable`).
 
 Kex is intended to support abstracting over type constructors via `F<_>`.
 

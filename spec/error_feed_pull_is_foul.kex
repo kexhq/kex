@@ -1,6 +1,7 @@
 # kex: check-only
 # Reading a Feed advances its cursor, so it is an effect: a pure function
-# cannot consume one. `map` and `filter` stay pure: they only wrap the feed.
+# cannot consume one. `map` and `filter` are foul too: the feed they answer
+# reads from the same cursor (kexhq/kex#851).
 let first(lines: Feed<Integer>) -> Integer? = lines.pull
 let doubled(lines: Feed<Integer>) -> Feed<Integer> = lines.map { |n| n * 2 }
 

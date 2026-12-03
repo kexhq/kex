@@ -14,8 +14,8 @@
 #   [].first.or(0)        # => 0
 #   [1, 2].at(9).or(0)    # => 0
 #
-# Lists implement +Enumerable+ and +Foldable+, which supply +map+, +filter+,
-# +find+, +all?+ and +reduce+.
+# Lists implement +Enumerable+, which supplies +map+, +filter+, +find+, +all?+
+# and the rest; the list keeps faster implementations of its own for most.
 #
 # @example Building a report line by line
 #   users
@@ -58,7 +58,7 @@ make [[Y]] do
   let flatten = Kex.Intrinsic.List.flatten(this)
 end
 
-make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Applicable do
+make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   # Returns the first element wrapped in +Just+, or +None+ if the list is empty.
   #
   # @return [X?]
@@ -68,6 +68,15 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   #   [].first          # => None
   first :> X?
   let first = Kex.Intrinsic.List.first(this)
+
+  # Returns the list itself: +Enumerable+'s +items+, which every collection
+  # answers with its items as a list.
+  #
+  # @return [[X]] this list
+  #
+  # @example
+  #   [1, 2].items   # => [1, 2]
+  let items -> [X] = this
 
   # Returns the second element wrapped in +Just+, or +None+ if the list has
   # fewer than two elements.
@@ -477,8 +486,8 @@ make [X], implement: Enumerable<X>, Foldable<X>, Functor, Bindable, Monad, Appli
   # @return [[Y]]
   #
   # @example
-  #   [1, 2, 3, 4].collect { |n| n > 2 then Just(n * 10) else None }   # => [30, 40]
-  collect :> (X -> Y?) -> [Y]
+  #   [1, 2, 3, 4].filterMap { |n| n > 2 then Just(n * 10) else None }   # => [30, 40]
+  filterMap :> (X -> Y?) -> [Y]
 
   # Returns the first +n+ elements.
   #

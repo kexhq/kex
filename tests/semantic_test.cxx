@@ -1992,9 +1992,9 @@ int main() {
                 "end\n"));
         });
 
-        it("loads Foldable conformances for collection types", []() {
+        it("loads Enumerable conformances for collection types", []() {
             assertTrue(noErrors(
-                "let accept(value: Foldable) = value\n"
+                "let accept(value: Enumerable) = value\n"
                 "main do\n"
                 "  accept([1, 2])\n"
                 "  accept(\"text\")\n"

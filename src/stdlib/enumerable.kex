@@ -1,19 +1,34 @@
-# Traversals that every collection with a +reduce+ gets.
+# The functions every collection has, built on its +reduce+ and its +items+.
 #
-# A type becomes +Foldable+ by implementing +reduce+; +each+, +all?+,
-# +any?+, +find+, +count+ and the rest are built on it. +List+, +String+,
-# +Map+, +Range+, +Set+ and +UnorderedSet+ implement it.
+# A type becomes +Enumerable+ by implementing +reduce+ and +items+; +each+,
+# +all?+, +find+, +map+, +filter+, +sortBy+, +groupBy+ and the rest are built
+# on those two. +List+, +String+, +Map+, +Range+, +Set+, +UnorderedSet+,
+# +Queue+ and +Stack+ implement it.
 #
 #   [1, 2, 3].all? { |n| n > 0 }            # => true
 #   "hello".any?(~digit?)                   # => false
 #   { a: 1, b: 2 }.count { |k, v| v > 1 }   # => 1
+#   (1..10).maxBy { |n| n % 7 }             # => Just(6)
+#
+# The functions that build a new collection return lists, since the block may
+# return anything. Some types override them to keep their own shape:
+# +Map.filter+ returns a map, +Set.map+ a set, and +String.filter+ a string.
+#
+#   [1, 2, 3].map { |n| n * 2 }              # => [2, 4, 6]
+#   "a1b2".filter(~digit?)                   # => "12"
+#   { a: 1, b: 2 }.filter { |k, v| v > 1 }   # => { b: 2 }
 #
 # When an item is a pair, as a +Map+ entry is, a block with two parameters
 # receives its two halves, so a map traversal can be written
 # +{ |key, value| ... }+.
-trait Foldable<T> do
-  # Folds the collection from the left. Every +Foldable+ type must define it;
-  # the other functions here are built on it.
+#
+# +sort+, +min+ and +max+ need items with an order of their own, and +sum+
+# needs numbers, so they are not defaults here: a default would apply to every
+# item type. Each collection defines them where its items allow, as
+# +make A is Comparable => Queue<A>+ does.
+trait Enumerable<T> do
+  # Folds the collection from the left. Every +Enumerable+ type must define
+  # it; most of the other functions here are built on it.
   #
   # @param acc [A] the initial accumulator
   # @param f [A -> T -> A] combines the accumulator with each item
@@ -22,6 +37,17 @@ trait Foldable<T> do
   # @example
   #   [1, 2, 3].reduce(0) { |sum, n| sum + n }   # => 6
   reduce :> A -> (A -> T -> A) -> A
+
+  # Returns the items as a list, in iteration order. Every +Enumerable+ type
+  # must define it; the functions that sort, group, slice or pair items are
+  # built on it.
+  #
+  # @return [[T]] the items, in order
+  #
+  # @example
+  #   (1..3).items       # => [1, 2, 3]
+  #   { a: 1 }.items     # => [(:a, 1)]
+  items :> [T]
 
   # Calls +f+ with each item, for its side effects.
   #
@@ -163,30 +189,6 @@ trait Foldable<T> do
   let count(pred: T -> Bool) -> Integer = this.reduce(0) do |acc, item|
     Kex.Intrinsic.Fun.applyItem(pred, item) then acc + 1 else acc
   end
-end
-
-# Functions that build a new collection, for every collection with a
-# +reduce+.
-#
-# As with +Foldable+, a type only has to implement +reduce+. The functions
-# here return lists, since the block may return anything. Some types
-# override them to keep their own shape: +Map.filter+ returns a map,
-# +Set.map+ a set, and +String.filter+ a string.
-#
-#   [1, 2, 3].map { |n| n * 2 }              # => [2, 4, 6]
-#   "a1b2".filter(~digit?)                   # => "12"
-#   { a: 1, b: 2 }.filter { |k, v| v > 1 }   # => { b: 2 }
-trait Enumerable<T> do
-  # Folds the collection from the left. Every +Enumerable+ type must define
-  # it.
-  #
-  # @param acc [A] the initial accumulator
-  # @param f [A -> T -> A] combines the accumulator with each item
-  # @return [A] the final accumulator
-  #
-  # @example
-  #   [1, 2, 3].reduce(1) { |product, n| product * n }   # => 6
-  reduce :> A -> (A -> T -> A) -> A
 
   # Applies +f+ to each item and returns the results as a list.
   #
@@ -277,15 +279,11 @@ trait Enumerable<T> do
   # @return [[B]] the present values, unwrapped, in order
   #
   # @example
-  #   ["1", "x", "3"].collect { |s| s.to(Integer) }   # => [1, 3]
+  #   ["1", "x", "3"].filterMap { |s| s.to(Integer) }   # => [1, 3]
   #
   # @example Looking several keys up at once, skipping the missing ones
-  #   keys.collect { |k| config.get(k) }
-  let collect(f: T -> B?) -> [B] do
-    # Typed in place: its body applies `f` through an intrinsic, so nothing
-    # could be inferred from it, and every `xs.collect { ... }` was `Any` to the
-    # checker and to completion (`make fuzz-lsp`). (A `name :>` line in a trait
-    # declares a required function instead.)
+  #   keys.filterMap { |k| config.get(k) }
+  let filterMap(f: T -> B?) -> [B] do
     let acc = this.reduce([]) do |a, item|
       match Kex.Intrinsic.Fun.applyItem(f, item) do
         Just(y) => [y | a]
@@ -295,4 +293,200 @@ trait Enumerable<T> do
     return acc.reverse
   end
 
+  # Returns the items for which +pred+ returns +false+, the opposite of
+  # +filter+.
+  #
+  # @param pred [T -> Bool] the test applied to each item
+  # @return [[T]] the items that fail it, in order
+  #
+  # @example
+  #   (1..6).reject(~even?)   # => [1, 3, 5]
+  let reject(pred: T -> Bool) -> [T] = this.items.reject do |item|
+    Kex.Intrinsic.Fun.applyItem(pred, item)
+  end
+
+  # Splits the items into those +pred+ accepts and those it rejects, each in
+  # order.
+  #
+  # @param pred [T -> Bool] the test applied to each item
+  # @return [([T], [T])] the accepted items, then the rejected ones
+  #
+  # @example
+  #   (1..5).partition(~even?)   # => ([2, 4], [1, 3, 5])
+  let partition(pred: T -> Bool) -> ([T], [T]) = this.items.partition do |item|
+    Kex.Intrinsic.Fun.applyItem(pred, item)
+  end
+
+  # Returns the items sorted by the key +f+ gives each one, smallest key
+  # first. Items with equal keys keep their order.
+  #
+  # @param f [T -> B] the key each item is sorted by
+  # @return [[T]] the items, sorted
+  #
+  # @example
+  #   { b: 1, a: 2 }.sortBy { |k, v| v }   # => [(:b, 1), (:a, 2)]
+  let sortBy(f: T -> B) -> [T] = this.items.sortBy do |item|
+    Kex.Intrinsic.Fun.applyItem(f, item)
+  end
+
+  # Returns the item with the smallest +f+ key, or +None+ when there are
+  # none. The first of several tying items wins.
+  #
+  # @param f [T -> B] the key each item is compared by
+  # @return [T?] the item with the smallest key, or +None+
+  #
+  # @example
+  #   (1..10).minBy { |n| (n - 4).abs }   # => Just(4)
+  let minBy(f: T -> B) -> T? = this.items.minBy do |item|
+    Kex.Intrinsic.Fun.applyItem(f, item)
+  end
+
+  # Returns the item with the largest +f+ key, or +None+ when there are
+  # none. The first of several tying items wins.
+  #
+  # @param f [T -> B] the key each item is compared by
+  # @return [T?] the item with the largest key, or +None+
+  #
+  # @example
+  #   (1..10).maxBy { |n| n % 7 }   # => Just(6)
+  #
+  # @example The largest entry of a map by value
+  #   scores.maxBy { |name, score| score }
+  let maxBy(f: T -> B) -> T? = this.items.maxBy do |item|
+    Kex.Intrinsic.Fun.applyItem(f, item)
+  end
+
+  # Maps each item through +f+ and sums the results.
+  #
+  # @param f [T -> Number] the number each item contributes
+  # @return [Number] the total, +0+ when there are no items
+  #
+  # @example
+  #   { a: 1, b: 2 }.sum { |k, v| v }   # => 3
+  let sum(f: T -> Number) -> Number = this.items.sum do |item|
+    Kex.Intrinsic.Fun.applyItem(f, item)
+  end
+
+  # Groups the items by the key +f+ gives each one. Each group keeps its
+  # items in order.
+  #
+  # @param f [T -> K] the key each item is grouped under
+  # @return [{K: [T]}] each key with the items that produced it
+  #
+  # @example
+  #   (1..4).groupBy(~even?)   # => { false: [1, 3], true: [2, 4] }
+  let groupBy(f: T -> K) -> {K: [T]} = this.items.groupBy do |item|
+    Kex.Intrinsic.Fun.applyItem(f, item)
+  end
+
+  # Counts how many times each distinct item occurs.
+  #
+  # @return [{T: Integer}] each distinct item with its count
+  #
+  # @example
+  #   Stack.from([1, 2, 1]).tally   # => { 1: 2, 2: 1 }
+  let tally -> {T: Integer} = this.items.tally
+
+  # Returns the items with duplicates removed, keeping the first occurrence
+  # of each.
+  #
+  # @return [[T]] the distinct items, in order
+  #
+  # @example
+  #   Queue.from([1, 2, 1]).uniq   # => [1, 2]
+  let uniq -> [T] = this.items.uniq
+
+  # Returns the first item, or +None+ when there are none.
+  #
+  # @return [T?] the first item, or +None+
+  #
+  # @example
+  #   Queue.from([1, 2]).first   # => Just(1)
+  let first -> T? = this.items.first
+
+  # Returns the first +n+ items.
+  #
+  # @param n [Integer] how many items to keep
+  # @return [[T]] at most +n+ items, in order
+  #
+  # @example
+  #   Set.from([3, 1, 2]).take(2)   # => [1, 2]
+  let take(n: Integer) -> [T] = this.items.take(n)
+
+  # Returns the items after the first +n+.
+  #
+  # @param n [Integer] how many items to leave out
+  # @return [[T]] the rest of the items, in order
+  #
+  # @example
+  #   Set.from([3, 1, 2]).drop(2)   # => [3]
+  let drop(n: Integer) -> [T] = this.items.drop(n)
+
+  # Returns the longest leading run of items satisfying +pred+.
+  #
+  # @param pred [T -> Bool] the test applied to each item
+  # @return [[T]] the leading items that pass, in order
+  #
+  # @example
+  #   (1..10).takeWhile { |n| n * n < 20 }   # => [1, 2, 3, 4]
+  let takeWhile(pred: T -> Bool) -> [T] = this.items.takeWhile do |item|
+    Kex.Intrinsic.Fun.applyItem(pred, item)
+  end
+
+  # Pairs each item with the corresponding element of +other+, stopping at
+  # the end of the shorter of the two.
+  #
+  # @param other [[B]] the elements to pair with
+  # @return [[(T, B)]] the pairs, in order
+  #
+  # @example
+  #   ('a'..'c').zip([1, 2, 3])   # => [('a', 1), ('b', 2), ('c', 3)]
+  let zip(other: [B]) -> [(T, B)] = this.items.zip(other)
+
+  # Renders the items and concatenates them with +separator+ between
+  # neighbours.
+  #
+  # @param separator [String] text placed between adjacent items
+  # @return [String] the concatenated rendering
+  #
+  # @example
+  #   (1..3).join(", ")   # => "1, 2, 3"
+  let join(separator: String) -> String = this.items.join(separator)
+
+  # Renders the items and concatenates them with nothing between them.
+  #
+  # @return [String] the concatenated rendering
+  #
+  # @example
+  #   Stack.from([1, 2]).join   # => "12"
+  let join -> String = this.items.join
+
+  # Returns +true+ when +value+ is one of the items.
+  #
+  # @param value [T] the item to look for
+  # @return [Bool] +true+ when it is present
+  #
+  # @example
+  #   Queue.from([1, 2]).contains?(2)   # => true
+  let contains?(value: T) -> Bool = this.items.contains?(value)
+
+  # Splits the items into consecutive pieces of +n+; the last piece holds
+  # whatever is left over.
+  #
+  # @param n [Integer] the piece size, at least 1
+  # @return [[[T]]] the pieces, in order; +[]+ when +n+ is less than 1
+  #
+  # @example
+  #   (1..5).slices(2)   # => [[1, 2], [3, 4], [5]]
+  let slices(n: Integer) -> [[T]] = this.items.slices(n)
+
+  # Returns every run of +n+ consecutive items, each overlapping the next by
+  # all but one item.
+  #
+  # @param n [Integer] the window size, at least 1
+  # @return [[[T]]] the windows, in order
+  #
+  # @example
+  #   (1..4).windows(2)   # => [[1, 2], [2, 3], [3, 4]]
+  let windows(n: Integer) -> [[T]] = this.items.windows(n)
 end

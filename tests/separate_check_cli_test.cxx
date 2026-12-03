@@ -281,15 +281,16 @@ end
         write("lib/bags.kex", R"KEX(module Bags
 
 record Bag do
-  items : [Integer]
+  contents : [Integer]
 end
 
-make Bag, implement: Foldable do
-  let reduce(acc: A, f: A -> Integer -> A) -> A = @items.reduce(acc, f)
+make Bag, implement: Enumerable do
+  let reduce(acc: A, f: A -> Integer -> A) -> A = @contents.reduce(acc, f)
+  let items -> [Integer] = @contents
 end
 
 bag : [Integer] -> Bag
-let bag(items) = Bag { items: items }
+let bag(items) = Bag { contents: items }
 )KEX");
         write("lib/fields.kex", R"KEX(module Fields
 
