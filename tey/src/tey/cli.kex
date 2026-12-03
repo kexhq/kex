@@ -1,5 +1,6 @@
 module Tey.Cli
 
+using OptionParser, only: [OptionConfig, ParsedOptions]
 using Tey.Docgen.Cli, only: [dispatch]
 using Tey.Commands, only: [add, build, generate, pluginCommand, buildSelected, clean, init, install, installPrograms, installWorkspace, list, lock, runCommand, runPackage, setupMergeDriver, test, testSelected, updateDependencies]
 using Tey.Manifest, only: [Command]

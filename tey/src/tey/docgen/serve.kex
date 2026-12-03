@@ -4,6 +4,7 @@
 module Tey.Docgen.Serve do
   using Net.HTTP, only: [Context, Headers, Request, Response, Router, Server]
   using Net.Socket, only: [TCP]
+  using OptionParser, only: [ParsedOptions]
 
   record ServedFile do
     route : String

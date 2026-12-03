@@ -5,6 +5,7 @@
 # sitemap.xml) or, with +--format fragments+, HTML fragments for a host site.
 
 module Tey.Docgen.Index do
+  using OptionParser, only: [ParsedOptions]
   using Tey.Docgen.Model, only: [PackageModel, SourcePage, VersionEntry, LinkEntry, kindOf, nameOf, lineOf]
 
   foul buildCommand(parsed: ParsedOptions) -> Integer do
