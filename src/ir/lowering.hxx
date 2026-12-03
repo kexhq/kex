@@ -635,8 +635,16 @@ struct Lowering {
     auto anonymousFieldRead(
         const std::string& subject, const std::vector<std::string>& tags, const std::string& field)
         -> ExprPtr;
+    // Binds the pattern's fields around `body`. A field pattern that does not
+    // match raises "pattern mismatch", or, given `onMiss`, answers it.
     auto wrapAnonymousRecordPattern(
-        const std::string& subject, const ast::RecordPattern& rp, ExprPtr body) -> ExprPtr;
+        const std::string& subject,
+        const ast::RecordPattern& rp,
+        ExprPtr body,
+        const std::function<ExprPtr()>& onMiss = nullptr) -> ExprPtr;
+    // Whether a field pattern can fail to match (`{ name: "root" }`), so the
+    // fields decide whether the record matches, not only its shape.
+    static auto anonymousRecordCanMiss(const ast::RecordPattern& rp) -> bool;
     static auto anonymousRecordPattern(const std::vector<ast::PatternPtr>& pats)
         -> const ast::RecordPattern*;
     auto topLevelPatternBinding(const ast::LetExpr& le, const std::string& name) -> ExprPtr;

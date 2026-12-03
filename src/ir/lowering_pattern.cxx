@@ -264,7 +264,10 @@ auto Lowering::anonymousFieldRead(
 }
 
 auto Lowering::wrapAnonymousRecordPattern(
-    const std::string& subject, const ast::RecordPattern& rp, ExprPtr body) -> ExprPtr {
+    const std::string& subject,
+    const ast::RecordPattern& rp,
+    ExprPtr body,
+    const std::function<ExprPtr()>& onMiss) -> ExprPtr {
     auto tags = anonymousRecordCandidates(rp);
     for (auto it = rp.fields.rbegin(); it != rp.fields.rend(); ++it) {
         auto value = anonymousFieldRead(subject, tags, it->name);
@@ -275,13 +278,39 @@ auto Lowering::wrapAnonymousRecordPattern(
         } else if (auto* nested = std::get_if<ast::RecordPattern>(&(*it->pattern)->kind);
                    nested && nested->typeName.empty()) {
             std::string sub = fresh("Anon");
-            body = wrapAnonymousRecordPattern(sub, *nested, std::move(body));
+            body = wrapAnonymousRecordPattern(sub, *nested, std::move(body), onMiss);
             body = makeLet(sub, std::move(value), std::move(body));
+        } else if (onMiss) {
+            Match m;
+            m.subjects.push_back(std::move(value));
+            MatchClause hit;
+            hit.patterns.push_back(lowerPattern(*it->pattern));
+            hit.body = std::move(body);
+            m.clauses.push_back(std::move(hit));
+            MatchClause miss;
+            miss.patterns.push_back(wildPat());
+            miss.body = onMiss();
+            m.clauses.push_back(std::move(miss));
+            body = std::make_unique<Expr>();
+            body->node = std::move(m);
         } else {
             body = makeMatch1(std::move(value), lowerPattern(*it->pattern), std::move(body));
         }
     }
     return body;
+}
+
+auto Lowering::anonymousRecordCanMiss(const ast::RecordPattern& rp) -> bool {
+    return std::any_of(rp.fields.begin(), rp.fields.end(), [](const auto& field) {
+        if (!field.pattern || std::holds_alternative<ast::VarPattern>((*field.pattern)->kind)) {
+            return false;
+        }
+        if (auto* nested = std::get_if<ast::RecordPattern>(&(*field.pattern)->kind);
+            nested && nested->typeName.empty()) {
+            return anonymousRecordCanMiss(*nested);
+        }
+        return true;
+    });
 }
 
 // The anonymous record pattern of a single-pattern clause, or null.
