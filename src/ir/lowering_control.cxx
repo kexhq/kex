@@ -40,8 +40,7 @@ auto Lowering::lowerIfLet(
             // takes the else branch, as the walker does.
             test = matchBool(
                 std::move(test),
-                wrapAnonymousRecordPattern(
-                    sv, *rp, litBool(true), []() { return litBool(false); }),
+                wrapAnonymousRecordPattern(sv, *rp, litBool(true), []() { return litBool(false); }),
                 litBool(false));
         }
         subst = snap;
