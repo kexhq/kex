@@ -651,11 +651,6 @@ to prefer when a whole trait would be overkill.
 block (§8). In a trait it is what lets a signature say "the same type as
 whoever implements me": `compare :> This -> Ordering`.
 
-**[A]** The marker traits — `Optionable`, `Resultable`, `Eitherable` — exist to
-constrain a parameter to "some optional", "some result", "some either" without
-naming its payload. Use them for that and nothing else; they require no
-functions.
-
 **[A]** Single uppercase letters are the convention for type parameters (§5),
 and their meaning should be recoverable from position: `X` the element, `E` the
 error, `L`/`R` the two sides. A parameter that needs a longer name is usually a
@@ -763,8 +758,8 @@ matching; `|` is an untagged union of two types. Reach for `or` when the two
 sides are legitimately two shapes of one value, and for `or!` when one side
 means failure — `Either` is not an error type.
 
-Write the long name only where the sugar cannot reach: a type argument, a
-trait bound (`Resultable`, `Eitherable`), the type's own declaration, or prose.
+Write the long name only where the sugar cannot reach: a type argument, the
+type's own declaration, or prose.
 
 **[A]** A single-line string is double-quoted; `'c'` is a `Char`, not a
 one-character string. Prefer `"${a}, ${b}"` interpolation over chained `+`.

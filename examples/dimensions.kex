@@ -1,7 +1,7 @@
 # Base identities and dimensional arithmetic are ordinary Kex values.
 # This example exercises the algebra that the measure redesign builds on;
 # it does not yet construct a typed Measure.
-using Dimensions
+using Units.Dimensions
 
 record LengthMarker do
 end

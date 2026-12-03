@@ -189,8 +189,8 @@ inline auto unguardedCatchAll(const FunClause& c) -> bool {
 
 // Merge duplicate function definitions (same name + arity) by concatenating
 // their clauses. The prelude legitimately repeats a method across make blocks
-// for different types with different clause patterns (e.g. optional.kex
-// defines `or` for both Optional<X> and Result<X,E>); erlc needs a single
+// for different types with different clause patterns (e.g. `or` for
+// Optional<X> in optional.kex and for Result<X,E> in result.kex); erlc needs a single
 // function with all the clauses unified, not two conflicting definitions.
 // Clauses arriving after an unguarded catch-all are unreachable (first
 // match wins) and are dropped — this happens when overlapping traits force

@@ -5,8 +5,8 @@
 # notation. Arithmetic checks dimensions when it runs and returns a +Result+,
 # with +DimensionMismatch+ when they do not agree.
 #
-#   let meters = unit(1.0, Dimensions.base(Length {}), "m").try
-#   let seconds = unit(1.0, Dimensions.base(Time {}), "s").try
+#   let meters = unit(1.0, Units.Dimensions.base(Length {}), "m").try
+#   let seconds = unit(1.0, Units.Dimensions.base(Time {}), "s").try
 #   let kilometers = meters.scaled(1000.0, "km").try
 #   let hours = seconds.scaled(3600.0, "h").try
 #   let speed = (measure(36.0, kilometers) / measure(1.0, hours)).try
@@ -14,7 +14,7 @@
 #   speed.convertTo(meters).ok?                         # => false
 module Units.Dynamic
 
-using Dimensions, only: [Dimension]
+using Units.Dimensions, only: [Dimension]
 
 record DynamicUnit do
   scale     : Float
@@ -144,7 +144,7 @@ make DynamicMeasure do
   end
 
   let scalar -> Result<Float, UnitError> do
-    return Error(DimensionMismatch(@unit.dimension, Dimensions.one)) if !@unit.dimension.dimensionless?
+    return Error(DimensionMismatch(@unit.dimension, Units.Dimensions.one)) if !@unit.dimension.dimensionless?
     Ok(@canonical)
   end
 end

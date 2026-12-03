@@ -4212,7 +4212,7 @@ auto TypeChecker::warnDivisionByZero(const ast::Expr& expr) -> void {
             {{"operator", binary->op == TokenType::Slash ? "/" : "%"}});
         return;
     }
-    // Integer's own `div`, `modulo` and `divmod` (src/stdlib/number.kex).
+    // Integer's own `div`, `modulo` and `divmod` (src/stdlib/integer.kex).
     const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
     if (!call || (call->method != "div" && call->method != "modulo" && call->method != "divmod") ||
         call->args.size() != 1 || !call->namedArgs.empty() || call->block ||
@@ -9081,7 +9081,7 @@ auto TypeChecker::checkCallCore(
     // no reason to believe in. Without the preference the winner was whichever
     // sorted first, so `let show(x) = x.to(String)` answered `String` — the
     // result of units.kex's `to(measure: Measure, String)` — where the general
-    // `to(value, String)` in optional.kex says `String?`.
+    // `to(value, String)` in conversion.kex says `String?`.
     if (isMethodCall && fullMatches.size() > 1 && !argTypes.empty()) {
         const auto receiver = resolve(argTypes[0]);
         if (std::holds_alternative<TypeVar>(receiver->kind) ||

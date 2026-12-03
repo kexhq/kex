@@ -255,3 +255,14 @@ make DateTime do
     return DateFormat.renderParts(format, Just(this.date), Just(this.time), Just(this.offset), DateFormat.ENGLISH_NAMES)
   end
 end
+
+# The error +NumberFormat.parse+ and +DateFormat.parse+ return for a pattern
+# they cannot read. It says where the pattern goes wrong and why, for the
+# pattern's author to fix.
+record PatternError do
+  # The character index of the first problem.
+  position : Integer
+
+  # What is wrong there.
+  message  : String
+end

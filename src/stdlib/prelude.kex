@@ -41,15 +41,22 @@ using Comparable
 using Console
 using Errorable
 using IO
+using Showable
 using Kex
 using Math
 using Optional
+using Result
+using Either
+using Conversion
 using Process
+using Task
+using Supervisor
 using Range
 using Stream
 using Feed
 using System
 using Test
+using Assert
 using TaggedValidation
 
 # Tier 1: the primitive types.
@@ -57,8 +64,14 @@ using Atom
 using Binary
 using Blankable
 using Env
+using Integer
+using Float
+using SizedNumber
 using Number
+using NumberFormat
 using String
+using Char
+using Tuple
 using Bool
 
 # Tier 2: iteration and file handles.

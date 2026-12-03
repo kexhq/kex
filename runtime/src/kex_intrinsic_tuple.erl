@@ -1,6 +1,6 @@
 %% Kex.Intrinsic.Tuple — BEAM primitive backend for the Tuple intrinsics.
 %% A Kex tuple is an Erlang tuple; the typed surface lives in the prelude
-%% (src/stdlib/string.kex's `make Tuple`).
+%% (src/stdlib/tuple.kex's `make Tuple`).
 -module(kex_intrinsic_tuple).
 -export([items/1]).
 
