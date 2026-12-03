@@ -1,0 +1,49 @@
+# The functions and edge cases of kexhq/kex#848 beyond ordering: the
+# functions the BEAM name flattening used to rule out, negative years, a
+# fraction of a second past one second, and the ZH_SG date layout.
+
+using Culture
+
+main do
+  # `date.tomorrow` / `date.yesterday` next to the module's
+  # `Date.tomorrow()` / `Date.yesterday()`.
+  let newYearsEve = Date.of(2026, 12, 31).try
+  IO.printLine("tomorrow ${newYearsEve.tomorrow} yesterday ${Date.of(2026, 3, 1).try.yesterday}")
+  IO.printLine("module functions still read the clock: ${Date.yesterday().daysUntil(Date.tomorrow()) == 2}")
+
+  # A DateTime's own year, month, day and time-of-day fields.
+  let moment = DateTime.parse("2026-07-30T14:03:05.250+02:00").try
+  IO.printLine("${moment.year}-${moment.month}-${moment.day} ${moment.hour}:${moment.minute}:${moment.second}.${moment.nanosecond}")
+  IO.printLine("epochNanos ${moment.epochNanos}")
+  IO.printLine("epochNanos() reads the clock: ${DateTime.epochNanos() > 0}")
+
+  # TimeError is Errorable.
+  match Date.parse("2026-02-30") do
+    Ok(date) => IO.printLine("unexpected ${date}")
+    Error(e) => IO.printLine("message: ${e.message}")
+  end
+  let reason: Errorable = InvalidFormat("nope")
+  IO.printLine("as Errorable: ${reason.message}")
+
+  # Negative years: ISO form, parse round trip, and a pattern.
+  let ancient = Date.of(-5, 1, 1).try
+  IO.printLine("iso ${ancient.iso}")
+  IO.printLine("parsed back ${Date.parse(ancient.iso).map { |d| d.year }}")
+  IO.printLine("instant ${DateTime.parse("-0005-01-01T00:00:00Z").map { |m| m.iso }}")
+  IO.printLine("pattern ${ancient.to(String, Date.format`yyyy-MM-dd`)}")
+  IO.printLine("still rejects ${Date.parse("-5-01-01")}")
+
+  # Whole seconds in the nanosecond part carry, so the time stays valid.
+  IO.printLine("carried ${Time.fromSecondsSinceMidnight(10, 2_000_000_000)}")
+  IO.printLine("borrowed ${Time.fromSecondsSinceMidnight(10, -500_000_000)}")
+  IO.printLine("wrapped ${Time.fromSecondsSinceMidnight(86399, 1_500_000_000)}")
+
+  # The local zone's offset is whole minutes, so an instant long before 1901
+  # written in ISO form parses back to the same instant.
+  let old = Time.momentAt(-3_000_000_000 * 1_000_000_000)
+  IO.printLine("round trip ${DateTime.parse(old.iso).try.epochSeconds == old.epochSeconds}")
+
+  # ZH_SG writes day/month/year with slashes, not 年.
+  let sg = Culture.of("ZH_SG").or(Culture.DEFAULT)
+  IO.printLine("ZH_SG ${Culture.dateLayout(sg)}")
+end

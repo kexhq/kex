@@ -402,7 +402,7 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
         return found == methodOwners.end() ? std::string{} : found->second;
     };
     // A type of a unit below that claims a trait has the trait's defaults
-    // (`Foldable`'s `any?` on `Data.Set`) in the module holding its `make`
+    // (`Enumerable`'s `any?` on `Data.Set`) in the module holding its `make`
     // functions, which forwards them to where its unit emitted them: receiver
     // functions for that type, at the arities of the prelude's generic ones.
     // The prelude's never change, so they are read once.
@@ -769,7 +769,7 @@ auto LoadOrderPass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnal
 //     module (`Kex.Vault:get` is `kex_vault:'Vault.get$free'`);
 //   * the functions of a `make` block written outside the module for one of
 //     its types (`make Type.Field` after `module Type`);
-//   * a trait's default functions (`Foldable`'s `any?`), dispatching over the
+//   * a trait's default functions (`Enumerable`'s `any?`), dispatching over the
 //     unit's types that claim it, from every companion: the runtime asks the
 //     module holding a type's `make` functions (`Kex.Data` for `Data.Set`).
 auto CompanionForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnalyses {

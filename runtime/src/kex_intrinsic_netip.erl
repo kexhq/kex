@@ -116,4 +116,4 @@ bits(IP) when tuple_size(IP)==4 -> 32; bits(_) -> 128.
 ip_int(IP) -> lists:foldl(fun(X,A)->(A bsl (case tuple_size(IP) of 4->8;_->16 end)) bor X end,0,tuple_to_list(IP)).
 int_ip(N,32) -> list_to_tuple([(N bsr S) band 255 || S <- [24,16,8,0]]);
 int_ip(N,128) -> list_to_tuple([(N bsr S) band 65535 || S <- [112,96,80,64,48,32,16,0]]).
-error_value(M) -> {'Error', {'Net.NetError', 'Parse', 'Connect', M, 'None', 'None'}}.
+error_value(M) -> {'Error', {'Net.NetError', 'Parse', 'IP', M, 'None', 'None'}}.

@@ -13,8 +13,49 @@ No pipe operator (`|>`) either — UFCS covers chaining: `input.parse.transform.
 | `+` | Addition / String concatenation |
 | `-` | Subtraction |
 | `*` | Multiplication |
-| `/` | Division |
-| `%` | Modulo |
+| `/` | Division (truncates on integers) |
+| `%` | Remainder (sign of the dividend) |
+| `-` (prefix) | Negation |
+
+### Integer division and remainder
+
+On two integers, `/` and `%` **truncate toward zero**, like Erlang, Elixir
+and C: the quotient drops its fraction, and the remainder takes the sign of
+the dividend. Ruby and Python floor instead. Kex keeps the floored pair by
+name: `div` rounds the quotient toward negative infinity and `modulo` takes
+the sign of the divisor (`divmod` answers both).
+
+| | `a / b` | `a % b` | `a.div(b)` | `a.modulo(b)` |
+|---|---|---|---|---|
+| `7`, `2` | 3 | 1 | 3 | 1 |
+| `-7`, `2` | -3 | -1 | -4 | 1 |
+| `7`, `-2` | -3 | 1 | -4 | -1 |
+| `-7`, `-2` | 3 | -1 | 3 | -1 |
+
+The two pairs agree when the signs agree or the division is exact. Both keep
+their identity: `(a / b) * b + a % b == a` and
+`a.div(b) * b + a.modulo(b) == a`. Use `modulo` to wrap an index that may have
+gone negative, and `div` with it.
+
+```kex
+(-7) / 2           # -3
+(-7) % 2           # -1
+(-7).div(2)        # -4
+(-7).modulo(2)     # 1
+(-1).modulo(3)     # 2
+```
+
+Prefix `-` binds more tightly than a call on its operand, so `-7.div(2)` is
+`(-7).div(2)`, which is -4, and `-7.abs` is 7. Write `-(x.abs)` to negate the
+result of a call. `^` keeps its mathematical reading: `-2 ^ 2` is `-(2 ^ 2)`,
+which is -4. Prefix `!` is different: it applies to the whole chain, so
+`!xs.empty?` is `!(xs.empty?)`. A qualified name is not a value to negate, so
+`-Math.PI` and `-Complex.Complex.from(1, 2)` negate the whole call.
+
+A `Float` operand makes `/` an ordinary float division: `7 / 2.0` is 3.5.
+
+All backends agree on this, as does compile-time evaluation in a
+`compiled do` block; `spec/integer_division_signs.kex` holds the full table.
 
 ## Comparison
 

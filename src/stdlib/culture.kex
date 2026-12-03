@@ -398,7 +398,7 @@ module Culture do
       ("ZH_HANT_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
       ("ZH_HK", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
       ("ZH_MO", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
-      ("ZH_SG", '.', Just((',', [3])), [:year, :month, :day], '\u{5E74}', ':'),
+      ("ZH_SG", '.', Just((',', [3])), [:day, :month, :year], '/', ':'),
       ("ZH_TW", '.', Just((',', [3])), [:year, :month, :day], '/', ':'),
       ("ZU", '.', Just((',', [3])), [:year, :month, :day], '-', ':'),
       ("ZU_ZA", '.', Just((',', [3])), [:year, :month, :day], '-', ':')

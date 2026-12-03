@@ -250,7 +250,7 @@ private do
     match Tey.Git.tags(Tey.Toolchain.repository) do
       Error(error) => return Error("could not list released versions: ${error}")
       Ok(tags) => do
-        let versions = tags.collect { |tag| Tey.Toolchain.versionOf(tag) }
+        let versions = tags.filterMap { |tag| Tey.Toolchain.versionOf(tag) }
         let wanted = includePre then versions else versions.filter { |version| Tey.Semver.stable?(version) }
         match wanted.first do
           None => return Error("no released Kex version is available")
@@ -279,7 +279,7 @@ private do
     match Tey.Git.tags(Tey.Toolchain.repository) do
       Error(error) => return Error("could not list released versions: ${error}")
       Ok(tags) => do
-        let versions = tags.collect { |tag| Tey.Toolchain.versionOf(tag) }
+        let versions = tags.filterMap { |tag| Tey.Toolchain.versionOf(tag) }
         let stable = versions.filter { |candidate| Tey.Semver.stable?(candidate) }
         let pre = versions.filter { |candidate| !Tey.Semver.stable?(candidate) }
         return Tey.SelfUpdate.scanVersions(tags, [...stable, ...pre], version, false, "")

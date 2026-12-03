@@ -1,4 +1,8 @@
-spec/error_feed_pull_is_foul.kex:4:57: [KEXEF-0001]: Error, cannot call foul function 'pull' from pure context
+spec/error_feed_pull_is_foul.kex:5:57: [KEXEF-0001]: Error, cannot call foul function 'pull' from pure context
   |
-4 | let first(lines: Feed<Integer>) -> Integer? = lines.pull
+5 | let first(lines: Feed<Integer>) -> Integer? = lines.pull
   |                                               ^^^^^^^^^^
+spec/error_feed_pull_is_foul.kex:6:64: [KEXEF-0001]: Error, cannot call foul function 'map' from pure context
+  |
+6 | let doubled(lines: Feed<Integer>) -> Feed<Integer> = lines.map { |n| n * 2 }
+  |                                                      ^^^^^^^^^^^^^^^^^^^^^^^

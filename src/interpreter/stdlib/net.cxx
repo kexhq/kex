@@ -1123,11 +1123,11 @@ auto Evaluator::registerNetBuiltins() -> void {
 
     defineIntrinsic("Net.port", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {
-            return netError("Parse", "Connect", "port must be between 0 and 65535");
+            return netError("Parse", "IP", "port must be between 0 and 65535");
         }
         auto value = asInteger(args[0]);
         if (!value || *value < 0 || *value > 65535) {
-            return netError("Parse", "Connect", "port must be between 0 and 65535");
+            return netError("Parse", "IP", "port must be between 0 and 65535");
         }
         return Value::ok(Value::record("Net.Port", {{"value", integerResult(*value)}}));
     });
@@ -1243,26 +1243,26 @@ auto Evaluator::registerNetBuiltins() -> void {
 #ifndef _WIN32
     defineIntrinsic("NetIP.address", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty() || !textOf(args[0])) {
-            return netError("Parse", "Connect", "address must be text");
+            return netError("Parse", "IP", "address must be text");
         }
         auto parsed = parseIP(*textOf(args[0]));
         if (!parsed) {
-            return netError("Parse", "Connect", "invalid IP address");
+            return netError("Parse", "IP", "invalid IP address");
         }
         return Value::ok(uriRecord("Net.IP.Address", renderIP(*parsed)));
     });
     defineIntrinsic("NetIP.network", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty() || !textOf(args[0])) {
-            return netError("Parse", "Connect", "network must be text");
+            return netError("Parse", "IP", "network must be text");
         }
         auto source = *textOf(args[0]);
         auto slash = source.rfind('/');
         if (slash == std::string::npos) {
-            return netError("Parse", "Connect", "network requires a prefix length");
+            return netError("Parse", "IP", "network requires a prefix length");
         }
         auto ip = parseIP(source.substr(0, slash));
         if (!ip) {
-            return netError("Parse", "Connect", "invalid network address");
+            return netError("Parse", "IP", "invalid network address");
         }
         // Plain decimal only: std::stoi would also take a sign, leading
         // spaces and leading zeros, and the BEAM backend takes none of them.
@@ -1277,7 +1277,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         int bits = ip->family == AF_INET ? 32 : 128;
         if (prefix < 0 || prefix > bits) {
-            return netError("Parse", "Connect", "invalid network prefix");
+            return netError("Parse", "IP", "invalid network prefix");
         }
         for (int bit = prefix; bit < bits; ++bit) {
             ip->bytes[bit / 8] &= static_cast<unsigned char>(~(1u << (7 - bit % 8)));

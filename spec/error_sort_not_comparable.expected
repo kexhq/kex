@@ -1,0 +1,12 @@
+spec/error_sort_not_comparable.kex:13:27: [KEXET-0511]: Error, `sort` only works on [Point] when Point is Comparable, and Point isn't
+   |
+13 |   IO.printLine(points.sort)
+   |                ^^^^^^^^^^^
+spec/error_sort_not_comparable.kex:14:26: [KEXET-0511]: Error, `min` only works on [Point] when Point is Comparable, and Point isn't
+   |
+14 |   IO.printLine(points.min)
+   |                ^^^^^^^^^^
+spec/error_sort_not_comparable.kex:15:26: [KEXET-0511]: Error, `max` only works on [Point] when Point is Comparable, and Point isn't
+   |
+15 |   IO.printLine(points.max)
+   |                ^^^^^^^^^^

@@ -116,6 +116,11 @@ main do
   IO.printLine(7 / 2)                        # 3
   IO.printLine(7 / 2.0)                      # 3.5
   IO.printLine(7 % 2)
+  # Integer / and % truncate toward zero, as in Erlang and C; Ruby floors.
+  IO.printLine((-7) / 2)                     # -3; Ruby says -4
+  IO.printLine((-7) % 2)                     # -1, the dividend's sign; Ruby says 1
+  IO.printLine((-7).div(2))                  # -4: div floors, as Ruby's / does
+  IO.printLine((-7).modulo(2))               # 1: modulo floors, as Ruby's % does
   IO.printLine(3.7.round)                    # round takes no digits
   IO.printLine(sorted.join(", "))
 end

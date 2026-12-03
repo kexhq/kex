@@ -164,6 +164,13 @@ auto TraitRegistry::implementorKey(const TypePtr& type) const -> std::string {
     if (const auto* sized = std::get_if<SizedFloatType>(&type->kind)) {
         return sized->bits == 32 ? "Float32" : "Float64";
     }
+    // An unsigned 8-bit integer keys as `Byte`, whether `Byte` or `UInt8` was
+    // written: the two are one type.
+    if (const auto* sized = std::get_if<SizedIntType>(&type->kind)) {
+        return typeToString(
+            std::make_shared<Type>(Type{
+                SizedIntType{sized->bits, sized->isSigned, sized->bits == 8 && !sized->isSigned}}));
+    }
     return typeToString(type);
 }
 
@@ -447,7 +454,7 @@ auto TraitRegistry::withBuiltins() -> TraitRegistry {
     // canonical printed name (see implementorKey) — same registry path a
     // NamedType implementation would use.
     static const char* kEquatableShowable[] = {
-        "Int",    "Integer", "Byte",    "Int8", "Int16", "Int32", "UInt16", "UInt32",
+        "Int",    "Integer", "Byte",    "Int8", "Int16", "Int32", "Int64",  "UInt16", "UInt32",
         "UInt64", "Float32", "Float64", "Char", "Bool",  "Atom",  "String", "Void",
     };
     for (const char* name : kEquatableShowable) {
@@ -458,8 +465,8 @@ auto TraitRegistry::withBuiltins() -> TraitRegistry {
     // Bool doesn't order with <, >, <=, >= (matches inferBinaryOp's
     // existing rule), so Comparable is registered for everyone else.
     static const char* kComparable[] = {
-        "Int",    "Integer", "Byte",    "Int8",    "Int16", "Int32",  "UInt16",
-        "UInt32", "UInt64",  "Float32", "Float64", "Char",  "String",
+        "Int",    "Integer", "Byte",   "Int8",    "Int16",   "Int32", "Int64",
+        "UInt16", "UInt32",  "UInt64", "Float32", "Float64", "Char",  "String",
     };
     for (const char* name : kComparable) {
         reg.registerImplementation(name, "Comparable");
