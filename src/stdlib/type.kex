@@ -184,7 +184,7 @@ make Type<T> do
   #
   # Each field has its name, its declared type and whether it may be left out.
   # The types are as declared: +Integer?+ is
-  # +Type { name: "Option", args: [Integer] }+, and a type parameter keeps its
+  # +Type { name: "Optional", args: [Integer] }+, and a type parameter keeps its
   # own name.
   #
   # @return [[Type.Field]] the fields, or +[]+
@@ -318,7 +318,7 @@ make Type<T> do
       "Float" => Type.parsed(text.to(Float), this, text)
       "Bool" => Type.parsed(text == "true" then Just(true) else (text == "false" then Just(false) else None), this, text)
       "Char" => Type.parsed(text.count == 1 then text.at(0) else None, this, text)
-      "Option" => match this.args.first do
+      "Optional" => match this.args.first do
         Just(inner) => match inner.parse(text) do
           Ok(value) => Ok(Just(value))
           Error(message) => Error(message)
@@ -401,7 +401,7 @@ make Type<T> do
     let rendered = this.args.map(&.showValue)
     return "[${rendered.at(0).or("?")}]" if this.name == "List" && this.args.count == 1
     return "(${rendered.join(", ")})" if this.name == "Tuple"
-    return "${rendered.at(0).or("?")}?" if this.name == "Option" && this.args.count == 1
+    return "${rendered.at(0).or("?")}?" if this.name == "Optional" && this.args.count == 1
     return "{${rendered.at(0).or("?")}: ${rendered.at(1).or("?")}}" if this.name == "Map" && this.args.count == 2
     return "${this.name}<${rendered.join(", ")}>"
   end

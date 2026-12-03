@@ -285,7 +285,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
                 parts.push_back(binaryLit(field.name));
                 const auto& type = field.type;
                 parts.push_back(structuredTypeLiteral(type));
-                parts.push_back(litBool(type.name == "Option"));
+                parts.push_back(litBool(type.name == names::kOptionalType));
                 parts.push_back(litBool(field.hasDefault));
                 // The default itself, as a fun evaluated only when
                 // `Type.construct` needs it (kexhq/kex#487).

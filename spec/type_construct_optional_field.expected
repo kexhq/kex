@@ -1,4 +1,4 @@
 Finding { file: "a", endLine: Just(3) }
 Finding { file: "b", endLine: None }
 Finding { file: "c", endLine: None }
-Error("field \"endLine\" of Finding expects Option<Integer>, got String")
+Error("field \"endLine\" of Finding expects Optional<Integer>, got String")

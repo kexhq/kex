@@ -518,7 +518,7 @@ auto structuredTypeOf(const TypePtr& type) -> std::optional<StructuredType> {
             } else if constexpr (std::is_same_v<T, ListType>) {
                 return compound("List", {t.element});
             } else if constexpr (std::is_same_v<T, OptionalType>) {
-                return compound("Option", {t.inner});
+                return compound(kex::names::kOptionalType, {t.inner});
             } else if constexpr (std::is_same_v<T, MapType>) {
                 return compound("Map", {t.key, t.value});
             } else if constexpr (std::is_same_v<T, TupleType>) {

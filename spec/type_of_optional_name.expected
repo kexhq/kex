@@ -1,0 +1,8 @@
+Optional
+Integer?
+Optional
+Optional
+["String"]
+["String", "Optional"]
+["String", "Integer?"]
+42

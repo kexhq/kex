@@ -6,3 +6,9 @@ Invalid(["-2 is not positive", "-3 is not positive"])
 Valid([1, 2])
 Just([3, 4])
 Invalid(["-1 is not positive"])
+Error("first")
+Invalid(["-1 is not positive", "-3 is not positive"])
+[[1, 10], [1, 20], [2, 10], [2, 20]]
+None
+Just([])
+Just((20000, Just(1), Just(20000)))
