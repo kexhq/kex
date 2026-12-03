@@ -41,7 +41,7 @@ auto Lowering::lowerIfLet(
             test = matchBool(
                 std::move(test),
                 wrapAnonymousRecordPattern(
-                    sv, *rp, litBool(true), [this]() { return litBool(false); }),
+                    sv, *rp, litBool(true), []() { return litBool(false); }),
                 litBool(false));
         }
         subst = snap;
@@ -143,7 +143,7 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
                     std::move(test),
                     wrapAnonymousRecordPattern(
                         sv, *anon, cl.guard ? lower(*cl.guard) : litBool(true),
-                        [this]() { return litBool(false); }),
+                        []() { return litBool(false); }),
                     litBool(false));
             }
             mc.guard = std::move(test);
