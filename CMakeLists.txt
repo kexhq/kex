@@ -867,11 +867,18 @@ if(KEX_HAS_RUNTIME_BEAMS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     add_dependencies(intrinsic_parity_test kex_runtime_beams)
     add_test(NAME intrinsic_parity_test
         COMMAND intrinsic_parity_test ${KEX_RUNTIME_BEAM_DIR})
-    # `kex --features`: what a program reaches that each backend lacks.
+    # `kex --features`: what a program reaches that the target backend lacks.
+    # BEAM by default; -R (on either side of --features) reports the walker.
     add_test(NAME features_cli_test
         COMMAND kex --features ${CMAKE_SOURCE_DIR}/spec/module_info_guard_walker.kex)
-    set_tests_properties(features_cli_test PROPERTIES PASS_REGULAR_EXPRESSION
-        "the walker \\(kex -R\\): 4 calls cannot work.*\\(guarded\\).*BEAM: everything this program reaches is supported")
+    set_tests_properties(features_cli_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "BEAM: everything this program reaches is supported"
+        FAIL_REGULAR_EXPRESSION "walker")
+    add_test(NAME features_cli_walker_test
+        COMMAND kex --features -R ${CMAKE_SOURCE_DIR}/spec/module_info_guard_walker.kex)
+    set_tests_properties(features_cli_walker_test PROPERTIES
+        PASS_REGULAR_EXPRESSION "the walker \\(kex -R\\): 4 calls cannot work.*\\(guarded\\)"
+        FAIL_REGULAR_EXPRESSION "BEAM:")
 endif()
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")

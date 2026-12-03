@@ -70,6 +70,8 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"module.missing_application", "runtime helper of the kex_probe/1 probes"},
     {"module.supports", "info.supports?(&.f), which the walker answers in the evaluator"},
     {"module.usable", "a folded supports? that asks only the probes; the walker folds nothing"},
+    {"net.failure_kind", "runtime helper: the NetErrorKind of an OTP failure reason"},
+    {"net.failure_message", "runtime helper: an OTP failure reason as readable text"},
     {"nethttpclient.request_limits", "runtime helper shared with kex_intrinsic_nethttp"},
     {"netwebsocket.accept", "the WebSocket server's handshake, run by the HTTP server"},
     {"number.add", "compiled arithmetic on a Number of unknown kind"},

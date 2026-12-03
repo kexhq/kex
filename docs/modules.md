@@ -300,8 +300,11 @@ asked `.error?`, `.or`, ...) is not warned of either: it gets
 purpose. Inside `with X = substitute do ... end` the substitute answers, so
 calls into `X` there are not warned of.
 
-`kex --features app.kex` lists every such call, guarded or not, for each
-backend, from the program's call graph and the backends' real tables.
+`kex --features app.kex` lists every such call, guarded or not, for the
+backend the program targets, from its call graph and that backend's real
+table: BEAM by default, the walker with `kex -R --features app.kex`. A guard
+is `supports?`/`supported?` or handling the Result; a `rescue` around the
+call is not one, so it still warns.
 
 Called anyway, a function whose intrinsic the backend does not define fails
 with an ordinary Kex runtime error, the kind `Math.sqrt(-1.0)` raises, that

@@ -139,8 +139,8 @@ auto usageText(const char* progName) -> std::string {
          << "      --explain CODE  What a diagnostic code means (KEXET-0001);\n"
             "                    `--explain all` lists every code\n"
          << "      --lsp         Run the Kex language server over stdio\n"
-         << "      --features    List what the program reaches that each backend (the\n"
-            "                    walker, BEAM) does not support, from its call graph\n"
+         << "      --features    List what the program reaches that BEAM (or, with -R,\n"
+            "                    the walker) does not support, from its call graph\n"
          << "  -s, --summary     Print public API signatures (Kex syntax). With a name\n"
             "                    instead of a file, the standard library's help:\n"
             "                    `-s List`, `-s List.first`, or bare `-s` for the index\n"
@@ -618,6 +618,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case 'R':
                 options.mode = Mode::Run;
                 options.compileRun = false;
+                options.walkerRequested = true;
                 break;
             case 'i': options.mode = Mode::Repl; break;
             case 'j':
@@ -702,6 +703,10 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     if (options.buildPreludeDir) {
         options.exitNow = buildPrelude(*options.buildPreludeDir, options.verifyHir);
         return options;
+    }
+    // `--features` checks only; -R just names the backend it reports.
+    if (options.featuresMode) {
+        options.mode = Mode::Check;
     }
 
     // No mode flag: BEAM. A file runs on the BEAM, and no file opens the BEAM
@@ -790,8 +795,9 @@ auto checkEntry(
 
     bool allOk = ok && validationOk;
 
-    // `kex --features`: what the program reaches that each backend lacks,
-    // from its call graph and each backend's real intrinsic table (#856).
+    // `kex --features`: what the program reaches that the target backend
+    // lacks (BEAM, or the walker with -R), from its call graph and that
+    // backend's real intrinsic table (#856).
     if (options.featuresMode) {
         if (!allOk) {
             for (const auto& d : allDiags) {
@@ -801,9 +807,10 @@ auto checkEntry(
             }
             return 1;
         }
-        std::vector<const kex::semantic::BackendTable*> tables{
-            &kex::interpreter::Evaluator::walkerBackendTable()};
-        if (const auto* beam = kex::beamBackendTable()) {
+        std::vector<const kex::semantic::BackendTable*> tables;
+        if (options.walkerRequested) {
+            tables.push_back(&kex::interpreter::Evaluator::walkerBackendTable());
+        } else if (const auto* beam = kex::beamBackendTable()) {
             tables.push_back(beam);
         }
         for (const auto* table : tables) {
