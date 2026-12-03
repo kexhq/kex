@@ -1,0 +1,21 @@
+# A literal written for a sized integer is checked against that type's range,
+# for every width, not only Byte (kexhq/kex#847).
+
+let takes(n: UInt16) -> Integer = n
+
+main do
+  let a: Int8 = 127
+  let b: Int8 = -128
+  let c: Int8 = 200
+  let d: Int8 = -129
+  let e: Int16 = 32768
+  let f: Int32 = -2147483649
+  let g: Int64 = 9223372036854775808
+  let h: UInt8 = 256
+  let i: UInt16 = -1
+  let j: UInt32 = 4294967296
+  let k: UInt64 = 18446744073709551616
+  let l: UInt64 = 18446744073709551615
+  let m: [Int16] = [1, 40000]
+  IO.printLine(takes(70000))
+end

@@ -1761,15 +1761,16 @@ int main() {
         it("prints Integer for the arbitrary-precision default",
            []() { assertEqual(typeToString(Type::integer()), std::string("Integer")); });
 
-        it("prints Int (not Int64) for the 64-bit signed alias",
-           []() { assertEqual(typeToString(Type::int64()), std::string("Int")); });
+        it("prints Int64 for the 64-bit signed type: Int is Integer, of any size",
+           []() { assertEqual(typeToString(Type::int64()), std::string("Int64")); });
 
         it("prints sized integer names by table lookup", []() {
             assertEqual(typeToString(Type::byte()), std::string("Byte"));
             assertEqual(typeToString(Type::int8()), std::string("Int8"));
             assertEqual(typeToString(Type::int16()), std::string("Int16"));
             assertEqual(typeToString(Type::int32()), std::string("Int32"));
-            assertEqual(typeToString(Type::uint8()), std::string("Byte")); // UInt8 == Byte
+            assertEqual(typeToString(Type::uint8()), std::string("UInt8")); // the name written
+            assertTrue(typesEqual(Type::uint8(), Type::byte()));
             assertEqual(typeToString(Type::uint16()), std::string("UInt16"));
             assertEqual(typeToString(Type::uint32()), std::string("UInt32"));
             assertEqual(typeToString(Type::uint64()), std::string("UInt64"));

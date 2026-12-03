@@ -164,7 +164,7 @@ auto Type::inferenceVariable(int id) -> TypePtr {
 }
 
 auto Type::byte() -> TypePtr {
-    return std::make_shared<Type>(Type{SizedIntType{8, false}});
+    return std::make_shared<Type>(Type{SizedIntType{8, false, true}});
 }
 
 auto Type::int8() -> TypePtr {
@@ -325,7 +325,7 @@ auto typeToString(const TypePtr& type) -> std::string {
             } else if constexpr (std::is_same_v<T, SizedIntType>) {
                 if (!t.isSigned) {
                     switch (t.bits) {
-                        case 8: return "Byte";
+                        case 8: return t.byte ? "Byte" : "UInt8";
                         case 16: return "UInt16";
                         case 32: return "UInt32";
                         case 64: return "UInt64";
@@ -335,7 +335,7 @@ auto typeToString(const TypePtr& type) -> std::string {
                         case 8: return "Int8";
                         case 16: return "Int16";
                         case 32: return "Int32";
-                        case 64: return "Int"; // Int is the canonical name for 64-bit signed
+                        case 64: return "Int64";
                     }
                 }
                 return "?";

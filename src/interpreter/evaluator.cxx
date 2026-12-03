@@ -872,6 +872,33 @@ auto Evaluator::defineImported(
 
 namespace {
 
+// The values a sized integer type holds, `Int8` -128..127, or nothing for a
+// name that is no sized integer. `Byte` is `UInt8`.
+auto sizedIntegerRange(const std::string& name) -> std::optional<std::pair<mpz_class, mpz_class>> {
+    struct Width {
+        std::string_view name;
+        int bits;
+        bool isSigned;
+    };
+    static constexpr Width kWidths[] = {
+        {"Byte", 8, false},    {"UInt8", 8, false},   {"UInt16", 16, false},
+        {"UInt32", 32, false}, {"UInt64", 64, false}, {"Int8", 8, true},
+        {"Int16", 16, true},   {"Int32", 32, true},   {"Int64", 64, true},
+    };
+    for (const auto& width : kWidths) {
+        if (width.name != name) {
+            continue;
+        }
+        mpz_class span;
+        mpz_ui_pow_ui(span.get_mpz_t(), 2, width.isSigned ? width.bits - 1 : width.bits);
+        if (width.isSigned) {
+            return std::pair{mpz_class(-span), mpz_class(span - 1)};
+        }
+        return std::pair{mpz_class(0), mpz_class(span - 1)};
+    }
+    return std::nullopt;
+}
+
 // The walker's prelude, and what one check of the whole stdlib decided about
 // it. The program is the prelude's declarations in file order, as the walker
 // runs them. The check reads them in BEAM's order instead (the prelude by
@@ -6726,9 +6753,12 @@ auto Evaluator::registerBuiltins() -> void {
                 }
                 return Value::none();
             }
-            if (targetName == "Byte") {
+            // A sized integer takes an Integer inside its range and answers
+            // None for anything else, alike for every width. The BEAM twin
+            // is kex_intrinsic_fun:convertTo/2.
+            if (auto range = sizedIntegerRange(targetName)) {
                 auto integer = asInteger(val);
-                if (integer && *integer >= 0 && *integer <= 255) {
+                if (integer && *integer >= range->first && *integer <= range->second) {
                     return Value::just(integerResult(*integer));
                 }
                 return Value::none();

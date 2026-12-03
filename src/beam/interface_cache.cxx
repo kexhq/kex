@@ -29,8 +29,9 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // Bump with ANY shape change below, or a change to what an entry holds
 // (6: an imported trait keeps every overload of a required name; 7: a
 // written `Any` is the atom `any`, UnknownType::written; 8: a module keeps
-// its unit): old files must read as bad-version, never misparse.
-constexpr int kVersion = 8;
+// its unit; 9: a sized integer keeps whether it was written `Byte`): old
+// files must read as bad-version, never misparse.
+constexpr int kVersion = 9;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -110,7 +111,7 @@ struct TypeShape {
 
 constexpr TypeShape kTypeShapes[] = {
     {TypeTag::Primitive, "primitive", 3},
-    {TypeTag::SizedInt, "sized_int", 3},
+    {TypeTag::SizedInt, "sized_int", 4},
     {TypeTag::SizedFloat, "sized_float", 2},
     {TypeTag::Named, "named", 4},
     {TypeTag::Func, "func", 5},
@@ -181,7 +182,8 @@ auto typeToTerm(const TypePtr& t) -> TermPtr {
                     {Term::atom(primitiveKindAtom(node.kind)), Term::binary(node.literal)});
             } else if constexpr (std::is_same_v<K, SizedIntType>) {
                 return typeTuple(
-                    TypeTag::SizedInt, {Term::integer(node.bits), Term::boolean(node.isSigned)});
+                    TypeTag::SizedInt, {Term::integer(node.bits), Term::boolean(node.isSigned),
+                                        Term::boolean(node.byte)});
             } else if constexpr (std::is_same_v<K, SizedFloatType>) {
                 return typeTuple(TypeTag::SizedFloat, {Term::integer(node.bits)});
             } else if constexpr (std::is_same_v<K, NamedType>) {
@@ -275,7 +277,8 @@ auto typeFromSax(SaxReader& sax) -> TypePtr {
         }
         case TypeTag::SizedInt: {
             const auto bits = static_cast<int>(sax.readInt());
-            return make(SizedIntType{bits, sax.readBool()});
+            const bool isSigned = sax.readBool();
+            return make(SizedIntType{bits, isSigned, sax.readBool()});
         }
         case TypeTag::SizedFloat: return make(SizedFloatType{static_cast<int>(sax.readInt())});
         case TypeTag::Named: {

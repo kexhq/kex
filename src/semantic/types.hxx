@@ -34,6 +34,10 @@ struct PrimitiveType {
 struct SizedIntType {
     int bits;      // 8, 16, 32, 64
     bool isSigned; // Byte == SizedIntType{8, false}
+    // Whether the program wrote `Byte` rather than `UInt8`: the two are one
+    // type, and a diagnostic names the one the program declared. Display
+    // only; equality ignores it.
+    bool byte = false;
 };
 
 struct SizedFloatType {
