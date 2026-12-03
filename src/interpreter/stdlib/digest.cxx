@@ -10,8 +10,7 @@ auto Evaluator::registerDigestBuiltins() -> void {
             return Value::string(sha256Hex(std::string_view{}));
         }
         if (const auto* binary = std::get_if<BinaryValue>(&args[0]->data)) {
-            const auto digest = sha256(binary->bytes);
-            return Value::binary({digest.begin(), digest.end()});
+            return Value::string(sha256Hex(std::span<const uint8_t>{binary->bytes}));
         }
         const auto* text = std::get_if<StringValue>(&args[0]->data);
         if (!text) {

@@ -7577,15 +7577,22 @@ auto TypeChecker::checkCallCore(
     });
     // A bare call this program declares nothing for names a function a
     // `using` brought in from a unit compiled apart (`regex(...)` under
-    // `using Regex`): that module's, whichever overload runs.
+    // `using Regex`): that module's, whichever overload runs. Only a function
+    // that takes this many arguments claims the call: `scan(text, re)` under
+    // `using Template` is String's `scan` from Regex, called bare, not
+    // `Template.scan`, which takes one.
     if (!isMethodCall && !userSignatures && callExpr && !kex::mangle::hasScope(name) &&
         (std::holds_alternative<ast::FunctionCall>(callExpr->kind) ||
          std::holds_alternative<ast::TaggedLiteral>(callExpr->kind))) {
+        const auto takesArity = [&](const Signature& signature) {
+            const auto required = signature.requiredParams.value_or(signature.params.size());
+            return argTypes.size() >= required && argTypes.size() <= signature.params.size();
+        };
         std::set<std::string> modules;
         for (const auto* function : importedFunctions) {
             const auto module = m_importedInterfaces->modules.find(function->sourceModule);
             if (!function->isReceiverMethod && !function->sourceModule.empty() &&
-                module != m_importedInterfaces->modules.end() &&
+                takesArity(function->signature) && module != m_importedInterfaces->modules.end() &&
                 moduleMemberImported(function->sourceModule, name, true)) {
                 modules.insert(function->sourceModule);
             }

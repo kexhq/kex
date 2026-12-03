@@ -310,26 +310,30 @@ let matches(s, re) = Kex.Intrinsic.Regex.matches(s, re)
 matches? : String -> Regex -> Bool
 let matches?(s, re) = Kex.Intrinsic.Regex.matches?(s, re)
 
-# Returns every match of +re+ in +s+, left to right.
-#
-# The result is a list of +Match+ whether or not the pattern has groups, so
-# adding a group does not change its type. An empty list means nothing
-# matched.
-#
-# @param s [String] the text to search
-# @param re [Regex] the pattern to look for
-# @return [[Match]] every match, in order
-#
-# @example
-#   "cat=1, dog=2".scan(re`(\w+)=(\d+)`).map { |m| m.get(1, "") }
-#   # => ["cat", "dog"]
-#
-# @example Building a map out of key=value pairs
-#   Map.from(
-#     text.scan(re`(\w+)=(\w+)`).map { |m| (m.get(1, ""), m.get(2, "")) }
-#   )
-scan : String -> Regex -> [Match]
-let scan(s, re) = Kex.Intrinsic.Regex.scan(s, re)
+# +scan+ belongs to the +String+ it searches instead of being a bare function,
+# so +using Regex+ goes together with +using Template+: +Template.scan+ is
+# bare, and each call reaches its own +scan+ by its arguments.
+make String do
+  # Returns every match of +re+ in the string, left to right.
+  #
+  # The result is a list of +Match+ whether or not the pattern has groups, so
+  # adding a group does not change its type. An empty list means nothing
+  # matched.
+  #
+  # @param re [Regex] the pattern to look for
+  # @return [[Match]] every match, in order
+  #
+  # @example
+  #   "cat=1, dog=2".scan(re`(\w+)=(\d+)`).map { |m| m.get(1, "") }
+  #   # => ["cat", "dog"]
+  #
+  # @example Building a map out of key=value pairs
+  #   Map.from(
+  #     text.scan(re`(\w+)=(\w+)`).map { |m| (m.get(1, ""), m.get(2, "")) }
+  #   )
+  scan :> Regex -> [Match]
+  let scan(re) = Kex.Intrinsic.Regex.scan(this, re)
+end
 
 # Returns +s+ with every match of +re+ replaced, like Ruby's +gsub+.
 #
