@@ -1,0 +1,32 @@
+spec/error_sized_integer_arithmetic.kex:8:27: [KEXET-0001]: Error, type mismatch: expected Int8, got Integer
+  |
+8 |   let sum: Int8 = small + small
+  |            ----   ^^^^^^^^^^^^^ this has type Integer
+  |            |
+  |            expected because of this annotation
+spec/error_sized_integer_arithmetic.kex:11:31: [KEXET-0001]: Error, type mismatch: expected Int64, got Integer
+   |
+11 |   let product: Int64 = wide * 2
+   |                -----   ^^^^^^^^ this has type Integer
+   |                |
+   |                expected because of this annotation
+spec/error_sized_integer_arithmetic.kex:13:31: [KEXET-0001]: Error, type mismatch: expected UInt8, got Integer
+   |
+13 |   let bumped: UInt8 = octet + 1
+   |               -----   ^^^^^^^^^ this has type Integer
+   |               |
+   |               expected because of this annotation
+spec/error_sized_integer_arithmetic.kex:14:23: [KEXET-0001]: Error, type mismatch: expected Int8, got Integer
+   |
+14 |   let flipped: Int8 = -small
+   |                ----   ^^^^^^ this has type Integer
+   |                |
+   |                expected because of this annotation
+spec/error_sized_integer_arithmetic.kex:15:24: [KEXET-0181]: Error, unchecked narrowing to UInt16 is not allowed; use `.to(UInt16)`
+   |
+15 |   let narrowed = sum.as(UInt16)
+   |                  ^^^^^^^^^^^^^^
+spec/error_sized_integer_arithmetic.kex:17:26: [KEXET-0181]: Error, unchecked narrowing to Int32 is not allowed; use `.to(Int32)`
+   |
+17 |   let forced = integer.as(Int32)
+   |                ^^^^^^^^^^^^^^^^^

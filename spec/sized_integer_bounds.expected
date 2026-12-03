@@ -1,0 +1,14 @@
+Byte 5 255 None None
+UInt8 5 255 None
+UInt16 65535 None None
+UInt32 4294967295 None
+UInt64 18446744073709551615 None
+Int8 5 -128 127 None None
+Int16 -32768 None
+Int32 2147483647 None
+Int64 -9223372036854775808 None
+other None None
+sum 128 None 127
+doubled 400 None
+negated 128 None
+wide -5

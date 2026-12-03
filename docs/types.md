@@ -121,6 +121,13 @@ is `127`, `UInt64.MAX` is `18446744073709551615`, and `Byte.MAX` is `255`
 (`UInt8` is another name for `Byte`).
 `Integer` has none, since it is arbitrary-precision.
 
+A sized integer stays in its range where a value enters the type: a literal
+written for one must fit (`let b: Int8 = 200` is a type error), and `.to(Int8)`
+answers `None` outside the range, alike for every sized type. Arithmetic on
+sized values answers an `Integer`, which never wraps (`Int8.MAX + 1` is `128`);
+it goes back into a sized type only through `.to`, and `.as` only widens from
+a narrower sized type.
+
 A `Float` is always finite: an operation that would produce infinity or NaN
 raises, as the BEAM requires. `Float.MAX` and `Float.MIN` (also `Float32` and
 `Float64`) are the bounds to use where other languages reach for infinity:
