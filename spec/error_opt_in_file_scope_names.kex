@@ -1,0 +1,14 @@
+# The types an opt-in stdlib file declares belong to its module. They used to
+# sit at file scope in option_parser.kex and mock.kex, which made them global
+# with no `using`: the checker and BEAM accepted `FlagValue` here, and the
+# walker said `undefined identifier: FlagValue` (kexhq/kex#840). A bare alias
+# such as `Tick` still resolves through the checker's unique-last-segment
+# fallback, which is item 2 of that issue.
+let kind(x: OptionKind) -> String = match x do
+  FlagValue => "flag"
+  _ => "other"
+end
+
+main do
+  IO.printLine(kind(FlagValue))
+end

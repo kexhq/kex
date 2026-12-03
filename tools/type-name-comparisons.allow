@@ -53,8 +53,6 @@ src/interpreter/stdlib/regex.cxx Regex.Regex 2
 src/interpreter/stdlib/test.cxx Error 1
 src/interpreter/stdlib/test.cxx Result 1
 src/interpreter/stdlib/type.cxx Ok 1
-src/interpreter/stdlib/type.cxx Option 3
-src/interpreter/stdlib/type.cxx Optional 1
 src/interpreter/stdlib/type.cxx Result 1
 src/interpreter/value.cxx Atom 1
 src/interpreter/value.cxx Binary 1
@@ -73,7 +71,6 @@ src/ir/lowering_expr.cxx Float 1
 src/ir/lowering_expr.cxx Integer 1
 src/ir/lowering_expr.cxx Number 1
 src/ir/lowering_function.cxx Char 1
-src/ir/lowering_helpers.cxx Option 1
 src/ir/lowering_make.cxx Atom 1
 src/ir/lowering_make.cxx Char 2
 src/ir/lowering_method_call.cxx Atom 1

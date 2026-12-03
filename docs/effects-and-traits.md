@@ -16,8 +16,9 @@ Kex tracks effects without monads. Functions are either pure or foul.
 
 ```kex
 # Pure
-let parse(input: String) -> Config =
+let parse(input: String) -> Config do
   ...
+end
 
 # Foul
 foul readConfig(path: String) -> Result<Config, AppError> do
@@ -79,13 +80,14 @@ Closures are never annotated as foul. Instead, the enclosing function's purity d
 
 ```kex
 # Fine — enclosing function is foul
-foul process(nums: [Int]) -> [Int] do
+foul process(nums: [Integer]) -> [Integer] do
   nums.map { |n| IO.printLine(n); n * 2 }
 end
 
 # Error — enclosing function is pure, closure calls foul
-let process(nums: [Int]) -> [Int] =
+let process(nums: [Integer]) -> [Integer] do
   nums.map { |n| IO.printLine(n); n * 2 }  # compile error
+end
 ```
 
 No changes to `map`'s signature needed — it accepts any closure. Purity is checked at the context level, not the closure level.
@@ -111,47 +113,44 @@ Not in the syntax. The compiler infers capabilities from the body. If granular r
 
 ## Traits
 
-Traits declare type contracts. They use type signatures (`:`) for required functions and `let` for default implementations.
+Traits declare type contracts. They use type signatures for required functions and `let` for default implementations.
 
 ### Syntax
 
 ```kex
-trait Printable do
-  toString : () -> String
+trait Showable do
+  showValue :> String
 end
 
 trait Monad<F> do
-  wrap : (value: A) -> F<A>
-  into : (f: A -> F<B>) -> F<B>
-  let map(f: A -> B) -> F<B> =
-    this.into { |x| wrap(f(x)) }
+  wrap : A -> F<A>
+  into : F<A> -> (A -> F<B>) -> F<B>
 end
 ```
 
-- `name : type` — required, implementor must provide.
+- `name :> type` — required function on the receiver; `:>` stands for the `this` argument, so `showValue :> String` takes no other argument and returns a `String`.
+- `name : type` — required function written with every argument, the receiver first (`into : F<A> -> ...`); `wrap : A -> F<A>` has no receiver and is called through the type, as `M.wrap(x)`.
 - `let name(...) = ...` — default implementation, can be overridden.
+
+The stdlib's `Monad` (in `src/stdlib/algebra.kex`) is exactly the trait above.
 
 ### Implementation via `make`
 
 ```kex
-make Option implement: Monad do
-  let wrap(value: A) -> Option<A> = Just(value)
-  let into(f: A -> Option<B>) -> Option<B> =
-    match this do
-      Just(x) => f(x)
-      None => None
-    end
+make Optional<X>, implement: Monad do
+  let wrap(value: Y) -> Y? = Just(value)
+  let into(@None, _) = None
+  let into(@Just(x), f) = f(x)
 end
 
-make Result implement: Monad do
-  let wrap(value: A) -> Result<A, E> = Ok(value)
-  let into(f: A -> Result<B, E>) -> Result<B, E> =
-    match this do
-      Ok(x) => f(x)
-      Error(e) => Error(e)
-    end
+make Result<_, E>, implement: Monad do
+  let wrap(value: Y) -> Result<Y, E> = Ok(value)
+  let into(@Error(e), _) = Error(e)
+  let into(@Ok(x), f) = f(x)
 end
 ```
+
+(Simplified from `src/stdlib/optional.kex`, which also implements `Functor`, `Bindable` and `Applicable`.)
 
 ### `this` and `This`
 
@@ -160,10 +159,10 @@ end
 
 ```kex
 trait Cloneable do
-  clone : (this) -> This
+  clone :> This
 end
 
-make MyRecord implement: Cloneable do
+make MyRecord, implement: Cloneable do
   let clone -> MyRecord = MyRecord { ...this }
 end
 ```
@@ -172,20 +171,24 @@ end
 
 ## Higher-Kinded Types (HKTs)
 
-> **Forward-looking.** HKTs (`F<_>`), the `Monad`/`Functor` traits above, and
-> foul trait functions describe the intended design. They are **not yet
-> implemented** — `trait` today is `trait Name (<params>)? do … end` with no
-> `for:` clause and no `<_>` hole. The concrete traits that work today are
-> covered in `docs/types.md` (`Comparable`, `Equatable`, `Enumerable`,
-> `Foldable`).
+A trait can abstract over a type constructor: `F<_>` in a trait's parameters
+means "this trait applies to things that take a type parameter."
 
-Kex is intended to support abstracting over type constructors via `F<_>`.
+```kex
+trait Functor<F<_>> do
+  map : F<A> -> (A -> B) -> F<B>
+end
+```
 
-- `Option` is a type constructor — it has a "hole" (`Option<_>`).
-- `Int` is a complete type — no hole, can't be used where `F<_>` is expected.
-- `F<_>` in a trait means "this trait applies to things that take a type parameter."
+- `Optional` is a type constructor — it has a "hole" (`Optional<_>`).
+- `Integer` is a complete type — no hole, can't be used where `F<_>` is expected.
 
-This enables traits like Monad/Functor that are generic over *any* container type.
+The stdlib's `Functor`, `Bindable`, `Monad` and `Applicable`
+(`src/stdlib/algebra.kex`) are implemented by `List`, `Optional` and `Result`
+(and `Validation` for `Applicable`), and generic code takes any of them with
+a bound: `let incremented(M is Monad => xs: M<Integer>) -> M<Integer>`.
+The other traits that work today are covered in `docs/types.md`
+(`Comparable`, `Equatable`, `Enumerable`, `Foldable`).
 
 ### Type parameter convention
 

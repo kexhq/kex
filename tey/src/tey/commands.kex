@@ -1,5 +1,6 @@
 module Tey.Commands
 
+using OptionParser, only: [ParsedOptions]
 using Tey.Cache, only: [fetch, packagePath, root, verify]
 using Tey.Generator, only: [Operation]
 using Tey.Lockfile, only: [LockState, decode, encode]

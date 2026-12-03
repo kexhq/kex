@@ -27,463 +27,463 @@
 # +command+ onto it, and finish with +run+, which runs the command and returns
 # an exit code, or +parse+, which only returns the parsed values.
 
-# The kind of value an option takes.
-#
-# +StringValue+ takes any text, +IntegerValue+ takes a whole number, and
-# +FlagValue+ takes no value and reads as +"true"+ when given.
-type OptionKind = StringValue | IntegerValue | FlagValue
-
-# One declared option. The +OptionConfig+ builders make these, so you rarely
-# write one yourself.
-record OptionSpec do
-  # The long spelling, without its dashes: +"name"+ for +--name+.
-  long : String
-
-  # The optional one-character short spelling: +Just('n')+ for +-n+.
-  short : Char? = None
-
-  # Whether the option takes text, a number, or nothing.
-  kind : OptionKind = StringValue
-
-  # The one-line description shown in the help text.
-  description : String = ""
-
-  # The value used when the option is absent from the command line.
-  default : String? = None
-
-  # When true, leaving the option out is a +MissingRequired+ error, even if it
-  # has a default.
-  required? : Bool = false
-end
-
-# The function that runs a command. It gets the parsed options with the
-# command's own words removed from +arguments+, so +tey add greet+ passes
-# +["greet"]+, and returns the process exit code.
-type CommandHandler = ParsedOptions -> Integer
-
-# One declared command. The +OptionConfig.command+ builders make these.
-record CommandSpec do
-  # The command's name. It can be several words (+"docs build"+); the longest
-  # match wins, so a group and its subcommands can both be declared.
-  name : String
-
-  # The one-line description shown in the help text.
-  description : String = ""
-
-  # What the help line shows after the name: +"<file>"+, +"[args...]"+.
-  # Empty for a command that takes no further words.
-  usage : String = ""
-
-  # What to run when this command is named.
-  handler : CommandHandler
-
-  # Whether the command parses its own options. Every word after the name of
-  # a passthrough command goes into +arguments+ unchanged, as everything after
-  # +--+ does, even an option the outer tool declares too.
-  passthrough? : Bool = false
-
-  # The help heading the command is listed under. +""+ means the tool's own
-  # +Commands:+ list; any other name gets a heading of its own, in the order
-  # the sections were first declared. Use one for commands the tool finds at
-  # run time, such as a package manifest's, so readers can tell them apart
-  # from the tool's own.
-  section : String = ""
-end
-
-# A tool's whole command-line interface: its name, its options, and its
-# commands.
-#
-# Start one with +OptionParser.define+ and chain +string+, +integer+, +flag+
-# and +command+ onto it. Each returns a new +OptionConfig+.
-record OptionConfig do
-  # The tool's name, as it appears in the help text.
-  name : String = "app"
-
-  # A one-line description of the tool, shown beside its name.
-  description : String = ""
-
-  # The options declared so far.
-  options : [OptionSpec] = []
-
-  # The commands declared so far.
-  commands : [CommandSpec] = []
-end
-
-# The result of a successful parse: the option values, and the words that were
-# not options.
-record ParsedOptions do
-  # Each option's value, keyed by its long name. Defaults are filled in, and
-  # a flag is +"true"+ or +"false"+.
-  values : { String: String }
-
-  # The words that were not options, without the matched command's own
-  # words.
-  arguments : [String]
-end
-
-# Why a command line could not be parsed.
-#
-# +OptionParser.errorMessage+ turns one into a message for the user, and
-# +OptionConfig.run+ prints that message for you.
-type OptionParseError = UnknownOption(String)
-                      | MissingValue(String)
-                      | UnexpectedValue(String)
-                      | MissingRequired(String)
-                      | InvalidInteger(String, String)
-
-make ParsedOptions do
-  # Returns the value given for the option named +name+, or +None+ when it was
-  # neither supplied nor defaulted.
-  #
-  # @param name [String] the option's long name, without dashes
-  # @return [String?] the value, or +None+
-  #
-  # @example
-  #   options.value("name")     # => Just("Ada")
-  #   options.value("missing")  # => None
-  let value(name: String) -> String? = @values.get(name)
-
-  # Returns the value given for the option named +name+, or +default+ when it
-  # was neither supplied nor defaulted.
-  #
-  # @param name [String] the option's long name, without dashes
-  # @param default [String] the value to use when the option is absent
-  # @return [String] the value, or +default+
-  #
-  # @example
-  #   IO.printLine("hello, ${options.value("name", "world")}")
-  let value(name: String, default: String) -> String = @values.get(name, default)
-
-  # Returns +true+ when the flag named +name+ was given.
-  #
-  # @param name [String] the flag's long name, without dashes
-  # @return [Bool] +true+ when the flag is set
-  #
-  # @example
-  #   if options.flagEnabled?("verbose")
-  #     IO.printLine("verbose mode")
-  #   end
-  let flagEnabled?(name: String) -> Bool = @values.get(name, "false") == "true"
-
-  # Returns the value of an integer option as an +Integer+, or +None+ when it
-  # is absent or does not parse.
-  #
-  # An option declared with +integer+ is checked during parsing, so for one of
-  # those +None+ means the option was absent.
-  #
-  # @param name [String] the option's long name, without dashes
-  # @return [Integer?] the number, or +None+
-  #
-  # @example
-  #   let times = options.integerValue("times").or(1)
-  let integerValue(name: String) -> Integer? do
-    match @values.get(name) do
-      None => None
-      Just(value) => match Integer.parse(value) do
-        Ok(number) => Just(number)
-        Error(_) => None
-      end
-    end
-  end
-end
-
-make OptionConfig do
-  # Declares an option that takes a text value.
-  #
-  # @param long [String] the long spelling, without dashes
-  # @param short [Char?] an optional one-character spelling
-  # @param description [String] the help-text description
-  # @param default [String?] the value used when the option is absent
-  # @param required? [Bool] whether the option must be given
-  # @return [OptionConfig] the config, with the option added
-  #
-  # @example
-  #   OptionParser.define("demo", "a small demo tool")
-  #     .string("name", Just('n'), "who to greet", Just("world"), false)
-  #
-  # @example An option the tool cannot run without
-  #   config.string("output", Just('o'), "where to write", None, true)
-  let string(long: String, short: Char?, description: String,
-                   default: String?, required?: Bool) -> OptionConfig do
-    let option = OptionSpec { long: long, short: short, kind: StringValue,
-                              description: description, default: default,
-                              required?: required? }
-    New { options: [...@options, option] }
-  end
-
-  # Declares an option that takes a whole number.
-  #
-  # A value that is not a whole number fails the parse with +InvalidInteger+,
-  # so a handler never sees one. Read the value with
-  # +ParsedOptions.integerValue+.
-  #
-  # @param long [String] the long spelling, without dashes
-  # @param short [Char?] an optional one-character spelling
-  # @param description [String] the help-text description
-  # @param default [String?] the value used when the option is absent
-  # @param required? [Bool] whether the option must be given
-  # @return [OptionConfig] the config, with the option added
-  #
-  # @example
-  #   config.integer("port", Just('p'), "port to listen on", Just("8080"), false)
-  let integer(long: String, short: Char?, description: String,
-                    default: String?, required?: Bool) -> OptionConfig do
-    let option = OptionSpec { long: long, short: short, kind: IntegerValue,
-                              description: description, default: default,
-                              required?: required? }
-    New { options: [...@options, option] }
-  end
-
-  # Declares an option that takes no value.
-  #
-  # It is +"false"+ unless given, then +"true"+; read it with
-  # +ParsedOptions.flagEnabled?+. Giving it a value, as in +--verbose=yes+, is
-  # an +UnexpectedValue+ error.
-  #
-  # +run+ prints the help text when a flag named +help+ is set, and declares no
-  # such flag itself.
-  #
-  # @param long [String] the long spelling, without dashes
-  # @param short [Char?] an optional one-character spelling
-  # @param description [String] the help-text description
-  # @return [OptionConfig] the config, with the flag added
-  #
-  # @example
-  #   config
-  #     .flag("verbose", Just('v'), "print more detail")
-  #     .flag("help", Just('h'), "show this help")
-  let flag(long: String, short: Char?, description: String) -> OptionConfig do
-    let option = OptionSpec { long: long, short: short, kind: FlagValue,
-                              description: description, default: Just("false") }
-    New { options: [...@options, option] }
-  end
-
-  # Declares a command and the function that runs it.
-  #
-  # A command name may be several words (+"docs build"+); the longest match
-  # wins, so a group and its subcommands can both be declared. The handler
-  # gets the parsed options without the command's own words, and returns the
-  # process exit code.
-  #
-  # @param name [String] the command's name, one or more words
-  # @param description [String] the help-text description
-  # @param handler [CommandHandler] what to run
-  # @return [OptionConfig] the config, with the command added
-  #
-  # @example
-  #   foul greet(options: ParsedOptions) -> Integer do
-  #     IO.printLine("hello, ${options.value("name", "world")}")
-  #     return 0
-  #   end
-  #
-  #   config.command("greet", "print a greeting", ~greet)
-  let command(name: String, description: String, handler: CommandHandler) -> OptionConfig do
-    let spec = CommandSpec { name: name, description: description,
-                             usage: "", handler: handler }
-    New { commands: [...@commands, spec] }
-  end
-
-  # Declares a command whose help line shows the shape of its arguments.
-  #
-  # +usage+ is shown after the name, such as +"<file>"+ or +"[args...]"+.
-  # Leave it empty for a command that takes no arguments.
-  #
-  # @param name [String] the command's name, one or more words
-  # @param usage [String] the argument shape shown in the help text
-  # @param description [String] the help-text description
-  # @param handler [CommandHandler] what to run
-  # @return [OptionConfig] the config, with the command added
-  #
-  # @example
-  #   config.command("build", "<file>", "compile one source file", ~build)
-  let command(name: String, usage: String, description: String, handler: CommandHandler) -> OptionConfig do
-    let spec = CommandSpec { name: name, description: description,
-                             usage: usage, handler: handler }
-    New { commands: [...@commands, spec] }
-  end
-
-  # Declares a command listed in the help under the heading +section+.
-  #
-  # Use it for commands a tool finds at run time, such as a package manifest's
-  # or a plugin's, so a reader can tell them apart from the tool's own.
-  # Sections appear in the order they were first declared. Write +section:+
-  # as a label, so it cannot be mistaken for the description.
-  #
-  # @param name [String] the command's name, one or more words
-  # @param usage [String] the argument shape shown in the help text
-  # @param description [String] the help-text description
-  # @param section [String] the help heading to list it under
-  # @param handler [CommandHandler] what to run
-  # @return [OptionConfig] the config, with the command added
-  #
-  # @example
-  #   config.command("deploy", "", "run the project's deploy script",
-  #                  section: "Project commands") { |options| deploy(options) }
-  let command(name: String, usage: String, description: String, section: String,
-              handler: CommandHandler) -> OptionConfig do
-    let spec = CommandSpec { name: name, description: description,
-                             usage: usage, handler: handler, section: section }
-    New { commands: [...@commands, spec] }
-  end
-
-  # Declares a command that parses its own options.
-  #
-  # Everything after the command's name reaches the handler unchanged in
-  # +arguments+, including options this tool also declares. Use it for a
-  # subcommand with its own +OptionConfig+. With a plain +command+, an option
-  # that both declare is taken by the outer tool and the subcommand never sees
-  # it, without any error.
-  #
-  # @param name [String] the command's name, one or more words
-  # @param usage [String] the argument shape shown in the help text
-  # @param description [String] the help-text description
-  # @param handler [CommandHandler] what to run
-  # @return [OptionConfig] the config, with the command added
-  #
-  # @example
-  #   config.passthroughCommand("docs", "<build|serve>",
-  #                             "generate documentation", ~docs)
-  let passthroughCommand(name: String, usage: String, description: String,
-                         handler: CommandHandler) -> OptionConfig do
-    let spec = CommandSpec { name: name, description: description,
-                             usage: usage, handler: handler,
-                             passthrough?: true }
-    New { commands: [...@commands, spec] }
-  end
-
-  # Parses +args+ into option values and leftover words, without dispatching
-  # to a command.
-  #
-  # Use it when the tool has no commands, or to look at the result before
-  # deciding what to do. +run+ parses and dispatches in one call.
-  #
-  # @param args [[String]] the command-line arguments
-  # @return [Result<ParsedOptions, OptionParseError>] the parse, or why it failed
-  #
-  # @example
-  #   match config.parse(args) do
-  #     Ok(options) => IO.printLine(options.value("name", "world"))
-  #     Error(e)    => IO.printError(OptionParser.errorMessage(e))
-  #   end
-  let parse(args: [String]) -> Result<ParsedOptions, OptionParseError> do
-    OptionParser.parse(@options, @commands, args)
-  end
-
-  # Parses +args+, runs the command they name, and returns its exit code.
-  #
-  # Pass the result to +System.exit+.
-  #
-  # A parse error or an unknown command prints the error and the help text to
-  # stderr and returns 1. A set +help+ flag, or no arguments at all, prints the
-  # help and returns 0.
-  #
-  # @param args [[String]] the command-line arguments
-  # @return [Integer] the exit code to give the shell
-  #
-  # @example
-  #   main(args) do
-  #     let cli = OptionParser.define("demo", "a small demo tool")
-  #       .flag("help", Just('h'), "show this help")
-  #       .command("greet", "", "print a greeting", ~greet)
-  #     System.exit(cli.run(args))
-  #   end
-  foul run(args: [String]) -> Integer do
-    let options = match this.parse(args) do
-      Error(error) => do
-        IO.printError("${Console.RED}error:${Console.RESET} ${OptionParser.errorMessage(error)}\n\n${this.help}\n")
-        return 1
-      end
-      Ok(value) => value
-    end
-    return this.printHelp if options.flagEnabled?("help")
-    match OptionParser.commandFor(@commands, options.arguments) do
-      None => do
-        return this.printHelp if options.arguments.empty?
-        IO.printError("${Console.RED}error:${Console.RESET} unknown or incomplete command '${Console.BOLD}${options.arguments.first.or("")}${Console.RESET}'\n\n${this.help}\n")
-        return 1
-      end
-      Just(found) => do
-        let (spec, rest) = found
-        # Bound first, then called: applying a function-valued field directly
-        # (`spec.handler(...)`) uses the record as the first argument rather than calling the field and fails
-        # on both backends. Binding it is the working spelling.
-        let handler = spec.handler
-        return handler(ParsedOptions { values: options.values, arguments: rest })
-      end
-    end
-  end
-
-  # Prints the help text and returns 0, the exit code for a successful run.
-  #
-  # +run+ calls it when the +help+ flag is set. Call it yourself when the tool
-  # should show its help for some other reason.
-  #
-  # @return [Integer] always 0
-  #
-  # @example A tool with no arguments shows its help
-  #   args.empty? then cli.printHelp else cli.run(args)
-  foul printHelp -> Integer do
-    IO.printLine(this.help)
-    return 0
-  end
-
-  # Returns the tool's help text: its name and description, its options, and
-  # its commands grouped by section.
-  #
-  # +run+ and +printHelp+ print it to stdout; use this to send it elsewhere.
-  # It is coloured with +Console+ escapes, which are empty under +--no-colors+
-  # and +KEX_COLORS=0+.
-  #
-  # @return [String] the help text
-  #
-  # @example
-  #   IO.printError("${OptionParser.errorMessage(error)}\n\n${cli.help}")
-  let help -> String do
-    # Widths are measured on the unstyled label: an escape sequence has a
-    # length the terminal does not draw, so padding a coloured string would
-    # misalign the columns.
-    let name = "${Console.BOLD}${@name}${Console.RESET}"
-    let title = @description == "" then name else "${name} — ${@description}"
-    let lines = @options.map do |option|
-      let short = match option.short do
-        Just(value) => "${Console.CYAN}-${value}${Console.RESET}, "
-        None => "    "
-      end
-      let required = option.required? then " ${Console.YELLOW}(required)${Console.RESET}" else ""
-      let default = match option.default do
-        Just(value) => option.kind == FlagValue then "" else " ${Console.DIM}[default: ${value}]${Console.RESET}"
-        None => ""
-      end
-      "  ${short}${Console.CYAN}--${option.long}${Console.RESET}  ${option.description}${required}${default}"
-    end
-    let optionsText = "${title}\n\n${Console.BOLD}Options:${Console.RESET}\n${lines.join("\n")}"
-    return optionsText if @commands.empty?
-    let blocks = @commands.map { |command| command.section }.uniq.map do |section|
-      let own = section == ""
-      let heading = own then "Commands:" else "${section}:"
-      # A section exists to say "these came from somewhere else", so its NAMES
-      # carry their own colour: that is what a reader scans. The heading
-      # stays plain bold like every other heading on the page.
-      let nameColor = own then Console.BLUE else Console.MAGENTA
-      let listed = @commands.filter { |command| command.section == section }
-      # Each block is its own table: a section of short names should not be
-      # pushed across the page by the longest built-in three headings up.
-      let width = listed.map { |command| OptionParser.commandLabel(command).count }.max.or(0)
-      let commandLines = listed.map do |command|
-        let label = OptionParser.commandLabel(command)
-        # The name is the thing to type; the usage beside it is a shape to
-        # read, so it is dimmed rather than given a colour of its own.
-        let styled = "${nameColor}${command.name}${Console.RESET}"
-        let usage = command.usage == "" then "" else " ${Console.DIM}${command.usage}${Console.RESET}"
-        "  ${styled}${usage}${" ".repeat(width - label.count)}  ${command.description}"
-      end
-      "${Console.BOLD}${heading}${Console.RESET}\n${commandLines.join("\n")}"
-    end
-    return "${optionsText}\n\n${blocks.join("\n\n")}"
-  end
-end
-
 module OptionParser do
+  # The kind of value an option takes.
+  #
+  # +StringValue+ takes any text, +IntegerValue+ takes a whole number, and
+  # +FlagValue+ takes no value and reads as +"true"+ when given.
+  type OptionKind = StringValue | IntegerValue | FlagValue
+
+  # One declared option. The +OptionConfig+ builders make these, so you rarely
+  # write one yourself.
+  record OptionSpec do
+    # The long spelling, without its dashes: +"name"+ for +--name+.
+    long : String
+
+    # The optional one-character short spelling: +Just('n')+ for +-n+.
+    short : Char? = None
+
+    # Whether the option takes text, a number, or nothing.
+    kind : OptionKind = StringValue
+
+    # The one-line description shown in the help text.
+    description : String = ""
+
+    # The value used when the option is absent from the command line.
+    default : String? = None
+
+    # When true, leaving the option out is a +MissingRequired+ error, even if it
+    # has a default.
+    required? : Bool = false
+  end
+
+  # The function that runs a command. It gets the parsed options with the
+  # command's own words removed from +arguments+, so +tey add greet+ passes
+  # +["greet"]+, and returns the process exit code.
+  type CommandHandler = ParsedOptions -> Integer
+
+  # One declared command. The +OptionConfig.command+ builders make these.
+  record CommandSpec do
+    # The command's name. It can be several words (+"docs build"+); the longest
+    # match wins, so a group and its subcommands can both be declared.
+    name : String
+
+    # The one-line description shown in the help text.
+    description : String = ""
+
+    # What the help line shows after the name: +"<file>"+, +"[args...]"+.
+    # Empty for a command that takes no further words.
+    usage : String = ""
+
+    # What to run when this command is named.
+    handler : CommandHandler
+
+    # Whether the command parses its own options. Every word after the name of
+    # a passthrough command goes into +arguments+ unchanged, as everything after
+    # +--+ does, even an option the outer tool declares too.
+    passthrough? : Bool = false
+
+    # The help heading the command is listed under. +""+ means the tool's own
+    # +Commands:+ list; any other name gets a heading of its own, in the order
+    # the sections were first declared. Use one for commands the tool finds at
+    # run time, such as a package manifest's, so readers can tell them apart
+    # from the tool's own.
+    section : String = ""
+  end
+
+  # A tool's whole command-line interface: its name, its options, and its
+  # commands.
+  #
+  # Start one with +OptionParser.define+ and chain +string+, +integer+, +flag+
+  # and +command+ onto it. Each returns a new +OptionConfig+.
+  record OptionConfig do
+    # The tool's name, as it appears in the help text.
+    name : String = "app"
+
+    # A one-line description of the tool, shown beside its name.
+    description : String = ""
+
+    # The options declared so far.
+    options : [OptionSpec] = []
+
+    # The commands declared so far.
+    commands : [CommandSpec] = []
+  end
+
+  # The result of a successful parse: the option values, and the words that were
+  # not options.
+  record ParsedOptions do
+    # Each option's value, keyed by its long name. Defaults are filled in, and
+    # a flag is +"true"+ or +"false"+.
+    values : { String: String }
+
+    # The words that were not options, without the matched command's own
+    # words.
+    arguments : [String]
+  end
+
+  # Why a command line could not be parsed.
+  #
+  # +OptionParser.errorMessage+ turns one into a message for the user, and
+  # +OptionConfig.run+ prints that message for you.
+  type OptionParseError = UnknownOption(String)
+                        | MissingValue(String)
+                        | UnexpectedValue(String)
+                        | MissingRequired(String)
+                        | InvalidInteger(String, String)
+
+  make ParsedOptions do
+    # Returns the value given for the option named +name+, or +None+ when it was
+    # neither supplied nor defaulted.
+    #
+    # @param name [String] the option's long name, without dashes
+    # @return [String?] the value, or +None+
+    #
+    # @example
+    #   options.value("name")     # => Just("Ada")
+    #   options.value("missing")  # => None
+    let value(name: String) -> String? = @values.get(name)
+
+    # Returns the value given for the option named +name+, or +default+ when it
+    # was neither supplied nor defaulted.
+    #
+    # @param name [String] the option's long name, without dashes
+    # @param default [String] the value to use when the option is absent
+    # @return [String] the value, or +default+
+    #
+    # @example
+    #   IO.printLine("hello, ${options.value("name", "world")}")
+    let value(name: String, default: String) -> String = @values.get(name, default)
+
+    # Returns +true+ when the flag named +name+ was given.
+    #
+    # @param name [String] the flag's long name, without dashes
+    # @return [Bool] +true+ when the flag is set
+    #
+    # @example
+    #   if options.flagEnabled?("verbose")
+    #     IO.printLine("verbose mode")
+    #   end
+    let flagEnabled?(name: String) -> Bool = @values.get(name, "false") == "true"
+
+    # Returns the value of an integer option as an +Integer+, or +None+ when it
+    # is absent or does not parse.
+    #
+    # An option declared with +integer+ is checked during parsing, so for one of
+    # those +None+ means the option was absent.
+    #
+    # @param name [String] the option's long name, without dashes
+    # @return [Integer?] the number, or +None+
+    #
+    # @example
+    #   let times = options.integerValue("times").or(1)
+    let integerValue(name: String) -> Integer? do
+      match @values.get(name) do
+        None => None
+        Just(value) => match Integer.parse(value) do
+          Ok(number) => Just(number)
+          Error(_) => None
+        end
+      end
+    end
+  end
+
+  make OptionConfig do
+    # Declares an option that takes a text value.
+    #
+    # @param long [String] the long spelling, without dashes
+    # @param short [Char?] an optional one-character spelling
+    # @param description [String] the help-text description
+    # @param default [String?] the value used when the option is absent
+    # @param required? [Bool] whether the option must be given
+    # @return [OptionConfig] the config, with the option added
+    #
+    # @example
+    #   OptionParser.define("demo", "a small demo tool")
+    #     .string("name", Just('n'), "who to greet", Just("world"), false)
+    #
+    # @example An option the tool cannot run without
+    #   config.string("output", Just('o'), "where to write", None, true)
+    let string(long: String, short: Char?, description: String,
+                     default: String?, required?: Bool) -> OptionConfig do
+      let option = OptionSpec { long: long, short: short, kind: StringValue,
+                                description: description, default: default,
+                                required?: required? }
+      New { options: [...@options, option] }
+    end
+
+    # Declares an option that takes a whole number.
+    #
+    # A value that is not a whole number fails the parse with +InvalidInteger+,
+    # so a handler never sees one. Read the value with
+    # +ParsedOptions.integerValue+.
+    #
+    # @param long [String] the long spelling, without dashes
+    # @param short [Char?] an optional one-character spelling
+    # @param description [String] the help-text description
+    # @param default [String?] the value used when the option is absent
+    # @param required? [Bool] whether the option must be given
+    # @return [OptionConfig] the config, with the option added
+    #
+    # @example
+    #   config.integer("port", Just('p'), "port to listen on", Just("8080"), false)
+    let integer(long: String, short: Char?, description: String,
+                      default: String?, required?: Bool) -> OptionConfig do
+      let option = OptionSpec { long: long, short: short, kind: IntegerValue,
+                                description: description, default: default,
+                                required?: required? }
+      New { options: [...@options, option] }
+    end
+
+    # Declares an option that takes no value.
+    #
+    # It is +"false"+ unless given, then +"true"+; read it with
+    # +ParsedOptions.flagEnabled?+. Giving it a value, as in +--verbose=yes+, is
+    # an +UnexpectedValue+ error.
+    #
+    # +run+ prints the help text when a flag named +help+ is set, and declares no
+    # such flag itself.
+    #
+    # @param long [String] the long spelling, without dashes
+    # @param short [Char?] an optional one-character spelling
+    # @param description [String] the help-text description
+    # @return [OptionConfig] the config, with the flag added
+    #
+    # @example
+    #   config
+    #     .flag("verbose", Just('v'), "print more detail")
+    #     .flag("help", Just('h'), "show this help")
+    let flag(long: String, short: Char?, description: String) -> OptionConfig do
+      let option = OptionSpec { long: long, short: short, kind: FlagValue,
+                                description: description, default: Just("false") }
+      New { options: [...@options, option] }
+    end
+
+    # Declares a command and the function that runs it.
+    #
+    # A command name may be several words (+"docs build"+); the longest match
+    # wins, so a group and its subcommands can both be declared. The handler
+    # gets the parsed options without the command's own words, and returns the
+    # process exit code.
+    #
+    # @param name [String] the command's name, one or more words
+    # @param description [String] the help-text description
+    # @param handler [CommandHandler] what to run
+    # @return [OptionConfig] the config, with the command added
+    #
+    # @example
+    #   foul greet(options: ParsedOptions) -> Integer do
+    #     IO.printLine("hello, ${options.value("name", "world")}")
+    #     return 0
+    #   end
+    #
+    #   config.command("greet", "print a greeting", ~greet)
+    let command(name: String, description: String, handler: CommandHandler) -> OptionConfig do
+      let spec = CommandSpec { name: name, description: description,
+                               usage: "", handler: handler }
+      New { commands: [...@commands, spec] }
+    end
+
+    # Declares a command whose help line shows the shape of its arguments.
+    #
+    # +usage+ is shown after the name, such as +"<file>"+ or +"[args...]"+.
+    # Leave it empty for a command that takes no arguments.
+    #
+    # @param name [String] the command's name, one or more words
+    # @param usage [String] the argument shape shown in the help text
+    # @param description [String] the help-text description
+    # @param handler [CommandHandler] what to run
+    # @return [OptionConfig] the config, with the command added
+    #
+    # @example
+    #   config.command("build", "<file>", "compile one source file", ~build)
+    let command(name: String, usage: String, description: String, handler: CommandHandler) -> OptionConfig do
+      let spec = CommandSpec { name: name, description: description,
+                               usage: usage, handler: handler }
+      New { commands: [...@commands, spec] }
+    end
+
+    # Declares a command listed in the help under the heading +section+.
+    #
+    # Use it for commands a tool finds at run time, such as a package manifest's
+    # or a plugin's, so a reader can tell them apart from the tool's own.
+    # Sections appear in the order they were first declared. Write +section:+
+    # as a label, so it cannot be mistaken for the description.
+    #
+    # @param name [String] the command's name, one or more words
+    # @param usage [String] the argument shape shown in the help text
+    # @param description [String] the help-text description
+    # @param section [String] the help heading to list it under
+    # @param handler [CommandHandler] what to run
+    # @return [OptionConfig] the config, with the command added
+    #
+    # @example
+    #   config.command("deploy", "", "run the project's deploy script",
+    #                  section: "Project commands") { |options| deploy(options) }
+    let command(name: String, usage: String, description: String, section: String,
+                handler: CommandHandler) -> OptionConfig do
+      let spec = CommandSpec { name: name, description: description,
+                               usage: usage, handler: handler, section: section }
+      New { commands: [...@commands, spec] }
+    end
+
+    # Declares a command that parses its own options.
+    #
+    # Everything after the command's name reaches the handler unchanged in
+    # +arguments+, including options this tool also declares. Use it for a
+    # subcommand with its own +OptionConfig+. With a plain +command+, an option
+    # that both declare is taken by the outer tool and the subcommand never sees
+    # it, without any error.
+    #
+    # @param name [String] the command's name, one or more words
+    # @param usage [String] the argument shape shown in the help text
+    # @param description [String] the help-text description
+    # @param handler [CommandHandler] what to run
+    # @return [OptionConfig] the config, with the command added
+    #
+    # @example
+    #   config.passthroughCommand("docs", "<build|serve>",
+    #                             "generate documentation", ~docs)
+    let passthroughCommand(name: String, usage: String, description: String,
+                           handler: CommandHandler) -> OptionConfig do
+      let spec = CommandSpec { name: name, description: description,
+                               usage: usage, handler: handler,
+                               passthrough?: true }
+      New { commands: [...@commands, spec] }
+    end
+
+    # Parses +args+ into option values and leftover words, without dispatching
+    # to a command.
+    #
+    # Use it when the tool has no commands, or to look at the result before
+    # deciding what to do. +run+ parses and dispatches in one call.
+    #
+    # @param args [[String]] the command-line arguments
+    # @return [Result<ParsedOptions, OptionParseError>] the parse, or why it failed
+    #
+    # @example
+    #   match config.parse(args) do
+    #     Ok(options) => IO.printLine(options.value("name", "world"))
+    #     Error(e)    => IO.printError(OptionParser.errorMessage(e))
+    #   end
+    let parse(args: [String]) -> Result<ParsedOptions, OptionParseError> do
+      OptionParser.parse(@options, @commands, args)
+    end
+
+    # Parses +args+, runs the command they name, and returns its exit code.
+    #
+    # Pass the result to +System.exit+.
+    #
+    # A parse error or an unknown command prints the error and the help text to
+    # stderr and returns 1. A set +help+ flag, or no arguments at all, prints the
+    # help and returns 0.
+    #
+    # @param args [[String]] the command-line arguments
+    # @return [Integer] the exit code to give the shell
+    #
+    # @example
+    #   main(args) do
+    #     let cli = OptionParser.define("demo", "a small demo tool")
+    #       .flag("help", Just('h'), "show this help")
+    #       .command("greet", "", "print a greeting", ~greet)
+    #     System.exit(cli.run(args))
+    #   end
+    foul run(args: [String]) -> Integer do
+      let options = match this.parse(args) do
+        Error(error) => do
+          IO.printError("${Console.RED}error:${Console.RESET} ${OptionParser.errorMessage(error)}\n\n${this.help}\n")
+          return 1
+        end
+        Ok(value) => value
+      end
+      return this.printHelp if options.flagEnabled?("help")
+      match OptionParser.commandFor(@commands, options.arguments) do
+        None => do
+          return this.printHelp if options.arguments.empty?
+          IO.printError("${Console.RED}error:${Console.RESET} unknown or incomplete command '${Console.BOLD}${options.arguments.first.or("")}${Console.RESET}'\n\n${this.help}\n")
+          return 1
+        end
+        Just(found) => do
+          let (spec, rest) = found
+          # Bound first, then called: applying a function-valued field directly
+          # (`spec.handler(...)`) uses the record as the first argument rather than calling the field and fails
+          # on both backends. Binding it is the working spelling.
+          let handler = spec.handler
+          return handler(ParsedOptions { values: options.values, arguments: rest })
+        end
+      end
+    end
+
+    # Prints the help text and returns 0, the exit code for a successful run.
+    #
+    # +run+ calls it when the +help+ flag is set. Call it yourself when the tool
+    # should show its help for some other reason.
+    #
+    # @return [Integer] always 0
+    #
+    # @example A tool with no arguments shows its help
+    #   args.empty? then cli.printHelp else cli.run(args)
+    foul printHelp -> Integer do
+      IO.printLine(this.help)
+      return 0
+    end
+
+    # Returns the tool's help text: its name and description, its options, and
+    # its commands grouped by section.
+    #
+    # +run+ and +printHelp+ print it to stdout; use this to send it elsewhere.
+    # It is coloured with +Console+ escapes, which are empty under +--no-colors+
+    # and +KEX_COLORS=0+.
+    #
+    # @return [String] the help text
+    #
+    # @example
+    #   IO.printError("${OptionParser.errorMessage(error)}\n\n${cli.help}")
+    let help -> String do
+      # Widths are measured on the unstyled label: an escape sequence has a
+      # length the terminal does not draw, so padding a coloured string would
+      # misalign the columns.
+      let name = "${Console.BOLD}${@name}${Console.RESET}"
+      let title = @description == "" then name else "${name} — ${@description}"
+      let lines = @options.map do |option|
+        let short = match option.short do
+          Just(value) => "${Console.CYAN}-${value}${Console.RESET}, "
+          None => "    "
+        end
+        let required = option.required? then " ${Console.YELLOW}(required)${Console.RESET}" else ""
+        let default = match option.default do
+          Just(value) => option.kind == FlagValue then "" else " ${Console.DIM}[default: ${value}]${Console.RESET}"
+          None => ""
+        end
+        "  ${short}${Console.CYAN}--${option.long}${Console.RESET}  ${option.description}${required}${default}"
+      end
+      let optionsText = "${title}\n\n${Console.BOLD}Options:${Console.RESET}\n${lines.join("\n")}"
+      return optionsText if @commands.empty?
+      let blocks = @commands.map { |command| command.section }.uniq.map do |section|
+        let own = section == ""
+        let heading = own then "Commands:" else "${section}:"
+        # A section exists to say "these came from somewhere else", so its NAMES
+        # carry their own colour: that is what a reader scans. The heading
+        # stays plain bold like every other heading on the page.
+        let nameColor = own then Console.BLUE else Console.MAGENTA
+        let listed = @commands.filter { |command| command.section == section }
+        # Each block is its own table: a section of short names should not be
+        # pushed across the page by the longest built-in three headings up.
+        let width = listed.map { |command| OptionParser.commandLabel(command).count }.max.or(0)
+        let commandLines = listed.map do |command|
+          let label = OptionParser.commandLabel(command)
+          # The name is the thing to type; the usage beside it is a shape to
+          # read, so it is dimmed rather than given a colour of its own.
+          let styled = "${nameColor}${command.name}${Console.RESET}"
+          let usage = command.usage == "" then "" else " ${Console.DIM}${command.usage}${Console.RESET}"
+          "  ${styled}${usage}${" ".repeat(width - label.count)}  ${command.description}"
+        end
+        "${Console.BOLD}${heading}${Console.RESET}\n${commandLines.join("\n")}"
+      end
+      return "${optionsText}\n\n${blocks.join("\n\n")}"
+    end
+  end
+
   # Returns an empty +OptionConfig+ for a tool, to chain options and commands
   # onto.
   #

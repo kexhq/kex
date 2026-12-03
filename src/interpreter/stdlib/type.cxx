@@ -85,12 +85,13 @@ auto typeOfValue(const ValuePtr& value) -> ValuePtr {
                 }
                 return namedType("Tuple", std::move(args));
             } else if constexpr (std::is_same_v<T, VariantValue>) {
-                // Option/Result carry their payload's type; the half a value does
+                // Optional/Result carry their payload's type; the half a value does
                 // not hold is unknowable from the value alone.
                 const std::string owner = v.parentType.empty() ? v.tag : v.parentType;
-                if (owner == "Optional" || owner == "Option") {
+                if (owner == kex::names::kOptionalType) {
                     return namedType(
-                        "Option", {v.args.empty() ? namedType("?") : typeOfValue(v.args[0])});
+                        kex::names::kOptionalType,
+                        {v.args.empty() ? namedType("?") : typeOfValue(v.args[0])});
                 }
                 if (owner == "Result") {
                     if (v.tag == "Ok") {
@@ -298,7 +299,7 @@ auto Evaluator::registerTypeBuiltins() -> void {
                     Value::tuple({
                         Value::string(field.name),
                         structuredTypeValue(type),
-                        Value::boolean(type.name == "Option"),
+                        Value::boolean(type.name == kex::names::kOptionalType),
                         Value::boolean(field.defaultValue.has_value()),
                     }));
             }
@@ -416,7 +417,7 @@ auto Evaluator::registerTypeBuiltins() -> void {
                 fields[field.name] = found->second;
             } else if (field.defaultValue && *field.defaultValue) {
                 fields[field.name] = evalFieldDefault(*key, **field.defaultValue);
-            } else if (declared.name == "Option") {
+            } else if (declared.name == kex::names::kOptionalType) {
                 fields[field.name] = Value::none();
             } else {
                 return Value::error(

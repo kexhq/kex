@@ -63,9 +63,9 @@ type_of(X) when is_map(X), map_size(X) =:= 0 -> named(<<"Map">>);
 type_of(X) when is_map(X) ->
     %% Same rule as a list: report key/value types when every entry agrees.
     with(<<"Map">>, [element_type(maps:keys(X)), element_type(maps:values(X))]);
-type_of({'Just', V}) -> with(<<"Option">>, [type_of(V)]);
-type_of({'Some', V}) -> with(<<"Option">>, [type_of(V)]);
-type_of('None') -> with(<<"Option">>, [named(<<"?">>)]);
+type_of({'Just', V}) -> with(<<"Optional">>, [type_of(V)]);
+type_of({'Some', V}) -> with(<<"Optional">>, [type_of(V)]);
+type_of('None') -> with(<<"Optional">>, [named(<<"?">>)]);
 type_of({'Ok', V}) -> with(<<"Result">>, [type_of(V), named(<<"?">>)]);
 type_of({'Error', V}) -> with(<<"Result">>, [named(<<"?">>), type_of(V)]);
 type_of(X) when is_tuple(X), tuple_size(X) > 0 ->
@@ -245,7 +245,7 @@ construct_fields(Tag, Name, [{Field, Type, Optional, _HasDefault, Default} | Res
                 true -> construct_fields(Tag, Name, Rest, Values, [Value | Acc]);
                 %% A present value for an optional field is that value: decoded
                 %% JSON has no `Just` to write (kexhq/kex#561).
-                false when Optional, element(2, Type) =:= <<"Option">>,
+                false when Optional, element(2, Type) =:= <<"Optional">>,
                            element(3, Type) =/= [] ->
                     [Inner | _] = element(3, Type),
                     case accepts(Inner, Value) of
@@ -298,7 +298,7 @@ field_mismatch(Field, Name, Type, Value) ->
 %% told at run time — a type parameter, an alias, a union, a trait — is
 %% accepted; a known type has to match by name.
 accepts({'Type', <<"Any">>, _, _}, _Value) -> true;
-accepts({'Type', <<"Option">>, Args, _}, Value) ->
+accepts({'Type', <<"Optional">>, Args, _}, Value) ->
     case Value of
         'None' -> true;
         {'Just', Inner} ->
