@@ -1200,7 +1200,7 @@ private:
     }
 
     // A make block's claims, each with the arguments it writes
-    // (`Foldable<Char>`).
+    // (`Enumerable<Char>`).
     auto claims(const MakeDef& def) -> std::vector<Value> {
         std::vector<Value> implements;
         for (std::size_t i = 0; i < def.implements.size(); ++i) {

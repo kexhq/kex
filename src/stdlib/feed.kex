@@ -50,7 +50,8 @@ module Feed do
 end
 
 # Reading a feed consumes it; open a new one to read the same data again.
-# Opening a file-backed feed is +foul+, and so is +pull+.
+# Opening a file-backed feed is +foul+, and so is every function that reads
+# it: +pull+, +take+, +drop+, +map+, +filter+, +each+ and +items+.
 make Feed<A> do
   # Returns the next element and consumes it, or +None+ once the source is
   # spent.
@@ -96,7 +97,7 @@ make Feed<A> do
   #   feed.take(2)   # => [1, 2]
   #   feed.take(2)   # => [3, 4]
   take :> Integer -> [A]
-  let take(n) = Kex.Intrinsic.Feed.take(this, n)
+  foul take(n) = Kex.Intrinsic.Feed.take(this, n)
 
   # Discards the next +n+ elements and returns the same feed.
   #
@@ -106,7 +107,7 @@ make Feed<A> do
   # @example
   #   FS.File.feed("log.txt").or(Feed.empty).drop(1).take(3)
   drop :> Integer -> Feed<A>
-  let drop(n) = Kex.Intrinsic.Feed.drop(this, n)
+  foul drop(n) = Kex.Intrinsic.Feed.drop(this, n)
 
   # Returns a feed with +f+ applied to each element.
   #
@@ -119,7 +120,7 @@ make Feed<A> do
   # @example
   #   FS.File.feed("log.txt").or(Feed.empty).map(~trim).take(5)
   map :> (A -> B) -> Feed<B>
-  let map(f) = Kex.Intrinsic.Feed.map(this, f)
+  foul map(f) = Kex.Intrinsic.Feed.map(this, f)
 
   # Returns a feed of only the elements +pred+ accepts.
   #
@@ -133,7 +134,7 @@ make Feed<A> do
   #     .filter { |line| line.contains?("ERROR") }
   #     .take(10)
   filter :> (A -> Bool) -> Feed<A>
-  let filter(pred) = Kex.Intrinsic.Feed.filter(this, pred)
+  foul filter(pred) = Kex.Intrinsic.Feed.filter(this, pred)
 
   # Applies +f+ to every remaining element, draining the feed.
   #
@@ -143,7 +144,7 @@ make Feed<A> do
   # @example
   #   FS.File.feed("log.txt").or(Feed.empty).each { |line| IO.printLine(line) }
   each :> (A -> Void) -> Void
-  let each(f) = Kex.Intrinsic.Feed.each(this, f)
+  foul each(f) = Kex.Intrinsic.Feed.each(this, f)
 
   # Reads the rest of the feed into a list.
   #
@@ -153,16 +154,16 @@ make Feed<A> do
   # @return [[A]] every remaining element
   #
   # @example
-  #   FS.File.feed("short.txt").or(Feed.empty).collect
+  #   FS.File.feed("short.txt").or(Feed.empty).items
   #
   # @example Loading a small configuration file for repeated passes
   #   let rules = FS.File.feed("rules.txt")
   #     .or(Feed.empty)
   #     .map(~trim)
   #     .filter(~present?)
-  #     .collect
-  collect :> [A]
-  let collect = Kex.Intrinsic.Feed.collect(this)
+  #     .items
+  items :> [A]
+  foul items = Kex.Intrinsic.Feed.collect(this)
 
   # Returns a +Stream+ drawn from the feed.
   #

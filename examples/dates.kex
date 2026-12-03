@@ -16,7 +16,7 @@ main do
 
   match Date.of(2026, 2, 30) do
     Ok(date) => IO.printLine("impossible: ${date.iso}")
-    Error(error) => IO.printLine("rejected: ${Time.errorMessage(error)}")
+    Error(error) => IO.printLine("rejected: ${error.message}")
   end
 
   IO.printLine("")
@@ -46,7 +46,7 @@ main do
   # The offset only changes the rendering, never the instant, so the same
   # moment written two ways compares Equal.
   let sameMoment = DateTime.parse("2026-07-30T12:03:00Z").try
-  IO.printLine("same instant?  ${sameMoment.compareTo(meeting)}")
+  IO.printLine("same instant?  ${sameMoment.compare(meeting)}")
 
   let later = meeting + 90.minute
   IO.printLine("+90 minutes:   ${later.iso}")
@@ -64,7 +64,7 @@ main do
   IO.printLine("today is a ${Date.today().weekday.name}")
   # `.utc` re-renders the same instant, so it compares Equal to itself —
   # unlike two separate clock reads, which differ by however long they took.
-  IO.printLine("local and its UTC view agree: ${now.compareTo(now.utc) == Equal}")
+  IO.printLine("local and its UTC view agree: ${now.compare(now.utc) == Equal}")
   IO.printLine("this year is ${now.date.year}")
   IO.printLine("offset here: ${Time.formatOffset(now.offset)}")
 end

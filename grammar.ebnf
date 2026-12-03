@@ -307,7 +307,11 @@ expr
   | LOWER_IDENT LPAREN args RPAREN block         (* function call with args and block *)
   | UPPER_IDENT LBRACE record_init? RBRACE       (* record construction; This/New resolve in make blocks *)
   | expr binary_op expr                          (* binary operation *)
-  | unary_op expr                                (* unary operation *)
+  | unary_op expr                                (* unary operation. MINUS takes only the
+                                                    primary after it, before any call or index:
+                                                    `-7.abs` is `(-7).abs`; but `-2 ^ 2` is
+                                                    `-(2 ^ 2)`. BANG takes the whole chain:
+                                                    `!xs.empty?` is `!(xs.empty?)` *)
   | LPAREN expr ( COMMA expr )+ RPAREN           (* tuple *)
   | LBRACKET list_items? RBRACKET                (* list literal *)
   | LBRACE map_items? RBRACE                     (* map literal *)

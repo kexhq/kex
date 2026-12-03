@@ -24,6 +24,6 @@ recv_chunk(_,L,Buffer)when not is_integer(L);L=<0->{err('Limit',<<"TLS receive l
 recv_chunk(_,L,Buffer)when byte_size(Buffer)>0->N=min(L,byte_size(Buffer)),{{'Ok',{'Binary',binary:part(Buffer,0,N)}},binary:part(Buffer,N,byte_size(Buffer)-N)};
 recv_chunk(S,L,<<>>)->case ssl:recv(S,0,30000)of{ok,D}->recv_chunk(S,L,D);{error,E}->{err(kind(E),diag(E)),<<>>}end.
 call(P,Q)->case is_process_alive(P)of false->err('Closed',<<"TLS connection is closed">>);true->R=make_ref(),P!{call,self(),R,Q},receive{R,V}->V after 31000->err('Timeout',<<"TLS operation timed out">>)end end.
-kind(timeout)->'Timeout';kind(closed)->'Closed';kind({tls_alert,_})->'Protocol';kind(_)->'Backend'.
-diag(E)->unicode:characters_to_binary(io_lib:format("~p",[E])).
+kind(E)->kex_intrinsic_net:failure_kind('Backend',E).
+diag(E)->kex_intrinsic_net:failure_message(E).
 err(K,M)->{'Error',{'Net.NetError',K,'TLS',M,'None','None'}}.

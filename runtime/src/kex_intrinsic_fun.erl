@@ -64,8 +64,16 @@ convertTo({'Binary', V}, 'String') ->
 convertTo(V, 'String') -> kex_io:to_string_optional(V);
 convertTo(V, 'Integer') -> kex_intrinsic_number:to_integer(V);
 convertTo(V, 'Float') -> kex_intrinsic_number:to_float(V);
-convertTo(V, 'Byte') when is_integer(V), V >= 0, V =< 255 -> {'Just', V};
-convertTo(_, 'Byte') -> 'None';
+%% A sized integer takes an Integer inside its range and answers None for
+%% anything else, alike for every width (the walker's sizedIntegerRange).
+convertTo(V, T) when T =:= 'Byte'; T =:= 'UInt8'; T =:= 'UInt16'; T =:= 'UInt32';
+                     T =:= 'UInt64'; T =:= 'Int8'; T =:= 'Int16'; T =:= 'Int32';
+                     T =:= 'Int64' ->
+    {Low, High} = sized_range(T),
+    case is_integer(V) andalso V >= Low andalso V =< High of
+        true -> {'Just', V};
+        false -> 'None'
+    end;
 convertTo(V, 'Binary') when is_binary(V) -> {'Just', {'Binary', V}};
 convertTo({'Binary', V}, 'Binary') -> {'Just', {'Binary', V}};
 convertTo({'Range', _, _} = Range, 'List') -> {'Just', kex_intrinsic_range:items(Range)};
@@ -108,6 +116,16 @@ convertTo(V, T) when is_atom(T) ->
         Backing -> convertTo(V, Backing)
     end;
 convertTo(_, _) -> 'None'.
+
+sized_range('Byte') -> {0, 255};
+sized_range('UInt8') -> {0, 255};
+sized_range('UInt16') -> {0, 65535};
+sized_range('UInt32') -> {0, 4294967295};
+sized_range('UInt64') -> {0, 18446744073709551615};
+sized_range('Int8') -> {-128, 127};
+sized_range('Int16') -> {-32768, 32767};
+sized_range('Int32') -> {-2147483648, 2147483647};
+sized_range('Int64') -> {-9223372036854775808, 9223372036854775807}.
 
 %% Base-aware Integer <-> String, `.to(String, radix: 16)`. Only that pair is
 %% base dependent; anything else with a radix is a conversion that was not

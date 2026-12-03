@@ -571,8 +571,8 @@ seen.items.sort                        # [1, 2, 3]
 
 `Set` iterates in ascending element order, so its elements must be `Comparable`.
 `UnorderedSet` trades that for cheaper membership; its iteration order is
-unspecified, so sort `items` before comparing them. Both implement `Enumerable`,
-`Foldable` and `Monoid`, and offer `union`/`intersect`/`difference`/
+unspecified, so sort `items` before comparing them. Both implement `Enumerable`
+and `Monoid`, and offer `union`/`intersect`/`difference`/
 `symmetricDifference`, `subset?`/`superset?`/`disjoint?`, and `add`/`delete`.
 
 ### Stack and Queue
@@ -581,7 +581,7 @@ Also under `Data`, and also opt-in: `using Data.Stack` and `using Data.Queue`.
 `Stack` is last-in-first-out (`push`/`pop`/`peek`); `Queue` is
 first-in-first-out (`enqueue`/`dequeue`/`peek`), implemented as a banker's
 queue so both operations stay amortized O(1). Both are real lists underneath
-— `items` is never opaque — and both implement `Enumerable`, `Foldable`,
+— `items` is never opaque — and both implement `Enumerable`,
 `Monoid`, `Showable` and `Blankable`, the same trait set `Data.Set` does.
 
 ```kex
@@ -1351,7 +1351,7 @@ instantiations whose type arguments satisfy it (#651). Its functions apply
 only there, and so does every trait it implements:
 
 ```kex
-make A is Discrete => Range<A>, implement: Enumerable, Foldable<A> do
+make A is Discrete => Range<A>, implement: Enumerable<A> do
   # `A` is the element type, as in any `make Range<A>`
   each :> (A -> Void) -> Void
   ...
@@ -1496,20 +1496,20 @@ fills when it claims the trait. The trait's signatures use them like any
 type, and a default written with one answers in what that type filled in:
 
 ```kex
-trait Foldable<T> do
+trait Enumerable<T> do
   reduce :> A -> (A -> T -> A) -> A
   let find(pred) -> T? = ...
 end
 
-make [X], implement: Foldable<X> do ... end
-make String, implement: Foldable<Char> do ... end
-make Map<K, V>, implement: Foldable<(K, V)> do ... end
+make [X], implement: Enumerable<X> do ... end
+make String, implement: Enumerable<Char> do ... end
+make Map<K, V>, implement: Enumerable<(K, V)> do ... end
 
 "hey".find { |c| c == 'e' }      # a Char?
 [1, 2].find { |n| n > 1 }        # an Integer?
 ```
 
-A claim written without arguments (`implement: Foldable`) leaves them open.
+A claim written without arguments (`implement: Enumerable`) leaves them open.
 
 ### Traits Over Type Constructors
 
@@ -2087,8 +2087,9 @@ The prelude is loaded automatically. Prelude functions are **sealed** — user c
 can extend types with new functions but cannot redefine prelude functions.
 
 The prelude is built on several core traits. `Enumerable` provides `map`,
-`filter`, `each`, `reduce`, `find`, `any?`, `all?`, `into`, `collect`, and
-`count(pred)` to any type that supplies a `reduce`. `Blankable` provides
+`filter`, `each`, `reduce`, `find`, `any?`, `all?`, `into`, `filterMap`, and
+`count(pred)` to any type that supplies `reduce`, and list-answering functions
+such as `sortBy`, `groupBy`, `take` and `windows` to any that supplies `items`. `Blankable` provides
 `blank?`/`present?`. Conditions take a `Bool`; there is no truthiness trait.
 
 ### 23.1 String
@@ -2148,7 +2149,7 @@ List implements `Enumerable`, `Blankable`. Numeric lists (`[Number]`) have
 | `each(f)` | `(X -> Unit) -> Unit` | Side-effect loop |
 | `find(pred)` | `(X -> Bool) -> X?` | First match |
 | `any?(pred)`, `all?(pred)` | `(X -> Bool) -> Bool` | Quantifiers |
-| `collect(f)` | `(X -> Y?) -> [Y]` | Filter+map via Optional |
+| `filterMap(f)` | `(X -> Y?) -> [Y]` | Filter+map via Optional |
 | `reduce(init, f)` | `(A, A -> X -> A) -> A` | Left fold |
 | `take(n)`, `drop(n)` | `Integer -> [X]` | Prefix/suffix |
 | `push(x)` | `X -> [X]` | Append |
@@ -2638,13 +2639,20 @@ The prelude defines several reusable traits:
 
 ### Enumerable
 
-Provides all higher-order traversal functions in terms of a single `reduce`.
-Conformances: String, List, Map, Range, Stream.
+Provides the higher-order traversal functions in terms of `reduce`, and the
+list-answering ones (`sortBy`, `groupBy`, `take`, `windows`, ...) in terms of
+`items`.
+Conformances: String, List, Map, Range, and the opt-in Set, UnorderedSet,
+Queue and Stack.
 
 ```
-trait Enumerable do
+trait Enumerable<T> do
   reduce :> A -> (A -> T -> A) -> A     # required
-  # defaults: map, filter, each, find, any?, all?, into, collect, count(pred)
+  items  :> [T]                         # required
+  # defaults: map, filter, each, find, any?, all?, into, filterMap,
+  #   count(pred), reject, partition, sort, sortBy, min, max, minBy, maxBy,
+  #   sum(f), groupBy, tally, uniq, first, take, drop, takeWhile, zip, join,
+  #   contains?, slices, windows
 end
 ```
 

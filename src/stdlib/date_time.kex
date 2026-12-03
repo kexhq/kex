@@ -4,7 +4,7 @@
 #   m.iso        # => "2026-07-30T14:03:00+02:00"
 #   m.utc.iso    # => "2026-07-30T12:03:00Z"
 #
-# +compareTo+, +before?+ and +after?+ compare instants, so 12:00Z and
+# +compare+, +before?+ and +after?+ compare instants, so 12:00Z and
 # 14:00+02:00 compare +Equal+. +==+ compares the fields, so those two are not
 # +==+; compare their +epochSeconds+ or +utc+ forms instead.
 record DateTime do
@@ -123,7 +123,7 @@ module DateTime do
   # @example
   #   DateTime.utcNow().iso   # => "2026-07-30T12:03:00Z"
   foul utcNow() -> DateTime do
-    let nanos = Time.nanosOf(Time.Clock.now())
+    let nanos = Time.Clock.now().epochNanos
     let epochSeconds = nanos.div(1000000000)
     return Time.withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
   end
@@ -138,12 +138,12 @@ module DateTime do
   #   doTheThing()
   #   let elapsedMs = (DateTime.epochNanos() - started) / 1000000
   foul epochNanos() -> Integer do
-    return Time.nanosOf(Time.Clock.now())
+    return Time.Clock.now().epochNanos
   end
 
 end
 
-make DateTime, implement: Inspectable, Showable do
+make DateTime, implement: Inspectable, Showable, Comparable do
   # Writes the instant as a record, for debugging output.
   #
   # @param colors [Bool] whether to include ANSI color escapes
@@ -171,8 +171,72 @@ make DateTime, implement: Inspectable, Showable do
   #   FS.File.write("stamp", "${DateTime.utcNow().epochSeconds}")
   let epochSeconds -> Integer = this.date.epochDay * 86400 + this.time.secondsSinceMidnight - this.offset.wholeSeconds
 
-  # Returns the day of the week at the instant's own offset. For the year,
-  # the hour and the other fields, go through +date+ and +time+.
+  # Returns the nanoseconds since the Unix epoch. Like +epochSeconds+, it
+  # does not depend on the offset.
+  #
+  # @return [Integer] nanoseconds since the Unix epoch
+  #
+  # @example
+  #   DateTime.parse("1970-01-01T00:00:01.5Z").try.epochNanos   # => 1500000000
+  let epochNanos -> Integer = this.epochSeconds * 1000000000 + this.time.nanosecond
+
+  # Returns the calendar year at the instant's own offset.
+  #
+  # @return [Integer] the year
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.year   # => 2026
+  let year -> Integer = this.date.year
+
+  # Returns the month, 1 through 12, at the instant's own offset.
+  #
+  # @return [Integer] the month
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.month   # => 7
+  let month -> Integer = this.date.month
+
+  # Returns the day of the month at the instant's own offset.
+  #
+  # @return [Integer] the day of the month
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.day   # => 30
+  let day -> Integer = this.date.day
+
+  # Returns the hour, 0 through 23, at the instant's own offset.
+  #
+  # @return [Integer] the hour
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.hour   # => 14
+  let hour -> Integer = this.time.hour
+
+  # Returns the minute, 0 through 59.
+  #
+  # @return [Integer] the minute
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.minute   # => 3
+  let minute -> Integer = this.time.minute
+
+  # Returns the second, 0 through 59.
+  #
+  # @return [Integer] the second
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:05+02:00").try.second   # => 5
+  let second -> Integer = this.time.second
+
+  # Returns the fraction of a second, 0 through 999999999 nanoseconds.
+  #
+  # @return [Integer] the nanoseconds
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:05.25Z").try.nanosecond   # => 250000000
+  let nanosecond -> Integer = this.time.nanosecond
+
+  # Returns the day of the week at the instant's own offset.
   #
   # @return [Weekday] the day of the week
   #
@@ -321,7 +385,7 @@ make DateTime, implement: Inspectable, Showable do
   #   DateTime.parse("2026-07-30T14:03:00+02:00").try
   #     .before?(DateTime.parse("2026-07-31T00:00:00Z").try)
   #   # => true
-  let before?(other: DateTime) -> Bool = this.epochSeconds < other.epochSeconds
+  let before?(other: DateTime) -> Bool = this.compare(other) == Less
 
   # Returns +true+ when this instant is later than +other+.
   #
@@ -330,7 +394,7 @@ make DateTime, implement: Inspectable, Showable do
   #
   # @example
   #   DateTime.utcNow().after?(started)   # => true
-  let after?(other: DateTime) -> Bool = this.epochSeconds > other.epochSeconds
+  let after?(other: DateTime) -> Bool = this.compare(other) == Greater
 
   # Returns the instant as ISO 8601 text, such as
   # +2026-07-30T14:03:00+02:00+.
@@ -350,23 +414,16 @@ make DateTime, implement: Inspectable, Showable do
   #
   # @example
   #   DateTime.parse("2026-07-30T12:00:00Z").try
-  #     .compareTo(DateTime.parse("2026-07-30T14:00:00+02:00").try)
+  #     .compare(DateTime.parse("2026-07-30T14:00:00+02:00").try)
   #   # => Equal
   #
   # @example Sorting events by when they happened
-  #   events.sort { |a, b| a.at.compareTo(b.at) == Less }
-  let compareTo(other: DateTime) -> Ordering do
-    # Named `compareTo` rather than `compare`: a make-block `compare` is
-    # shadowed by the builtin comparison dispatch and fails at runtime on both
-    # backends.
+  #   events.sortBy { |e| e.at }
+  let compare(other: DateTime) -> Ordering do
     return Less if this.epochSeconds < other.epochSeconds
     return Greater if this.epochSeconds > other.epochSeconds
     return Less if this.time.nanosecond < other.time.nanosecond
     return Greater if this.time.nanosecond > other.time.nanosecond
     return Equal
   end
-
-  # No `year`/`hour`/... shorthands here: a function named after a record field
-  # makes `value.year` inside a module function dispatch to it on BEAM and
-  # fail with function_clause. Reach through `.date` and `.time`.
 end

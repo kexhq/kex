@@ -34,7 +34,10 @@ end
 #
 # Consult it to pick a transport at run time. A program that needs one feature
 # can check that field at startup and stop with a clear message. The tree-walk
-# interpreter (+kex -R+) reports every feature as unavailable.
+# interpreter (+kex -R+) reports every feature as unavailable. On BEAM every
+# feature is compiled in, and +usable?+ is checked against the running
+# system: TLS needs OTP's +ssl+ application, the HTTP client its +inets+, and
+# Unix-domain sockets a Unix operating system.
 record SupportReport do
   dns : SupportValue
   tcp : SupportValue
@@ -77,8 +80,9 @@ module Support do
   let current = Kex.Intrinsic.Net.support()
 end
 
-# The subsystem or operation that produced a networking error.
-type NetOperation = DNS | TCP | UDP | Unix | TLS | HTTPClient | HTTPServer | WebSocketClient | WebSocketServer
+# The subsystem or operation that produced a networking error. +IP+ covers
+# building addresses, networks and ports (+Net.IP+, +Port.from+).
+type NetOperation = DNS | IP | TCP | UDP | Unix | TLS | HTTPClient | HTTPServer | WebSocketClient | WebSocketServer
 
 # The category of a networking failure, the same on every backend.
 type NetErrorKind = Parse | Resolve | Connect | Protocol | Timeout | Cancelled | Limit | Closed | ReadInProgress | UnsupportedBackend | UnsupportedOption | BrowserRestricted | OpaqueRedirect | MockEmpty | Backend

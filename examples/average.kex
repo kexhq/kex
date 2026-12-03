@@ -10,7 +10,7 @@ end
 
 foul numbersFrom(args: [String]) -> [Float] do
   # Convert all args to Float, ignoring any that can't be converted
-  let numbers = args.collect(&.to(Float))
+  let numbers = args.filterMap(&.to(Float))
 
   # Check if all arguments were successfully converted to Float, warn the user if not
   if numbers.count != args.count

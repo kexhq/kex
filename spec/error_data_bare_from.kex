@@ -1,0 +1,13 @@
+# kex: check-only
+# `Data.Set`, `Data.Queue` and `Data.Stack` keep their constructors in a
+# module named after the type (kexhq/kex#851): `Set.from` and `Queue.empty`
+# are the spellings, and the imports bring in no bare `from` or `empty`, so
+# two of them together no longer make it ambiguous.
+using Data.Queue
+using Data.Set
+
+main do
+  IO.inspect(Set.from([2, 1]).items)
+  IO.inspect(Queue.empty.enqueue(1).items)
+  IO.inspect(from([1]))
+end

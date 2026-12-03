@@ -259,6 +259,11 @@ struct Lowering {
     // companion module in this same unit, by the identity the checker gives
     // it.
     std::unordered_map<std::string, std::string> localTypeModules;
+    // Every module path (empty for the top level) holding a make block for
+    // a type, by the same identity. A type declared here with a make block
+    // beside its declaration keeps its methods there even when another
+    // module of the unit extends it (see ownerModuleFor).
+    std::unordered_map<std::string, std::unordered_set<std::string>> makePathsByType;
     // Bare names of module-scoped free functions acting as receiver methods
     // for a type their own module declares (see preModuleFn).
     std::unordered_set<std::string> moduleReceiverNames;

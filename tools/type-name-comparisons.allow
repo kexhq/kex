@@ -19,7 +19,6 @@ src/compiled/expand.cxx Text 1
 src/interpreter/evaluator.cxx Any 1
 src/interpreter/evaluator.cxx Atom 2
 src/interpreter/evaluator.cxx Binary 1
-src/interpreter/evaluator.cxx Byte 1
 src/interpreter/evaluator.cxx Char 1
 src/interpreter/evaluator.cxx Error 2
 src/interpreter/evaluator.cxx False 1

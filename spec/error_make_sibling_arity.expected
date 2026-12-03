@@ -4,9 +4,17 @@ sum : Range<Integer> -> Integer
 
 sum : [Number] -> Number
 
+sum : Range<A> -> (A -> Number) -> Number
+
+sum : String -> (Char -> Number) -> Number
+
 sum : [A] -> (A -> Number) -> Number
 
 sum : [Shelf.Book] -> [Shelf.Book] -> A
+
+sum : Enumerable -> (A -> Number) -> Number
+
+sum : {A: B} -> ((A, B) -> Number) -> Number
    |
 17 |     let tally = this.sum()
    |                 ^^^^ this has type [Shelf.Book]

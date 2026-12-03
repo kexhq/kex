@@ -159,7 +159,7 @@ describe("Set — higher-order operations") do
     assert(Set.from([3, 1, 2]).reduce("") { |acc, x| "${acc}${x}" } == "123")
   end
 
-  it("Foldable queries come for free") do
+  it("Enumerable queries come for free") do
     let s = Set.from([1, 2, 3])
     assert(s.any? { |x| x > 2 })
     assert(s.all? { |x| x > 0 })

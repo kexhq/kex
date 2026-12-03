@@ -45,6 +45,15 @@ auto Evaluator::registerTimeBuiltins() -> void {
     // today's offset being applied to every timestamp.
     defineIntrinsic("Time.localOffset", [](std::vector<ValuePtr> args) -> ValuePtr {
         const std::time_t instant = args.empty() ? 0 : toSeconds(args[0]);
+        // BEAM's zone lookup refuses any instant before 1902-01-01T00:00:00Z
+        // (badarg), and kex_intrinsic_time answers UTC for it. The host's
+        // zone data would give a local mean time there (New York's
+        // -04:56:02), so the walker answers UTC too and the two backends
+        // agree (kexhq/kex#848).
+        constexpr std::time_t kFirstZonedInstant = -2145916800;
+        if (instant < kFirstZonedInstant) {
+            return Value::integer(0);
+        }
         std::tm localParts{};
         std::tm utcParts{};
         if (!localtime_r(&instant, &localParts) || !gmtime_r(&instant, &utcParts)) {
