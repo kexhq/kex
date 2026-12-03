@@ -33,8 +33,9 @@ module Port do
   let from(value) = Kex.Intrinsic.Net.port(value)
 end
 
-# The subsystem or operation that produced a networking error.
-type NetOperation = DNS | TCP | UDP | Unix | TLS | HTTPClient | HTTPServer | WebSocketClient | WebSocketServer
+# The subsystem or operation that produced a networking error. +IP+ covers
+# building addresses, networks and ports (+Net.IP+, +Port.from+).
+type NetOperation = DNS | IP | TCP | UDP | Unix | TLS | HTTPClient | HTTPServer | WebSocketClient | WebSocketServer
 
 # The category of a networking failure, the same on every backend.
 type NetErrorKind = Parse | Resolve | Connect | Protocol | Timeout | Cancelled | Limit | Closed | ReadInProgress | UnsupportedBackend | UnsupportedOption | BrowserRestricted | OpaqueRedirect | MockEmpty | Backend

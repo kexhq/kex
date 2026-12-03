@@ -927,7 +927,7 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                 }
                 for (const auto& receiver : module.chunk.typeInterface.receiverFunctions) {
                     // A declared-only function on a type (`find :> (K -> V -> Bool) ->
-                    // (K, V)?` in `make Map<K, V>`, whose body is Foldable's default)
+                    // (K, V)?` in `make Map<K, V>`, whose body is Enumerable's default)
                     // is part of that type's contract: without it a program typed
                     // `m.find` by the trait default alone, and left it Unknown. One
                     // on a trait is that trait's requirement (`showValue :> String`

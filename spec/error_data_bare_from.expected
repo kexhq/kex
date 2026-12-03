@@ -1,0 +1,4 @@
+spec/error_data_bare_from.kex:12:14: [KEXET-0163]: Error, undefined function: `from`
+   |
+12 |   IO.inspect(from([1]))
+   |              ^^^^^^^^^

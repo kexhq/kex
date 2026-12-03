@@ -1,7 +1,7 @@
 # `value.is?(T)`: whether a value is a `T`, or, for a trait, of a type that
 # implements it. A trait is known by the types that claim it, so
-# `is?(Discrete)` holds for an Integer or a Char and `is?(Foldable)` for
-# whatever a `make` declares Foldable, a user's trait the same way. It answers
+# `is?(Discrete)` holds for an Integer or a Char and `is?(Enumerable)` for
+# whatever a `make` declares Enumerable, a user's trait the same way. It answers
 # a Bool and narrows nothing (a `match` with `x : T` does that).
 
 trait Shape do
@@ -33,7 +33,7 @@ let describe(v: Any) -> String = [
   v.is?(Integer) then "Integer" else "",
   v.is?(Number) then "Number" else "",
   v.is?(Discrete) then "Discrete" else "",
-  v.is?(Foldable) then "Foldable" else "",
+  v.is?(Enumerable) then "Enumerable" else "",
   v.is?(Shape) then "Shape" else "",
   v.is?(Label) then "Label" else ""
 ].filter { |s| !s.empty? }.join(" ")

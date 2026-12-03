@@ -1050,7 +1050,7 @@ auto Parser::parseMakeImplements(ast::MakeDef& into) -> void {
                 }
                 return name;
             };
-            // `Foldable<Char>`: the trait's parameters, as this type fills them.
+            // `Enumerable<Char>`: the trait's parameters, as this type fills them.
             auto implementArgs = [&] {
                 auto& args = def->implementArgs.emplace_back();
                 if (match(TokenType::LessThan)) {

@@ -1,0 +1,20 @@
+# kex: check-only
+# A list's `sort`, `min` and `max` need a Comparable element type
+# (kexhq/kex#848). A record with no `compare` used to sort by whatever its
+# fields held, which on the walker meant not at all; now it is a type error,
+# while `sort` with a block, `sortBy`, `minBy` and `maxBy` still take it.
+record Point do
+  x : Integer
+  y : Integer
+end
+
+main do
+  let points = [Point { x: 2, y: 1 }, Point { x: 1, y: 2 }]
+  IO.printLine(points.sort)
+  IO.printLine(points.min)
+  IO.printLine(points.max)
+  IO.printLine(points.sort { |a, b| a.x < b.x })
+  IO.printLine(points.sortBy { |p| p.y })
+  IO.printLine(points.minBy { |p| p.x })
+  IO.printLine(points.maxBy { |p| p.x })
+end

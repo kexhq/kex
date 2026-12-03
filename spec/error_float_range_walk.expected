@@ -12,7 +12,15 @@ sum : Range<Integer> -> Integer
 
 sum : [Number] -> Number
 
+sum : Range<A> -> (A -> Number) -> Number
+
+sum : String -> (Char -> Number) -> Number
+
 sum : [A] -> (A -> Number) -> Number
+
+sum : Enumerable -> (A -> Number) -> Number
+
+sum : {A: B} -> ((A, B) -> Number) -> Number
    |
 11 |   IO.printLine((1.0..5.0).sum)
    |                ^^^^^^^^^^ this has type Range<Float>

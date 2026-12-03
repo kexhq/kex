@@ -121,7 +121,7 @@ struct TraitDef {
     // the aggregate initializers above keep their meaning.
     std::vector<std::size_t> paramKinds;
     // Their names, as the trait's signatures write them: `T` in `trait
-    // Foldable<T>`, which an implementor's claim fills (`Foldable<Char>`).
+    // Enumerable<T>`, which an implementor's claim fills (`Enumerable<Char>`).
     std::vector<std::string> paramNames;
 };
 

@@ -213,7 +213,7 @@ let { "alice": a } = ages
 
 ## Range
 
-`1..10` is a `Range<Integer>`, which implements `Enumerable` and `Foldable`.
+`1..10` is a `Range<Integer>`, which implements `Enumerable`.
 Its `.min` and `.max` return optionals; a range such as `10..1` is empty.
 
 ```kex
@@ -367,16 +367,21 @@ due.addMonths(1).iso                     # "2026-08-30"; clamps when needed
 let moment = DateTime.parse("2026-07-30T14:03:00+02:00").try
 moment.utc.iso                           # "2026-07-30T12:03:00Z"
 moment.epochSeconds                      # 1785412980
-moment.compareTo(other)                  # Less | Equal | Greater, by instant
+moment.compare(other)                    # Less | Equal | Greater, by instant
 
 DateTime.now()                               # foul: reads the host clock
 ```
+
+`Date`, `Time`, `DateTime` and `Duration` are `Comparable`, so `<`, `max` and a
+list's `sort`, `min` and `max` order them: a `DateTime` by instant, whatever its
+offset. A list's `sort`, `min` and `max` need a `Comparable` element type; for
+anything else, pass a block to `sort` or use `sortBy`, `minBy` and `maxBy`.
 
 Each type has a module of its own — `Date.of`, `Date.parse`, `Date.fromEpochDay`,
 `Time.of`, `Time.parse`, `Time.midnight`, `DateTime.of`, `DateTime.parse`,
 `DateTime.fromEpochSeconds` — and all three answer `now()` and `utcNow()`
 (`Date.today()` reads better where you want a day). Shared calendar helpers
-(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`, `Time.errorMessage`)
+(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`)
 live in `module Time`. Use UFCS to call functions with these record values as their first argument.
 
 Zones are fixed offsets only — UTC, an explicit `+02:00`, or the system zone's
@@ -500,37 +505,39 @@ payload.length.byte.to(String)  # Just("2.0 B")
 Keep integer byte counts for file offsets, read lengths, and buffer sizes.
 `Measure` uses floating-point quantities for unit conversion and display.
 
-## Foldable and Enumerable
+## Enumerable
 
-`Range`, `[A]` (lists), `String`, and `Map<K, V>` implement both collection
-traits through the same `trait`/`make implement:` mechanism as the Type
-Hierarchy section above — not nominal inheritance:
+`Range`, `[A]` (lists), `String`, `Map<K, V>`, and the opt-in `Data.Set`,
+`Data.Queue` and `Data.Stack` collections implement one collection trait
+through the same `trait`/`make implement:` mechanism as the Type Hierarchy
+section above — not nominal inheritance:
 
 ```kex
-trait Foldable<T> do
+trait Enumerable<T> do
   reduce :> A -> (A -> T -> A) -> A
-  # defaults: each, all?, any?, find, count(predicate)
+  items  :> [T]
+  # defaults built on reduce: each, eachIndexed, all?, any?, none?, one?,
+  #   find, count(predicate), map, mapIndexed, filter, into, filterMap
+  # defaults answering a list, built on items: reject, partition, sort,
+  #   sortBy, min, max, minBy, maxBy, sum(f), groupBy, tally, uniq, first,
+  #   take, drop, takeWhile, zip, join, contains?, slices, windows
 end
 
-trait Enumerable do
-  reduce :> A -> (A -> T -> A) -> A
-  # defaults: map, filter, into, collect
-end
-
-make Range<A>, implement: Enumerable, Foldable<A> do
+make A is Discrete => Range<A>, implement: Enumerable<A> do
   let reduce(acc, f) = ...
-end
-
-make [A], implement: Enumerable, Foldable<A> do
-  let reduce(acc, f) = ...
+  let items = ...
 end
 ```
 
+A type may override any default to keep its own shape (`Map.filter` answers a
+map, `Set.map` a set) or to be faster (`List` keeps its own implementations).
+
 `Stream<A>` remains lazy and provides its own `map`, `filter`, `take`, and
-`drop`; it is not `Foldable` because reducing an unbounded stream may not
+`drop`; it is not `Enumerable` because reducing an unbounded stream may not
 terminate. `Feed<A>`, the one-shot counterpart for a source that can only be
-read once, is not `Foldable` either — folding it twice would answer different
-things. See `docs/streams.md`.
+read once, is not `Enumerable` either — every read of it is `foul`, and
+folding it twice would answer different things. `feed.items` drains it into a
+list. See `docs/streams.md`.
 
 ## Atoms
 

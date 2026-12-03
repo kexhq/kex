@@ -2,7 +2,7 @@
 # `implement: Folds<X>` on a generic type, `implement: Folds<Char>` on a
 # concrete one. A default written with the parameter (`-> T?`) answers in
 # what the claim filled in, so `firstWhere` is a `String?` on a Box<String>
-# and a `Char?` on a Word. Foldable is declared the same way in the stdlib.
+# and a `Char?` on a Word. Enumerable is declared the same way in the stdlib.
 
 trait Folds<T> do
   fold :> A -> (A -> T -> A) -> A

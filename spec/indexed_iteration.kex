@@ -1,8 +1,8 @@
 # eachIndexed / mapIndexed — iteration with the item's 0-based position.
 #
-# Defined as trait defaults in terms of `reduce`: eachIndexed on Foldable
-# (beside `each`), mapIndexed on Enumerable (beside `map`), so List, Map, Range
-# and String all get them with no per-type work.
+# Defined as trait defaults in terms of `reduce`: eachIndexed and mapIndexed
+# on Enumerable (beside `each` and `map`), so List, Map, Range and String all
+# get them with no per-type work.
 #
 # The index is always the LAST block parameter. That keeps a Map entry
 # readable either whole (`|entry, i|`) or spread (`|k, v, i|`), and leaves the

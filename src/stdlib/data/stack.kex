@@ -15,7 +15,7 @@
 #
 # Every update returns a new stack. +push!+ rebinds the variable to the
 # result, as +add!+ does for +Data.Set+.
-module Data
+module Data.Stack
 
 # A stack of elements.
 #
@@ -48,7 +48,7 @@ module Stack do
   let empty -> Stack<A> = Stack { elements: [] }
 end
 
-make Stack<A>, implement: Enumerable<A>, Foldable<A>, Monoid, Showable do
+make Stack<A>, implement: Enumerable<A>, Monoid, Showable do
   # Folds the elements from bottom to top, the order of +items+. +map+,
   # +each+ and the other +Enumerable+ functions use the same order.
   #
@@ -178,4 +178,47 @@ make Stack<A>, implement: Blankable do
   #   Stack.from([1]).blank?     # => false
   blank? :> Bool
   let blank? = @elements.empty?
+end
+
+# Ordering a stack by its elements' own order, for elements of a +Comparable+
+# type.
+make A is Comparable => Stack<A> do
+  # Returns the elements in ascending order, as a list.
+  #
+  # @return [[A]] the elements, sorted
+  #
+  # @example
+  #   Stack.from([3, 1, 2]).sort   # => [1, 2, 3]
+  sort :> [A]
+  let sort = this.items.sort
+
+  # Returns the smallest element, or +None+ for an empty stack.
+  #
+  # @return [A?] the smallest element, or +None+
+  #
+  # @example
+  #   Stack.from([3, 1, 2]).min   # => Just(1)
+  min :> A?
+  let min = this.items.min
+
+  # Returns the largest element, or +None+ for an empty stack.
+  #
+  # @return [A?] the largest element, or +None+
+  #
+  # @example
+  #   Stack.from([3, 1, 2]).max   # => Just(3)
+  max :> A?
+  let max = this.items.max
+end
+
+# Arithmetic over a stack of numbers.
+make Stack<Number> do
+  # Returns the sum of the elements, +0+ for an empty stack.
+  #
+  # @return [Number] the sum
+  #
+  # @example
+  #   Stack.from([3, 1, 2]).sum   # => 6
+  sum :> Number
+  let sum = this.items.sum
 end

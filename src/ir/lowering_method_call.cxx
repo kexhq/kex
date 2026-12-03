@@ -1361,6 +1361,20 @@ auto Lowering::lowerResolvedCall(
             target.backendModule, backendFunction, target.backendArity, std::move(args), false};
         return wrapLets(binds, std::move(call));
     }
+    // A name one type answers foul and others pure at the same written arity
+    // (`feed.take(1)` beside `list.take(1)`): by name and arity alone callE
+    // reads it as pure, but the resolver selected the foul one, which takes
+    // the capability context and is reached through the dispatcher one arity
+    // up (kexhq/kex#851).
+    if (threadsCapabilities() && target.isFoul && !target.backendModule.empty() &&
+        target.backendArity == static_cast<int>(args.size()) &&
+        !isFoulBackendTarget(target.backendModule, backendFunction, target.backendArity)) {
+        args.push_back(currentContext());
+        auto call = std::make_unique<Expr>();
+        call->node = Call{
+            target.backendModule, backendFunction, target.backendArity + 1, std::move(args), false};
+        return wrapLets(binds, std::move(call));
+    }
     return wrapLets(
         binds, callE(target.backendModule, backendFunction, target.backendArity, std::move(args)));
 }

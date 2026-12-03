@@ -115,6 +115,8 @@ inline const std::string kFloat64Type = "Float64";
 // Traits the compiler derives for every type: never a join's target.
 inline const std::string kInspectableTrait = "Inspectable";
 inline const std::string kEquatableTrait = "Equatable";
+// Tuples and lists are Comparable when their elements are (satisfiesTrait).
+inline const std::string kComparableTrait = "Comparable";
 // Stdlib types the checker still knows by name: each is a special case to
 // replace with a declaration (§7.1).
 inline const std::string kRangeType = "Range";

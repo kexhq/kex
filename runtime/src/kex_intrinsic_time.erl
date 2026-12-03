@@ -22,7 +22,9 @@
 'localOffset'(EpochSeconds) ->
     Universal = calendar:gregorian_seconds_to_datetime(
                   EpochSeconds + epoch_gregorian_seconds()),
-    %% The zone database only answers for instants the host's TZ rules cover.
+    %% The zone database only answers for instants the host's TZ rules cover
+    %% and from 1902 on (earlier years are badarg; the walker cuts off there
+    %% too, kexhq/kex#848).
     %% Outside that `universal_time_to_local_time` raises badarg, which took
     %% the whole program down for anything reading `Date.today()` with the
     %% clock frozen at a historical date. UTC is the honest answer when the

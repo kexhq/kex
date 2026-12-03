@@ -1,0 +1,53 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# Networking errors carry a NetOperation and a NetErrorKind that say what
+# failed, and a message for a person rather than an Erlang term
+# (kexhq/kex#854). Loopback only: the refused port is one a listener just
+# gave back.
+
+using Net
+using Net.Socket
+using Net.HTTP
+using Net.IP
+
+let describe(result: Result<A, NetError>) -> String do
+  match result do
+    Ok(_) => "ok"
+    Error(error) => do
+      let term? = error.message.contains?("{") || error.message.contains?("_")
+      "${error.kind} ${error.operation} raw:${term?}"
+    end
+  end
+end
+
+main do
+  IO.printLine(describe(Port.from(70000)))
+  IO.printLine(describe(IP.Address.parse("not an address")))
+  IO.printLine(describe(IP.Network.parse("10.0.0.0/99")))
+
+  let listener = TCP.listen(TCP.Endpoint.loopback(Port.from(0).try)).try
+  let port = listener.localAddress.try.port
+  listener.close
+  let refused = TCP.connect(TCP.Endpoint.loopback(port))
+  IO.printLine(describe(refused))
+  match refused do
+    Error(error) => IO.printLine(error.message)
+    Ok(_) => ()
+  end
+
+  IO.printLine(describe(HTTP.get("not a url")))
+  IO.printLine(describe(HTTP.get("ftp://127.0.0.1/")))
+  let httpRefused = HTTP.get("http://127.0.0.1:${port.string}/")
+  IO.printLine(describe(httpRefused))
+  match httpRefused do
+    Error(error) => IO.printLine(error.message)
+    Ok(_) => ()
+  end
+
+  let client = Client.open.try
+  IO.printLine(describe(client.get("http://127.0.0.1:${port.string}/")))
+  client.close.try
+
+  IO.printLine("webSocketServer: ${Net.HTTP.WebSocket.WebSocket.module.supports?(&.upgrade)}")
+  IO.printLine("tls: ${Net.Socket.TLS.module.supported?}")
+end

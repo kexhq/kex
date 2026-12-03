@@ -164,7 +164,12 @@ module DateFormat do
       end
     end
 
-    let digits(value: Integer, width: Integer) -> String = "${value}".padLeft(width, "0")
+    # A negative value, only ever a year, keeps its sign in front of the
+    # zeros: -5 at width 4 is "-0005", as ISO 8601 writes it, not "00-5".
+    let digits(value: Integer, width: Integer) -> String do
+      return "-${digits(value.abs, width)}" if value < 0
+      return "${value}".padLeft(width, "0")
+    end
 
     let dateField(c: Char, width: Integer, date: Date, names: TimeNames) -> String do
       return (width == 2 then digits(date.year.modulo(100), 2) else digits(date.year, width)) if c == 'y'
