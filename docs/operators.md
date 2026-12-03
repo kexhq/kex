@@ -15,6 +15,7 @@ No pipe operator (`|>`) either — UFCS covers chaining: `input.parse.transform.
 | `*` | Multiplication |
 | `/` | Division (truncates on integers) |
 | `%` | Remainder (sign of the dividend) |
+| `-` (prefix) | Negation |
 
 ### Integer division and remainder
 
@@ -44,9 +45,14 @@ gone negative, and `div` with it.
 (-1).modulo(3)     # 2
 ```
 
-Write the parentheses: `-7.div(2)` is `-(7.div(2))`, which is -3, because
-unary minus applies to the whole call. A `Float` operand makes `/` an ordinary
-float division: `7 / 2.0` is 3.5.
+Prefix `-` binds more tightly than a call on its operand, so `-7.div(2)` is
+`(-7).div(2)`, which is -4, and `-7.abs` is 7. Write `-(x.abs)` to negate the
+result of a call. `^` keeps its mathematical reading: `-2 ^ 2` is `-(2 ^ 2)`,
+which is -4. Prefix `!` is different: it applies to the whole chain, so
+`!xs.empty?` is `!(xs.empty?)`. A qualified name is not a value to negate, so
+`-Math.PI` and `-Complex.Complex.from(1, 2)` negate the whole call.
+
+A `Float` operand makes `/` an ordinary float division: `7 / 2.0` is 3.5.
 
 All backends agree on this, as does compile-time evaluation in a
 `compiled do` block; `spec/integer_division_signs.kex` holds the full table.

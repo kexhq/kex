@@ -168,7 +168,9 @@ private:
     auto parseAddition() -> ast::ExprPtr;
     auto parseMultiplication() -> ast::ExprPtr;
     auto parseUnary() -> ast::ExprPtr;
+    auto parseNegation() -> ast::ExprPtr;
     auto parsePower() -> ast::ExprPtr;
+    auto parsePowerTail(ast::ExprPtr left) -> ast::ExprPtr;
     auto parsePostfix() -> ast::ExprPtr;
     auto parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr;
     auto parsePrimary() -> ast::ExprPtr;
