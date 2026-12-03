@@ -21,7 +21,7 @@
 #
 #   let name = "Ada"
 #   "hello, ${name}"                  # => "hello, Ada"
-make String, implement: Enumerable<Char>, Foldable<Char> do
+make String, implement: Enumerable<Char> do
   # Folds the string from the left, one +Char+ at a time.
   #
   # +String+'s other +Enumerable+ functions, such as +map+, +find+ and +any?+,
@@ -42,6 +42,15 @@ make String, implement: Enumerable<Char>, Foldable<Char> do
   #   # => { "a": 3, "b": 1, "n": 2 }
   reduce :> A -> (A -> Char -> A) -> A
   let reduce(acc, f) = Kex.Intrinsic.List.foldLeft(this.chars, acc, f)
+
+  # Returns the characters as a list, the same as +chars+. +Enumerable+'s
+  # list-answering functions, such as +sortBy+ and +tally+, are built on it.
+  #
+  # @return [[Char]] the characters, in order
+  #
+  # @example
+  #   "kex".items   # => ['k', 'e', 'x']
+  let items -> [Char] = this.chars
 
   # Calls +f+ with each character, for its side effects.
   #

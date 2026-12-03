@@ -1,4 +1,4 @@
-spec/error_bang_result_not_receiver_type.kex:11:9: [KEXET-0524]: Error, `pop!` rebinds `s` to what `pop` returns, (Integer, Data.Stack<Integer>)?, but `s` is Data.Stack<Integer>: bind the result with `let` instead, or call a function that returns Data.Stack<Integer>
+spec/error_bang_result_not_receiver_type.kex:11:9: [KEXET-0524]: Error, `pop!` rebinds `s` to what `pop` returns, (Integer, Data.Stack.Stack<Integer>)?, but `s` is Data.Stack.Stack<Integer>: bind the result with `let` instead, or call a function that returns Data.Stack.Stack<Integer>
    |
 11 |   s.pop!
    |   ^^^^^^

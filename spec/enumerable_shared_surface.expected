@@ -1,0 +1,63 @@
+[1, 3, 5] : [Integer]
+([2, 4, 6], [1, 3, 5]) : Tuple
+[3, 6, 1, 4, 2, 5] : [Integer]
+Just(4) : Optional<Integer>
+Just(3) : Optional<Integer>
+Just(1) : Optional<Integer>
+Just(6) : Optional<Integer>
+[1, 2, 3, 4, 5, 6] : [Integer]
+42 : Integer
+{ false: [1, 3, 5], true: [2, 4, 6] } : Map
+6 : Integer
+[1, 2, 3, 4, 5, 6] : [Integer]
+Just(1) : Optional<Integer>
+[1, 2] : [Integer]
+[5, 6] : [Integer]
+[1, 2] : [Integer]
+[(1, "a"), (2, "b")] : [Tuple]
+"1, 2, 3, 4, 5, 6" : String
+true : Bool
+[[1, 2, 3, 4], [5, 6]] : [[Integer]]
+[[1, 2, 3, 4, 5], [2, 3, 4, 5, 6]] : [[Integer]]
+[['a', 'b', 'c'], ['b', 'c', 'd']] : [[Char]]
+[50, 60] : [Integer]
+[("ada", 3), ("bob", 1), ("cy", 2)] : [Tuple]
+[("bob", 1), ("cy", 2), ("ada", 3)] : [Tuple]
+Just(("ada", 3)) : Optional<Tuple>
+Just(("bob", 1)) : Optional<Tuple>
+6 : Integer
+([("ada", 3), ("cy", 2)], [("bob", 1)]) : Tuple
+{ false: [("ada", 3), ("cy", 2)], true: [("bob", 1)] } : Map
+[("ada", 3)] : [Tuple]
+Just(("ada", 3)) : Optional<Tuple>
+[("ada", 3)] : [Tuple]
+["ada", "cy"] : [String]
+{ 'a': 3, 'b': 1, 'n': 2 } : Map
+['a', 'a', 'a', 'b', 'n', 'n'] : [Char]
+[['k', 'e'], ['e', 'x']] : [[Char]]
+['k', 'e', 'x'] : [Char]
+[9, 5, 3, 1] : [Integer]
+Just(1) : Optional<Integer>
+Just(9) : Optional<Integer>
+[1, 3] : [Integer]
+[[1, 3, 5], [9]] : [[Integer]]
+{ false: [1, 3], true: [5, 9] } : Map
+[(1, "a"), (3, "b"), (5, "c"), (9, "d")] : [Tuple]
+"1-3-5-9" : String
+[2, 4, 6] : [Integer]
+Just(6) : Optional<Integer>
+[4] : [Integer]
+[1, 1, 3, 4] : [Integer]
+[4, 1, 3] : [Integer]
+{ 1: 2, 3: 1, 4: 1 } : Map
+Just(4) : Optional<Integer>
+true : Bool
+[[4, 1], [1, 3], [3, 1]] : [[Integer]]
+([4, 3], [1, 1]) : Tuple
+[2, 5] : [Integer]
+[2, 5, 7, 7] : [Integer]
+Just(7) : Optional<Integer>
+[2, 7, 5] : [Integer]
+[7, 2, 7, 5] : [Integer]
+"7275" : String
+[[7, 2], [7, 5]] : [[Integer]]

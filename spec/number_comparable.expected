@@ -25,7 +25,7 @@ number
 6
 10.54
 10.440000000000001
--- Duration.compareTo delegates to Number.compare --
+-- Duration.compare delegates to Number.compare --
 Less
 Greater
 Equal

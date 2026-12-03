@@ -6,7 +6,7 @@ spec/error_short_type_name_without_using.kex:8:19: [KEXET-0156]: Error, undefine
   |
 8 | let host(address: Address) -> String = "host"
   |                   ^^^^^^^
-spec/error_short_type_name_without_using.kex:10:19: [KEXET-0154]: Error, undefined constructor or type: `Queue`. `Data.Queue` is not imported here
+spec/error_short_type_name_without_using.kex:10:19: [KEXET-0154]: Error, undefined constructor or type: `Queue`. `Data.Queue.Queue` is not imported here
    |
 10 | let queued(queue: Queue<Integer>) -> String = "queued"
    |                   ^^^^^^^^^^^^^^

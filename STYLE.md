@@ -524,7 +524,7 @@ place.
 
 **[F]** `make Type, implement: Trait do` — comma before `implement:`, one space
 after each colon. Multiple traits are comma-separated on one line:
-`make [X], implement: Enumerable, Foldable<X> do`. A trait that takes
+`make [X], implement: Enumerable<X>, Functor do`. A trait that takes
 parameters is claimed with them, as here.
 
 **[L]** Inside a `make`, reach for the receiver's fields with `@field`, not

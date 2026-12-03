@@ -276,9 +276,17 @@ auto TypeChecker::checkAs(const ast::Expr& expr, const ast::MethodCall& node) ->
             diag::Code::AsCannotConvert, expr.location,
             {{"source", typeToString(source)}, {"target", typeToString(target)}});
     }
-    if (auto* sized = std::get_if<SizedIntType>(&target->kind);
-        sized && sized->bits == 8 && !sized->isSigned && !typesEqual(resolve(source), target)) {
-        error(diag::Code::AsNarrowsToByte, expr.location);
+    // A sized integer is reached by `.to`, which answers None outside its
+    // range; `.as` would let 200 be an Int8. Only a narrower sized integer
+    // widens into it unchecked: an Int8 is an Int16.
+    if (const auto* sized = std::get_if<SizedIntType>(&target->kind)) {
+        const auto* from = std::get_if<SizedIntType>(&resolve(source)->kind);
+        const bool widens = from && (from->isSigned == sized->isSigned
+                                         ? from->bits <= sized->bits
+                                         : !from->isSigned && from->bits < sized->bits);
+        if (!widens) {
+            error(diag::Code::AsNarrowsToSized, expr.location, {{"type", typeToString(target)}});
+        }
     }
     return target;
 }

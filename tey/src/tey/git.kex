@@ -41,7 +41,7 @@ foul tags(url: String) -> [String] or! String do
   match Tey.Git.execute(["ls-remote", "--tags", "--refs", url]) do
     Error(error) => return Error(error)
     Ok(result) => do
-      let names = result.stdout.lines.collect do |line|
+      let names = result.stdout.lines.filterMap do |line|
         Tey.Git.tagName(line)
       end
       return Ok(Tey.Semver.newestFirst(names))
@@ -57,7 +57,7 @@ end
 
 private do
   # "<sha>\trefs/tags/v0.3.0" → Just("v0.3.0"). A line that is not a tag ref
-  # is None, which `collect` drops.
+  # is None, which `filterMap` drops.
   let tagName(line: String) -> String? do
     let ref = line.split("\t").second.or("")
     return None if !ref.startsWith?("refs/tags/")

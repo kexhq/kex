@@ -1,0 +1,35 @@
+# Date, Time, DateTime and Duration are Comparable (kexhq/kex#848). Their
+# comparison used to be `compareTo`, so a list's `sort`, `min` and `max` fell
+# back to structural order: the walker kept the list as it was and answered
+# the first element for both `max` and `min`, and a DateTime's offset was
+# ignored on both backends.
+
+main do
+  # The issue's repro.
+  let d1 = Date.of(2026, 1, 1).try
+  let d2 = Date.of(2025, 12, 31).try
+  IO.printLine("max ${[d1, d2].max} min ${[d1, d2].min}")
+  IO.printLine("sorted ${[d1, d2].sort.map { |d| d.iso }}")
+  IO.printLine("d2 < d1: ${d2 < d1}, max: ${d1.max(d2)}, compare: ${d1.compare(d2)}")
+
+  # 13:00+02:00 is 11:00Z, earlier than 12:00Z, though its fields are larger.
+  let noonUtc = DateTime.parse("2026-07-30T12:00:00Z").try
+  let elevenUtc = DateTime.parse("2026-07-30T13:00:00+02:00").try
+  IO.printLine("instants: max ${[elevenUtc, noonUtc].max} min ${[noonUtc, elevenUtc].min}")
+  IO.printLine("instants sorted ${[noonUtc, elevenUtc].sort.map { |m| m.iso }}")
+  IO.printLine("same instant: ${noonUtc.compare(DateTime.parse("2026-07-30T14:00:00+02:00").try)}")
+
+  # Within one second, before?/after? see the fraction, as compare does.
+  let early = DateTime.parse("2026-07-30T12:00:00.100Z").try
+  let late = DateTime.parse("2026-07-30T12:00:00.900Z").try
+  IO.printLine("before? ${early.before?(late)} after? ${late.after?(early)} ${early.compare(late)}")
+
+  let t1 = Time.of(14, 0, 0).try
+  let t2 = Time.of(9, 30, 0).try
+  let t3 = Time.of(9, 30, 0, 500).try
+  IO.printLine("times sorted ${[t1, t3, t2].sort.map { |t| t.iso }} max ${[t2, t1].max}")
+
+  IO.printLine("spans sorted ${[2.minute, 90.second, 1.hour].sort.map { |d| d.iso }}")
+  IO.printLine("longest ${[2.minute, 1.hour, 90.second].max.map { |d| d.iso }}")
+  IO.printLine("span compare ${90.minute.compare(1.hour)}")
+end

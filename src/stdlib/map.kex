@@ -15,21 +15,21 @@
 #   config.get(:user).or("anonymous")   # => "anonymous"
 #   config.put(:port, "9090")           # => { host: "localhost", port: "9090" }
 #
-# Maps implement +Enumerable+ and +Foldable+. The blocks given to +each+,
+# Maps implement +Enumerable+. The blocks given to +each+,
 # +map+, +filter+, +reject+, +find+, +any?+, +all?+, +none?+, +one?+,
-# +count+, +collect+ and +into+ take the key and the value as two
+# +count+, +filterMap+ and +into+ take the key and the value as two
 # parameters, and +mapIndexed+ adds the index as a third. Only +reduce+
 # passes each entry as one +(key, value)+ tuple.
 #
 #   config.each { |k, v| IO.printLine("${k} = ${v}") }
 #   config.filter { |k, v| k != :port }   # => { host: "localhost" }
-#   config.collect { |k, v| k == :port then Just(v) else None }   # => ["8080"]
+#   config.filterMap { |k, v| k == :port then Just(v) else None }   # => ["8080"]
 #   config.mapIndexed { |k, v, i| "${i}. ${k}" }   # => ["0. :host", "1. :port"]
 
 # The type of maps from +K+ to +V+, usually written +{K: V}+.
 type Map<K, V> = {K: V}
 
-make Map<K, V>, implement: Enumerable<(K, V)>, Foldable<(K, V)>, Monoid do
+make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # Folds over the map's +(key, value)+ pairs in key order.
   #
   # +Enumerable+ builds +map+, +filter+, +find+, +any?+ and the rest on it.
@@ -232,6 +232,16 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Foldable<(K, V)>, Monoid do
   #   scores.entries.sort { |x, y| x.items.last.or(0) > y.items.last.or(0) }
   entries :> [(K, V)]
   let entries = Kex.Intrinsic.Map.entries(this)
+
+  # Returns the +(key, value)+ pairs as a list, the same as +entries+.
+  # +Enumerable+'s list-answering functions, such as +sortBy+ and +take+,
+  # are built on it.
+  #
+  # @return [[(K, V)]] the entries
+  #
+  # @example
+  #   { a: 1, b: 2 }.items   # => [(:a, 1), (:b, 2)]
+  let items -> [(K, V)] = this.entries
 
   # Calls +f+ with each key and value, for its side effects.
   #

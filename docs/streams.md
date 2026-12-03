@@ -6,10 +6,12 @@ source that is consumed once.
 
 ## Collection traversal
 
-Lists, strings, maps, and ranges implement `Foldable` and `Enumerable` by
-providing `reduce`. `Foldable` supplies traversal functions such as `each`,
-`find`, `all?`, and `any?`. `Enumerable` supplies transformations such as
-`map`, `filter`, and `into`.
+Lists, strings, maps, ranges, and the `Data.Set`, `Data.Queue` and
+`Data.Stack` collections implement `Enumerable` by providing `reduce` and
+`items`. It supplies traversals such as `each`, `find`, `all?`, and `any?`,
+transformations such as `map`, `filter`, and `filterMap`, and list-answering
+functions such as `sortBy`, `groupBy`, `take`, and `windows`, so every
+collection answers the same calls.
 
 ```kex
 [1, 2, 3].reduce(0) { |sum, n| sum + n }   # => 6
@@ -18,8 +20,7 @@ providing `reduce`. `Foldable` supplies traversal functions such as `each`,
 ```
 
 Streams and feeds provide their own traversal functions. They do not implement
-these collection traits: a stream may be infinite, and a feed changes as it
-is read.
+`Enumerable`: a stream may be infinite, and a feed changes as it is read.
 
 ## Streams: lazy and reusable
 
@@ -43,8 +44,9 @@ matching elements.
 
 ## Ranges
 
-Integer and character ranges include both endpoints. Their collection functions
-materialize the elements, so use care with large ranges. `min`, `max`, and
+Integer and character ranges include both endpoints. Most of their collection
+functions build the list of elements, so use care with large ranges; `count`,
+`first`, `last`, `empty?` and `at` on an integer range do not. `min`, `max`, and
 `first` return optionals because a range can be empty.
 
 ```kex
@@ -94,10 +96,11 @@ main do
 end
 ```
 
-`collect` drains the remaining feed into a list. Use it only when the source
+`items` drains the remaining feed into a list. Use it only when the source
 is finite and fits in memory. `toStream` makes the values read from a feed
 replayable by caching them. `Stream.toFeed` gives a consuming cursor over a
 stream; release references to the stream's start when you do not need replay.
 
-Opening a file-backed feed is `foul`. Consuming an existing feed uses ordinary
-functions, but still advances its cursor.
+Opening a file-backed feed is `foul`, and so is every function that reads one
+(`pull`, `take`, `drop`, `map`, `filter`, `each`, `items`): each advances its
+cursor, so calling it twice answers different things.
