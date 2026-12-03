@@ -7,10 +7,19 @@
 # +[1, 2.5, 3].sort+ works. Their arithmetic differs. +/+ on two integers is
 # integer division, and +sqrt+ always returns a +Float+.
 #
+# Integer +/+ and +%+ truncate toward zero, like Erlang and C: the quotient
+# drops its fraction and the remainder takes the sign of the dividend. Ruby
+# floors them instead. +div+, +modulo+ and +divmod+ are the flooring ones: the
+# quotient rounds toward negative infinity and the remainder takes the sign
+# of the divisor. The two agree when the signs agree or nothing is left over.
+#
 #   7 / 2          # => 3      (integer division)
 #   7.0 / 2.0      # => 3.5
 #   16.sqrt        # => 4.0    (a Float, even from an Integer)
-#   (-7).modulo(3) # => 2      (mathematical modulo, not C remainder)
+#   (-7) / 2       # => -3     (truncated toward zero)
+#   (-7) % 2       # => -1     (sign of the dividend)
+#   (-7).div(2)    # => -4     (floored, as in Ruby)
+#   (-7).modulo(3) # => 2      (sign of the divisor, as in Ruby)
 make Integer do
   # Returns +true+ when the integer is divisible by two. Zero is even, and
   # negative numbers follow the same rule.
@@ -92,9 +101,10 @@ make Integer do
 
   # Returns +this+ modulo +n+.
   #
-  # The result takes the sign of +n+, unlike the C-style remainder, so
-  # +(-1).modulo(3)+ is +2+. That makes it the one to use for wrapping an
-  # index that may have gone negative.
+  # The result takes the sign of +n+, unlike +%+, which truncates like C and
+  # Erlang and takes the sign of +this+: +(-1).modulo(3)+ is +2+ where
+  # +(-1) % 3+ is +-1+. That makes it the one to use for wrapping an index
+  # that may have gone negative. It pairs with +div+.
   #
   # @param n [Integer] the modulus
   # @return [Integer] the remainder, with the sign of +n+

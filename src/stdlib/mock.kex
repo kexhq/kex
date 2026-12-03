@@ -16,25 +16,25 @@
 # Everything here is for tests: it is allowed in spec files and the REPL, and
 # needs +--allow-mocks+ anywhere else.
 
-# A read hook for +Mock.Files+: returns a path's content, or +None+ for no
-# such file.
-type Reader = FS.FilePath -> String?
-
-# A lookup hook for +Mock.Env+: returns a variable's value, or +None+ for
-# unset.
-type Lookup = String -> String?
-
-# A hook for +Mock.Clock+ that returns the current instant.
-type Tick = Block<DateTime>
-
-# A write hook for +Mock.Env+, called with the name and value a program set.
-#
-# Writes under a +Mock.Env+ never reach the real environment, and the record
-# cannot change, so this hook is the only way to see them. An +unset+ arrives
-# as the name with an empty value. Without a hook, writes are dropped.
-type Writer = String -> String -> Void
-
 module Mock do
+  # A read hook for +Mock.Files+: returns a path's content, or +None+ for no
+  # such file.
+  type Reader = FS.FilePath -> String?
+
+  # A lookup hook for +Mock.Env+: returns a variable's value, or +None+ for
+  # unset.
+  type Lookup = String -> String?
+
+  # A hook for +Mock.Clock+ that returns the current instant.
+  type Tick = Block<DateTime>
+
+  # A write hook for +Mock.Env+, called with the name and value a program set.
+  #
+  # Writes under a +Mock.Env+ never reach the real environment, and the record
+  # cannot change, so this hook is the only way to see them. An +unset+ arrives
+  # as the name with an empty value. Without a hook, writes are dropped.
+  type Writer = String -> String -> Void
+
   # A read-only stand-in for the +FS.File+ capability, for
   # +with FS.File = ...+.
   #

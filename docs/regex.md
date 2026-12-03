@@ -105,7 +105,7 @@ whole-string match.
 | `s.split(re)` | `[String]` | resolves to `String.split` when handed a `Regex` |
 | `Regex.splitLimit(s, re, n)` | `[String]` | split with a field limit (qualified only — see below) |
 
-`matches` returns an **`Option<Match>`**, so unwrap before reading captures:
+`matches` returns a **`Match?`** (an `Optional<Match>`), so unwrap before reading captures:
 
 ```kex
 using Regex

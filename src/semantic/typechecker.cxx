@@ -6104,7 +6104,14 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
             if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
                 std::optional<size_t> expected;
                 bool isRecord = false;
-                if (auto it = m_constructorArity.find(node.name); it != m_constructorArity.end()) {
+                // The bare-name table holds top-level constructors only. A
+                // qualified `FS.ReadFailed(path, why)` names the module's own,
+                // not the prelude's nullary `ReadFailed` of the same spelling.
+                if (!node.module.empty()) {
+                    // Checked against its declaring type by
+                    // checkPatternConstructorOwner.
+                } else if (auto it = m_constructorArity.find(node.name);
+                           it != m_constructorArity.end()) {
                     expected = it->second;
                 } else if (auto record = m_recordFields.find(node.name);
                            record != m_recordFields.end()) {

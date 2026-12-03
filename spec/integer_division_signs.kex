@@ -1,0 +1,45 @@
+# The sign table of Integer division (#846).
+#
+# `/` and `%` truncate toward zero, like Erlang and C: the quotient drops its
+# fraction and the remainder takes the sign of the dividend. `div` and
+# `modulo` floor, like Ruby's `/` and `%`: the quotient rounds toward
+# negative infinity and the remainder takes the sign of the divisor. The two
+# pairs agree whenever the operands have the same sign or the division is
+# exact, and differ by one (quotient) or by the divisor (remainder) otherwise.
+#
+# Three implementations must agree on every row: the walker (`kex -R`), the
+# BEAM (`kex`), and compile-time folding, where the walker evaluates a
+# `compiled do` constant during the build and splices in the result. The spec
+# suites run this file on both backends against the same expected output, and
+# the last line compares the folded table with the one computed at run time.
+
+let row(a: Integer, b: Integer) -> String do
+  "${a} ${b}: / ${a / b}  % ${a % b}  div ${a.div(b)}  modulo ${a.modulo(b)}"
+end
+
+compiled do
+  let FOLDED = [(7, 2), (7, -2), (-7, 2), (-7, -2), (6, 4), (-6, 4), (0, 2), (0, -2)].map do |(a, b)|
+    "${a} ${b}: / ${a / b}  % ${a % b}  div ${a.div(b)}  modulo ${a.modulo(b)}"
+  end
+end
+
+main do
+  # Operands that only exist at run time, so nothing here is folded early.
+  let pairs = [(7, 2), (7, -2), (-7, 2), (-7, -2), (6, 4), (-6, 4), (0, 2), (0, -2)]
+  let table = pairs.map { |(a, b)| row(a, b) }
+  table.each { |line| IO.printLine(line) }
+
+  # The identities each pair keeps.
+  let truncating = pairs.all? { |(a, b)| (a / b) * b + a % b == a }
+  let flooring = pairs.all? { |(a, b)| a.div(b) * b + a.modulo(b) == a }
+  IO.printLine("a / b * b + a % b == a: ${truncating}")
+  IO.printLine("a.div(b) * b + a.modulo(b) == a: ${flooring}")
+  IO.printLine("divmod: ${(-7).divmod(2)} ${7.divmod(-2)}")
+
+  # Written with literals. The parentheses matter while `-7.div(2)` is
+  # `-(7.div(2))` (#846).
+  IO.printLine("${(-7) / 2} ${(-7) % 2} ${(-7).div(2)} ${(-7).modulo(2)}")
+
+  FOLDED.each { |line| IO.printLine("folded ${line}") }
+  IO.printLine("folded == run time: ${FOLDED == table}")
+end

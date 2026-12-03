@@ -1,0 +1,22 @@
+# `Type.of` names an optional value's type `Optional`, the type's current
+# name, on both backends: it said `Option`, a name no declaration has. The
+# same name reaches a record field declared `Integer?` and `Type.parse`.
+
+record Reading do
+  label : String
+  value : Integer?
+end
+
+let lookup(key: String) -> Integer? = key == "a" then Just(1) else None
+
+main do
+  IO.printLine(Type.of(Just(1)).name)
+  IO.printLine(Type.of(Just(1)))
+  IO.printLine(Type.of(lookup("a")).name)
+  IO.printLine(Type.of(lookup("b")).name)
+  IO.printLine(Type.of(Just("x")).args.map(&.name))
+  let fields = Type.of(Reading { label: "t", value: None }).fields
+  IO.printLine(fields.map { |f| f.valueType.name })
+  IO.printLine(fields.map { |f| "${f.valueType}" })
+  IO.printLine(Type.of(Just(1)).parse("42"))
+end

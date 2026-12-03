@@ -11,6 +11,7 @@
 # several of them together into one site is left to the caller.
 
 module Tey.Docgen.Prose do
+  using OptionParser, only: [ParsedOptions]
   using Tey.Docgen.Model, only: [PackageModel, SourcePage]
 
   foul proseCommand(parsed: ParsedOptions) -> Integer do

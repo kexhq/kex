@@ -1,0 +1,32 @@
+# A qualified constructor pattern destructures the module's own constructor,
+# not a top-level one spelled the same with another arity: `Store.Failed(path,
+# why)` was checked against the top-level `Failed`'s single value and
+# refused ("`Failed` constructor takes 1 value(s), but the pattern
+# destructures 2").
+
+type Problem = Failed(String) | Fine
+
+module Store do
+  type Outcome = Failed(String, Integer) | Stored
+
+  let describe(outcome: Outcome) -> String do
+    return match outcome do
+      Store.Failed(path, code) => "${path} failed with ${code}"
+      Stored => "stored"
+    end
+  end
+end
+
+let explain(problem: Problem) -> String do
+  return match problem do
+    Failed(why) => "failed: ${why}"
+    Fine => "fine"
+  end
+end
+
+main do
+  IO.printLine(Store.describe(Store.Failed("a.txt", 2)))
+  IO.printLine(Store.describe(Store.Stored))
+  IO.printLine(explain(Failed("disk")))
+  IO.printLine(explain(Fine))
+end
