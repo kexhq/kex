@@ -123,13 +123,17 @@ response(Code, ResponseHeaders, Body) ->
     {'Ok', {'Net.HTTP.Response', {'Net.HTTP.Status', Code},
             {'Net.HTTP.Headers', Headers}, {'Binary', Body}}}.
 
+%% httpc refuses a URL it cannot parse, or one that is not http or https,
+%% before it connects: that is the caller's text, so a Parse error.
+client_error(invalid_uri) -> net_error(<<"HTTP requires an absolute http or https URL">>);
+client_error(no_scheme) -> net_error(<<"HTTP requires an absolute http or https URL">>);
+client_error({bad_scheme, _}) -> net_error(<<"HTTP requires an absolute http or https URL">>);
 client_error(Reason) ->
-    Kind = case Reason of
-               timeout -> 'Timeout';
-               {failed_connect, _} -> 'Connect';
-               {tls_alert, _} -> 'Protocol';
-               _ -> 'Backend'
-           end,
+    Default = case Reason of
+                  {failed_connect, _} -> 'Connect';
+                  _ -> 'Backend'
+              end,
+    Kind = kex_intrinsic_net:failure_kind(Default, Reason),
     {'Error', {'Net.NetError', Kind, 'HTTPClient', diagnostic(Reason), 'None', 'None'}}.
 
 body_limit() ->
@@ -151,7 +155,7 @@ token_char(C) -> C > 32 andalso C < 127 andalso
                  not lists:member(C, "()<>@,;:\\\"/[]?={} ").
 lower(B) -> string:lowercase(B).
 net_error(M) -> {'Error', {'Net.NetError', 'Parse', 'HTTPClient', M, 'None', 'None'}}.
-diagnostic(Value) -> unicode:characters_to_binary(io_lib:format("~p", [Value])).
+diagnostic(Value) -> kex_intrinsic_net:failure_message(Value).
 method(<<"GET">>) -> get;
 method(<<"POST">>) -> post;
 method(<<"PUT">>) -> put;

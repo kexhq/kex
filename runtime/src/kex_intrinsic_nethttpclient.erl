@@ -341,5 +341,8 @@ call(Pid, Message, Timeout) ->
 %% Running out of time is a Timeout whichever step it happened in.
 native_error(_, timeout) -> error_value('Timeout', <<"HTTP request timed out">>);
 native_error(_, header_limit) -> error_value('Limit', <<"HTTP response headers exceed limit">>);
-native_error(Kind, Reason) -> error_value(Kind, unicode:characters_to_binary(io_lib:format("~p", [Reason]))).
+native_error('Connect', Reason) ->
+    error_value(kex_intrinsic_net:failure_kind('Connect', Reason),
+                kex_intrinsic_net:failure_message(Reason));
+native_error(Kind, Reason) -> error_value(Kind, kex_intrinsic_net:failure_message(Reason)).
 error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'HTTPClient', Message, 'None', 'None'}}.

@@ -70,6 +70,8 @@ describe("network value APIs") do
     else
       assert(support.httpClient.usable?)
       assert(support.webSocketClient.usable?)
+      assert(support.webSocketServer.usable?, "WebSocket.upgrade runs on BEAM")
+      assert(support.webSocketServer.compiled?)
     end
   end
 end
