@@ -214,6 +214,13 @@ struct Lowering {
     // `Random.seeded/1` made a top-level `foul seeded(store)` go out as
     // `seeded/1` against a defined `seeded/2` (kexhq/kex#494).
     std::unordered_set<std::string> topLevelFoulArities;
+    // The same for the unit's own foul `make` functions, as `name/arity` with
+    // the receiver counted, and the pure definitions of its own (top-level and
+    // `make`) that may share such a key: a module function's bare entry in
+    // `pureFnArities` does not decide the context of a call this unit's own
+    // foul `make` function answers (callNeedsContext).
+    std::unordered_set<std::string> foulMakeArities;
+    std::unordered_set<std::string> ownPureArities;
     std::unordered_set<std::string> capabilityModules;
     // Each capability declared in this unit and the foul members it declares.
     std::unordered_map<std::string, std::unordered_set<std::string>> capabilityMembers;

@@ -8,56 +8,73 @@
 #
 # Every prelude name is in scope in every program, so a module belongs here
 # only when most code needs it or the language depends on it. A module stays
-# opt-in when it grants a capability that should show up in a file's imports,
-# or when most programs have no use for its names. The filesystem (+FS+),
-# regular expressions (+Regex+), JSON, parser combinators (+Parsing+), bit
-# operations (+Bits+), data structures such as +Data.Set+, hashing (+Digest+),
-# command-line parsing (+OptionParser+) and the sandboxed evaluator
-# (+Evaluator+) are all opt-in.
+# out of it when it grants a capability that should show up in a file's
+# imports, or when most programs have no use for its names. The filesystem
+# (+FS+), regular expressions (+Regex+), JSON, parser combinators (+Parsing+),
+# bit operations (+Bits+), data structures such as +Data.Set+, hashing
+# (+Digest+), command-line parsing (+OptionParser+) and the sandboxed
+# evaluator (+Evaluator+) are all outside the prelude.
+#
+# A module outside the prelude needs no import to be used by its qualified
+# name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
+# +using+ brings its names in, to call them bare:
 #
 #   using FS
 #
 #   main do
-#     let config = FS.File.read("config.txt").or("")
+#     let config = File.read("config.txt").or("")
 #     IO.printLine(config)
 #   end
 #
-# This file only lists modules. Each bare +using+ names a sibling stdlib
-# source, and the toolchain expands them in order when it builds or loads the
-# prelude. Document a type or function next to its declaration in that source,
-# not here.
+# This file only lists modules. Each bare +using+ names the stdlib source the
+# module resolver finds it in (+FileHandle+ is +file_handle.kex+), and the
+# toolchain compiles them in the order listed here. A run of +using+ lines is
+# one compilation tier; a blank line ends it. Each tier builds on the ones
+# before it, so a module goes in the first tier after everything it needs.
+# Document a type or function next to its declaration in its source, not here.
 
+# Tier 0: the traits and runtime services the rest is written against. Feed
+# sits beside Stream: the two types name each other (+toFeed+ answers a Feed,
+# +toStream+ answers a Stream), so they resolve together.
 using Algebra
-using Atom
-using Binary
-using Blankable
 using Comparable
 using Console
-using Enumerable
-using Env
 using Errorable
-using Feed
-using FileHandle
 using IO
 using Kex
-using List
-using Map
 using Math
-using Number
 using Optional
 using Process
 using Range
 using Stream
-using String
+using Feed
 using System
+using Test
+using TaggedValidation
+
+# Tier 1: the primitive types.
+using Atom
+using Binary
+using Blankable
+using Env
+using Number
+using String
+using Bool
+
+# Tier 2: iteration and file handles.
+using Enumerable
+using FileHandle
+
+# Tier 3: collections, units and time. The time modules come after +Units+:
+# Date, Time and DateTime are built on the Duration measure the unit system
+# declares. They name each other, so they resolve together in this tier.
+using List
+using Map
+using Units
 using Time
 using Date
 using DateTime
 using Period
 using Duration
 using DateFormat
-using Test
-using TaggedValidation
-using Bool
 using Type
-using Units

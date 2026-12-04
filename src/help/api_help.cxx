@@ -784,11 +784,25 @@ auto ApiIndex::addSource(const std::string& path, std::string source, const std:
         std::erase(spelling, '_');
         return spelling;
     };
-    auto spelled = usingName;
+    // A source whose path names no module it declares is imported by the
+    // module it does declare first; the path's spelling is never the answer.
+    std::string spelled;
     for (const auto& name : collector.declared()) {
         if (pathSpelling(name) == pathSpelling(usingName)) {
             spelled = name;
         }
+    }
+    for (const auto& item : program.items) {
+        if (!spelled.empty()) {
+            break;
+        }
+        if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+            module && *module) {
+            spelled = (*module)->name;
+        }
+    }
+    if (spelled.empty()) {
+        spelled = usingName;
     }
     for (const auto& name : collector.declared()) {
         m_owners[name].requiresUsing = spelled;

@@ -163,13 +163,14 @@ auto lowerModules(
 
 // Lower the prelude with per-tier awareness. The full AST is used for the
 // pre-pass (records, types, method owners); items are logically partitioned
-// into tiers by tierBounds. Currently produces one merged module; future
-// versions will produce separate modules per tier.
+// into tiers by tierBounds: entry t is the first item of tier t (the tiers
+// the prelude manifest lists), and the last entry is the item count. Currently
+// produces one merged module; future versions will produce one per tier.
 // The prelude's tiers: lowered as one module, with all of `context`,
 // the checked program (`hir`) included.
 auto lowerProgramTiered(
     const ast::Program& prog,
-    const std::array<size_t, 5>& tierBounds,
+    const std::vector<size_t>& tierBounds,
     const std::string& fileStem,
     const LowerContext& context = {}) -> Module;
 
