@@ -1,0 +1,12 @@
+spec/error_value_called_like_function.kex:11:16: [KEXET-0533]: Error, `n` is Integer, not a function, so it cannot be called: drop the parentheses to use the value
+   |
+11 |   IO.printLine(n())
+   |                ^^^
+spec/error_value_called_like_function.kex:12:25: [KEXET-0533]: Error, the value before `(` is Integer, not a function, so it cannot be called: drop the parentheses to use the value
+   |
+12 |   IO.printLine(f().try())
+   |                ^^^^^^^^^^
+spec/error_value_called_like_function.kex:14:16: [KEXET-0533]: Error, `pair` is (Integer, Integer), not a function, so it cannot be called: drop the parentheses to use the value
+   |
+14 |   IO.printLine(pair(0))
+   |                ^^^^^^^

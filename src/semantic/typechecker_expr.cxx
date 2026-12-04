@@ -7214,6 +7214,27 @@ auto TypeChecker::checkCallCore(
                 unifyVar(var->id, Type::func(argTypes, result));
                 return result;
             }
+            // A binding that holds a value no call applies to: `let n = 3`
+            // then `n()`, or `f().try()`, which the parser reads as
+            // `let _chainN = f().try; _chainN()`. Nothing else in scope takes
+            // the call, so it fell through and was accepted, and both
+            // backends then failed on it (`badfun`).
+            const auto& kind = resolvedLocal->kind;
+            if (std::holds_alternative<PrimitiveType>(kind) ||
+                std::holds_alternative<SizedIntType>(kind) ||
+                std::holds_alternative<SizedFloatType>(kind) ||
+                std::holds_alternative<TupleType>(kind) || std::holds_alternative<ListType>(kind) ||
+                std::holds_alternative<MapType>(kind) ||
+                std::holds_alternative<OptionalType>(kind) ||
+                std::holds_alternative<RecordType>(kind)) {
+                const bool chained = name.starts_with("_chain");
+                error(
+                    diag::Code::ValueCalledLikeFunction, loc,
+                    {{"what",
+                      chained ? std::string("the value before `(`") : "`" + sourceName(name) + "`"},
+                     {"type", typeToString(resolvedLocal)}});
+                return Type::unknown();
+            }
         }
     }
     std::vector<Signature> visibleUserSignatures;
