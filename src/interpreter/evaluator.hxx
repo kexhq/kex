@@ -376,6 +376,11 @@ private:
     // Expressions
     auto eval(const ast::Expr& expr) -> ValuePtr;
     auto evalBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr;
+    // +body+ in a scope of its own, popped however it leaves: a `let` made
+    // there ends with it, and may shadow an outer name without replacing it
+    // (kexhq/kex#999). `if`/`elif`/`else`, `trying` and a `receive` timeout.
+    auto evalScopedBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr;
+    auto evalScoped(const ast::Expr& expr) -> ValuePtr;
 
     // Binary/unary ops
     auto evalBinaryOp(TokenType op, const ValuePtr& left, const ValuePtr& right, SourceLocation loc)

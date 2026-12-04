@@ -2945,6 +2945,30 @@ auto Evaluator::evalBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr {
     return last;
 }
 
+auto Evaluator::evalScopedBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr {
+    pushEnv();
+    try {
+        auto result = evalBody(body);
+        popEnv();
+        return result;
+    } catch (...) {
+        popEnv();
+        throw;
+    }
+}
+
+auto Evaluator::evalScoped(const ast::Expr& expr) -> ValuePtr {
+    pushEnv();
+    try {
+        auto result = eval(expr);
+        popEnv();
+        return result;
+    } catch (...) {
+        popEnv();
+        throw;
+    }
+}
+
 auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
     // A plain `T` passed for a defaulted `T?` parameter is its `Just`
     // (kexhq/kex#446): the value, evaluated once, then wrapped. First, so
@@ -4091,16 +4115,16 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 }
                 auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
                 if (cond->isTrue()) {
-                    return evalBody(node.thenBody);
+                    return evalScopedBody(node.thenBody);
                 }
                 for (const auto& [elifCond, elifBody] : node.elifs) {
                     auto ec = elifCond ? eval(*elifCond) : Value::boolean(false);
                     if (ec->isTrue()) {
-                        return evalBody(elifBody);
+                        return evalScopedBody(elifBody);
                     }
                 }
                 if (node.elseBody) {
-                    return evalBody(*node.elseBody);
+                    return evalScopedBody(*node.elseBody);
                 }
                 return Value::none();
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
@@ -4724,7 +4748,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 return value;
             } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
                 try {
-                    return evalBody(node.body);
+                    return evalScopedBody(node.body);
                 } catch (TryException& e) {
                     return evalRescue(node.rescue, e.error(), expr.location);
                 }
