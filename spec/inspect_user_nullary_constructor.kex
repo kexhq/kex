@@ -1,0 +1,11 @@
+# A user type's nullary constructor inspects as written, `Right : Side`, on
+# both backends; BEAM used to show the bare atom `:Right : Atom` (kexhq/kex#843).
+
+type Side = Left | Right
+
+main do
+  IO.inspect(Right)
+  IO.printLine(Right.inspected)
+  IO.inspect([Left, Right])
+  IO.printLine(Type.of(Right).name)
+end
