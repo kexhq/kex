@@ -52,7 +52,10 @@ describe("metamorphic") do
       assert(names.contains?("let sunk into ${construct.name}, used after its end"), construct.name)
       assert(names.contains?("var sunk into ${construct.name}, reassigned after its end"), construct.name)
     end
-    roomyConstructs.each { |construct| assert(names.contains?("shadow in ${construct.name}"), construct.name) }
+    roomyConstructs.each do |construct|
+      assert(names.contains?("shadow in ${construct.name}"), construct.name)
+      assert(names.contains?("var reassigned in ${construct.name}"), construct.name)
+    end
     assert(scopeSeeds.all? { |seed| gateSeeds.contains?(seed) })
   end
 
