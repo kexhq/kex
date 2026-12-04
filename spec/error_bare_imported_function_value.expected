@@ -1,0 +1,12 @@
+spec/error_bare_imported_function_value.kex:10:16: [KEXET-0491]: Error, `length` expects argument 1 to be Binary, but got Integer -> String
+
+length : Binary -> Integer
+
+length : Range<A> -> Integer
+
+length : String -> Integer
+
+length : [A] -> Integer
+   |
+10 |   IO.printLine(token.length)
+   |                ^^^^^ this has type Integer -> String
