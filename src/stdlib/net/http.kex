@@ -126,6 +126,10 @@ record PoolOptions do
   queuedRequests : Integer = 256
   # How long an idle pooled connection is kept before it is closed.
   idleExpiry : Duration = 30.second
+  # The same in milliseconds, the field this was before it took a Duration,
+  # kept so existing code still works. Whichever of the two is changed from
+  # its default applies; +idleExpiry+ wins when both are.
+  idleExpiryMilliseconds : Integer = 30000
 end
 
 # Options owned by an explicit HTTP client.

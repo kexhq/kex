@@ -9,10 +9,16 @@
 %% request open past `timeout` (kexhq/kex#484).
 
 open({'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued,
-                                  {'Measure', IdleNanos, _, _}}, Request})
+                                  {'Measure', IdleNanos, _, _}, IdleMs}, Request})
   when is_integer(PerOrigin), PerOrigin > 0, is_integer(Total), Total > 0,
-       is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0 ->
-    Idle = kex_intrinsic_time:nanos_ms(IdleNanos),
+       is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0,
+       is_integer(IdleMs), IdleMs >= 0 ->
+    %% idleExpiryMilliseconds is the Integer field kept from before Durations:
+    %% it applies when it alone was changed from its default.
+    Idle = case kex_intrinsic_time:nanos_ms(IdleNanos) of
+        30000 -> IdleMs;
+        FromDuration -> FromDuration
+    end,
     case request_limits(Request) of
         {ok, Defaults} ->
             Pid = spawn(fun() -> loop(#{}, Total, Idle, 0, 0, Defaults) end),
