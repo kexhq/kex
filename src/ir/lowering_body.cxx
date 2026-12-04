@@ -47,9 +47,7 @@ auto Lowering::reassigningBlocks(const ast::Expr& e, std::vector<std::string>& v
                 continue;
             }
             std::unordered_set<std::string> mutated;
-            for (const auto& s : lambda->body) {
-                collectMutated(s, mutated);
-            }
+            collectBodyMutated(lambda->body, mutated);
             for (const auto& param : lambda->params) {
                 mutated.erase(param.name);
             }
