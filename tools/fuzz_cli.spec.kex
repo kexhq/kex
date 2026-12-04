@@ -15,7 +15,7 @@ end
 foul writeStub(compiler: String, body: String) do
   let preflight = "if [ \"$1\" = --version ]; then echo \"kex test compiler\"; exit 0; fi"
   FS.File.write(compiler, "#!/bin/sh\n${preflight}\n${body}\n")
-  FS.File.changePermission(compiler, [FS.Readable, FS.Writable, FS.Executable])
+  FS.File.changePermission(compiler, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable])
 end
 
 foul runFuzzer(kex: String, compiler: String, outDir: String, seed: String,
