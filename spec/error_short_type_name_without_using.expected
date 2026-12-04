@@ -18,3 +18,7 @@ spec/error_short_type_name_without_using.kex:16:19: [KEXET-0534]: Error, undefin
    |
 16 | let sent(message: Message) -> String = "sent"
    |                   ^^^^^^^
+spec/error_short_type_name_without_using.kex:19:14: [KEXET-0534]: Error, undefined constructor or type: `Match`. Did you mean `Regex.Match`? Write that, or add `using Regex` to name it bare
+   |
+19 |   let kind = Match
+   |              ^^^^^
