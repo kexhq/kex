@@ -755,7 +755,7 @@ auto Scheduler::blockingReceive(const ast::ReceiveExpr& expr) -> ValuePtr {
 
         if (proc.wokeByTimeout) {
             proc.wokeByTimeout = false;
-            return expr.afterBody ? m_evaluator.eval(**expr.afterBody) : Value::none();
+            return expr.afterBody ? m_evaluator.evalScoped(**expr.afterBody) : Value::none();
         }
     }
 }

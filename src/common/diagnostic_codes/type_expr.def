@@ -116,3 +116,4 @@ KEX_DIAGNOSTIC(TraitValueOperand, "KEXET-0529", "`{operator}` needs both sides t
 KEX_DIAGNOSTIC(ModuleMemberNeedsModule, "KEXET-0530", "`.module` follows a module path, and `{name}` names no module")
 KEX_DIAGNOSTIC(SupportsNeedsFunctionName, "KEXET-0531", "`supports?` needs a literal atom naming a function of {module}, as in `supports?(:connect)`")
 KEX_DIAGNOSTIC(SupportsUnknownFunction, "KEXET-0532", "{module} has no function {name}")
+KEX_DIAGNOSTIC(ValueCalledLikeFunction, "KEXET-0533", "{what} is {type}, not a function, so it cannot be called: drop the parentheses to use the value")

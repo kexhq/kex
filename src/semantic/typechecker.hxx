@@ -826,6 +826,13 @@ private:
     auto checkCondition(const ast::Expr& condition, diag::Code code) -> void;
     auto inferBody(const std::vector<ast::ExprPtr>& body, const TypePtr& expected = nullptr)
         -> TypePtr;
+    // Infer a construct's body in a scope of its own, so a `let` or `var`
+    // made inside it ends at its `end` and may shadow an outer name. Every
+    // construct whose body has no binders of its own goes through here
+    // (`if`/`elif`/`else`, `while`, `trying`, `spawn`, `using`, a `receive`
+    // timeout), so a new one cannot forget the scope (kexhq/kex#999).
+    auto inferScopedBody(const std::vector<ast::ExprPtr>& body, const TypePtr& expected = nullptr)
+        -> TypePtr;
 
     // Infer a trailing block (Lambda or BlockExpr) with optional hint param
     // types so the call site constrains the lambda's params before the body
