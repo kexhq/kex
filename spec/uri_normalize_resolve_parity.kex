@@ -70,5 +70,5 @@ main do
   IO.printLine(Query.parse("x=%E2%82%AC&y=%zz").map(&.entries).error.map { |e| "${e.kind} ${e.message}" })
   IO.printLine(Query.parse("x=%E2%82%AC&y").map(&.entries))
   IO.printLine(URL.build("https", "e.com", ["a/b", "c d", ""], Query.from([("k", Just("v w"))])).map(&.string))
-  IO.printLine(URL.build("https", "münich.example", [], Query.from([])).error.map { |e| "${e.kind} ${e.message}" })
+  IO.printLine(URL.build("https", "münich.example", [], Query.from([])).map(&.string))
 end
