@@ -48,6 +48,6 @@ main do
   IO.printLine(describe(client.get("http://127.0.0.1:${port.string}/")))
   client.close.try
 
-  IO.printLine("webSocketServer: ${Net.HTTP.WebSocket.WebSocket.module.supports?(&.upgrade)}")
+  IO.printLine("webSocketServer: ${Net.HTTP.WebSocket.WebSocket.module.supports?(:upgrade)}")
   IO.printLine("tls: ${Net.Socket.TLS.module.supported?}")
 end

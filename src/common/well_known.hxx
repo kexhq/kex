@@ -47,7 +47,7 @@ inline auto isIntrinsicPath(const std::string& path) -> bool {
 
 // `X.module`: the compiler-provided description of a module (#857), a
 // `Kex.Module` record of `Kex.FunctionInfo`s. `module` is a keyword, so no
-// function can take the name. `supports?(&.f)` on it names a function, and
+// function can take the name. `supports?(:f)` on it names a function, and
 // is the compiler's own form (#856).
 inline const std::string kModuleMember = "module";
 inline const std::string kModuleRecord = kRuntimeRoot + ".Module";

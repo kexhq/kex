@@ -3383,7 +3383,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     node.tag, {Value::list(std::move(parts)), Value::list(std::move(values))}, {},
                     expr.location);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
-                // `X.module` and `info.supports?(&.f)` (#857, #856): what the
+                // `X.module` and `info.supports?(:f)` (#857, #856): what the
                 // checker knows of the module, judged against this walker's
                 // intrinsics. The receiver of `X.module` is a module path, no
                 // value, so it is not evaluated.

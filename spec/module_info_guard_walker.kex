@@ -2,7 +2,7 @@
 # kex: skip-wasm
 # The checker's guard (#856): checked for the walker, a call that cannot work
 # there warns, naming what it reaches and how to guard it, unless
-# `X.module.supports?(&.f)` or `X.module.supported?` guards it, in an `if` or
+# `X.module.supports?(:f)` or `X.module.supported?` guards it, in an `if` or
 # after `if !... return ... end` (the calls here pass the Result on to
 # `outcome`, unexamined). A Result examined where it is made (a
 # `match`, a `let`, `.error?`) does not warn either: it gets
@@ -15,7 +15,7 @@ module App.Server do
 
   # Guarded by the one function.
   foul guarded(endpoint: TCP.Endpoint, config: TLS.ClientConfig) -> String do
-    if TLS.module.supports?(&.connect)
+    if TLS.module.supports?(:connect)
       outcome(TLS.connect(endpoint, config))
     else
       "TLS is not supported here"

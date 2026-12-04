@@ -489,7 +489,7 @@ private:
     auto markUnavailable(const std::string& name, std::string reason) -> void;
     // `X.module`: the `Kex.Module` record, judged against this walker's table.
     auto moduleInfoValue(const semantic::ModuleInfo& info) const -> ValuePtr;
-    // `info.supports?(&.f)`: whether `f` is none of the module's unsupported.
+    // `info.supports?(:f)`: whether `f` is none of the module's unsupported.
     static auto moduleSupports(const ValuePtr& info, const std::string& name) -> ValuePtr;
     std::unordered_map<std::string, std::string> m_unavailableIntrinsics;
     // `fn`, noting in m_touchedOutside whenever it runs if `name` is a

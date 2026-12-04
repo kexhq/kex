@@ -24,14 +24,14 @@ main do
   IO.printLine(info.supported?)
   IO.printLine(info.whyNot.inspected)
   IO.printLine(info.unsupported.length)
-  IO.printLine(info.supports?(&.cube))
-  IO.printLine(Geometry.module.supports?(&.square))
+  IO.printLine(info.supports?(:cube))
+  IO.printLine(Geometry.module.supports?(:square))
   IO.printLine(Geometry.Units.module.name)
 
   # A stdlib module, through its interface.
   IO.printLine(Math.module.name)
   IO.printLine(Math.module.functions.any? { |f| f.name == "sqrt" })
   IO.printLine(Math.module.supported?)
-  IO.printLine(Math.module.supports?(&.sqrt))
+  IO.printLine(Math.module.supports?(:sqrt))
   IO.printLine(Geometry.module == Geometry.module)
 end

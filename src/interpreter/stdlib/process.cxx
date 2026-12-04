@@ -252,7 +252,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
     // the same convention used by the remaining public-native namespaces.
     defineModule("Process");
 #ifdef __EMSCRIPTEN__
-    // The browser has no programs to run: `Process.module.supports?(&.run)`
+    // The browser has no programs to run: `Process.module.supports?(:run)`
     // is false there (#856).
     markUnavailable("Process.run", "process execution is unavailable in wasm");
     markUnavailable("Process.stream", "process execution is unavailable in wasm");

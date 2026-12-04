@@ -461,7 +461,7 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
         return info == infos.end() ? std::string{} : info->second;
     };
     // What a condition, when true, guarantees: `X` for `X.module.supported?`,
-    // `X.f` for `X.module.supports?(&.f)`, both sides of an `&&`.
+    // `X.f` for `X.module.supports?(:f)`, both sides of an `&&`.
     std::function<std::vector<std::string>(const ast::Expr&)> guardOf =
         [&](const ast::Expr& e) -> std::vector<std::string> {
         if (const auto* binary = std::get_if<ast::BinaryOp>(&e.kind);

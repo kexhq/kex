@@ -1708,7 +1708,7 @@ provides for every module, the program's own and libraries' included:
 Math.module.name                          # "Math"
 Math.module.functions                     # [Kex.FunctionInfo]: name, arity, signature
 Net.Socket.TLS.module.supported?          # every public function works here, now
-Net.Socket.TLS.module.supports?(&.connect)
+Net.Socket.TLS.module.supports?(:connect)
 Net.Socket.TLS.module.whyNot              # String?: why not, e.g. "the ssl application is not available"
 Net.Socket.TLS.module.unsupported         # [Kex.FunctionInfo]: the public functions that don't
 ```
@@ -1725,10 +1725,10 @@ backends' intrinsic tables and their environment probes (is Erlang's `ssl`
 application there, is this a Unix) decide it. A module is supported when all
 of its public functions are.
 
-`supports?(&.name)` is a form the compiler recognises: `&.name` names a public
-function of the module, covering every overload of it, and is never called.
-On a literal `X.module`, a name `X` does not declare is a check error (`Net.Socket.TLS
-has no function conect`), and any other argument is one too.
+`supports?(:name)` takes a literal atom naming a public function of the module,
+covering every overload of it. On a literal `X.module`, a name `X` does not
+declare is a check error (`Net.Socket.TLS has no function conect`), and any
+other argument, a computed atom included, is one too.
 
 This works because declarations do not depend on the backend: every stdlib
 and library function is declared for every backend, and what differs lives
@@ -2624,7 +2624,7 @@ end
 | `X.module` | The module `X`, described: its functions and what of it runs here (§ Module info) |
 
 ```kex
-if Process.module.supports?(&.run)
+if Process.module.supports?(:run)
   IO.printLine(Process.run("git", ["rev-parse", "HEAD"]))
 end
 ```

@@ -21,6 +21,6 @@ describe("X.module on the walker") do
   end
 
   it("runs external programs outside the browser") do
-    assert(Process.module.supports?(&.run))
+    assert(Process.module.supports?(:run))
   end
 end

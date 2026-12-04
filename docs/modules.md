@@ -240,17 +240,17 @@ end
 
 App.Server.module.name                          # "App.Server"
 App.Server.module.functions                     # [Kex.FunctionInfo]
-App.Server.module.supports?(&.serveSecurely)    # false on the walker: it reaches TLS
+App.Server.module.supports?(:serveSecurely)    # false on the walker: it reaches TLS
 App.Server.module.supported?                    # false wherever any public function can't run
 ```
 
-- `name` and `functions` are static. `supported?`, `supports?(&.f)`, `whyNot`
+- `name` and `functions` are static. `supported?`, `supports?(:f)`, `whyNot`
   and `unsupported` answer for the running backend and machine.
 - Availability is derived from the code: a function is supported when every
   intrinsic it reaches, transitively, exists on the running backend and its
   probe (if it has one) says it is usable now. Nothing lists features, so a
   library tells its users what works where without declaring anything.
-- `supports?(&.f)` names a public function of the module; it is never called.
+- `supports?(:f)` takes a literal atom naming a public function of the module.
   On a literal `X.module` a name `X` does not declare is a check error.
 
 ### Declarations do not depend on the backend
@@ -261,20 +261,20 @@ interop (`BEAM.…`), never behind a declaration that exists on one backend
 only: a wrapper for a BEAM-only API is still declared everywhere and simply
 has no implementation elsewhere. Interop calls count as intrinsics of their
 backend, so `BEAM.lists.reverse` is supported only on BEAM. That is what lets
-`supports?(&.f)` check the name the same way everywhere.
+`supports?(:f)` check the name the same way everywhere.
 
 ### Guarding a call, and what folds
 
-A literal `X.module.supports?(&.f)` or `X.module.supported?` is answered
+A literal `X.module.supports?(:f)` or `X.module.supported?` is answered
 while compiling as far as it can be. Whether the backend implements what `f`
 reaches is fixed once the target is chosen; whether the machine allows it
 (Erlang's `ssl` loaded, say) is asked when the program runs:
 
 | case | walker | BEAM |
 |---|---|---|
-| `Process.module.supports?(&.run)`, no probe | `true` | folds to `true` |
-| `Net.Socket.TLS.module.supports?(&.connect)`, has a probe | `false` | becomes the `ssl` probe alone |
-| `App.Server.module.supports?(&.backwards)`, reaches `BEAM.lists.reverse` | `false` | folds to `true` |
+| `Process.module.supports?(:run)`, no probe | `true` | folds to `true` |
+| `Net.Socket.TLS.module.supports?(:connect)`, has a probe | `false` | becomes the `ssl` probe alone |
+| `App.Server.module.supports?(:backwards)`, reaches `BEAM.lists.reverse` | `false` | folds to `true` |
 
 The walker answers from its own intrinsic table when the line runs, which
 gives the same result. A module info held as a value
@@ -287,10 +287,10 @@ naming what it reaches and how to guard it:
 
 ```
 warning: serveSecurely reaches Net.Socket.TLS.connect, which the walker does not support (...):
-  guard it with `if Net.Socket.TLS.module.supports?(&.connect)`, or handle Error(UnsupportedBackend)
+  guard it with `if Net.Socket.TLS.module.supports?(:connect)`, or handle Error(UnsupportedBackend)
 ```
 
-A guard silences it: the call inside `if X.module.supports?(&.f)` (covering
+A guard silences it: the call inside `if X.module.supports?(:f)` (covering
 calls to `f`) or `if X.module.supported?` (covering every call into `X`), or
 after `if !X.module.supported? ... return ... end`. A call whose Result is
 examined where it is made (the subject of a `match`, bound by `let`, or

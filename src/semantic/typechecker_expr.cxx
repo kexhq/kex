@@ -1881,7 +1881,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
-                // `X.module` and `info.supports?(&.f)`: the compiler's own
+                // `X.module` and `info.supports?(:f)`: the compiler's own
                 // (#857, #856), never a function a module declares.
                 if (node.method == names::kModuleMember) {
                     return checkModuleInfoCall(expr, node);

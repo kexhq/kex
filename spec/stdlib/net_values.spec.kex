@@ -65,11 +65,11 @@ describe("network value APIs") do
   it("says which network modules the running backend supports") do
     if Kex.BACKEND.interpreted?
       assert(!Net.HTTP.Client.module.supported?)
-      assert(!Net.HTTP.WebSocket.WebSocket.module.supports?(&.connect))
+      assert(!Net.HTTP.WebSocket.WebSocket.module.supports?(:connect))
     else
       assert(Net.HTTP.Client.module.supported?)
-      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(&.connect))
-      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(&.upgrade))
+      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(:connect))
+      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(:upgrade))
     end
   end
 end

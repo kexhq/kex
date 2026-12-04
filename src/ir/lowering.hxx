@@ -558,7 +558,7 @@ struct Lowering {
     auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
-    // A literal `X.module.supports?(&.f)` / `X.module.supported?` folded for
+    // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
     // the BEAM (#856); null for any other call, or when it cannot fold.
     auto foldModuleCall(const ast::MethodCall& n) -> ExprPtr;
 

@@ -103,7 +103,7 @@ public:
     auto typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType>;
     // The checker's compile-time answer to `Type.of(x)` at `call`, or null.
     auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
-    // What `X.module` describes (#857), and the function `info.supports?(&.f)`
+    // What `X.module` describes (#857), and the function `info.supports?(:f)`
     // names (#856): null for any other call, and in a program read back from
     // a cache, whose prelude writes neither.
     auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;

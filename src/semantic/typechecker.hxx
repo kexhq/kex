@@ -466,7 +466,7 @@ public:
     auto moduleInfoCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
         return m_moduleInfoCalls;
     }
-    // Each `info.supports?(&.f)` (#856), with the function it names.
+    // Each `info.supports?(:f)` (#856), with the function it names.
     auto supportsCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
         return m_supportsCalls;
     }
@@ -1392,7 +1392,7 @@ private:
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
-    // `X.module` and `info.supports?(&.f)` (#857, #856): their type, or null
+    // `X.module` and `info.supports?(:f)` (#857, #856): their type, or null
     // for any other call.
     auto checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
     auto checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;

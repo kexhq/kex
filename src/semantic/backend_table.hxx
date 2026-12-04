@@ -1,6 +1,6 @@
 #pragma once
 // What a backend provides (#856): its intrinsic table and its environment
-// probes, nothing else. The checker, the folding of `X.module.supports?(&.f)`
+// probes, nothing else. The checker, the folding of `X.module.supports?(:f)`
 // and `kex --features` judge a function by the intrinsics it reaches
 // (ModuleFunctionInfo::intrinsics) against one of these. Each backend builds
 // its own from its real table: the walker from its `defineIntrinsic`

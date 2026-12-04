@@ -1,5 +1,5 @@
 # kex: run-beam
-# A literal `X.module.supports?(&.f)` / `X.module.supported?` folds while
+# A literal `X.module.supports?(:f)` / `X.module.supported?` folds while
 # compiling for BEAM (#856): to true where the runtime implements everything
 # the function reaches and nothing asks the environment, to the probe alone
 # where something does (TLS asks for Erlang's ssl). A module info held as a
@@ -8,12 +8,12 @@
 using Net.Socket
 
 main do
-  IO.printLine(Process.module.supports?(&.exit))
+  IO.printLine(Process.module.supports?(:exit))
   IO.printLine(Math.module.supported?)
-  IO.printLine(TLS.module.supports?(&.connect))
+  IO.printLine(TLS.module.supports?(:connect))
   let tls = TLS.module
-  IO.printLine(tls.supports?(&.connect))
-  if TLS.module.supports?(&.connect)
+  IO.printLine(tls.supports?(:connect))
+  if TLS.module.supports?(:connect)
     IO.printLine("TLS is usable here")
   end
 end

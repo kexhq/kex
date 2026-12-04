@@ -474,9 +474,9 @@ auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCa
     return Type::named(names::kModuleRecord);
 }
 
-// `info.supports?(&.f)` (#856): whether the module `info` describes can run
-// its function `f` here. `&.f` names the function, and is never called; on a
-// literal `X.module` the name must be one of `X`'s public functions. The
+// `info.supports?(:f)` (#856): whether the module `info` describes can run its
+// function `f` here. The atom names the function; on a literal `X.module` it
+// must be one of `X`'s public functions. The
 // receiver is a `Kex.Module`: written as `X.module`, or a name bound to one.
 // Anything else is no call of this form, and is checked as any other.
 auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
@@ -498,11 +498,14 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
         literalModule ? m_moduleInfoCalls.find(literal) : m_moduleInfoCalls.end();
     const std::string module =
         moduleFound != m_moduleInfoCalls.end() ? moduleFound->second : std::string("the module");
-    const auto* shorthand =
+    // The function is named by a literal atom, `:connect`: plain data, as
+    // Erlang's function_exported/3 and Ruby's respond_to? take it, so nothing
+    // reads as a call. Only a literal can be checked against the module.
+    const auto* atom =
         call.args.size() == 1 && call.namedArgs.empty() && !call.block && call.args.front()
-            ? std::get_if<ast::ShorthandLambda>(&call.args.front()->kind)
+            ? std::get_if<ast::AtomLiteral>(&call.args.front()->kind)
             : nullptr;
-    if (!shorthand || shorthand->kind != ast::ShorthandLambda::Kind::Method) {
+    if (!atom) {
         for (const auto& arg : call.args) {
             if (arg) {
                 inferExpr(*arg);
@@ -514,8 +517,8 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
     if (moduleFound != m_moduleInfoCalls.end()) {
         const auto& path = moduleFound->second;
         bool declared = m_localModules.contains(path) &&
-                        m_userSignatures.contains(kex::mangle::qualify(path, shorthand->name)) &&
-                        !m_privateFreeFunctions.contains(path + "\n" + shorthand->name);
+                        m_userSignatures.contains(kex::mangle::qualify(path, atom->name)) &&
+                        !m_privateFreeFunctions.contains(path + "\n" + atom->name);
         if (!declared && m_importedInterfaces) {
             auto imported = m_importedInterfaces->modules.find(path);
             if (imported == m_importedInterfaces->modules.end()) {
@@ -523,7 +526,7 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
             }
             if (imported != m_importedInterfaces->modules.end()) {
                 const auto& exports = imported->second.exports.get();
-                const auto function = exports.find(shorthand->name);
+                const auto function = exports.find(atom->name);
                 declared = function != exports.end() &&
                            std::any_of(
                                function->second.begin(), function->second.end(),
@@ -535,21 +538,11 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
         if (!declared) {
             error(
                 diag::Code::SupportsUnknownFunction, call.args.front()->location,
-                {{"module", path}, {"name", shorthand->name}});
+                {{"module", path}, {"name", atom->name}});
             return Type::boolean();
         }
     }
-    // `&.f` names the function and is never called.
-    if (const auto* lambda =
-            shorthand->lambda ? std::get_if<ast::Lambda>(&shorthand->lambda->kind) : nullptr;
-        lambda && !lambda->body.empty() && lambda->body.front()) {
-        m_decidedCalls[lambda->body.front().get()] = {
-            CallKind::FunctionReference,
-            moduleFound != m_moduleInfoCalls.end()
-                ? kex::mangle::qualify(moduleFound->second, shorthand->name)
-                : shorthand->name};
-    }
-    m_supportsCalls[&call] = shorthand->name;
+    m_supportsCalls[&call] = atom->name;
     m_decidedCalls[&expr] = {CallKind::Intrinsic, names::kSupportsCall};
     return Type::boolean();
 }

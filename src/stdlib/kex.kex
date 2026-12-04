@@ -9,7 +9,7 @@ module Kex do
   # +Beam+ virtual machine.
   #
   # It names the backend. To ask whether something works here, ask the
-  # module: +FS.module.supported?+, +Process.module.supports?(&.run)+.
+  # module: +FS.module.supported?+, +Process.module.supports?(:run)+.
   type Backend = Interpreter | Beam
 
   make Backend do
@@ -63,14 +63,14 @@ module Kex do
   # through the functions it calls, exists here and is usable now (the
   # interpreter has no sockets; TLS needs Erlang's +ssl+ application).
   #
-  # +X.module.supports?(&.f)+ asks the same about one function. +&.f+ names
-  # a public function of +X+, every overload of it, and is never called: a
-  # name +X+ does not declare is a check error.
+  # +X.module.supports?(:f)+ asks the same about one function. The literal
+  # atom names a public function of +X+, every overload of it: a name +X+
+  # does not declare is a check error.
   #
   #   Net.Socket.TLS.module.name                  # => "Net.Socket.TLS"
   #   Net.Socket.TLS.module.supported?            # => false under `kex -R`
-  #   Net.Socket.TLS.module.supports?(&.connect)  # => true on BEAM with ssl
-  #   Process.module.supports?(&.run)             # => true, except in a browser
+  #   Net.Socket.TLS.module.supports?(:connect)  # => true on BEAM with ssl
+  #   Process.module.supports?(:run)             # => true, except in a browser
   #
   # +whyNot+ says why, for the first function that cannot run: on BEAM
   # without +ssl+, +Just("the ssl application is not available")+.

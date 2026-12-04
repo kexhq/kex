@@ -806,7 +806,7 @@ Windows remains unsupported.
 - Browser WebSockets expose text/binary/open/close/subprotocol behavior. Raw
   frames, ping/pong control, custom handshake headers, and TLS controls return
   typed unsupported errors.
-- `X.module.supported?` and `X.module.supports?(&.f)` report what works in the
+- `X.module.supported?` and `X.module.supports?(:f)` report what works in the
   browser, derived from the intrinsics each function reaches.
 - Required CI uses headless Chromium with local HTTP/WebSocket fixtures; Node
   remains for non-browser wasm tests.

@@ -43,7 +43,7 @@ static auto lowerModuleInfo(const semantic::ModuleInfo& info) -> ExprPtr {
     return call;
 }
 
-// A literal `X.module.supports?(&.f)` or `X.module.supported?`, folded for
+// A literal `X.module.supports?(:f)` or `X.module.supported?`, folded for
 // the BEAM (#856): what this backend implements is known now, so it is
 // `false` where a function reaches an intrinsic the runtime lacks, `true`
 // where it reaches none with a probe, and otherwise just those probes,
@@ -109,7 +109,7 @@ auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
 }
 
 auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
-    // `X.module` and `info.supports?(&.f)` (#857, #856): the compiler's own.
+    // `X.module` and `info.supports?(:f)` (#857, #856): the compiler's own.
     // The receiver of `X.module` is a module path, no value.
     if (n.method == names::kModuleMember) {
         if (const auto* info = hir->moduleInfoOf(n)) {

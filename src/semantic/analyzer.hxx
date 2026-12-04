@@ -116,7 +116,7 @@ public:
     }
     // The backends the program is checked for (#856): a call in the entry
     // files that cannot work on one of them, and is not guarded by
-    // `X.module.supports?(&.f)`, is warned of. None: no such warning.
+    // `X.module.supports?(:f)`, is warned of. None: no such warning.
     auto setTargetBackends(std::vector<const BackendTable*> targets) -> void {
         m_targetBackends = std::move(targets);
     }

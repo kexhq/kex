@@ -23,7 +23,7 @@ supports({'Kex.Module', _, _, _, _, Unsupported}, Name) ->
     not lists:any(fun({'Kex.FunctionInfo', F, _, _}) -> F =:= Name end, Unsupported).
 
 %% Whether each probed intrinsic, as {Module, Function}, is usable now: what
-%% a literal `X.module.supports?(&.f)` folds to when the backend implements
+%% a literal `X.module.supports?(:f)` folds to when the backend implements
 %% everything `f` reaches and some of it asks the environment.
 usable(Probes) ->
     lists:all(fun({Module, Function}) ->
