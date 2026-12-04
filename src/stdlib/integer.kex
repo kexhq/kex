@@ -232,7 +232,8 @@ make Integer do
   # The result type is +Integer | Rational+. With an exponent the checker
   # knows, such as a literal, it is the one the call answers: +2.pow(10)+ is
   # an +Integer+ and +2.pow(-1)+ a +Rational+. With any other exponent,
-  # +match+ on the result, or use +^+ when the exponent is never negative.
+  # +match+ on the result. +^+ answers a +Float+ for a negative exponent
+  # instead: +2 ^ -1+ is +0.5+.
   #
   # @param exponent [Integer] the power to raise to
   # @return [Integer | Rational] +this+ multiplied by itself +exponent+ times,

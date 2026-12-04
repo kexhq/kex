@@ -14,6 +14,10 @@ spec/error_measure_products.kex:15:21: [KEXET-0491]: Error, `+` expects argument
 
 + : Period -> Period -> Period
 
++ : Rational.Rational -> Integer -> Rational.Rational
+
++ : Rational.Rational -> Rational.Rational -> Rational.Rational
+
 + : Time -> Measure<Quantity.Time> -> Time
    |
 15 |   let bad = speed + 5.second
@@ -59,6 +63,10 @@ spec/error_measure_products.kex:17:24: [KEXET-0491]: Error, `*` expects argument
 * : Measure<Quantity.Voltage> -> Measure<Quantity.Current> -> Measure<Quantity.Power>
 
 * : Period -> Integer -> Period
+
+* : Rational.Rational -> Integer -> Rational.Rational
+
+* : Rational.Rational -> Rational.Rational -> Rational.Rational
 
 * : Units.SI.SIUnit -> TimeUnit -> UnitDefinition
    |

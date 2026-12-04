@@ -887,8 +887,14 @@ private:
     // Whether `value` is an atom literal that `expected`, a set of atoms
     // (`:ok | :error`), does not admit (kexhq/kex#641).
     auto literalOutsideSet(const ast::Expr& value, const TypePtr& expected) const -> bool;
-    auto inferBinaryOp(TokenType op, const TypePtr& left, const TypePtr& right, SourceLocation loc)
-        -> TypePtr;
+    // `rightExpr`, when given, is the right operand itself: `^` types an
+    // Integer power by its exponent (a negative one answers a Float).
+    auto inferBinaryOp(
+        TokenType op,
+        const TypePtr& left,
+        const TypePtr& right,
+        SourceLocation loc,
+        const ast::Expr* rightExpr = nullptr) -> TypePtr;
 
     // Call checking (FunctionCall and MethodCall, the latter desugared to
     // the same path with the receiver prepended as the first argument).

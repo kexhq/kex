@@ -6126,6 +6126,40 @@ auto Evaluator::resolveMethodName(
                         const auto& param = clause.params[i];
                         const auto* declared = dispatchParamType(param);
                         if (!declared) {
+                            // A bare type name in the clause (`let to(Rational)`)
+                            // takes only that type: Rational's `Integer.to(Rational)`
+                            // in the prelude took `5.to(Float)` from the generic
+                            // conversion, which then answered None. Only a type
+                            // argument naming another type is a misfit.
+                            const auto* named =
+                                param.pattern && *param.pattern
+                                    ? std::get_if<ast::ConstructorPattern>(&(*param.pattern)->kind)
+                                    : nullptr;
+                            if (!named || !named->args.empty()) {
+                                continue;
+                            }
+                            const auto& arg = (*args)[i + receiverOffset];
+                            std::optional<std::string> given;
+                            if (const auto* type = std::get_if<RecordValue>(&arg->data);
+                                type && type->typeName == kex::names::kTypeRecord) {
+                                if (const auto name = type->fields.find("name");
+                                    name != type->fields.end()) {
+                                    if (const auto* text =
+                                            std::get_if<StringValue>(&name->second->data)) {
+                                        given = text->value;
+                                    }
+                                }
+                            } else if (const auto* module = std::get_if<ModuleValue>(&arg->data)) {
+                                given = module->name;
+                            }
+                            if (given) {
+                                const auto selected = m_programs.typeSelectorOf(**param.pattern);
+                                const auto& wanted = selected.empty() ? named->name : selected;
+                                if (*given != wanted && *given != named->name) {
+                                    allMatch = false;
+                                    break;
+                                }
+                            }
                             continue;
                         }
                         if (!runtimeTypeMatches((*args)[i + receiverOffset], *declared)) {
@@ -6188,6 +6222,17 @@ auto Evaluator::resolveMethodName(
                 if (auto candidate = kex::mangle::qualify(super, method);
                     checkable(candidate) && !matches(candidate)) {
                     rejected.insert(std::move(candidate));
+                }
+            }
+        } else if (!typedMatches && checkable(typed)) {
+            // A supertype's function that fits is proof enough too: Rational's
+            // `Integer.to(Rational)` took `7.to(String, format)` from Number's
+            // `to(String, format: NumberFormat)`, and answered None.
+            for (const auto& super : dispatchSupertypes(receiverType)) {
+                if (const auto candidate = kex::mangle::qualify(super, method);
+                    checkable(candidate) && matches(candidate)) {
+                    rejected.insert(typed);
+                    break;
                 }
             }
         }

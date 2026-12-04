@@ -1186,6 +1186,16 @@ auto Value::inspect(bool shown) const -> std::string {
                     return std::string(c(gray)) + "<FileHandle: \"" +
                            kex::escapedLiteral(node.path, '"') + "\">" + c(reset);
                 } else if constexpr (std::is_same_v<T, RecordValue>) {
+                    // A Rational inspects as `n/d`, as its inspectValue does,
+                    // nested in another value too.
+                    if (node.typeName == kex::names::kRationalRecord) {
+                        const auto numerator = node.fields.find("numerator");
+                        const auto denominator = node.fields.find("denominator");
+                        if (numerator != node.fields.end() && denominator != node.fields.end()) {
+                            return std::string(c(yellow)) + numerator->second->toString() + "/" +
+                                   denominator->second->toString() + c(reset);
+                        }
+                    }
                     bool positional = !node.fields.empty();
                     for (size_t i = 0; positional && i < node.fields.size(); i++) {
                         if (node.fields.find(std::to_string(i)) == node.fields.end()) {

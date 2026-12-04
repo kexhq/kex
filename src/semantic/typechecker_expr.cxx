@@ -1527,7 +1527,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // `Duration`'s (kexhq/kex#563).
                     if (m_traits.satisfies(resolve(leftType), "Number") &&
                         m_traits.satisfies(resolve(rightType), "Number")) {
-                        return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                        return inferBinaryOp(
+                            node.op, leftType, rightType, expr.location, node.right.get());
                     }
                     auto receiver = resolve(leftType);
                     // A trait-bounded variable is still a variable. `n - 1`
@@ -1683,7 +1684,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return Type::unknown();
                     }
                 }
-                return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                return inferBinaryOp(node.op, leftType, rightType, expr.location, node.right.get());
             } else if constexpr (std::is_same_v<T, ast::UnaryOp>) {
                 auto operandType = node.operand ? inferExpr(*node.operand) : Type::unknown();
                 auto resolved = resolve(operandType);
@@ -4323,7 +4324,11 @@ auto TypeChecker::wrapDefaultedOptionals(
 }
 
 auto TypeChecker::inferBinaryOp(
-    TokenType op, const TypePtr& left, const TypePtr& right, SourceLocation loc) -> TypePtr {
+    TokenType op,
+    const TypePtr& left,
+    const TypePtr& right,
+    SourceLocation loc,
+    const ast::Expr* rightExpr) -> TypePtr {
     // Type predicates used both in the TypeVar bail-out and the concrete section.
     auto isString = [](const TypePtr& t) {
         auto* prim = std::get_if<PrimitiveType>(&t->kind);
@@ -4620,6 +4625,17 @@ auto TypeChecker::inferBinaryOp(
         case TokenType::Percent:
         case TokenType::Caret:
             if (leftIsInt && rightIsInt) {
+                // An Integer to a negative Integer power is a Float on both
+                // backends (`2 ^ -1` is 0.5), unlike `pow`, which answers a
+                // Rational (decided 2026-12-04). A known exponent settles it;
+                // one known only when run leaves both.
+                if (op == TokenType::Caret) {
+                    const auto exponent = rightExpr ? constantNumber(*rightExpr) : std::nullopt;
+                    if (exponent && !exponent->floating) {
+                        return exponent->integer < 0 ? Type::float64() : Type::integer();
+                    }
+                    return unionOf(Type::integer(), Type::float64());
+                }
                 return Type::integer();
             }
             // `%` is Integer remainder only: both backends refuse a Float

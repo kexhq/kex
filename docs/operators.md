@@ -15,7 +15,17 @@ No pipe operator (`|>`) either — UFCS covers chaining: `input.parse.transform.
 | `*` | Multiplication |
 | `/` | Division (truncates on integers) |
 | `%` | Remainder (sign of the dividend) |
+| `^` | Power |
 | `-` (prefix) | Negation |
+
+### Integer powers
+
+On two integers, `^` answers an Integer for an exponent of at least zero and
+a Float for a negative one: `2 ^ 3` is `8`, `2 ^ -1` is `0.5`. The checker
+types it by the exponent when it knows it (a literal, `-1`), and as
+`Integer | Float` when the exponent is known only when run, so `2 ^ n` is no
+Integer until a `match` says so. `pow` is the exact form: `2.pow(-1)` is the
+Rational `1/2`, as Ruby's `2 ** -1` is `(1/2)`.
 
 ### Integer division and remainder
 

@@ -1,0 +1,23 @@
+# `^` on Integers answers what it computes: an Integer for an exponent of at
+# least zero, a Float for a negative one (`2 ^ -1` is 0.5), unlike `pow`,
+# which answers the exact Rational (decided 2026-12-04). A known exponent
+# settles the type; one known only when run gives `Integer | Float`.
+
+let power(n: Integer) -> Integer | Float = 2 ^ n
+
+let whole(n: Integer) -> Integer do
+  return match 2 ^ n do
+    w: Integer => w
+    _ => 0
+  end
+end
+
+main do
+  let eight: Integer = 2 ^ 3
+  let half: Float = 2 ^ -1
+  IO.printLine(eight)
+  IO.printLine(half)
+  IO.printLine(power(-2))
+  IO.printLine(whole(10))
+  IO.printLine(2.pow(-1))
+end

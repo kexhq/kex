@@ -23,6 +23,10 @@ inline auto moduleAtom(const std::string& path) -> std::string {
     return kRuntimeRoot + "." + path;
 }
 
+// The stdlib's exact fraction, `Rational.Rational`: both backends inspect it
+// as `n/d`, nested in another value too, as its own `inspectValue` does.
+inline const std::string kRationalRecord = "Rational.Rational";
+
 // `value.try`: a postfix keyword, not a function, offered after a dot where
 // it applies (TypeChecker::memberCompletions).
 inline const std::string kTryKeyword = "try";
