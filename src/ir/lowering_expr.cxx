@@ -1137,8 +1137,14 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 return wrapLets(binds, std::move(ex));
             } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
                 TryCatch tc;
+                // The body's bindings end with it: a `let` there shadowing an
+                // outer name left the inner SSA name in subst, and the code
+                // after the `trying` read it unbound (kexhq/kex#999).
+                const auto beforeBody = subst;
                 tc.body = lowerBody(n.body);
+                subst = beforeBody;
                 tc.clauses = expandRescueGuards(lowerRescueClauses(n.rescue));
+                subst = beforeBody;
                 auto ex = std::make_unique<Expr>();
                 ex->node = std::move(tc);
                 return ex;
