@@ -28,10 +28,12 @@ main(args) do
   let seedText = args.at(0).or("")
   let clock = "${DateTime.now().epochSeconds}"
   let seed = Integer.parse(seedText.empty? then clock else seedText).or(-1)
-  let count = Integer.parse(args.at(1).or("11")).or(0)
+  let given = Integer.parse(args.at(1).or("11")).or(0)
   let budget = Integer.parse(args.at(4).or("15000")).or(0)
   let mode = args.at(5).or("search")
-  let badMode = !modes.contains?(mode) || (mode == "gate" && count > gateSeeds.count)
+  # The gate runs every gate seed, whatever count it is given.
+  let count = mode == "gate" && given > 0 then gateSeeds.count else given
+  let badMode = !modes.contains?(mode)
   if seed < 0 || count < 1 || budget < 1 || args.count > 6 || badMode
     let modeList = modes.join("|")
     IO.printError("usage: metamorphic [seed] [cases] [kex] [out dir] [timeout ms] [${modeList}]")
@@ -56,8 +58,15 @@ end
 
 let modes -> [String] = ["search", "gate", "relations"]
 
-# The relations the gate runs, by seed.
-let gateSeeds -> [Integer] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+# The relations the gate runs, by seed: the first few, and every variant of
+# the scope relations, one per construct (kexhq/kex#999).
+let gateSeeds -> [Integer] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...scopeSeeds]
+
+let scopeSeeds -> [Integer] do
+  let sunk = (0..constructs.count * bindingShapes.count - 1).items.map { |v| 32 + relationCount * v }
+  let shadowed = (0..roomyConstructs.count * 2 - 1).items.map { |v| 33 + relationCount * v }
+  [...sunk, ...shadowed]
+end
 
 # Runs +count+ cases from +seed+ and answers the exit status: 0 when every
 # case held, 1 on a finding, 2 when the run could not start.
@@ -113,7 +122,7 @@ record Relation do
   eligibleSites : Integer = 1
 end
 
-let relationCount -> Integer = 32
+let relationCount -> Integer = 34
 
 # The relation a seed picks, over an expression the seed picks too.
 foul relation(seed: Integer) -> Relation do
@@ -150,6 +159,8 @@ foul relation(seed: Integer) -> Relation do
     29 => privateMakeFunctionOutside(seed)
     30 => privateNameAfterUsing(seed)
     31 => missingFunctionOnUnannotated(seed)
+    32 => sunkBinding(seed, value)
+    33 => shadowInConstruct(seed, value)
     _  => unusedDeclaration(seed)
   end
 end
@@ -751,6 +762,129 @@ let missingFunctionOnUnannotated(seed: Integer) -> Relation do
   )
 end
 
+# --- Scopes -------------------------------------------------------------------
+#
+# A `let` or `var` made in a construct's body ends at its `end`. The checker
+# opened no scope for `if`, `elif`, `else`, `while`, `trying` and `receive`
+# timeout bodies, so a name made there was still visible after `end`: the
+# check passed and the run failed with "undefined variable", and shadowing an
+# outer name there was refused (kexhq/kex#999). No relation above moved a
+# binding into a nested body while its use stayed outside, so none could see
+# it. The two relations below and the "sink a binding" mutation do.
+
+# A construct with a body: what it makes of the body's lines, or none where
+# it cannot hold them.
+record Construct do
+  name : String
+  wrap : [String] -> [String]
+end
+
+let constructs -> [Construct] = [
+  Construct { name: "if", wrap: ~inIf },
+  Construct { name: "elif", wrap: ~inElif },
+  Construct { name: "else", wrap: ~inElse },
+  Construct { name: "inline if", wrap: ~inInlineIf },
+  Construct { name: "while", wrap: ~inWhile },
+  Construct { name: "trying", wrap: ~inTrying },
+  Construct { name: "receive after", wrap: ~inReceiveAfter },
+  Construct { name: "loop", wrap: ~inLoop },
+  Construct { name: "do block", wrap: ~inDoBlock },
+  Construct { name: "match arm", wrap: ~inMatchArm }
+]
+
+# The constructs that hold a body of more than one line.
+let roomyConstructs -> [Construct] = constructs.filter { |construct| !construct.wrap(["", ""]).empty? }
+
+let inIf(body: [String]) -> [String] =["if 1 < 10", ...indented(body), "end"]
+
+let inElif(body: [String]) -> [String] do
+  ["if 1 > 10", "  IO.printLine(0)", "elif 1 < 10", ...indented(body), "end"]
+end
+
+let inElse(body: [String]) -> [String] do
+  ["if 1 > 10", "  IO.printLine(0)", "else", ...indented(body), "end"]
+end
+
+# One line only, as `if … then … end` has no room for more.
+let inInlineIf(body: [String]) -> [String] do
+  body.count == 1 && !body.join.contains?("\n") then ["if 1 < 10 then ${body.join} end"] else []
+end
+
+let inWhile(body: [String]) -> [String] do
+  [
+    "var metamorphicOnce = true",
+    "while metamorphicOnce do",
+    ...indented(body),
+    "  metamorphicOnce = false",
+    "end"
+  ]
+end
+
+let inTrying(body: [String]) -> [String] do
+  ["trying do", ...indented(body), "rescue", "  _ => IO.printLine(0)", "end"]
+end
+
+let inReceiveAfter(body: [String]) -> [String] do
+  ["receive do", "  :metamorphicNever => IO.printLine(0)", "after timeout: 0", ...indented(body), "end"]
+end
+
+let inLoop(body: [String]) -> [String] = ["loop do", ...indented(body), "  break", "end"]
+
+let inDoBlock(body: [String]) -> [String] = ["[1].each do |_|", ...indented(body), "end"]
+
+# The arm ends in a value of the other arm's type, whatever the body ends in.
+let inMatchArm(body: [String]) -> [String] do
+  ["match 1 do", "  1 => do", ...indented(indented([...body, "()"])), "  end", "  _ => ()", "end"]
+end
+
+# What a sunk binding is, and what uses it after the construct.
+let bindingShapes -> [(String, [String])] = [
+  ("let", ["IO.printLine(value)"]),
+  ("var", ["IO.printLine(value)"]),
+  ("var", ["value = 1", "IO.printLine(value)"])
+]
+
+# A binding moved alone into a construct, its use left after the `end`,
+# which the checker must refuse: the name ends with the body.
+let sunkBinding(seed: Integer, value: String) -> Relation do
+  let variant = variantOf(seed, constructs.count * bindingShapes.count)
+  let construct = constructs.at(variant % constructs.count).or(Construct { name: "if", wrap: ~inIf })
+  let (keyword, uses) = bindingShapes.at(variant / constructs.count).or(("let", ["IO.printLine(value)"]))
+  let binding = "${keyword} value = ${value}"
+  let usage = uses.count > 1 then "reassigned" else "used"
+  confusion(
+    "${keyword} sunk into ${construct.name}, ${usage} after its end",
+    program([binding, ...uses]),
+    program([...construct.wrap([binding]), ...uses])
+  )
+end
+
+# A construct whose body binds a name an outer binding has, of another type,
+# and the outer one used after the `end`: the same as binding another name
+# inside. The inner binding is no redeclaration, and the outer one keeps its
+# type. A `var` reassigned inside is the body's own too: BEAM took the
+# reassignment for one of the outer name and carried it out of the `if`.
+let shadowInConstruct(seed: Integer, value: String) -> Relation do
+  let variant = variantOf(seed, roomyConstructs.count * 2)
+  let construct = roomyConstructs.at(variant % roomyConstructs.count).or(Construct { name: "if", wrap: ~inIf })
+  let reassigned = variant >= roomyConstructs.count
+  let inner = { |name| construct.wrap(shadowingLines(name, value, reassigned)) }
+  let outer = "let value = \"outer\""
+  let after = "IO.printLine(value.length)"
+  Relation {
+    name: "${reassigned then "var reassigned" else "shadow"} in ${construct.name}",
+    original: program([outer, ...inner("metamorphicInner"), after]),
+    changed: program([outer, ...inner("value"), after]),
+    eligibleSites: inner("value").count
+  }
+end
+
+# The body that binds +name+ and prints it: a `let`, or a `var` reassigned.
+let shadowingLines(name: String, value: String, reassigned: Bool) -> [String] do
+  let bound = reassigned then ["var ${name} = ${value}", "${name} += 1"] else ["let ${name} = ${value}"]
+  [...bound, "IO.printLine(${name})"]
+end
+
 # A literal of an example bound to a name first, where the literal's text
 # occurs once in the file.
 foul literalBinding(seed: Integer) -> Relation do
@@ -877,8 +1011,25 @@ let mutations -> [Mutation] = [
   Mutation { name: "negate a string", kinds: ["StringLiteral"], rewrite: ~negated },
   Mutation { name: "extra tuple element", kinds: ["TupleExpr"], rewrite: ~widenedTuple },
   Mutation { name: "return an Error", kinds: ["ReturnExpr"], rewrite: ~returnedError },
-  Mutation { name: "! on a list literal", kinds: ["ListExpr"], rewrite: ~bangedList }
+  Mutation { name: "! on a list literal", kinds: ["ListExpr"], rewrite: ~bangedList },
+  Mutation { name: "sink a binding", kinds: ["LetExpr", "VarExpr"], rewrite: ~sunkInConstructs }
 ]
+
+# A `let` or `var` statement moved alone into each construct with a body. A
+# later use of its name must then be refused, or the program run without it
+# (kexhq/kex#999). Not a function or a constant (`let f(x) = …`,
+# `let n -> T = …`): only a top level holds those.
+let sunkInConstructs(text: String) -> [String] do
+  let head = text.drop(4)
+  let rest = head.drop(nameLength(head))
+  let declaration = rest.count < head.count && (rest.startsWith?("(") || rest.startsWith?(" ->"))
+  return [] if !(text.startsWith?("let ") || text.startsWith?("var ")) || declaration
+  let wrapped = constructs.map { |construct| construct.wrap([text]) }
+  wrapped.reject(&.empty?).map { |lines| lines.join("\n") }
+end
+
+# How many characters at the start of +text+ make a name.
+let nameLength(text: String) -> Integer = text.chars.findIndex { |c| !nameChar?(c) }.or(text.count)
 
 # `-"kex"`: a number's operator on what is not one (kexhq/kex#769).
 let negated(text: String) -> [String] = ["-${text}"]
