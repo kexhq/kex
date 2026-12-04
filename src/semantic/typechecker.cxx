@@ -5012,6 +5012,11 @@ auto TypeChecker::checkPatternMatrix(
         }
         return std::nullopt;
     };
+    // An arm's own `{ name: "root" }`, its type left to the subject's: set
+    // for each arm below when the subject is one record type, so the arm is
+    // read as that record's. A pattern nested in it names no subject.
+    const ast::Pattern* armStructuralRecord = nullptr;
+    std::string armRecordName;
     std::function<std::optional<Space>(const ast::Pattern&)> spaceOf =
         [&](const ast::Pattern& pattern) -> std::optional<Space> {
         return std::visit(
@@ -5096,12 +5101,14 @@ auto TypeChecker::checkPatternMatrix(
                     }
                     return tail;
                 } else if constexpr (std::is_same_v<T, ast::RecordPattern>) {
-                    const auto fields =
-                        kind.typeName.empty() ? std::nullopt : fieldsOf(kind.typeName);
+                    const auto& typeName = kind.typeName.empty() && &pattern == armStructuralRecord
+                                               ? armRecordName
+                                               : kind.typeName;
+                    const auto fields = typeName.empty() ? std::nullopt : fieldsOf(typeName);
                     if (!fields) {
                         return std::nullopt;
                     }
-                    Space space{record + kind.typeName, std::vector<Space>(fields->size())};
+                    Space space{record + typeName, std::vector<Space>(fields->size())};
                     for (const auto& field : kind.fields) {
                         const auto at = std::find(fields->begin(), fields->end(), field.name);
                         if (at == fields->end()) {
@@ -5175,6 +5182,11 @@ auto TypeChecker::checkPatternMatrix(
                 resolveRecordName(named->typeName) != subjectRecord) {
                 rows.push_back({Space{literal + named->typeName + "{}", {}}});
                 continue;
+            }
+            if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
+                structural && structural->typeName.empty() && !subjectRecord.empty()) {
+                armStructuralRecord = pattern.get();
+                armRecordName = subjectRecord;
             }
             auto space = spaceOf(*pattern);
             if (!space) {
@@ -9192,7 +9204,42 @@ auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
 auto TypeChecker::functionValueType(const std::string& name) -> TypePtr {
     auto it = m_userSignatures.find(name);
     if (it == m_userSignatures.end() || it->second.empty()) {
-        return nullptr;
+        // A function a `using` brings in, named bare, is that function as
+        // one of this program's is: left Unknown, `token.length` under
+        // `using Random` checked clean and failed on both backends (found by
+        // `make fuzz-metamorphic`). One plain function, not a receiver's.
+        auto candidates = importedCandidates(name);
+        if (candidates.empty() && m_importedInterfaces) {
+            // A module compiled apart, its names brought in bare by a `using`.
+            for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
+                if (!module.compiledApart || !moduleMemberImported(moduleName, name, true)) {
+                    continue;
+                }
+                if (const auto exported = module.exports.find(name);
+                    exported != module.exports.end()) {
+                    for (const auto& function : exported->second) {
+                        candidates.push_back(&function);
+                    }
+                }
+            }
+        }
+        const auto* only = candidates.size() == 1 ? candidates.front() : nullptr;
+        if (!only || only->isReceiverMethod || !only->signature.result ||
+            only->signature.params.empty()) {
+            return nullptr;
+        }
+        std::vector<TypePtr> params;
+        for (const auto& param : only->signature.params) {
+            params.push_back(resolve(param));
+        }
+        const auto result = resolve(only->signature.result);
+        if (containsOpenType(result) ||
+            std::any_of(params.begin(), params.end(), [](const TypePtr& p) {
+                return containsOpenType(p);
+            })) {
+            return nullptr;
+        }
+        return Type::func(std::move(params), result);
     }
     const auto& signature = it->second.front();
     if (signature.params.empty() || !signature.result) {

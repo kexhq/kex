@@ -1,0 +1,21 @@
+# kex: check-only
+# An arm that pins a field (`{ name: "root" }`) takes only the records with
+# that value, so a `match` on a record type still owes an arm for the rest.
+# The pattern names no type; it is read as the subject's record. Left
+# unchecked, the match was accepted and failed when run (found by `make
+# fuzz-metamorphic`).
+
+record User do
+  name : String
+  age : Integer
+end
+
+let greeting(user: User) -> String do
+  match user do
+    { name: "root" } => "hello, admin"
+  end
+end
+
+main do
+  IO.printLine(greeting(User { name: "ann", age: 3 }))
+end
