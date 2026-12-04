@@ -4,7 +4,7 @@ namespace kex::interpreter {
 
 // Optional/Result constructors retain specialized native factories solely for
 // their generic runtime type metadata. Either is an ordinary source-owned ADT
-// in optional.kex, so Left/Right are intentionally not registered here.
+// in either.kex, so Left/Right are intentionally not registered here.
 auto Evaluator::registerAdtConstructors() -> void {
     // Value::just/ok/error preserve the generic metadata needed for typeName()
     // to render "Optional<Integer>"/"Result<String, ...>" rather than a bare

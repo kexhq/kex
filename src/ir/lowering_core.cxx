@@ -277,7 +277,12 @@ auto Lowering::callNeedsContext(const std::string& name, int arity) const -> boo
         return true;
     }
     if (pureFnArities.count(key)) {
-        return false;
+        // A local call reaches what this unit defines under the name. When
+        // that is only a foul `make` function, the pure entry is a module
+        // function's bare name, defined here under its module's symbol: the
+        // stdlib, built with an opt-in module's pure `get(url)`, called the
+        // prelude's foul `Process.Shared.get` as a `get/1` nothing defines.
+        return foulMakeArities.count(key) > 0 && ownPureArities.count(key) == 0;
     }
     return true;
 }

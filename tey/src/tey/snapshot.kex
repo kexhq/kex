@@ -111,7 +111,7 @@ private do
       end
       _ => do
         let bytes = FS.File.readBytes(path).try
-        return Ok("${relative}\nfile\n${Digest.sha256(bytes).hex}")
+        return Ok("${relative}\nfile\n${Digest.sha256(bytes)}")
       end
     end
   end

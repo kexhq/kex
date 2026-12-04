@@ -1,7 +1,7 @@
 # Dimension algebra
 
 The first part of the [typed measures redesign](units-design.md) is implemented
-in Kex, in the opt-in `Dimensions` module at `src/stdlib/dimensions.kex`. This is the algebra foundation; existing
+in Kex, in the opt-in `Units.Dimensions` module at `src/stdlib/units/dimensions.kex`. This is the algebra foundation; existing
 `Measure`, `Unit`, and `Duration` APIs have not yet been migrated, and dimension
 mismatches are not yet compile-time errors.
 
@@ -10,7 +10,7 @@ mismatches are not yet compile-time errors.
 Use a dedicated nominal marker type for each independent base dimension:
 
 ```kex
-using Dimensions
+using Units.Dimensions
 
 record DistanceMarker do
 end
@@ -27,7 +27,7 @@ Separate modules may use the same short marker name without sharing a base;
 import and reuse the same marker declaration to share one. Use dedicated,
 nongeneric markers rather than primitives, containers, or display names.
 
-`Dimensions.Dimension` contains a map from reflected `Type` identities to Kex
+`Units.Dimensions.Dimension` contains a map from reflected `Type` identities to Kex
 integer exponents. It uses existing map equality and arbitrary-precision
 integer arithmetic. There is no C++ dimension implementation and no fixed
 number of base dimensions.

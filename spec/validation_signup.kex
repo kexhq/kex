@@ -2,6 +2,8 @@
 # stops at the first: what a form wants reported. It maps like a container,
 # and converts to a Result holding every failure.
 
+using Validation
+
 record Signup do
   name : String
   email : String

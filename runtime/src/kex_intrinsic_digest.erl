@@ -11,7 +11,7 @@ needs(Apps) ->
         App -> {unavailable, <<"the ", (atom_to_binary(App))/binary, " application is not available">>}
     end.
 
-sha256({'Binary', Content}) -> {'Binary', crypto:hash(sha256, Content)};
+sha256({'Binary', Content}) -> hex(crypto:hash(sha256, Content));
 sha256(Content) -> hex(crypto:hash(sha256, Content)).
 
 'fileSha256'(Path) ->

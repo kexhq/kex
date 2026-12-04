@@ -1,0 +1,93 @@
+# Checks that report every failure, not only the first.
+#
+# Nothing here is in scope until +using Validation+.
+#
+#   using Validation
+#
+#   Valid(1).with(Invalid(["b"])) { |a, b| a + b }   # => Invalid(["b"])
+module Validation
+
+# The outcome of several independent checks: +Valid+ with the value, or
+# +Invalid+ with every failure. Combining +Result+s stops at the first error;
+# combining +Validation+s with +with+ collects all of them, so a form or a
+# config file can report every problem at once:
+#
+#   let checkedName(name: String) -> Validation<String, String> do
+#     return name.empty? then Invalid(["name is empty"]) else Valid(name)
+#   end
+#
+#   checkedName("").with(checkedEmail("x")) do |n, e|
+#     Signup { name: n, email: e }
+#   end
+#   # => Invalid(["name is empty", "email has no @"])
+#
+# +Validation+ is +Applicable+ but not a +Monad+. A chained step needs the
+# previous value, which a failure does not have, so chaining could only stop
+# at the first failure.
+type Validation<T, E> = Valid(T) | Invalid([E])
+
+make Validation<X, E> do
+  # Applies +f+ to the value when valid, and leaves the failures of an
+  # +Invalid+ as they are.
+  #
+  # @param f [X -> Y] applied to a valid value
+  # @return [Validation<Y, E>] +Valid(f(x))+, or the same failures
+  #
+  # @example
+  #   Valid(2).map { |n| n * 10 }   # => Valid(20)
+  map :> (X -> Y) -> Validation<Y, E>
+  let map(@Valid(x), f) = Valid(f(x))
+  let map(@Invalid(errors), _) = Invalid(errors)
+
+  # Applies +f+ to this value and +other+'s when both are valid. Otherwise it
+  # returns the failures of both, this one's first. This is +Applicable+'s
+  # +with+.
+  #
+  # @param other [Validation<Y, E>] the second validation
+  # @param f [X -> Y -> Z] combines the two values
+  # @return [Validation<Z, E>] +Valid+ the combined value, or every failure
+  #
+  # @example
+  #   Valid(1).with(Valid(2)) { |a, b| a + b }                   # => Valid(3)
+  #   Invalid(["a"]).with(Invalid(["b"])) { |a, b| a + b }       # => Invalid(["a", "b"])
+  with :> Validation<Y, E> -> (X -> Y -> Z) -> Validation<Z, E>
+  let with(@Valid(a), Valid(b), f) = Valid(f(a, b))
+  let with(@Valid(_), Invalid(theirs), _) = Invalid(theirs)
+  let with(@Invalid(mine), Valid(_), _) = Invalid(mine)
+  let with(@Invalid(mine), Invalid(theirs), _) = Invalid(mine + theirs)
+
+  # Converts to a +Result+: +Ok+ with the value, or +Error+ with the list of
+  # failures.
+  #
+  # @return [Result<X, [E]>] the value, or every failure
+  #
+  # @example
+  #   Invalid(["a", "b"]).result   # => Error(["a", "b"])
+  result :> Result<X, [E]>
+  let result(@Valid(x)) = Ok(x)
+  let result(@Invalid(errors)) = Error(errors)
+end
+
+make Validation<_, E>, implement: Functor, Applicable do
+  # Returns +Valid(value)+. This is +Applicable+'s +wrap+.
+  #
+  # @param value [Y] the value
+  # @return [Validation<Y, E>] +Valid(value)+
+  #
+  # @example
+  #   Validation.wrap(1)   # => Valid(1)
+  let wrap(value: Y) -> Validation<Y, E> = Valid(value)
+end
+
+# The type's own functions: +Validation.Validation.wrap+, or +Validation.wrap+
+# under +using Validation+.
+module Validation do
+  # Returns +Valid(value)+, the same as +Applicable+'s +wrap+.
+  #
+  # @param value [Y] the value
+  # @return [Validation<Y, E>] +Valid(value)+
+  #
+  # @example
+  #   Validation.wrap(1)   # => Valid(1)
+  let wrap(value: Y) -> Validation<Y, E> = Valid(value)
+end

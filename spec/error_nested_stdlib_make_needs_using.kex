@@ -1,0 +1,11 @@
+# kex: check-only
+# A nested stdlib module is compiled into the stdlib artifact, but what it adds
+# to a prelude type still needs its `using`: Units.Data's `make Integer`
+# compares an Integer with a byte count only after `using Units.Data`, and
+# `Data.Set` is not a bare `Set` without `using Data.Set`.
+using Units.SI
+
+main do
+  IO.printLine(5 < 1.meter)
+  IO.printLine(Set.from([1]).count)
+end

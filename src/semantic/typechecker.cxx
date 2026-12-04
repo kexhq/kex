@@ -4946,6 +4946,72 @@ auto TypeChecker::checkPatternMatrix(
         std::sort(fields.begin(), fields.end());
         return fields;
     };
+    // The sum type a constructor pattern names, and its arity (unknown: npos).
+    // A type declared in a module keeps its constructors out of the bare-name
+    // tables, so they are found through the module, as the pattern's own check
+    // finds them: without this, a nested `Error(OpenFailed(_, r))` on
+    // `FS.FileError` gave up on the whole match and let a missing arm through.
+    // `args` picks between a bare-name owner and a module's one of another
+    // arity: under `using FS`, `ReadFailed(_, r)` is FS.FileError's, not the
+    // top-level `ReadError`'s nullary `ReadFailed`.
+    constexpr auto unknownArity = std::string::npos;
+    std::unordered_map<std::string, std::pair<std::string, std::size_t>> moduleOwned;
+    // The owner a module gives the name: written qualified, or bare where the
+    // module is this one, encloses it, or a `using` brings the name in.
+    const auto moduleOwnerOf =
+        [&](const std::string& name) -> std::optional<std::pair<std::string, std::size_t>> {
+        if (const auto dot = name.rfind('.'); dot != std::string::npos) {
+            const auto module = m_moduleConstructors.find(name.substr(0, dot));
+            if (module == m_moduleConstructors.end()) {
+                return std::nullopt;
+            }
+            const auto found = module->second.find(name.substr(dot + 1));
+            if (found == module->second.end()) {
+                return std::nullopt;
+            }
+            return std::pair{found->second.typeName, found->second.arity};
+        }
+        if (const auto* owner = scopedConstructorOwner(name)) {
+            return std::pair{owner->adt, owner->arity};
+        }
+        std::optional<std::pair<std::string, std::size_t>> chosen;
+        for (const auto& [module, constructors] : m_moduleConstructors) {
+            const auto found = constructors.find(name);
+            if (found == constructors.end()) {
+                continue;
+            }
+            const bool visible = m_currentModulePath == module ||
+                                 m_currentModulePath.starts_with(module + ".") ||
+                                 moduleMemberImported(module, name, true);
+            if (!visible) {
+                continue;
+            }
+            if (chosen && chosen->first != found->second.typeName) {
+                return std::nullopt;
+            }
+            chosen = std::pair{found->second.typeName, found->second.arity};
+        }
+        return chosen;
+    };
+    const auto ownerOf =
+        [&](const std::string& name,
+            std::size_t args) -> std::optional<std::pair<std::string, std::size_t>> {
+        const auto adt = m_adtOfConstructor.find(name);
+        if (adt == m_adtOfConstructor.end()) {
+            return moduleOwnerOf(name);
+        }
+        const auto arity = m_constructorArity.find(name);
+        const auto known = arity == m_constructorArity.end() ? unknownArity : arity->second;
+        if (args == unknownArity || known == unknownArity || known == args) {
+            return std::pair{adt->second, known};
+        }
+        // Another arity: a module's constructor of this name may fit.
+        auto scoped = moduleOwnerOf(name);
+        if (scoped && scoped->second == args) {
+            return scoped;
+        }
+        return std::nullopt;
+    };
     std::function<std::optional<Space>(const ast::Pattern&)> spaceOf =
         [&](const ast::Pattern& pattern) -> std::optional<Space> {
         return std::visit(
@@ -4977,9 +5043,18 @@ auto TypeChecker::checkPatternMatrix(
                     }
                     return Space{literal + token.value, {}};
                 } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
-                    const auto arity = m_constructorArity.find(kind.name);
-                    if (!m_adtOfConstructor.contains(kind.name) ||
-                        (arity != m_constructorArity.end() && arity->second != kind.args.size())) {
+                    const auto owner = ownerOf(
+                        kind.module.empty() ? kind.name : kind.module + "." + kind.name,
+                        kind.args.size());
+                    if (!owner ||
+                        (owner->second != unknownArity && owner->second != kind.args.size())) {
+                        return std::nullopt;
+                    }
+                    // Named bare, as the type lists its variants, with the type
+                    // it resolved to kept for the siblings: `Store.Failed(p, c)`
+                    // is Store.Outcome's even beside a top-level `Failed(why)`.
+                    const auto [known, fresh] = moduleOwned.try_emplace(kind.name, *owner);
+                    if (!fresh && known->second.first != owner->first) {
                         return std::nullopt;
                     }
                     Space space{kind.name, {}};
@@ -5137,15 +5212,32 @@ auto TypeChecker::checkPatternMatrix(
         if (constructor.starts_with(literal)) {
             return std::nullopt;
         }
-        const auto adt = m_adtOfConstructor.find(constructor);
-        if (adt == m_adtOfConstructor.end()) {
+        // The type the patterns resolved the name to (spaceOf records it).
+        std::string typeName;
+        if (const auto owned = moduleOwned.find(constructor); owned != moduleOwned.end()) {
+            typeName = owned->second.first;
+        } else if (const auto adt = m_adtOfConstructor.find(constructor);
+                   adt != m_adtOfConstructor.end()) {
+            typeName = adt->second;
+        } else {
             return std::nullopt;
         }
-        const auto variants = m_adtVariants.find(adt->second);
+        const auto variants = m_adtVariants.find(typeName);
         if (variants == m_adtVariants.end()) {
             return std::nullopt;
         }
         std::vector<std::pair<std::string, std::size_t>> all;
+        if (const auto dot = typeName.rfind('.'); dot != std::string::npos) {
+            // A module's type: its variants' arities are kept with the module.
+            for (const auto& variant : variants->second) {
+                const auto owner = ownerOf(typeName.substr(0, dot) + "." + variant, unknownArity);
+                if (!owner || owner->first != typeName) {
+                    return std::nullopt;
+                }
+                all.emplace_back(variant, owner->second);
+            }
+            return all;
+        }
         for (const auto& variant : variants->second) {
             const auto arity = m_constructorArity.find(variant);
             all.emplace_back(variant, arity == m_constructorArity.end() ? 0 : arity->second);

@@ -127,7 +127,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
             mpz_class result;
             mpz_mod(result.get_mpz_t(), a->get_mpz_t(), b->get_mpz_t());
             // `mpz_mod` is always NON-NEGATIVE, but Kex's modulo takes the
-            // divisor's sign (number.kex: "the result has the same sign as
+            // divisor's sign (integer.kex: "the result has the same sign as
             // +n+, consistent with mathematical modulo"), which is what the
             // BEAM runtime computes. `7.modulo(-3)` was 1 here and -2 there.
             if (*b < 0 && result != 0) {
@@ -217,7 +217,7 @@ auto Evaluator::registerNumberBuiltins() -> void {
     });
 
     // Truncate toward zero, a no-op on integers. Matches
-    // kex_intrinsic_number:toInteger/1, which number.kex's `Float.toInteger`
+    // kex_intrinsic_number:toInteger/1, which float.kex's `Float.toInteger`
     // has always called on BEAM — the interpreter simply never defined it.
     defineIntrinsic("Number.toInteger", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {

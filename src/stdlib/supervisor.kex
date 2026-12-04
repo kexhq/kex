@@ -1,0 +1,84 @@
+# Supervision trees: processes that restart the processes under them when
+# they crash.
+module Supervisor do
+  # Starts a supervisor over the children its block lists, one per line:
+  # +Supervisor.worker+s and nested +Supervisor.supervisor+s. When a child
+  # crashes, +restart+ decides which children restart:
+  #
+  # - +:only_crashed+: the crashed child
+  # - +:crashed_and_newer+: it and the children listed after it
+  # - +:all+: every child
+  #
+  # The interpreter (+kex -R+) supports only +:only_crashed+, and no nested
+  # supervisors.
+  #
+  # @param restart [Atom] the restart strategy
+  # @param children [Block<[(Atom, Block<Process<A>>)]>] the block listing the children
+  # @return [Result<Process<A>, Any>] the supervisor, or why it failed to start
+  #
+  # @example
+  #   using Supervisor
+  #   start(restart: :only_crashed) do
+  #     worker { startCache() }
+  #     supervisor(restart: :all) do
+  #       worker { startPool() }
+  #       worker { startListener() }
+  #     end
+  #   end
+  start : Atom -> Block<[(Atom, Block<Process<A>>)]> -> Result<Process<A>, Any>
+  foul start(restart, children) = Kex.Intrinsic.Supervisor.start(restart, children)
+
+  # Starts a supervisor over a list of children already built.
+  #
+  # @param restart [Atom] the restart strategy
+  # @param children [[(Atom, Block<Process<A>>)]] the children
+  # @return [Result<Process<A>, Any>] the supervisor, or why it failed to start
+  #
+  # @example
+  #   Supervisor.start(restart: :all, [Supervisor.worker { startPool() }])
+  start : Atom -> [(Atom, Block<Process<A>>)] -> Result<Process<A>, Any>
+  foul start(restart, children) = Kex.Intrinsic.Supervisor.start(restart, children)
+
+  # Returns a child spec whose block is run to start the child and again to
+  # restart it. The block must spawn the worker and return it.
+  #
+  # @param start [Block<Process<A>>] the block that spawns the worker
+  # @return [(Atom, Block<Process<A>>)] the worker spec
+  #
+  # @example
+  #   Supervisor.worker { spawn do cacheLoop([]) end }
+  worker : Block<Process<A>> -> (Atom, Block<Process<A>>)
+  let worker(start) = Kex.Intrinsic.Supervisor.worker(start)
+
+  # Returns a child spec for a supervisor over the children its block lists,
+  # one per line.
+  #
+  # The parent starts it, and restarts it with all its children when the
+  # parent's strategy says so. +restart+ takes the same strategies as
+  # +Supervisor.start+. It needs the BEAM backend (plain +kex+); +kex -R+
+  # does not support it.
+  #
+  # @param restart [Atom] +:only_crashed+, +:all+ or +:crashed_and_newer+
+  # @param children [Block<[(Atom, Block<Process<A>>)]>] the block listing its children
+  # @return [(Atom, Block<Process<A>>)] the supervisor spec
+  #
+  # @example
+  #   Supervisor.supervisor(restart: :all) do
+  #     Supervisor.worker { startPool() }
+  #     Supervisor.worker { startListener() }
+  #   end
+  supervisor : Atom -> Block<[(Atom, Block<Process<A>>)]> -> (Atom, Block<Process<A>>)
+  let supervisor(restart, children) = Kex.Intrinsic.Supervisor.nested(restart, children)
+
+  # Returns a child spec for a supervisor over a list of children already
+  # built.
+  #
+  # @param restart [Atom] the restart strategy
+  # @param children [[(Atom, Block<Process<A>>)]] the children
+  # @return [(Atom, Block<Process<A>>)] the supervisor spec
+  #
+  # @example
+  #   Supervisor.supervisor(restart: :all, [Supervisor.worker { startPool() }])
+  supervisor : Atom -> [(Atom, Block<Process<A>>)] -> (Atom, Block<Process<A>>)
+  let supervisor(restart, children) = Kex.Intrinsic.Supervisor.nested(restart, children)
+end

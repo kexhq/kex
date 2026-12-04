@@ -1,3 +1,5 @@
+using Units.Dimensions
+
 module DimensionFixtures do
   record Length do
   end
