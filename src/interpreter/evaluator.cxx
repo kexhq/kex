@@ -6172,6 +6172,48 @@ auto Evaluator::resolveMethodName(
             return false;
         };
 
+        // A variant's type answers below, past the lookups by its tag. Its
+        // function must still take this many arguments: `make Optional` has
+        // `to(Result, ...)`, and `Just(42).to(String)` must go on to the
+        // Showable default, not end in a clause that takes one more. Only
+        // the count is compared; the types are the clauses' to decide.
+        const auto takesCount = [&](const std::string& candidate) {
+            const auto defs = m_functionDefs.find(candidate);
+            if (defs == m_functionDefs.end()) {
+                return true;
+            }
+            for (const auto* def : defs->second) {
+                if (!def) {
+                    continue;
+                }
+                for (const auto& clause : def->clauses) {
+                    std::size_t required = 0;
+                    for (const auto& param : clause.params) {
+                        required += param.defaultValue ? 0 : 1;
+                    }
+                    // The receiver is a parameter of its own (`@Just(x)`) or
+                    // implicit (one more argument than parameters).
+                    if (args->size() >= required && args->size() <= clause.params.size() + 1) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (const auto& parent :
+             {std::get_if<VariantValue>(&receiver->data) != nullptr
+                  ? std::get<VariantValue>(receiver->data).parentType
+                  : std::string{},
+              m_variantParent.count(receiverType) ? m_variantParent.at(receiverType)
+                                                  : std::string{}}) {
+            if (parent.empty()) {
+                continue;
+            }
+            auto candidate = kex::mangle::qualify(parent, method);
+            if (!takesCount(candidate)) {
+                rejected.insert(std::move(candidate));
+            }
+        }
         const bool typedMatches = matches(typed);
         const bool typedExists = m_env->get(typed) != nullptr || m_functionValues.count(typed) > 0;
         const bool typedHasSignatures = m_runtimeSignatures.count(typed) > 0;
@@ -6251,14 +6293,14 @@ auto Evaluator::resolveMethodName(
     if (const auto* variant = std::get_if<VariantValue>(&receiver->data);
         variant && !variant->parentType.empty()) {
         auto typedByOwn = kex::mangle::qualify(variant->parentType, method);
-        if (m_env->get(typedByOwn)) {
+        if (m_env->get(typedByOwn) && !rejected.count(typedByOwn)) {
             return typedByOwn;
         }
     }
     auto parentIt = m_variantParent.find(receiverType);
     if (parentIt != m_variantParent.end()) {
         auto typedByParent = kex::mangle::qualify(parentIt->second, method);
-        if (m_env->get(typedByParent)) {
+        if (m_env->get(typedByParent) && !rejected.count(typedByParent)) {
             return typedByParent;
         }
     }

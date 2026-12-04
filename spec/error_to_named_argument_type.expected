@@ -10,9 +10,17 @@ to : Integer -> Type<Rational.Rational> -> Rational.Rational?
 
 to : Measure<A> -> Type<String> -> String?
 
+to : Result<A, B> -> Type<Optional> -> A?
+
+to : Result<A, B> -> Type<String> -> String?
+
 to : Showable -> Type<String> -> String?
 
 to : Type<A> -> Type<String> -> String?
+
+to : A? -> Type<Result> -> B -> Result<A, B>
+
+to : A? -> Type<Result> -> (Block<B>) -> Result<A, B>
 
 to : Any -> Type<A> -> Integer -> A?
 

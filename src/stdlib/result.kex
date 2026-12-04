@@ -142,6 +142,17 @@ make Result<X, E> do
   let to(@Ok(x), Optional) -> X? = Just(x)
   let to(@Error(_), Optional) -> X? = None
 
+  # Renders the result as text, as +Showable+ does for any value: the +Ok+
+  # value as itself, an +Error+ as written. Declared here so that this
+  # block's +to(Optional)+ does not take the call.
+  #
+  # @return [String?] the text, always +Just+
+  #
+  # @example
+  #   Ok(42).to(String)   # => Just("42")
+  let to(@Ok(x), String) -> String? = Just(Ok(x).showValue)
+  let to(@Error(e), String) -> String? = Just(Error(e).showValue)
+
   # Applies +f+ to the error and leaves a success alone; +map+ for the error
   # side.
   #
