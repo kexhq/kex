@@ -131,19 +131,19 @@ make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
   let into(@Just(x), f) = f(x)
 
   # Applies +f+ to this value and +other+'s when both are present, and
-  # returns +None+ otherwise. This is +Applicable+'s +with+.
+  # returns +None+ otherwise. This is +Applicable+'s +mapWith+.
   #
   # @param other [Y?] the second optional
   # @param f [X -> Y -> Z] combines the two values
   # @return [Z?] +Just+ the combined value, or +None+
   #
   # @example
-  #   Just(1).with(Just(2)) { |a, b| a + b }   # => Just(3)
-  #   Just(1).with(None) { |a, b| a + b }      # => None
-  with :> Y? -> (X -> Y -> Z) -> Z?
-  let with(@None, _, _) = None
-  let with(@Just(_), None, _) = None
-  let with(@Just(a), Just(b), f) = Just(f(a, b))
+  #   Just(1).mapWith(Just(2)) { |a, b| a + b }   # => Just(3)
+  #   Just(1).mapWith(None) { |a, b| a + b }      # => None
+  mapWith :> Y? -> (X -> Y -> Z) -> Z?
+  let mapWith(@None, _, _) = None
+  let mapWith(@Just(_), None, _) = None
+  let mapWith(@Just(a), Just(b), f) = Just(f(a, b))
 
   # Returns +Just(value)+. This is +Monad+'s +wrap+.
   #

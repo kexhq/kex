@@ -927,7 +927,7 @@ auto Parser::parseTraitDef() -> std::unique_ptr<ast::TraitDef> {
                                              peekNext().type == TokenType::TypeAnnotation))) {
             // Required method signature: `methodName : type`, or an operator's,
             // `+ :> This -> This`, as a make block declares one. A keyword may
-            // name one, as in a make block (Applicable's `with`).
+            // name one, as in a make block (Applicable's `mapWith`).
             def->body.push_back(parseTypeAnnotation());
         } else {
             error(diag::Code::UnexpectedTokenInTraitBody);

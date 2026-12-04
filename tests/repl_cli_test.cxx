@@ -307,13 +307,14 @@ int main() {
     });
 
     describe("the algebra traits in a file and the REPL", []() {
-        // Applicable's `with`, Validation, traverse, Monad's `wrap` and `into`,
+        // Applicable's `mapWith`, Validation, traverse, Monad's `wrap` and `into`,
         // `is?`, and a trait parameter's typed default: the same answers
         // entered statement by statement as run as a file, on both backends.
         it("answers as a file does", []() {
             const std::array<std::string, 6> bodies = {
-                "IO.printLine([1, 2].with([10, 20]) { |a, b| a + b }.inspected)\n",
-                "IO.printLine(Validation.Valid(1).with(Validation.Invalid([\"b\"])) { |a, b| a + b "
+                "IO.printLine([1, 2].mapWith([10, 20]) { |a, b| a + b }.inspected)\n",
+                "IO.printLine(Validation.Valid(1).mapWith(Validation.Invalid([\"b\"])) { |a, b| a "
+                "+ b "
                 "}.inspected)\n",
                 "IO.printLine(Algebra.traverse([\"1\", \"2\"]) { |s| s.to(Integer) }.inspected)\n",
                 "IO.printLine(\"${3.is?(Discrete)} ${Optional.wrap(1).inspected}\")\n",

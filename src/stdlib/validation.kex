@@ -4,19 +4,19 @@
 #
 #   using Validation
 #
-#   Valid(1).with(Invalid(["b"])) { |a, b| a + b }   # => Invalid(["b"])
+#   Valid(1).mapWith(Invalid(["b"])) { |a, b| a + b }   # => Invalid(["b"])
 module Validation
 
 # The outcome of several independent checks: +Valid+ with the value, or
 # +Invalid+ with every failure. Combining +Result+s stops at the first error;
-# combining +Validation+s with +with+ collects all of them, so a form or a
+# combining +Validation+s with +mapWith+ collects all of them, so a form or a
 # config file can report every problem at once:
 #
 #   let checkedName(name: String) -> Validation<String, String> do
 #     return name.empty? then Invalid(["name is empty"]) else Valid(name)
 #   end
 #
-#   checkedName("").with(checkedEmail("x")) do |n, e|
+#   checkedName("").mapWith(checkedEmail("x")) do |n, e|
 #     Signup { name: n, email: e }
 #   end
 #   # => Invalid(["name is empty", "email has no @"])
@@ -41,20 +41,20 @@ make Validation<X, E> do
 
   # Applies +f+ to this value and +other+'s when both are valid. Otherwise it
   # returns the failures of both, this one's first. This is +Applicable+'s
-  # +with+.
+  # +mapWith+.
   #
   # @param other [Validation<Y, E>] the second validation
   # @param f [X -> Y -> Z] combines the two values
   # @return [Validation<Z, E>] +Valid+ the combined value, or every failure
   #
   # @example
-  #   Valid(1).with(Valid(2)) { |a, b| a + b }                   # => Valid(3)
-  #   Invalid(["a"]).with(Invalid(["b"])) { |a, b| a + b }       # => Invalid(["a", "b"])
-  with :> Validation<Y, E> -> (X -> Y -> Z) -> Validation<Z, E>
-  let with(@Valid(a), Valid(b), f) = Valid(f(a, b))
-  let with(@Valid(_), Invalid(theirs), _) = Invalid(theirs)
-  let with(@Invalid(mine), Valid(_), _) = Invalid(mine)
-  let with(@Invalid(mine), Invalid(theirs), _) = Invalid(mine + theirs)
+  #   Valid(1).mapWith(Valid(2)) { |a, b| a + b }                   # => Valid(3)
+  #   Invalid(["a"]).mapWith(Invalid(["b"])) { |a, b| a + b }       # => Invalid(["a", "b"])
+  mapWith :> Validation<Y, E> -> (X -> Y -> Z) -> Validation<Z, E>
+  let mapWith(@Valid(a), Valid(b), f) = Valid(f(a, b))
+  let mapWith(@Valid(_), Invalid(theirs), _) = Invalid(theirs)
+  let mapWith(@Invalid(mine), Valid(_), _) = Invalid(mine)
+  let mapWith(@Invalid(mine), Invalid(theirs), _) = Invalid(mine + theirs)
 
   # Converts to a +Result+: +Ok+ with the value, or +Error+ with the list of
   # failures.

@@ -1,0 +1,30 @@
+spec/error_applicable_map_with.kex:8:27: [KEXET-0491]: Error, `mapWith` expects argument 2 to be [B], but got Integer?
+
+mapWith : A? -> B? -> (A -> B -> C) -> C?
+
+mapWith : Result<A, B> -> Result<C, B> -> (A -> C -> D) -> Result<D, B>
+
+mapWith : [A] -> [B] -> (A -> B -> C) -> [C]
+  |
+8 |   let mixed = [1].mapWith(Just(2)) { |a, b| a + b }
+  |                           ^^^^^^^ this has type Integer?
+spec/error_applicable_map_with.kex:9:31: [KEXET-0491]: Error, `Algebra.traverse` expects argument 2 to be A -> F<C>, but got Integer -> Integer
+
+Algebra.traverse : [A] -> (A -> F<B>) -> F<[B]>
+  |
+9 |   let plain = Algebra.traverse([1, 2]) { |n| n + 1 }
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_applicable_map_with.kex:10:29: [KEXET-0423]: Error, `Integer` has no function `wrap`
+   |
+10 |   let wrapped = Integer.wrap(1)
+   |                 ^^^^^^^^^^^^^^^
+spec/error_applicable_map_with.kex:11:31: [KEXET-0491]: Error, `mapWith` expects argument 3 to be A -> B -> C, but got Integer -> Integer
+
+mapWith : A? -> B? -> (A -> B -> C) -> C?
+
+mapWith : Result<A, B> -> Result<C, B> -> (A -> C -> D) -> Result<D, B>
+
+mapWith : [A] -> [B] -> (A -> B -> C) -> [C]
+   |
+11 |   let oneArg = Just(1).mapWith(Just(2)) { |a| a }
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -23,8 +23,8 @@ let checkedAge(age: Integer) -> Validation<Integer, String> do
 end
 
 let signup(name: String, email: String, age: Integer) -> Validation<Signup, String> do
-  let pair = checkedName(name).with(checkedEmail(email)) { |n, e| (n, e) }
-  return pair.with(checkedAge(age)) do |both, a|
+  let pair = checkedName(name).mapWith(checkedEmail(email)) { |n, e| (n, e) }
+  return pair.mapWith(checkedAge(age)) do |both, a|
     match both do
       (n, e) => Signup { name: n, email: e, age: a }
     end

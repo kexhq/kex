@@ -109,19 +109,19 @@ make Result<X, E> do
   let into(@Ok(x), f) = f(x)
 
   # Applies +f+ to this success and +other+'s, or returns the first error.
-  # This is +Applicable+'s +with+.
+  # This is +Applicable+'s +mapWith+.
   #
   # @param other [Result<Y, E>] the second result
   # @param f [X -> Y -> Z] combines the two values
   # @return [Result<Z, E>] +Ok+ the combined value, or the first +Error+
   #
   # @example
-  #   Ok(1).with(Ok(2)) { |a, b| a + b }           # => Ok(3)
-  #   Ok(1).with(Error("no")) { |a, b| a + b }     # => Error("no")
-  with :> Result<Y, E> -> (X -> Y -> Z) -> Result<Z, E>
-  let with(@Error(e), _, _) = Error(e)
-  let with(@Ok(_), Error(e), _) = Error(e)
-  let with(@Ok(a), Ok(b), f) = Ok(f(a, b))
+  #   Ok(1).mapWith(Ok(2)) { |a, b| a + b }           # => Ok(3)
+  #   Ok(1).mapWith(Error("no")) { |a, b| a + b }     # => Error("no")
+  mapWith :> Result<Y, E> -> (X -> Y -> Z) -> Result<Z, E>
+  let mapWith(@Error(e), _, _) = Error(e)
+  let mapWith(@Ok(_), Error(e), _) = Error(e)
+  let mapWith(@Ok(a), Ok(b), f) = Ok(f(a, b))
 
   # Converts the result to an +Optional+, dropping the error.
   #

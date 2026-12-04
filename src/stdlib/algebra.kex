@@ -235,15 +235,15 @@ trait Monad<F> do
 end
 
 # Containers whose values can be combined with another container's when
-# neither depends on the other. +with+ applies a function to the values of
+# neither depends on the other. +mapWith+ applies a function to the values of
 # both. A list combines every pair. An +Optional+ or a +Result+ combines the
 # two values or returns the first failure. A +Validation+ combines the values
 # or collects every failure, which suits checking several independent inputs.
 #
-#   [1, 2].with([10, 20]) { |a, b| a + b }       # => [11, 21, 12, 22]
-#   Just(1).with(Just(2)) { |a, b| a + b }       # => Just(3)
-#   name.checked.with(email.checked) do |n, e|
-#     Signup { name: n, email: e }               # every failed check, or a Signup
+#   [1, 2].mapWith([10, 20]) { |a, b| a + b }       # => [11, 21, 12, 22]
+#   Just(1).mapWith(Just(2)) { |a, b| a + b }       # => Just(3)
+#   name.checked.mapWith(email.checked) do |n, e|
+#     Signup { name: n, email: e }                  # every failed check, or a Signup
 #   end
 #
 # +Algebra.traverse+ and +Algebra.sequence+ work with any of them.
@@ -261,7 +261,7 @@ trait Applicable<F> do
   # @param other [F<B>] the other container
   # @param f [A -> B -> C] combines one value from each
   # @return [F<C>] the results
-  with : F<A> -> F<B> -> (A -> B -> C) -> F<C>
+  mapWith : F<A> -> F<B> -> (A -> B -> C) -> F<C>
 end
 
 # Functions written once over +Applicable+, for any container that implements
@@ -281,10 +281,10 @@ module Algebra do
   let traverse(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> do
     # Gathered from the last step back, so each step puts its item in front
     # instead of copying the list to append it. With the step as the left
-    # operand of +with+, the first failure still wins and a +Validation+'s
+    # operand of +mapWith+, the first failure still wins and a +Validation+'s
     # failures stay in list order; +f+ still runs in list order.
     return xs.map(f).reverse.reduce(F.wrap([])) do |gathered, step|
-      step.with(gathered) { |item, done| [item, ...done] }
+      step.mapWith(gathered) { |item, done| [item, ...done] }
     end
   end
 

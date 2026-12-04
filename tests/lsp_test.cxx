@@ -2733,10 +2733,10 @@ int main() {
     });
 
     describe("Kex LSP algebra traits", []() {
-        // Applicable's `with`, Monad's `into` and `wrap`, Enumerable<T>'s `find`
+        // Applicable's `mapWith`, Monad's `into` and `wrap`, Enumerable<T>'s `find`
         // and `is?`, as an editor sees them.
         const std::string source =
-            "let combined(a: Integer?, b: Integer?) -> Integer? = a.with(b) { |x, y| x + y }\n"
+            "let combined(a: Integer?, b: Integer?) -> Integer? = a.mapWith(b) { |x, y| x + y }\n"
             "let firstVowel(word: String) -> Char? = word.find { |c| c == 'e' }\n"
             "let pairs(xs: [Integer], ys: [String]) -> [(Integer, String)] do\n"
             "  xs.into { |x| ys.into { |y| [(x, y)] } }\n"
@@ -2765,22 +2765,22 @@ int main() {
             const auto reply = askAt("file:///tmp/kex-lsp-monad-block.kex", source, "hover", 8, 79);
             assertTrue(reply.find("x : Integer") != std::string::npos, "x: " + reply);
         });
-        it("hovers `with` as the overload the call selected", [source]() {
-            const auto reply = askAt("file:///tmp/kex-lsp-with.kex", source, "hover", 0, 56);
+        it("hovers `mapWith` as the overload the call selected", [source]() {
+            const auto reply = askAt("file:///tmp/kex-lsp-map-with.kex", source, "hover", 0, 56);
             assertTrue(
                 reply.find(
-                    "with : Integer? -> Integer? -> (Integer -> Integer -> Integer) -> "
+                    "mapWith : Integer? -> Integer? -> (Integer -> Integer -> Integer) -> "
                     "Integer?") != std::string::npos,
-                "with: " + reply);
+                "mapWith: " + reply);
         });
         it("hovers a String's `find` as answering a Char", [source]() {
             const auto reply = askAt("file:///tmp/kex-lsp-find.kex", source, "hover", 1, 46);
             assertTrue(reply.find("-> Char?") != std::string::npos, "find: " + reply);
         });
-        it("completes `with`, `wrap`, `into` and `is?` on a list", [source]() {
+        it("completes `mapWith`, `wrap`, `into` and `is?` on a list", [source]() {
             const auto reply =
                 askAt("file:///tmp/kex-lsp-complete.kex", source, "completion", 3, 5);
-            for (const auto* label : {"with", "wrap", "into", "is?"}) {
+            for (const auto* label : {"mapWith", "wrap", "into", "is?"}) {
                 assertTrue(
                     reply.find(std::string("\"label\":\"") + label + "\"") != std::string::npos,
                     std::string("no ") + label + ": " + reply);

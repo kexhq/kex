@@ -1539,14 +1539,14 @@ incremented([1, 2])    # [2, 3]
 incremented(Just(1))   # Just(2)
 ```
 
-`Applicable` combines two independent containers: `a.with(b) { |x, y| ... }`
+`Applicable` combines two independent containers: `a.mapWith(b) { |x, y| ... }`
 applies the function to the values of both. A list combines every pair, an
 Optional or a Result the two values or the first failure, and a `Validation`
 (`Valid(T)` or `Invalid([E])`, after `using Validation`) every value or every
 failure, which is what checking several independent inputs wants:
 
 ```kex
-name.checked.with(email.checked) { |n, e| Signup { name: n, email: e } }
+name.checked.mapWith(email.checked) { |n, e| Signup { name: n, email: e } }
 # Invalid(["name is empty", "email has no @"]), not just the first
 ```
 

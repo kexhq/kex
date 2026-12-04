@@ -305,15 +305,15 @@ make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
 
   # Applies +f+ to every pairing of an element of this list with an element of
   # +other+, walking +other+ fully for each element of this list. This is
-  # +Applicable+'s +with+.
+  # +Applicable+'s +mapWith+.
   #
   # @param other [[Y]] the second list
   # @param f [X -> Y -> Z] combines one element from each list
   # @return [[Z]] one result per pairing
   #
   # @example
-  #   [1, 2].with([10, 20]) { |a, b| a + b }   # => [11, 21, 12, 22]
-  let with(other: [Y], f: X -> Y -> Z) -> [Z] = this.into { |a| other.map { |b| f(a, b) } }
+  #   [1, 2].mapWith([10, 20]) { |a, b| a + b }   # => [11, 21, 12, 22]
+  let mapWith(other: [Y], f: X -> Y -> Z) -> [Z] = this.into { |a| other.map { |b| f(a, b) } }
 
   let reject(pred) = Kex.Intrinsic.List.reject(this, pred)
   let all?(pred) = Kex.Intrinsic.List.all?(this, pred)
