@@ -1,16 +1,16 @@
 spec/error_supports_misuse.kex:14:42: [KEXET-0532]: Error, Geometry has no function sqaure
    |
 14 |   IO.printLine(Geometry.module.supports?(:sqaure))
-   |                                          ^^^^^^^^
+   |                                          ^^^^^^^
 spec/error_supports_misuse.kex:15:42: [KEXET-0532]: Error, Geometry has no function helper
    |
 15 |   IO.printLine(Geometry.module.supports?(:helper))
-   |                                          ^^^^^^^^
-spec/error_supports_misuse.kex:16:41: [KEXET-0531]: Error, `supports?` needs `&.name` naming a function of Geometry
+   |                                          ^^^^^^^
+spec/error_supports_misuse.kex:16:41: [KEXET-0531]: Error, `supports?` needs a literal atom naming a function of Geometry, as in `supports?(:connect)`
    |
 16 |   IO.printLine(Geometry.module.supports?("square"))
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 spec/error_supports_misuse.kex:17:38: [KEXET-0532]: Error, Math has no function sqrtt
    |
 17 |   IO.printLine(Math.module.supports?(:sqrtt))
-   |                                      ^^^^^^^
+   |                                      ^^^^^^
