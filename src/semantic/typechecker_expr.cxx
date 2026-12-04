@@ -4925,15 +4925,6 @@ auto TypeChecker::namespaceCallProblem(
             std::any_of(m_localModules.begin(), m_localModules.end(), [&](const auto& module) {
                 return module == written || module.ends_with(suffix);
             });
-        // A type of an opt-in module's, named bare (`Match.name`, `Match` of
-        // `Regex.Match`): which module has it.
-        if (rootEnd == std::string::npos && !localNamed) {
-            if (const auto types = unreachedImportedTypes(written); types.size() == 1) {
-                return std::pair{
-                    diag::Code::UndefinedConstructorOrTypeNotUsed,
-                    diag::Args{{"name", written}, {"module", kex::mangle::scopeOf(types.front())}}};
-            }
-        }
         if (rootEnd == std::string::npos && m_importedInterfaces && !localNamed) {
             std::vector<std::string> unreached;
             for (const auto& [module, _] : m_importedInterfaces->modules) {
@@ -4956,6 +4947,13 @@ auto TypeChecker::namespaceCallProblem(
                 return std::pair{
                     diag::Code::UndefinedNameNotVisible,
                     diag::Args{{"name", written}, {"owners", owners}}};
+            }
+            // No module of the name, but a type of an opt-in module's
+            // (`Match.name`, `Match` of `Regex.Match`): which module has it.
+            if (const auto types = unreachedImportedTypes(written); types.size() == 1) {
+                return std::pair{
+                    diag::Code::UndefinedConstructorOrTypeNotUsed,
+                    diag::Args{{"name", written}, {"module", kex::mangle::scopeOf(types.front())}}};
             }
         }
         return std::pair{diag::Code::UnknownModule, diag::Args{{"module", written}}};

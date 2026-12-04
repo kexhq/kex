@@ -16,5 +16,6 @@ let visited(node: Node) -> String = "visited"
 let sent(message: Message) -> String = "sent"
 
 main do
-  IO.printLine(Match.inspected)
+  let kind = Match
+  IO.printLine(kind.inspected)
 end
