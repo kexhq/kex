@@ -1061,6 +1061,10 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         a->data);
 }
 
+// A URI, URL or HTTP headers value with its credentials written as `***`
+// (stdlib/net.cxx), or nothing for any other record.
+auto redactedNetworkValue(const RecordValue& record) -> std::optional<std::string>;
+
 auto Value::inspect(bool shown) const -> std::string {
     using namespace kex::color;
     auto c = [](const char* code) -> const char* { return apply(code); };
@@ -1186,6 +1190,10 @@ auto Value::inspect(bool shown) const -> std::string {
                     return std::string(c(gray)) + "<FileHandle: \"" +
                            kex::escapedLiteral(node.path, '"') + "\">" + c(reset);
                 } else if constexpr (std::is_same_v<T, RecordValue>) {
+                    // Nested in a container too, as BEAM's inspect_string does.
+                    if (auto redacted = redactedNetworkValue(node)) {
+                        return *redacted;
+                    }
                     bool positional = !node.fields.empty();
                     for (size_t i = 0; positional && i < node.fields.size(); i++) {
                         if (node.fields.find(std::to_string(i)) == node.fields.end()) {

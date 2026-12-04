@@ -49,6 +49,12 @@ inline auto isIntrinsicPath(const std::string& path) -> bool {
 // type of a type named where a value goes: `Type<String>`.
 inline const std::string kTypeRecord = "Type";
 
+// The credential-bearing networking records the walker renders redacted
+// wherever they are inspected, as kex_io:inspect_string does on BEAM.
+inline const std::string kURIRecord = "URI.URI";
+inline const std::string kURLRecord = "URI.URL";
+inline const std::string kHTTPHeadersRecord = "Net.HTTP.Headers";
+
 // The structural collection types' names: `[X]` is `List<X>` and `{K: V}`
 // is `Map<K, V>` wherever a type is named.
 inline const std::string kListType = "List";

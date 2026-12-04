@@ -113,3 +113,12 @@ describe("URL.build converts an international host with IDNA (#839)") do
     assert(URL.build("https", "ü..example", [], Query.from([])).error.map { |e| e.kind } == Just(InvalidAuthority))
   end
 end
+
+describe("Inspecting hides a password wherever the URI is (#839)") do
+  it("redacts a URI nested in a Result or a list, as on its own") do
+    let uri = URI.parse("http://ada:secret@example.com/").try
+    assert(uri.inspected == "http://ada:***@example.com/")
+    assert(Ok(uri).inspected == "Ok(http://ada:***@example.com/)")
+    assert([URL.parse("http://ada:secret@example.com/").try].inspected == "[http://ada:***@example.com/]")
+  end
+end

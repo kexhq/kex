@@ -904,7 +904,42 @@ auto renderIP(const IPValue& value) -> std::string {
 }
 #endif
 
+auto redactedHeaders(const ValuePtr& headers) -> std::string {
+    std::ostringstream out;
+    out << "Headers { ";
+    bool first = true;
+    for (const auto& [name, value] : headerEntries(headers)) {
+        if (!first) {
+            out << ", ";
+        }
+        first = false;
+        auto key = lowerASCII(name);
+        const bool sensitive = key == "authorization" || key == "proxy-authorization" ||
+                               key == "cookie" || key == "set-cookie";
+        out << name << ": " << (sensitive ? "***" : value);
+    }
+    out << " }";
+    return out.str();
+}
+
 } // namespace
+
+// Credential-bearing networking values render redacted wherever they are
+// inspected, nested in a list or an Ok too, as kex_io:inspect_string renders
+// them on BEAM: a URI's password and a header's credentials as `***`.
+auto redactedNetworkValue(const RecordValue& record) -> std::optional<std::string> {
+    if (record.typeName == names::kURIRecord || record.typeName == names::kURLRecord) {
+        auto source = record.fields.find("source");
+        if (source != record.fields.end()) {
+            if (const auto* text = std::get_if<StringValue>(&source->second->data)) {
+                return redactedURI(text->value);
+            }
+        }
+    } else if (record.typeName == names::kHTTPHeadersRecord) {
+        return redactedHeaders(std::make_shared<Value>(Value{record}));
+    }
+    return std::nullopt;
+}
 
 auto Evaluator::registerNetBuiltins() -> void {
     defineIntrinsic("URI.parse", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -1534,23 +1569,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         return Value::none();
     });
     defineIntrinsic("NetHTTP.redactedHeaders", [](std::vector<ValuePtr> args) {
-        std::ostringstream out;
-        out << "Headers { ";
-        bool first = true;
-        if (!args.empty()) {
-            for (const auto& [name, value] : headerEntries(args[0])) {
-                if (!first) {
-                    out << ", ";
-                }
-                first = false;
-                auto key = lowerASCII(name);
-                const bool sensitive = key == "authorization" || key == "proxy-authorization" ||
-                                       key == "cookie" || key == "set-cookie";
-                out << name << ": " << (sensitive ? "***" : value);
-            }
-        }
-        out << " }";
-        return Value::string(out.str());
+        return Value::string(args.empty() ? "Headers {  }" : redactedHeaders(args[0]));
     });
     defineIntrinsic("NetHTTP.status", [](std::vector<ValuePtr> args) -> ValuePtr {
         auto code = args.empty() ? std::optional<mpz_class>{} : asInteger(args[0]);
