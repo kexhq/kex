@@ -1,0 +1,15 @@
+# kex: check-only
+# A binding that holds a value is not a function: `n()` on `let n = 3` is a
+# check error. So is `f().try()`, which the parser reads as binding `f().try`
+# and calling the result. Both were accepted and then failed on both backends
+# ("not callable" on the walker, `badfun` on BEAM). Found by the metamorphic
+# fuzzer inserting `.try` before a call's parentheses.
+let f() -> Result<Integer, String> = Ok(3)
+
+main do
+  let n = 3
+  IO.printLine(n())
+  IO.printLine(f().try())
+  let pair = (1, 2)
+  IO.printLine(pair(0))
+end

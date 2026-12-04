@@ -1,0 +1,36 @@
+spec/block_scope_errors.kex:16:16: [KEXET-0146]: Error, undefined name: `thenName`
+   |
+16 |   IO.printLine(thenName)
+   |                ^^^^^^^^
+spec/block_scope_errors.kex:23:16: [KEXET-0146]: Error, undefined name: `elseName`
+   |
+23 |   IO.printLine(elseName)
+   |                ^^^^^^^^
+spec/block_scope_errors.kex:30:16: [KEXET-0146]: Error, undefined name: `elifName`
+   |
+30 |   IO.printLine(elifName)
+   |                ^^^^^^^^
+spec/block_scope_errors.kex:33:16: [KEXET-0146]: Error, undefined name: `inlineName`
+   |
+33 |   IO.printLine(inlineName)
+   |                ^^^^^^^^^^
+spec/block_scope_errors.kex:40:16: [KEXET-0146]: Error, undefined name: `whileName`
+   |
+40 |   IO.printLine(whileName)
+   |                ^^^^^^^^^
+spec/block_scope_errors.kex:47:16: [KEXET-0146]: Error, undefined name: `tryingName`
+   |
+47 |   IO.printLine(tryingName)
+   |                ^^^^^^^^^^
+spec/block_scope_errors.kex:54:16: [KEXET-0146]: Error, undefined name: `afterName`
+   |
+54 |   IO.printLine(afterName)
+   |                ^^^^^^^^^
+spec/block_scope_errors.kex:60:3: [KEXET-0158]: Error, undefined variable: `varName`
+   |
+60 |   varName = 9
+   |   ^^^^^^^^^^^
+spec/block_scope_errors.kex:61:16: [KEXET-0146]: Error, undefined name: `varName`
+   |
+61 |   IO.printLine(varName)
+   |                ^^^^^^^

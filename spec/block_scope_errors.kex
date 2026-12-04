@@ -1,0 +1,62 @@
+# kex: check-only
+# A `let` or `var` made inside a construct's body ends at its `end`
+# (kexhq/kex#999). The checker opened no scope for the bodies of `if`,
+# `elif`, `else`, `while`, `trying` and a `receive` timeout, so each name
+# below leaked past its `end`: the check passed, and the run failed with
+# "undefined variable". Every use after an `end` must be refused.
+#
+# The companion spec/block_scope_shadowing.kex shows the other half: a
+# binding inside each body may shadow an outer one, which leaves the outer
+# one as it was.
+
+main do
+  if 1 < 10
+    let thenName = 1
+  end
+  IO.printLine(thenName)
+
+  if 1 > 10
+    IO.printLine(0)
+  else
+    let elseName = 2
+  end
+  IO.printLine(elseName)
+
+  if 1 > 10
+    IO.printLine(0)
+  elif 1 < 10
+    let elifName = 3
+  end
+  IO.printLine(elifName)
+
+  if 1 < 10 then let inlineName = 4 end
+  IO.printLine(inlineName)
+
+  var once = true
+  while once do
+    let whileName = 5
+    once = false
+  end
+  IO.printLine(whileName)
+
+  trying do
+    let tryingName = 6
+  rescue
+    _ => IO.printLine(0)
+  end
+  IO.printLine(tryingName)
+
+  receive do
+    :never => IO.printLine(0)
+  after timeout: 0
+    let afterName = 7
+  end
+  IO.printLine(afterName)
+
+  # A `var` leaks the same way, and could then be reassigned.
+  if 1 < 10
+    var varName = 8
+  end
+  varName = 9
+  IO.printLine(varName)
+end

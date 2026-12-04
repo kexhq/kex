@@ -8830,6 +8830,14 @@ auto TypeChecker::checkMainBlock(const ast::MainBlock& block) -> void {
     m_declarationImports = std::move(savedDeclarationImports);
 }
 
+auto TypeChecker::inferScopedBody(const std::vector<ast::ExprPtr>& body, const TypePtr& expected)
+    -> TypePtr {
+    pushScope();
+    auto type = inferBody(body, expected);
+    popScope();
+    return type;
+}
+
 auto TypeChecker::inferBody(const std::vector<ast::ExprPtr>& body, const TypePtr& expected)
     -> TypePtr {
     TypePtr lastType = Type::voidType();
