@@ -136,7 +136,7 @@ describe("Integer.parse and Float.parse") do
     assert(Integer.parse("abc").error?)
     assert(Integer.parse("abc") == Error(NoDigits(0)))
     # `none?` is Optional's; a Result crosses over with optional.
-    assert(Integer.parse("abc").optional.none?)
+    assert(Integer.parse("abc").to(Optional).none?)
   end
 
   it("Integer.parse works in if let") do

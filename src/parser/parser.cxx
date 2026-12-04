@@ -2279,6 +2279,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                             auto ty = parseTypeExpr();
                             std::string head;
                             if (auto* tn = std::get_if<ast::TypeName>(&ty->kind)) {
+                                ty->namesType = true;
                                 if (!tn->parts.empty()) {
                                     head = tn->parts.back();
                                 }

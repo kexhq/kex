@@ -131,17 +131,16 @@ make Result<X, E> do
   # @return [X?] +Just+ of the +Ok+ value, or +None+
   #
   # @example
-  #   Ok(42).optional          # => Just(42)
-  #   Error("oops").optional   # => None
+  #   Ok(42).to(Optional)          # => Just(42)
+  #   Error("oops").to(Optional)   # => None
   #
   # @example Keeping only the values that parsed
   #   ["1", "x", "3"]
-  #     .map { |s| Integer.parse(s).optional }
+  #     .map { |s| Integer.parse(s).to(Optional) }
   #     .filter(~set?)
   #     .map { |o| o.or(0) }    # => [1, 3]
-  optional :> X?
-  let optional(@Ok(x)) = Just(x)
-  let optional(@Error(_)) = None
+  let to(@Ok(x), Optional) -> X? = Just(x)
+  let to(@Error(_), Optional) -> X? = None
 
   # Applies +f+ to the error and leaves a success alone; +map+ for the error
   # side.
@@ -157,7 +156,7 @@ make Result<X, E> do
   let mapError(@Error(e), f) = Error(f(e))
 
   # Returns the error wrapped in +Just+, or +None+ for a success; the
-  # counterpart of +optional+.
+  # counterpart of +to(Optional)+.
   #
   # @return [E?] the error, or +None+
   #
