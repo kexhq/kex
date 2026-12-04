@@ -49,6 +49,23 @@ auto inStandardLibrary(const std::string& path) -> bool {
     return false;
 }
 
+// Whether a declaration comes from a stdlib file merged into a program (a
+// walker or test run whose roots include the stdlib's): the stdlib's own,
+// never the program's.
+auto fromStandardLibrary(const SourceLocation& location) -> bool {
+    static std::mutex mutex;
+    static std::unordered_map<std::string, bool> known;
+    const std::string file(location.file);
+    if (file.empty()) {
+        return false;
+    }
+    std::lock_guard lock(mutex);
+    if (const auto found = known.find(file); found != known.end()) {
+        return found->second;
+    }
+    return known.emplace(file, inStandardLibrary(file)).first->second;
+}
+
 // Whether `file` declares a module named `name` inside another: a line
 // `module Name` or `capability Name`, indented or not.
 auto declaresNested(const std::string& file, const std::string& name) -> bool {
@@ -65,7 +82,7 @@ auto declaresNested(const std::string& file, const std::string& name) -> bool {
             }
             const auto rest = line.substr(start + keyword.size());
             const auto declared = rest.substr(0, rest.find_first_of(" \t\r"));
-            if (declared == name || lastSegment(declared) == name) {
+            if (declared == name || lastSegment(declared) == lastSegment(name)) {
                 return true;
             }
         }
@@ -90,7 +107,7 @@ auto declaredPaths(const ast::Program& program) -> std::unordered_set<std::strin
     };
     for (const auto& item : program.items) {
         if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-            module && *module) {
+            module && *module && !fromStandardLibrary((*module)->location)) {
             collect(collect, **module, "");
         }
     }
@@ -193,6 +210,10 @@ public:
 
     auto program(ast::Program& program) -> void {
         for (auto& item : program.items) {
+            if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                module && *module && fromStandardLibrary((*module)->location)) {
+                continue;
+            }
             std::visit([&](auto& node) { topLevel(node); }, item);
         }
     }
@@ -535,7 +556,13 @@ private:
     }
 
     auto topLevel(ast::ExportDecl& node) -> void {
+        const auto written = node.module.parts.empty() ? "" : node.module.parts.back();
         typeName(node.module, false);
+        // Re-exported under the name the program wrote (`MathKit.Prelude`),
+        // not the marked one.
+        if (!node.alias && !node.module.parts.empty() && node.module.parts.back() != written) {
+            node.alias = written;
+        }
     }
 
     auto topLevel(ast::MainBlock& node) -> void {
@@ -601,7 +628,8 @@ auto isStandardLibraryModule(const std::string& path) -> bool {
     }
     bool result = false;
     if (const auto found = Resolver(stdlibRoots()).resolve(path)) {
-        result = !found->enclosing || declaresNested(found->path, lastSegment(path));
+        // The file must declare it: prelude.kex, the manifest, is no module.
+        result = declaresNested(found->path, found->enclosing ? lastSegment(path) : path);
     }
     std::lock_guard lock(mutex);
     known.emplace(path, result);

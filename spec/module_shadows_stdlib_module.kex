@@ -12,6 +12,10 @@ module Bits do
   let and(a: Integer, b: Integer) -> Integer = a + b
 end
 
+module Kit do
+  export Bits, only: [and]
+end
+
 module Data.Set do
   let from(xs: [Integer]) -> Integer = xs.count
 
@@ -33,6 +37,7 @@ let shown(input: Parsing.Input) -> String = input.text
 main do
   IO.printLine(Console.label)
   IO.printLine(Bits.and(6, 3).to(String))
+  IO.printLine(Kit.Bits.and(1, 2).to(String))
   IO.printLine(Data.Set.from([1, 2, 2]).to(String))
   IO.printLine(Data.Set.Inner.depth.to(String))
   IO.printLine(shown(Parsing.input("own parsing")))
