@@ -12,8 +12,6 @@ map : Stream<A> -> (A -> B) -> Stream<B>
 
 map : String -> (Char -> A) -> [A]
 
-map : Validation<A, B> -> (A -> C) -> Validation<C, B>
-
 map : [A] -> (A -> B) -> [B]
 
 map : Enumerable -> (A -> B) -> [B]
@@ -36,8 +34,6 @@ map : Stream<A> -> (A -> B) -> Stream<B>
 
 map : String -> (Char -> A) -> [A]
 
-map : Validation<A, B> -> (A -> C) -> Validation<C, B>
-
 map : [A] -> (A -> B) -> [B]
 
 map : Enumerable -> (A -> B) -> [B]
@@ -59,8 +55,6 @@ map : Result<A, B> -> (A -> C) -> Result<C, B>
 map : Stream<A> -> (A -> B) -> Stream<B>
 
 map : String -> (Char -> A) -> [A]
-
-map : Validation<A, B> -> (A -> C) -> Validation<C, B>
 
 map : [A] -> (A -> B) -> [B]
 

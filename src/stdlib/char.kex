@@ -1,0 +1,159 @@
+# A single Unicode character.
+#
+# Character literals use single quotes (+'a'+), and +'a'+ is a different type
+# from the one-character string +"a"+. The predicates +digit?+, +alpha?+,
+# +space?+ and the rest classify a character; +codepoint+ and
+# +String.fromCodepoint+ convert to and from Unicode values.
+#
+#   "hello world".chars.count(~alpha?)   # => 10
+#   'a'.upperCase                        # => 'A'
+#   'a'.string                           # => "a"
+make Char do
+  # Returns this character as a one-character +String+.
+  #
+  # +to(String)+ also works but returns +String?+, like every +to+ conversion;
+  # +string+ cannot fail, so it returns the +String+ directly.
+  #
+  # @return [String] the character as text
+  #
+  # @example
+  #   'a'.string                 # => "a"
+  #   'a'.to(String)             # => Just("a")
+  #   "hi".chars.map(&.string)   # => ["h", "i"]
+  string :> String
+  let string = this.showValue
+
+  # Returns the upper-case form of this character, still as a +Char+.
+  #
+  # Characters with no upper-case form (digits, punctuation) are returned
+  # unchanged.
+  #
+  # @return [Char] the upper-case character
+  #
+  # @example
+  #   'a'.upperCase   # => 'A'
+  #   '1'.upperCase   # => '1'
+  upperCase :> Char
+  let upperCase = Kex.Intrinsic.String.upperCase(this)
+
+  # Returns the lower-case form of this character, still as a +Char+.
+  #
+  # Characters with no lower-case form are returned unchanged.
+  #
+  # @return [Char] the lower-case character
+  #
+  # @example
+  #   'A'.lowerCase   # => 'a'
+  #   '!'.lowerCase   # => '!'
+  lowerCase :> Char
+  let lowerCase = Kex.Intrinsic.String.lowerCase(this)
+
+  # Returns +true+ when the character is a decimal digit, +'0'+ through +'9'+.
+  #
+  # @return [Bool] +true+ for a decimal digit
+  #
+  # @example
+  #   '3'.digit?   # => true
+  #   'a'.digit?   # => false
+  #
+  # @example Validating that a field is all digits
+  #   "12345".chars.all?(~digit?)   # => true
+  digit? :> Bool
+  let digit? = Kex.Intrinsic.Char.is_digit(this)
+
+  # Returns +true+ when the character is a Unicode letter.
+  #
+  # @return [Bool] +true+ for a letter
+  #
+  # @example
+  #   'a'.alpha?   # => true
+  #   '1'.alpha?   # => false
+  #   ' '.alpha?   # => false
+  #
+  # @example Keeping only letters
+  #   "Hello, World!".filter(~alpha?)   # => "HelloWorld"
+  alpha? :> Bool
+  let alpha? = Kex.Intrinsic.Char.is_alpha(this)
+
+  # Returns +true+ when the character is a Unicode letter. The same as
+  # +alpha?+.
+  #
+  # @return [Bool] +true+ for a letter
+  #
+  # @example
+  #   'z'.letter?   # => true
+  #   '-'.letter?   # => false
+  letter? :> Bool
+  let letter? = Kex.Intrinsic.Char.is_letter(this)
+
+  # Returns +true+ when the character is upper case.
+  #
+  # Characters without case, such as digits and punctuation, return +false+.
+  #
+  # @return [Bool] +true+ for an upper-case letter
+  #
+  # @example
+  #   'A'.upper?   # => true
+  #   'a'.upper?   # => false
+  #   '1'.upper?   # => false
+  #
+  # @example Finding the first capital
+  #   "camelCaseName".findIndex(~upper?)   # => Just(5)
+  upper? :> Bool
+  let upper? = Kex.Intrinsic.Char.is_upper(this)
+
+  # Returns +true+ when the character is lower case.
+  #
+  # @return [Bool] +true+ for a lower-case letter
+  #
+  # @example
+  #   'a'.lower?   # => true
+  #   'A'.lower?   # => false
+  lower? :> Bool
+  let lower? = Kex.Intrinsic.Char.is_lower(this)
+
+  # Returns +true+ when the character is Unicode whitespace, such as a space,
+  # tab, newline or no-break space.
+  #
+  # @return [Bool] +true+ for whitespace
+  #
+  # @example
+  #   ' '.space?    # => true
+  #   '\t'.space?   # => true
+  #   'a'.space?    # => false
+  #
+  # @example Counting the spaces on a line
+  #   "one two  three".chars.count(~space?)   # => 3
+  space? :> Bool
+  let space? = Kex.Intrinsic.Char.is_space(this)
+
+  # Returns the character's Unicode codepoint.
+  #
+  # +String.fromCodepoint+ is the inverse.
+  #
+  # @return [Integer] the codepoint
+  #
+  # @example
+  #   'A'.codepoint   # => 65
+  #   'é'.codepoint   # => 233
+  #
+  # @example Converting a digit character to its value
+  #   '7'.codepoint - '0'.codepoint   # => 7
+  codepoint :> Integer
+  let codepoint = Kex.Intrinsic.Char.codepoint(this)
+
+  # Returns +true+ when the character falls inside +range+, endpoints
+  # included.
+  #
+  # @param range [Range<Char>] the inclusive character range
+  # @return [Bool] +true+ when the character is in range
+  #
+  # @example
+  #   'b'.in?('a'..'z')   # => true
+  #   'B'.in?('a'..'z')   # => false
+  #
+  # @example A hexadecimal-digit test
+  #   let hex?(c: Char) -> Bool = c.digit? || c.lowerCase.in?('a'..'f')
+  in? :> Range<Char> -> Bool
+  let in?(range) = range.contains?(this)
+end

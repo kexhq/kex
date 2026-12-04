@@ -1,0 +1,106 @@
+# Running one piece of work in another process and awaiting its result.
+#
+# +Task.start+ starts the work at once and returns a handle; +await+ collects
+# the answer:
+#
+#   let a = Task.start do expensiveThing(1) end
+#   let b = Task.start do expensiveThing(2) end
+#   (a.await, b.await)
+
+# A handle on work running in another process, whose result you can await.
+#
+# Created by +Task.start+.
+type Task<A>
+
+# Running work in another process and collecting the answer.
+module Task do
+  # Suspends the calling process for +duration+. A negative duration counts as
+  # zero.
+  #
+  # @param duration [Duration] how long to sleep
+  # @return [Void]
+  #
+  # @example
+  #   Task.sleep(500.millisecond)
+  sleep : Duration -> Void
+  foul sleep(duration) = Kex.Intrinsic.Task.sleep(duration)
+
+  # Suspends the calling process for +milliseconds+. The +Duration+ form above
+  # is the one to write; this one is kept for code that passes an Integer.
+  #
+  # @param milliseconds [Integer] how long to sleep, in milliseconds
+  # @return [Void]
+  sleep : Integer -> Void
+  foul sleep(milliseconds) = Kex.Intrinsic.Task.sleep(milliseconds)
+
+  # Runs +f+ in a new process and returns a handle on its result.
+  #
+  # The block starts at once. To run several pieces of work at the same time,
+  # start all the tasks first and await them afterwards.
+  #
+  # @param f [Block<X>] the work to run
+  # @return [Task] a handle on the result
+  #
+  # @example
+  #   let t = Task.start do 1 + 1 end
+  #   t.await   # => Ok(2)
+  #
+  # @example Two pieces of work at once
+  #   let a = Task.start do slowThing("a") end
+  #   let b = Task.start do slowThing("b") end
+  #   (a.await, b.await)
+  start : Block<X> -> Task<X>
+  foul start(f) = Kex.Intrinsic.Task.start(f)
+
+  # Waits for every task in +tasks+ and returns their results in the same
+  # order.
+  #
+  # Each result is a +Result+, as from +await+, so one failed task does not
+  # lose the others' results.
+  #
+  # @param tasks [[Task]] the tasks to wait for
+  # @return [[Result<X, Any>]] their results, in order
+  #
+  # @example
+  #   let tasks = [Task.start do 1 end, Task.start do 2 end]
+  #   Task.awaitAll(tasks)   # => [Ok(1), Ok(2)]
+  #
+  # @example Fanning work out over a list
+  #   let results = Task.awaitAll(paths.map { |p| Task.start do process(p) end })
+  awaitAll : [Task<X>] -> [Result<X, Any>]
+  foul awaitAll(tasks) = Kex.Intrinsic.Task.awaitAll(tasks)
+end
+
+make Task<X> do
+  # Waits for the task's result, with no time limit.
+  #
+  # @return [Result<X, Any>] the result or failure reason
+  #
+  # @example
+  #   Task.start do 1 + 1 end.await   # => Ok(2)
+  await :> Result<X, Any>
+  let await = Kex.Intrinsic.Process.await(this, :infinity)
+
+  # Waits for the task's result, giving up after +timeout+.
+  #
+  # Returns +Error(:timeout)+ if the task has not finished in time. The task
+  # keeps running.
+  #
+  # @param timeout [Duration] how long to wait
+  # @return [Result<X, Any>] the result or failure reason
+  #
+  # @example
+  #   let t = Task.start do Task.sleep(2.second) end
+  #   t.await(100.millisecond)   # => Error(:timeout)
+  await :> Duration -> Result<X, Any>
+  let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
+
+  # Waits for the task's result, giving up after +timeout+ milliseconds. The
+  # +Duration+ form above is the one to write; this one is kept for code that
+  # passes an Integer.
+  #
+  # @param timeout [Integer] how long to wait, in milliseconds
+  # @return [Result<X, Any>] the result or failure reason
+  await :> Integer -> Result<X, Any>
+  let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
+end

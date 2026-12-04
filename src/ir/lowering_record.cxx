@@ -177,6 +177,18 @@ auto Lowering::makeAccessors(
         if (definedFns.count(field) && definedFnArities.count(field + "/1")) {
             continue;
         }
+        // A zero-parameter foul function of this name is `field/1` on BEAM too,
+        // its context taking the receiver's place. When only imported records
+        // have the field, this unit has no reader to give up: the stdlib's
+        // `Kex.AST` record field `inlineReturn` collided with a program's own
+        // `foul inlineReturn()`.
+        if (topLevelFoulArities.count(field + "/0") &&
+            std::all_of(entries.begin(), entries.end(), [&](const FieldSlot& slot) {
+                return externalRecordNames.count(slot.record) &&
+                       !localTypeModules.count(slot.record);
+            })) {
+            continue;
+        }
 
         bool blocked = false;
         const auto* delegate = fieldAccessorDelegate(field, blocked);

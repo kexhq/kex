@@ -1,6 +1,5 @@
 #include "test.hxx"
 #include "../src/common/prelude_loader.hxx"
-#include "../src/common/prelude_tiers.hxx"
 #include "../src/module/resolver.hxx"
 
 #include <cstdlib>
@@ -57,6 +56,14 @@ int main() {
         fs::create_directories(base / "duplicate_manifest");
         std::ofstream(base / "duplicate_manifest/prelude.kex") << "using Good\nusing Good\n";
         std::ofstream(base / "duplicate_manifest/good.kex") << "module Good\n";
+        fs::create_directories(base / "tiered/nested");
+        std::ofstream(base / "tiered/z.kex") << "module Z\n";
+        std::ofstream(base / "tiered/a.kex") << "module A\n";
+        std::ofstream(base / "tiered/b.kex") << "module B\n";
+        std::ofstream(base / "tiered/nested/c.kex") << "module Nested.C\n";
+        std::ofstream(base / "tiered/prelude.kex") << "# The header.\n\n# Tier 0\nusing Z\n"
+                                                      "# within a tier\nusing A\n\n"
+                                                      "using B\n\n\n# Tier 2\nusing Nested.C\n";
     }
 
     describe("Module resolver", [&]() {
@@ -193,6 +200,8 @@ int main() {
             setenv("KEX_STDLIB_DIR", (base / "prelude").c_str(), 1);
 
             const auto files = kex::standardLibrarySourceFiles();
+            const auto root = kex::standardLibraryRoot();
+            const auto artifact = kex::standardLibraryArtifactSourceFiles();
 
             if (previous) {
                 setenv("KEX_STDLIB_DIR", previous->c_str(), 1);
@@ -203,53 +212,38 @@ int main() {
             assertEqual(files.size(), size_t{2});
             assertEqual(files[0], (base / "prelude/extra/deep.kex").string());
             assertEqual(files[1], (base / "prelude/optional.kex").string());
+
+            // The root is the manifest's directory, not a prelude file's.
+            assertTrue(root.has_value());
+            assertEqual(root->string(), (base / "prelude").string());
+            // A nested opt-in module is compiled into the artifact too.
+            const auto optIn = kex::optInStdlibSources(*root);
+            assertEqual(optIn.size(), size_t{2});
+            assertEqual(optIn[0], (base / "prelude/extra/deep.kex").string());
+            assertEqual(artifact.size(), size_t{4});
+            assertEqual(artifact[0], (base / "prelude/z.kex").string());
+            assertEqual(artifact[1], (base / "prelude/a.kex").string());
+            assertEqual(artifact[2], (base / "prelude/extra/deep.kex").string());
+            assertEqual(artifact[3], (base / "prelude/optional.kex").string());
         });
 
-        it("orders the complete stdlib manifest by compilation tier", [&]() {
-            std::vector<std::string> manifest;
-            auto add = [&](const auto& tier) {
-                for (const auto name : tier) {
-                    manifest.push_back((base / "manifest" / name).string());
-                }
-            };
-            add(kex::kPreludeTier3);
-            add(kex::kPreludeTier1);
-            add(kex::kPreludeTier0);
-            add(kex::kPreludeTier2);
+        it("reads compilation tiers from the manifest", [&]() {
+            const auto tiers = kex::preludeTiersFromRoot(base / "tiered");
+            assertEqual(tiers.size(), size_t{3});
+            assertEqual(tiers[0].size(), size_t{2});
+            assertEqual(tiers[0][0], (base / "tiered/z.kex").string());
+            assertEqual(tiers[0][1], (base / "tiered/a.kex").string());
+            assertEqual(tiers[1].size(), size_t{1});
+            assertEqual(tiers[1][0], (base / "tiered/b.kex").string());
+            assertEqual(tiers[2].size(), size_t{1});
+            assertEqual(tiers[2][0], (base / "tiered/nested/c.kex").string());
 
-            auto ordered = kex::orderPreludeSourcesByTier(manifest);
-            assertEqual(
-                ordered.size(), kex::kPreludeTier0.size() + kex::kPreludeTier1.size() +
-                                    kex::kPreludeTier2.size() + kex::kPreludeTier3.size());
-            assertEqual(fs::path(ordered.front()).filename().string(), std::string("algebra.kex"));
-            // Tier 0 comes first, in its declared order — checked against that
-            // declaration rather than a literal index, so adding a tier-0
-            // source does not need this line edited to stay meaningful.
-            for (size_t i = 0; i < kex::kPreludeTier0.size(); i++) {
-                assertEqual(
-                    fs::path(ordered[i]).filename().string(), std::string(kex::kPreludeTier0[i]));
-            }
-            assertEqual(
-                fs::path(ordered.back()).filename().string(),
-                std::string(kex::kPreludeTier3.back()));
-
-            const auto groups = kex::groupPreludeSourcesByTier(manifest);
-            assertEqual(groups[0].size(), kex::kPreludeTier0.size());
-            assertEqual(groups[1].size(), kex::kPreludeTier1.size());
-            assertEqual(groups[2].size(), kex::kPreludeTier2.size());
-            assertEqual(groups[3].size(), kex::kPreludeTier3.size());
-            assertEqual(
-                fs::path(groups[2].back()).filename().string(), std::string("file_handle.kex"));
-
-            manifest.push_back((base / "manifest/undeclared.kex").string());
-            bool rejected = false;
-            try {
-                (void)kex::orderPreludeSourcesByTier(manifest);
-            } catch (const std::runtime_error& error) {
-                rejected =
-                    std::string(error.what()).find("no compilation tier") != std::string::npos;
-            }
-            assertTrue(rejected, "undeclared stdlib source should be rejected");
+            // Manifest order is the compilation order: nothing reorders it.
+            const auto files = kex::preludeFilesFromRoot(base / "tiered");
+            assertEqual(files.size(), size_t{4});
+            assertEqual(files[0], (base / "tiered/z.kex").string());
+            assertEqual(files[2], (base / "tiered/b.kex").string());
+            assertEqual(files[3], (base / "tiered/nested/c.kex").string());
         });
 
         it("rejects malformed prelude manifest entries", [&]() {

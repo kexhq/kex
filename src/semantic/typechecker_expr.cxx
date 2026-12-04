@@ -4219,7 +4219,7 @@ auto TypeChecker::warnDivisionByZero(const ast::Expr& expr) -> void {
             {{"operator", binary->op == TokenType::Slash ? "/" : "%"}});
         return;
     }
-    // Integer's own `div`, `modulo` and `divmod` (src/stdlib/number.kex).
+    // Integer's own `div`, `modulo` and `divmod` (src/stdlib/integer.kex).
     const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
     if (!call || (call->method != "div" && call->method != "modulo" && call->method != "divmod") ||
         call->args.size() != 1 || !call->namedArgs.empty() || call->block ||
@@ -7599,15 +7599,22 @@ auto TypeChecker::checkCallCore(
     });
     // A bare call this program declares nothing for names a function a
     // `using` brought in from a unit compiled apart (`regex(...)` under
-    // `using Regex`): that module's, whichever overload runs.
+    // `using Regex`): that module's, whichever overload runs. Only a function
+    // that takes this many arguments claims the call: `scan(text, re)` under
+    // `using Template` is String's `scan` from Regex, called bare, not
+    // `Template.scan`, which takes one.
     if (!isMethodCall && !userSignatures && callExpr && !kex::mangle::hasScope(name) &&
         (std::holds_alternative<ast::FunctionCall>(callExpr->kind) ||
          std::holds_alternative<ast::TaggedLiteral>(callExpr->kind))) {
+        const auto takesArity = [&](const Signature& signature) {
+            const auto required = signature.requiredParams.value_or(signature.params.size());
+            return argTypes.size() >= required && argTypes.size() <= signature.params.size();
+        };
         std::set<std::string> modules;
         for (const auto* function : importedFunctions) {
             const auto module = m_importedInterfaces->modules.find(function->sourceModule);
             if (!function->isReceiverMethod && !function->sourceModule.empty() &&
-                module != m_importedInterfaces->modules.end() &&
+                takesArity(function->signature) && module != m_importedInterfaces->modules.end() &&
                 moduleMemberImported(function->sourceModule, name, true)) {
                 modules.insert(function->sourceModule);
             }
@@ -8490,8 +8497,13 @@ auto TypeChecker::checkCallCore(
     // meaningfully checked against any signature here — reporting a
     // mismatch against the wrong (imported or unrelated) candidate would be
     // actively misleading, so bail out rather than guess.
+    //
+    // In a trait's default, though, `This` is the default's own type, `this`
+    // has it, and a generic parameter takes it like any type: bailing out
+    // there left `others.reduce(this) { ... }` undecided, which the checker
+    // passed and the BEAM could not lower.
     for (const auto& argType : argTypes) {
-        if (isThisPlaceholder(argType) && !answeredByRequirement) {
+        if (isThisPlaceholder(argType) && !answeredByRequirement && !m_currentTrait) {
             return Type::unknown();
         }
     }
@@ -9103,7 +9115,7 @@ auto TypeChecker::checkCallCore(
     // no reason to believe in. Without the preference the winner was whichever
     // sorted first, so `let show(x) = x.to(String)` answered `String` — the
     // result of units.kex's `to(measure: Measure, String)` — where the general
-    // `to(value, String)` in optional.kex says `String?`.
+    // `to(value, String)` in conversion.kex says `String?`.
     if (isMethodCall && fullMatches.size() > 1 && !argTypes.empty()) {
         const auto receiver = resolve(argTypes[0]);
         if (std::holds_alternative<TypeVar>(receiver->kind) ||

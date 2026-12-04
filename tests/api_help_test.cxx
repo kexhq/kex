@@ -262,6 +262,19 @@ int main() {
             assertTrue(has(frame, "or `using Net.HTTP.WebSocket` to use it bare"));
             assertFalse(has(frame, "web_socket"));
         });
+
+        // A file named for none of the modules it declares is still named by
+        // what it declares, not by its path.
+        it("names the declared module when the path names none", [&]() {
+            kex::help::ApiIndex index;
+            index.addSource(
+                "tools/misc_helpers.kex",
+                "module Toolbox\n\n# A tool.\nrecord Wrench do\n  size : Integer = 0\nend\n",
+                "tools.misc_helpers");
+            const auto wrench = topic(index, "Toolbox.Wrench");
+            assertTrue(has(wrench, "or `using Toolbox` to use it bare"));
+            assertFalse(has(wrench, "misc_helpers"));
+        });
     });
 
     describe("kex -s", [&]() {

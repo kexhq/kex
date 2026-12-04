@@ -8,7 +8,6 @@
 #include "../common/mangle.hxx"
 #include "../compiled/expand.hxx"
 #include "../common/prelude_loader.hxx"
-#include "../common/prelude_tiers.hxx"
 #include "../common/digest.hxx"
 #include "../common/file_io.hxx"
 #include "../cache/cache.hxx"
@@ -900,11 +899,12 @@ auto sizedIntegerRange(const std::string& name) -> std::optional<std::pair<mpz_c
 }
 
 // The walker's prelude, and what one check of the whole stdlib decided about
-// it. The program is the prelude's declarations in file order, as the walker
-// runs them. The check reads them in BEAM's order instead (the prelude by
-// tier, then the opt-in modules beside it, checkedPreludeSources), lent into
-// a program of its own and given back, so its HIR answers for the nodes the
-// walker runs. A check that finds an error answers nothing.
+// it. The program is the prelude's declarations in manifest order, as the
+// walker runs them. The check reads them as BEAM's build does: the prelude,
+// then every opt-in module under the stdlib root, nested ones included. The
+// prelude's are lent into a program of its own for it and given back, so its
+// HIR answers for the nodes the walker runs. A check that finds an error
+// answers nothing.
 struct CheckedPrelude {
     const ast::Program* program = nullptr;
     const hir::Program* checked = nullptr;
@@ -920,13 +920,10 @@ auto heldLocation(const ast::TopLevelItem& item) -> std::string_view {
 
 auto checkPrelude(ast::Program& prelude, const std::vector<std::string>& files)
     -> const hir::Program* {
-    std::vector<std::string> ordered;
-    try {
-        ordered = kex::orderPreludeSourcesByTier(files);
-    } catch (const std::exception&) {
-        return nullptr;
-    }
-    if (ordered.empty()) {
+    // Manifest order is the compilation order: the tiers one after another.
+    const auto& ordered = files;
+    const auto root = kex::standardLibraryRoot();
+    if (ordered.empty() || !root) {
         return nullptr;
     }
     // Kept for the process: the HIR points into it.
@@ -940,8 +937,7 @@ auto checkPrelude(ast::Program& prelude, const std::vector<std::string>& files)
             }
         }
     }
-    for (const auto& file :
-         kex::optInStdlibSources(std::filesystem::path(ordered.front()).parent_path())) {
+    for (const auto& file : kex::optInStdlibSources(*root)) {
         std::ifstream in(file);
         std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         Lexer lex(std::move(src), file);
@@ -1029,8 +1025,39 @@ auto Evaluator::loadPrelude() -> void {
     // Read after the program's own: prelude functions run on what the
     // checker decided about them, as BEAM's prelude is lowered with it.
     m_programs.setBase(prelude.checked);
+    // Traits, and the make blocks that give them their defaults, run first: a
+    // make block that implements a trait copies the trait's defaults as it
+    // runs (execMakeDef), so `make Enumerable` has to be in place before
+    // `make String, implement: Enumerable`. The manifest orders the prelude
+    // for compiling; this order used to come from it only by chance, and
+    // `"hello".count { ... }` reached String's `count` once it changed.
+    std::unordered_set<std::string> traits;
     for (const auto& item : prelude.program->items) {
-        execTopLevel(item);
+        if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item);
+            trait && *trait) {
+            traits.insert((*trait)->name);
+        }
+    }
+    const auto first = [&](const ast::TopLevelItem& item) {
+        if (std::holds_alternative<std::unique_ptr<ast::TraitDef>>(item)) {
+            return true;
+        }
+        const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&item);
+        if (!make || !*make || !(*make)->target) {
+            return false;
+        }
+        const auto* named = std::get_if<ast::TypeName>(&(*make)->target->kind);
+        return named && !named->parts.empty() && traits.contains(named->parts.back());
+    };
+    for (const auto& item : prelude.program->items) {
+        if (first(item)) {
+            execTopLevel(item);
+        }
+    }
+    for (const auto& item : prelude.program->items) {
+        if (!first(item)) {
+            execTopLevel(item);
+        }
     }
     m_preludeLoaded = true;
 }
@@ -5432,6 +5459,19 @@ auto Evaluator::callFunction(
             }
         }
     }
+    // A bare function that cannot take this many arguments does not claim
+    // the call, as in the checker: under `using Regex` and `using Template`,
+    // `scan(text, re)` is String's `scan` called bare, not `Template.scan`,
+    // which takes one.
+    if (val && !args.empty() && namedArgs.empty() && !kex::mangle::hasScope(name) &&
+        rejectsArity(lookupName, val, args.size())) {
+        if (auto methodName = resolveMethodName(args[0], name, &args); methodName != name) {
+            if (auto method = m_env->get(methodName)) {
+                lookupName = std::move(methodName);
+                val = method;
+            }
+        }
+    }
     // Bare UFCS (`map(xs, f)`) is equivalent to receiver syntax
     // (`xs.map(f)`). Once a public native alias is removed, route the call to
     // the source-owned receiver method selected from argument zero.
@@ -5691,6 +5731,49 @@ auto Evaluator::moduleSupplyingNamedClause(
         }
     }
     return std::nullopt;
+}
+
+auto Evaluator::rejectsArity(
+    const std::string& lookupName, const ValuePtr& value, size_t count) const -> bool {
+    auto found = m_functionDefs.find(lookupName);
+    // A bare name a `using` imported is filed under its module: one of the
+    // keys ending in the name, bound to this very function. The keys for a
+    // name are collected once, so a call does not walk every definition.
+    if (found == m_functionDefs.end() && !kex::mangle::hasScope(lookupName)) {
+        if (m_importedDefKeysFor != m_functionDefs.size()) {
+            m_importedDefKeys.clear();
+            for (const auto& [key, _] : m_functionDefs) {
+                if (kex::mangle::hasScope(key)) {
+                    m_importedDefKeys[kex::mangle::memberOf(key)].push_back(key);
+                }
+            }
+            m_importedDefKeysFor = m_functionDefs.size();
+        }
+        if (auto keys = m_importedDefKeys.find(lookupName); keys != m_importedDefKeys.end()) {
+            for (const auto& key : keys->second) {
+                if (m_env->get(key) == value) {
+                    found = m_functionDefs.find(key);
+                    break;
+                }
+            }
+        }
+    }
+    if (found == m_functionDefs.end() || found->second.empty()) {
+        return false;
+    }
+    bool anyClause = false;
+    for (const auto* def : found->second) {
+        for (const auto& clause : def->clauses) {
+            anyClause = true;
+            const auto required = static_cast<size_t>(std::count_if(
+                clause.params.begin(), clause.params.end(),
+                [](const ast::Param& param) { return !param.defaultValue; }));
+            if (count >= required && count <= clause.params.size()) {
+                return false;
+            }
+        }
+    }
+    return anyClause;
 }
 
 auto Evaluator::receiverArgumentOffset(

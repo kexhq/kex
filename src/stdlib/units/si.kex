@@ -89,18 +89,6 @@ make SIUnit, implement: Unit do
   let symbol(@Coulomb) = "C"
 end
 
-make UnitDefinition, implement: Unit do
-  let factor = @conversionFactor
-  let kind = @dimension
-  let symbol = @notation
-end
-
-make Measure do
-  let factor -> Float = @unit.factor
-  let kind -> Atom = @unit.kind
-  let symbol -> String = @unit.symbol
-end
-
 # Returns +value+ metres as a +Measure+.
 #
 # @param value [Number] the quantity

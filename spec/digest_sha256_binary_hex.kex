@@ -1,0 +1,13 @@
+# `Digest.sha256` answered a hex String for a String but the raw digest bytes
+# for a Binary (#852). Both now answer the same 64-character lowercase hex
+# String, as `fileSha256` already did.
+
+using Digest
+
+main do
+  let bytes = Binary.fromBytes([104, 105])
+  IO.printLine(Digest.sha256(bytes))
+  IO.printLine(Digest.sha256(bytes) == Digest.sha256("hi"))
+  IO.printLine(Digest.sha256(Binary.fromBytes([])) == Digest.sha256(""))
+  IO.printLine(Digest.sha256("abc".to(Binary).or(Binary.fromBytes([]))).count)
+end

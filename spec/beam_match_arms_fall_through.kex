@@ -1,0 +1,63 @@
+# Three shapes the skill guide teaches that the BEAM once got wrong:
+# alternatives in one arm, a record pattern whose field does not match,
+# and a trait default that hands `this` to a generic function.
+record User do
+  name : String
+  age : Integer
+end
+
+let describeNumber(n: Integer) -> String do
+  match n do
+    0            => "zero"
+    1, 2, 3      => "small"
+    n when n < 0 => "negative"
+    _            => "large"
+  end
+end
+
+let greeting(user: User) -> String do
+  match user do
+    { name: "root" } => "hello, admin"
+    { name, age }    => "hello, ${name} (${age})"
+  end
+end
+
+let roleOf(user: User) -> String do
+  if let { name: "root" } = user
+    "admin"
+  else
+    "user"
+  end
+end
+
+trait Mergeable do
+  merge :> This -> This
+
+  let mergeAll(others: [This]) -> This do
+    others.reduce(this) { |sum, other| sum.merge(other) }
+  end
+end
+
+record Money do
+  cents : Integer = 0
+end
+
+make Money, implement: Mergeable do
+  let merge(other) = New { cents: @cents + other.cents }
+end
+
+main do
+  IO.printLine([0, 1, 2, 3, 4, -9].map { |n| describeNumber(n) })
+  let picked = (1..6).map do |n|
+    match n do
+      2, 4, 6 => "even"
+      _       => "odd"
+    end
+  end
+  IO.printLine(picked)
+  IO.printLine(greeting(User { name: "root", age: 1 }))
+  IO.printLine(greeting(User { name: "Ada", age: 36 }))
+  IO.printLine("${roleOf(User { name: "root", age: 1 })} ${roleOf(User { name: "Ada", age: 36 })}")
+  let total = Money { cents: 5 }.mergeAll([Money { cents: 10 }, Money { cents: 20 }])
+  IO.printLine(total.cents)
+end

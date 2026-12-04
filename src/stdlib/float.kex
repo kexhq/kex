@@ -1,0 +1,157 @@
+# Double-precision floating-point numbers.
+#
+# A Kex +Float+ is always finite. An operation that would produce +NaN+ or
+# +Infinity+ raises, so there is no +nan?+ to check for.
+#
+# +Float+ and +Integer+ compare and sort together; see +Integer+.
+#
+#   3.7.floor      # => 3
+#   3.7.round      # => 4
+#   (-3.7).toInteger  # => -3   (truncates toward zero)
+make Float do
+  # Returns the magnitude of the float, discarding its sign.
+  #
+  # @return [Float] the absolute value
+  #
+  # @example
+  #   (-3.14).abs   # => 3.14
+  #   3.14.abs      # => 3.14
+  #
+  # @example An approximate-equality test
+  #   (a - b).abs < 0.0001
+  abs :> Float
+  let abs = Kex.Intrinsic.Number.abs(this)
+
+  # Returns the square root. Raises for a negative float.
+  #
+  # @return [Float] the square root
+  #
+  # @example
+  #   25.0.sqrt   # => 5.0
+  #   2.0.sqrt    # => 1.4142135623730951
+  sqrt :> Float
+  let sqrt = Kex.Intrinsic.Number.sqrt(this)
+
+  # Returns +true+ when the float falls inside +range+, endpoints included.
+  #
+  # @param range [Range<Float>] the inclusive range
+  # @return [Bool] +true+ when the float is in range
+  #
+  # @example
+  #   0.75.in?(0.0..1.0)   # => true
+  #   1.5.in?(0.0..1.0)    # => false
+  in? :> Range<Float> -> Bool
+  let in?(range) = range.contains?(this)
+
+  # Returns the largest integer not greater than the float. It rounds toward
+  # negative infinity, so for negative values it differs from +toInteger+.
+  #
+  # @return [Integer] the floor
+  #
+  # @example
+  #   3.7.floor      # => 3
+  #   3.2.floor      # => 3
+  #   (-3.2).floor   # => -4
+  floor :> Integer
+  let floor = Kex.Intrinsic.Number.floor(this)
+
+  # Returns the smallest integer not less than the float.
+  #
+  # @return [Integer] the ceiling
+  #
+  # @example
+  #   3.2.ceil       # => 4
+  #   3.0.ceil       # => 3
+  #   (-3.7).ceil    # => -3
+  #
+  # @example How many pages of a fixed size a list needs
+  #   (items.count.to(Float).or(0.0) / 20.0).ceil
+  ceil :> Integer
+  let ceil = Kex.Intrinsic.Number.ceil(this)
+
+  # Returns the nearest integer, with halves rounding away from zero.
+  #
+  # @return [Integer] the rounded value
+  #
+  # @example
+  #   3.2.round    # => 3
+  #   3.5.round    # => 4
+  #   3.7.round    # => 4
+  round :> Integer
+  let round = Kex.Intrinsic.Number.round(this)
+
+  # Drops the fractional part and returns an +Integer+. For negative values
+  # this differs from +floor+.
+  #
+  # @return [Integer] the truncated value
+  #
+  # @example
+  #   3.7.toInteger      # => 3
+  #   (-3.7).toInteger   # => -3   (floor would give -4)
+  toInteger :> Integer
+  let toInteger = Kex.Intrinsic.Number.toInteger(this)
+
+  # Returns +true+ for zero.
+  #
+  # @example
+  #   2.5.zero?   # => false
+  zero? :> Bool
+  let zero? = this == 0.0
+
+  # Returns +true+ when the number is greater than zero.
+  #
+  # @example
+  #   2.5.positive?   # => true
+  positive? :> Bool
+  let positive? = this > 0.0
+
+  # Returns +true+ when the number is less than zero.
+  #
+  # @example
+  #   2.5.negative?   # => false
+  negative? :> Bool
+  let negative? = this < 0.0
+end
+
+# Reading floating-point numbers out of text.
+module Float do
+  # Parses +text+ as a float: an optional sign, digits, an optional decimal
+  # part after a +.+, and an optional exponent (+e3+, +E-2+). A whole number
+  # parses too: +"5"+ gives +5.0+. For text written with a culture's
+  # separators, see +Culture+'s +parse(Float, text)+.
+  #
+  # @param text [String] the text to read
+  # @return [Result<Float, ParseError<Float>>] the float, or why not
+  #
+  # @example
+  #   Float.parse("3.5")       # => Ok(3.5)
+  #   Float.parse("1e3")       # => Ok(1000.0)
+  #   Float.parse("12.5kg")    # => Error(Trailing(12.5, "kg"))
+  #   Float.parse("1e999")     # => Error(OutOfRange)
+  let parse(text: String) -> Result<Float, ParseError<Float>> do
+    # Canonical text converts directly: only the rest is scanned.
+    match Kex.Intrinsic.Float.fromDigits(text) do
+      Just(value) => Ok(value)
+      None => Number.readNumber(text, '.', None, 10, true) { |digits, tail| Kex.Intrinsic.Float.fromDigits(digits + tail) }
+    end
+  end
+
+  # The largest finite +Float+.
+  #
+  # Kex has no float infinity, so this is the starting value for a running
+  # minimum.
+  #
+  # @return [Float] 1.7976931348623157e308
+  #
+  # @example
+  #   let smallest = readings.reduce(Float.MAX) { |low, x| x < low then x else low }
+  MAX : Float
+  let MAX = 1.7976931348623157e308
+
+  # The most negative finite +Float+, +-Float.MAX+. Some languages use MIN
+  # for the smallest positive float; Kex does not.
+  #
+  # @return [Float] -1.7976931348623157e308
+  MIN : Float
+  let MIN = -1.7976931348623157e308
+end

@@ -48,10 +48,10 @@ describe "Binary" do
     assert(Binary.fromBytes([255]).to(String) == None)
   end
 
-  it "hashes binary to raw binary" do
+  it "hashes binary to the same hex digest as a string" do
     let data = "abc".to(Binary).try
     assert(Digest.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    assert(Digest.sha256(data).hex == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert(Digest.sha256(data) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
   end
 
 

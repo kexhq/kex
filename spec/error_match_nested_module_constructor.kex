@@ -1,0 +1,41 @@
+# kex: check-only
+# A nested pattern on a sum type declared in a module is checked for
+# exhaustiveness like any other. Its constructors stay out of the bare-name
+# tables, so the check found no owner for them and gave up on the whole match,
+# letting a missing arm through to a run-time crash (found by
+# `make fuzz-metamorphic` dropping the CopyFailed arm of
+# spec/fs_error_reasons.kex). `ReadFailed` is also the top-level `ReadError`'s
+# nullary constructor; under `using FS` the two-payload one is FS.FileError's.
+using FS
+
+module Shapes do
+  type Shape = Circle(Integer) | Square(Integer) | Tri(Integer, Integer)
+end
+
+using Shapes
+
+let why(result: Result<Integer, FileError>) -> String do
+  match result do
+    Ok(_) => "ok"
+    Error(OpenFailed(_, reason)) => "OpenFailed ${reason}"
+    Error(ReadFailed(_, reason)) => "ReadFailed ${reason}"
+    Error(WriteFailed(_, reason)) => "WriteFailed ${reason}"
+    Error(CreateFailed(_, reason)) => "CreateFailed ${reason}"
+    Error(DeleteFailed(_, reason)) => "DeleteFailed ${reason}"
+    Error(RenameFailed(_, _, reason)) => "RenameFailed ${reason}"
+    Error(ModeFailed(_, reason)) => "ModeFailed ${reason}"
+    Error(InvalidUtf8(_, offset)) => "InvalidUtf8 ${offset}"
+  end
+end
+
+let area(shape: Shape?) -> Integer do
+  match shape do
+    None => 0
+    Just(Circle(r)) => 3 * r * r
+    Just(Square(side)) => side * side
+  end
+end
+
+main do
+  IO.printLine("unreached")
+end

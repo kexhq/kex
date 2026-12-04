@@ -34,11 +34,19 @@ auto Lowering::lowerIfLet(
             subst[name] = name;
         }
         auto thenP = wrapAnonymousRecordPattern(sv, *rp, lowerThen());
+        auto test = anonymousRecordTest(sv, *rp);
+        if (anonymousRecordCanMiss(*rp)) {
+            // `if let { name: "root" } = user`: a field that does not match
+            // takes the else branch, as the walker does.
+            test = matchBool(
+                std::move(test),
+                wrapAnonymousRecordPattern(sv, *rp, litBool(true), []() { return litBool(false); }),
+                litBool(false));
+        }
         subst = snap;
         auto elseP = lowerElse();
         return makeLet(
-            sv, std::move(subj),
-            matchBool(anonymousRecordTest(sv, *rp), std::move(thenP), std::move(elseP)));
+            sv, std::move(subj), matchBool(std::move(test), std::move(thenP), std::move(elseP)));
     }
     auto pat = lowerPattern(n.letPattern);
     auto thenP = lowerThen();
@@ -126,9 +134,15 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
                 subst[name] = name;
             }
             auto test = anonymousRecordTest(sv, *anon);
-            if (cl.guard) {
+            // A field that does not match (`{ name: "root" }` given "Ada")
+            // moves on to the next arm, as the walker does, rather than
+            // raising "pattern mismatch" from the body.
+            if (cl.guard || anonymousRecordCanMiss(*anon)) {
                 test = matchBool(
-                    std::move(test), wrapAnonymousRecordPattern(sv, *anon, lower(*cl.guard)),
+                    std::move(test),
+                    wrapAnonymousRecordPattern(
+                        sv, *anon, cl.guard ? lower(*cl.guard) : litBool(true),
+                        []() { return litBool(false); }),
                     litBool(false));
             }
             mc.guard = std::move(test);
@@ -137,15 +151,20 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
             cls.push_back(std::move(mc));
             continue;
         }
+        // `1, 2, 3 => ...` lists alternatives for the one subject: each
+        // becomes its own clause with the arm's guard and body, since a
+        // Core Erlang clause holds one pattern per subject.
         for (const auto& p : cl.patterns) {
-            mc.patterns.push_back(lowerPattern(p));
+            MatchClause alt;
+            alt.patterns.push_back(lowerPattern(p));
+            // `when` guards lower as ordinary expressions; the `guards` pass
+            // moves the predicate out of BEAM guard position into a nested
+            // match.
+            alt.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
+            alt.body = lower(cl.body);
+            subst = snap;
+            cls.push_back(std::move(alt));
         }
-        // `when` guards lower as ordinary expressions; the `guards` pass moves
-        // the predicate out of BEAM guard position into a nested match.
-        mc.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
-        mc.body = lower(cl.body);
-        subst = snap;
-        cls.push_back(std::move(mc));
     }
     auto e = sourceMatch(std::move(subjects), std::move(cls));
     if (letWrap) {
@@ -624,14 +643,15 @@ auto Lowering::lowerLoopBodyFrom(
         std::vector<MatchClause> cls;
         for (const auto& cl : me->clauses) {
             auto snap = subst;
-            MatchClause mcx;
+            // One clause per alternative, as in lowerMatch.
             for (const auto& p : cl.patterns) {
+                MatchClause mcx;
                 mcx.patterns.push_back(lowerPattern(p));
+                mcx.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
+                mcx.body = lowerLoopArmU(cl.body, loopFn, mutVars, armEnd);
+                subst = snap;
+                cls.push_back(std::move(mcx));
             }
-            mcx.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
-            mcx.body = lowerLoopArmU(cl.body, loopFn, mutVars, armEnd);
-            subst = snap;
-            cls.push_back(std::move(mcx));
         }
         return sourceMatch(std::move(subjects), std::move(cls));
     }

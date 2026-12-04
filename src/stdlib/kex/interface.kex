@@ -1,0 +1,17 @@
+# Reading the typed public surface of a compiled Kex module.
+module Kex.Interface do
+  # Reads the typed public interface stored in a compiled Kex module. Returns
+  # +None+ when the file does not exist, is not a +.beam+ file, or has no
+  # interface chunk.
+  #
+  # The term is a tree of tuples, lists, atoms, integers and strings, read
+  # with pattern matching and +Tuple.items+.
+  #
+  # @param path [FS.FilePath] the compiled .beam file to read
+  # @return [Any?] the decoded interface term, or +None+
+  #
+  # @example
+  #   Kex.Interface.read("build/runtime/beam/kex_prelude.beam")
+  read : FS.FilePath -> Any?
+  let read(path) = Kex.Intrinsic.Interface.read(path)
+end
