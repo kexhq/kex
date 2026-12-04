@@ -1,5 +1,6 @@
 -module(kex_intrinsic_uri).
 -export([parse/1, fromIRI/1, normalize/1, resolve/2, scheme/1, host/1, query/1,
+         port/1, path/1, pathSegments/1, fragment/1, userinfo/1,
          components/1, resolvedParts/2, composed/1, queryParse/1, queryEncode/1, formFrom/1, formParse/1, formEncode/1,
          idnaHost/1, redacted/1]).
 
@@ -9,7 +10,7 @@ parse(Text) when is_binary(Text) ->
     case check_text(Text) of
         ok -> case components(Text) of
             {ok, _} -> {'Ok', {'URI.URI', Text}};
-            {error, Kind, Message} -> uri_error(Kind, Message)
+            {error, Kind, Message, Position} -> uri_error(Kind, Message, Position)
         end;
         Error -> Error
     end.
@@ -35,16 +36,16 @@ check_bytes(<<_, Rest/binary>>, I) -> check_bytes(Rest, I + 1).
 %% check for check and kind for kind, so both backends accept the same texts
 %% and report the same parts: {ok, #{scheme, authority, userinfo, host, port,
 %% path, query, fragment}}, each a binary or undefined (path a binary), or
-%% {error, Kind, Message}. uri_string:parse is not used for this: it
-%% accepts a space and any port, rejects IP literals the
-%% walker accepts (`[fe80::1%25eth0]`, `[v1.fe]`), and reports a rejection by
-%% returning {error, _, _} rather than by raising.
+%% {error, Kind, Message, Position}, Position the byte offset of the problem.
+%% uri_string:parse is not used for this: it accepts a space and any port,
+%% rejects IP literals the walker accepts (`[fe80::1%25eth0]`, `[v1.fe]`), and
+%% reports a rejection by returning {error, _, _} rather than by raising.
 components(Text) ->
     case ascii(Text) andalso check_bytes(Text, 0) =:= ok of
-        false -> {error, 'InvalidSyntax', <<"malformed URI reference">>};
+        false -> {error, 'InvalidSyntax', <<"malformed URI reference">>, 0};
         true ->
             try {ok, read_components(Text)}
-            catch throw:{uri_rejected, Kind, Message} -> {error, Kind, Message}
+            catch throw:{uri_rejected, Kind, Message, Position} -> {error, Kind, Message, Position}
             end
     end.
 
@@ -73,7 +74,7 @@ read_components(Text) ->
             %% (`file:///etc`): only a URL needs a host.
             AuthorityEnd = min(find(Text, $/, Start + 2), End),
             Authority = binary:part(Text, Start + 2, AuthorityEnd - Start - 2),
-            {UserInfo, Host, Port} = host_port(Authority),
+            {UserInfo, Host, Port} = host_port(Authority, Start + 2),
             Parts#{authority => Authority, userinfo => UserInfo, host => Host, port => Port,
                    path => binary:part(Text, AuthorityEnd, End - AuthorityEnd)};
         _ -> Parts
@@ -87,49 +88,60 @@ find(Text, Char, From) ->
         _ -> Size
     end.
 
+%% A scheme starts with a letter; the position of an error is the first
+%% character that breaks that, as on the walker.
 scheme_of(<<First, Rest/binary>> = Scheme) ->
-    (alpha(First) andalso lists:all(fun scheme_char/1, binary_to_list(Rest)))
-        orelse reject_syntax(),
+    alpha(First) orelse reject_scheme(0),
+    scheme_rest(Rest, 1),
     Scheme;
-scheme_of(<<>>) -> reject_syntax().
+scheme_of(<<>>) -> reject_scheme(0).
+
+scheme_rest(<<>>, _) -> ok;
+scheme_rest(<<C, Rest/binary>>, At) ->
+    scheme_char(C) orelse reject_scheme(At),
+    scheme_rest(Rest, At + 1).
 
 scheme_char(C) -> alpha(C) orelse (C >= $0 andalso C =< $9) orelse C =:= $+ orelse
                   C =:= $- orelse C =:= $..
 alpha(C) -> (C >= $a andalso C =< $z) orelse (C >= $A andalso C =< $Z).
 
 %% An authority names a host, which may be empty, an IP literal keeps its
-%% brackets, and a port is a number from 0 to 65535, kept as written.
-host_port(Authority) ->
-    {UserInfo, HostPort} = case binary:matches(Authority, <<"@">>) of
-        [] -> {undefined, Authority};
+%% brackets, and a port is a number from 0 to 65535, kept as written. Offset
+%% is where the authority starts in the text, for the position of an error.
+host_port(Authority, Offset) ->
+    {UserInfo, HostPort, HostStart} = case binary:matches(Authority, <<"@">>) of
+        [] -> {undefined, Authority, Offset};
         Ats -> {At, 1} = lists:last(Ats),
                {binary:part(Authority, 0, At),
-                binary:part(Authority, At + 1, byte_size(Authority) - At - 1)}
+                binary:part(Authority, At + 1, byte_size(Authority) - At - 1),
+                Offset + At + 1}
     end,
-    {Host, Port} = split_port(HostPort),
+    {Host, Port} = split_port(HostPort, HostStart),
+    %% The port follows the last `:` of the host and port.
+    PortStart = Offset + byte_size(Authority) - byte_size(Port),
     case Port of
         <<>> ->
-            (HostPort =:= <<>> orelse binary:last(HostPort) =/= $:) orelse reject_port(),
+            (HostPort =:= <<>> orelse binary:last(HostPort) =/= $:) orelse reject_port(PortStart),
             {UserInfo, Host, undefined};
         _ ->
             lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Port))
-                orelse reject_port(),
-            binary_to_integer(Port) =< 65535 orelse reject_port(),
+                orelse reject_port(PortStart),
+            binary_to_integer(Port) =< 65535 orelse reject_port(PortStart),
             {UserInfo, Host, Port}
     end.
 
-split_port(<<"[", _/binary>> = HostPort) ->
+split_port(<<"[", _/binary>> = HostPort, HostStart) ->
     case binary:match(HostPort, <<"]">>) of
-        nomatch -> reject_authority();
+        nomatch -> reject_authority(HostStart);
         {Close, 1} ->
             Host = binary:part(HostPort, 0, Close + 1),
             case binary:part(HostPort, Close + 1, byte_size(HostPort) - Close - 1) of
                 <<>> -> {Host, <<>>};
                 <<$:, Port/binary>> -> {Host, Port};
-                _ -> reject_authority()
+                _ -> reject_authority(HostStart + Close + 1)
             end
     end;
-split_port(HostPort) ->
+split_port(HostPort, HostStart) ->
     {Host, Port} = case binary:matches(HostPort, <<":">>) of
         [] -> {HostPort, <<>>};
         Colons -> {At, 1} = lists:last(Colons),
@@ -137,13 +149,17 @@ split_port(HostPort) ->
                    binary:part(HostPort, At + 1, byte_size(HostPort) - At - 1)}
     end,
     %% Only an IP literal in brackets may hold a colon: `http://::1/` is no host.
-    binary:match(Host, <<":">>) =:= nomatch orelse reject_authority(),
-    {Host, Port}.
+    case binary:match(Host, <<":">>) of
+        nomatch -> {Host, Port};
+        {ColonAt, 1} -> reject_authority(HostStart + ColonAt)
+    end.
 
-reject_syntax() -> throw({uri_rejected, 'InvalidSyntax', <<"malformed URI reference">>}).
-reject_authority() -> throw({uri_rejected, 'InvalidAuthority', <<"invalid URI authority">>}).
-reject_port() ->
-    throw({uri_rejected, 'InvalidPort', <<"URI port must be a number from 0 to 65535">>}).
+reject_scheme(At) -> throw({uri_rejected, 'InvalidSyntax', <<"invalid URI scheme">>, At}).
+reject_authority(At) ->
+    throw({uri_rejected, 'InvalidAuthority', <<"invalid URI authority">>, At}).
+reject_port(At) ->
+    throw({uri_rejected, 'InvalidPort', <<"URI port must be a number from 0 to 65535">>, At}).
+
 
 fromIRI(Text) when is_binary(Text) ->
     try
@@ -154,7 +170,7 @@ fromIRI(Text) when is_binary(Text) ->
         ASCII = iri_to_uri(unicode:characters_to_nfc_binary(Text)),
         case components(ASCII) of
             {ok, _} -> {'Ok', {'URI.URI', ASCII}};
-            {error, _, _} -> uri_error('InvalidSyntax', <<"malformed IRI reference">>)
+            {error, _, _, _} -> uri_error('InvalidSyntax', <<"malformed IRI reference">>)
         end
     catch _:_ -> uri_error('InvalidSyntax', <<"malformed IRI reference">>) end.
 
@@ -256,6 +272,39 @@ query(Value) ->
     case components(source(Value)) of
         {ok, #{query := Q}} when is_binary(Q) ->
             case queryParse(Q) of {'Ok', V} -> {'Just', V}; _ -> 'None' end;
+        _ -> 'None'
+    end.
+
+%% The parts as written, as the walker reads them.
+port(Value) ->
+    case components(source(Value)) of
+        {ok, #{port := Port}} when is_binary(Port) -> {'Just', binary_to_integer(Port)};
+        _ -> 'None'
+    end.
+
+path(Value) ->
+    case components(source(Value)) of
+        {ok, #{path := Path}} -> Path;
+        _ -> <<>>
+    end.
+
+%% The path split at each `/`, a leading one dropped, and each segment
+%% decoded; a segment whose escapes are not UTF-8 text stays as written.
+pathSegments(Value) ->
+    case path(Value) of
+        <<>> -> [];
+        Path ->
+            Relative = case Path of <<"/", Rest/binary>> -> Rest; _ -> Path end,
+            [try decode(Segment, false) catch _:_ -> Segment end
+             || Segment <- binary:split(Relative, <<"/">>, [global])]
+    end.
+
+fragment(Value) -> optional_part(fragment, Value).
+userinfo(Value) -> optional_part(userinfo, Value).
+
+optional_part(Key, Value) ->
+    case components(source(Value)) of
+        {ok, #{Key := Part}} when is_binary(Part) -> {'Just', Part};
         _ -> 'None'
     end.
 
