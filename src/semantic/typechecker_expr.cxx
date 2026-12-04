@@ -1172,7 +1172,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 pushScope();
                 pushImport(std::move(selection));
-                auto bodyType = inferBody(node.body);
+                auto bodyType = inferScopedBody(node.body);
                 popScope();
                 return bodyType;
             } else if constexpr (std::is_same_v<T, ast::TryExpr>) {
@@ -1200,7 +1200,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 auto outerTryBelowBlock = m_tryBelowBlock;
                 m_tryingBlockDepth = m_blockDepth;
                 m_tryBelowBlock = 0;
-                auto bodyType = inferBody(node.body);
+                auto bodyType = inferScopedBody(node.body);
                 // A body that exits the function hands nothing to the `trying`
                 // expression, so it must not be compared against the rescue arms.
                 auto result = resolve(alwaysReturns(node.body) ? Type::never() : bodyType);
@@ -3208,15 +3208,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 // A branch that exits the function produces nothing for the
                 // conditional to agree with, so it must not drive the result type.
-                auto branchBodyType = [this](const std::vector<ast::ExprPtr>& body) {
-                    auto inferred = inferBody(body);
+                // Each branch has a scope of its own (#999); the `if let`
+                // then-branch shares the one its pattern binds into.
+                auto branchBodyType = [this](const std::vector<ast::ExprPtr>& body, bool scoped) {
+                    auto inferred = scoped ? inferScopedBody(body) : inferBody(body);
                     return alwaysReturns(body) ? Type::never() : inferred;
                 };
                 const auto valueOf = [&](const std::vector<ast::ExprPtr>& body) {
                     return !body.empty() && body.back() ? body.back()->location : expr.location;
                 };
                 std::vector<Branch> branches;
-                branches.push_back({branchBodyType(node.thenBody), valueOf(node.thenBody)});
+                branches.push_back(
+                    {branchBodyType(node.thenBody, !node.letPattern), valueOf(node.thenBody)});
                 if (node.letPattern) {
                     popScope();
                 }
@@ -3224,10 +3227,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (cond) {
                         checkCondition(*cond, diag::Code::ElifConditionNotBool);
                     }
-                    branches.push_back({branchBodyType(body), valueOf(body)});
+                    branches.push_back({branchBodyType(body, true), valueOf(body)});
                 }
                 if (node.elseBody) {
-                    branches.push_back({branchBodyType(*node.elseBody), valueOf(*node.elseBody)});
+                    branches.push_back(
+                        {branchBodyType(*node.elseBody, true), valueOf(*node.elseBody)});
                 }
                 // With no `else` the conditional has no value (#809): it may
                 // produce nothing at all, so it cannot hand its then-branch's type
@@ -3351,7 +3355,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                 }
                 if (node.afterBody && *node.afterBody) {
+                    pushScope();
                     auto after = resolve(inferExpr(**node.afterBody));
+                    popScope();
                     if (std::holds_alternative<UnknownType>(resolve(resultType)->kind)) {
                         resultType = after;
                     }
@@ -3454,9 +3460,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::func(std::move(paramTypes), resultType);
             } else if constexpr (std::is_same_v<T, ast::SpawnExpr>) {
-                pushScope();
-                inferBody(node.body);
-                popScope();
+                inferScopedBody(node.body);
                 // Process<Msg> — Msg is a fresh TypeVar that unification resolves
                 // against the declared return-type annotation (e.g. -> Process<Counter>).
                 return Type::named("Process", {freshTypeVar()});
@@ -3472,7 +3476,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (node.condition) {
                     checkCondition(*node.condition, diag::Code::WhileConditionNotBool);
                 }
-                inferBody(node.body);
+                inferScopedBody(node.body);
                 return Type::voidType();
             } else if constexpr (std::is_same_v<T, ast::RecordConstruction>) {
                 // Check each value against the field's DECLARED type. Without
@@ -7214,6 +7218,27 @@ auto TypeChecker::checkCallCore(
                 auto result = freshTypeVar();
                 unifyVar(var->id, Type::func(argTypes, result));
                 return result;
+            }
+            // A binding that holds a value no call applies to: `let n = 3`
+            // then `n()`, or `f().try()`, which the parser reads as
+            // `let _chainN = f().try; _chainN()`. Nothing else in scope takes
+            // the call, so it fell through and was accepted, and both
+            // backends then failed on it (`badfun`).
+            const auto& kind = resolvedLocal->kind;
+            if (std::holds_alternative<PrimitiveType>(kind) ||
+                std::holds_alternative<SizedIntType>(kind) ||
+                std::holds_alternative<SizedFloatType>(kind) ||
+                std::holds_alternative<TupleType>(kind) || std::holds_alternative<ListType>(kind) ||
+                std::holds_alternative<MapType>(kind) ||
+                std::holds_alternative<OptionalType>(kind) ||
+                std::holds_alternative<RecordType>(kind)) {
+                const bool chained = name.starts_with("_chain");
+                error(
+                    diag::Code::ValueCalledLikeFunction, loc,
+                    {{"what",
+                      chained ? std::string("the value before `(`") : "`" + sourceName(name) + "`"},
+                     {"type", typeToString(resolvedLocal)}});
+                return Type::unknown();
             }
         }
     }

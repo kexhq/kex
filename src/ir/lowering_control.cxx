@@ -250,6 +250,39 @@ auto Lowering::lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr {
 // blocks passed to calls, but no other lambda. These become the loop's
 // threaded state.
 
+// A body's own statements, in order. A name a `let` or `var` there declares
+// is that body's from then on: reassigning it is no mutation of the outer
+// name it shadows, which would otherwise be threaded out and replaced by the
+// inner value (kexhq/kex#999). Every body goes through here: an `if` arm, a
+// `while` or `loop` body, a block passed to a call.
+void Lowering::collectBodyMutated(
+    const std::vector<ast::ExprPtr>& body, std::unordered_set<std::string>& out) {
+    std::unordered_set<std::string> declared;
+    for (const auto& s : body) {
+        std::unordered_set<std::string> found;
+        collectMutated(s, found);
+        for (const auto& name : found) {
+            if (!declared.count(name)) {
+                out.insert(name);
+            }
+        }
+        if (!s) {
+            continue;
+        }
+        const ast::PatternPtr* pattern = nullptr;
+        if (const auto* letDecl = std::get_if<ast::LetExpr>(&s->kind)) {
+            pattern = &letDecl->pattern;
+        } else if (const auto* varDecl = std::get_if<ast::VarExpr>(&s->kind)) {
+            pattern = &varDecl->pattern;
+        }
+        if (pattern && *pattern) {
+            if (const auto* named = std::get_if<ast::VarPattern>(&(*pattern)->kind)) {
+                declared.insert(named->name);
+            }
+        }
+    }
+}
+
 void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::string>& out) {
     if (!e) {
         return;
@@ -263,9 +296,7 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
                 return;
             }
             std::unordered_set<std::string> inner;
-            for (const auto& s : lambda->body) {
-                collectMutated(s, inner);
-            }
+            collectBodyMutated(lambda->body, inner);
             for (const auto& p : lambda->params) {
                 inner.erase(p.name);
             }
@@ -277,6 +308,9 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
         if (call.block) {
             block(*call.block);
         }
+    };
+    const auto collectBody = [&](const std::vector<ast::ExprPtr>& body) {
+        collectBodyMutated(body, out);
     };
     std::visit(
         [&](const auto& nn) {
@@ -293,18 +327,12 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
             } else if constexpr (std::is_same_v<T, ast::FunctionCall>) {
                 collectPassedBlocks(nn, out);
             } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
-                for (auto& s : nn.thenBody) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.thenBody);
                 if (nn.elseBody) {
-                    for (auto& s : *nn.elseBody) {
-                        collectMutated(s, out);
-                    }
+                    collectBody(*nn.elseBody);
                 }
                 for (auto& [c, b] : nn.elifs) {
-                    for (auto& s : b) {
-                        collectMutated(s, out);
-                    }
+                    collectBody(b);
                 }
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 for (auto& cl : nn.clauses) {
@@ -318,31 +346,19 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
                     collectMutated(*nn.afterBody, out);
                 }
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
-                for (auto& s : nn.body) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.body);
             } else if constexpr (std::is_same_v<T, ast::LoopExpr>) {
-                for (auto& s : nn.body) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.body);
             } else if constexpr (std::is_same_v<T, ast::WhileExpr>) {
-                for (auto& s : nn.body) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.body);
             } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
-                for (auto& s : nn.body) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.body);
                 for (auto& cl : nn.rescue.clauses) {
                     collectMutated(cl.body, out);
                 }
-                for (auto& s : nn.rescue.catchAllBody) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.rescue.catchAllBody);
             } else if constexpr (std::is_same_v<T, ast::WithExpr>) {
-                for (auto& s : nn.body) {
-                    collectMutated(s, out);
-                }
+                collectBody(nn.body);
             }
         },
         e->kind);
@@ -358,9 +374,7 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
 auto Lowering::requireNoOuterMutation(const std::vector<ast::ExprPtr>& body, const char* what)
     -> void {
     std::unordered_set<std::string> mset;
-    for (const auto& s : body) {
-        collectMutated(s, mset);
-    }
+    collectBodyMutated(body, mset);
     for (const auto& v : mset) {
         if (subst.count(v)) {
             throw LowerError(diag::Code::ExpressionCannotAssign, {{"keyword", what}, {"name", v}});
@@ -900,9 +914,7 @@ auto Lowering::lowerLoopCore(
     const std::function<ExprPtr()>& mkRest,
     const std::optional<std::string>* counterVar) -> ExprPtr {
     std::unordered_set<std::string> mset;
-    for (const auto& s : loopBody) {
-        collectMutated(s, mset);
-    }
+    collectBodyMutated(loopBody, mset);
     std::vector<std::string> mutVars;
     for (const auto& v : mset) {
         if (subst.count(v)) {
