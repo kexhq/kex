@@ -1,0 +1,8 @@
+spec/error_match_nested_module_constructor.kex:18:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) Error(CopyFailed(_, _, _))
+   |
+18 |   match result do
+   |   ^^^^^^^^^^^^^^^
+spec/error_match_nested_module_constructor.kex:32:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) Just(Tri(_, _))
+   |
+32 |   match shape do
+   |   ^^^^^^^^^^^^^^
