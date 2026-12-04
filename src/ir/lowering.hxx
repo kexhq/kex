@@ -686,6 +686,11 @@ struct Lowering {
 
     // ---- Loops ------------------------------------------------------------
     void collectMutated(const ast::ExprPtr& e, std::unordered_set<std::string>& out);
+    // A body's statements, in order: a name a `let` or `var` there declares
+    // is the body's own from then on, so reassigning it mutates nothing
+    // outside.
+    void
+    collectBodyMutated(const std::vector<ast::ExprPtr>& body, std::unordered_set<std::string>& out);
     // Assignments nested in a statement's plainly evaluated positions (call
     // arguments, operands, literals), bound ahead of it into `binds`; each
     // node then lowers as its bound name. Returns the (name, SSA name) the
