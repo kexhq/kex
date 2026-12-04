@@ -133,7 +133,7 @@ module Date do
   #   Date.parse("2026-02-30")                     # => Error(InvalidDate(2026, 2, 30))
   let parse(text: String) -> Result<Date, TimeError> do
     let negative = text.startsWith?("-")
-    let parts = (negative then text.drop(1) else text).split("-", -1)
+    let parts = (negative then text.drop(1) else text).split("-")
     return Error(InvalidFormat(text)) if parts.count != 3
     # At least four year digits (a wider year renders as-is, so it parses
     # back); exactly two for the month and the day.

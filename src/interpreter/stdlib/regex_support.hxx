@@ -18,17 +18,20 @@ namespace kex::interpreter::regexsupport {
 // True when `value` is a compiled `Regex` (the record carrying its source).
 auto isRegex(const ValuePtr& value) -> bool;
 
-// Splits `subject` on a Regex, with Ruby's limit semantics. Returns nullopt
-// when `regex` isn't a Regex or the build has no PCRE2.
-auto split(const std::string& subject, const ValuePtr& regex, int64_t limit)
+// Splits `subject` on a Regex. Every field is kept, empty ones at the ends
+// included, and capture groups are interleaved between the fields. A positive
+// `limit` caps the field count, leaving the rest unsplit in the last field;
+// zero or negative means no cap. `trim` drops every empty field, and an empty
+// field does not count toward `limit`. Returns nullopt when `regex` isn't a
+// Regex or the build has no PCRE2.
+auto split(const std::string& subject, const ValuePtr& regex, int64_t limit, bool trim)
     -> std::optional<std::vector<ValuePtr>>;
 
-// Splits `subject` on a literal separator with the same Ruby rules as the
-// Regex form: "" gives no fields, trailing empty fields are dropped unless
-// `limit` is non-zero, a positive `limit` caps the field count, and an empty
-// separator splits into characters. Defined in string.cxx; `Regex.split`
-// takes a String separator too, so both entry points answer alike.
-auto splitLiteral(const std::string& subject, const std::string& sep, int64_t limit)
+// Splits `subject` on a literal separator with the same rules as the Regex
+// form: "" is one empty field, and an empty separator splits into characters.
+// Defined in string.cxx; `Regex.split` takes a String separator too, so both
+// entry points answer alike.
+auto splitLiteral(const std::string& subject, const std::string& sep, int64_t limit, bool trim)
     -> std::vector<ValuePtr>;
 
 } // namespace kex::interpreter::regexsupport

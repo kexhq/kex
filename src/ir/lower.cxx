@@ -1330,6 +1330,19 @@ auto lowerProgram(
                 def.clauses.push_back(std::move(fallback));
             }
             mod.functions.push_back(std::move(def));
+            // A name only this owner answers for has no collision dispatcher
+            // to route the bare `name/arity` to `name/Owner`, yet a call from
+            // another module names the bare function: String's
+            // `split(sep, limit: Integer)` and `split(sep, trim: Bool)` left
+            // `kex_prelude:split/3` undefined. Give the bare name the same
+            // dispatcher.
+            const bool bareTaken =
+                std::any_of(mod.functions.begin(), mod.functions.end(), [&](const FunDef& fn) {
+                    return fn.name == name && fn.arity == dispatchArity;
+                });
+            if (!L.collidingMethods.count(name) && !bareTaken) {
+                mod.functions.push_back(L.makeArgumentDispatcher(name, dispatchArity, dispatched));
+            }
             continue;
         }
         std::string fallbackModule;

@@ -7,10 +7,12 @@
 # +String+, while +first+ and +last+ return a +Char+. Use +chars+ to get a
 # +[Char]+.
 #
-# Every String function works on codepoints, on both backends: +count+,
-# +at+, +indexOf+, +contains?+, +split+ and +replace+ all see an +e+ followed
-# by a combining accent as two characters. Only +graphemeCount+
-# counts what a reader sees as one character.
+# Every String function works on codepoints (Unicode scalar values), as in
+# Ruby, and on both backends alike: +count+, +at+, +chars+, +indexOf+,
+# +contains?+, +split+, +replace+ and +reverse+ all see an +e+ followed by a
+# combining accent as two characters, and +"\r\n"+ as two. Only +graphemes+
+# and +graphemeCount+ work on extended grapheme clusters, the characters a
+# reader sees.
 #
 #   let line = "  Hello, World  "
 #   line.trim.lowerCase.split(", ")   # => ["hello", "world"]
@@ -410,7 +412,7 @@ make String, implement: Enumerable<Char> do
   #   "aaaa".occurrences("aa")     # => 2
   #   "hello".occurrences("xyz")   # => 0
   occurrences :> String -> Integer
-  let occurrences(sub) = sub.empty? || this.empty? then 0 else this.split(sub, -1).count - 1
+  let occurrences(sub) = sub.empty? then 0 else this.split(sub).count - 1
 
   # Returns the number of characters. The same as +count+.
   #
@@ -443,6 +445,26 @@ make String, implement: Enumerable<Char> do
   #   e.graphemeCount   # => 1 (one character on screen)
   graphemeCount :> Integer
   let graphemeCount = Kex.Intrinsic.String.graphemeCount(this)
+
+  # Splits the string into its user-perceived characters: extended grapheme
+  # clusters (Unicode UAX #29), each as a string.
+  #
+  # This is the one String function that does not work on codepoints. A
+  # letter with a combining mark, an emoji built from several codepoints and
+  # +"\r\n"+ are each one grapheme. +graphemes.count+ is +graphemeCount+.
+  #
+  # @return [[String]] the grapheme clusters, in order
+  #
+  # @example
+  #   "hi".graphemes       # => ["h", "i"]
+  #   "a\r\nb".graphemes   # => ["a", "\r\n", "b"]
+  #
+  # @example A base character plus a combining mark stays together
+  #   let e = "e" + String.fromCodepoint(0x301).or("")
+  #   e.chars.count       # => 2
+  #   e.graphemes.count   # => 1
+  graphemes :> [String]
+  let graphemes = Kex.Intrinsic.String.graphemes(this)
 
   # Returns +true+ when the string has no characters.
   #
@@ -588,12 +610,12 @@ make String, implement: Enumerable<Char> do
   byteSize :> Integer
   let byteSize = Kex.Intrinsic.String.byteSize(this)
 
-  # Splits the string into words, on runs of whitespace, as Ruby's bare
-  # +split+ does.
+  # Splits the string into words, on runs of whitespace.
   #
-  # Leading and trailing whitespace is ignored, so no word is empty.
-  # Whitespace is what +Char.space?+ and +trim+ call whitespace. Use +chars+
-  # for the characters, or +split("")+ for them as one-character strings.
+  # Leading and trailing whitespace is ignored, so no word is empty: this is
+  # +split(" ", trim: true)+ for every kind of whitespace. Whitespace is what
+  # +Char.space?+ and +trim+ call whitespace. Use +chars+ for the characters,
+  # or +split("")+ for them as one-character strings.
   #
   # @return [[String]] the words, in order
   #
@@ -609,14 +631,16 @@ make String, implement: Enumerable<Char> do
   # Splits the string on every occurrence of +sep+, which may be a literal
   # string or a +Regex+.
   #
-  # It follows Ruby's rules for both kinds of separator. Empty fields at the
-  # start and in the middle are kept, empty fields at the end are dropped,
-  # and the empty string has no fields at all. An empty +sep+ splits into
-  # characters. Pass a limit, as in +split(sep, -1)+, to keep the trailing
-  # empty fields.
+  # Every field is kept, the empty ones included, for both kinds of
+  # separator: +n+ separators always give +n + 1+ fields, so +"a,b,,"+ gives
+  # four and the empty string gives one empty field, as Elixir's
+  # +String.split+ does. +split(sep, trim: true)+ drops every empty field
+  # instead, and +split(sep, limit)+ gives at most +limit+ fields. An empty
+  # +sep+ splits into characters, and the text of a +Regex+'s capture groups
+  # is included between the fields.
   #
   # @param sep [String | Regex] the separator to split on
-  # @return [[String]] the parts, in order
+  # @return [[String]] the fields, in order
   #
   # @example Splitting a delimited line
   #   "a,b,c".split(",")     # => ["a", "b", "c"]
@@ -625,33 +649,55 @@ make String, implement: Enumerable<Char> do
   # @example Splitting on a pattern (needs +using Regex+)
   #   "a1b22c".split(re`[0-9]+`)   # => ["a", "b", "c"]
   #
-  # @example Empty fields at the end are dropped
-  #   ",a,,".split(",")   # => ["", "a"]
-  #   "".split(",")       # => []
-  #   "abc".split("")     # => ["a", "b", "c"]
-  split :> (String | Regex) -> [String]
-  let split(sep) = Kex.Intrinsic.String.split(this, sep)
-
-  # Splits the string on +sep+ with a limit on the fields, as Ruby's
-  # +split(sep, limit)+ does.
+  # @example Every field is kept, unless +trim+ drops the empty ones
+  #   ",a,,".split(",")               # => ["", "a", "", ""]
+  #   ",a,,".split(",", trim: true)   # => ["a"]
+  #   "".split(",")                   # => [""]
+  #   "abc".split("")                 # => ["a", "b", "c"]
   #
-  # A positive +limit+ gives at most that many fields, and the last one holds
-  # the rest of the string unsplit. A negative +limit+ splits everywhere and
-  # keeps the trailing empty fields, which +split(sep)+ drops. A +limit+ of
-  # zero is +split(sep)+.
+  # @example Splitting off the first field only
+  #   "a,b,c".split(",", 2)       # => ["a", "b,c"]
+  #   "--name=".split("=", 2)     # => ["--name", ""]
+  split :> (String | Regex) -> [String]
+  let split(sep) = Kex.Intrinsic.String.split(this, sep, 0, false)
+
+  # Splits the string on +sep+ into at most +limit+ fields, the last one
+  # holding the rest of the string unsplit. Every field is kept, as
+  # +split(sep)+ keeps them; a +limit+ of zero or less means no limit.
   #
   # @param sep [String | Regex] the separator to split on
-  # @param limit [Integer] the most fields to return, or negative for no limit
-  # @return [[String]] the parts, in order
+  # @param limit [Integer] the most fields to return
+  # @return [[String]] the fields, in order
   #
   # @example
-  #   "a,b,c".split(",", 2)    # => ["a", "b,c"]
-  #   "a,b,,".split(",", -1)   # => ["a", "b", "", ""]
+  #   "a,b,c".split(",", 2)   # => ["a", "b,c"]
+  let split(sep: String | Regex, limit: Integer) -> [String] = Kex.Intrinsic.String.split(this, sep, limit, false)
+
+  # Splits the string on +sep+, dropping every empty field when +trim+ is
+  # +true+. Name the argument: +s.split(",", trim: true)+.
   #
-  # @example Keeping an option value that may be empty
-  #   "--name=".split("=", 2)   # => ["--name", ""]
-  split :> (String | Regex) -> Integer -> [String]
-  let split(sep, limit) = Kex.Intrinsic.String.split(this, sep, limit)
+  # @param sep [String | Regex] the separator to split on
+  # @param trim [Bool] drop the empty fields
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   ",a,,b,".split(",", trim: true)   # => ["a", "b"]
+  let split(sep: String | Regex, trim: Bool) -> [String] = Kex.Intrinsic.String.split(this, sep, 0, trim)
+
+  # Splits the string on +sep+ into at most +limit+ fields, dropping every
+  # empty field when +trim+ is +true+; a dropped field does not count toward
+  # +limit+.
+  #
+  # @param sep [String | Regex] the separator to split on
+  # @param limit [Integer] the most fields to return, or zero for no limit
+  # @param trim [Bool] drop the empty fields
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   ",,a,b".split(",", 2, trim: true)   # => ["a", "b"]
+  let split(sep: String | Regex, limit: Integer, trim: Bool) -> [String] do
+    Kex.Intrinsic.String.split(this, sep, limit, trim)
+  end
 
   # Splits the string into lines on +\n+.
   #
@@ -675,7 +721,7 @@ make String, implement: Enumerable<Char> do
   #   end
   lines :> [String]
   let lines do
-    let parts = this.split("\n", -1).map { |part| part.removeSuffix("\r") }
+    let parts = this.split("\n").map { |part| part.removeSuffix("\r") }
     match parts.last do
       Just("") => parts.take(parts.count - 1)
       _        => parts

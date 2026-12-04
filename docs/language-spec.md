@@ -2104,8 +2104,10 @@ String implements `Enumerable` (over characters) and `Blankable`.
 | `chars` | `-> [Char]` | List of characters |
 | `rest` | `-> String` | All but first char |
 | `split` | `-> [String]` | Split on runs of whitespace |
-| `split(sep)` | `-> [String]` | Split on a separator, dropping trailing empty fields |
-| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; negative keeps trailing empty fields |
+| `split(sep)` | `-> [String]` | Split on a separator, keeping every field (empty ones included) |
+| `split(sep, trim: true)` | `-> [String]` | Split on a separator, dropping the empty fields |
+| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; zero means no limit |
+| `graphemes` | `-> [String]` | Extended grapheme clusters (every other function works on codepoints) |
 | `trim` | `-> String` | Strip leading/trailing whitespace |
 | `upperCase` | `-> String` | Uppercase |
 | `lowerCase` | `-> String` | Lowercase |

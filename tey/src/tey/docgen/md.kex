@@ -45,7 +45,7 @@ module Tey.Docgen.Md do
 
   # Parses a Markdown document. Windows line endings are accepted.
   let parseDocument(text: String) -> Document do
-    let (front, body) = splitFrontmatter(text.replace("\r\n", "\n").split("\n", -1))
+    let (front, body) = splitFrontmatter(text.replace("\r\n", "\n").split("\n"))
     return Document { frontmatter: front, blocks: parseBlocks(body) }
   end
 
@@ -352,7 +352,7 @@ module Tey.Docgen.Md do
     let t = line.trim
     let inner = t.startsWith?("|") then t.drop(1) else t
     let core = inner.endsWith?("|") then inner.take(inner.count - 1) else inner
-    return core.split("|", -1).map { |cell| cell.trim }
+    return core.split("|").map { |cell| cell.trim }
   end
 
   # --- paragraphs --------------------------------------------------------

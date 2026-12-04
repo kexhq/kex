@@ -16,9 +16,10 @@ namespace {
 // `PCRE2_UTF | PCRE2_UCP` — the same options regex.cxx pins for every other
 // pattern, so a grapheme cluster here is the same one PCRE2/Erlang's `re`
 // agree on elsewhere. `\r\n`, a base character with combining marks, and an
-// emoji-plus-modifier sequence each count as one; `.chars.count` (codepoints)
-// would count each of those as more than one.
-auto graphemeClusterCount(const std::string& text) -> int64_t {
+// emoji-plus-modifier sequence each make one cluster; `.chars` (codepoints)
+// would give more than one for each of those. Backs both `graphemes` and
+// `graphemeCount`, so the two always agree.
+auto graphemeClusters(const std::string& text) -> std::vector<std::string> {
     static pcre2_code* pattern = [] {
         int errorCode = 0;
         PCRE2_SIZE errorOffset = 0;
@@ -26,15 +27,18 @@ auto graphemeClusterCount(const std::string& text) -> int64_t {
             reinterpret_cast<PCRE2_SPTR>("\\X"), 2, PCRE2_UTF | PCRE2_UCP, &errorCode, &errorOffset,
             nullptr);
     }();
+    std::vector<std::string> clusters;
     // No PCRE2 build lacks `\X` support; this is defensive, not reachable.
     if (!pattern) {
-        return static_cast<int64_t>(utf8::length(text));
+        for (auto cp : utf8::decode(text)) {
+            clusters.push_back(utf8::encode(cp));
+        }
+        return clusters;
     }
 
     pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(pattern, nullptr);
-    int64_t count = 0;
     PCRE2_SIZE offset = 0;
-    while (offset <= text.size()) {
+    while (offset < text.size()) {
         const int rc = pcre2_match(
             pattern, reinterpret_cast<PCRE2_SPTR>(text.data()), text.size(), offset, 0, matchData,
             nullptr);
@@ -42,22 +46,28 @@ auto graphemeClusterCount(const std::string& text) -> int64_t {
             break;
         }
         const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData);
-        ++count;
-        offset = ovector[1] > offset ? ovector[1] : offset + 1;
+        const PCRE2_SIZE end = ovector[1] > offset ? ovector[1] : offset + 1;
+        clusters.push_back(text.substr(offset, end - offset));
+        offset = end;
     }
     pcre2_match_data_free(matchData);
-    return count;
+    return clusters;
 }
 
 } // namespace
 
-auto regexsupport::splitLiteral(const std::string& subject, const std::string& sep, int64_t limit)
+auto regexsupport::splitLiteral(
+    const std::string& subject, const std::string& sep, int64_t limit, bool trim)
     -> std::vector<ValuePtr> {
     std::vector<ValuePtr> fields;
-    // Ruby: "".split(",") is [], whatever the limit.
-    if (subject.empty()) {
-        return fields;
-    }
+    // Every field is kept, so "" is one empty field and "a,b,," ends in two,
+    // unless `trim` asks for the empty ones to go. An empty field dropped by
+    // `trim` does not count toward `limit`.
+    auto keep = [&fields, trim](std::string text) {
+        if (!trim || !text.empty()) {
+            fields.push_back(Value::string(std::move(text)));
+        }
+    };
     auto capped = [limit, &fields] {
         return limit > 0 && static_cast<int64_t>(fields.size()) >= limit - 1;
     };
@@ -77,20 +87,10 @@ auto regexsupport::splitLiteral(const std::string& subject, const std::string& s
     }
     size_t pos = 0;
     while (!capped() && (pos = subject.find(sep, start)) != std::string::npos) {
-        fields.push_back(Value::string(subject.substr(start, pos - start)));
+        keep(subject.substr(start, pos - start));
         start = pos + sep.size();
     }
-    fields.push_back(Value::string(subject.substr(start)));
-    // Any non-zero limit keeps the trailing empty fields, as in Ruby.
-    if (limit == 0) {
-        while (!fields.empty()) {
-            auto* last = std::get_if<StringValue>(&fields.back()->data);
-            if (!last || !last->value.empty()) {
-                break;
-            }
-            fields.pop_back();
-        }
-    }
+    keep(subject.substr(start));
     return fields;
 }
 
@@ -346,7 +346,20 @@ auto Evaluator::registerStringBuiltins() -> void {
         if (!str) {
             return Value::integer(0);
         }
-        return Value::integer(graphemeClusterCount(str->value));
+        return Value::integer(static_cast<int64_t>(graphemeClusters(str->value).size()));
+    });
+
+    // Kex.Intrinsic.String.graphemes — the extended grapheme clusters, each
+    // as a String. Every other String function works on codepoints.
+    defineIntrinsic("String.graphemes", [](std::vector<ValuePtr> args) -> ValuePtr {
+        std::vector<ValuePtr> clusters;
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        if (str) {
+            for (auto& cluster : graphemeClusters(str->value)) {
+                clusters.push_back(Value::string(std::move(cluster)));
+            }
+        }
+        return Value::list(std::move(clusters));
     });
 
     // Ok(String), or Error(InvalidUtf8(offset)) at the first byte that is not
@@ -502,8 +515,14 @@ auto Evaluator::registerStringBuiltins() -> void {
                 limit = i->value;
             }
         }
+        bool trim = false;
+        if (args.size() >= 4) {
+            if (auto* b = std::get_if<BoolValue>(&args[3]->data)) {
+                trim = b->value;
+            }
+        }
         if (args.size() >= 2 && regexsupport::isRegex(args[1])) {
-            if (auto fields = regexsupport::split(str->value, args[1], limit)) {
+            if (auto fields = regexsupport::split(str->value, args[1], limit, trim)) {
                 return Value::list(std::move(*fields));
             }
             return Value::list({});
@@ -512,10 +531,10 @@ auto Evaluator::registerStringBuiltins() -> void {
         if (args.size() >= 2) {
             auto* sep = std::get_if<StringValue>(&args[1]->data);
             return Value::list(
-                regexsupport::splitLiteral(str->value, sep ? sep->value : "", limit));
+                regexsupport::splitLiteral(str->value, sep ? sep->value : "", limit, trim));
         }
 
-        // No separator: Ruby's bare `split`, on runs of whitespace (what
+        // No separator: the words, on runs of whitespace (what
         // `Char.space?` and `trim` call whitespace), with no empty fields.
         std::vector<ValuePtr> words;
         auto codepoints = utf8::decode(str->value);

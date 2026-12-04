@@ -147,11 +147,11 @@ module Time do
   #   Time.parse("14:03").map { |t| t.iso }   # => Ok("14:03:00")
   #   Time.parse("xx")                        # => Error(InvalidFormat("xx"))
   let parse(text: String) -> Result<Time, TimeError> do
-    let parts = text.split(":", -1)
+    let parts = text.split(":")
     return Error(InvalidFormat(text)) if parts.count < 2 || parts.count > 3
     let hour = Time.fixedDigitsIn(parts.at(0).or(""), 2, text).try
     let minute = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
-    let secondParts = parts.at(2).or("00").split(".", -1)
+    let secondParts = parts.at(2).or("00").split(".")
     return Error(InvalidFormat(text)) if secondParts.count > 2
     let second = Time.fixedDigitsIn(secondParts.at(0).or(""), 2, text).try
     let fraction = secondParts.at(1)
@@ -555,10 +555,10 @@ module Time do
     # Only the final "Z" is the designator: "...00ZZ" leaves "...00Z" to fail
     # as a time rather than quietly dropping the extra one.
     return [text.take(text.count - 1), "Z"] if text.endsWith?("Z")
-    let plus = text.split("+", -1)
+    let plus = text.split("+")
     return [plus.at(0).or(""), "+${plus.at(1).or("")}"] if plus.count == 2
     # The date half is already gone, so any "-" left here starts the offset.
-    let minus = text.split("-", -1)
+    let minus = text.split("-")
     return [minus.at(0).or(""), "-${minus.at(1).or("")}"] if minus.count == 2
     return [text, "Z"]
   end
