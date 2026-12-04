@@ -44,6 +44,45 @@ describe("metamorphic") do
     wanted.each { |name| assert(names.contains?(name), "no variant named ${name}") }
   end
 
+  # kexhq/kex#999: a binding sunk into a body, or shadowing an outer one
+  # there, for every construct with a body.
+  it("sinks a binding into every construct") do
+    let names = scopeSeeds.map { |seed| relation(seed).name }
+    constructs.each do |construct|
+      assert(names.contains?("let sunk into ${construct.name}, used after its end"), construct.name)
+      assert(names.contains?("var sunk into ${construct.name}, reassigned after its end"), construct.name)
+    end
+    roomyConstructs.each do |construct|
+      assert(names.contains?("shadow in ${construct.name}"), construct.name)
+      assert(names.contains?("var reassigned in ${construct.name}"), construct.name)
+    end
+    assert(scopeSeeds.all? { |seed| gateSeeds.contains?(seed) })
+  end
+
+  it("leaves the use of a sunk binding after the construct") do
+    let item = relation(32)
+    assert(item.rejectChanged)
+    assert(item.changed.contains?("  if 1 < 10\n    let value = 7\n  end\n  IO.printLine(value)"))
+  end
+
+  it("shadows only inside the construct") do
+    let item = relation(33)
+    assert(!item.rejectChanged)
+    assert(item.original.contains?("let metamorphicInner = 2 + 5"))
+    assert(item.changed.contains?("    let value = 2 + 5"))
+    assert(item.changed.endsWith?("  IO.printLine(value.length)\nend\n"))
+  end
+
+  it("sinks a statement into each construct, not a declaration") do
+    assert(sunkInConstructs("let total = 3").count == constructs.count)
+    assert(sunkInConstructs("var (a, b) = (1, 2)").count == constructs.count)
+    # A multi-line binding has no inline if.
+    assert(sunkInConstructs("let total = match n do\n  _ => 1\nend").count == constructs.count - 1)
+    assert(sunkInConstructs("let double(n: Integer) = n * 2").empty?)
+    assert(sunkInConstructs("let limit -> Integer = 3").empty?)
+    assert(sunkInConstructs("IO.printLine(3)").empty?)
+  end
+
   it("places the binder inside the generated loop") do
     let item = relation(1)
     let tree = Kex.AST.parseSyntax(item.changed).try
