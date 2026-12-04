@@ -5459,6 +5459,19 @@ auto Evaluator::callFunction(
             }
         }
     }
+    // A bare function that cannot take this many arguments does not claim
+    // the call, as in the checker: under `using Regex` and `using Template`,
+    // `scan(text, re)` is String's `scan` called bare, not `Template.scan`,
+    // which takes one.
+    if (val && !args.empty() && namedArgs.empty() && !kex::mangle::hasScope(name) &&
+        rejectsArity(lookupName, val, args.size())) {
+        if (auto methodName = resolveMethodName(args[0], name, &args); methodName != name) {
+            if (auto method = m_env->get(methodName)) {
+                lookupName = std::move(methodName);
+                val = method;
+            }
+        }
+    }
     // Bare UFCS (`map(xs, f)`) is equivalent to receiver syntax
     // (`xs.map(f)`). Once a public native alias is removed, route the call to
     // the source-owned receiver method selected from argument zero.
@@ -5718,6 +5731,49 @@ auto Evaluator::moduleSupplyingNamedClause(
         }
     }
     return std::nullopt;
+}
+
+auto Evaluator::rejectsArity(
+    const std::string& lookupName, const ValuePtr& value, size_t count) const -> bool {
+    auto found = m_functionDefs.find(lookupName);
+    // A bare name a `using` imported is filed under its module: one of the
+    // keys ending in the name, bound to this very function. The keys for a
+    // name are collected once, so a call does not walk every definition.
+    if (found == m_functionDefs.end() && !kex::mangle::hasScope(lookupName)) {
+        if (m_importedDefKeysFor != m_functionDefs.size()) {
+            m_importedDefKeys.clear();
+            for (const auto& [key, _] : m_functionDefs) {
+                if (kex::mangle::hasScope(key)) {
+                    m_importedDefKeys[kex::mangle::memberOf(key)].push_back(key);
+                }
+            }
+            m_importedDefKeysFor = m_functionDefs.size();
+        }
+        if (auto keys = m_importedDefKeys.find(lookupName); keys != m_importedDefKeys.end()) {
+            for (const auto& key : keys->second) {
+                if (m_env->get(key) == value) {
+                    found = m_functionDefs.find(key);
+                    break;
+                }
+            }
+        }
+    }
+    if (found == m_functionDefs.end() || found->second.empty()) {
+        return false;
+    }
+    bool anyClause = false;
+    for (const auto* def : found->second) {
+        for (const auto& clause : def->clauses) {
+            anyClause = true;
+            const auto required = static_cast<size_t>(std::count_if(
+                clause.params.begin(), clause.params.end(),
+                [](const ast::Param& param) { return !param.defaultValue; }));
+            if (count >= required && count <= clause.params.size()) {
+                return false;
+            }
+        }
+    }
+    return anyClause;
 }
 
 auto Evaluator::receiverArgumentOffset(

@@ -245,7 +245,7 @@ module FS do
     #   FS.File.readBytes("logo.png")   # => Ok(#Binary<2048 bytes>)
     #
     # @example Hashing a file
-    #   FS.File.readBytes(path).map { |data| Digest.sha256(data).hex }
+    #   FS.File.readBytes(path).map { |data| Digest.sha256(data) }
     readBytes : FilePath -> Result<Binary, FileError>
     foul readBytes(path) = Kex.Intrinsic.File.readBytes(path)
 

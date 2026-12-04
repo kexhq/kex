@@ -1,0 +1,15 @@
+# `using Regex` beside `using Template` failed to compile: both modules had a
+# bare `scan`, so the second `using` reported the name ambiguous (#852).
+# Regex's `scan` now belongs to the String it searches, and each call reaches
+# its own `scan` by its arguments, written with a receiver or bare.
+
+using Regex
+using Template
+
+main do
+  IO.printLine("a1 b2 c3".scan(re`\d`).map { |m| m.get(0, "") })
+  IO.printLine(scan("a1 b2", re`[a-z]`).count)
+  IO.printLine("none here".scan(re`\d`).empty?)
+  IO.printLine(Template.scan("Hi <%= name %>!").map(~nodes))
+  IO.printLine(scan("<%= greeting %>").map { |parsed| parsed.nodes.count })
+end
