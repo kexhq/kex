@@ -940,7 +940,7 @@ int main() {
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
                 "let writer = FS.File.open(\"typed.txt\", FS.Write).try\n"
                 "writer.get\n"
-                "writer.getLine\n"
+                "writer.readChar\n"
                 "writer.read\n");
             assertTrue(out.find("FileHandle<CannotRead, CanWrite>") != std::string::npos, out);
             assertTrue(out.find("=> None : Optional") == std::string::npos, out);
@@ -1463,14 +1463,14 @@ int main() {
                 "using FS\n"
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
                 "let writer = FS.File.open(\"typed.txt\", FS.Write).try\n"
-                "writer.getLine\n"
+                "writer.readLine\n"
                 "writer.print(\"ok\")\n");
             assertTrue(out.find("[KEXET-") != std::string::npos, out);
             assertTrue(out.find("=> None : Option") == std::string::npos, out);
             // The write SUCCEEDS, and answers Void rather than the Bool it
             // used to (kexhq/kex#139) — so the REPL suppresses its result the
             // way it suppresses `IO.printLine`, and the only "error:" above is
-            // the getLine one.
+            // the readLine one.
             assertTrue(out.find("=> true : Bool") == std::string::npos, out);
             assertTrue(out.find("badarg") == std::string::npos, out);
         });

@@ -13,8 +13,8 @@ main do
   Mock.FS.File("typed.txt", "first\nsecond\n")
 
   let reader = FS.File.open("typed.txt", FS.Read).try
-  IO.printLine(reader.getLine.or("(none)"))
-  IO.printLine(reader.getLine.or("(none)"))
+  IO.printLine(reader.readLine.try.or("(none)"))
+  IO.printLine(reader.readLine.try.or("(none)"))
   reader.close
 
   let writer = FS.File.open("out.txt", FS.Write).try

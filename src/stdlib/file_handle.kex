@@ -18,13 +18,12 @@ type WriteError = WriteFailed(String)
 # +IO.in+ and file handles opened for reading are +Readable+. Take this trait
 # as a parameter type when a function should read from either.
 #
-# +readLine+, +read+ and +readBytes+ return a +Result+, so a failed read can be
-# told from the end of the input. +getLine+ returns +None+ in both cases,
-# which is usually enough for interactive code. +get+ returns the next chunk of
-# raw bytes.
+# Every read returns a +Result+, so a failed read can be told from the end of
+# the input: +Ok(None)+ (or an empty value for +read+ and +readBytes+) at the
+# end, +Error+ when the read failed. +get+ returns the next chunk of raw bytes.
 #
-#   foul firstLine(source: Readable) -> String do
-#     source.getLine.or("(empty)")
+#   foul firstLine(source: Readable) -> Result<String, ReadError> do
+#     source.readLine.try.or("(empty)")
 #   end
 #
 #   firstLine(IO.in)
@@ -43,18 +42,11 @@ trait Readable do
   #   input, or the failure
   readLine :> Result<String?, ReadError>
 
-  # Reads the next line, without its newline. Unlike +readLine+, it returns
-  # +None+ both at the end of the input and on a failed read.
+  # Reads the next character, a whole UTF-8 sequence.
   #
-  # @return [String?] the next line, or +None+ at end of input or on failure
-  getLine :> String?
-
-  # Reads the next character, a whole UTF-8 sequence. It returns +None+ both
-  # at the end of the input and on a failed read.
-  #
-  # @return [String?] the next character, or +None+ at end of input or on
-  #   failure
-  getChar :> String?
+  # @return [Result<String?, ReadError>] the next character, +Ok(None)+ at
+  #   end of input, or the failure
+  readChar :> Result<String?, ReadError>
 
   # Reads everything remaining, as one +String+.
   #
@@ -224,35 +216,16 @@ make FileHandle<CanRead, W>, implement: Readable do
   readLine :> Result<String?, ReadError>
   foul readLine = Kex.Intrinsic.FileHandle.readLine(this)
 
-  # Reads the next line from the handle, without its newline.
-  #
-  # @return [String?] the next line, or +None+ at end of file or on failure
-  #
-  # @example
-  #   let header = handle.getLine.or("")
-  getLine :> String?
-  foul getLine do
-    match Kex.Intrinsic.FileHandle.readLine(this) do
-      Ok(value) => return value
-      Error(_) => return None
-    end
-  end
-
   # Reads one character from the handle, a whole Unicode scalar value rather
   # than one byte, as a one-character +String+.
   #
-  # @return [String?] the next character, or +None+ at end of file or on
-  #   failure
+  # @return [Result<String?, ReadError>] the next character, +Ok(None)+ at
+  #   end of file, or the failure
   #
   # @example
-  #   let firstChar = handle.getChar.or("")
-  getChar :> String?
-  foul getChar do
-    match Kex.Intrinsic.FileHandle.getChar(this) do
-      Ok(value) => return value
-      Error(_) => return None
-    end
-  end
+  #   let firstChar = handle.readChar.try.or("")
+  readChar :> Result<String?, ReadError>
+  foul readChar = Kex.Intrinsic.FileHandle.readChar(this)
 
   # Reads everything remaining in the file and returns it as one +String+.
   #
@@ -265,7 +238,7 @@ make FileHandle<CanRead, W>, implement: Readable do
   #   let body = handle.read.or("")
   #
   # @example Skipping a header line, then taking the rest
-  #   handle.getLine
+  #   handle.readLine
   #   let body = handle.read.or("")
   read :> Result<String, ReadError>
   foul read = Kex.Intrinsic.FileHandle.read(this)
@@ -374,7 +347,7 @@ end
 make FileHandle<R, W> do
   # Moves the handle's position to +offset+ bytes from the start of the file.
   #
-  # Reads and writes share one position, so after +seek(0)+ a +getLine+ reads
+  # Reads and writes share one position, so after +seek(0)+ a +readLine+ reads
   # the first line again and a +print+ overwrites from the start.
   #
   # @param offset [Integer] the byte offset to seek to, from the start of
@@ -383,9 +356,9 @@ make FileHandle<R, W> do
   #   failed
   #
   # @example Reading the first line twice
-  #   let first = handle.getLine
+  #   let first = handle.readLine
   #   handle.seek(0)
-  #   handle.getLine == first   # => true
+  #   handle.readLine == first   # => true
   seek : Integer -> Result<Void, ReadError>
   foul seek(offset) = Kex.Intrinsic.FileHandle.seek(this, offset)
 

@@ -8,6 +8,6 @@ Readable and Writable families
   ✓ reads chunks with get until the end of the file
   ✓ reads mocked chunks with get
   ✓ answers results from write, writeLine and put
-  ✓ splits a line read into readLine and getLine
+  ✓ reads lines until Ok(None) at the end
 
 9 passed, 0 failed

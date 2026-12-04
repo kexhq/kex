@@ -2445,7 +2445,7 @@ int main() {
                 "using FS\n"
                 "main do\n"
                 "  let writer = FS.File.open(\"output.txt\", FS.Write).try\n"
-                "  writer.getLine()\n"
+                "  writer.readLine()\n"
                 "end\n",
                 "FileHandle"));
         });

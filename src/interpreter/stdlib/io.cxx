@@ -20,7 +20,7 @@ namespace {
 // runs dry — so a single `std::getline`, which asks libc++ for a buffer's
 // worth, reopens the `prompt()` dialog line after line and only stops when
 // the user cancels it (EOF). Every line after the first then sits in libc++'s
-// buffer and comes back out of a LATER IO.getLine, so the input also arrives
+// buffer and comes back out of a LATER IO.readLine, so the input also arrives
 // stale. Reading a line straight from JS keeps one ask to one line.
 //
 // A page can answer the ask itself by defining `Module.kexReadLine` (or a
@@ -309,10 +309,10 @@ auto Evaluator::registerIOBuiltins() -> void {
         defineIntrinsic("System.die", std::move(fn));
     }
 
-    // The stdin read behind IO.getLine (through FileHandle.getLine on IO.in,
+    // The stdin read behind IO.readLine (through FileHandle.readLine on IO.in,
     // which wraps it in a Result) — reads one line from stdin or mock input.
-    // An intrinsic only, not also a global: a global `IO.getLine` would
-    // shadow io.kex's own definition.
+    // An intrinsic only, not also a global: a global `IO.getLine` would sit
+    // in the `IO` namespace beside io.kex's own functions.
     //
     // `String?` here: `Just(line)` or `None` at EOF. The line
     // used to come back UNWRAPPED, so the type was really `String | None` and
@@ -405,11 +405,11 @@ auto Evaluator::registerIOBuiltins() -> void {
 
     // ── Mock.IO ──────────────────────────────────────────────────────
     // When active, IO.print*/printError/warn write to an in-memory
-    // buffer instead of stdout/stderr, and IO.getLine/get consume
+    // buffer instead of stdout/stderr, and IO.readLine/readChar consume
     // pre-staged lines instead of reading stdin.
     //
     //   Mock.IO.start()              — activate mock mode
-    //   Mock.IO.input("line", ...)   — stage input lines for getLine/get
+    //   Mock.IO.input("line", ...)   — stage input lines for readLine/readChar
     //   Mock.IO.output()             — return captured output as a String
     //   Mock.IO.clear()              — reset output buffer + input queue
     //   Mock.IO.stop()               — deactivate mock mode and clear

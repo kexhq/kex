@@ -11,7 +11,7 @@ main do
 
   let server = Task.start do
     let peer = listener.accept.try
-    IO.printLine("server heard: ${peer.getLine.or("")}")
+    IO.printLine("server heard: ${peer.readLine.try.or("")}")
     peer.close
   end
 

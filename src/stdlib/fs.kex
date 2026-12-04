@@ -149,7 +149,7 @@ module FS do
     # @example Reading a file line by line
     #   match FS.File.open("log.txt", FS.Read) do
     #     Ok(handle) => do
-    #       IO.printLine(handle.getLine.or(""))
+    #       IO.printLine(handle.readLine.try.or(""))
     #       handle.close
     #     end
     #     Error(e) => IO.printError("cannot open: ${e}")

@@ -11,7 +11,7 @@
          basename/1, dirname/1, extension/1, join/2, absolute/1,
          canonical/1, strip_newline/1, 'symlink?'/1, info/1, changeMode/2,
          'file?'/1, 'directory?'/1, copy/2, rename/2,
-         handle_getLine/1, handle_get/1,
+         handle_readLine/1, handle_readChar/1,
          handle_printLine/2, handle_print/2,
          handle_read/1, handle_read_bytes/1, handle_put/2, handle_get_chunk/2,
          'handle_atEnd?'/1, handle_close/1, handle_seek/2, handle_reset/1,
@@ -298,7 +298,7 @@ mode_flags('ReadWrite') -> [read, write, binary];
 mode_flags(_)           -> [read, binary].
 
 %% ── FileHandle methods (receiver-first UFCS) ────────────────────────────
-%% Text I/O — mirrors IO.getLine / IO.get / IO.printLine / IO.print.
+%% Text I/O — mirrors IO.readLine / IO.readChar / IO.printLine / IO.print.
 
 %% The three standard streams are FileHandle VALUES whose device is the
 %% atom `stdout` / `stderr` / `stdin` rather than an open file (kexhq/kex#139).
@@ -319,24 +319,24 @@ strip_newline(Line) ->
         _ -> Bin
     end.
 
-%% getLine → String? (newline stripped, None at EOF).
-handle_getLine({'FileHandle', stdin, _}) -> optional_text_result(kex_io:read_line());
-handle_getLine({'FileHandle', Std, _}) when Std =:= stdout; Std =:= stderr -> {'Ok', 'None'};
-handle_getLine({'FileHandle', Dev, _}) when Dev =/= mock ->
+%% readLine → Result<String?, ReadError> (newline stripped, Ok(None) at EOF).
+handle_readLine({'FileHandle', stdin, _}) -> optional_text_result(kex_io:read_line());
+handle_readLine({'FileHandle', Std, _}) when Std =:= stdout; Std =:= stderr -> {'Ok', 'None'};
+handle_readLine({'FileHandle', Dev, _}) when Dev =/= mock ->
     case file:read_line(Dev) of
         {ok, Line} -> optional_text_result({'Just', strip_newline(Line)});
         eof        -> {'Ok', 'None'};
         _          -> {'Error', 'ReadFailed'}
     end;
-handle_getLine({'FileHandle', mock, Path}) -> optional_text_result(mock_read_line(Path));
-handle_getLine(_) -> {'Error', 'ReadFailed'}.
+handle_readLine({'FileHandle', mock, Path}) -> optional_text_result(mock_read_line(Path));
+handle_readLine(_) -> {'Error', 'ReadFailed'}.
 
-%% get → String? (single character, 'None' at EOF).
-handle_get({'FileHandle', stdin, _}) -> optional_text_result(kex_io:read_char());
-handle_get({'FileHandle', Std, _}) when Std =:= stdout; Std =:= stderr -> {'Ok', 'None'};
-handle_get({'FileHandle', Dev, _}) when Dev =/= mock -> read_scalar(Dev);
-handle_get({'FileHandle', mock, Path}) -> optional_text_result(mock_read_char(Path));
-handle_get(_) -> {'Error', 'ReadFailed'}.
+%% readChar → Result<String?, ReadError> (one character, Ok(None) at EOF).
+handle_readChar({'FileHandle', stdin, _}) -> optional_text_result(kex_io:read_char());
+handle_readChar({'FileHandle', Std, _}) when Std =:= stdout; Std =:= stderr -> {'Ok', 'None'};
+handle_readChar({'FileHandle', Dev, _}) when Dev =/= mock -> read_scalar(Dev);
+handle_readChar({'FileHandle', mock, Path}) -> optional_text_result(mock_read_char(Path));
+handle_readChar(_) -> {'Error', 'ReadFailed'}.
 
 optional_text_result('None') -> {'Ok', 'None'};
 optional_text_result({'Just', Bin}) ->

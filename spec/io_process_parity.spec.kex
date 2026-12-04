@@ -30,13 +30,13 @@ main(args, env) do
   reader.close
   IO.printLine("delete: ${FS.File.delete(path) == Ok(())}")
 
-  # IO.getChar reads a character, not a byte.
+  # IO.readChar reads a character, not a byte.
   Mock.IO.start()
   Mock.IO.input("ñx")
-  let first = IO.getChar
-  let second = IO.getChar
+  let first = IO.readChar
+  let second = IO.readChar
   Mock.IO.stop()
-  IO.printLine("getChar: ${first.inspectValue(false)} ${second.inspectValue(false)}")
+  IO.printLine("readChar: ${first.inspectValue(false)} ${second.inspectValue(false)}")
 
   # main's env is the environment main started with.
   ENV.set("KEX_SPEC_PARITY", "set")

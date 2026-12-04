@@ -65,7 +65,7 @@ main do
 
   # Read exposes read operations, but not write operations.
   let reader = FS.File.open(tmp, FS.Read).try
-  let first = reader.getLine
+  let first = reader.readLine.try
   reader.close()
   IO.printLine("first line via handle: ${first.or("(none)")}")
 

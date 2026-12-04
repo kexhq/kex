@@ -1,9 +1,9 @@
 # A `make` target written from its module names a nested module's record:
 # `make Tcp.Conn` inside `module Wire` is `Wire.Tcp.Conn`, as
 # `make Wire.Tcp.Conn` is. The walker read the spelling alone, found no such
-# record, and answered "Undefined function: getLine for Wire.Tcp.Conn"; imported
+# record, and answered "Undefined function: readLine for Wire.Tcp.Conn"; imported
 # from another file, the checker sent the call to the prelude's other
-# `getLine`, FileHandle's (kexhq/kex#620).
+# `readLine`, FileHandle's (kexhq/kex#620).
 
 module Wire do
   module Tcp do
@@ -15,7 +15,7 @@ module Wire do
   end
 
   make Tcp.Conn do
-    foul getLine -> String? = Just("line from Conn")
+    foul readLine -> String? = Just("line from Conn")
   end
 end
 
@@ -23,5 +23,5 @@ using Wire
 
 main do
   let c = Wire.Tcp.open()
-  IO.printLine(c.getLine.or("none"))
+  IO.printLine(c.readLine.or("none"))
 end

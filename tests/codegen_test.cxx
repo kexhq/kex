@@ -37,8 +37,8 @@ auto stdlibExternal() -> kex::ir::ExternalModules {
     addExport("IO", "Kex.IO", "putLine", "putLine", 1);
     addExport("IO", "Kex.IO", "put", "put", 1);
     addExport("IO", "Kex.IO", "inspect", "inspect", 1);
-    addExport("IO", "Kex.IO", "getLine", "getLine", 0);
-    addExport("IO", "Kex.IO", "get", "get", 0);
+    addExport("IO", "Kex.IO", "readLine", "readLine", 0);
+    addExport("IO", "Kex.IO", "readChar", "readChar", 0);
     addExport("IO", "Kex.IO", "printError", "printError", 1);
     addExport("IO", "Kex.IO", "warn", "warn", 1);
     addExport("IO", "Kex.IO", "warning", "warning", 1);

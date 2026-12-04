@@ -2336,9 +2336,8 @@ All functions take `Number` (Integer or Float) and return `Float` unless noted.
 | `printLine` | Blank line |
 | `print(x)` | Write `x` (no newline) |
 | `inspect(x)` | Pretty-print to stderr, return `x` |
-| `getLine` | Read a line from stdin → `String?` (`None` at end of input or on failure) |
 | `readLine` | Read a line from stdin → `Result<String?, ReadError>` (`Ok(None)` at end of input) |
-| `getChar` | Read one character from stdin → `String?` |
+| `readChar` | Read one character from stdin → `Result<String?, ReadError>` (`Ok(None)` at end of input) |
 | `printError(x)` | Write to stderr |
 
 ### 23.9 Range
@@ -2453,7 +2452,7 @@ entries.
 
 Read functions are only available on `FileHandle<CanRead, W>`, and write functions
 are only available on `FileHandle<R, CanWrite>`. For example, calling
-`getLine` on a handle opened with `Write` is a compile-time error. Capabilities
+`readLine` on a handle opened with `Write` is a compile-time error. Capabilities
 do not currently track whether a handle has been closed.
 
 **Directory:**
@@ -2466,9 +2465,9 @@ do not currently track whether a handle has been closed.
 
 **FileHandle** functions:
 
-- Read-capable (`Readable`): `get` (the next chunk of bytes), `readLine`, `getLine`, `read`, `readBytes`, `eof?`; also `getChar` and `feed`.
+- Read-capable (`Readable`): `get` (the next chunk of bytes), `readLine`, `readChar`, `read`, `readBytes`, `eof?`; also `feed`.
 - Write-capable (`Writable`): `put` (raw bytes), `write`, `writeLine`, `print`, `printLine`.
-- The `read`/`write` functions answer a `Result`; `getLine`/`getChar` answer an Optional, and `print`/`printLine` answer `Void`.
+- Every read answers a `Result`, with `Ok(None)` (or an empty value for `read`/`readBytes`) at the end of the input and `Error` on a failed read; `write` answers a `Result`, and `print`/`printLine` answer `Void`.
 - All handles: `close`.
 
 ### 23.14 HTTP (`foul`)

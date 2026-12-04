@@ -190,7 +190,7 @@ print_error_binary(Bin) when is_binary(Bin) ->
         false -> io:put_chars(standard_error, Bin), 'Kex.Unit'
     end.
 
-%% IO.getLine — read a line from stdin.
+%% IO.readLine — read a line from stdin.
 %% Both answer `String?` — `{'Just', Bin}` or `'None'` at end of input — as
 %% io.kex has always declared. They used to answer the line ITSELF, tagging
 %% only `None`, so the type was really `String | None`: `match ... Just(x)`

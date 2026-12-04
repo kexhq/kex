@@ -92,7 +92,7 @@ make String, implement: Blankable do
   #   " hi ".blank?    # => false
   #
   # @example Rejecting an empty answer
-  #   let name = IO.getLine.or("")
+  #   let name = IO.readLine.try.or("")
   #   if name.blank?
   #     IO.printError("a name is required")
   #   end

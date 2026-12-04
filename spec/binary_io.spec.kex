@@ -40,9 +40,9 @@ describe("binary I/O") do
   it("reads one complete Unicode scalar and reports malformed UTF-8") do
     Mock.FS.File("unicode.txt", "éx")
     let reader = FS.File.open("unicode.txt", FS.Read).try
-    assert(reader.getChar == Just("é"), "complete scalar")
-    assert(reader.getChar == Just("x"), "second scalar")
-    assert(reader.getChar == None, "character EOF")
+    assert(reader.readChar == Ok(Just("é")), "complete scalar")
+    assert(reader.readChar == Ok(Just("x")), "second scalar")
+    assert(reader.readChar == Ok(None), "character EOF")
     reader.close
 
     Mock.FS.File("bad.txt", "")
@@ -92,13 +92,13 @@ describe("Readable and Writable families") do
     FS.File.delete(path)
   end
 
-  it("splits a line read into readLine and getLine") do
+  it("reads lines until Ok(None) at the end") do
     Mock.FS.File("lines.txt", "one\ntwo")
     let reader = FS.File.open("lines.txt", FS.Read).try
     assert(reader.readLine == Ok(Just("one")))
-    assert(reader.getLine == Just("two"))
+    assert(reader.readLine == Ok(Just("two")))
     assert(reader.readLine == Ok(None))
-    assert(reader.getLine == None)
+    assert(reader.readLine == Ok(None))
     reader.close
   end
 end

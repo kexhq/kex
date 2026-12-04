@@ -308,7 +308,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         return Value::ok(handle);
     });
 
-    // --- Text I/O (mirrors IO.readLine / IO.getChar / IO.printLine / IO.print) ---
+    // --- Text I/O (mirrors IO.readLine / IO.readChar / IO.printLine / IO.print) ---
 
     auto mockCursor = [this](const std::string& path) -> size_t {
         std::string cursorKey = "__mock_pos__" + path;
@@ -326,7 +326,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         m_mockFiles["__mock_pos__" + path] = std::to_string(pos);
     };
 
-    // handle.getLine -> String?
+    // handle.readLine -> Result<String?, ReadError>
     reg("FileHandle.getLine",
         [this, mockCursor, setMockCursor, standardRead](std::vector<ValuePtr> args) -> ValuePtr {
             if (args.empty()) {
@@ -370,7 +370,7 @@ auto Evaluator::registerFileBuiltins() -> void {
             return optionalTextReadResult(chompCarriageReturn(std::move(line)));
         });
 
-    // handle.getChar -> Result<String?, ReadError> (single character)
+    // handle.readChar -> Result<String?, ReadError> (single character)
     reg("FileHandle.get",
         [this, mockCursor, setMockCursor, standardRead](std::vector<ValuePtr> args) -> ValuePtr {
             if (args.empty()) {
@@ -784,7 +784,7 @@ auto Evaluator::registerFileBuiltins() -> void {
     // primitive ABI independent from the older internal IO-style names.
     for (const auto& [publicName, primitiveName] :
          std::initializer_list<std::pair<const char*, const char*>>{
-             {"readLine", "getLine"}, {"getChar", "get"}, {"eof?", "atEnd?"}}) {
+             {"readLine", "getLine"}, {"readChar", "get"}, {"eof?", "atEnd?"}}) {
         if (auto value = m_intrinsicEnv->get("FileHandle." + std::string(primitiveName))) {
             defineIntrinsic("FileHandle." + std::string(publicName), value);
         }

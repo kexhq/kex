@@ -336,11 +336,11 @@ module Mock do
       return Kex.Intrinsic.IO.ioMockClear()
     end
 
-    # Queues the lines +IO.getLine+ will return, in order.
+    # Queues the lines +IO.readLine+ will return, in order.
     #
     # Takes a list, or up to four lines as separate arguments. Calls add to
-    # the queue. Once it is empty, +IO.getLine+ returns +None+ and
-    # +IO.readLine+ returns +Ok(None)+, as at the end of real input.
+    # the queue. Once it is empty, +IO.readLine+ returns +Ok(None)+, as at
+    # the end of real input.
     #
     # @param lines [String | [String]] the lines to serve, in order (one line, or a list of them)
     # @return [Void]

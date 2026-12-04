@@ -1,6 +1,7 @@
 # kex: check-only
 # A member that declares no result answers to the result the trait it
-# implements requires: a fake `getChar` answering "c" for IO's `String?` was
+# implements requires: a fake `readChar` answering "c" for IO's
+# `Result<String?, ReadError>` was
 # accepted, and failed at its caller's first `.or` (found by
 # `make fuzz-metamorphic`). A requirement with no result to give, such as
 # `printLine`, leaves the member's own alone.
@@ -16,14 +17,13 @@ make Canned, implement: IO do
   foul print = @stdin
   foul printError(msg) = @stdin
   foul printError = @stdin
-  foul getLine = Just(@stdin)
   foul readLine = Ok(Just(@stdin))
-  foul getChar = "c"
+  foul readChar = "c"
 end
 
 main do
   let ch = with IO = Canned { stdin: "x" } do
-    IO.getChar.or("(none)")
+    IO.readChar
   end
-  IO.printLine(ch)
+  IO.printLine(ch.try.or("(none)"))
 end

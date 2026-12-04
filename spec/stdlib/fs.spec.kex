@@ -154,9 +154,9 @@ describe("FS.File.open — typed Result (mocked)") do
   it("try unwraps a readable handle") do
     Mock.FS.File("lines.txt", "first\nsecond")
     let f = FS.File.open("lines.txt", FS.Read).try
-    let line = f.getLine
+    let line = f.readLine
     f.close()
-    assert(line.or("") == "first")
+    assert(line == Ok(Just("first")))
   end
 
   it("returns OpenFailed when the path does not exist") do
@@ -243,7 +243,7 @@ describe("Directory — real filesystem") do
     assert(FS.File.feed(path).map { |lines| lines.take(5) } == Ok(["l1", "l2"]))
     let handle = FS.File.open(path, Read).try
     assert(handle.readLine == Ok(Just("l1")))
-    assert(handle.getLine == Just("l2"))
+    assert(handle.readLine == Ok(Just("l2")))
     assert(handle.eof?)
     handle.close
     assert(handle.eof?)

@@ -657,7 +657,7 @@ make String, implement: Enumerable<Char> do
   #
   # A single trailing newline is dropped, so a file that ends in one gives no
   # final empty line. A Windows +\r\n+ counts as one line ending, so no line
-  # keeps a stray +\r+. +FS.File.readLines+, +FileHandle.getLine+ and file
+  # keeps a stray +\r+. +FS.File.readLines+, +FileHandle.readLine+ and file
   # feeds split lines the same way.
   #
   # @return [[String]] the lines, without their newlines
@@ -785,7 +785,7 @@ make String, implement: Enumerable<Char> do
   #   "a  b".trim          # => "a  b"
   #
   # @example Cleaning up user input
-  #   let name = IO.getLine.or("").trim
+  #   let name = IO.readLine.try.or("").trim
   trim :> String
   let trim = Kex.Intrinsic.String.trim(this)
 
