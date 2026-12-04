@@ -29,7 +29,7 @@ spec/block_scope_errors.kex:54:16: [KEXET-0146]: Error, undefined name: `afterNa
 spec/block_scope_errors.kex:60:3: [KEXET-0158]: Error, undefined variable: `varName`
    |
 60 |   varName = 9
-   |   ^^^^^^^
+   |   ^^^^^^^^^^^
 spec/block_scope_errors.kex:61:16: [KEXET-0146]: Error, undefined name: `varName`
    |
 61 |   IO.printLine(varName)

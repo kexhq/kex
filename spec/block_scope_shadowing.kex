@@ -70,7 +70,7 @@ main do
   IO.printLine(x.length)
 
   let shown = match 1 do
-    1 do
+    1 => do
       let x = 31
       x + 1
     end

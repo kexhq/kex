@@ -834,7 +834,7 @@ let inDoBlock(body: [String]) -> [String] = ["[1].each do |_|", ...indented(body
 
 # The arm ends in a value of the other arm's type, whatever the body ends in.
 let inMatchArm(body: [String]) -> [String] do
-  ["match 1 do", "  1 do", ...indented(indented([...body, "()"])), "  end", "  _ => ()", "end"]
+  ["match 1 do", "  1 => do", ...indented(indented([...body, "()"])), "  end", "  _ => ()", "end"]
 end
 
 # What a sunk binding is, and what uses it after the construct.
