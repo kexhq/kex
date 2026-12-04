@@ -1,0 +1,4 @@
+spec/error_record_match_literal_field.kex:14:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) User { }
+   |
+14 |   match user do
+   |   ^^^^^^^^^^^^^
