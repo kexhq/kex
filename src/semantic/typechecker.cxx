@@ -1969,6 +1969,13 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
             m_userSignatures.contains(kex::mangle::qualify(module, member))) {
             return true;
         }
+        // A constructor too: `Signal.Red =>` inside `module Lights`, beside
+        // its `module Signal`, is `Lights.Signal.Red`.
+        if (const auto constructors = m_moduleConstructors.find(module);
+            m_localModules.contains(module) && constructors != m_moduleConstructors.end() &&
+            constructors->second.contains(member)) {
+            return true;
+        }
         if (!m_importedInterfaces) {
             return false;
         }
@@ -8983,6 +8990,15 @@ auto TypeChecker::moduleMemberImported(
         if (bare && prefixMatch && module != import.module) {
             return false;
         }
+        // A `using` brings a constructor in bare, so one of a nested module
+        // is not brought in by a `using` of the parent, and one of a type
+        // named like its module (`module Permission do type Permission =
+        // Readable | ... end`) by no `using` at all: it is always written
+        // `Permission.Readable`.
+        if (!owningType.empty() &&
+            ((prefixMatch && module != import.module) || typeScopedModule(module, owningType))) {
+            return false;
+        }
         if (!prefixMatch) {
             // A `make X<A> do ... end` sitting directly in a file-header
             // module (`module Data`) attributes its receivers to the
@@ -9872,6 +9888,13 @@ auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const Sou
         return false;
     }
     for (const auto& owner : owners->second) {
+        if (typeScopedModule(owner.module, owner.adt.substr(owner.adt.rfind('.') + 1))) {
+            error(
+                diag::Code::TypeScopedConstructor, at, {{"name", name}, {"module", owner.module}});
+            return true;
+        }
+    }
+    for (const auto& owner : owners->second) {
         if (!owner.module.empty()) {
             error(
                 diag::Code::ConstructorOutOfScope, at,
@@ -9880,6 +9903,15 @@ auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const Sou
         }
     }
     return false;
+}
+
+// A module nested in another and named like the type it declares
+// (`FS.Permission` with `type Permission`) scopes that type's constructors
+// to the type's name. A top-level module named like its type (`module
+// Validation`) does not: its constructors come in with a `using` as usual.
+auto TypeChecker::typeScopedModule(const std::string& module, const std::string& type) -> bool {
+    const auto dot = module.rfind('.');
+    return dot != std::string::npos && !type.empty() && module.substr(dot + 1) == type;
 }
 
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {

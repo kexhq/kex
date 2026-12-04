@@ -1,0 +1,12 @@
+# kex: check-only
+# `FS.Permission`'s constructors are never bare (kexhq/kex#853): not under
+# `using FS`, not under `using FS.Permission`, and not without a `using`.
+using FS
+
+main do
+  IO.printLine(permissionMode([Readable]))
+  IO.printLine(permissionMode([Executable]))
+  using FS.Permission
+  IO.printLine(permissionMode([Writable]))
+  IO.printLine(FS.permissionMode([Executable]))
+end

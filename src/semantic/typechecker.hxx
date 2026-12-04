@@ -547,6 +547,7 @@ private:
     // its bare name is out of scope here (not inside it, no `using` brings
     // it in); "" when the bare name may be used.
     auto moduleOfUnreachableConstructor(const std::string& name) const -> std::string;
+    static auto typeScopedModule(const std::string& module, const std::string& type) -> bool;
     // Refuses `name`, a constructor of `declaring` named bare out of scope.
     auto reportUnreachableConstructor(
         const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;

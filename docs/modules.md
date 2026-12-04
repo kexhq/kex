@@ -96,6 +96,26 @@ match shade do
 end
 ```
 
+A `using` of a module brings in its own constructors, not those of the modules
+nested in it. And a type declared in a nested module of its own name keeps
+its constructors behind that name everywhere: no `using` brings them in bare
+(a top-level module named like its type, as `module Validation`, does not). That
+is how a type whose constructors would collide with other names is written,
+as `FS.Permission`, whose `Readable` and `Writable` would otherwise shadow the
+traits:
+
+```kex
+module FS do
+  module Permission do
+    type Permission = Readable | Writable | Executable
+  end
+  type Permission = Permission.Permission
+end
+```
+
+`FS.Permission.Readable` anywhere, `Permission.Readable` under `using FS`; a
+bare `Readable` is the trait.
+
 Prefer a short `only:` list to a bare `using`: it says what this scope borrowed,
 and a name added to the module later cannot appear here without an edit. See
 [STYLE.md](../STYLE.md) §7 for the full ladder — qualified call, `as:`,

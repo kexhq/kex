@@ -35,23 +35,29 @@ module FS do
   # +FileHandle+ you get, and so which functions you can call on it.
   type FileMode = Read | Write | Append | ReadWrite
 
-  # Something a file may allow, for +FS.File.changePermission+.
-  type Permission = Readable | Writable | Executable
+  # Something a file may allow, for +FS.File.changePermission+. The
+  # constructors live in the module +FS.Permission+, so they are always
+  # written with it, +Permission.Readable+ (or +FS.Permission.Readable+),
+  # and never collide with the +Readable+ and +Writable+ traits.
+  module Permission do
+    type Permission = Readable | Writable | Executable
+  end
+  type Permission = Permission.Permission
 
   # Returns the POSIX mode +FS.File.changePermission+ gives a file.
   #
   # The owner gets every listed permission, and everyone else gets the same
-  # without +Writable+.
+  # without +Permission.Writable+.
   #
   # @param permissions [[Permission]] everything the file should allow
   # @return [Integer] the permission bits
   #
   # @example
-  #   FS.permissionMode([FS.Readable, FS.Writable])   # => 420, which is 0o644
+  #   FS.permissionMode([FS.Permission.Readable, FS.Permission.Writable])   # => 420 (0o644)
   let permissionMode(permissions: [Permission]) -> Integer do
-    let read = permissions.contains?(Readable) then 0o444 else 0
-    let write = permissions.contains?(Writable) then 0o200 else 0
-    let execute = permissions.contains?(Executable) then 0o111 else 0
+    let read = permissions.contains?(Permission.Readable) then 0o444 else 0
+    let write = permissions.contains?(Permission.Writable) then 0o200 else 0
+    let execute = permissions.contains?(Permission.Executable) then 0o111 else 0
     return read + write + execute
   end
 
@@ -419,9 +425,10 @@ module FS do
     #
     # The file gets exactly the listed permissions, and loses any left out.
     # The owner gets all of them and everyone else the same without
-    # +Writable+: on POSIX that is +0o755+ for all three, +0o644+ for
-    # +[Readable, Writable]+ and +0o444+ for +[Readable]+. On Windows only
-    # +Writable+ has an effect, through the read-only attribute.
+    # +Permission.Writable+: on POSIX that is +0o755+ for all three, +0o644+
+    # for +[Permission.Readable, Permission.Writable]+ and +0o444+ for
+    # +[Permission.Readable]+. On Windows only +Permission.Writable+ has an
+    # effect, through the read-only attribute.
     #
     # Use +changeMode+ for exact POSIX bits, such as a file only its owner may
     # read.
@@ -432,11 +439,11 @@ module FS do
     #   changed, or +ModeFailed+
     #
     # @example Making a file read-only
-    #   FS.File.changePermission("report.txt", [FS.Readable])   # => Ok(())
+    #   FS.File.changePermission("report.txt", [FS.Permission.Readable])   # => Ok(())
     #
     # @example Writing a script and running it
     #   FS.File.write(script, "#!/bin/sh\necho hello\n")
-    #   FS.File.changePermission(script, [FS.Readable, FS.Writable, FS.Executable])
+    #   FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable])
     #   Process.run(script, [])
     changePermission : FilePath -> [Permission] -> Result<Void, FileError>
     foul changePermission(path, permissions) do
