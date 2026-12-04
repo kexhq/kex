@@ -1085,6 +1085,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // A bare TYPE NAME used as a value (`x.to(Integer)`, `let t =
                 // String`) is a `Type<X>`: what a `Type<T>` parameter takes.
                 if (namesKnownType(node.name)) {
+                    // Only an opt-in module a `using` loads declares it
+                    // (`Match` of `Regex.Match`): out of reach here, as in an
+                    // annotation (kexhq/kex#840). The walker has no such name.
+                    if (auto unreached = unreachedImportedTypes(node.name); !unreached.empty()) {
+                        ast::TypeName written;
+                        written.parts = {node.name};
+                        reportUnreachedType(written, unreached, expr.location);
+                        return Type::unknown();
+                    }
                     // A type named as a value is that type's `Type` record
                     // (`Type<String>`), except `Void`, which is the unit value.
                     if (node.name == kex::names::kVoidType) {
@@ -4887,8 +4896,10 @@ auto TypeChecker::namespaceCallProblem(
             if (!m_recordFields.count(record)) {
                 return false;
             }
+            // A bare alias of an opt-in module's record (`Match` of
+            // `Regex.Match`) is in reach only where a `using` loads it.
             if (record == root) {
-                return true;
+                return unreachedImportedTypes(root).empty();
             }
             const auto module = kex::mangle::scopeOf(record);
             return withinModule(module) || moduleMemberImported(module, root);
@@ -4914,6 +4925,15 @@ auto TypeChecker::namespaceCallProblem(
             std::any_of(m_localModules.begin(), m_localModules.end(), [&](const auto& module) {
                 return module == written || module.ends_with(suffix);
             });
+        // A type of an opt-in module's, named bare (`Match.name`, `Match` of
+        // `Regex.Match`): which module has it.
+        if (rootEnd == std::string::npos && !localNamed) {
+            if (const auto types = unreachedImportedTypes(written); types.size() == 1) {
+                return std::pair{
+                    diag::Code::UndefinedConstructorOrTypeNotUsed,
+                    diag::Args{{"name", written}, {"module", kex::mangle::scopeOf(types.front())}}};
+            }
+        }
         if (rootEnd == std::string::npos && m_importedInterfaces && !localNamed) {
             std::vector<std::string> unreached;
             for (const auto& [module, _] : m_importedInterfaces->modules) {
@@ -4924,7 +4944,7 @@ auto TypeChecker::namespaceCallProblem(
             std::sort(unreached.begin(), unreached.end());
             if (unreached.size() == 1) {
                 return std::pair{
-                    diag::Code::UndefinedNameNotImported,
+                    diag::Code::UndefinedNameNotUsed,
                     diag::Args{
                         {"name", written}, {"module", kex::mangle::scopeOf(unreached.front())}}};
             }

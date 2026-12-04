@@ -17,6 +17,7 @@
 #include "semantic/symbol_info.hxx"
 #include "common/runtime_dir.hxx"
 #include "common/version.hxx"
+#include "common/well_known.hxx"
 #include "driver/dependencies.hxx"
 #include "driver/build_support.hxx"
 #include "repl/session.hxx"
@@ -1578,7 +1579,8 @@ int main(int argc, char* argv[]) {
                                    dynamic_cast<const kex::interpreter::TryException*>(&e);
         std::cerr << kex::color::apply(kex::color::bold) << kex::color::apply(kex::color::red)
                   << (programFailed ? "Error:" : "Internal error:")
-                  << kex::color::apply(kex::color::reset) << " " << e.what() << "\n";
+                  << kex::color::apply(kex::color::reset) << " " << kex::names::unmarked(e.what())
+                  << "\n";
         if (!programFailed) {
             std::cerr << kex::crash::internalErrorReport(e.what());
         }

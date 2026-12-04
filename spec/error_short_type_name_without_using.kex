@@ -1,14 +1,20 @@
 # kex: check-only
 # A type declared in an opt-in module is named bare only under a `using` that
 # loads it (kexhq/kex#840). `Input` alone was taken for `Parsing.Input`, and a
-# name several modules declare (`Address`: `Net.IP` and `Net.Socket.Unix`)
-# became an unknown nominal type with no error at all.
+# name several modules declare (`Address`: `Net.IP` and `Net.Socket.Unix`;
+# `Node`: `Kex.AST` and `Template`) became an unknown nominal type with no
+# error at all. Named as a value (`Match`, of `Regex.Match`), the type checked
+# clean while the walker had no such name.
 let consumed(input: Input) -> String = "consumed"
 
 let host(address: Address) -> String = "host"
 
 let queued(queue: Queue<Integer>) -> String = "queued"
 
+let visited(node: Node) -> String = "visited"
+
+let sent(message: Message) -> String = "sent"
+
 main do
-  IO.printLine("unreached")
+  IO.printLine(Match.inspected)
 end

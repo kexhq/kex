@@ -10714,6 +10714,14 @@ auto TypeChecker::reportUnreachedType(
     if (name.parts.size() != 1 || unreached.empty() || bareTypeDeclared(name.parts.front())) {
         return false;
     }
+    // One module has it: name the spelling that reaches it, and the `using`
+    // that would let it be written bare.
+    if (unreached.size() == 1) {
+        error(
+            diag::Code::UndefinedConstructorOrTypeNotUsed, at,
+            {{"name", name.parts.front()}, {"module", kex::mangle::scopeOf(unreached.front())}});
+        return true;
+    }
     reportUnreachedName("constructor or type", name.parts.front(), unreached, at);
     return true;
 }

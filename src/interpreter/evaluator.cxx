@@ -22,6 +22,7 @@
 #include "../common/source_name.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/resolver.hxx"
+#include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
 #include "../ast/type_text.hxx"
 #include "../ast/walk.hxx"
@@ -580,6 +581,9 @@ auto Evaluator::ensureModuleLoaded(
         // written: the tree-walker runs a `compiled do` as ordinary code, and
         // expanding it again from in here would never finish.
         static std::unordered_set<std::string> expanding;
+        // Expansion marks a module that shadows a stdlib one; one run as
+        // written still needs that (module/shadowing.hxx).
+        module::shadowStandardLibraryModules(*program, *path, m_moduleRoots);
         if (expanding.insert(cacheKey).second) {
             std::vector<semantic::Diagnostic> expandDiagnostics;
             compiled::ExpandOptions expandOptions;

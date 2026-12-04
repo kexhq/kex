@@ -23,6 +23,25 @@ inline auto moduleAtom(const std::string& path) -> std::string {
     return kRuntimeRoot + "." + path;
 }
 
+// A program's own module named like a standard-library one shadows it
+// (src/module/shadowing.hxx): inside the compiler it is the written name with
+// this suffix, `Console~program`, so the stdlib's `Console` lives on beside it
+// for the stdlib's own code, on the walker and as the BEAM module
+// `Kex.Console`. Nothing a program writes can contain it.
+inline const std::string kShadowMark = "~program";
+inline auto isShadowMarked(std::string_view name) -> bool {
+    return name.find(kShadowMark) != std::string_view::npos;
+}
+// The name as the program wrote it: every mark dropped. For whatever is shown
+// to a person (diagnostics, run-time errors).
+inline auto unmarked(std::string text) -> std::string {
+    for (auto at = text.find(kShadowMark); at != std::string::npos;
+         at = text.find(kShadowMark, at)) {
+        text.erase(at, kShadowMark.size());
+    }
+    return text;
+}
+
 // `value.try`: a postfix keyword, not a function, offered after a dot where
 // it applies (TypeChecker::memberCompletions).
 inline const std::string kTryKeyword = "try";
