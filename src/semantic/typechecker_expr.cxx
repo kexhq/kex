@@ -9437,9 +9437,13 @@ auto TypeChecker::checkCallCore(
                         if (erased && target.backendFunction.starts_with(name + "/")) {
                             const auto dispatcher = std::find_if(
                                 importedFunctions.begin(), importedFunctions.end(),
+                                // Its own arity's: `reason.to(String)` on an `Any`
+                                // went to Optional's `to/3` (`to(Result) { ... }`)
+                                // and failed IR verification on BEAM.
                                 [&](const ImportedFunction* candidate) {
                                     return candidate->backendModule == target.backendModule &&
-                                           candidate->backendFunction == name;
+                                           candidate->backendFunction == name &&
+                                           candidate->backendArity == target.backendArity;
                                 });
                             if (dispatcher != importedFunctions.end()) {
                                 m_resolvedCalls[methodCall] = dispatcherTarget(**dispatcher);
