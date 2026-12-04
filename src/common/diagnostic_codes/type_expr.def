@@ -113,5 +113,6 @@ KEX_DIAGNOSTIC(ModuleUsedAsValue, "KEXET-0526", "`{name}` is a module, not a val
 KEX_DIAGNOSTIC(ClauseResultsDisagree, "KEXET-0527", "clause {clause} of `{name}` returns {type}, but clause {earlier}, which takes the same arguments, returns {other}: a call can reach either, so they must answer one type")
 KEX_DIAGNOSTIC(SignatureUndefined, "KEXET-0528", "`{name}` is declared here but never defined: give it a body, `let {name}(...) = ...`")
 KEX_DIAGNOSTIC(TraitValueOperand, "KEXET-0529", "`{operator}` needs both sides to be one type, but here they are {left} and {right}, and a value typed only as {trait} can be any type that implements it. Give both one type variable instead, as in `let f(A is {trait} => a: A, b: A)`")
-KEX_DIAGNOSTIC(UndefinedConstructorOrTypeNotUsed, "KEXET-0530", "undefined constructor or type: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")
-KEX_DIAGNOSTIC(UndefinedNameNotUsed, "KEXET-0531", "undefined name: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")
+KEX_DIAGNOSTIC(ValueCalledLikeFunction, "KEXET-0533", "{what} is {type}, not a function, so it cannot be called: drop the parentheses to use the value")
+KEX_DIAGNOSTIC(UndefinedConstructorOrTypeNotUsed, "KEXET-0534", "undefined constructor or type: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")
+KEX_DIAGNOSTIC(UndefinedNameNotUsed, "KEXET-0535", "undefined name: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")

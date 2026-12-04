@@ -1,0 +1,89 @@
+# A binding inside a construct's body may shadow an outer one, and the outer
+# one is unchanged after the `end` (kexhq/kex#999). The checker shared one
+# scope between these bodies and the code around them, so the inner `let`
+# was refused as a redeclaration, and the outer `x` took the inner type.
+# spec/block_scope_errors.kex covers the other half: nothing made inside
+# leaks out.
+
+main do
+  let x = "outer"
+
+  if 1 < 10
+    let x = 23
+    IO.printLine(x + 1)
+  end
+  IO.printLine(x.length)
+
+  if 1 > 10
+    IO.printLine(0)
+  elif 1 < 10
+    let x = 24
+    IO.printLine(x + 1)
+  end
+  IO.printLine(x.length)
+
+  if 1 > 10
+    IO.printLine(0)
+  else
+    let x = 25
+    IO.printLine(x + 1)
+  end
+  IO.printLine(x.length)
+
+  if 1 < 10 then IO.printLine(x) end
+
+  var once = true
+  while once do
+    let x = 26
+    IO.printLine(x + 1)
+    once = false
+  end
+  IO.printLine(x.length)
+
+  trying do
+    let x = 27
+    IO.printLine(x + 1)
+  rescue
+    _ => IO.printLine(0)
+  end
+  IO.printLine(x.length)
+
+  receive do
+    :never => IO.printLine(0)
+  after timeout: 0
+    let x = 28
+    IO.printLine(x + 1)
+  end
+  IO.printLine(x.length)
+
+  loop do
+    let x = 29
+    IO.printLine(x + 1)
+    break
+  end
+  IO.printLine(x.length)
+
+  [1].each do |_|
+    let x = 30
+    IO.printLine(x + 1)
+  end
+  IO.printLine(x.length)
+
+  let shown = match 1 do
+    1 => do
+      let x = 31
+      x + 1
+    end
+    _ => 0
+  end
+  IO.printLine(shown)
+  IO.printLine(x.length)
+
+  # A `var` inside shadows too, and its reassignment stays inside.
+  if 1 < 10
+    var x = 32
+    x += 1
+    IO.printLine(x)
+  end
+  IO.printLine(x.length)
+end

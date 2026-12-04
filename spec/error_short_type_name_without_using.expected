@@ -1,4 +1,4 @@
-spec/error_short_type_name_without_using.kex:8:21: [KEXET-0530]: Error, undefined constructor or type: `Input`. Did you mean `Parsing.Input`? Write that, or add `using Parsing` to name it bare
+spec/error_short_type_name_without_using.kex:8:21: [KEXET-0534]: Error, undefined constructor or type: `Input`. Did you mean `Parsing.Input`? Write that, or add `using Parsing` to name it bare
   |
 8 | let consumed(input: Input) -> String = "consumed"
   |                     ^^^^^
@@ -6,7 +6,7 @@ spec/error_short_type_name_without_using.kex:10:19: [KEXET-0156]: Error, undefin
    |
 10 | let host(address: Address) -> String = "host"
    |                   ^^^^^^^
-spec/error_short_type_name_without_using.kex:12:19: [KEXET-0530]: Error, undefined constructor or type: `Queue`. Did you mean `Data.Queue.Queue`? Write that, or add `using Data.Queue` to name it bare
+spec/error_short_type_name_without_using.kex:12:19: [KEXET-0534]: Error, undefined constructor or type: `Queue`. Did you mean `Data.Queue.Queue`? Write that, or add `using Data.Queue` to name it bare
    |
 12 | let queued(queue: Queue<Integer>) -> String = "queued"
    |                   ^^^^^^^^^^^^^^
@@ -14,7 +14,7 @@ spec/error_short_type_name_without_using.kex:14:19: [KEXET-0156]: Error, undefin
    |
 14 | let visited(node: Node) -> String = "visited"
    |                   ^^^^
-spec/error_short_type_name_without_using.kex:16:19: [KEXET-0530]: Error, undefined constructor or type: `Message`. Did you mean `Net.HTTP.WebSocket.Message`? Write that, or add `using Net.HTTP.WebSocket` to name it bare
+spec/error_short_type_name_without_using.kex:16:19: [KEXET-0534]: Error, undefined constructor or type: `Message`. Did you mean `Net.HTTP.WebSocket.Message`? Write that, or add `using Net.HTTP.WebSocket` to name it bare
    |
 16 | let sent(message: Message) -> String = "sent"
    |                   ^^^^^^^
