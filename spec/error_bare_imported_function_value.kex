@@ -1,0 +1,12 @@
+# kex: check-only
+# A function a `using` brings in, named bare, is that function, as one of the
+# program's own is: `token` under `using Random` is `Integer -> String`, so
+# `token.length` is an error here rather than a failure when run (found by
+# `make fuzz-metamorphic`). `token()` is the call.
+
+using Random
+
+main do
+  IO.printLine(token.length)
+  IO.printLine(token().length)
+end

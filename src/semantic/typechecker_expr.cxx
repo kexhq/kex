@@ -1017,6 +1017,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return own;
                     }
                 }
+                // A function of a module compiled apart, brought in bare by a
+                // `using`: declared, so not undefined, and that function.
+                if (!type && !boundLocally && bareNameDeclared(node.name)) {
+                    if (auto function = functionValueType(node.name)) {
+                        return function;
+                    }
+                }
                 if (!type) {
                     if (node.name == "new") {
                         error(
