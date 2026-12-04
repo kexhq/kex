@@ -73,18 +73,6 @@ make DataUnit, implement: Unit do
   let symbol(@TiB) = "TiB"
 end
 
-make UnitDefinition, implement: Unit do
-  let factor = @conversionFactor
-  let kind = @dimension
-  let symbol = @notation
-end
-
-make Measure do
-  let factor -> Float = @unit.factor
-  let kind -> Atom = @unit.kind
-  let symbol -> String = @unit.symbol
-end
-
 # Returns a size of +value+ in the given data unit.
 #
 # Use it when the unit is chosen at run time. When it is known in the code,

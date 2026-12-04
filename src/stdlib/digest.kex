@@ -2,9 +2,9 @@
 #
 # Nothing here is in scope until +using Digest+.
 #
-# The digest of a +String+ is a lowercase hex string, which compares with
-# +==+, prints as it is and works as a map key. The digest of a +Binary+ is
-# the raw digest bytes, as a +Binary+.
+# Every digest is a lowercase hex string, whether it was taken of a +String+,
+# a +Binary+ or a file: it compares with +==+, prints as it is and works as a
+# map key.
 #
 #   Digest.sha256("hello")
 #   # => "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
@@ -33,14 +33,17 @@ module Digest do
   sha256 : String -> String
   let sha256(content) = Kex.Intrinsic.Digest.sha256(content)
 
-  # Returns the SHA-256 digest of raw bytes, as the 32 digest bytes.
+  # Returns the SHA-256 digest of raw bytes, as a 64-character lowercase hex
+  # string, the same digest +sha256+ gives for a +String+ of those bytes.
   #
-  # @param content [Binary] the bytes to digest
-  # @return [Binary] the 32-byte digest
+  # @param content [Binary] the bytes to hash
+  # @return [String] the hex digest
   #
   # @example
-  #   Digest.sha256(Binary.fromBytes([104, 105])).length   # => 32
-  sha256 : Binary -> Binary
+  #   Digest.sha256(Binary.fromBytes([104, 105]))
+  #   # => "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+  #   Digest.sha256(Binary.fromBytes([104, 105])) == Digest.sha256("hi")   # => true
+  sha256 : Binary -> String
   let sha256(content) = Kex.Intrinsic.Digest.sha256(content)
 
   # Returns the SHA-256 digest of the file at +path+, or +ReadFailed+ when the

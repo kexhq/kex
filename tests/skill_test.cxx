@@ -2,7 +2,7 @@
 // guide whose examples have rotted teaches the errors it exists to prevent.
 // Every ```kex block in every topic is therefore a whole program, and this
 // test puts each one through the checker and, where it has something to run,
-// through the interpreter.
+// through the interpreter and the BEAM, which must print the same.
 //
 // A block may name its file after the fence, ```kex stack.spec.kex, which is
 // how the testing topic shows a spec beside the source it loads.
@@ -140,10 +140,15 @@ int main() {
                 if (!runs) {
                     continue;
                 }
+                // On both backends, printing the same thing: a program the
+                // guide teaches is one a model will run on either.
                 it(example.file + " runs", [path]() {
-                    const auto run = runKex("--run-walker '" + path + "'");
-                    assertEqual(run.status, 0);
-                    assertFalse(has(run.output, "error"), run.output);
+                    const auto walker = runKex("--run-walker '" + path + "'");
+                    assertEqual(walker.status, 0);
+                    assertFalse(has(walker.output, "error"), walker.output);
+                    const auto beam = runKex("--run '" + path + "'");
+                    assertEqual(beam.status, 0, beam.output);
+                    assertEqual(beam.output, walker.output);
                 });
             }
         }

@@ -424,6 +424,10 @@ private:
     auto
     receiverArgumentOffset(const std::string& functionName, const std::vector<ValuePtr>& args) const
         -> size_t;
+    // True when `lookupName` names source-defined clauses (bound to `value`)
+    // of which none takes `count` arguments.
+    auto rejectsArity(const std::string& lookupName, const ValuePtr& value, size_t count) const
+        -> bool;
     auto resolveMethodName(
         const ValuePtr& receiver,
         const std::string& method,
@@ -633,6 +637,11 @@ private:
     std::unique_ptr<Scheduler> m_scheduler;
     std::string m_output;
     std::unordered_map<std::string, std::vector<const ast::FunctionDef*>> m_functionDefs;
+    // The scoped m_functionDefs keys by their last segment, for rejectsArity
+    // to find a bare imported name's definition; rebuilt when the number of
+    // definitions, m_importedDefKeysFor, changes.
+    mutable std::unordered_map<std::string, std::vector<std::string>> m_importedDefKeys;
+    mutable size_t m_importedDefKeysFor = 0;
     // The names in m_functionDefs that only a `make` block defines: a type's
     // own functions, `Frac.to` for `make Frac`. A module named like the type
     // (`module Frac`) files its functions under the same prefix, and its

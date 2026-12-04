@@ -9,7 +9,7 @@
 # integer power multiplies them. Zero exponents are dropped, so a dimension
 # that cancels out equals +Dimensions.one+.
 #
-#   using Dimensions
+#   using Units.Dimensions
 #
 #   record Distance do
 #   end
@@ -19,7 +19,7 @@
 #
 #   let speed = Dimensions.base(Distance {}) / Dimensions.base(Span {})
 #   speed.exponentOf(Span {})   # => -1
-module Dimensions
+module Units.Dimensions
 
 # A dimension: base dimension types mapped to their non-zero exponents.
 #

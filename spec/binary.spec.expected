@@ -2,7 +2,7 @@ Binary
   ✓ stores arbitrary bytes without exposing text
   ✓ uses strict canonical hex and base64
   ✓ converts explicitly between binary and text
-  ✓ hashes binary to raw binary
+  ✓ hashes binary to the same hex digest as a string
   ✓ keeps large payloads in binary storage
 
 5 passed, 0 failed

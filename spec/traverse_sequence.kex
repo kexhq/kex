@@ -3,6 +3,8 @@
 # Error, every Validation failure). A generic function of the program's own
 # takes its container from what the call answers, as the stdlib's does.
 
+using Validation
+
 let checked(n: Integer) -> Validation<Integer, String> do
   return n > 0 then Valid(n) else Invalid(["${n} is not positive"])
 end

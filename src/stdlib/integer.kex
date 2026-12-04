@@ -1,0 +1,377 @@
+# Whole numbers, of arbitrary size.
+#
+# +Integer+ has no width limit, so a factorial or a cryptographic modulus is
+# an +Integer+ like any other.
+#
+# +Integer+ and +Float+ compare and sort together: +0 == 0.0+ is +true+ and
+# +[1, 2.5, 3].sort+ works. Their arithmetic differs. +/+ on two integers is
+# integer division, and +sqrt+ always returns a +Float+.
+#
+# Integer +/+ and +%+ truncate toward zero, like Erlang and C: the quotient
+# drops its fraction and the remainder takes the sign of the dividend. Ruby
+# floors them instead. +div+, +modulo+ and +divmod+ are the flooring ones: the
+# quotient rounds toward negative infinity and the remainder takes the sign
+# of the divisor. The two agree when the signs agree or nothing is left over.
+#
+#   7 / 2          # => 3      (integer division)
+#   7.0 / 2.0      # => 3.5
+#   16.sqrt        # => 4.0    (a Float, even from an Integer)
+#   (-7) / 2       # => -3     (truncated toward zero)
+#   (-7) % 2       # => -1     (sign of the dividend)
+#   (-7).div(2)    # => -4     (floored, as in Ruby)
+#   (-7).modulo(3) # => 2      (sign of the divisor, as in Ruby)
+#
+# The sized integers +Int8+, +Int16+, +Int32+, +Int64+, +UInt8+, +UInt16+,
+# +UInt32+, +UInt64+ and +Byte+ (another name for +UInt8+) are integers that
+# stay in their type's range, checked where a value enters the type:
+#
+# - A literal written for one must be in its range: +let b: Int8 = 200+ is
+#   a type error.
+# - +to+ answers +None+ for a value outside the range, alike for every sized
+#   type: +5.to(Int8)+ is +Just(5)+, +200.to(Int8)+ is +None+.
+# - Arithmetic on sized values answers an +Integer+, which never wraps, and
+#   goes back into a sized type only explicitly, through +to+. +.as+ only
+#   widens, from a narrower sized type.
+#
+#   let high: Int8 = Int8.MAX
+#   high + 1                 # => 128, an Integer
+#   (high + 1).to(Int8)      # => None
+#   (high - 1).to(Int8)      # => Just(126)
+make Integer do
+  # Returns +true+ when the integer is divisible by two. Zero is even, and
+  # negative numbers follow the same rule.
+  #
+  # @return [Bool] +true+ for an even integer
+  #
+  # @example
+  #   4.even?      # => true
+  #   3.even?      # => false
+  #   (-2).even?   # => true
+  #
+  # @example Splitting a list into evens and odds
+  #   [1, 2, 3, 4].partition { |n| n.even? }   # => ([2, 4], [1, 3])
+  even? :> Bool
+  let even? = this.modulo(2) == 0
+
+  # Returns +true+ when the integer is not divisible by two. The opposite of
+  # +even?+.
+  #
+  # @return [Bool] +true+ for an odd integer
+  #
+  # @example
+  #   3.odd?   # => true
+  #   4.odd?   # => false
+  odd? :> Bool
+  let odd? = this.modulo(2) != 0
+
+  # Returns +true+ when the integer divides evenly by +n+.
+  #
+  # Zero is divisible by every non-zero integer. Nothing is divisible by
+  # zero, not even zero.
+  #
+  # @param n [Integer] the divisor
+  # @return [Bool] +true+ when the integer divides evenly by +n+
+  #
+  # @example
+  #   10.dividesBy?(5)   # => true
+  #   10.dividesBy?(3)   # => false
+  #   5.dividesBy?(0)    # => false
+  #
+  # @example FizzBuzz without spelling out the remainder
+  #   if i.dividesBy?(15)
+  #     IO.printLine("FizzBuzz")
+  #   elif i.dividesBy?(3)
+  #     IO.printLine("Fizz")
+  #   elif i.dividesBy?(5)
+  #     IO.printLine("Buzz")
+  #   end
+  dividesBy? :> Integer -> Bool
+  let dividesBy?(0) = false
+  let dividesBy?(n) = this.modulo(n) == 0
+
+  # Returns the magnitude of the integer, discarding its sign.
+  #
+  # @return [Integer] the absolute value
+  #
+  # @example
+  #   (-5).abs   # => 5
+  #   5.abs      # => 5
+  #
+  # @example Distance between two positions
+  #   (a - b).abs
+  abs :> Integer
+  let abs = Kex.Intrinsic.Number.abs(this)
+
+  # Returns the square root as a +Float+.
+  #
+  # The result is a +Float+ even when the root is exact. Round or floor it
+  # to get an integer back.
+  #
+  # @return [Float] the square root
+  #
+  # @example
+  #   16.sqrt          # => 4.0
+  #   2.sqrt           # => 1.4142135623730951
+  #   16.sqrt.round    # => 4
+  sqrt :> Float
+  let sqrt = Kex.Intrinsic.Number.sqrt(this)
+
+  # Returns +this+ modulo +n+.
+  #
+  # The result takes the sign of +n+, unlike +%+, which truncates like C and
+  # Erlang and takes the sign of +this+: +(-1).modulo(3)+ is +2+ where
+  # +(-1) % 3+ is +-1+. That makes it the one to use for wrapping an index
+  # that may have gone negative. It pairs with +div+.
+  #
+  # @param n [Integer] the modulus
+  # @return [Integer] the remainder, with the sign of +n+
+  #
+  # @example
+  #   7.modulo(3)      # => 1
+  #   (-7).modulo(3)   # => 2
+  #
+  # @example Wrapping an index around a list
+  #   let items = ["a", "b", "c"]
+  #   items.at((-1).modulo(items.count))   # => Just("c")
+  modulo :> Integer -> Integer
+  let modulo(n) = Kex.Intrinsic.Integer.modulo(this, n)
+
+  # Returns +true+ when the integer falls inside +range+, endpoints included.
+  #
+  # @param range [Range<Integer>] the inclusive range
+  # @return [Bool] +true+ when the integer is in range
+  #
+  # @example
+  #   5.in?(1..10)    # => true
+  #   11.in?(1..10)   # => false
+  #
+  # @example Validating a port number
+  #   port.in?(1..65535)
+  in? :> Range<Integer> -> Bool
+  let in?(range) = range.contains?(this)
+
+  # Calls +f+ exactly +this+ times, passing the 0-based iteration index.
+  #
+  # When the loop is about the numbers themselves, +(1..n).each+ often
+  # reads better.
+  #
+  # @param f [Integer -> Void] called once per iteration with the index
+  # @return [Void]
+  #
+  # @example
+  #   3.times { |i| IO.printLine(i) }   # prints 0, then 1, then 2
+  #
+  # @example Repeating an action
+  #   retries.times { |_| attemptConnection }
+  #
+  # @example Repeating an action that needs no index
+  #   3.times do
+  #     IO.printLine("hi")
+  #   end
+  times :> (Integer -> Void) -> Void
+  times :> Block<Void> -> Void
+  let times(block) do
+    match Kex.Intrinsic.Kex.backend() do
+      Kex.Interpreter => Kex.Intrinsic.Integer.times(this, block)
+      _ => 0.countTo(this, block)
+    end
+  end
+
+  # Returns the range from this integer down to +last+, both included,
+  # counting by -1. It is empty when +last+ is larger.
+  #
+  # @param last [Integer] the last element
+  # @return [Range<Integer>] the descending range
+  #
+  # @example
+  #   10.downTo(7).items   # => [10, 9, 8, 7]
+  #   1.downTo(3).items    # => []
+  #
+  # @example Counting down
+  #   3.downTo(1).each { |n| IO.printLine(n) }   # prints 3, 2, 1
+  downTo :> Integer -> Range<Integer>
+  let downTo(last) = (this..last).by(-1)
+
+  # Returns the integer unchanged, so code that floors a +Number+ works on
+  # integers too.
+  #
+  # @return [Integer] the same integer
+  #
+  # @example
+  #   7.floor   # => 7
+  floor :> Integer
+  let floor = Kex.Intrinsic.Number.floor(this)
+
+  # Returns the integer unchanged. The +Integer+ counterpart of
+  # +Float.ceil+.
+  #
+  # @return [Integer] the same integer
+  #
+  # @example
+  #   7.ceil   # => 7
+  ceil :> Integer
+  let ceil = Kex.Intrinsic.Number.ceil(this)
+
+  # Returns the integer unchanged. The +Integer+ counterpart of
+  # +Float.round+.
+  #
+  # @return [Integer] the same integer
+  #
+  # @example
+  #   7.round   # => 7
+  round :> Integer
+  let round = Kex.Intrinsic.Number.round(this)
+
+  # Raises the integer to an integer power, exactly. +2.pow(100)+ is the
+  # whole 31-digit number; +Math.pow+ returns a +Float+.
+  #
+  # A negative exponent gives the reciprocal truncated toward zero, as +/+
+  # does: +0+ for any base but +1+ and +-1+.
+  #
+  # @param exponent [Integer] the power to raise to
+  # @return [Integer] +this+ multiplied by itself +exponent+ times
+  #
+  # @example
+  #   2.pow(10)    # => 1024
+  #   2.pow(100)   # => 1267650600228229401496703205376
+  #   (-3).pow(3)  # => -27
+  pow :> Integer -> Integer
+  let pow(exponent) do
+    return 1 / this.pow(0 - exponent) if exponent < 0
+    return 1 if exponent == 0
+    let half = this.pow(exponent / 2)
+    return exponent.even? then half * half else half * half * this
+  end
+
+  # Divides and rounds toward negative infinity, the quotient that goes with
+  # +modulo+. Plain +/+ truncates toward zero, so the two differ when the
+  # signs differ. Ruby's +/+ on integers behaves like this one.
+  #
+  # @param n [Integer] the divisor, non-zero
+  # @return [Integer] the floored quotient
+  #
+  # @example
+  #   7.div(2)      # => 3
+  #   (-7).div(2)   # => -4   (-7 / 2 is -3)
+  div :> Integer -> Integer
+  let div(n) do
+    let quotient = this / n
+    return (this.modulo(n) != 0 && (this < 0) != (n < 0)) then quotient - 1 else quotient
+  end
+
+  # Returns the floored quotient and the +modulo+ remainder together, so
+  # +q * n + r == this+ always holds.
+  #
+  # @param n [Integer] the divisor, non-zero
+  # @return [(Integer, Integer)] +(this.div(n), this.modulo(n))+
+  #
+  # @example
+  #   7.divmod(2)      # => (3, 1)
+  #   (-7).divmod(2)   # => (-4, 1)
+  divmod :> Integer -> (Integer, Integer)
+  let divmod(n) = (this.div(n), this.modulo(n))
+
+  # Returns the greatest common divisor, never negative. +0.gcd(0)+ is +0+.
+  #
+  # @param n [Integer] the other integer
+  # @return [Integer] the largest integer dividing both
+  #
+  # @example
+  #   12.gcd(18)    # => 6
+  #   (-4).gcd(6)   # => 2
+  gcd :> Integer -> Integer
+  let gcd(n) = n == 0 then this.abs else n.gcd(this.modulo(n))
+
+  # Returns the least common multiple, never negative. It is +0+ when
+  # either integer is zero.
+  #
+  # @param n [Integer] the other integer
+  # @return [Integer] the smallest positive integer both divide
+  #
+  # @example
+  #   4.lcm(6)   # => 12
+  lcm :> Integer -> Integer
+  let lcm(n) = (this == 0 || n == 0) then 0 else (this * n).abs / this.gcd(n)
+
+  # Returns the decimal digits of the integer's magnitude, least significant
+  # first, as Ruby's +digits+ does. +.reverse+ gives reading order.
+  #
+  # @return [[Integer]] the digits, ones place first
+  #
+  # @example
+  #   1234.digits           # => [4, 3, 2, 1]
+  #   0.digits              # => [0]
+  #   1234.digits.reverse   # => [1, 2, 3, 4]
+  digits :> [Integer]
+  let digits do
+    let n = this.abs
+    return [n] if n < 10
+    [n.modulo(10)] + (n / 10).digits
+  end
+
+  # Returns +true+ for zero.
+  #
+  # @example
+  #   0.zero?   # => true
+  zero? :> Bool
+  let zero? = this == 0
+
+  # Returns +true+ when the number is greater than zero.
+  #
+  # @example
+  #   0.positive?   # => false
+  positive? :> Bool
+  let positive? = this > 0
+
+  # Returns +true+ when the number is less than zero.
+  #
+  # @example
+  #   0.negative?   # => false
+  negative? :> Bool
+  let negative? = this < 0
+
+  private do
+    # +times+ when compiled: +block+ applied to each index from this one up
+    # to +limit+, a recursion the specialize-blocks pass copies into the
+    # caller with the block in place.
+    let countTo(limit, block) do
+      if this < limit
+        block(this)
+        (this + 1).countTo(limit, block)
+      end
+    end
+  end
+end
+
+# Reading integers out of text.
+#
+# +"42".to(Integer)+ returns an +Optional+. Use +parse+ when the caller needs
+# to know why the text is not a number: its +ParseError+ has one case per
+# reason.
+module Integer do
+  # Parses +text+ as an integer: an optional sign, then digits in +radix+.
+  # For text written with a culture's digit grouping, see +Culture+'s
+  # +parse(Integer, text)+.
+  #
+  # A number followed by other text is a +Trailing+ error carrying the number
+  # and the rest, so matching on it reads a number off the front of +"10 USD"+.
+  #
+  # @param text [String] the text to read
+  # @param radix [Integer] the base, 2 to 36; digits above 9 in either case
+  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not
+  #
+  # @example
+  #   Integer.parse("42")                 # => Ok(42)
+  #   Integer.parse("ff", radix: 16)      # => Ok(255)
+  #   Integer.parse("10 USD")             # => Error(Trailing(10, " USD"))
+  #   Integer.parse("abc")                # => Error(NoDigits(0))
+  # @example Reading a setting with a fallback
+  #   let port = Integer.parse(raw).or(8080)
+  let parse(text: String, radix: Integer = 10) -> Result<Integer, ParseError<Integer>> do
+    # Plain digits convert directly: only the rest is scanned.
+    match Kex.Intrinsic.Integer.fromDigits(text, radix) do
+      Just(value) => Ok(value)
+      None => Number.readNumber(text, '.', None, radix, false) { |digits, _| Kex.Intrinsic.Integer.fromDigits(digits, radix) }
+    end
+  end
+end

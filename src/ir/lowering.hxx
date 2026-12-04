@@ -214,6 +214,13 @@ struct Lowering {
     // `Random.seeded/1` made a top-level `foul seeded(store)` go out as
     // `seeded/1` against a defined `seeded/2` (kexhq/kex#494).
     std::unordered_set<std::string> topLevelFoulArities;
+    // The same for the unit's own foul `make` functions, as `name/arity` with
+    // the receiver counted, and the pure definitions of its own (top-level and
+    // `make`) that may share such a key: a module function's bare entry in
+    // `pureFnArities` does not decide the context of a call this unit's own
+    // foul `make` function answers (callNeedsContext).
+    std::unordered_set<std::string> foulMakeArities;
+    std::unordered_set<std::string> ownPureArities;
     std::unordered_set<std::string> capabilityModules;
     // Each capability declared in this unit and the foul members it declares.
     std::unordered_map<std::string, std::unordered_set<std::string>> capabilityMembers;
@@ -635,8 +642,16 @@ struct Lowering {
     auto anonymousFieldRead(
         const std::string& subject, const std::vector<std::string>& tags, const std::string& field)
         -> ExprPtr;
+    // Binds the pattern's fields around `body`. A field pattern that does not
+    // match raises "pattern mismatch", or, given `onMiss`, answers it.
     auto wrapAnonymousRecordPattern(
-        const std::string& subject, const ast::RecordPattern& rp, ExprPtr body) -> ExprPtr;
+        const std::string& subject,
+        const ast::RecordPattern& rp,
+        ExprPtr body,
+        const std::function<ExprPtr()>& onMiss = nullptr) -> ExprPtr;
+    // Whether a field pattern can fail to match (`{ name: "root" }`), so the
+    // fields decide whether the record matches, not only its shape.
+    static auto anonymousRecordCanMiss(const ast::RecordPattern& rp) -> bool;
     static auto anonymousRecordPattern(const std::vector<ast::PatternPtr>& pats)
         -> const ast::RecordPattern*;
     auto topLevelPatternBinding(const ast::LetExpr& le, const std::string& name) -> ExprPtr;

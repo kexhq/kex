@@ -1,6 +1,9 @@
 # Optional and Result answer the same questions (stdlib audit D15, #843):
 # a lazy default (`.or { ... }`) and conversion to the other form, checked
 # by the type checker as well as run.
+
+using Validation
+
 let lookup(key: String) -> String? = key == "port" then Just("8080") else None
 
 let port(key: String) -> Result<Integer, String> do

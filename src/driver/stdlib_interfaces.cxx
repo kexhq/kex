@@ -23,7 +23,7 @@ namespace {
 // when the file declares that module (`Data.Set` for data/set.kex, whose
 // `module Data` nests `module Set`), as the resolver finds a module by its
 // path; otherwise each module it declares at its top level (`Integer` in
-// number.kex). `using Data` found no data.kex, and the three files of `Data`
+// integer.kex). `using Data` found no data.kex, and the three files of `Data`
 // were never built.
 auto modulesNamingFile(const std::string& path, const std::string& root)
     -> std::vector<std::string> {
