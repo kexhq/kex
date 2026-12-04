@@ -317,6 +317,12 @@ struct Lowering {
     std::unordered_map<std::string, std::vector<std::string>> typeVariantTags;
     // Nullary variant tags (no payload) — dispatched as atoms, not tuples.
     std::unordered_set<std::string> nullaryVariantTags;
+    // Each ADT's own payload arity per tag, keyed by (type identity, tag).
+    // `nullaryVariantTags` and `variantArity` hold one answer per tag, but two
+    // types may share a constructor name with different payloads (the
+    // prelude's `WriteFailed(String)` and `FS.WriteFailed(path, reason)`):
+    // a dispatcher clause for one type must match that type's shape.
+    std::map<std::pair<std::string, std::string>, int> typeVariantArity;
     // Every variant tag of every ADT (flat).
     std::unordered_set<std::string> variantTagSet;
     auto qualifiedVariantTag(const std::string& name) const -> std::string;

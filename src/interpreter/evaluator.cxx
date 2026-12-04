@@ -6243,6 +6243,18 @@ auto Evaluator::resolveMethodName(
     // trait's generic make block: `make Optional<Showable>, implement:
     // Showable` is a concrete implementation and must win over the structural
     // `make Showable` default, exactly as `Date::showValue` does.
+    // The value's own parent first: two types may share a constructor name
+    // (the prelude's `WriteFailed(reason)` and `FS.WriteFailed(path,
+    // reason)`), and `m_variantParent` keeps only the last one declared, so
+    // `WriteFailed("enospc").message` ran FS.FileError's clauses and matched
+    // none.
+    if (const auto* variant = std::get_if<VariantValue>(&receiver->data);
+        variant && !variant->parentType.empty()) {
+        auto typedByOwn = kex::mangle::qualify(variant->parentType, method);
+        if (m_env->get(typedByOwn)) {
+            return typedByOwn;
+        }
+    }
     auto parentIt = m_variantParent.find(receiverType);
     if (parentIt != m_variantParent.end()) {
         auto typedByParent = kex::mangle::qualify(parentIt->second, method);

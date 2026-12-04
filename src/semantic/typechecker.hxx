@@ -1368,6 +1368,10 @@ private:
     };
     std::vector<PendingUnknownType> m_pendingUnknownTypes;
     std::unordered_map<std::string, std::string> m_typeDeclaringModules;
+    // Types declared at the top level, outside any module. A top-level
+    // `ParseError` is itself, even where a module (`Parsing`) declares a type
+    // of the same name.
+    std::unordered_set<std::string> m_topLevelTypeNames;
     // The trait each type spelling names in the module it was written in
     // (writtenKey), as resolveTypeExpr resolved it.
     std::unordered_map<std::string, std::string> m_writtenTraits;

@@ -11311,6 +11311,7 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
     m_structuralAliases.clear();
     m_moduleTypeIdentities.clear();
     m_typeDeclaringModules.clear();
+    m_topLevelTypeNames.clear();
     m_declaredTypeNames.clear();
     m_reportedUnknownTypes.clear();
     m_reportedTypeSplices.clear();
@@ -11324,6 +11325,8 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
         if (!module.empty()) {
             m_moduleTypeIdentities.insert(module + "." + def.name);
             m_typeDeclaringModules.emplace(def.name, module);
+        } else {
+            m_topLevelTypeNames.insert(def.name);
         }
         if (!def.variants) {
             return;
@@ -11454,6 +11457,13 @@ auto TypeChecker::typeIdentity(const std::string& scope, const std::string& name
         }
         const auto dot = module.rfind('.');
         module.resize(dot == std::string::npos ? 0 : dot);
+    }
+    // Outside the modules that declare one, the top-level type of that name
+    // is meant: the prelude's `ParseError<T>` beside `Parsing.ParseError`
+    // resolved to Parsing's, so BEAM dispatched `NoDigits(2).message` on
+    // Parsing's constructors and found none.
+    if (m_topLevelTypeNames.count(name)) {
+        return name;
     }
     if (const auto declaring = m_typeDeclaringModules.find(name);
         declaring != m_typeDeclaringModules.end()) {
