@@ -1,4 +1,4 @@
 Right : Side
-Right
+"Right" : String
 [Left, Right] : [Side]
-Side
+"Side" : String

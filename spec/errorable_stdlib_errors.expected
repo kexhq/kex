@@ -21,7 +21,7 @@ Error("unterminated tag at 3")
 error: undefined variable: user
 error: unknown option '--nope'
 error: --port expects an integer, got 'x'
-Error("missing closing parenthesis")
+Error("(: true")
 error: the unit scale -1.0 is not positive and finite
 error: the unit scale is too large
 Error(true)

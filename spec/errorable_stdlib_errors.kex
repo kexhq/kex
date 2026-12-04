@@ -34,7 +34,8 @@ main do
   IO.printLine(describe(Template.UndefinedVariable("user")))
   IO.printLine(describe(OptionParser.UnknownOption("--nope")))
   IO.printLine(describe(OptionParser.InvalidInteger("port", "x")))
-  IO.printLine(Regex.regex("(").mapError { |e| e.message })
+  # The message text is the regex engine's own, which differs between backends.
+  IO.printLine(Regex.regex("(").mapError { |e| "${e.source}: ${e.message.present?}" })
   IO.printLine(describe(Units.Dynamic.InvalidScale(-1.0)))
   IO.printLine(describe(Units.Dynamic.ScaleOverflow))
   IO.printLine(URI.URL.parse("not a url").mapError { |e| e.message.present? })
