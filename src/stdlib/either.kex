@@ -1,0 +1,61 @@
+# One of two values, of possibly different types: +Left(l)+ or +Right(r)+.
+#
+# Neither side means failure, as +Error+ does in a +Result+. Use +Either+ for
+# a value that can take one of two shapes.
+#
+# @example
+#   type Id = Either<Integer, String>
+#
+#   let describe(id: Id) -> String do
+#     match id do
+#       Left(n)  => "numeric id ${n}"
+#       Right(s) => "slug id ${s}"
+#     end
+#   end
+type Either<L, R> = Left(L) | Right(R)
+
+make Either<L, R> do
+  # Applies +onLeft+ to a +Left+ or +onRight+ to a +Right+ and returns the
+  # result.
+  #
+  # Use it to turn an +Either+ into one value without a +match+. Both
+  # functions return the same type +A+.
+  #
+  # @param onLeft [L -> A] applied to a +Left+
+  # @param onRight [R -> A] applied to a +Right+
+  # @return [A] whichever branch ran
+  #
+  # @example
+  #   Left(2).either(~showValue, ~upperCase)       # => "2"
+  #   Right("ok").either(~showValue, ~upperCase)   # => "OK"
+  #
+  # @example Collapsing an id to text
+  #   let render(id: Either<Integer, String>) -> String do
+  #     id.either({ |n| "#${n}" }, { |slug| slug })
+  #   end
+  either :> (L -> A) -> (R -> A) -> A
+  let either(@Left(l), onLeft, _) = onLeft(l)
+  let either(@Right(r), _, onRight) = onRight(r)
+
+  # Returns +true+ for a +Left+.
+  #
+  # @return [Bool]
+  #
+  # @example
+  #   Left(1).left?    # => true
+  #   Right(1).left?   # => false
+  left? :> Bool
+  let left?(@Left(_)) = true
+  let left?(@Right(_)) = false
+
+  # Returns +true+ for a +Right+; the opposite of +left?+.
+  #
+  # @return [Bool]
+  #
+  # @example
+  #   Right(1).right?   # => true
+  #   Left(1).right?    # => false
+  right? :> Bool
+  let right?(@Left(_)) = false
+  let right?(@Right(_)) = true
+end

@@ -1,0 +1,131 @@
+# A digit pattern such as +"#.00"+ for +to(String, format)+; the patterns are
+# described at +Number.format+. Build one with +Number.format+, which checks
+# the pattern during compilation, or with +NumberFormat.parse+ for a pattern
+# known only at run time.
+record NumberFormat do
+  # The digit pattern, such as +"#.00"+.
+  pattern : String
+end
+
+module NumberFormat do
+  # Checks a digit pattern known only at run time and returns it as a
+  # +NumberFormat+. +Number.format+ describes the patterns.
+  #
+  # @param pattern [String] the pattern
+  # @return [Result<NumberFormat, PatternError>] the format, or where the
+  #   pattern goes wrong
+  #
+  # @example
+  #   NumberFormat.parse("#.00")   # => Ok(NumberFormat { pattern: "#.00" })
+  #   NumberFormat.parse("#.#0")   # => Error(PatternError { message: "...", position: 3 })
+  let parse(pattern: String) -> Result<NumberFormat, PatternError> do
+    match layout(pattern) do
+      Ok(_) => return Ok(NumberFormat { pattern: pattern })
+      Error((index, message)) => return Error(PatternError { position: index, message: message })
+    end
+  end
+
+  # Returns what a pattern writes: the fewest integer digits, the fewest
+  # decimals and the most decimals. For a bad pattern it returns the index
+  # of the first problem and a message.
+  #
+  # @param pattern [String] the pattern
+  # @return [Result<(Integer, Integer, Integer), (Integer, String)>] the
+  #   layout, or the problem
+  #
+  # @example
+  #   NumberFormat.layout("#0.0##")   # => Ok((1, 1, 3))
+  layout : String -> Result<(Integer, Integer, Integer), (Integer, String)>
+  let layout(pattern) do
+    let pieces = pattern.split(".")
+    let whole = pieces.first.or("")
+    let decimals = pieces.get(1, "")
+    let point = whole.count
+    return Error((0, "a number format needs a digit: `#` or `0`")) if whole.empty?
+    if let Just(problem) = misplaced(whole.chars, 0, '#', '0', false)
+      return Error(problem)
+    end
+    if pieces.count > 2
+      return Error((point + 1 + decimals.count, "a number format has one decimal point"))
+    end
+    if pieces.count == 2 && decimals.empty?
+      return Error((point, "the point needs a decimal after it: `.0` or `.#`"))
+    end
+    if let Just(problem) = misplaced(decimals.chars, point + 1, '0', '#', false)
+      return Error(problem)
+    end
+    if decimals.count > 15
+      return Error((point + 16, "a number format has at most 15 decimals"))
+    end
+    let wholeZeros = whole.chars.count { |c| c == '0' }
+    let decimalZeros = decimals.chars.count { |c| c == '0' }
+    return Ok((wholeZeros, decimalZeros, decimals.count))
+  end
+
+  private do
+    # The first character of +chars+ (starting at +index+ in the pattern)
+    # that is not a digit, or that puts a +late+ digit before an +early+
+    # one, with what is wrong with it.
+    let misplaced(chars: [Char], index: Integer, early: Char, late: Char,
+                  seenLate: Bool) -> (Integer, String)? do
+      match chars do
+        [] => return None
+        [c | rest] => do
+          if c != '0' && c != '#'
+            return Just((index, "`${c}` is not part of a number format: `0` is a required digit, `#` an optional one, and `.` the decimal point"))
+          end
+          if c == early && seenLate
+            return Just((index, early == '#'
+              then "an optional digit cannot follow a required one before the point; write `#0`"
+              else "a required decimal cannot follow an optional one; write `.0#`"))
+          end
+          return misplaced(rest, index + 1, early, late, seenLate || c == late)
+        end
+      end
+    end
+  end
+end
+
+make Number do
+  # Writes the number by a digit pattern, described at +Number.format+.
+  #
+  # @param String [Type] the target type
+  # @param format [NumberFormat] the pattern
+  # @return [String?] the text, or +None+ when the pattern is not valid
+  #
+  # @example
+  #   1234.5.to(String, Number.format`#.00`)    # => Just("1234.50")
+  #   (-0.001).to(String, Number.format`#.#`)   # => Just("0")
+  #   42.to(String, Number.format`0000.0`)      # => Just("0042.0")
+  let to(String, format: NumberFormat) -> String? do
+    match NumberFormat.layout(format.pattern) do
+      Error(_) => return None
+      Ok((digits, fewest, most)) => do
+        let text = Kex.Intrinsic.Kex.kind(this) == :float
+          then Kex.Intrinsic.Float.formatFixed(this, most)
+          else this.showValue
+        let negative = text.startsWith?("-")
+        let pieces = (negative then text.drop(1) else text).split(".")
+        let whole = leadingZeros(pieces.first.or("0"), digits)
+        let decimals = trailingZeros(pieces.get(1, ""), fewest)
+        let sign = negative then "-" else ""
+        return Just(decimals.empty? then "${sign}${whole}" else "${sign}${whole}.${decimals}")
+      end
+    end
+  end
+
+  private do
+    # +text+ with leading zeros up to +width+ characters.
+    let leadingZeros(text: String, width: Integer) -> String do
+      return text.count >= width then text else leadingZeros("0" + text, width)
+    end
+
+    # +text+ with exactly +width+ characters if it is shorter, or with its
+    # trailing zeros dropped down to +width+ characters if it is longer.
+    let trailingZeros(text: String, width: Integer) -> String do
+      return trailingZeros(text + "0", width) if text.count < width
+      return trailingZeros(text.take(text.count - 1), width) if text.count > width && text.endsWith?("0")
+      return text
+    end
+  end
+end

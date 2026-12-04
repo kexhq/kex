@@ -4,8 +4,6 @@ with : A? -> B? -> (A -> B -> C) -> C?
 
 with : Result<A, B> -> Result<C, B> -> (A -> C -> D) -> Result<D, B>
 
-with : Validation<A, B> -> Validation<C, B> -> (A -> C -> D) -> Validation<D, B>
-
 with : [A] -> [B] -> (A -> B -> C) -> [C]
   |
 8 |   let mixed = [1].with(Just(2)) { |a, b| a + b }
@@ -25,8 +23,6 @@ spec/error_applicable_with.kex:11:28: [KEXET-0491]: Error, `with` expects argume
 with : A? -> B? -> (A -> B -> C) -> C?
 
 with : Result<A, B> -> Result<C, B> -> (A -> C -> D) -> Result<D, B>
-
-with : Validation<A, B> -> Validation<C, B> -> (A -> C -> D) -> Validation<D, B>
 
 with : [A] -> [B] -> (A -> B -> C) -> [C]
    |

@@ -161,7 +161,7 @@ belong in the Kex standard library. Use ordinary maps, arbitrary-precision
 integers, generic records, and compiled evaluation. Do not implement a parallel
 dimension engine in C++ or hard-code the SI vocabulary into the compiler.
 
-The first implementation is `src/stdlib/dimensions.kex`, exercised by
+The first implementation is `src/stdlib/units/dimensions.kex`, exercised by
 `spec/stdlib/dimensions.spec.kex` and `examples/dimensions.kex`. It uses `Type`
 values obtained from dedicated marker values as base identities, so two
 different nominal marker types remain distinct even when their short names

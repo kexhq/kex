@@ -1,0 +1,44 @@
+# Converts +value+ to the type +t+, or +None+ if it cannot be represented.
+#
+# Pass the type name itself as +t+: +String+, +Integer+, +Float+, +List+.
+# Conversion to +String+ uses +showValue+, so it works for every value.
+#
+# Most failed conversions need no explanation, so +to+ returns an
+# +Optional+. When you need to know where a parse gave up and on what, use
+# +Integer.parse+ or +Float.parse+, which return a +Result+ with a
+# +ParseError+.
+#
+# @param t [Type] the target type
+# @return [A?] the converted value, or +None+
+#
+# @example Numbers and strings
+#   42.to(String)        # => Just("42")
+#   "42".to(Integer)     # => Just(42)
+#   "4x".to(Integer)     # => None
+#   "3.5".to(Float)      # => Just(3.5)
+#
+# @example Closing the conversion immediately
+#   let port = env.get("PORT").into { |s| s.to(Integer) }.or(8080)
+to : A -> Type<T> -> T?
+let to(value: Any, String) = Just(value.showValue)
+let to(value: Any, t) = Kex.Intrinsic.Fun.convertTo(value, t)
+
+# Converts between +Integer+ and +String+ in the given base, 2 through 36.
+#
+# Digits above 9 are written in lowercase, and read in either case. Returns
+# +None+ for any other pair of types, or for a radix outside 2..36.
+#
+# @param t [Type] the target type, +String+ or +Integer+
+# @param radix [Integer] the base, 2 to 36
+# @return [A?] the converted value, or +None+
+#
+# @example Writing a number in another base
+#   255.to(String, radix: 16)    # => Just("ff")
+#   255.to(String, radix: 2)     # => Just("11111111")
+#
+# @example Reading a number written in another base
+#   "ff".to(Integer, radix: 16)    # => Just(255)
+#   "FF".to(Integer, radix: 16)    # => Just(255)
+#   "ff".to(Integer, radix: 10)    # => None
+to : A -> Type<T> -> Integer -> T?
+let to(value: Any, t, radix: Integer) = Kex.Intrinsic.Fun.convertTo(value, t, radix)

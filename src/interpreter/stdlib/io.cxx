@@ -169,7 +169,7 @@ auto Evaluator::registerIOBuiltins() -> void {
     defineDual("IO.inspect", inspectValue);
     definePublic("inspect", inspectValue);
 
-    // The rendering half, for the Kex-level `inspect` in kex.kex: the caller
+    // The rendering half, for the Kex-level `inspect` in showable.kex: the caller
     // has already produced the text through the Inspectable protocol, so this
     // only writes it. BEAM has had `kex_intrinsic_io:inspectRendered/2` all
     // along; the walker never did, because its `IO.inspect` is native and the

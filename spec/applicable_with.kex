@@ -3,6 +3,8 @@
 # first failure, and a Validation every value or every failure. `wrap` is
 # reached on the type, as Monad's is.
 
+using Validation
+
 main do
   IO.printLine([1, 2].with([10, 20]) { |a, b| a + b }.inspected)
   IO.printLine([].with([1]) { |a, b| a + b }.inspected)

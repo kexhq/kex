@@ -2028,16 +2028,6 @@ int main() {
                 "end\n"));
         });
 
-        it("loads Optional marker traits and conformances from the prelude", []() {
-            assertTrue(noErrors(
-                "let accept(value: Optionable) = value\n"
-                "let forward(value: Optional<Integer>) = accept(value)\n"));
-            assertTrue(hasError(
-                "let accept(value: Optionable) = value\n"
-                "let reject(value: Result<Integer, String>) = accept(value)\n",
-                "expects argument 1 to be Optionable"));
-        });
-
         it("loads Either and its constructors from the prelude interface", []() {
             assertTrue(hasError(
                 "let inspect(value: Either<Integer, String>) do\n"

@@ -1,0 +1,106 @@
+# Types that can be written out structurally, for debugging.
+#
+# The output shows how the value is built: strings in quotes, +Just(...)+
+# around an optional. Use +Showable+ for text meant for users.
+#
+# Every type is inspectable, so +inspected+ and +IO.inspect+ work on any
+# value. A type that wants a different rendering overrides +inspectValue+.
+#
+#   [1, 2].inspected       # => "[1, 2]"
+#   Just("hi").inspected   # => "Just(\"hi\")"
+trait Inspectable do
+  # Writes the value structurally, with ANSI colors when +colors+ is true.
+  #
+  # +inspected+ and +IO.inspect+ call it with the console's color setting.
+  # Call it directly only to force colors on or off.
+  #
+  # @param colors [Bool] whether to include ANSI color escapes
+  # @return [String] the rendered value
+  #
+  # @example
+  #   [1, 2].inspectValue(false)   # => "[1, 2]"
+  inspectValue :> Bool -> String
+end
+
+# Types with a short text form for users.
+#
+# Interpolation, printing and +to(String)+ use +Showable+. A string on its own
+# shows without quotes, +Just(x)+ and +Ok(x)+ as +x+, and +None+ as nothing.
+# What a value holds (the elements of a list, tuple or map, a record's
+# fields, a constructor's payload) is written as it inspects, strings in
+# quotes. Use +Inspectable+ to see a value's whole structure.
+#
+#   "hello".showValue            # => "hello"
+#   Just("hello").showValue      # => "hello"
+#   Error("no").showValue        # => "Error(\"no\")"
+#   ["a", "b"].showValue         # => "[\"a\", \"b\"]"
+trait Showable do
+  # Returns the value's text for users.
+  #
+  # Implement it for a type whose useful text differs from its structure.
+  # Leave out ANSI styling: the text also goes to files and logs.
+  #
+  # @return [String] the display text
+  showValue :> String
+end
+
+# Every type is inspectable through this structural rendering.
+make Inspectable do
+  let inspectValue(colors: Bool) -> String = Kex.Intrinsic.Kex.inspect(this, colors)
+end
+
+# The default text for the built-in Showable types. A type can replace it, as
+# +Date+, +Time+ and +DateTime+ do.
+make Showable do
+  let showValue -> String = Kex.Intrinsic.Kex.show(this)
+  let to(String) -> String? = Just(this.showValue)
+end
+
+# An +Optional+ on its own shows what it holds, and +None+ shows as nothing:
+# +Just("a")+ shows as +a+. Inside another value it is written as it inspects,
+# +[Just("a")]+.
+make Optional<Showable>, implement: Showable do
+  let showValue(@Just(x)) -> String = x.showValue
+  let showValue(@None) -> String = ""
+end
+
+# Showing a +Result+ shows what it carries, so +Ok(42)+ shows as +42+, but an
+# +Error+ keeps its marker: +Error(Bad("x"))+. Without it a failure and a
+# success would print alike. Its payload is written as it inspects, as
+# everything a value holds is, so a String in it keeps its quotes.
+make Result<X, E>, implement: Showable do
+  let showValue(@Ok(x)) -> String = x.showValue
+  let showValue(@Error(e)) -> String = "Error(${e.inspectValue(false)})"
+end
+
+
+# Returns the structural text of any value, the form the REPL echoes.
+#
+# To print a value in the middle of a pipeline, use +inspect+ instead.
+#
+# @param value [A] any value
+# @return [String] its rendered form
+#
+# @example
+#   [1, 2].inspected            # => "[1, 2]"
+#   { a: 1 }.inspected          # => "{ a: 1 }"
+#   { "a": 1 }.inspected        # => "{ \"a\": 1 }"
+#   Just("hi").inspected        # => "Just(\"hi\")"
+#
+# @example Putting a rendering into a message
+#   IO.printError("unexpected value: ${value.inspected}")
+let inspected(value: Inspectable) = value.inspectValue(false)
+
+# Prints +value+ and its type to stderr and returns +value+ unchanged, so it
+# can go anywhere in a pipeline. The same as +IO.inspect+.
+#
+# @param value [A] the value to show
+# @return [A] the same value, unchanged
+#
+# @example
+#   [1, 2, 3, 4].map { |n| n * 3 }.inspect.filter(~even?)
+#   # stderr: [3, 6, 9, 12] : [Integer]
+#   # => [6, 12]
+inspect : A -> A
+let inspect(value) = IO.inspect(value)
+
