@@ -10,7 +10,7 @@
 #   end
 #
 # Use +parse+ when the reason matters. +to(Integer)+ only returns +None+.
-type ParseError<T> =
+type NumberParseError<T> =
   # No digit where one was expected, at this position. +""+ and +"abc"+ give
   # +NoDigits(0)+; +"-"+ gives +NoDigits(1)+.
   | NoDigits(Integer)
@@ -29,7 +29,7 @@ type ParseError<T> =
   # the decimal point and the groups, or a group size below 1 (+Culture.valid?+).
   | BadCulture
 
-make ParseError<T>, implement: Errorable do
+make NumberParseError<T>, implement: Errorable do
   # Returns the failure as a sentence for a person to read.
   #
   # @example
@@ -53,13 +53,13 @@ module Number do
   # either kind.
   #
   # @param text [String] the text to read
-  # @return [Result<Number, ParseError<Number>>] the number, or why not
+  # @return [Result<Number, NumberParseError<Number>>] the number, or why not
   #
   # @example
   #   Number.parse("42")     # => Ok(42)
   #   Number.parse("3.5")    # => Ok(3.5)
   #   Number.parse("x")      # => Error(NoDigits(0))
-  let parse(text: String) -> Result<Number, ParseError<Number>> do
+  let parse(text: String) -> Result<Number, NumberParseError<Number>> do
     # Canonical text converts directly: only the rest is scanned.
     match Kex.Intrinsic.Integer.fromDigits(text, 10) do
       Just(value) => return Ok(value)
@@ -95,12 +95,12 @@ module Number do
   # @param radix [Integer] the base of the digits, 2 to 36
   # @param fractional [Bool] whether a fraction and an exponent may follow
   # @param convert [String -> String -> T?] the value of the digits read
-  # @return [Result<T, ParseError<T>>] the value, or why not
+  # @return [Result<T, NumberParseError<T>>] the value, or why not
   #
   # @example
   #   Number.readNumber("1 500 Ft", ',', Just((' ', [3])), 10, false) { |digits, _| digits.to(Integer) }
   #   # => Error(Trailing(1500, " Ft"))
-  let readNumber(text: String, decimal: Char, groups: (Char, [Integer])?, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, ParseError<T>> do
+  let readNumber(text: String, decimal: Char, groups: (Char, [Integer])?, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, NumberParseError<T>> do
     match scanNumber(text, decimal, groups, radix, fractional) do
       Ok((digits, tail, length)) => match convert(digits, tail) do
         Just(value) => length == text.count then Ok(value) else Error(Trailing(value, text.drop(length)))
@@ -163,7 +163,7 @@ module Number do
     # Answers the sign and digits without separators, the canonical rest
     # (+".5"+, +".0e3"+, +""+ when neither was read), and how many characters
     # the number took.
-    let scanNumber(text: String, decimal: Char, grouping: (Char, [Integer])?, radix: Integer, fractional: Bool) -> Result<(String, String, Integer), ParseError<A>> do
+    let scanNumber(text: String, decimal: Char, grouping: (Char, [Integer])?, radix: Integer, fractional: Bool) -> Result<(String, String, Integer), NumberParseError<A>> do
       return Error(BadRadix(radix)) if radix < 2 || radix > 36
       let (sign, start, afterSign) = match text.chars do
         ['-' | rest] => ("-", 1, rest)

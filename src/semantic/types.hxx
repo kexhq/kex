@@ -57,7 +57,7 @@ struct NamedType {
     // ignores it sees the ADT, which every variant value is.
     std::string variant;
     // A program's own type whose name a prelude type also has (its
-    // `record ParseError` beside the prelude's `ParseError<T>`): the two
+    // `record NumberParseError` beside the prelude's `NumberParseError<T>`): the two
     // are different types with one spelling, kept apart by this mark. The
     // prelude's keeps the bare identity every imported signature names.
     bool shadowsPrelude = false;

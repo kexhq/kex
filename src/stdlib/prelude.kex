@@ -12,8 +12,10 @@
 # imports, or when most programs have no use for its names. The filesystem
 # (+FS+), regular expressions (+Regex+), JSON, parser combinators (+Parsing+),
 # bit operations (+Bits+), data structures such as +Data.Set+, hashing
-# (+Digest+), command-line parsing (+OptionParser+) and the sandboxed
-# evaluator (+Evaluator+) are all outside the prelude.
+# (+Digest+), command-line parsing (+OptionParser+), terminal styling
+# (+Console+), the +Assert+ helpers, tagged-literal validators
+# (+TaggedValidation+) and the sandboxed evaluator (+Evaluator+) are all
+# outside the prelude.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -38,7 +40,6 @@
 # +toStream+ answers a Stream), so they resolve together.
 using Algebra
 using Comparable
-using Console
 using Errorable
 using IO
 using Showable
@@ -56,8 +57,6 @@ using Stream
 using Feed
 using System
 using Test
-using Assert
-using TaggedValidation
 
 # Tier 1: the primitive types.
 using Atom

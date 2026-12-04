@@ -2267,11 +2267,11 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 
 | Function | Returns | Description |
 |---|---|---|
-| `Integer.parse(s, radix: 10)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
-| `Float.parse(s)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
-| `Number.parse(s)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
+| `Integer.parse(s, radix: 10)` | `Result<Integer, NumberParseError<Integer>>` | Radix 2 to 36 |
+| `Float.parse(s)` | `Result<Float, NumberParseError<Float>>` | Fraction and exponent optional |
+| `Number.parse(s)` | `Result<Number, NumberParseError<Number>>` | A fraction or exponent makes a Float |
 
-A failure says why as a case of `ParseError<T>`:
+A failure says why as a case of `NumberParseError<T>`:
 
 | Case | When |
 |---|---|

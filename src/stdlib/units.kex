@@ -48,33 +48,6 @@ trait Unit do
   symbol :> String
 end
 
-# Returns the dimension of a measure, as an atom.
-#
-# @param measure [Measure] the measure to inspect
-# @return [Atom] the dimension tag
-#
-# @example
-#   measureKind(5.second)   # => :time
-let measureKind(measure: Measure<D>) -> Atom = measure.unit.dimension
-
-# Returns the symbol of a measure's unit.
-#
-# @param measure [Measure] the measure to inspect
-# @return [String] the unit's symbol
-#
-# @example
-#   measureSymbol(5.minute)   # => "min"
-let measureSymbol(measure: Measure<D>) -> String = measure.unit.notation
-
-# Returns the conversion factor of a measure's unit to its base unit.
-#
-# @param measure [Measure] the measure to inspect
-# @return [Float] the conversion factor
-#
-# @example
-#   measureFactor(5.minute)   # => 60.0
-let measureFactor(measure: Measure<D>) -> Float = measure.unit.conversionFactor
-
 # A unit described by its fields instead of a constructor.
 #
 # Every +Measure+ stores its unit this way. Prefixed units and units made by
@@ -356,8 +329,26 @@ make Float do
 end
 
 make Measure<D>, implement: Showable do
+  # Returns the conversion factor of the measure's unit to its base unit.
+  #
+  # @return [Float] the conversion factor
+  #
+  # @example
+  #   5.minute.factor   # => 60.0
   let factor -> Float = this.unit.factor
+  # Returns the dimension of the measure, as an atom.
+  #
+  # @return [Atom] the dimension tag
+  #
+  # @example
+  #   5.second.kind   # => :time
   let kind -> Atom = this.unit.kind
+  # Returns the symbol of the measure's unit.
+  #
+  # @return [String] the unit's symbol
+  #
+  # @example
+  #   5.minute.symbol   # => "min"
   let symbol -> String = this.unit.symbol
   # Renders the measure in its own unit.
   #

@@ -346,7 +346,7 @@ end
 # Reading integers out of text.
 #
 # +"42".to(Integer)+ returns an +Optional+. Use +parse+ when the caller needs
-# to know why the text is not a number: its +ParseError+ has one case per
+# to know why the text is not a number: its +NumberParseError+ has one case per
 # reason.
 module Integer do
   # Parses +text+ as an integer: an optional sign, then digits in +radix+.
@@ -358,7 +358,7 @@ module Integer do
   #
   # @param text [String] the text to read
   # @param radix [Integer] the base, 2 to 36; digits above 9 in either case
-  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not
+  # @return [Result<Integer, NumberParseError<Integer>>] the integer, or why not
   #
   # @example
   #   Integer.parse("42")                 # => Ok(42)
@@ -367,7 +367,7 @@ module Integer do
   #   Integer.parse("abc")                # => Error(NoDigits(0))
   # @example Reading a setting with a fallback
   #   let port = Integer.parse(raw).or(8080)
-  let parse(text: String, radix: Integer = 10) -> Result<Integer, ParseError<Integer>> do
+  let parse(text: String, radix: Integer = 10) -> Result<Integer, NumberParseError<Integer>> do
     # Plain digits convert directly: only the rest is scanned.
     match Kex.Intrinsic.Integer.fromDigits(text, radix) do
       Just(value) => Ok(value)
