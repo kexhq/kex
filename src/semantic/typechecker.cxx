@@ -9204,7 +9204,42 @@ auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
 auto TypeChecker::functionValueType(const std::string& name) -> TypePtr {
     auto it = m_userSignatures.find(name);
     if (it == m_userSignatures.end() || it->second.empty()) {
-        return nullptr;
+        // A function a `using` brings in, named bare, is that function as
+        // one of this program's is: left Unknown, `token.length` under
+        // `using Random` checked clean and failed on both backends (found by
+        // `make fuzz-metamorphic`). One plain function, not a receiver's.
+        auto candidates = importedCandidates(name);
+        if (candidates.empty() && m_importedInterfaces) {
+            // A module compiled apart, its names brought in bare by a `using`.
+            for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
+                if (!module.compiledApart || !moduleMemberImported(moduleName, name, true)) {
+                    continue;
+                }
+                if (const auto exported = module.exports.find(name);
+                    exported != module.exports.end()) {
+                    for (const auto& function : exported->second) {
+                        candidates.push_back(&function);
+                    }
+                }
+            }
+        }
+        const auto* only = candidates.size() == 1 ? candidates.front() : nullptr;
+        if (!only || only->isReceiverMethod || !only->signature.result ||
+            only->signature.params.empty()) {
+            return nullptr;
+        }
+        std::vector<TypePtr> params;
+        for (const auto& param : only->signature.params) {
+            params.push_back(resolve(param));
+        }
+        const auto result = resolve(only->signature.result);
+        if (containsOpenType(result) ||
+            std::any_of(params.begin(), params.end(), [](const TypePtr& p) {
+                return containsOpenType(p);
+            })) {
+            return nullptr;
+        }
+        return Type::func(std::move(params), result);
     }
     const auto& signature = it->second.front();
     if (signature.params.empty() || !signature.result) {
