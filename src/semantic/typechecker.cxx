@@ -5019,6 +5019,11 @@ auto TypeChecker::checkPatternMatrix(
         }
         return std::nullopt;
     };
+    // An arm's own `{ name: "root" }`, its type left to the subject's: set
+    // for each arm below when the subject is one record type, so the arm is
+    // read as that record's. A pattern nested in it names no subject.
+    const ast::Pattern* armStructuralRecord = nullptr;
+    std::string armRecordName;
     std::function<std::optional<Space>(const ast::Pattern&)> spaceOf =
         [&](const ast::Pattern& pattern) -> std::optional<Space> {
         return std::visit(
@@ -5103,12 +5108,14 @@ auto TypeChecker::checkPatternMatrix(
                     }
                     return tail;
                 } else if constexpr (std::is_same_v<T, ast::RecordPattern>) {
-                    const auto fields =
-                        kind.typeName.empty() ? std::nullopt : fieldsOf(kind.typeName);
+                    const auto& typeName = kind.typeName.empty() && &pattern == armStructuralRecord
+                                               ? armRecordName
+                                               : kind.typeName;
+                    const auto fields = typeName.empty() ? std::nullopt : fieldsOf(typeName);
                     if (!fields) {
                         return std::nullopt;
                     }
-                    Space space{record + kind.typeName, std::vector<Space>(fields->size())};
+                    Space space{record + typeName, std::vector<Space>(fields->size())};
                     for (const auto& field : kind.fields) {
                         const auto at = std::find(fields->begin(), fields->end(), field.name);
                         if (at == fields->end()) {
@@ -5182,6 +5189,11 @@ auto TypeChecker::checkPatternMatrix(
                 resolveRecordName(named->typeName) != subjectRecord) {
                 rows.push_back({Space{literal + named->typeName + "{}", {}}});
                 continue;
+            }
+            if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
+                structural && structural->typeName.empty() && !subjectRecord.empty()) {
+                armStructuralRecord = pattern.get();
+                armRecordName = subjectRecord;
             }
             auto space = spaceOf(*pattern);
             if (!space) {

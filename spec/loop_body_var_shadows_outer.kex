@@ -1,0 +1,32 @@
+# A `var` declared in a `while`, `loop` or block body shadows the outer name
+# for that body only: reassigning it there must not carry the inner value out
+# of the body. BEAM threaded it out as loop state, so the outer `let` became
+# the inner Integer and `.length` on it failed with `badarg` (kexhq/kex#999).
+
+main do
+  let value = "outer"
+
+  var once = true
+  while once do
+    var value = 7
+    value += 1
+    IO.printLine("while: ${value}")
+    once = false
+  end
+  IO.printLine("after while: ${value} (${value.length})")
+
+  loop do
+    var value = 5
+    value += 1
+    IO.printLine("loop: ${value}")
+    break
+  end
+  IO.printLine("after loop: ${value} (${value.length})")
+
+  [1].each do |_|
+    var value = 7
+    value += 1
+    IO.printLine("block: ${value}")
+  end
+  IO.printLine("after block: ${value} (${value.length})")
+end

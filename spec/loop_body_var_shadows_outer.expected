@@ -1,0 +1,6 @@
+while: 8
+after while: outer (5)
+loop: 6
+after loop: outer (5)
+block: 8
+after block: outer (5)
