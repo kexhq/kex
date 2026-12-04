@@ -553,6 +553,13 @@ make Measure<D>, implement: Comparable do
   let >=(other) = this.compare(other) != Less
 end
 
+# The units of time, from nanoseconds to weeks. The base unit is the
+# nanosecond: a time measure holds a whole number of them. Their factors and
+# symbols are in duration.kex; the type is declared here, ahead of the
+# +Units+ names below, so that +let Hour = Hour+ names the constructor.
+type TimeUnit = Nanosecond | Microsecond | Millisecond
+              | Second | Minute | Hour | Day | Week
+
 # The time units under the +Units+ name. They are also in the prelude.
 #
 # +Units.Hour+ and +Hour+ are the same constructor: they match the same
