@@ -2703,6 +2703,14 @@ trait Errorable do
 end
 ```
 
+Not in the prelude: `using Errorable` brings it in. Every standard-library
+error type implements it (`ParseError<T>`, `TimeError`, `ReadError`,
+`WriteError`, `CallError`, `PatternError`, `FS.FileError`, `JSON.JSONError`,
+`Parsing.ParseError`, `Template.TemplateError`, `OptionParser.OptionParseError`,
+`Units.Dynamic.UnitError`, `Regex.RegexError`, `URIError`, `NetError` and
+`Kex.AST.ParseError`), so `e.message` describes any of them for a person,
+with or without the `using`. `.try` and `rescue` do not use it.
+
 ---
 
 ## 25. Backends

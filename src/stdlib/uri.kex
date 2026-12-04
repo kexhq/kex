@@ -1,5 +1,7 @@
 module URI
 
+using Errorable
+
 # Parses, builds and resolves URIs and URLs, and encodes query strings and
 # HTML forms.
 #
@@ -94,6 +96,13 @@ record URIError do
   kind : URIErrorKind
   message : String
   position : Integer?
+end
+
+make URIError, implement: Errorable do
+  # Returns the error's +message+ field, the text for a person to read.
+  #
+  # @return [String] the message
+  let message -> String = @message
 end
 
 # What kind of problem a +URIError+ reports.

@@ -705,8 +705,9 @@ make Time, implement: Inspectable, Showable, Comparable do
 end
 
 
-make TimeError, implement: Errorable, Showable do
-  # Returns the error as a sentence for a person to read.
+make TimeError, implement: Showable do
+  # Returns the error as a sentence for a person to read. It is the
+  # +Errorable+ message (+using Errorable+).
   #
   # @return [String] the message
   #

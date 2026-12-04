@@ -76,6 +76,19 @@ type From<A>
 # crashed while handling the call.
 type CallError = Timeout | NoProcess | CallFailed
 
+make CallError do
+  # Returns the failure as a sentence for a person to read. It is the
+  # +Errorable+ message (+using Errorable+).
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   NoProcess.message   # => "the server process is not running"
+  let message(@Timeout) -> String = "the call timed out"
+  let message(@NoProcess) -> String = "the server process is not running"
+  let message(@CallFailed) -> String = "the server crashed while handling the call"
+end
+
 # A running server and the default timeout for calls into it.
 #
 # Returned by +Process.spawn+. Each +slot+ in the type's +serving+ block

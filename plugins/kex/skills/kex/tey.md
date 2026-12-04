@@ -131,7 +131,7 @@ end
   `options.arguments`.
 - `CLI.run(args)` parses and dispatches. For a program without commands, use
   `CLI.parse(args)` instead, which answers the options or an error to show
-  with `OptionParser.errorMessage(error)` and `CLI.help`.
+  with `error.message` and `CLI.help`.
 - `kex -s OptionParser` and `kex -s OptionConfig` list the rest.
 
 ## Where files go

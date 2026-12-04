@@ -20,6 +20,8 @@
 # The parsing functions return a +Result+, with a +ParseError+ when the
 # source does not parse.
 module Kex.AST do
+  using Errorable
+
   # Where in a source file something appeared.
   #
   # Line and column are 1-based, for messages to a person. The offsets are
@@ -59,6 +61,13 @@ module Kex.AST do
 
     # Where the parser stopped, when it can say.
     location : Location?
+  end
+
+  make ParseError, implement: Errorable do
+    # Returns the error's +message+ field, the text for a person to read.
+    #
+    # @return [String] the message
+    let message -> String = @message
   end
 
   # Parses Kex source text into a structured AST.

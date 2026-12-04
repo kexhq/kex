@@ -29,8 +29,11 @@ type ParseError<T> =
   # the decimal point and the groups, or a group size below 1 (+Culture.valid?+).
   | BadCulture
 
-make ParseError<T>, implement: Errorable do
-  # Returns the failure as a sentence for a person to read.
+make ParseError<T> do
+  # Returns the failure as a sentence for a person to read. It is the
+  # +Errorable+ message (+using Errorable+).
+  #
+  # @return [String] the message
   #
   # @example
   #   Integer.parse("abc").mapError(~message)   # => Error("expected a digit at 0")

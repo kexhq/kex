@@ -7,6 +7,8 @@
 #   if Support.current.tls.usable? then https.string else "TLS unavailable" end
 module Net
 
+using Errorable
+
 # A TCP or UDP port number, checked to be in +0..65535+.
 #
 # Build one with +Port.from+. Port zero asks the operating system for a free
@@ -99,6 +101,13 @@ record NetError do
   message : String
   phase : String?
   progress : Integer?
+end
+
+make NetError, implement: Errorable do
+  # Returns the error's +message+ field, the text for a person to read.
+  #
+  # @return [String] the message
+  let message -> String = @message
 end
 
 make Port do

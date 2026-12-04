@@ -22,6 +22,6 @@ main do
   IO.printLine(qualified(OptionParser.FlagValue))
   IO.printLine(qualified(OptionParser.StringValue))
   IO.printLine(Imported.kind(OptionParser.FlagValue))
-  IO.printLine(OptionParser.errorMessage(Imported.error))
+  IO.printLine(Imported.error.message)
   IO.printLine(label({ DateTime.now }))
 end
