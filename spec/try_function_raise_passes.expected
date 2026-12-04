@@ -1,0 +1,4 @@
+Error("not positive")
+4.0
+1.2338405969061735e176
+Error: Math.pow: result overflowed (Infinity)

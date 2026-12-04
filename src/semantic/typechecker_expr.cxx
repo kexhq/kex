@@ -4104,9 +4104,42 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             }
         }
     }
+    result = narrowIntegerPow(expr, result);
     m_typeMap[&expr] = result;
     warnDivisionByZero(expr);
     return result;
+}
+
+auto TypeChecker::narrowIntegerPow(const ast::Expr& expr, const TypePtr& result) -> TypePtr {
+    const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+    if (!result || !call || call->method != "pow" || call->args.size() != 1 ||
+        !call->namedArgs.empty() || call->block || !call->receiver) {
+        return result;
+    }
+    const auto receiver = typeOf(call->receiver.get());
+    const auto* primitive =
+        receiver ? std::get_if<PrimitiveType>(&resolve(receiver)->kind) : nullptr;
+    const auto* members = std::get_if<UnionType>(&resolve(result)->kind);
+    if (!primitive || primitive->kind != PrimitiveType::Integer || !members ||
+        members->members.size() != 2) {
+        return result;
+    }
+    const auto exponent = constantNumber(*call->args.front());
+    if (!exponent || exponent->floating) {
+        return result;
+    }
+    const auto isInteger = [](const TypePtr& type) {
+        const auto* member = std::get_if<PrimitiveType>(&type->kind);
+        return member && member->kind == PrimitiveType::Integer;
+    };
+    const auto integer = std::ranges::find_if(members->members, isInteger);
+    if (integer == members->members.end()) {
+        return result;
+    }
+    if (exponent->integer >= 0) {
+        return *integer;
+    }
+    return members->members[integer == members->members.begin() ? 1 : 0];
 }
 
 auto TypeChecker::constantNumber(const ast::Expr& expr) const -> std::optional<ConstantNumber> {

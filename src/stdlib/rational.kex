@@ -489,8 +489,8 @@ make Rational do
 
     # Already in lowest terms, so the powers are too.
     return New {
-      numerator: @numerator.pow(exponent),
-      denominator: @denominator.pow(exponent)
+      numerator: @numerator ^ exponent,
+      denominator: @denominator ^ exponent
     }
   end
 

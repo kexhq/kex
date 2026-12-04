@@ -1922,6 +1922,10 @@ private:
     // Warns on a `/`, `%`, `div`, `modulo` or `divmod` whose divisor is a
     // known 0 (kexhq/kex#702).
     auto warnDivisionByZero(const ast::Expr& expr) -> void;
+    // `Integer.pow` answers `Integer | Rational`: a Rational for a negative
+    // exponent. With a known exponent the call has the one member it answers,
+    // so `2.pow(10)` stays an Integer and `2.pow(-1)` is a Rational.
+    auto narrowIntegerPow(const ast::Expr& expr, const TypePtr& result) -> TypePtr;
     int m_tryBelowBlock = 0;
     // The complete receiver type of the current `make X do` block, used for
     // `this`, `This`, and receiver-aware body inference.

@@ -752,6 +752,7 @@ auto Lowering::wrapSuccess(ExprPtr body, const ast::Expr* last) -> ExprPtr {
 auto Lowering::wrapPropagateTryError(ExprPtr body) -> ExprPtr {
     TryCatch tc;
     tc.body = std::move(body);
+    tc.tryOnly = true;
     // A failed Optional's `.try` leaves the function with `None`, a failed
     // Result's with `Error(e)`: the failure as it was, not a Result made of
     // an Optional's `None`.
