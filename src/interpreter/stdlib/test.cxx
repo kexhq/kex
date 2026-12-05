@@ -420,7 +420,7 @@ auto Evaluator::registerTestBuiltins() -> void {
         if (args.size() > 1) {
             msg += ": " + args[1]->toString();
         }
-        throw ProgramError(msg);
+        throw AssertionFailure(msg);
     });
 }
 

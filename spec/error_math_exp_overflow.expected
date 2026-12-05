@@ -1,2 +1,2 @@
 1.0
-Error: Math.exp: result overflowed (Infinity)
+Error: spec/error_math_exp_overflow.kex:4:24: runtime error: Math.exp: result overflowed (Infinity)

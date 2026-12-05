@@ -55,6 +55,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"fun.applyFlexible", "compiled code's call of a function value of unknown arity"},
     {"fun.applyPredicate", "compiled code's call of a predicate block"},
     {"fun.items", "Enumerable.each's compiled branch (the walker's iterates in place)"},
+    {"fun.located", "compiled code's located re-raise of a library fault"},
     {"fun.patternMismatch", "compiled code's failed pattern"},
     {"fun.threadState", "compiled code's state threaded through a block"},
     {"fun.threadStates", "compiled code's state threaded through a block"},
