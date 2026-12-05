@@ -9441,27 +9441,19 @@ auto TypeChecker::checkCallCore(
                         // value, as the walker does.
                         const auto erased =
                             !argTypes.empty() && isUndetermined(resolve(argTypes[0]));
-                        // A winner taking more than the call passes was matched
-                        // for some other receiver than this erased one:
-                        // `reason.to(String)` on an `Any` won Optional's
-                        // `to(Result) { ... }`, `to/3`, which BEAM's IR
-                        // verification refused. The value decides at run time.
-                        const auto callArity = 1 + static_cast<int>(methodCall->args.size()) +
-                                               static_cast<int>(methodCall->namedArgs.size()) +
-                                               (methodCall->block ? 1 : 0);
-                        if (erased && target.backendArity != callArity) {
-                            break;
-                        }
                         if (erased && target.backendFunction.starts_with(name + "/")) {
                             const auto dispatcher = std::find_if(
                                 importedFunctions.begin(), importedFunctions.end(),
-                                // Its own arity's: `reason.to(String)` on an `Any`
-                                // went to Optional's `to/3` (`to(Result) { ... }`)
-                                // and failed IR verification on BEAM.
+                                // The call's own arity, not the winner's: a trait
+                                // implementation (`to/Showable`) takes its dictionary
+                                // too, and `reason.to(String)` on an `Any` went to
+                                // Optional's `to/3` (`to(Result) { ... }`), which
+                                // BEAM's IR verification refused.
                                 [&](const ImportedFunction* candidate) {
                                     return candidate->backendModule == target.backendModule &&
                                            candidate->backendFunction == name &&
-                                           candidate->backendArity == target.backendArity;
+                                           candidate->backendArity ==
+                                               static_cast<int>(matched.params.size());
                                 });
                             if (dispatcher != importedFunctions.end()) {
                                 m_resolvedCalls[methodCall] = dispatcherTarget(**dispatcher);
