@@ -2562,14 +2562,18 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
     // A type another module declares, named bare through a `using` (`make
     // Date` under `using Date`), is that module's type, as the checker
     // decided. Read as written, the block extended a `Date` no value has,
-    // and `date.to(String, culture: hu)` found no such clause.
+    // and `date.to(String, culture: hu)` found no such clause. The name as
+    // written stays too: a type declared in a module of its own name and
+    // aliased beside it (`make CallError` for `CallError.CallError`) has
+    // values that carry the short name.
     if (const auto* decided = m_programs.makeTargetsOf(def);
         decided && decided->size() == targetNames.size()) {
-        for (size_t i = 0; i < targetNames.size(); ++i) {
+        const auto written = targetNames.size();
+        for (size_t i = 0; i < written; ++i) {
             const auto& identity = (*decided)[i];
             if (identity != targetNames[i] && identity.ends_with("." + targetNames[i]) &&
                 (enclosingModule.empty() || !identity.starts_with(enclosingModule + "."))) {
-                targetNames[i] = identity;
+                targetNames.push_back(identity);
             }
         }
     }
