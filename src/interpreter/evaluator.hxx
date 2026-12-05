@@ -656,6 +656,12 @@ private:
     // Each slot's exit tag: `kex_slot`, `kex_reply`, `kex_async` or
     // `kex_async_stop` (ast::slotKind).
     std::unordered_map<const ast::FunctionDef*, std::string> m_slotTags;
+    // Each serving type's `starting` and `stopping` hooks, by hook name.
+    std::unordered_map<std::string, std::unordered_map<std::string, const ast::FunctionDef*>>
+        m_servingHooks;
+    // The server a hook runs for when it runs outside that server's process:
+    // `starting` runs in `Process.spawn`, which returns once it has.
+    std::optional<uint64_t> m_servingSelf;
     // `async slot`s: their senders do not wait. A call on a server whose type
     // the checker could not pin down (read back from `Process.Shared`, say) is
     // told apart by the slot itself (kexhq/kex#402).

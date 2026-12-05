@@ -183,6 +183,12 @@ public:
         -> std::optional<ValuePtr>;
 
     auto startServer(ValuePtr state) -> ProcessId;
+    // Runs a `serving` state's `starting` or `stopping` hook, when its type
+    // declares one, for the server `id`; answers the state the hook leaves in
+    // `new`. `extra` is the cause, passed when the hook takes it.
+    auto runServingHook(
+        ProcessId id, ValuePtr state, const std::string& hook, std::vector<ValuePtr> extra)
+        -> ValuePtr;
     auto callServer(
         ProcessId server,
         std::string method,

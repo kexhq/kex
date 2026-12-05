@@ -306,6 +306,47 @@ auto Scheduler::startTask(ValuePtr blockFn) -> ProcessId {
     return id;
 }
 
+auto Scheduler::runServingHook(
+    ProcessId id, ValuePtr state, const std::string& hook, std::vector<ValuePtr> extra)
+    -> ValuePtr {
+    const auto* record = std::get_if<RecordValue>(&state->data);
+    if (!record) {
+        return state;
+    }
+    const auto hooks = m_evaluator.m_servingHooks.find(record->typeName);
+    if (hooks == m_evaluator.m_servingHooks.end()) {
+        return state;
+    }
+    const auto found = hooks->second.find(hook);
+    if (found == hooks->second.end()) {
+        return state;
+    }
+    std::vector<ValuePtr> args{state};
+    if (!found->second->clauses.empty() && found->second->clauses.front().params.size() == 1) {
+        args.insert(args.end(), extra.begin(), extra.end());
+    }
+    const auto savedSelf = m_evaluator.m_servingSelf;
+    m_evaluator.m_servingSelf = id;
+    m_evaluator.m_slotCall = true;
+    ValuePtr exit;
+    try {
+        exit = m_evaluator.callFunction(
+            m_evaluator.resolveMethodName(state, hook, &args), std::move(args), {},
+            SourceLocation{});
+    } catch (...) {
+        m_evaluator.m_slotCall = false;
+        m_evaluator.m_servingSelf = savedSelf;
+        throw;
+    }
+    m_evaluator.m_slotCall = false;
+    m_evaluator.m_servingSelf = savedSelf;
+    if (const auto* triple = std::get_if<TupleValue>(&exit->data);
+        triple && triple->elements.size() == 3) {
+        return triple->elements[2];
+    }
+    return state;
+}
+
 auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
     ProcessId id = m_nextId++;
     auto proc = std::make_unique<Process>();
@@ -315,6 +356,9 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
     proc->savedCapabilities = m_evaluator.m_capabilityBindings;
     Process* procPtr = proc.get();
     Scheduler* self = this;
+    // `starting` runs before any message, and `Process.spawn` returns once it
+    // has: an error raised in it fails the spawn.
+    initialState = runServingHook(id, std::move(initialState), "starting", {});
 
     proc->fiber = std::make_unique<Fiber>([self, procPtr,
                                            state = std::move(initialState)]() mutable {
@@ -380,6 +424,23 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                     if (isCall) {
                         answer(Value::error(Value::variant("ServerCrashed", "MessageError")));
                     }
+                    // `stopping` sees the state the crashing message arrived
+                    // with, and why: the error, as a Crash.
+                    std::string message = "the server crashed";
+                    try {
+                        throw;
+                    } catch (const std::exception& error) {
+                        message = error.what();
+                    } catch (...) {}
+                    try {
+                        self->runServingHook(
+                            procPtr->id, state, "stopping",
+                            {Value::variant(
+                                "Crashed", "StopCause",
+                                {Value::record("Crash", {{"message", Value::string(message)}})})});
+                    } catch (...) {
+                        rethrowIfForcedUnwind();
+                    }
                     throw;
                 }
                 // A slot leaves with (Tag, Value, New); one left by a failing
@@ -419,6 +480,9 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                     stop = step && step->tag == kex::names::kDoneConstructor;
                 }
                 if (stop) {
+                    // The server ended itself: `stopping` sees its final state.
+                    state = self->runServingHook(
+                        procPtr->id, state, "stopping", {Value::variant("Concluded", "StopCause")});
                     procPtr->exitValue = Value::atom("normal");
                     procPtr->finished = true;
                     return;

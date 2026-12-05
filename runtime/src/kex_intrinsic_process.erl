@@ -7,7 +7,7 @@
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
           spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, answer/2]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3, terminate/2]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
 %% as `BEAM.kex_intrinsic_process.converse(...)`.
 -export([converse/4]).
@@ -461,7 +461,60 @@ init({State, Module, Slots}) ->
     erlang:put(kex_serving_slots, Slots),
     erlang:put(kex_serving_version, module_version(Module)),
     erlang:put(kex_serving_fields, record_fields(State)),
-    {ok, State}.
+    Hooks = hooks(Module, State),
+    %% A supervisor's shutdown reaches `stopping` only if exits are trapped.
+    case lists:keymember(stopping, 1, Hooks) of
+        true -> erlang:process_flag(trap_exit, true);
+        false -> ok
+    end,
+    %% `starting` runs here, before any message; the spawner waits for it.
+    case lists:keymember(starting, 1, Hooks) of
+        true -> {ok, run_hook(Module, starting, State, [])};
+        false -> {ok, State}
+    end.
+
+%% `stopping`, with why the server stopped: it ended itself (Conclude, Done),
+%% its supervisor shut it down, or a slot crashed. It sees the state the server
+%% ended with: after a crash, the one the crashing message arrived with.
+terminate(Reason, State) ->
+    Module = erlang:get(kex_serving_module),
+    case lists:keyfind(stopping, 1, hooks(Module, State)) of
+        {stopping, 1} -> run_hook(Module, stopping, State, [stop_cause(Reason)]), ok;
+        {stopping, 0} -> run_hook(Module, stopping, State, []), ok;
+        false -> ok
+    end.
+
+stop_cause(normal) -> 'Concluded';
+stop_cause(shutdown) -> 'Shutdown';
+stop_cause({shutdown, _}) -> 'Shutdown';
+stop_cause({Error, Stack}) when is_list(Stack) -> crashed(Error);
+stop_cause(Reason) -> crashed(Reason).
+
+crashed(Error) ->
+    Message = unicode:characters_to_binary(io_lib:format("~0p", [Error])),
+    {'Crashed', {'Crash', Message}}.
+
+%% The hooks a serving block declares for this state's type.
+hooks(undefined, _State) -> [];
+hooks(Module, State) ->
+    Type = state_type(State),
+    proplists:get_value(Type, module_attribute(Module, kex_serving_hooks), []).
+
+%% Runs a hook with the arguments it declares, and answers the state it leaves
+%% in `new`. A foul hook takes the capability context last.
+run_hook(Module, Hook, State, Args) ->
+    Type = state_type(State),
+    Mangled = binary_to_atom(<<(atom_to_binary(Hook))/binary, "/", (atom_to_binary(Type))/binary>>),
+    Candidates = [{F, A} || F <- [Mangled, Hook], A <- [[State | Args], [State | Args] ++ [#{}]]],
+    code:ensure_loaded(Module),
+    case [{F, A} || {F, A} <- Candidates, erlang:function_exported(Module, F, length(A))] of
+        [{F, A} | _] ->
+            case erlang:apply(Module, F, A) of
+                {kex_hook, _, Next} -> Next;
+                _ -> State
+            end;
+        [] -> State
+    end.
 
 %% ---- Hot code reload ----------------------------------------------------
 %%
