@@ -707,7 +707,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         }
         auto* reason = std::get_if<AtomValue>(&args[1]->data);
         if (p->pid == p->scheduler->currentProcessId()) {
-            throw ProgramError("process exited: " + args[1]->toString());
+            throw ProcessExit("process exited: " + args[1]->toString());
         }
         if (!reason || reason->name != "normal") {
             p->scheduler->terminate(p->pid);

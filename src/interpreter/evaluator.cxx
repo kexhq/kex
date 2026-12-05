@@ -242,7 +242,7 @@ auto Evaluator::evaluateLoadedFunction(
         // ordinary validator crash during compilation, never terminate the
         // compiler process.
         auto blockedTermination = [](std::vector<ValuePtr>) -> ValuePtr {
-            throw ProgramError("process termination is not allowed during compile-time evaluation");
+            throw ProcessExit("process termination is not allowed during compile-time evaluation");
         };
         definePublic("die", blockedTermination);
         defineIntrinsic("System.die", blockedTermination);
@@ -273,7 +273,7 @@ auto Evaluator::runCompileTime(
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
         auto blockedTermination = [](std::vector<ValuePtr>) -> ValuePtr {
-            throw ProgramError("process termination is not allowed during compile-time evaluation");
+            throw ProcessExit("process termination is not allowed during compile-time evaluation");
         };
         definePublic("die", blockedTermination);
         defineIntrinsic("System.die", blockedTermination);
@@ -2407,6 +2407,20 @@ auto Evaluator::execFunctionDef(
                                 *frame = false;
                             }
                         } frameGuard{returnFrame};
+                        const auto bodyScope = faultScope();
+                        auto rescueWith = [&](const ValuePtr& reason) -> ValuePtr {
+                            try {
+                                auto result = evalRescue(*clause.rescue, reason, funcDef->location);
+                                popEnv();
+                                return result;
+                            } catch (ReturnException& ret) {
+                                popEnv();
+                                if (!ret.targets(returnFrame)) {
+                                    throw;
+                                }
+                                return ret.value();
+                            }
+                        };
                         try {
                             auto result = evalBody(clause.body);
                             popEnv();
@@ -2417,20 +2431,17 @@ auto Evaluator::execFunctionDef(
                                 return wrappedSuccess(wrapper, std::move(result));
                             }
                             return result;
+                        } catch (const ProgramError& fault) {
+                            // A runtime fault: rescued by the function's own
+                            // `rescue`, and otherwise passed on to its caller.
+                            if (!clause.rescue || !rescuableFault(fault)) {
+                                popEnv();
+                                throw;
+                            }
+                            return rescueWith(rescuedFault(fault, bodyScope));
                         } catch (TryException& e) {
                             if (clause.rescue) {
-                                try {
-                                    auto result =
-                                        evalRescue(*clause.rescue, e.error(), funcDef->location);
-                                    popEnv();
-                                    return result;
-                                } catch (ReturnException& ret) {
-                                    popEnv();
-                                    if (!ret.targets(returnFrame)) {
-                                        throw;
-                                    }
-                                    return ret.value();
-                                }
+                                return rescueWith(e.error());
                             }
                             popEnv();
                             // No rescue — this call's result IS Error(e). Return
@@ -2744,8 +2755,18 @@ auto Evaluator::execMainBlock(const ast::MainBlock& block) -> ValuePtr {
             *frame = false;
         }
     } frameGuard{mainFrame};
+    const auto bodyScope = faultScope();
     try {
         result = evalBody(block.body);
+    } catch (const ProgramError& fault) {
+        if (!block.rescue || !rescuableFault(fault)) {
+            throw;
+        }
+        try {
+            result = evalRescue(*block.rescue, rescuedFault(fault, bodyScope), block.location);
+        } catch (ReturnException& ret) {
+            result = ret.value();
+        }
     } catch (TryException& e) {
         if (block.rescue) {
             try {
@@ -4334,6 +4355,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                             m_env->define(paramNames[i], args[i]);
                         }
                         ValuePtr result;
+                        const auto bodyScope = faultScope();
                         // catch(...) so a RuntimeError propagating through this
                         // lambda (e.g. a failed `assert` caught higher up by
                         // `it`) still restores m_env before unwinding further —
@@ -4375,6 +4397,21 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                 if (!successWrapper.empty()) {
                                     result = wrappedSuccess(successWrapper, std::move(result));
                                 }
+                            }
+                        } catch (const ProgramError& fault) {
+                            if (!rescuePtr || !rescuableFault(fault)) {
+                                m_env = prevEnv;
+                                throw;
+                            }
+                            try {
+                                result = evalRescue(*rescuePtr, rescuedFault(fault, bodyScope), {});
+                            } catch (ReturnException& ret) {
+                                if (!(ownFrame && ret.targets(ownFrame)) &&
+                                    ret.passesThroughBlock()) {
+                                    m_env = prevEnv;
+                                    throw;
+                                }
+                                result = ret.value();
                             }
                         } catch (TryException& e) {
                             if (rescuePtr) {
@@ -4814,8 +4851,14 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 // X                // type; this identity fallback preserves that native ABI.
                 return value;
             } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
+                const auto scope = faultScope();
                 try {
                     return evalScopedBody(node.body);
+                } catch (const ProgramError& fault) {
+                    if (!rescuableFault(fault)) {
+                        throw;
+                    }
+                    return evalRescue(node.rescue, rescuedFault(fault, scope), expr.location);
                 } catch (TryException& e) {
                     return evalRescue(node.rescue, e.error(), expr.location);
                 }
@@ -7191,6 +7234,32 @@ auto Evaluator::tryFailureResult(const ValuePtr& failure) -> ValuePtr {
     auto errorVal = std::make_shared<Value>();
     errorVal->data = VariantValue{"Error", "Result", {failure}, {}, {}};
     return errorVal;
+}
+
+auto Evaluator::faultScope() const -> FaultScope {
+    return {
+        m_env, m_importScopes.size(), m_usingModules.size(), m_typeFrames.size(), m_currentModule};
+}
+
+auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
+    return !dynamic_cast<const SandboxViolation*>(&fault) &&
+           !dynamic_cast<const EvaluationTimeout*>(&fault) &&
+           !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {
+    m_env = scope.env;
+    if (m_importScopes.size() > scope.importScopes) {
+        m_importScopes.resize(scope.importScopes);
+    }
+    if (m_usingModules.size() > scope.usingModules) {
+        m_usingModules.resize(scope.usingModules);
+    }
+    if (m_typeFrames.size() > scope.typeFrames) {
+        m_typeFrames.resize(scope.typeFrames);
+    }
+    m_currentModule = scope.module;
+    return Value::string(names::unmarked(fault.what()));
 }
 
 auto Evaluator::evalRescue(
