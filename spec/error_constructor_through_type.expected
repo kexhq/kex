@@ -1,0 +1,17 @@
+spec/error_constructor_through_type.kex:12:25: [KEXET-0537]: Error, `Box` is a constructor of `Shape`, and a constructor is never written with its type: write `Box`
+   |
+12 |   IO.printLine(Shape.Box(3))
+   |                ^^^^^^^^^^^^
+spec/error_constructor_through_type.kex:13:25: [KEXET-0537]: Error, `Dot` is a constructor of `Shape`, and a constructor is never written with its type: write `Dot`
+   |
+13 |   IO.printLine(Shape.Dot)
+   |                ^^^^^^^^^
+spec/error_constructor_through_type.kex:14:31: [KEXET-0537]: Error, `Square` is a constructor of `Geo.Area`, and a constructor is never written with its type: write `Geo.Square`
+   |
+14 |   IO.printLine(Geo.Area.Square(2))
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_constructor_through_type.kex:15:32: [KEXET-0537]: Error, `Beam` is a constructor of `Kex.Backend`, and a constructor is never written with its type: write `Kex.Beam`
+   |
+15 |   IO.printLine(Kex.Backend.Beam)
+   |                ^^^^^^^^^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.
