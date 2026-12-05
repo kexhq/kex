@@ -1,0 +1,15 @@
+# kex: check-only
+# The `starting` and `stopping` hooks (kexhq/kex#1023) parse, and are refused
+# until the checker and the backends give them their meaning.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  foul starting do
+    IO.printLine("up")
+  end
+
+  stopping = this
+end

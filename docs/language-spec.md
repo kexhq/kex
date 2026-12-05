@@ -288,6 +288,10 @@ public  receive  record  return  serving  slot  spawn  then  this
 trait  true  type  using  var  when  while
 ```
 
+`async`, `starting` and `stopping` are contextual: they open a form only in a
+`serving` block (`async slot`, the `starting` and `stopping` hooks) and are
+ordinary names everywhere else.
+
 ---
 
 ## 3. Types
@@ -1916,11 +1920,40 @@ when one mailbox mixes sender-bearing messages with OTP or foreign terms.
 
 ### Typed Servers
 
-A `serving State do ... end` block attaches typed request slots to record
-state. `Reply<T>` slots are synchronous calls; `Void` slots are asynchronous
-casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
-`Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
-replies, and BEAM interoperability are specified in
+A `serving State do ... end` block describes a process: the state it holds and
+how it handles each message. `Process.spawn(state)` returns `Server<State>`.
+
+```kex
+serving Counter do
+  slot add(by: Integer) -> Integer do   # the sender waits for the answer
+    new.count = @count + by             # `new` is installed when the slot ends
+    new.count
+  end
+
+  async slot reset do                   # the sender does not wait
+    new = New { count: 0 }
+  end
+
+  slot close -> Reply<Integer> = Conclude(@count)   # answer, then stop
+end
+```
+
+- A `slot`'s sender waits and gets `T or! MessageError`; the slot declares
+  `-> T` (`-> Void` included) or `-> Reply<T>`, which may answer later
+  (`Deferred`, then `sender.answer(value)`) or stop the server
+  (`Conclude(value)`). An `async slot`'s sender does not wait; it declares no
+  result, or `-> Async` when it may stop the server (`Done`).
+- In every slot `this` is the state the message arrived with, `new` the next
+  state (installed on every exit), and `self : Server<This>` the server's own
+  handle; a `-> Reply<T>` slot also has `sender : Sender<T>`.
+- `name ::> Args -> T` declares a slot of several clauses: an implicit `This`
+  receiver plus the slot's implicit names. Whether the clauses are `slot` or
+  `async slot`, `let` or `foul`, is written on the clauses, never on the
+  declaration; an `async slot`'s declaration lists only its arguments.
+
+The `starting` and `stopping` hooks parse, and the checker refuses them
+(`KEXET-0538`) until a later step of kexhq/kex#1023 gives them their meaning.
+Slots, timeouts and BEAM interoperability are specified in
 [Typed Servers](serving.md).
 
 ### Receive with Timeout

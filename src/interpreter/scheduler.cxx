@@ -1,6 +1,7 @@
 #include "scheduler.hxx"
 #include "environment.hxx"
 #include "evaluator.hxx"
+#include "../common/well_known.hxx"
 
 // std::this_thread::sleep_until — a plain blocking sleep on the single OS
 // thread this scheduler already owns, not thread *management* (no new
@@ -333,114 +334,92 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                 auto* tag = std::get_if<AtomValue>(&request->elements[0]->data);
                 const bool isCast =
                     tag && tag->name == "server_cast" && request->elements.size() == 3;
-                if (isCast) {
-                    self->m_evaluator.m_servingFrom.reset();
-                    auto* method = std::get_if<StringValue>(&request->elements[1]->data);
-                    auto* arguments = std::get_if<ListValue>(&request->elements[2]->data);
-                    if (!method || !arguments) {
-                        continue;
-                    }
-                    std::vector<ValuePtr> callArgs{state};
-                    callArgs.insert(
-                        callArgs.end(), arguments->elements.begin(), arguments->elements.end());
-                    auto transition = self->m_evaluator.callFunction(
-                        self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
-                        std::move(callArgs), {}, SourceLocation{});
-                    ValuePtr stop;
-                    if (auto* record = std::get_if<RecordValue>(&transition->data)) {
-                        if (record->typeName != "Reply") {
-                            state = transition;
-                        }
-                        if (auto next = record->fields.find("state");
-                            next != record->fields.end()) {
-                            state = next->second;
-                        }
-                    } else if (auto* map = std::get_if<MapValue>(&transition->data)) {
-                        for (const auto& [key, value] : map->entries) {
-                            std::string name;
-                            if (auto* string = std::get_if<StringValue>(&key->data)) {
-                                name = string->value;
-                            } else if (auto* atom = std::get_if<AtomValue>(&key->data)) {
-                                name = atom->name;
-                            }
-                            if (name == "state" || name == "new") {
-                                state = value;
-                            }
-                            if (name == "stop") {
-                                stop = value;
-                            }
-                        }
-                    }
-                    if (stop) {
-                        procPtr->exitValue = stop;
-                        procPtr->finished = true;
-                        return;
-                    }
+                const bool isCall =
+                    tag && tag->name == "server_call" && request->elements.size() == 5;
+                if (!isCast && !isCall) {
                     continue;
                 }
-                if (!tag || tag->name != "server_call" || request->elements.size() != 5) {
+                auto* method = std::get_if<StringValue>(&request->elements[isCast ? 1 : 2]->data);
+                auto* arguments = std::get_if<ListValue>(&request->elements[isCast ? 2 : 3]->data);
+                auto* ref = isCall ? std::get_if<IntValue>(&request->elements[1]->data) : nullptr;
+                auto* caller =
+                    isCall ? std::get_if<ProcessValue>(&request->elements[4]->data) : nullptr;
+                if (!method || !arguments || (isCall && (!ref || !caller))) {
                     continue;
                 }
-                auto* ref = std::get_if<IntValue>(&request->elements[1]->data);
-                auto* method = std::get_if<StringValue>(&request->elements[2]->data);
-                auto* arguments = std::get_if<ListValue>(&request->elements[3]->data);
-                auto* caller = std::get_if<ProcessValue>(&request->elements[4]->data);
-                if (!ref || !method || !arguments || !caller) {
-                    continue;
-                }
-
-                std::vector<ValuePtr> callArgs{state};
-                self->m_evaluator.m_servingFrom = Value::record(
-                    "From", {
-                                {"pid", Value::process(caller->pid, self)},
-                                {"ref", Value::integer(ref->value)},
-                            });
-                callArgs.insert(
-                    callArgs.end(), arguments->elements.begin(), arguments->elements.end());
-                auto transition = self->m_evaluator.callFunction(
-                    self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
-                    std::move(callArgs), {}, SourceLocation{});
-                ValuePtr reply = transition;
-                bool hasReply = false;
-                ValuePtr stop;
-                if (auto* record = std::get_if<RecordValue>(&transition->data)) {
-                    if (auto next = record->fields.find("state"); next != record->fields.end()) {
-                        state = next->second;
-                    }
-                    if (auto value = record->fields.find("reply"); value != record->fields.end()) {
-                        reply = value->second;
-                        hasReply = true;
-                    }
-                } else if (auto* map = std::get_if<MapValue>(&transition->data)) {
-                    for (const auto& [key, value] : map->entries) {
-                        std::string name;
-                        if (auto* string = std::get_if<StringValue>(&key->data)) {
-                            name = string->value;
-                        } else if (auto* atom = std::get_if<AtomValue>(&key->data)) {
-                            name = atom->name;
-                        } else {
-                            continue;
-                        }
-                        if (name == "state" || name == "new") {
-                            state = value;
-                        }
-                        if (name == "reply") {
-                            reply = value;
-                            hasReply = true;
-                        }
-                        if (name == "stop") {
-                            stop = value;
-                        }
-                    }
-                }
-                if (hasReply) {
+                const auto answer = [&](ValuePtr result) {
                     self->send(
                         caller->pid, Value::tuple(
                                          {Value::atom("server_reply"), Value::integer(ref->value),
-                                          Value::ok(reply)}));
+                                          std::move(result)}));
+                };
+                // The sender of a waited-on message, as `sender` in the slot.
+                self->m_evaluator.m_servingFrom =
+                    isCall ? Value::record(
+                                 "Sender",
+                                 {
+                                     {"pid", Value::process(caller->pid, self)},
+                                     {"ref", Value::integer(ref->value)},
+                                 })
+                           : nullptr;
+                std::vector<ValuePtr> callArgs{state};
+                callArgs.insert(
+                    callArgs.end(), arguments->elements.begin(), arguments->elements.end());
+                ValuePtr exit;
+                try {
+                    self->m_evaluator.m_slotCall = true;
+                    exit = self->m_evaluator.callFunction(
+                        self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
+                        std::move(callArgs), {}, SourceLocation{});
+                    self->m_evaluator.m_slotCall = false;
+                } catch (...) {
+                    rethrowIfForcedUnwind();
+                    self->m_evaluator.m_slotCall = false;
+                    // A slot that crashes ends the server, and its waiting
+                    // sender is told so rather than left to time out.
+                    if (isCall) {
+                        answer(Value::error(Value::variant("ServerCrashed", "MessageError")));
+                    }
+                    throw;
+                }
+                // A slot leaves with (Tag, Value, New); one left by a failing
+                // `.try` answers its Error and keeps the state it started
+                // with, as on the BEAM (kex_intrinsic_process:slot_result).
+                std::string kind = isCall ? "kex_slot" : "kex_async";
+                ValuePtr value = exit;
+                if (auto* triple = std::get_if<TupleValue>(&exit->data);
+                    triple && triple->elements.size() == 3) {
+                    if (auto* name = std::get_if<AtomValue>(&triple->elements[0]->data);
+                        name && name->name.starts_with("kex_")) {
+                        kind = name->name;
+                        value = triple->elements[1];
+                        state = triple->elements[2];
+                    }
+                }
+                const auto constructor = [](const ValuePtr& v) -> const VariantValue* {
+                    return std::get_if<VariantValue>(&v->data);
+                };
+                bool stop = false;
+                if (kind == "kex_slot") {
+                    answer(Value::ok(value));
+                } else if (kind == "kex_reply") {
+                    const auto* reply = constructor(value);
+                    if (reply && reply->tag == kex::names::kAnswerConstructor &&
+                        !reply->args.empty()) {
+                        answer(Value::ok(reply->args.front()));
+                    } else if (
+                        reply && reply->tag == kex::names::kConcludeConstructor &&
+                        !reply->args.empty()) {
+                        answer(Value::ok(reply->args.front()));
+                        stop = true;
+                    }
+                    // `Deferred`: answered later through `sender.answer`.
+                } else if (kind == "kex_async_stop") {
+                    const auto* step = constructor(value);
+                    stop = step && step->tag == kex::names::kDoneConstructor;
                 }
                 if (stop) {
-                    procPtr->exitValue = stop;
+                    procPtr->exitValue = Value::atom("normal");
                     procPtr->finished = true;
                     return;
                 }

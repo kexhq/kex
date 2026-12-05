@@ -1,0 +1,36 @@
+# Test server 3.2 of kexhq/kex#1023: slots of several clauses under `::>`,
+# for a sender that waits and for one that does not.
+
+type Command = Increment(Integer) | Current
+
+type Signal = Reset | Bump
+
+record Tally do
+  count : Integer = 0
+end
+
+serving Tally do
+  apply ::> Command -> Integer
+  slot apply(Increment(by)) do
+    new.count = @count + by
+    new.count
+  end
+  slot apply(Current) = @count
+
+  signal ::> Signal
+  async slot signal(Reset) do
+    new = New { count: 0 }
+  end
+  async slot signal(Bump) do
+    new.count = @count + 1
+  end
+end
+
+main do
+  let tally = Process.spawn(Tally {})
+  IO.printLine(tally.apply(Increment(5)).or(0))
+  tally.signal(Bump)
+  IO.printLine(tally.apply(Current).or(0))
+  tally.signal(Reset)
+  IO.printLine(tally.apply(Current).or(-1))
+end

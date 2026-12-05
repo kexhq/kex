@@ -169,6 +169,8 @@ auto clone(const FunctionDef& function) -> std::unique_ptr<FunctionDef> {
     out->nameLocation = function.nameLocation;
     out->isFoul = function.isFoul;
     out->isSlot = function.isSlot;
+    out->isAsync = function.isAsync;
+    out->hook = function.hook;
     out->isPredicate = function.isPredicate;
     out->computedName = clone(function.computedName);
     out->clauses = cloneVec(function.clauses);

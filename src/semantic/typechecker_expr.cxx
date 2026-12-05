@@ -961,9 +961,21 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         m_referencedConstants[&expr] = std::move(constant);
                     }
                 }
-                if (node.name == "from" && m_inCastSlot) {
-                    error(diag::Code::FromInCast, expr.location);
-                    return Type::unknown();
+                // `from` was a slot's waiting caller; it is `sender` now, and
+                // only a slot that may answer later has one.
+                if (!m_currentSlot.empty() && !boundLocally) {
+                    if (node.name == "from") {
+                        error(diag::Code::SlotFrom, expr.location);
+                        return Type::unknown();
+                    }
+                    if (node.name == "sender" && !m_currentSlotReplies) {
+                        error(
+                            diag::Code::SlotSenderOutsideReply, expr.location,
+                            {{"why", m_inCastSlot ? ": an `async slot` has none, since nobody "
+                                                    "waits for its answer"
+                                                  : ""}});
+                        return Type::unknown();
+                    }
                 }
                 if (m_recordsNames && boundLocally) {
                     if (const auto* binding = bindingOf(node.name); binding && binding->line > 0) {
@@ -1906,6 +1918,24 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (node.method == names::kSupportsCall) {
                     if (auto checked = checkSupportsCall(expr, node)) {
                         return checked;
+                    }
+                }
+                // `self.count` in a slot: `self` is the server, and the field is
+                // its state's, read as `@count`.
+                if (const auto* self = !m_currentSlot.empty() && node.receiver && node.args.empty()
+                                           ? std::get_if<ast::Identifier>(&node.receiver->kind)
+                                           : nullptr;
+                    self && self->name == "self" && m_currentMakeType) {
+                    if (const auto* state =
+                            std::get_if<NamedType>(&resolve(m_currentMakeType)->kind)) {
+                        const auto record = findRecordFields(*state);
+                        if (record != m_recordFields.end() &&
+                            record->second.contains(node.method)) {
+                            error(
+                                diag::Code::SelfStateField, node.receiver->location,
+                                {{"name", node.method}});
+                            return Type::unknown();
+                        }
                     }
                 }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
@@ -9723,6 +9753,25 @@ auto TypeChecker::checkCallCore(
                     target.isServingCast = named && named->name == kex::names::kServerType &&
                                            m_slotMethodNames.count(name) &&
                                            typesEqual(resolve(matched.result), Type::voidType());
+                    // A slot is a message to the running server, never a
+                    // function of a state value; and through `self` a slot
+                    // whose sender waits would wait on this very server.
+                    if (const auto waits = servingSlotWaits(receiver, name)) {
+                        const bool onServer = named && named->name == kex::names::kServerType;
+                        const auto* selfReceiver =
+                            methodCall->receiver
+                                ? std::get_if<ast::Identifier>(&methodCall->receiver->kind)
+                                : nullptr;
+                        if (!onServer) {
+                            error(
+                                diag::Code::SlotCalledOnState, loc,
+                                {{"name", name}, {"type", typeToString(receiver)}});
+                        } else if (
+                            *waits && !m_currentSlot.empty() && selfReceiver &&
+                            selfReceiver->name == "self") {
+                            error(diag::Code::SelfBlockingSlot, loc, {{"name", name}});
+                        }
+                    }
                 }
                 if (target.isServingCast) {
                     for (const auto& [label, value] : methodCall->namedArgs) {

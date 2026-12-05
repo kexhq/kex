@@ -63,6 +63,23 @@ auto parameterNames(const FunctionDef& function) -> std::vector<std::string>;
 // Each position's default value, from the first clause that gives one.
 auto parameterDefaults(const FunctionDef& function) -> std::vector<const ExprPtr*>;
 
+// What a `serving` slot is, from what its source says: whether its sender
+// waits, and whether its result may defer, answer or stop. `Answer` is `slot
+// f -> T` (`Void` included), `Reply` is `slot f -> Reply<T>`, `Async` is
+// `async slot f`, and `AsyncStop` is `async slot f -> Async`.
+enum class SlotKind { Answer, Reply, Async, AsyncStop };
+
+// The `::>` declaration of the slot `name` in a `serving` block, or null.
+auto slotDeclaration(const MakeDef& serving, const std::string& name) -> const TypeAnnotation*;
+
+// The name of a slot's declared result type (`Reply`, `Async`, `Integer`):
+// the first clause's written `->`, else its declaration's. Under a declaration
+// an async slot's types are its arguments unless the last is `Async`. Empty
+// when none is written.
+auto slotResultName(const FunctionDef& slot, const TypeAnnotation* declaration) -> std::string;
+
+auto slotKind(const FunctionDef& slot, const TypeAnnotation* declaration) -> SlotKind;
+
 // Folds adjacent clauses of the same function into one FunctionDef, in
 // every container of the program. Idempotent, so it is safe to run again
 // after compile-time expansion has spliced in generated declarations.

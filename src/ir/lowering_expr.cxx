@@ -994,13 +994,13 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (const auto* ti = std::get_if<ast::TrailingIf>(&n.value->kind)) {
                         auto c = lower(ti->condition);
                         auto retX = std::make_unique<Expr>();
-                        retX->node =
-                            Return{ti->expr ? lower(ti->expr) : lit(LitKind::None, "none")};
+                        retX->node = Return{
+                            slotReturn(ti->expr ? lower(ti->expr) : lit(LitKind::None, "none"))};
                         return matchBool(std::move(c), std::move(retX), lit(LitKind::None, "none"));
                     }
                 }
                 auto ex = std::make_unique<Expr>();
-                ex->node = Return{lower(n.value)};
+                ex->node = Return{slotReturn(lower(n.value))};
                 return ex;
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
                 return lowerCurry(*e, n);

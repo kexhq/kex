@@ -186,7 +186,7 @@ local `let` bindings do not need one (`missing-public-signature`).
 ```kex
 parse  : String -> URI or! URIError   # every parameter is written
 or     :> X -> X                      # in a `make` or `trait`: the receiver is implied
-apply ::> Command -> Reply<Integer>   # in a `serving`: the receiver and `from` are implied
+apply ::> Command -> Integer          # in a `serving`: the receiver and the slot's names are implied
 ```
 
 One space either side of the arrow, one space either side of `:`, `:>` and
@@ -195,8 +195,8 @@ One space either side of the arrow, one space either side of `:`, `:>` and
 `:>` is `:` with the receiver left out. Inside a `make`, `or :> X -> X` is
 `or : This -> X -> X`: the caller passes one argument, and the receiver is the
 first. The same holds for a typed `let` there — `let scaled(factor: Float) ->
-This` has the type `This -> Float -> This`. `::>` leaves out one thing more,
-the caller a slot replies to (§14).
+This` has the type `This -> Float -> This`. `::>` leaves out more: a slot's
+own names, `new`, `self` and, in a slot that answers later, `sender` (§14).
 
 **[L]** A declaration sits on the line directly above the definition it types,
 with no blank line between them (`declaration-adjacent`).
@@ -1075,8 +1075,8 @@ running best — are fine, and §20's `var-count` is where the line sits.
 **[A]** State that outlives a call belongs to a process, and a process is
 declared by giving a record a `serving` block. `Process.spawn(state)` hands that
 record its own process and returns a `Server<State>`; every `slot` becomes a
-checked call on the handle. A `serving` block is a GenServer whose protocol is
-declared rather than conventional: on the BEAM it is an OTP `gen_server`.
+checked message on the handle. A `serving` block is a GenServer whose protocol
+is declared rather than conventional: on the BEAM it is an OTP `gen_server`.
 
 ```kex
 record ShoppingList do
@@ -1084,54 +1084,57 @@ record ShoppingList do
 end
 
 serving ShoppingList do
-  slot items -> Reply<[String]> = { reply: @items }
+  slot items -> [String] = @items
 
-  slot add(item: String) -> Reply<Integer> do
+  slot add(item: String) -> Integer do
     new.items = [item | @items]
-    return { new, reply: new.items.count }
+    new.items.count
   end
 
-  slot clear -> Void = New { items: [] }
+  async slot clear do
+    new.items = []
+  end
 end
 ```
 
-**[L]** A slot's return type is its protocol: `Reply<T>` is a synchronous call,
-`Void` an asynchronous cast. Pick by whether the caller needs an answer, not by
-which is convenient — a `Reply` nobody reads makes every caller wait for
-nothing, and a `Void` that should have been a `Reply` loses the failure
-(`slot-protocol`).
+**[L]** Whether the sender waits is the slot's kind: a `slot` makes it wait for
+the answer, an `async slot` does not, and nothing comes back. Pick by whether
+the sender needs an answer, not by which is convenient — an answer nobody reads
+makes every sender wait for nothing, and an `async slot` that should have been
+a `slot` loses the failure (`slot-protocol`).
 
-**[A]** Slot results are the map forms, and they mean distinct things:
-`{ reply: v }` answers without changing state, `{ new, reply: v }` installs the
-updated record and answers, `{ new }` installs without answering, and adding
-`stop: reason` terminates after the transition.
+**[A]** A slot's value is its answer, and `new` is its next state: assign its
+fields, or all of it with `new = New { ... }`, and whatever it holds when the
+slot ends is installed. A slot that may answer later or stop the server says so
+in its type: `-> Reply<T>` with `Answer(v)`, `Deferred` or `Conclude(v)`, or an
+`async slot`'s `-> Async` with `Doing` or `Done`.
 
 **[L]** A slot follows §6: with one body its signature is in the `slot` line,
-and no declaration goes above it. A slot written as several clauses takes a
-declaration, and then it uses `::>` for a call — the receiver and the caller,
-`from`, are both implied — or `:>` for a cast, where only the receiver is
+and no declaration goes above it. A slot written as several clauses takes one
+declaration with `::>` — the receiver and the slot's own names, `new`, `self`
+and `sender`, are implied — and its clauses agree on `slot` or `async slot`
 (`slot-annotation`):
 
 ```kex
-apply ::> Command -> Reply<Integer>
-slot apply(Increment(by)) = { reply: @count + by }
-slot apply(Current)       = { reply: @count }
+apply ::> Command -> Integer
+slot apply(Increment(by)) = @count + by
+slot apply(Current)       = @count
 ```
 
-**[A]** Everything that sends is `foul` — calls because they send and wait,
-casts because they send. A pure function may compute what to send; it may not
-send it.
+**[A]** Everything that sends is `foul`: waiting on a slot, sending to an
+`async slot`, answering a kept `sender`. A pure function may compute what to
+send; it may not send it. Keeping a sender in the state is not an effect.
 
 **[A]** Prefer the typed `Server<X>` surface to hand-rolled `send`/`receive`.
 Raw message passing is right for a protocol that is not a request/response over
 one record — a supervisor, a fan-out, a bridge to Erlang — and wrong as a way
 to avoid declaring the protocol you actually have.
 
-**[A]** A call can fail: the server may be gone, or the call may time out. That
-is why a slot call answers a result — `groceries.add("coffee")` is
-`Integer or! MessageError` — and `.try` propagates it like any other failure
-(§15). Give a bounded wait an explicit `Process.within(timeout)` rather
-than relying on the default.
+**[A]** A message can fail: the server may be gone, or the sender may time out.
+That is why a slot answers a result to its sender — `groceries.add("coffee")`
+is `Integer or! MessageError` — and `.try` propagates it like any other failure
+(§15). Give a bounded wait an explicit `within:` rather than relying on the
+default.
 
 **[A]** Long-lived mutable state lives in the process and nowhere else. A `var`
 carried across `receive` cycles is that state and makes its owner `foul`

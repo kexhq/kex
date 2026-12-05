@@ -22,15 +22,15 @@ record Counter do
 end
 
 serving Counter do
-  slot add(by: Integer) -> Reply<Integer> do
+  slot add(by: Integer) -> Integer do
     new.count = new.count + by
-    return { new, reply: new.count }
+    new.count
   end
 
   # `parse` collides with several imported names too.
-  slot parse(text: String) -> Reply<Integer> do
+  slot parse(text: String) -> Integer do
     new.count = text.count
-    return { new, reply: new.count }
+    new.count
   end
 end
 

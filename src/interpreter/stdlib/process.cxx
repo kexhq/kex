@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../../common/well_known.hxx"
 
 #ifndef __EMSCRIPTEN__
 #include <csignal>
@@ -589,19 +590,14 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::server(m_scheduler->startServer(args[0]), m_scheduler.get());
     });
 
-    defineIntrinsic("Process.reply", [](std::vector<ValuePtr> args) -> ValuePtr {
-        return Value::record("Reply", {{"reply", args.empty() ? Value::unit() : args[0]}});
-    });
-
-    defineIntrinsic(
-        "Process.cast", [](std::vector<ValuePtr>) -> ValuePtr { return Value::unit(); });
-
-    defineIntrinsic("Process.replyFrom", [](std::vector<ValuePtr> args) -> ValuePtr {
+    // `sender.answer(value)`: answers a sender a slot kept after returning
+    // `Deferred`.
+    defineIntrinsic("Process.answer", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
             return Value::unit();
         }
         auto* from = std::get_if<RecordValue>(&args[0]->data);
-        if (!from || from->typeName != "From") {
+        if (!from || from->typeName != kex::names::kSenderType) {
             return Value::unit();
         }
         auto pidIt = from->fields.find("pid");
@@ -619,18 +615,6 @@ auto Evaluator::registerProcessBuiltins() -> void {
             Value::tuple(
                 {Value::atom("server_reply"), Value::integer(ref->value), Value::ok(args[1])}));
         return Value::unit();
-    });
-
-    defineIntrinsic("Process.fromPid", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
-        }
-        auto* from = std::get_if<RecordValue>(&args[0]->data);
-        if (!from) {
-            return Value::none();
-        }
-        auto found = from->fields.find("pid");
-        return found == from->fields.end() ? Value::none() : found->second;
     });
 
     // Private receiver primitives. The public methods are defined by

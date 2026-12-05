@@ -3,8 +3,7 @@ record Counter do
 end
 
 serving Counter do
-  get ::> Reply<Integer>
-  slot get -> Reply<Integer> = Kex.Intrinsic.Process.reply(@count)
+  slot get -> Integer = @count
 end
 
 foul bad(server: Server<Counter>) -> String = server.get()

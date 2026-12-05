@@ -1,4 +1,10 @@
-spec/error_serving_duplicate_signature_mismatch.kex:9:15: [KEXET-0121]: Error, inline return type for `get` disagrees with its separate annotation: Reply<String> versus Reply<Integer>
+spec/error_serving_duplicate_signature_mismatch.kex:9:15: [KEXET-0121]: Error, inline return type for `get` disagrees with its separate annotation: String versus Integer
   |
-9 |   slot get -> Reply<String> = Kex.Intrinsic.Process.reply("wrong")
-  |               ^^^^^^^^^^^^^
+9 |   slot get -> String = "wrong"
+  |               ^^^^^^
+spec/error_serving_duplicate_signature_mismatch.kex:9:24: [KEXET-0127]: Error, `get` declared to return Integer but body returns String
+  |
+9 |   slot get -> String = "wrong"
+  |               ------   ^^^^^^^ this has type String
+  |               |
+  |               expected because of this return type

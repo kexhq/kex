@@ -84,7 +84,7 @@ syn keyword kexConstant true false None
 syn keyword kexThis this new
 syn keyword kexModifier distinct
 syn keyword kexStorage module record type trait make serving capability
-syn keyword kexBuiltinType Any Atom Bool Byte Char Float Float32 Float64 From Int Integer Int8 Int16 Int32 Int64 List Map MessageError Optional Pid Process Reference Reply Result Server Stream String UInt8 UInt16 UInt32 UInt64 Void
+syn keyword kexBuiltinType Any Atom Bool Byte Char Float Float32 Float64 Int Integer Int8 Int16 Int32 Int64 List Map MessageError Optional Pid Process Reference Reply Result Sender Server Stream String UInt8 UInt16 UInt32 UInt64 Void
 syn match kexType /\<[A-Z][A-Za-z0-9_]*\>/
 " Contextual make-block constructors; neither spelling is globally reserved.
 " Keep this after kexType so the more specific match wins.

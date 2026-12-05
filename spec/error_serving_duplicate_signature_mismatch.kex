@@ -5,6 +5,6 @@ record Counter do
 end
 
 serving Counter do
-  get ::> Reply<Integer>
-  slot get -> Reply<String> = Kex.Intrinsic.Process.reply("wrong")
+  get ::> Integer
+  slot get -> String = "wrong"
 end

@@ -14,11 +14,10 @@ record Hub do
 end
 
 serving Hub do
-  foul slot broadcast(message: String) -> Reply<Integer> = { reply: message.length + @count }
+  foul slot broadcast(message: String) -> Integer = message.length + @count
 
-  foul slot bump -> Void do
+  foul async slot bump do
     new.count = @count + 1
-    return new
   end
 end
 
