@@ -1134,7 +1134,11 @@ foul runnableSpec?(name: String) -> Bool do
   return false if name.startsWith?("error_")
   let golden = FS.File.read("spec/${name.take(name.count - 4)}.expected")
   return false if !golden.ok? || crashText?(golden.or(""))
-  !FS.File.read("spec/${name}").or("# kex:").contains?("# kex:")
+  let source = FS.File.read("spec/${name}").or("# kex:")
+  # One reading the process environment prints what each backend's process
+  # was started with, which differ (a mutation printing all of `ENV` was a
+  # "disagreement" in CI).
+  !source.contains?("# kex:") && !source.contains?("ENV.")
 end
 
 record MutationCase do
