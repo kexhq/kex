@@ -1129,7 +1129,7 @@ to avoid declaring the protocol you actually have.
 
 **[A]** A call can fail: the server may be gone, or the call may time out. That
 is why a slot call answers a result — `groceries.add("coffee")` is
-`Integer or! CallError` — and `.try` propagates it like any other failure
+`Integer or! MessageError` — and `.try` propagates it like any other failure
 (§15). Give a bounded wait an explicit `Process.within(timeout)` rather
 than relying on the default.
 

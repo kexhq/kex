@@ -49,14 +49,14 @@ each `slot` is both the callback and the function a caller uses.
 | `GenServer.start(Counter, state)` | `Process.spawn(Counter {})` |
 | `handle_call` plus its client function | `slot name(args) -> Reply<T>` |
 | `handle_cast` plus its client function | `slot name(args) -> Void` |
-| `GenServer.call(pid, {:add, 2})` | `counter.add(2)`, answering `T or! CallError` |
+| `GenServer.call(pid, {:add, 2})` | `counter.add(2)`, answering `T or! MessageError` |
 | `GenServer.cast(pid, :reset)` | `counter.reset` |
 | `{:reply, value, state}` | `{ reply: value }` |
 | `{:reply, value, new_state}` | `{ new, reply: value }` |
 | `{:noreply, new_state}` | `New { ... }`, or `new` after assigning fields |
 | `{:stop, :normal, value, state}` | `{ stop: :normal, reply: value }` |
 | a call's timeout argument | `counter.add(2, within: 1000)` or `within: 1.second` |
-| an exit on timeout or a dead server | `Error(CallError.Timeout)`, `Error(CallError.NoProcess)`, `Error(CallError.CallFailed)` |
+| an exit on timeout or a dead server | `Error(MessageError.Timeout)`, `Error(MessageError.NoProcess)`, `Error(MessageError.ServerCrashed)` |
 | `GenServer.reply(from, value)` later | `from.reply(value)` in a `foul slot` |
 
 ```kex
@@ -93,7 +93,7 @@ end
 ## A slot that can refuse
 
 A server that validates answers a result, so its caller sees two layers: the
-call itself may fail (`CallError`), and the request may be refused. Keep the
+call itself may fail (`MessageError`), and the request may be refused. Keep the
 decision in a `make` function that answers the next state or the reason, and
 let the slot wrap it:
 
@@ -278,7 +278,7 @@ end
   never have a helper function return one: a `make` function answers the
   next state, and the slot writes the braces itself.
 - A slot that can refuse is `Reply<T or! E>`, and its caller gets
-  `(T or! E) or! CallError`: match `Ok(Ok(value))`, `Ok(Error(reason))` and
+  `(T or! E) or! MessageError`: match `Ok(Ok(value))`, `Ok(Error(reason))` and
   `Error(_)`.
 - Match a failed call as `Error(_)` unless the reason matters.
 - A slot answers with one of: `{ reply: value }` to answer and keep the state,
@@ -292,7 +292,7 @@ end
 - Do not put a declaration above a slot that has one body. For a slot with
   several clauses, declare it with `::>` when it answers `Reply<T>` and `:>`
   when it answers `Void`.
-- A call to a `Reply<T>` slot answers `T or! CallError`, because the process
+- A call to a `Reply<T>` slot answers `T or! MessageError`, because the process
   may be gone or slow: finish it with `.or(default)`, `.try` or `match`. A
   call waits five seconds unless told otherwise: `counter.add(2, within: 1000)`
   for one call, `counter.within(30000)` for a handle that always waits longer.

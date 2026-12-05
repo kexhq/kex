@@ -1,0 +1,18 @@
+# A program's own constructors keep their own types when they share a
+# spelling with the prelude's server types (`Done`, `Shutdown`, `Crashed`).
+
+type Phase = Done | Shutdown | Crashed(String)
+
+let label(phase: Phase) -> String do
+  match phase do
+    Done => "done"
+    Shutdown => "shutdown"
+    Crashed(reason) => "crashed: ${reason}"
+  end
+end
+
+main do
+  IO.printLine(label(Done))
+  IO.printLine(label(Shutdown))
+  IO.printLine(label(Crashed("disk full")))
+end

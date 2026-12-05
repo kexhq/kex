@@ -524,8 +524,8 @@ using ThingIds, only: [ThingId]
 using Conditions, only: [Cond]
 using Web.Routes
 
-foul read(server: Server<Counter>) -> Result<Integer, CallError> = server.get()
-foul readSoon(server: Server<Counter>) -> Result<Integer, CallError> = server.get(within: 100)
+foul read(server: Server<Counter>) -> Result<Integer, MessageError> = server.get()
+foul readSoon(server: Server<Counter>) -> Result<Integer, MessageError> = server.get(within: 100)
 
 let shapes() -> [(String, Shapes.Shape)] = [("ring", Shapes.Circle(2)), ("dot", Shapes.Dot)]
 

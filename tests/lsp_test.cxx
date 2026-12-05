@@ -1945,8 +1945,8 @@ int main() {
                 "slot declaration hover omitted its signature: " + result);
             assertTrue(
                 responseForId(result, 5).find("later") != std::string::npos &&
-                    responseForId(result, 5).find("CallError") != std::string::npos,
-                "remote slot hover omitted its Result/CallError projection: " + result);
+                    responseForId(result, 5).find("MessageError") != std::string::npos,
+                "remote slot hover omitted its Result/MessageError projection: " + result);
             assertTrue(
                 responseForId(result, 10).find("record Reply<Integer> do") != std::string::npos &&
                     responseForId(result, 10).find("reply : Integer") != std::string::npos &&
