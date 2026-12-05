@@ -1,0 +1,6 @@
+spec/error_set_from_not_comparable.kex:14:23: [KEXET-0491]: Error, `Data.Set.Set.from` expects argument 1 to be [A], but got [Point]
+
+Data.Set.Set.from : [A] -> Data.Set.Set<A>
+   |
+14 |   IO.inspect(Set.from([Point { x: 1, y: 2 }]).count)
+   |                       ^^^^^^^^^^^^^^^^^^^^^^ this has type [Point]
