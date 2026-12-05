@@ -562,6 +562,27 @@ auto TypeChecker::check(
     // then overwrites it, which is the precedence the rest of the checker uses.
     if (m_importedInterfaces) {
         m_typeAliases = m_importedInterfaces->typeAliases;
+        // A module's alias comes keyed by its identity (`Mock.Tick`). One of a
+        // module every program has (the prelude's) is written bare as its
+        // types are (shortNameReaches); any other only where a `using` or an
+        // enclosing module reaches it.
+        m_moduleAliases.clear();
+        for (const auto& [identity, body] : m_importedInterfaces->typeAliases) {
+            const auto dot = identity.rfind('.');
+            if (dot == std::string::npos) {
+                continue;
+            }
+            const auto bare = identity.substr(dot + 1);
+            const auto owner = m_importedInterfaces->modules.find(identity.substr(0, dot));
+            if (owner == m_importedInterfaces->modules.end() || owner->second.automaticImport) {
+                m_typeAliases.try_emplace(bare, body);
+            } else {
+                m_moduleAliases[bare].push_back(identity);
+            }
+        }
+        for (auto& [_, identities] : m_moduleAliases) {
+            std::sort(identities.begin(), identities.end());
+        }
     }
 
     // A slot of a `serving` block compiled on its own is called on its
@@ -1410,6 +1431,22 @@ auto TypeChecker::aliasReachedAs(const std::string& written) const -> std::optio
         return std::nullopt;
     }
     return m_typeAliases.at(*found.begin());
+}
+
+auto TypeChecker::aliasBody(const std::string& name) const -> TypePtr {
+    if (const auto alias = m_typeAliases.find(name); alias != m_typeAliases.end()) {
+        return alias->second;
+    }
+    const auto last = name.substr(name.rfind('.') + 1);
+    if (const auto alias = m_typeAliases.find(last); alias != m_typeAliases.end()) {
+        return alias->second;
+    }
+    // A signature read from a module spells the module's own alias bare.
+    if (const auto owned = m_moduleAliases.find(last);
+        owned != m_moduleAliases.end() && owned->second.size() == 1) {
+        return m_typeAliases.at(owned->second.front());
+    }
+    return nullptr;
 }
 
 auto TypeChecker::qualifiedNominalType(const std::string& qualified) const
@@ -5353,10 +5390,9 @@ auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> Typ
         // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
         if (!m_distinctTypes.count(resolveDistinctName(last)) &&
             !m_recordFields.count(named->name)) {
-            if (auto alias = m_typeAliases.find(last); alias != m_typeAliases.end()) {
+            if (const auto alias = aliasBody(named->name)) {
                 return expandTypeAliases(
-                    args.empty() ? alias->second : substituteInterfaceGenerics(alias->second, args),
-                    depth + 1);
+                    args.empty() ? alias : substituteInterfaceGenerics(alias, args), depth + 1);
             }
         }
         if (args.empty()) {
@@ -5763,6 +5799,11 @@ auto TypeChecker::resolveTypeExprNode(
                     }
                     recordWithOwner(m_referencedModules, qualified);
                     if (auto nominal = qualifiedNominalType(qualified)) {
+                        // A module's alias through `using M, as: Alias`.
+                        if (const auto alias = m_typeAliases.find(*nominal);
+                            alias != m_typeAliases.end()) {
+                            return alias->second;
+                        }
                         return Type::named(*nominal);
                     }
                 }
@@ -5787,6 +5828,13 @@ auto TypeChecker::resolveTypeExprNode(
                 if (auto distinct = resolveDistinctName(last); m_distinctTypes.count(distinct)) {
                     return Type::named(distinct);
                 }
+                // A module's alias by its identity (`Mock.Tick`).
+                if (node.parts.size() > 1) {
+                    if (const auto alias = m_typeAliases.find(qualified);
+                        alias != m_typeAliases.end()) {
+                        return alias->second;
+                    }
+                }
                 // User type alias (e.g. `type Level = :debug | :info | ...`)
                 auto aliasIt = m_typeAliases.find(last);
                 if (aliasIt != m_typeAliases.end()) {
@@ -5797,6 +5845,23 @@ auto TypeChecker::resolveTypeExprNode(
                 // (`Handler` under `using Net.HTTP`).
                 if (const auto alias = aliasReachedAs(qualified)) {
                     return *alias;
+                }
+                // A module's alias nothing here reaches: `Tick` with no `using
+                // Mock` is out of reach, as a module's record would be.
+                if (const auto unreached = m_moduleAliases.find(last);
+                    node.parts.size() == 1 && unreached != m_moduleAliases.end()) {
+                    if (m_reportUnknownTypes && m_reportedUnknownTypes.insert(&node).second) {
+                        if (unreached->second.size() == 1) {
+                            error(
+                                diag::Code::UndefinedConstructorOrTypeNotUsed, typeExpr.location,
+                                {{"name", last},
+                                 {"module", kex::mangle::scopeOf(unreached->second.front())}});
+                        } else {
+                            reportUnreachedName(
+                                "constructor or type", last, unreached->second, typeExpr.location);
+                        }
+                    }
+                    return Type::unknown();
                 }
                 // Bare `List` is the erased form of `[X]`, the way `type
                 // List<X> = [X]` declares it. Left nominal, a `to(List)` result
@@ -5930,6 +5995,10 @@ auto TypeChecker::resolveTypeExprNode(
                 if (node.name.parts.size() > 1) {
                     std::string qualified = node.name.dotted();
                     if (auto nominal = qualifiedNominalType(qualified)) {
+                        if (const auto alias = m_typeAliases.find(*nominal);
+                            alias != m_typeAliases.end()) {
+                            return substituteInterfaceGenerics(alias->second, args);
+                        }
                         return Type::named(*nominal, std::move(args));
                     }
                 }
@@ -5954,6 +6023,15 @@ auto TypeChecker::resolveTypeExprNode(
                     alias != m_typeAliases.end() &&
                     !m_recordFields.count(resolveRecordName(name))) {
                     return substituteInterfaceGenerics(alias->second, args);
+                }
+                // A module's, by its identity or as a `using` reaches it.
+                if (auto alias = m_typeAliases.find(node.name.dotted());
+                    node.name.parts.size() > 1 && alias != m_typeAliases.end()) {
+                    return substituteInterfaceGenerics(alias->second, args);
+                }
+                if (const auto alias = aliasReachedAs(node.name.dotted());
+                    alias && !m_recordFields.count(resolveRecordName(name))) {
+                    return substituteInterfaceGenerics(*alias, args);
                 }
                 if (node.name.parts.size() > 1) {
                     std::string qualified = node.name.dotted();

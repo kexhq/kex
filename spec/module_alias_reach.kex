@@ -1,0 +1,19 @@
+# A type alias declared in a module is written by its identity (`Mock.Tick`),
+# through a `using`'s alias (`Clock.Tick`), or bare where a `using` reaches it
+# (kexhq/kex#840). Each spelling is the alias's body, a `Block<DateTime>`.
+using Mock, as: Clock
+
+let year(tick: Mock.Tick) -> Integer = tick().year
+let aliased(tick: Clock.Tick) -> Integer = tick().year
+
+let bare() -> Integer do
+  using Mock
+  let tick: Tick = { DateTime.fromEpochSeconds(1000000000) }
+  tick().year
+end
+
+main do
+  IO.printLine(year({ DateTime.fromEpochSeconds(1000000000) }))
+  IO.printLine(aliased({ DateTime.fromEpochSeconds(1000000000) }))
+  IO.printLine(bare())
+end
