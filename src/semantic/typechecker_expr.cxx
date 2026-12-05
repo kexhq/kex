@@ -5032,9 +5032,15 @@ auto TypeChecker::namespaceCallProblem(
             m_nullaryConstructors.contains(root) || constructorResultType(root, {}) != nullptr ||
             m_capabilities.count(root) || m_traits.get(root) != nullptr ||
             lookupVar(root) != nullptr || constantInScope(root) ||
+            // A module's constructor only where it is in reach: `Match` of
+            // `Kex.AST.Expression`, with no `using Kex.AST`, let `Match.name`
+            // check clean though neither backend has a `Match` there.
             std::any_of(
-                m_moduleConstructors.begin(), m_moduleConstructors.end(),
-                [&](const auto& entry) { return entry.first == root || entry.second.count(root); });
+                m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& entry) {
+                    return entry.first == root || (entry.second.count(root) &&
+                                                   (withinModule(entry.first) ||
+                                                    moduleMemberImported(entry.first, root, true)));
+                });
         if (rootIsSomething) {
             return std::nullopt;
         }
@@ -8459,6 +8465,28 @@ auto TypeChecker::checkCallCore(
             reportUndefined(
                 std::holds_alternative<ast::TaggedLiteral>(callExpr->kind) ? "tag" : "function",
                 name, loc);
+        }
+        // A function called through a type's name (`Match.name`), the type
+        // no module, that neither the type nor anything else answers: the
+        // backends have no `Match` to call it on, and failed it at run time.
+        if (isMethodCall && callExpr && m_importedInterfaces && kex::mangle::hasScope(name) &&
+            !kex::startsUppercase(kex::mangle::memberOf(name))) {
+            const auto scope = kex::mangle::scopeOf(name);
+            const auto canonical = resolveRecordName(scope);
+            const bool namesType = m_recordFields.contains(canonical) ||
+                                   m_adtVariants.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(canonical);
+            const bool namesModule =
+                m_localModules.contains(scope) || m_moduleReexports.contains(scope) ||
+                m_importedModulePaths.contains(scope) ||
+                m_importedInterfaces->modules.contains(scope) ||
+                m_importedInterfaces->modules.contains(names::moduleAtom(scope));
+            if (namesType && !namesModule) {
+                error(
+                    diag::Code::UndefinedMethodFor, loc,
+                    {{"name", kex::mangle::memberOf(name)}, {"receiver", scope}});
+            }
         }
         return Type::unknown();
     }

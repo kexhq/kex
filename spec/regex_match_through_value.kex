@@ -1,0 +1,9 @@
+# A `Match`'s functions are called on a match, not on the type:
+# `m.get(1)`. spec/error_type_name_unknown_function.kex has `Match.name`.
+using Regex
+
+main do
+  let found = "order #4271".matches(regex`#(\d+)`)
+  IO.printLine(found.into { |m| m.get(1) }.or("none"))
+  IO.printLine(found.map { |m| m.offset }.or(-1))
+end

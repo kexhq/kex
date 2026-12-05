@@ -1,0 +1,9 @@
+spec/error_type_name_unknown_function.kex:6:26: [KEXET-0101]: Error, undefined function `name` for `Match`
+  |
+6 |   IO.printLine(Match.name)
+  |                ^^^^^^^^^^
+spec/error_type_name_unknown_function.kex:7:26: [KEXET-0101]: Error, undefined function `name` for `Match`
+  |
+7 |   IO.printLine(Match.name("x"))
+  |                ^^^^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.
