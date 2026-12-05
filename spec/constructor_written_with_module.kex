@@ -33,9 +33,9 @@ let mode(p: FS.Permission) -> String do
   end
 end
 
-let failure(e: CallError) -> String do
+let failure(e: MessageError) -> String do
   match e do
-    CallError.Timeout => return "timeout"
+    MessageError.Timeout => return "timeout"
     _ => return "other"
   end
 end
@@ -59,7 +59,7 @@ main do
   IO.printLine(describe(Dot))
   IO.printLine(area(Geo.Square(2)))
   IO.printLine(mode(FS.Permission.Readable))
-  IO.printLine(failure(CallError.Timeout))
+  IO.printLine(failure(MessageError.Timeout))
   IO.printLine(day(Weekday.Monday))
   IO.printLine(day(Date.Weekday.Tuesday))
 end

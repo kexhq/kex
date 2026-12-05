@@ -1,0 +1,19 @@
+# kex: check-only
+# The serving redesign's forms (kexhq/kex#1023) parse, and are refused until
+# the checker and the backends give them their meaning.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  async slot reset do
+    new.count = 0
+  end
+
+  foul starting do
+    IO.printLine("up")
+  end
+
+  stopping = this
+end

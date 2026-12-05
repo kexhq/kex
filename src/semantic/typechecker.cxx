@@ -6829,6 +6829,17 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
 }
 
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
+    // The serving redesign's forms parse, and get their meaning in later steps
+    // of kexhq/kex#1023. Until then they are refused, rather than checked and
+    // run by today's rules for a slot.
+    if (def.isAsync || def.hook != ast::ServingHook::None) {
+        error(
+            diag::Code::ServingFormNotYetSupported, def.location,
+            {{"form", def.isAsync                              ? "async slot"
+                      : def.hook == ast::ServingHook::Starting ? "starting"
+                                                               : "stopping"}});
+        return;
+    }
     noteClauseCoverage(def);
     // A method of a `make` for a trait takes its receiver's dictionary.
     if (m_currentMakeType) {

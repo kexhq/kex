@@ -690,6 +690,10 @@ struct FunctionClause {
     SourceLocation location;
 };
 
+// A `serving` block's lifecycle hooks: `starting` runs once before the first
+// message, `stopping` once when the server stops.
+enum class ServingHook { None, Starting, Stopping };
+
 struct FunctionDef {
     SourceLocation location;
     std::string name;
@@ -703,6 +707,10 @@ struct FunctionDef {
     ExprPtr computedName;
     bool isFoul = false;
     bool isSlot = false;
+    // `async slot`: the sender does not wait, and nothing is answered.
+    bool isAsync = false;
+    // A `serving` block's `starting` or `stopping` hook, named after it.
+    ServingHook hook = ServingHook::None;
     bool isPredicate = false; // ends with ?
     std::vector<FunctionClause> clauses;
 };
