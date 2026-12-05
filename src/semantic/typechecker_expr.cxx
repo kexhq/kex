@@ -8105,8 +8105,13 @@ auto TypeChecker::checkCallCore(
                     }
                     continue;
                 }
+                // A make for a type declared in its module, or in one nested
+                // in it (`make Outer.Tcp.Conn` inside `Outer`), travels with
+                // that type's values, as the hidden-call check below agrees.
                 if (makeModuleVisible(method.makeModule) ||
-                    (!method.makeModule.empty() && method.makeModule == receiverModule)) {
+                    (!method.makeModule.empty() &&
+                     (method.makeModule == receiverModule ||
+                      receiverModule.starts_with(method.makeModule + ".")))) {
                     merged.push_back(method);
                 }
             }

@@ -1,0 +1,11 @@
+spec/error_make_nested_module_receiver_type.kex:21:49: [KEXET-0001]: Error, type mismatch: expected Integer, got String?
+   |
+21 |   let count: Integer = Outer.Tcp.open(5).getLine
+   |              -------   ^^^^^^^^^^^^^^^^^^^^^^^^^ this has type String?
+   |              |
+   |              expected because of this annotation
+spec/error_make_nested_module_receiver_type.kex:22:44: [KEXET-0472]: Error, `or` expects 2 argument(s), got 3
+   |
+22 |   IO.printLine(Outer.Tcp.open(5).getLine.or("none", 0))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.
