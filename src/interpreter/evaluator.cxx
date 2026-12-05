@@ -3663,7 +3663,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         return Value::process(server->pid, server->scheduler);
                     }
                     if (node.method == "timeout") {
-                        return durationFromMilliseconds(server->timeoutMs);
+                        return Value::integer(server->timeoutMs);
                     }
                     if (node.method == "link") {
                         server->scheduler->link(server->pid);

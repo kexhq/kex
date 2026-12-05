@@ -84,9 +84,9 @@ record Server<X> do
   # The underlying typed process handle.
   process : Process<X>
 
-  # How long a call waits for a reply. +within+ gives a copy of the handle
-  # with a different value.
-  timeout : Duration = 5000.millisecond
+  # How long a call waits for a reply, in milliseconds. +within+ gives a copy
+  # of the handle with a different value.
+  timeout : Integer = 5000
 end
 
 # Spawning servers, running external commands, and operations on the calling
@@ -143,7 +143,7 @@ module Process do
   foul run(command, args) = Kex.Intrinsic.Process.run(command, args)
 
   # Runs an executable like +run+, and kills it if it is still running after
-  # +timeout+.
+  # +timeout+: a Duration, or Integer milliseconds.
   #
   # On timeout the child's process group gets SIGTERM, then SIGKILL after a
   # short grace period, so anything the child forked dies with it. The call
@@ -154,29 +154,18 @@ module Process do
   #
   # @param command [String] the executable to run
   # @param args [[String]] its arguments, one per element
-  # @param timeout [Duration] how long before the child is killed
+  # @param timeout [Duration | Integer] how long before the child is killed: a
+  #   Duration, or Integer milliseconds
   # @return [Result<ProcessResult, String>] the captured result, or why it
   #   could not start or that it timed out
   #
   # @example
-  #   match Process.run("sleep", ["30"], 300.millisecond) do
+  #   match Process.run("sleep", ["30"], 300) do   # or 300.millisecond
   #     Error(error) => IO.printLine(error)   # prints: timed out after 300ms
   #     Ok(result) => IO.printLine(result.exitCode)
   #   end
-  run : String -> [String] -> Duration -> Result<ProcessResult, String>
+  run : String -> [String] -> (Duration | Integer) -> Result<ProcessResult, String>
   foul run(command, args, timeout) = Kex.Intrinsic.Process.run(command, args, timeout)
-
-  # Runs an executable like +run+ with a timeout of +timeoutMs+ milliseconds.
-  # The +Duration+ form above is the one to write; this one is kept for code
-  # that passes an Integer.
-  #
-  # @param command [String] the executable to run
-  # @param args [[String]] its arguments, one per element
-  # @param timeoutMs [Integer] milliseconds before the child is killed
-  # @return [Result<ProcessResult, String>] the captured result, or why it
-  #   could not start or that it timed out
-  run : String -> [String] -> Integer -> Result<ProcessResult, String>
-  foul run(command, args, timeoutMs) = Kex.Intrinsic.Process.run(command, args, timeoutMs)
 
   # Runs an executable connected to the caller's stdin, stdout and stderr, and
   # returns its exit code.
@@ -427,27 +416,27 @@ make Process<X> do
 end
 
 make Server<X> do
-  # Returns a handle on the same server with a different call timeout.
+  # Returns a handle on the same server with a different call timeout: a
+  # Duration, or Integer milliseconds. The handle keeps it as milliseconds
+  # (+timeout+), a Duration rounded up to the next whole one and a negative
+  # timeout as zero.
   #
   # The server and other handles on it are unchanged, so one slow call can be
   # given longer without affecting anyone else.
   #
-  # An Integer is still accepted, as milliseconds, for code written before
-  # timeouts took a Duration.
-  #
-  # @param timeout [Duration] the call timeout
+  # @param timeout [Duration | Integer] the call timeout: a Duration, or
+  #   Integer milliseconds
   # @return [Server<X>] a view of the server with that timeout
   #
   # @example Giving one call longer to answer
-  #   api.within(30.second).rebuildIndex()
-  within :> Duration -> Server<X>
-  within :> Integer -> Server<X>
+  #   api.within(30000).rebuildIndex()     # or api.within(30.second)
+  within :> (Duration | Integer) -> Server<X>
   let within(timeout) do
-    let span = match timeout do
-      milliseconds: Integer => milliseconds.millisecond
-      given: Duration => given
+    let milliseconds = match timeout do
+      given: Integer => given
+      span: Duration => (span.wholeNanoseconds + 999999) / 1000000
     end
-    return New { timeout: span }
+    return New { timeout: milliseconds.max(0) }
   end
 
   # Links the calling process to the server. See +Process.link+.

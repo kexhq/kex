@@ -391,7 +391,8 @@ auto typeToString(const TypePtr& type) -> std::string {
                 std::string result;
                 for (const auto& param : t.params) {
                     auto text = typeToString(param);
-                    if (param && std::holds_alternative<FuncType>(param->kind)) {
+                    if (param && (std::holds_alternative<FuncType>(param->kind) ||
+                                  std::holds_alternative<UnionType>(param->kind))) {
                         text = "(" + text + ")";
                     }
                     result += text + " -> ";
@@ -560,6 +561,16 @@ auto isDurationType(const TypePtr& type) -> bool {
     }
     const auto* dimension = std::get_if<NamedType>(&named->typeArgs.front()->kind);
     return dimension && dimension->name == kex::names::kTimeQuantityType;
+}
+
+auto isTimeoutType(const TypePtr& type) -> bool {
+    if (const auto* either = type ? std::get_if<UnionType>(&type->kind) : nullptr) {
+        return !either->members.empty() &&
+               std::all_of(either->members.begin(), either->members.end(), [](const auto& member) {
+                   return isTimeoutType(member);
+               });
+    }
+    return type && (typesEqual(type, Type::integer()) || isDurationType(type));
 }
 
 auto isConcreteOrBound(const TypePtr& type) -> bool {

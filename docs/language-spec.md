@@ -1889,22 +1889,22 @@ replies, and BEAM interoperability are specified in
 ```kex
 receive do
   (:ok, value) => handle(value)
-after timeout: 5.second
+after timeout: 5000
   IO.printLine("timed out")
 end
 ```
 
-The timeout, a `Duration` (or Integer milliseconds), belongs to the `after`
-clause it governs. `after` takes no pattern and no arrow — it runs when
-nothing arrived, so there is nothing to bind — and its body is
-newline-delimited, closing with the receive's own `end`.
+The timeout, Integer milliseconds or a `Duration` (`after timeout: 5.second`),
+belongs to the `after` clause it governs. `after` takes no pattern and no
+arrow — it runs when nothing arrived, so there is nothing to bind — and its
+body is newline-delimited, closing with the receive's own `end`.
 
 A receive with no clauses and only an `after` waits out the timeout; one with
 no `after` blocks until a message matches:
 
 ```kex
 receive do
-after timeout: 1.second     # a plain wait
+after timeout: 1000     # a plain wait; or after timeout: 1.second
 end
 ```
 

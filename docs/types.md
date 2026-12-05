@@ -287,10 +287,10 @@ may not apply, and one shape covers them all. Interpolation and printing go
 through `showValue` instead and need no unwrapping: `"took ${elapsed}"`.
 
 A time measure is a `Duration` (`Measure<Quantity.Time>`), the span `Date`,
-`Time` and `DateTime` take (below) and the type of every timeout:
-`5.second`, `90.minute`, `2.day`, `Task.sleep(500.millisecond)`. A Duration
-is scaled by a number with `*` and `/` (`1.day * 3`) and ordered with `<`
-and `compare`.
+`Time` and `DateTime` take (below): `5.second`, `90.minute`, `2.day`. Every
+timeout takes a Duration or Integer milliseconds: `Task.sleep(500)` and
+`Task.sleep(500.millisecond)` wait as long. A Duration is scaled by a number
+with `*` and `/` (`1.day * 3`) and ordered with `<` and `compare`.
 
 ## Types as values
 

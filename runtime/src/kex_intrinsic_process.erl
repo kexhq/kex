@@ -434,7 +434,7 @@ spawn(State) ->
 
 'spawnServing'(State, Module, Slots) ->
     case gen_server:start_link(?MODULE, {State, Module, Slots}, []) of
-        {ok, Pid} -> {'Server', Pid, kex_intrinsic_time:milliseconds(5000)};
+        {ok, Pid} -> {'Server', Pid, 5000};
         {error, Reason} -> erlang:error(Reason)
     end.
 

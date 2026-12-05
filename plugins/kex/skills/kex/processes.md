@@ -55,7 +55,7 @@ each `slot` is both the callback and the function a caller uses.
 | `{:reply, value, new_state}` | `{ new, reply: value }` |
 | `{:noreply, new_state}` | `New { ... }`, or `new` after assigning fields |
 | `{:stop, :normal, value, state}` | `{ stop: :normal, reply: value }` |
-| a call's timeout argument | `counter.add(2, within: 1.second)` |
+| a call's timeout argument | `counter.add(2, within: 1000)` or `within: 1.second` |
 | an exit on timeout or a dead server | `Error(Timeout)`, `Error(NoProcess)`, `Error(CallFailed)` |
 | `GenServer.reply(from, value)` later | `from.reply(value)` in a `foul slot` |
 
@@ -79,8 +79,8 @@ end
 
 main do
   let counter = Process.spawn(Counter {})
-  IO.printLine(counter.add(2, within: 1.second).or(0))
-  let patient = counter.within(30.second)
+  IO.printLine(counter.add(2, within: 1000).or(0))
+  let patient = counter.within(30000)   # or counter.within(30.second)
   IO.printLine(patient.current.or(0))
   IO.printLine(counter.finish.or(-1))
   match counter.current do
@@ -294,9 +294,10 @@ end
   when it answers `Void`.
 - A call to a `Reply<T>` slot answers `T or! CallError`, because the process
   may be gone or slow: finish it with `.or(default)`, `.try` or `match`. A
-  call waits five seconds unless told otherwise: `counter.add(2, within: 1.second)`
-  for one call, `counter.within(30.second)` for a handle that always waits longer.
-  A timeout is a Duration; Integer milliseconds are still accepted.
+  call waits five seconds unless told otherwise: `counter.add(2, within: 1000)`
+  for one call, `counter.within(30000)` for a handle that always waits longer.
+  A timeout is Integer milliseconds or a Duration: `within: 1.second`,
+  `counter.within(30.second)`.
 - Calling a slot is an effect: only `main` and `foul` functions may do it.
 - Prefer `serving` to hand-written `send` and `receive`. `kex -s Process`
   lists the lower-level functions.

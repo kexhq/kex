@@ -1399,19 +1399,6 @@ auto timeoutMilliseconds(const ValuePtr& timeout) -> std::optional<int64_t> {
     return milliseconds.get_si();
 }
 
-auto durationFromMilliseconds(int64_t milliseconds) -> ValuePtr {
-    return Value::record(
-        names::kMeasureRecord,
-        {{names::kMeasureCanonical,
-          integerResult(mpz_class(std::to_string(milliseconds)) * 1000000)},
-         {"value", Value::floating(static_cast<double>(milliseconds))},
-         {names::kMeasureUnit,
-          Value::record(
-              "UnitDefinition", {{"conversionFactor", Value::floating(1000000.0)},
-                                 {names::kUnitDimension, Value::atom("time")},
-                                 {"notation", Value::string("ms")}})}});
-}
-
 } // namespace kex::interpreter
 
 namespace kex::interpreter {

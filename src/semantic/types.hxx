@@ -415,6 +415,9 @@ auto isConcreteValue(const TypePtr& type) -> bool;
 // A Duration: a time Measure, `Measure<Quantity.Time>`. Timeouts take one or
 // Integer milliseconds.
 auto isDurationType(const TypePtr& type) -> bool;
+// What a timeout takes: Integer milliseconds, a Duration, or a union of the two
+// (`Duration | Integer`, as `Task.sleep` declares).
+auto isTimeoutType(const TypePtr& type) -> bool;
 // A type a contract holds a value to: a concrete one, or a bare trait bound
 // (`area :> Float` takes any Float, never a String).
 auto isConcreteOrBound(const TypePtr& type) -> bool;

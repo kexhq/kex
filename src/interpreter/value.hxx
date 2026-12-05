@@ -488,8 +488,4 @@ auto timeoutMilliseconds(const ValuePtr& timeout) -> std::optional<int64_t>;
 // `value` is not a time Measure.
 auto durationNanoseconds(const ValuePtr& value) -> std::optional<mpz_class>;
 
-// A Duration of `milliseconds`, displayed in milliseconds: the Measure record
-// `n.millisecond` builds (duration.kex).
-auto durationFromMilliseconds(int64_t milliseconds) -> ValuePtr;
-
 } // namespace kex::interpreter

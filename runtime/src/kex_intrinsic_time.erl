@@ -8,7 +8,7 @@
 %% Replacing the clock in a test is not done here: `Time.Clock` is a
 %% capability, substituted with `with`, so there is no clock state to keep.
 -module(kex_intrinsic_time).
--export(['nowNanos'/0, 'localOffset'/1, seconds/1, milliseconds/1, nanos_ms/1, timeout_ms/1]).
+-export(['nowNanos'/0, 'localOffset'/1, seconds/1, nanos_ms/1, timeout_ms/1]).
 
 %% The host clock. `Time.Clock`'s default body reads it, so every reading in
 %% the language (Time.now, Date.today, DateTime.utcNow) comes through here
@@ -51,11 +51,6 @@ seconds(Seconds) when is_integer(Seconds) ->
 seconds(Seconds) when is_float(Seconds) ->
     {'Measure', round(Seconds * 1.0e9), Seconds,
      {'UnitDefinition', 1.0e9, time, <<"s">>}}.
-
-%% A Duration of `Milliseconds`, as `Milliseconds.millisecond` builds it.
-milliseconds(Milliseconds) when is_integer(Milliseconds) ->
-    {'Measure', Milliseconds * 1000000, Milliseconds * 1.0,
-     {'UnitDefinition', 1.0e6, time, <<"ms">>}}.
 
 %% Nanoseconds as the whole milliseconds a wait takes, rounded up so a wait
 %% never ends before its span; a negative span is zero.

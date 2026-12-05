@@ -1,7 +1,8 @@
 # kex: skip-wasm
-# Every timeout takes a Duration, and still takes Integer milliseconds as it
-# did before (kexhq/kex#849): `receive ... after`, `Task.await`, a server's
-# `within`, and `Process.run`.
+# Every timeout takes a Duration or Integer milliseconds, as it did before
+# (kexhq/kex#849): `receive ... after`, `Task.await`, `Task.sleep`, a
+# server's `within`, and `Process.run`. A server handle keeps its timeout as
+# Integer milliseconds, a Duration rounded up to the next whole one.
 #
 # Skipped under wasm: Process.run has no child processes there.
 
@@ -14,10 +15,10 @@ serving Counter do
   slot get -> Reply<Integer> = Kex.Intrinsic.Process.reply(@count)
 end
 
-foul waitFor(label: String, timeout: Duration) do
+foul waitFor(label: String, timeout: Duration | Integer) do
   receive do
     after timeout: timeout
-      IO.printLine("${label}: receive gave up after a Duration")
+      IO.printLine("${label}: receive gave up")
   end
 end
 
@@ -35,7 +36,8 @@ main do
     after timeout: wait
       IO.printLine("receive: Integer variable")
   end
-  waitFor("function", 5.millisecond)
+  waitFor("function, Duration", 5.millisecond)
+  waitFor("function, Integer", 5)
 
   let slow = Task.start do
     Task.sleep(2.second)
@@ -47,9 +49,11 @@ main do
   IO.printLine("await in time: ${quick.await(5.second)}")
 
   let counter = Process.spawn(Counter { count: 3 })
-  IO.printLine("default timeout: ${counter.timeout.wholeMilliseconds} ms")
-  IO.printLine("within Duration: ${counter.within(2.second).timeout.wholeMilliseconds} ms")
-  IO.printLine("within Integer: ${counter.within(1500).timeout.wholeMilliseconds} ms")
+  IO.printLine("default timeout: ${counter.timeout} ms")
+  IO.printLine("within Duration: ${counter.within(2.second).timeout} ms")
+  IO.printLine("within Integer: ${counter.within(1500).timeout} ms")
+  IO.printLine("within part of a millisecond: ${counter.within(1.5.millisecond).timeout} ms")
+  IO.printLine("within negative: ${counter.within(0 - 7).timeout} ms")
   IO.printLine("call within Duration: ${counter.get(within: 1.second)}")
   IO.printLine("call within Integer: ${counter.get(within: 1000)}")
 
