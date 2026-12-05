@@ -558,6 +558,9 @@ struct Lowering {
     auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
+    // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
+    // the BEAM (#856); null for any other call, or when it cannot fold.
+    auto foldModuleCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerRecordConstruction(const ast::Expr& e, const ast::RecordConstruction& n) -> ExprPtr;
     // The record the checker typed `e` as, or "".
@@ -585,6 +588,10 @@ struct Lowering {
     static auto foulKey(const std::string& mod, const std::string& fn, int arity) -> std::string;
 
     auto callE(std::string mod, std::string fn, int arity, std::vector<ExprPtr> args) -> ExprPtr;
+    // A receive's `after timeout:` value as the milliseconds Core Erlang waits:
+    // an Integer literal as it is, anything else (a Duration, an Integer
+    // variable, `:infinity`) through `kex_intrinsic_time:timeout_ms`.
+    auto lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr;
     auto intrin(Op op, std::vector<ExprPtr> args) -> ExprPtr;
 
     auto withTestSummary(ExprPtr body) -> ExprPtr;

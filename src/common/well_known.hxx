@@ -49,6 +49,25 @@ inline auto isIntrinsicPath(const std::string& path) -> bool {
     return path.starts_with(kIntrinsicRoot + ".");
 }
 
+// `X.module`: the compiler-provided description of a module (#857), a
+// `Kex.Module` record of `Kex.FunctionInfo`s. `module` is a keyword, so no
+// function can take the name. `supports?(:f)` on it names a function, and
+// is the compiler's own form (#856).
+inline const std::string kModuleMember = "module";
+inline const std::string kModuleRecord = kRuntimeRoot + ".Module";
+inline const std::string kFunctionInfoRecord = kRuntimeRoot + ".FunctionInfo";
+inline const std::string kSupportsCall = "supports?";
+// The backend names `Kex.Intrinsic.Kex.backend()` answers (`Kex.Backend`),
+// and the intrinsic itself, which a function branches on to reach one
+// backend's intrinsics only.
+inline const std::string kInterpreterBackend = "Interpreter";
+inline const std::string kBeamBackend = "Beam";
+inline const std::string kBackendIntrinsic = kIntrinsicRoot + ".Kex";
+inline const std::string kBackendFunction = "backend";
+// How a message names each backend.
+inline constexpr std::string_view kWalkerSpokenName = "the walker";
+inline constexpr std::string_view kBeamSpokenName = "BEAM";
+
 // The reflection record a type is as a value (`String.name`), and the static
 // type of a type named where a value goes: `Type<String>`.
 inline const std::string kTypeRecord = "Type";
@@ -147,6 +166,8 @@ inline const std::string kMeasureRecord = "Measure";
 inline const std::string kMeasureCanonical = "canonical";
 inline const std::string kMeasureUnit = "unit";
 inline const std::string kUnitDimension = "dimension";
+// The dimension of a Duration, `Measure<Quantity.Time>` (duration.kex).
+inline const std::string kTimeQuantityType = "Quantity.Time";
 
 // The testing DSL (stdlib/test.kex declares them, with no body): runtime
 // builtins the walker and `kex_test` implement. The checker decides that a

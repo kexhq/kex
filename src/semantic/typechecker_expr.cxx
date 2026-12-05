@@ -1889,6 +1889,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `X.module` and `info.supports?(:f)`: the compiler's own
+                // (#857, #856), never a function a module declares.
+                if (node.method == names::kModuleMember) {
+                    return checkModuleInfoCall(expr, node);
+                }
+                if (node.method == names::kSupportsCall) {
+                    if (auto checked = checkSupportsCall(expr, node)) {
+                        return checked;
+                    }
+                }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
                 // bounded type variable, answered by the bound trait's requirement
                 // at that type. No value carries A, so the type itself is passed
@@ -2797,8 +2807,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             return atom && atom->kind == PrimitiveType::Atom &&
                                    atom->literal == "infinity";
                         }();
-                        if (!infinity && !containsOpenType(resolved) &&
-                            !typesEqual(resolved, Type::integer())) {
+                        if (!infinity && !containsOpenType(resolved) && !isTimeoutType(resolved)) {
                             error(
                                 diag::Code::WithinNotMilliseconds,
                                 arg ? arg->location : expr.location,
@@ -3350,12 +3359,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     popScope();
                 }
-                // `after timeout:` waits a number of milliseconds: anything else
+                // `after timeout:` waits a Duration or Integer milliseconds: anything else
                 // (`Just(70)`, `"kex"`) checked clean, then BEAM raised
                 // `timeout_value` and the walker never woke.
                 if (node.timeout && *node.timeout) {
                     if (const auto waited = resolve(inferExpr(**node.timeout));
-                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer())) {
+                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer()) &&
+                        !isTimeoutType(waited)) {
                         error(
                             diag::Code::AfterTimeoutNotInteger, (*node.timeout)->location,
                             {{"type", typeToString(waited)}});
@@ -6371,8 +6381,10 @@ auto TypeChecker::displaySignature(const std::string& name, const Signature& sig
         // A function-typed parameter needs parentheses of its own, or its
         // arrow merges into the signature's: `filter : [A] -> (A -> Bool) -> [A]`
         // rather than `[A] -> A -> Bool -> [A]`, which reads as three
-        // parameters.
-        if (param && std::holds_alternative<FuncType>(param->kind)) {
+        // parameters. A union parameter needs them too: `(Duration | Integer) -> Void`,
+        // since `Duration | Integer -> Void` reads as `Duration | (Integer -> Void)`.
+        if (param && (std::holds_alternative<FuncType>(param->kind) ||
+                      std::holds_alternative<UnionType>(param->kind))) {
             text = "(" + text + ")";
         }
         result += text + " -> ";

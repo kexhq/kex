@@ -4,6 +4,7 @@
 
 start(Fun)   -> kex_task:start(Fun).
 awaitAll(Tasks) -> kex_task:await_all(Tasks).
-sleep({'Measure', Seconds, _, _}) when is_number(Seconds) ->
-    timer:sleep(max(0, round(Seconds * 1000))),
+%% A Duration (Integer nanoseconds), or Integer milliseconds.
+sleep(Timeout) ->
+    timer:sleep(kex_intrinsic_time:timeout_ms(Timeout)),
     ok.
