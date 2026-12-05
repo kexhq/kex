@@ -73,8 +73,13 @@ end
 type From<A>
 
 # Why a call into a server failed: it timed out, the process is gone, or it
-# crashed while handling the call.
-type CallError = Timeout | NoProcess | CallFailed
+# crashed while handling the call. The constructors live in the module
+# +CallError+, so they are always written with it, +CallError.Timeout+, and
+# never collide with a +Timeout+ of your own or +Net+'s.
+module CallError do
+  type CallError = Timeout | NoProcess | CallFailed
+end
+type CallError = CallError.CallError
 
 make CallError do
   # Returns the failure as a sentence for a person to read. It is the
@@ -83,10 +88,10 @@ make CallError do
   # @return [String] the message
   #
   # @example
-  #   NoProcess.message   # => "the server process is not running"
-  let message(@Timeout) -> String = "the call timed out"
-  let message(@NoProcess) -> String = "the server process is not running"
-  let message(@CallFailed) -> String = "the server crashed while handling the call"
+  #   CallError.NoProcess.message   # => "the server process is not running"
+  let message(@CallError.Timeout) -> String = "the call timed out"
+  let message(@CallError.NoProcess) -> String = "the server process is not running"
+  let message(@CallError.CallFailed) -> String = "the server crashed while handling the call"
 end
 
 # A running server and the default timeout for calls into it.

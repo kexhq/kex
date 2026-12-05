@@ -477,7 +477,7 @@ auto Scheduler::callServer(
             Value::tuple(
                 {Value::atom("server_call"), Value::integer(ref), Value::string(std::move(method)),
                  Value::list(std::move(args)), Value::process(caller, this)}))) {
-        return Value::error(Value::atom("no_process"));
+        return Value::error(Value::variant("NoProcess", "CallError"));
     }
     auto it = m_processes.find(caller);
     if (it == m_processes.end()) {

@@ -3753,7 +3753,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result : Value::error(Value::atom("timeout"));
+                    return result ? *result : Value::error(Value::variant("Timeout", "CallError"));
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,

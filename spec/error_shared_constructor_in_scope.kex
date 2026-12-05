@@ -1,9 +1,9 @@
-# A constructor spelling two ADTs share is typed as the one in scope, not
-# left unchecked. `Timeout` is Process.CallError's (always in scope) and
-# Net.NetErrorKind's (only after `using Net`); the checker used to drop the
-# spelling altogether, so both lines below checked clean.
+# A constructor spelling is typed as the declaration in scope, never left
+# unchecked. Process's call errors are written with their type,
+# `CallError.Timeout`, so a bare `Timeout` names none of them: it no longer
+# silently means the call error, and Net.NetErrorKind's needs `using Net`.
 count : Integer
-let count = Timeout
+let count = CallError.Timeout
 
 let describe(backend: Kex.Backend) -> Bool = backend.beam?
 

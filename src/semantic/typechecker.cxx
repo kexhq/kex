@@ -2408,6 +2408,9 @@ auto TypeChecker::scopedConstructorOwner(const std::string& name) const -> const
         if (m_currentModulePath == module || m_currentModulePath.starts_with(module + ".")) {
             return true;
         }
+        if (topLevelTypeScoped(module, adt)) {
+            return false;
+        }
         if (moduleMemberImported(module, name)) {
             return true;
         }
@@ -8954,6 +8957,11 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
 
 auto TypeChecker::importedFunctionVisible(
     const ImportedFunction& function, bool throughReceiver, const TypePtr& receiver) const -> bool {
+    // A constructor is never a receiver function: reached bare or not at all.
+    if (function.isConstructor && !function.isReceiverMethod &&
+        topLevelTypeScoped(function.sourceModule, function.constructorOwner)) {
+        return false;
+    }
     if (function.sourceModule.empty() || function.visibleByReceiver) {
         return true;
     }
@@ -9537,6 +9545,9 @@ auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
             constructor->second.typeName.empty()) {
             continue;
         }
+        if (topLevelTypeScoped(module, constructor->second.typeName)) {
+            continue;
+        }
         // Inside its own module the constructor is in scope as written: `Name`
         // in `module App.Models.User` is its `UserDetail.Name`, not a
         // same-named record elsewhere (`Net.DNS.Name`).
@@ -9969,7 +9980,8 @@ auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const Sou
         return false;
     }
     for (const auto& owner : owners->second) {
-        if (typeScopedModule(owner.module, owner.adt.substr(owner.adt.rfind('.') + 1))) {
+        if (typeScopedModule(owner.module, owner.adt.substr(owner.adt.rfind('.') + 1)) ||
+            topLevelTypeScoped(owner.module, owner.adt)) {
             error(
                 diag::Code::TypeScopedConstructor, at, {{"name", name}, {"module", owner.module}});
             return true;
@@ -9995,6 +10007,17 @@ auto TypeChecker::typeScopedModule(const std::string& module, const std::string&
     return dot != std::string::npos && !type.empty() && module.substr(dot + 1) == type;
 }
 
+auto TypeChecker::topLevelTypeScoped(const std::string& module, const std::string& adt) const
+    -> bool {
+    // A nested one is typeScopedModule's; a `using` of the module itself
+    // brings the constructors in bare, as for any top-level module.
+    if (module.empty() || module.find('.') != std::string::npos || withinModule(module) ||
+        m_importedModulePaths.contains(module)) {
+        return false;
+    }
+    return adt == module + "." + module;
+}
+
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {
     if (m_adtOfConstructor.contains(name)) {
         return {};
@@ -10004,7 +10027,8 @@ auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const 
         if (!constructors.contains(name)) {
             continue;
         }
-        if (withinModule(module) || moduleMemberImported(module, name, true)) {
+        if (withinModule(module) || (!topLevelTypeScoped(module, constructors.at(name).typeName) &&
+                                     moduleMemberImported(module, name, true))) {
             return {};
         }
         if (declaring.empty() || module < declaring) {

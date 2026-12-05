@@ -56,7 +56,7 @@ each `slot` is both the callback and the function a caller uses.
 | `{:noreply, new_state}` | `New { ... }`, or `new` after assigning fields |
 | `{:stop, :normal, value, state}` | `{ stop: :normal, reply: value }` |
 | a call's timeout argument | `counter.add(2, within: 1000)` or `within: 1.second` |
-| an exit on timeout or a dead server | `Error(Timeout)`, `Error(NoProcess)`, `Error(CallFailed)` |
+| an exit on timeout or a dead server | `Error(CallError.Timeout)`, `Error(CallError.NoProcess)`, `Error(CallError.CallFailed)` |
 | `GenServer.reply(from, value)` later | `from.reply(value)` in a `foul slot` |
 
 ```kex

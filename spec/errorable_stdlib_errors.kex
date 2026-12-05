@@ -17,8 +17,8 @@ main do
   IO.printLine(describe(InvalidUtf8(3)))
   IO.printLine(describe(ReadFailed))
   IO.printLine(describe(WriteFailed("enospc")))
-  IO.printLine(describe(NoProcess))
-  IO.printLine(describe(Timeout))
+  IO.printLine(describe(CallError.NoProcess))
+  IO.printLine(describe(CallError.Timeout))
   IO.printLine(NumberFormat.parse("#,##0.0.0").mapError { |e| e.message })
 
   # The opt-in modules' error types.

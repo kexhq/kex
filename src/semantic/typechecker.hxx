@@ -556,6 +556,11 @@ private:
     // it in); "" when the bare name may be used.
     auto moduleOfUnreachableConstructor(const std::string& name) const -> std::string;
     static auto typeScopedModule(const std::string& module, const std::string& type) -> bool;
+    // A top-level module named like the type it declares (`module CallError do
+    // type CallError = ... end`, in the prelude): unless a `using` names the
+    // module, its type's constructors are written with the type,
+    // `CallError.Timeout`, never bare.
+    auto topLevelTypeScoped(const std::string& module, const std::string& adt) const -> bool;
     // Refuses `name`, a constructor of `declaring` named bare out of scope.
     auto reportUnreachableConstructor(
         const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;

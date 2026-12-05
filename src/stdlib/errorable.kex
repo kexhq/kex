@@ -47,7 +47,7 @@ end
 make WriteError, implement: Errorable do
 end
 
-make CallError, implement: Errorable do
+make CallError.CallError, implement: Errorable do
 end
 
 make PatternError, implement: Errorable do
