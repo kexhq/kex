@@ -230,6 +230,50 @@ end
 The sender still sees `Bool or! MessageError`: whether a slot answers now or
 later is the slot's business.
 
+## Starting and stopping: `starting` and `stopping`
+
+`starting` runs once in the new process, before any message, and may set the
+initial state through `new`; `Process.spawn` returns once it has run.
+`stopping` runs once when the server stops, and may take why it stopped, a
+`StopCause`: `Concluded`, `Shutdown` or `Crashed(crash)`. Neither has a
+result type, and both are `foul` when they act on the world.
+
+```kex
+record Ledger do
+  entries : [String] = []
+end
+
+serving Ledger do
+  foul starting do
+    IO.printLine("ledger open")
+    new.entries = ["opening balance"]
+  end
+
+  async slot add(entry: String) do
+    new.entries = @entries.push(entry)
+  end
+
+  slot close -> Reply<Integer> = Conclude(@entries.length)
+
+  foul stopping(cause: StopCause) do
+    match cause do
+      Concluded      => IO.printLine("ledger closed with ${@entries.length} entries")
+      Shutdown       => IO.printLine("ledger shut down")
+      Crashed(crash) => IO.printLine("ledger crashed: ${crash}")
+    end
+  end
+end
+
+main do
+  let ledger = Process.spawn(Ledger {})
+  ledger.add("coffee")
+  IO.printLine(ledger.close.or(0))
+end
+```
+
+`stopping` does not run when the process is killed or its node goes down: it
+is for tidying up (closing, logging), never for saving data.
+
 ## Slots with several clauses, and `::>`
 
 A slot with one body carries its types in the `slot` line, as a function does

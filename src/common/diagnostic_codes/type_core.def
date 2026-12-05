@@ -101,9 +101,6 @@ KEX_DIAGNOSTIC(DivisionByConstantZero, "KEXWT-0002", "division by zero: the divi
 // backend it is checked for (#856): it reaches an intrinsic that backend lacks
 // or never runs. A guard (`if X.module.supports?(:f)`) silences it.
 KEX_DIAGNOSTIC(UnsupportedOnBackend, "KEXWT-0003", "{caller} reaches {function}, which {backend} does not support ({reason}): guard it with `if {module}.module.supports?(:{name})`, or handle Error(UnsupportedBackend)")
-// The serving redesign (kexhq/kex#1023) lands in steps: the hooks parse before
-// the checker and the backends give them their meaning.
-KEX_DIAGNOSTIC(ServingFormNotYetSupported, "KEXET-0538", "`{form}` in a `serving` block is not supported yet (kexhq/kex#1023)")
 // `serving` slots (kexhq/kex#1023): what a slot declares, and the forms it replaced.
 KEX_DIAGNOSTIC(SlotSenderOutsideReply, "KEXET-0539", "`sender` is defined only in a slot declared `-> Reply<T>`, which may answer later{why}")
 KEX_DIAGNOSTIC(SlotOldAnswer, "KEXET-0540", "a map of `{keys}` is no longer how a slot answers: its value is the answer, `new` is installed as the next state when it ends, and `Conclude(value)` or `Done` stops the server")
@@ -118,3 +115,6 @@ KEX_DIAGNOSTIC(SlotClausesNeedDeclaration, "KEXET-0548", "slot `{name}` has seve
 KEX_DIAGNOSTIC(SlotCalledOnState, "KEXET-0549", "`{name}` is a slot, a message to the running server, not a function of its state: call it on the `Server<{type}>`")
 KEX_DIAGNOSTIC(SelfBlockingSlot, "KEXET-0550", "`self.{name}` would wait for this server's own answer, which never comes while it handles this message: make `{name}` an `async slot`, or do the work in a `let` helper")
 KEX_DIAGNOSTIC(SelfStateField, "KEXET-0551", "`self` is the server's process, not its state: read the field as `@{name}`")
+KEX_DIAGNOSTIC(ServingHookResult, "KEXET-0552", "`{name}` has no result type: it is not a message, so nothing receives its value")
+KEX_DIAGNOSTIC(StartingHookParameters, "KEXET-0553", "`starting` takes no parameters: it sees `this`, `new` and `self`")
+KEX_DIAGNOSTIC(StoppingHookParameters, "KEXET-0554", "`stopping` takes no parameter, or the cause of the stop: `stopping(cause: StopCause)`")

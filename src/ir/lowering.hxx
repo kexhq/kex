@@ -48,6 +48,9 @@ struct Lowering {
     // Serving types whose block declares an `upgrade` method — the hook the
     // serving runtime runs on a live state after a hot reload.
     std::set<std::string> servingUpgradeTypes;
+    // Serving types whose block declares a `starting` or `stopping` hook, by
+    // hook name (the `kex_serving_hooks` attribute).
+    std::map<std::string, std::set<std::string>> servingHookTypes;
     const SourceLocation* currentLoc = nullptr;
     // Names bound with `let` (immutable) — a mutating `!` call on one is a
     // runtime error matching the walker's behaviour.

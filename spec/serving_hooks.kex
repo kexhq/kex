@@ -1,0 +1,53 @@
+# Decision 10 of kexhq/kex#1023: `starting` runs once in the new process,
+# before any message, and may set `new`; `Process.spawn` returns once it has.
+# `stopping` runs once when the server stops, and may take why.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  foul starting do
+    IO.printLine("starting with ${@count}")
+    new.count = @count + 10
+  end
+
+  slot current -> Integer = @count
+
+  async slot bump do
+    new.count = @count + 1
+  end
+
+  slot close -> Reply<Integer> = Conclude(@count)
+
+  foul stopping(cause: StopCause) do
+    match cause do
+      Concluded => IO.printLine("stopping: concluded at ${@count}")
+      Shutdown => IO.printLine("stopping: shut down")
+      Crashed(crash) => IO.printLine("stopping: crashed, ${crash}")
+    end
+  end
+end
+
+record Quiet do
+  ticks : Integer = 0
+end
+
+# A `stopping` that does not need the cause leaves it out.
+serving Quiet do
+  slot close -> Reply<Integer> = Conclude(@ticks)
+
+  foul stopping do
+    IO.printLine("quiet stopping")
+  end
+end
+
+main do
+  let counter = Process.spawn(Counter { count: 1 })
+  IO.printLine("spawned")
+  IO.printLine(counter.current)
+  counter.bump
+  IO.printLine(counter.close)
+  let quiet = Process.spawn(Quiet {})
+  IO.printLine(quiet.close)
+end
