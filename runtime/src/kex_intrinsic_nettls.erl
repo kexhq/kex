@@ -17,7 +17,7 @@ connect({'Net.Socket.TCP.Endpoint',Host,{'Net.Port',Port}},
     VerifyOpts=case Verify of true->[{verify,verify_peer},{cacerts,public_key:cacerts_get()},{customize_hostname_check,[{match_fun,public_key:pkix_verify_hostname_match_fun(https)}]}];false->[{verify,verify_none}]end,
     Opts=[binary,{active,false},{server_name_indication,binary_to_list(ServerName)},
           {versions,['tlsv1.2','tlsv1.3']},{alpn_advertised_protocols,ALPN}|VerifyOpts],
-    start(fun()->ssl:connect(binary_to_list(Host),Port,Opts,10000)end).
+    start(fun()->ssl:connect(kex_intrinsic_net:host_address(Host),Port,Opts,10000)end).
 sendAll({'Net.Socket.TLS.TLSConnection',P},{'Binary',D})->call(P,{send,D}).
 receiveChunk({'Net.Socket.TLS.TLSConnection',P},L)->call(P,{recv,L}).
 close({'Net.Socket.TLS.TLSConnection',P})->case is_process_alive(P)of true->P!close;false->ok end,ok.

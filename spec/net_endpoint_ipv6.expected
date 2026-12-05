@@ -1,0 +1,14 @@
+[::1]:8080 -> host ::1, port 8080
+[fe80::1]:443 -> host fe80::1, port 443
+::1:8080 -> host ::1, port 8080
+127.0.0.1:80 -> host 127.0.0.1, port 80
+localhost:0 -> host localhost, port 0
+[::1] -> Parse
+[::1]8080 -> Parse
+[]:80 -> Parse
+:80 -> Parse
+host:+80 -> Parse
+host:-1 -> Parse
+[::1]: -> Parse
+host:99999 -> Parse
+udp ::1 5353
