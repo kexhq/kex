@@ -27,6 +27,8 @@
 # +command+ onto it, and finish with +run+, which runs the command and returns
 # an exit code, or +parse+, which only returns the parsed values.
 
+using Errorable
+
 module OptionParser do
   # The kind of value an option takes.
   #
@@ -124,13 +126,29 @@ module OptionParser do
 
   # Why a command line could not be parsed.
   #
-  # +OptionParser.errorMessage+ turns one into a message for the user, and
+  # Its +message+ (+Errorable+) is the text to show the user, and
   # +OptionConfig.run+ prints that message for you.
   type OptionParseError = UnknownOption(String)
                         | MissingValue(String)
                         | UnexpectedValue(String)
                         | MissingRequired(String)
                         | InvalidInteger(String, String)
+
+  make OptionParseError, implement: Errorable do
+    # Returns the failure as a message for the user. +OptionConfig.run+
+    # prints it; call it when you handle a +parse+ result yourself.
+    #
+    # @return [String] the message to show
+    #
+    # @example
+    #   OptionParser.UnknownOption("--nope").message   # => "unknown option '--nope'"
+    #   OptionParser.MissingValue("output").message    # => "--output requires a value"
+    let message(@UnknownOption(option)) -> String = "unknown option '${option}'"
+    let message(@MissingValue(option)) -> String = "--${option} requires a value"
+    let message(@UnexpectedValue(option)) -> String = "--${option} does not take a value"
+    let message(@MissingRequired(option)) -> String = "--${option} is required"
+    let message(@InvalidInteger(option, value)) -> String = "--${option} expects an integer, got '${value}'"
+  end
 
   make ParsedOptions do
     # Returns the value given for the option named +name+, or +None+ when it was
@@ -364,7 +382,7 @@ module OptionParser do
     # @example
     #   match config.parse(args) do
     #     Ok(options) => IO.printLine(options.value("name", "world"))
-    #     Error(e)    => IO.printError(OptionParser.errorMessage(e))
+    #     Error(e)    => IO.printError(e.message)
     #   end
     let parse(args: [String]) -> Result<ParsedOptions, OptionParseError> do
       OptionParser.parse(@options, @commands, args)
@@ -391,7 +409,7 @@ module OptionParser do
     foul run(args: [String]) -> Integer do
       let options = match this.parse(args) do
         Error(error) => do
-          IO.printError("${Console.RED}error:${Console.RESET} ${OptionParser.errorMessage(error)}\n\n${this.help}\n")
+          IO.printError("${Console.RED}error:${Console.RESET} ${error.message}\n\n${this.help}\n")
           return 1
         end
         Ok(value) => value
@@ -438,7 +456,7 @@ module OptionParser do
     # @return [String] the help text
     #
     # @example
-    #   IO.printError("${OptionParser.errorMessage(error)}\n\n${cli.help}")
+    #   IO.printError("${error.message}\n\n${cli.help}")
     let help -> String do
       # Widths are measured on the unstyled label: an escape sequence has a
       # length the terminal does not draw, so padding a coloured string would
@@ -578,27 +596,6 @@ module OptionParser do
     let words = name.split(" ")
     return false if arguments.count < words.count
     return arguments.take(words.count) == words
-  end
-
-  # Returns a parse error as a message for the user.
-  #
-  # +OptionConfig.run+ uses it. Call it when you handle a +parse+ result
-  # yourself.
-  #
-  # @param error [OptionParseError] the failure to describe
-  # @return [String] the message to show
-  #
-  # @example
-  #   OptionParser.errorMessage(UnknownOption("--nope"))
-  #   # => "unknown option '--nope'"
-  #   OptionParser.errorMessage(MissingValue("output"))
-  #   # => "--output requires a value"
-  let errorMessage(error: OptionParseError) -> String = match error do
-    UnknownOption(option) => "unknown option '${option}'"
-    MissingValue(option) => "--${option} requires a value"
-    UnexpectedValue(option) => "--${option} does not take a value"
-    MissingRequired(option) => "--${option} is required"
-    InvalidInteger(option, value) => "--${option} expects an integer, got '${value}'"
   end
 
   # Parses +args+ against a list of option and command specs.

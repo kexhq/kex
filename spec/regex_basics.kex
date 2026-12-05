@@ -86,8 +86,8 @@ main do
     "${m.get(1, "")}/${m.get(2, "")}/${m.get(3, "")}"
   end)
 
-  # split follows Ruby: trailing empties dropped, leading kept, captures
-  # interleaved, and a zero-width pattern splits into characters.
+  # split keeps every field (trailing empties included, as for a String
+  # separator), interleaves captures, and a zero-width pattern gives characters.
   IO.printLine("a, b ,c".split(regex("\\s*,\\s*").or(re`x`)).join("|"))
   IO.printLine("a,b,,".split(regex(",").or(re`x`)).join("|"))
   IO.printLine(",a".split(regex(",").or(re`x`)).join("|"))

@@ -118,6 +118,7 @@
 # string +"[Dependency]"+, not a resolved Kex type.
 module Template
 using Parsing
+using Errorable
 
 # One piece of a scanned template: plain text, or one kind of tag with the
 # text inside it.
@@ -145,6 +146,21 @@ type TemplateError = UnterminatedTag(Integer)
                     | MalformedFrontmatterLine(String)
                     | UndefinedVariable(String)
                     | UnsupportedControl(String)
+
+make TemplateError, implement: Errorable do
+  # Returns the failure as a sentence for a person to read.
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   Template.render("<%= name", {}).mapError(~message)
+  #   # => Error("unterminated tag at 3")
+  let message(@UnterminatedTag(at)) -> String = "unterminated tag at ${at}"
+  let message(@UnterminatedFrontmatter) -> String = "the frontmatter is not closed"
+  let message(@MalformedFrontmatterLine(line)) -> String = "malformed frontmatter line: ${line}"
+  let message(@UndefinedVariable(name)) -> String = "undefined variable: ${name}"
+  let message(@UnsupportedControl(tag)) -> String = "unsupported control tag: ${tag}"
+end
 
 # One entry of a +params: [...]+ frontmatter list: a name and its type.
 #
@@ -540,7 +556,7 @@ private do
   # was true before that text: two tags separated by spaces alone are both
   # still at the start of their line.
   let atLineStart?(text: String, prior: Bool) -> Bool do
-    let after = text.split("\n", -1).last
+    let after = text.split("\n").last
     match after do
       Just(tail) => text.contains?("\n") then blank?(tail) else prior && blank?(text)
       None       => prior

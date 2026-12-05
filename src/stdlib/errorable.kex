@@ -3,9 +3,22 @@
 # An error type implements it by supplying +message+. A handler that only
 # needs to show or log the error can then take any +Errorable+.
 #
+# It is not in the prelude: bring it in with +using Errorable+ to name the
+# trait, as a parameter type or in a +make+. Every standard-library error
+# type implements it: the prelude's +NumberParseError<T>+, +TimeError+,
+# +ReadError+, +WriteError+, +CallError+ and +PatternError+ here, and the
+# others (+FS.FileError+, +JSON.JSONError+, +Net.NetError+, ...) beside
+# their declarations. Their +message+ answers without the +using+.
+# +.try+ and +rescue+ do not need it; they pass any error along.
+#
+#   using Errorable
+#
 #   foul report(e: Errorable) -> Void do
 #     IO.printError("error: ${e.message}")
 #   end
+module Errorable
+
+# The trait for error values that carry a message, for a person to read.
 trait Errorable do
   # Returns a description of what went wrong, written for a person to read.
   #
@@ -17,4 +30,29 @@ trait Errorable do
   # @example
   #   IO.printError("error: ${e.message}")
   message :> String
+end
+
+# The prelude's error types. Each one's +message+ is declared beside the
+# type, so it answers without this module; these blocks say that it is the
+# +Errorable+ message.
+make NumberParseError<T>, implement: Errorable do
+end
+
+make TimeError, implement: Errorable do
+end
+
+make ReadError, implement: Errorable do
+end
+
+make WriteError, implement: Errorable do
+end
+
+make CallError, implement: Errorable do
+end
+
+make PatternError, implement: Errorable do
+  # Returns the error's +message+ field, the text for a person to read.
+  #
+  # @return [String] the message
+  let message -> String = @message
 end

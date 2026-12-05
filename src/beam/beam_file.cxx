@@ -136,3 +136,94 @@ void writeBeamFile(const BeamFile& bf, const std::string& path) {
 }
 
 } // namespace kex::beam
+
+namespace kex::beam {
+
+namespace {
+
+// A length in the compact encoding OTP 28+ writes atom lengths in (the atom
+// table's count is then negative): a small value in one byte, a larger one
+// in two or more.
+auto readCompactLength(const std::vector<uint8_t>& data, size_t& pos) -> size_t {
+    if (pos >= data.size()) {
+        throw BeamError("truncated atom table");
+    }
+    const uint8_t first = data[pos++];
+    if ((first & 0x08) == 0) {
+        return first >> 4;
+    }
+    if ((first & 0x10) == 0) {
+        if (pos >= data.size()) {
+            throw BeamError("truncated atom table");
+        }
+        return (size_t(first & 0xE0) << 3) | data[pos++];
+    }
+    const size_t bytes = size_t(first >> 5) + 2;
+    size_t value = 0;
+    for (size_t i = 0; i < bytes; ++i) {
+        if (pos >= data.size()) {
+            throw BeamError("truncated atom table");
+        }
+        value = (value << 8) | data[pos++];
+    }
+    return value;
+}
+
+} // namespace
+
+auto readAtoms(const BeamFile& bf) -> std::vector<std::string> {
+    const auto* chunk = bf.findChunk("AtU8");
+    if (!chunk) {
+        chunk = bf.findChunk("Atom");
+    }
+    if (!chunk || chunk->data.size() < 4) {
+        return {};
+    }
+    const auto& data = chunk->data;
+    const auto raw = static_cast<int32_t>(readU32(data.data()));
+    const bool compact = raw < 0;
+    const auto count = static_cast<size_t>(compact ? -int64_t(raw) : raw);
+    std::vector<std::string> atoms;
+    atoms.reserve(count);
+    size_t pos = 4;
+    for (size_t i = 0; i < count; ++i) {
+        size_t length = 0;
+        if (compact) {
+            length = readCompactLength(data, pos);
+        } else if (pos < data.size()) {
+            length = data[pos++];
+        }
+        if (pos + length > data.size()) {
+            throw BeamError("truncated atom table");
+        }
+        atoms.emplace_back(reinterpret_cast<const char*>(data.data() + pos), length);
+        pos += length;
+    }
+    return atoms;
+}
+
+auto readExports(const BeamFile& bf) -> std::vector<std::pair<std::string, int>> {
+    const auto atoms = readAtoms(bf);
+    const auto* chunk = bf.findChunk("ExpT");
+    if (!chunk || chunk->data.size() < 4) {
+        return {};
+    }
+    const auto& data = chunk->data;
+    const auto count = readU32(data.data());
+    std::vector<std::pair<std::string, int>> exports;
+    for (uint32_t i = 0; i < count; ++i) {
+        const size_t at = 4 + size_t(i) * 12;
+        if (at + 12 > data.size()) {
+            throw BeamError("truncated export table");
+        }
+        const auto atom = readU32(data.data() + at);
+        const auto arity = readU32(data.data() + at + 4);
+        if (atom == 0 || atom > atoms.size()) {
+            throw BeamError("export names no atom");
+        }
+        exports.emplace_back(atoms[atom - 1], static_cast<int>(arity));
+    }
+    return exports;
+}
+
+} // namespace kex::beam

@@ -6,10 +6,129 @@
 #include "../common/mangle.hxx"
 #include <algorithm>
 #include "../common/well_known.hxx"
+#include "../common/backend_tables.hxx"
 
 namespace kex::ir {
 
+// `X.module` (#857): what the checker knows of the module, handed to the
+// runtime, which judges each function's intrinsics against its own table
+// (`kex_intrinsic_module:describe/2`, #856). Built where it is written: a
+// module nobody describes costs nothing.
+static auto lowerModuleInfo(const semantic::ModuleInfo& info) -> ExprPtr {
+    const auto listOf = [](std::vector<ExprPtr> items) {
+        auto list = std::make_unique<Expr>();
+        list->node = MakeList{std::move(items), std::nullopt};
+        return list;
+    };
+    std::vector<ExprPtr> functions;
+    for (const auto& function : info.functions) {
+        std::vector<ExprPtr> reached;
+        for (const auto& intrinsic : function.intrinsics) {
+            reached.push_back(lit(LitKind::String, intrinsic));
+        }
+        std::vector<ExprPtr> parts;
+        parts.push_back(lit(LitKind::String, function.name));
+        parts.push_back(lit(LitKind::Int, std::to_string(function.arity)));
+        parts.push_back(lit(LitKind::String, function.signature));
+        parts.push_back(listOf(std::move(reached)));
+        auto tuple = std::make_unique<Expr>();
+        tuple->node = MakeTuple{std::move(parts)};
+        functions.push_back(std::move(tuple));
+    }
+    std::vector<ExprPtr> args;
+    args.push_back(lit(LitKind::String, info.name));
+    args.push_back(listOf(std::move(functions)));
+    auto call = std::make_unique<Expr>();
+    call->node = Call{"kex_intrinsic_module", "describe", 2, std::move(args), false};
+    return call;
+}
+
+// A literal `X.module.supports?(:f)` or `X.module.supported?`, folded for
+// the BEAM (#856): what this backend implements is known now, so it is
+// `false` where a function reaches an intrinsic the runtime lacks, `true`
+// where it reaches none with a probe, and otherwise just those probes,
+// asked when it runs. Null when the call is no such form, or the runtime's
+// table cannot be read here: then the runtime tables answer.
+static auto
+foldModuleAvailability(const semantic::ModuleInfo& info, const std::optional<std::string>& only)
+    -> ExprPtr {
+    const auto* table = beamBackendTable();
+    if (!table) {
+        return nullptr;
+    }
+    semantic::Judgement verdict;
+    for (const auto& function : info.functions) {
+        if (!only || function.name == *only) {
+            verdict = semantic::combine(
+                std::move(verdict), semantic::judgeReached(*table, function.intrinsics));
+        }
+    }
+    switch (verdict.availability) {
+        case semantic::Availability::Supported: return lit(LitKind::Atom, "true");
+        case semantic::Availability::Unsupported: return lit(LitKind::Atom, "false");
+        case semantic::Availability::Probed: break;
+    }
+    std::vector<ExprPtr> probes;
+    for (const auto& [category, function] : verdict.probes) {
+        std::string module = "kex_intrinsic_";
+        for (const char c : category) {
+            module += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        std::vector<ExprPtr> parts;
+        parts.push_back(lit(LitKind::Atom, module));
+        parts.push_back(lit(LitKind::Atom, function));
+        auto tuple = std::make_unique<Expr>();
+        tuple->node = MakeTuple{std::move(parts)};
+        probes.push_back(std::move(tuple));
+    }
+    auto list = std::make_unique<Expr>();
+    list->node = MakeList{std::move(probes), std::nullopt};
+    std::vector<ExprPtr> args;
+    args.push_back(std::move(list));
+    auto call = std::make_unique<Expr>();
+    call->node = Call{"kex_intrinsic_module", "usable", 1, std::move(args), false};
+    return call;
+}
+
+auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
+    const auto* literal = n.receiver ? std::get_if<ast::MethodCall>(&n.receiver->kind) : nullptr;
+    if (!literal || literal->method != names::kModuleMember) {
+        return nullptr;
+    }
+    const auto* info = hir->moduleInfoOf(*literal);
+    if (!info) {
+        return nullptr;
+    }
+    if (const auto* name = hir->supportsNameOf(n)) {
+        return foldModuleAvailability(*info, *name);
+    }
+    if (n.method == "supported?" && n.args.empty() && !n.block) {
+        return foldModuleAvailability(*info, std::nullopt);
+    }
+    return nullptr;
+}
+
 auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
+    // `X.module` and `info.supports?(:f)` (#857, #856): the compiler's own.
+    // The receiver of `X.module` is a module path, no value.
+    if (n.method == names::kModuleMember) {
+        if (const auto* info = hir->moduleInfoOf(n)) {
+            return lowerModuleInfo(*info);
+        }
+        return runtimeError("`.module` is answered by the checker, which --no-check skips");
+    }
+    if (auto folded = foldModuleCall(n)) {
+        return folded;
+    }
+    if (n.method == names::kSupportsCall && n.receiver) {
+        if (const auto* name = hir->supportsNameOf(n)) {
+            std::vector<Binding> binds;
+            std::vector<ExprPtr> args;
+            args.push_back(atomize(n.receiver, binds));
+            args.push_back(lit(LitKind::String, *name));
+            return wrapLets(binds, callE("kex_intrinsic_module", "supports", 2, std::move(args)));
+        }
+    }
     // A bare mutating `!` call used where its rebind can't be applied is
     // a runtime error (matching the walker's behaviour). Statement-position
     // `!` calls are lowered by the caller as value + rebind.
@@ -781,6 +900,22 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     // compiled body by it, and the specialize-blocks pass must see only that).
     if (module == "kex_intrinsic_kex" && n.method == "backend" && n.args.empty() && !n.block) {
         return lit(LitKind::Atom, "Beam");
+    }
+    // An intrinsic the runtime does not define fails as a Kex error that
+    // says so, rather than as an `undef` (#856).
+    if (names::isIntrinsicPath(path)) {
+        if (const auto* table = beamBackendTable()) {
+            const auto category = scope.substr(scope.rfind('.') + 1);
+            const auto arity =
+                std::to_string(n.args.size() + n.namedArgs.size() + (n.block ? 1 : 0));
+            const auto verdict =
+                semantic::judgeIntrinsic(*table, category + "." + n.method + "/" + arity);
+            if (verdict.availability == semantic::Availability::Unsupported) {
+                return runtimeError(
+                    category + "." + n.method + " is not supported on " +
+                    std::string(names::kBeamSpokenName) + "; see kex --features");
+            }
+        }
     }
     std::vector<Binding> binds;
     std::vector<ExprPtr> args;

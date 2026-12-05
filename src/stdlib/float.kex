@@ -121,14 +121,14 @@ module Float do
   # separators, see +Culture+'s +parse(Float, text)+.
   #
   # @param text [String] the text to read
-  # @return [Result<Float, ParseError<Float>>] the float, or why not
+  # @return [Result<Float, NumberParseError<Float>>] the float, or why not
   #
   # @example
   #   Float.parse("3.5")       # => Ok(3.5)
   #   Float.parse("1e3")       # => Ok(1000.0)
   #   Float.parse("12.5kg")    # => Error(Trailing(12.5, "kg"))
   #   Float.parse("1e999")     # => Error(OutOfRange)
-  let parse(text: String) -> Result<Float, ParseError<Float>> do
+  let parse(text: String) -> Result<Float, NumberParseError<Float>> do
     # Canonical text converts directly: only the rest is scanned.
     match Kex.Intrinsic.Float.fromDigits(text) do
       Just(value) => Ok(value)

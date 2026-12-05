@@ -220,7 +220,7 @@ module Tey.Docgen.Nav do
   end
 
   let upsToVersionDir(urlPath: String) -> String do
-    return ups(urlPath.split("/", -1).count - 1)
+    return ups(urlPath.split("/").count - 1)
   end
 
   let ups(n: Integer) -> String do

@@ -64,7 +64,7 @@ module Tey.Docgen.Cli do
     match parsed.arguments.find { |argument| argument.startsWith?("-") } do
       None => true
       Just(option) => do
-        let message = OptionParser.errorMessage(OptionParser.UnknownOption(option))
+        let message = OptionParser.UnknownOption(option).message
         IO.printError("${Console.RED}error:${Console.RESET} ${message}\n\n${options().help}")
         false
       end

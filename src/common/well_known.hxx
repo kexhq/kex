@@ -23,6 +23,29 @@ inline auto moduleAtom(const std::string& path) -> std::string {
     return kRuntimeRoot + "." + path;
 }
 
+// A program's own module named like a standard-library one shadows it
+// (src/module/shadowing.hxx): inside the compiler it is the written name with
+// this suffix, `Console~program`, so the stdlib's `Console` lives on beside it
+// for the stdlib's own code, on the walker and as the BEAM module
+// `Kex.Console`. Nothing a program writes can contain it.
+inline const std::string kShadowMark = "~program";
+inline auto isShadowMarked(std::string_view name) -> bool {
+    return name.find(kShadowMark) != std::string_view::npos;
+}
+// The name as the program wrote it: every mark dropped. For whatever is shown
+// to a person (diagnostics, run-time errors).
+inline auto unmarked(std::string text) -> std::string {
+    for (auto at = text.find(kShadowMark); at != std::string::npos;
+         at = text.find(kShadowMark, at)) {
+        text.erase(at, kShadowMark.size());
+    }
+    return text;
+}
+
+// The stdlib's exact fraction, `Rational.Rational`: both backends inspect it
+// as `n/d`, nested in another value too, as its own `inspectValue` does.
+inline const std::string kRationalRecord = "Rational.Rational";
+
 // `value.try`: a postfix keyword, not a function, offered after a dot where
 // it applies (TypeChecker::memberCompletions).
 inline const std::string kTryKeyword = "try";
@@ -45,9 +68,34 @@ inline auto isIntrinsicPath(const std::string& path) -> bool {
     return path.starts_with(kIntrinsicRoot + ".");
 }
 
+// `X.module`: the compiler-provided description of a module (#857), a
+// `Kex.Module` record of `Kex.FunctionInfo`s. `module` is a keyword, so no
+// function can take the name. `supports?(:f)` on it names a function, and
+// is the compiler's own form (#856).
+inline const std::string kModuleMember = "module";
+inline const std::string kModuleRecord = kRuntimeRoot + ".Module";
+inline const std::string kFunctionInfoRecord = kRuntimeRoot + ".FunctionInfo";
+inline const std::string kSupportsCall = "supports?";
+// The backend names `Kex.Intrinsic.Kex.backend()` answers (`Kex.Backend`),
+// and the intrinsic itself, which a function branches on to reach one
+// backend's intrinsics only.
+inline const std::string kInterpreterBackend = "Interpreter";
+inline const std::string kBeamBackend = "Beam";
+inline const std::string kBackendIntrinsic = kIntrinsicRoot + ".Kex";
+inline const std::string kBackendFunction = "backend";
+// How a message names each backend.
+inline constexpr std::string_view kWalkerSpokenName = "the walker";
+inline constexpr std::string_view kBeamSpokenName = "BEAM";
+
 // The reflection record a type is as a value (`String.name`), and the static
 // type of a type named where a value goes: `Type<String>`.
 inline const std::string kTypeRecord = "Type";
+
+// The credential-bearing networking records the walker renders redacted
+// wherever they are inspected, as kex_io:inspect_string does on BEAM.
+inline const std::string kURIRecord = "URI.URI";
+inline const std::string kURLRecord = "URI.URL";
+inline const std::string kHTTPHeadersRecord = "Net.HTTP.Headers";
 
 // The structural collection types' names: `[X]` is `List<X>` and `{K: V}`
 // is `Map<K, V>` wherever a type is named.
@@ -143,6 +191,8 @@ inline const std::string kMeasureRecord = "Measure";
 inline const std::string kMeasureCanonical = "canonical";
 inline const std::string kMeasureUnit = "unit";
 inline const std::string kUnitDimension = "dimension";
+// The dimension of a Duration, `Measure<Quantity.Time>` (duration.kex).
+inline const std::string kTimeQuantityType = "Quantity.Time";
 
 // The testing DSL (stdlib/test.kex declares them, with no body): runtime
 // builtins the walker and `kex_test` implement. The checker decides that a

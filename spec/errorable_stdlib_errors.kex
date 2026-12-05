@@ -1,0 +1,43 @@
+# Every standard-library error type implements Errorable, an opt-in trait
+# (kexhq/kex#843): `message` describes the error for a person, called on the
+# error itself and through a parameter of the trait type.
+
+using Errorable
+using Parsing
+
+let describe(e: Errorable) -> String = "error: ${e.message}"
+
+main do
+  # The prelude's error types.
+  IO.printLine(Integer.parse("12x").mapError { |e| e.message })
+  IO.printLine(describe(NoDigits(2)))
+  IO.printLine(describe(OutOfRange))
+  IO.printLine(Date.parse("2026-02-30").mapError { |e| e.message })
+  IO.printLine(describe(InvalidFormat("nope")))
+  IO.printLine(describe(InvalidUtf8(3)))
+  IO.printLine(describe(ReadFailed))
+  IO.printLine(describe(WriteFailed("enospc")))
+  IO.printLine(describe(NoProcess))
+  IO.printLine(describe(Timeout))
+  IO.printLine(NumberFormat.parse("#,##0.0.0").mapError { |e| e.message })
+
+  # The opt-in modules' error types.
+  IO.printLine(describe(FS.ReadFailed("nowhere.txt", FS.NotFound)))
+  IO.printLine(describe(FS.CopyFailed("a", "b", FS.Other("exdev"))))
+  IO.printLine(describe(FS.InvalidUtf8("data.bin", 7)))
+  IO.printLine(JSON.parse("[1, 2").mapError { |e| e.message })
+  IO.printLine(describe(JSON.UnknownOption(:comments)))
+  IO.printLine(describe(JSON.InvalidEscape("q", 4)))
+  IO.printLine(Input { input: "abc" }.string("abd").mapError { |e| e.message })
+  IO.printLine(describe(Parsing.NoMatch(0)))
+  IO.printLine(Template.render("<%= name", {}).mapError { |e| e.message })
+  IO.printLine(describe(Template.UndefinedVariable("user")))
+  IO.printLine(describe(OptionParser.UnknownOption("--nope")))
+  IO.printLine(describe(OptionParser.InvalidInteger("port", "x")))
+  # The message text is the regex engine's own, which differs between backends.
+  IO.printLine(Regex.regex("(").mapError { |e| "${e.source}: ${e.message.present?}" })
+  IO.printLine(describe(Units.Dynamic.InvalidScale(-1.0)))
+  IO.printLine(describe(Units.Dynamic.ScaleOverflow))
+  IO.printLine(URI.URL.parse("not a url").mapError { |e| e.message.present? })
+  IO.printLine(Kex.AST.parse("let = ").mapError { |e| e.message.present? })
+end

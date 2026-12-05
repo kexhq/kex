@@ -9,6 +9,7 @@
 #include "../semantic/types.hxx"
 #include "../hir/compile_time.hxx"
 #include "../common/well_known.hxx"
+#include "../semantic/backend_table.hxx"
 #include <chrono>
 #include <deque>
 #include <memory>
@@ -120,6 +121,15 @@ public:
     // themselves being built.
     Evaluator();
     explicit Evaluator(const semantic::ImportedInterfaces* interfaces);
+    // Only the native intrinsics registered, no prelude: what
+    // walkerBackendTable reads.
+    struct IntrinsicsOnly {};
+    explicit Evaluator(IntrinsicsOnly);
+    // The walker's intrinsic table, as the checker, `X.module` and
+    // `kex --features` judge a function against (#856): every intrinsic
+    // this build defines, and those it defines but cannot run here.
+    auto backendTable() const -> semantic::BackendTable;
+    static auto walkerBackendTable() -> const semantic::BackendTable&;
 
     auto execute(const ast::Program& program) -> ValuePtr;
     // Loads source declarations without executing an explicit main, then
@@ -478,6 +488,15 @@ private:
     auto defineModule(const std::string& name) -> void;
     auto definePublic(const std::string& name, NativeFunc fn) -> void;
     auto defineDual(const std::string& name, NativeFunc fn) -> void;
+    // An intrinsic this build defines but cannot run here, and why: a call
+    // answers an error, and `X.module` counts a function reaching it as
+    // unsupported (#856). The probe the issue describes, for the walker.
+    auto markUnavailable(const std::string& name, std::string reason) -> void;
+    // `X.module`: the `Kex.Module` record, judged against this walker's table.
+    auto moduleInfoValue(const semantic::ModuleInfo& info) const -> ValuePtr;
+    // `info.supports?(:f)`: whether `f` is none of the module's unsupported.
+    static auto moduleSupports(const ValuePtr& info, const std::string& name) -> ValuePtr;
+    std::unordered_map<std::string, std::string> m_unavailableIntrinsics;
     // `fn`, noting in m_touchedOutside whenever it runs if `name` is a
     // built-in that reaches outside the program.
     auto watchOutside(const std::string& name, NativeFunc fn) -> NativeFunc;

@@ -114,6 +114,11 @@ struct TypeSplice {
 
 struct TypeExpr {
     SourceLocation location;
+    // A type named as the argument of `.to(...)` / `.as(...)`: the type
+    // itself, so a generic one written bare (`opt.to(Result, e)`,
+    // `res.to(Optional)`) names the type constructor rather than missing its
+    // arguments.
+    bool namesType = false;
     // Whether the source wrapped this node in its own `(...)`. Grouping
     // parens are otherwise transparent — `(A -> B)` parses to the same
     // FunctionType as `A -> B` — so a nested `-> (C -> D)` result and a

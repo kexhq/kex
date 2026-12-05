@@ -133,7 +133,7 @@ module Date do
   #   Date.parse("2026-02-30")                     # => Error(InvalidDate(2026, 2, 30))
   let parse(text: String) -> Result<Date, TimeError> do
     let negative = text.startsWith?("-")
-    let parts = (negative then text.drop(1) else text).split("-", -1)
+    let parts = (negative then text.drop(1) else text).split("-")
     return Error(InvalidFormat(text)) if parts.count != 3
     # At least four year digits (a wider year renders as-is, so it parses
     # back); exactly two for the month and the day.
@@ -307,6 +307,17 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   (Date.of(2026, 7, 30).try - 10.day).iso   # => "2026-07-20"
   let -(span: Duration) -> Date = Date.fromEpochDay(this.epochDay - span.wholeDays)
+
+  # Returns the span from +other+ to this date as a +Duration+ of whole days:
+  # +a - b+ is +b.until(a)+, negative when +other+ is later.
+  #
+  # @param other [Date] the date to measure from
+  # @return [Duration] the elapsed span
+  #
+  # @example
+  #   (Date.of(2026, 8, 9).try - Date.of(2026, 7, 30).try).wholeDays   # => 10
+  #   (Date.now() - Date.of(2026, 1, 1).try).wholeDays                 # days this year
+  let -(other: Date) -> Duration = other.until(this)
 
   # Adds a calendar span to the date, clamping the day to the length of the
   # month it lands in.

@@ -7,3 +7,7 @@ Error("privileged") : Result<?, String>
 0 : Integer
 Ok(80) : Result<Integer, ?>
 Error(["a", "b"]) : Result<?, [String]>
+Error("no host") : Result<?, String>
+Ok("8080") : Result<String, ?>
+None : Optional
+Just(8080) : Optional<Integer>

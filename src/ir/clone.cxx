@@ -110,7 +110,7 @@ struct Cloner {
                 } else if constexpr (std::is_same_v<T, TryThrow>) {
                     out->node = TryThrow{maybe(n.error)};
                 } else if constexpr (std::is_same_v<T, TryCatch>) {
-                    out->node = TryCatch{maybe(n.body), clauses(n.clauses)};
+                    out->node = TryCatch{maybe(n.body), clauses(n.clauses), n.tryOnly};
                 } else if constexpr (std::is_same_v<T, LetRec>) {
                     const bool fresh = localFunctions.insert(n.name).second;
                     std::vector<std::string> params;

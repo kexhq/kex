@@ -115,13 +115,13 @@ describe("Result — into") do
   end
 end
 
-describe("Result — optional") do
-  it("optional converts Ok to Just") do
-    assert(Ok(42).optional == Just(42))
+describe("Result.to(Optional)") do
+  it("converts Ok to Just") do
+    assert(Ok(42).to(Optional) == Just(42))
   end
 
-  it("optional converts Error to None") do
-    assert(Error("oops").optional == None)
+  it("converts Error to None") do
+    assert(Error("oops").to(Optional) == None)
   end
 end
 
@@ -150,15 +150,20 @@ describe("Result.or") do
   end
 end
 
-describe("Optional — a computed default and result") do
+describe("Optional — a computed default and to(Result)") do
   it("or runs the block only for None") do
     assert(Just(1).or { 0 } == 1)
     assert(None.or { 0 } == 0)
   end
 
-  it("result turns absence into the given error") do
-    assert(Just(1).result("missing") == Ok(1))
-    assert(None.result("missing") == Error("missing"))
+  it("to(Result) turns absence into the given error") do
+    assert(Just(1).to(Result, "missing") == Ok(1))
+    assert(None.to(Result, "missing") == Error("missing"))
+  end
+
+  it("to(Result) with a block computes the error only for None") do
+    assert(Just(1).to(Result) { die("the block ran for a Just") } == Ok(1))
+    assert(None.to(Result) { "missing" } == Error("missing"))
   end
 end
 

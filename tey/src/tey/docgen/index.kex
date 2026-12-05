@@ -327,7 +327,7 @@ module Tey.Docgen.Index do
   # Returns the directory part of a page's URL path: +"kex/ast"+ gives
   # +"kex"+, and +"fs"+ gives +""+.
   let dirNameOf(urlPath: String) -> String do
-    let parts = urlPath.split("/", -1)
+    let parts = urlPath.split("/")
     if parts.count <= 1
       return ""
     end

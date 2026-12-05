@@ -69,7 +69,7 @@ let READCORE_OPTIONS = OptionParser.define("readcore", "Decode Core Erlang binar
 main(args) do
   let parsed = match READCORE_OPTIONS.parse(args) do
     Error(error) => do
-      IO.printError("readcore: ${OptionParser.errorMessage(error)}\n${READCORE_OPTIONS.help}\n")
+      IO.printError("readcore: ${error.message}\n${READCORE_OPTIONS.help}\n")
       return 1
     end
     Ok(options) => options

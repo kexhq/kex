@@ -1020,7 +1020,7 @@ module Tey.Docgen.Html do
   # Splits a summary into paragraphs at blank lines, except inside a fenced
   # block, where a blank line belongs to the code.
   let summaryParagraphs(summary: String) -> [String] do
-    return groupParagraphs(summary.split("\n", -1), [], [], false)
+    return groupParagraphs(summary.split("\n"), [], [], false)
   end
 
   let groupParagraphs(lines: [String], current: [String], accum: [String],
@@ -1048,11 +1048,11 @@ module Tey.Docgen.Html do
   # Rdoc made from an indented block, or a bullet list.
   let paragraphHtml(p: String, hrefOf: (String -> String)) -> String do
     if p.startsWith?("```")
-      let fenced = p.split("\n", -1)
+      let fenced = p.split("\n")
       let body = fenced.drop(1).takeWhile { |l| l != "```" }.join("\n")
       return codeBlockHtml(body)
     end
-    let lines = p.split("\n", -1)
+    let lines = p.split("\n")
     if lines.all? { |l| bulletLine?(l) || l.startsWith?("  ") }
       return bulletListHtml(lines, hrefOf)
     end
@@ -1084,7 +1084,7 @@ module Tey.Docgen.Html do
   # Renders code spans as +inlineCode+ does, linking each one that names
   # something documented, such as a type, a trait or +List.map+.
   let linkedInline(text: String, hrefOf: (String -> String)) -> String do
-    let parts = text.split("`", -1)
+    let parts = text.split("`")
     if parts.count == 1 || parts.count.dividesBy?(2)
       return esc(text)
     end
@@ -1108,7 +1108,7 @@ module Tey.Docgen.Html do
   let firstSentence(text: String) -> String do
     let para = summaryParagraphs(text).first.or("")
     return "" if para.startsWith?("```")
-    let flat = para.split("\n", -1).map { |l| l.trim }.join(" ")
+    let flat = para.split("\n").map { |l| l.trim }.join(" ")
     let sentences = flat.split(". ")
     return sentences.count > 1 then sentences.first.or("") + "." else flat
   end
@@ -1219,7 +1219,7 @@ module Tey.Docgen.Html do
     if urlPath.empty?
       return ""
     end
-    return ups(urlPath.split("/", -1).count - 1)
+    return ups(urlPath.split("/").count - 1)
   end
 
   # Returns the relative path from a page to the site root, two levels above

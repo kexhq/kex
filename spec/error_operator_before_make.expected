@@ -34,6 +34,10 @@ spec/error_operator_before_make.kex:12:25: [KEXET-0491]: Error, `+` expects argu
 
 + : Period -> Period -> Period
 
++ : Rational.Rational -> Integer -> Rational.Rational
+
++ : Rational.Rational -> Rational.Rational -> Rational.Rational
+
 + : Time -> Measure<Quantity.Time> -> Time
 
 + : Vec -> Vec -> Vec

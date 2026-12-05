@@ -168,7 +168,8 @@ make Feed<A> do
   # Returns a +Stream+ drawn from the feed.
   #
   # The stream keeps every element it reads, so it can be walked again. Use it
-  # only for a source small enough to hold.
+  # only for a source small enough to hold. Like +items+, it consumes the
+  # feed: read the elements from the stream, not from the feed.
   #
   # @return [Stream<A>] the remaining elements, as a stream
   #
@@ -177,5 +178,5 @@ make Feed<A> do
   #   lines.take(2)   # => ["one", "two"]
   #   lines.take(2)   # => ["one", "two"]
   toStream :> Stream<A>
-  let toStream = Kex.Intrinsic.Feed.toStream(this)
+  foul toStream = Kex.Intrinsic.Feed.toStream(this)
 end
