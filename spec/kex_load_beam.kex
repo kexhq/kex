@@ -25,7 +25,8 @@ main do
   let theme = Kex.load("${root}/out/kex_theme_3f2a.beam").try
   IO.printLine("loaded: ${theme.name}")
   IO.printLine("call: ${theme.call(:greet, ["Ada"])}")
-  IO.printLine("raised: ${theme.call(:divide, [0])}")
+  # A fault names where it happened: in the loaded source, under `root`.
+  IO.printLine("raised: ${"${theme.call(:divide, [0])}".replace(root, "<root>")}")
   IO.printLine("unexported: ${theme.call(:greet, [])}")
   IO.printLine("already loaded: ${Kex.loaded(:kex_theme_3f2a) != None}")
   IO.printLine("never loaded: ${Kex.loaded(:kex_theme_none) != None}")

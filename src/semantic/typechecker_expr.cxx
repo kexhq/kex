@@ -2334,6 +2334,57 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         segment = call->receiver.get();
                     }
                 }
+                // `Shape.Box(3)`: a constructor is written with its module, never
+                // with its type (§16, docs/modules.md). Neither backend has a
+                // `Shape` to call it through, so both failed it at run time. A
+                // type in a module of its own name (`FS.Permission`) is that
+                // module, and a nested type (`Type.Constructor`) is no
+                // constructor.
+                if (writtenPath && !node.method.empty() && kex::startsUppercase(node.method) &&
+                    !namesType(*writtenPath + "." + node.method) && namesType(*writtenPath) &&
+                    !namesModule(*writtenPath) && (!importedPath || !namesModule(*importedPath))) {
+                    const auto& typePath = *writtenPath;
+                    const auto declares = [&](const std::string& key) {
+                        const auto variants = m_adtVariants.find(key);
+                        return variants != m_adtVariants.end() &&
+                               std::find(
+                                   variants->second.begin(), variants->second.end(), node.method) !=
+                                   variants->second.end();
+                    };
+                    const auto owners = m_constructorOwners.find(node.method);
+                    const bool ownConstructor = declares(typePath) ||
+                                                declares(kex::mangle::memberOf(typePath)) ||
+                                                (owners != m_constructorOwners.end() &&
+                                                 std::any_of(
+                                                     owners->second.begin(), owners->second.end(),
+                                                     [&](const ConstructorOwner& owner) {
+                                                         return owner.adt == typePath ||
+                                                                owner.adt.ends_with("." + typePath);
+                                                     }));
+                    if (ownConstructor) {
+                        const auto dot = typePath.rfind('.');
+                        const auto written = dot == std::string::npos
+                                                 ? node.method
+                                                 : typePath.substr(0, dot) + "." + node.method;
+                        error(
+                            diag::Code::ConstructorThroughType, expr.location,
+                            {{"name", node.method}, {"type", typePath}, {"written", written}});
+                        for (const auto& a : node.args) {
+                            if (a) {
+                                inferExpr(*a);
+                            }
+                        }
+                        for (const auto& [_, a] : node.namedArgs) {
+                            if (a) {
+                                inferExpr(*a);
+                            }
+                        }
+                        if (node.block) {
+                            inferExpr(**node.block);
+                        }
+                        return Type::unknown();
+                    }
+                }
                 // A qualified type named as a value (`App.Models.User`, the argument
                 // of `select(as: Type<T>)`) is a `Type<X>`, as a bare one is.
                 if (writtenPath && node.args.empty() && node.namedArgs.empty() && !node.block &&
@@ -4981,9 +5032,15 @@ auto TypeChecker::namespaceCallProblem(
             m_nullaryConstructors.contains(root) || constructorResultType(root, {}) != nullptr ||
             m_capabilities.count(root) || m_traits.get(root) != nullptr ||
             lookupVar(root) != nullptr || constantInScope(root) ||
+            // A module's constructor only where it is in reach: `Match` of
+            // `Kex.AST.Expression`, with no `using Kex.AST`, let `Match.name`
+            // check clean though neither backend has a `Match` there.
             std::any_of(
-                m_moduleConstructors.begin(), m_moduleConstructors.end(),
-                [&](const auto& entry) { return entry.first == root || entry.second.count(root); });
+                m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& entry) {
+                    return entry.first == root || (entry.second.count(root) &&
+                                                   (withinModule(entry.first) ||
+                                                    moduleMemberImported(entry.first, root, true)));
+                });
         if (rootIsSomething) {
             return std::nullopt;
         }
@@ -8408,6 +8465,28 @@ auto TypeChecker::checkCallCore(
             reportUndefined(
                 std::holds_alternative<ast::TaggedLiteral>(callExpr->kind) ? "tag" : "function",
                 name, loc);
+        }
+        // A function called through a type's name (`Match.name`), the type
+        // no module, that neither the type nor anything else answers: the
+        // backends have no `Match` to call it on, and failed it at run time.
+        if (isMethodCall && callExpr && m_importedInterfaces && kex::mangle::hasScope(name) &&
+            !kex::startsUppercase(kex::mangle::memberOf(name))) {
+            const auto scope = kex::mangle::scopeOf(name);
+            const auto canonical = resolveRecordName(scope);
+            const bool namesType = m_recordFields.contains(canonical) ||
+                                   m_adtVariants.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(canonical);
+            const bool namesModule =
+                m_localModules.contains(scope) || m_moduleReexports.contains(scope) ||
+                m_importedModulePaths.contains(scope) ||
+                m_importedInterfaces->modules.contains(scope) ||
+                m_importedInterfaces->modules.contains(names::moduleAtom(scope));
+            if (namesType && !namesModule) {
+                error(
+                    diag::Code::UndefinedMethodFor, loc,
+                    {{"name", kex::mangle::memberOf(name)}, {"receiver", scope}});
+            }
         }
         return Type::unknown();
     }

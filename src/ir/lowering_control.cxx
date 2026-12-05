@@ -552,7 +552,9 @@ auto Lowering::lowerLoopBodyFrom(
                 immutableBindings.erase(name);
             }
         }
-        return makeMatch1(std::move(val), std::move(pat), cont());
+        auto rest = cont();
+        currentLoc = &e->location;
+        return makeMatch1(std::move(val), std::move(pat), std::move(rest));
     }
     if (auto* le = std::get_if<ast::LetExpr>(&e->kind)) {
         if (auto* vp = std::get_if<ast::VarPattern>(&le->pattern->kind)) {
@@ -576,7 +578,9 @@ auto Lowering::lowerLoopBodyFrom(
                 immutableBindings.insert(vp->name);
             }
         }
-        return makeMatch1(std::move(val), std::move(pat), cont());
+        auto rest = cont();
+        currentLoc = &e->location;
+        return makeMatch1(std::move(val), std::move(pat), std::move(rest));
     }
     if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {

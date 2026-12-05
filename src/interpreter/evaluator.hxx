@@ -86,6 +86,14 @@ public:
     using ProgramError::ProgramError;
 };
 
+// A process ending itself (`Process.exit(self, reason)`, or a termination
+// refused during compile-time evaluation). BEAM's `exit`, which `rescue` does
+// not take, so neither does the walker.
+class ProcessExit : public ProgramError {
+public:
+    using ProgramError::ProgramError;
+};
+
 // What `Evaluator.run` lets the code it evaluates do (EvaluatorOptions).
 struct SandboxLimits {
     int64_t maxSteps = 1'000'000; // expressions evaluated, in total
@@ -473,6 +481,26 @@ private:
     static auto wrappedSuccess(const std::string& wrapper, ValuePtr value) -> ValuePtr;
     auto evalRescue(const ast::RescueBlock& rescue, const ValuePtr& error, SourceLocation loc)
         -> ValuePtr;
+
+    // A runtime fault (division by zero, a Float overflow or NaN, a failed
+    // match, ...) is rescued like a `.try` failure by `trying` and by a
+    // function's `rescue` (#704), as BEAM rescues an Erlang `error`. The
+    // reason is the fault's message as a String, the text an unhandled one
+    // prints after `Error:`. A step or depth limit and a timeout end the
+    // evaluation instead: rescuing them would let code run past its limits.
+    // A process ending itself (ProcessExit) is not a fault either.
+    struct FaultScope {
+        std::shared_ptr<Environment> env;
+        size_t importScopes = 0;
+        size_t usingModules = 0;
+        size_t typeFrames = 0;
+        std::string module;
+    };
+    auto faultScope() const -> FaultScope;
+    static auto rescuableFault(const ProgramError& fault) -> bool;
+    // The rescued fault's reason, with the scopes the fault unwound past put
+    // back as they were where it was rescued.
+    auto rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr;
 
     // `let NAME = expr` at top level registers NAME as a zero-arg function
     // (constant) — auto-call it on lookup so `NAME` reads as its value, not

@@ -1,0 +1,9 @@
+# What `Float.parse(s).ok` meant to say: `ok?` on the Result, or Assert's
+# `ok` named through its module. spec/error_result_unknown_function.kex has
+# the receiver spelling, which Result does not have.
+main do
+  let parsed = Float.parse("1.5")
+  IO.printLine(parsed.ok?)
+  IO.printLine(Assert.ok(parsed))
+  IO.printLine(Float.parse("x").ok?)
+end
