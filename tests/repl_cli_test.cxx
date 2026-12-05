@@ -1301,7 +1301,7 @@ int main() {
                 entries + "pa.put(\"name\", \"kex\")\n"
                           "pa.get(\"name\")\n");
             assertTrue(
-                out.find("Ok(Just(\"kex\")) : Result<String?, CallError>") != std::string::npos,
+                out.find("Ok(Just(\"kex\")) : Result<String?, MessageError>") != std::string::npos,
                 out);
             assertTrue(out.find("undefined function") == std::string::npos, out);
         });

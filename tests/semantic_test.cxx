@@ -3514,7 +3514,7 @@ int main() {
                 "end\n"));
             assertTrue(hasError(
                 "using Net\n"
-                "let fromCall(error: CallError) = NetError { kind: error, "
+                "let fromCall(error: MessageError) = NetError { kind: error, "
                 "operation: HTTPClient, message: \"timed out\" }\n",
                 "kind"));
         });

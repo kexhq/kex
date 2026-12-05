@@ -26,7 +26,7 @@ name and arguments at compile time:
 
 ```kex
 let groceries = Process.spawn(ShoppingList {})
-groceries.add("coffee")              # Result<Integer, CallError>
+groceries.add("coffee")              # Result<Integer, MessageError>
 groceries.clear()                     # enqueued; returns immediately
 ```
 
@@ -81,8 +81,10 @@ let patient = groceries.within(30_000)
 patient.items()
 ```
 
-Timeouts return `Error(CallError.Timeout)`; stopped or failed servers use the other
-`CallError` cases.
+Timeouts return `Error(MessageError.Timeout)`, a server that is gone
+`Error(MessageError.NoProcess)`, and one that crashed while handling the
+message `Error(MessageError.ServerCrashed)`: the cases of `MessageError`,
+always written with their type.
 
 ## Deferred replies
 

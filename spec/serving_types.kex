@@ -12,8 +12,8 @@ serving Counter do
   slot reset = Kex.Intrinsic.Process.cast
 end
 
-foul read(server: Server<Counter>) -> Result<Integer, CallError> = server.get()
-foul readQuickly(server: Server<Counter>) -> Result<Integer, CallError> = server.get(within: 250)
+foul read(server: Server<Counter>) -> Result<Integer, MessageError> = server.get()
+foul readQuickly(server: Server<Counter>) -> Result<Integer, MessageError> = server.get(within: 250)
 foul reset(server: Server<Counter>) -> Void = server.reset()
 
 let local(state: Counter) -> Reply<Integer> = state.get()

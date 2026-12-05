@@ -1,0 +1,28 @@
+# The types a server's lifecycle is described with: `Async` for an async
+# slot that may stop the server, `StopCause` for why it stopped, and `Crash`
+# for what a crashed slot failed with.
+
+foul describe(cause: StopCause) -> String do
+  match cause do
+    Concluded => "ended itself"
+    Shutdown => "shut down"
+    Crashed(crash) => "crashed: ${crash}"
+  end
+end
+
+let running?(step: Async) -> Bool do
+  match step do
+    Doing => true
+    Done => false
+  end
+end
+
+main do
+  IO.printLine(describe(Concluded))
+  IO.printLine(describe(Shutdown))
+  let crash = Crash { message: "no clause matched 3" }
+  IO.printLine(describe(Crashed(crash)))
+  IO.printLine(crash.message)
+  IO.printLine(running?(Doing))
+  IO.printLine(running?(Done))
+end

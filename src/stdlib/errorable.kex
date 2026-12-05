@@ -6,9 +6,9 @@
 # It is not in the prelude: bring it in with +using Errorable+ to name the
 # trait, as a parameter type or in a +make+. Every standard-library error
 # type implements it: the prelude's +NumberParseError<T>+, +ReadError+,
-# +WriteError+, +CallError+ and +PatternError+ here, and the others
-# (+Time.TimeError+, +FS.FileError+, +JSON.JSONError+, +Net.NetError+, ...)
-# beside their declarations. Their +message+ answers without the +using+.
+# +WriteError+, +MessageError+, +Crash+ and +PatternError+ here, and the
+# others (+Time.TimeError+, +FS.FileError+, +JSON.JSONError+, +Net.NetError+,
+# ...) beside their declarations. Their +message+ answers without the +using+.
 # +.try+ and +rescue+ do not need it; they pass any error along.
 #
 #   using Errorable
@@ -44,7 +44,10 @@ end
 make WriteError, implement: Errorable do
 end
 
-make CallError.CallError, implement: Errorable do
+make MessageError.MessageError, implement: Errorable do
+end
+
+make Crash, implement: Errorable do
 end
 
 make PatternError, implement: Errorable do

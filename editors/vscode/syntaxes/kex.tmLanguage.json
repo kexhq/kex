@@ -27,7 +27,7 @@
       "name": "entity.name.function.kex",
       "match": "^\\s*[a-z_][A-Za-z0-9_?!]*(?=\\s*::?>)" },
     { "name": "entity.name.function.kex", "match": "(?<=\\bslot\\s)[a-z_][A-Za-z0-9_?!]*" },
-    { "name": "support.type.builtin.kex", "match": "\\b(Any|Atom|Bool|Byte|CallError|Char|Float|Float32|Float64|From|Int|Integer|Int8|Int16|Int32|Int64|List|Map|Optional|Pid|Process|Reference|Reply|Result|Server|Stream|String|UInt8|UInt16|UInt32|UInt64|Void)\\b" },
+    { "name": "support.type.builtin.kex", "match": "\\b(Any|Atom|Bool|Byte|Char|Float|Float32|Float64|From|Int|Integer|Int8|Int16|Int32|Int64|List|Map|MessageError|Optional|Pid|Process|Reference|Reply|Result|Server|Stream|String|UInt8|UInt16|UInt32|UInt64|Void)\\b" },
     { "name": "entity.name.function.kex", "match": "(?<=\\blet\\s)[a-z_][A-Za-z0-9_?!]*(?=\\s*\\()" },
     { "comment": "Contextual record constructors inside make blocks. They are not reserved type names, so only the brace form receives constructor highlighting.",
       "name": "support.function.construct.kex", "match": "\\b(New|This)(?=\\s*\\{)" },
