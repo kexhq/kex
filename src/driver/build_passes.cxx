@@ -851,6 +851,13 @@ auto CompanionForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::Prese
                 names::moduleAtom(function.name.substr(0, dot)),
                 function.name.substr(dot + 1, function.name.size() - dot - 6), function.name,
                 function.arity);
+            // Under its own name too: where the module's type answers a
+            // receiver of the same name and arity (`Date.tomorrow()` beside
+            // `date.tomorrow`), the plain name is the receiver's, and the
+            // interface names the free function `tomorrow$free`.
+            forwards.emplace_back(
+                names::moduleAtom(function.name.substr(0, dot)), function.name.substr(dot + 1),
+                function.name, function.arity);
         }
     }
     for (const auto& [companion, name, target, arity] : forwards) {

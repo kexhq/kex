@@ -299,6 +299,7 @@ public:
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
         -> const std::vector<semantic::InheritedDefault>*;
+    auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
     // `Just` or `Ok` for a clause whose failing `.try` made its result
     // `T?` or `T or! E`; "" for any other.
     auto successWrapperOf(const ast::FunctionClause& clause) const -> std::string;
