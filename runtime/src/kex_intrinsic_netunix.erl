@@ -42,7 +42,7 @@ sendAll({'Net.Socket.Unix.UnixConnection',P},{'Binary',D})->call(P,{send,D}).
 receiveChunk({'Net.Socket.Unix.UnixConnection',P},L)->call(P,{recv,L}).
 receiveExactly({'Net.Socket.Unix.UnixConnection',P},N)->call(P,{recv_exact,N}).
 receiveUntil({'Net.Socket.Unix.UnixConnection',P},{'Binary',D},L)->call(P,{recv_until,D,L}).
-receiveLine({'Net.Socket.Unix.UnixConnection',P},L)->call(P,{recv_until,<<"\n">>,L}).
+receiveLine({'Net.Socket.Unix.UnixConnection',P},L)->call(P,{recv_line,L}).
 shutdownWrite({'Net.Socket.Unix.UnixConnection',P})->call(P,shutdown_write).
 close({_,P})->case is_process_alive(P) of true->P!close;false->ok end,ok.
 'closed?'({_,P})->not is_process_alive(P).
@@ -55,24 +55,32 @@ loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)->receive
  {call,F,R,{recv,L}}->{Reply,Next}=recv_chunk(S,L,Buffer,ReceiveTimeout),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
  {call,F,R,{recv_exact,N}}->{Reply,Next}=recv_exact(S,N,Buffer,ReceiveTimeout),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
  {call,F,R,{recv_until,D,L}}->{Reply,Next}=recv_until(S,D,L,Buffer,ReceiveTimeout),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
+ {call,F,R,{recv_line,L}}->{Reply,Next}=line_at_eof(recv_until(S,<<"\n">>,L,Buffer,ReceiveTimeout)),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
  {call,F,R,shutdown_write}->Reply=case gen_tcp:shutdown(S,write)of ok->{'Ok',ok};{error,E}->error_value(kind(E),diag(E))end,F!{R,Reply},loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout);
  close->gen_tcp:close(S),case Kind of listener->file:delete(Path);_->ok end,ok;
  _->loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)
 end.
 recv_chunk(_,L,Buffer,_)when not is_integer(L);L=<0->{error_value('Limit',<<"Unix receive limit must be positive">>),Buffer};
 recv_chunk(_,L,Buffer,_)when byte_size(Buffer)>0->N=min(L,byte_size(Buffer)),{{'Ok',{'Binary',binary:part(Buffer,0,N)}},binary:part(Buffer,N,byte_size(Buffer)-N)};
-recv_chunk(S,L,<<>>,Timeout)->case gen_tcp:recv(S,0,Timeout)of{ok,D}->recv_chunk(S,L,D,Timeout);{error,E}->{error_value(kind(E),diag(E)),<<>>}end.
+recv_chunk(S,L,<<>>,Timeout)->case recv(S,0,Timeout)of{ok,D}->recv_chunk(S,L,D,Timeout);{error,E}->{error_value(kind(E),diag(E)),<<>>}end.
 recv_exact(_,N,Buffer,_)when not is_integer(N);N<0->{error_value('Limit',<<"Unix receive count must be non-negative">>),Buffer};
 recv_exact(_,0,Buffer,_)->{{'Ok',{'Binary',<<>>}},Buffer};
 recv_exact(_,N,Buffer,_)when byte_size(Buffer)>=N->{{'Ok',{'Binary',binary:part(Buffer,0,N)}},binary:part(Buffer,N,byte_size(Buffer)-N)};
-recv_exact(S,N,Buffer,Timeout)->case gen_tcp:recv(S,N-byte_size(Buffer),Timeout)of{ok,D}->{{'Ok',{'Binary',<<Buffer/binary,D/binary>>}},<<>>};{error,E}->{error_value(kind(E),diag(E)),Buffer}end.
+recv_exact(S,N,Buffer,Timeout)->case recv(S,N-byte_size(Buffer),Timeout)of{ok,D}->{{'Ok',{'Binary',<<Buffer/binary,D/binary>>}},<<>>};{error,E}->{error_value(kind(E),diag(E)),Buffer}end.
 recv_until(_,D,_,Buffer,_)when not is_binary(D);byte_size(D)=:=0->{error_value('Parse',<<"Unix receive delimiter must not be empty">>),Buffer};
 recv_until(_,_,L,Buffer,_)when not is_integer(L);L=<0->{error_value('Limit',<<"Unix receive limit must be positive">>),Buffer};
 recv_until(S,D,L,Buffer,Timeout)->case binary:match(Buffer,D)of
  {P,N}when P+N=<L->Count=P+N,{{'Ok',{'Binary',binary:part(Buffer,0,Count)}},binary:part(Buffer,Count,byte_size(Buffer)-Count)};
  _ when byte_size(Buffer)>=L->{{'Error',{'Net.NetError','Limit','Unix',<<"delimiter not found within limit">>,'None',{'Just',L}}},Buffer};
- nomatch->case gen_tcp:recv(S,0,Timeout)of{ok,More}->recv_until(S,D,L,<<Buffer/binary,More/binary>>,Timeout);{error,E}->{error_value(kind(E),diag(E)),Buffer}end
+ nomatch->case recv(S,0,Timeout)of{ok,More}->recv_until(S,D,L,<<Buffer/binary,More/binary>>,Timeout);{error,E}->{error_value(kind(E),diag(E)),Buffer}end
 end.
+%% The end of the stream ends an unterminated last line: that line is the
+%% answer, and the next read finds the end of the stream.
+line_at_eof({{'Error',{'Net.NetError','Closed',_,_,_,_}},Rest})when byte_size(Rest)>0->{{'Ok',{'Binary',Rest}},<<>>};
+line_at_eof(Result)->Result.
+%% gen_tcp:recv, except that once the peer has closed, every later read is
+%% the end of the stream again.
+recv(S,N,Timeout)->case get(kex_end_of_stream)of true->{error,closed};_->case gen_tcp:recv(S,N,Timeout)of{error,closed}->put(kex_end_of_stream,true),{error,closed};Result->Result end end.
 handoff(S,Path,ReceiveTimeout)->Ref=make_ref(),P=spawn(fun()->receive{Ref,S}->loop(S,connection,Path,<<>>,ReceiveTimeout,30000)end end),case gen_tcp:controlling_process(S,P)of ok->P!{Ref,S},{'Ok',{'Net.Socket.Unix.UnixConnection',P}};{error,E}->exit(P,kill),gen_tcp:close(S),error_value(kind(E),diag(E))end.
 call(P,Q)->case is_process_alive(P)of false->error_value('Closed',<<"Unix socket is closed">>);true->R=make_ref(),P!{call,self(),R,Q},receive{R,V}->V after 31000->error_value('Timeout',<<"Unix socket operation timed out">>)end end.
 kind(E)->kex_intrinsic_net:failure_kind('Backend',E).

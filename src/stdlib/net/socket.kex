@@ -97,9 +97,9 @@ capability TCP do
     let loopback(port) = Endpoint { host: "127.0.0.1", port: port }
     # Parses a +"host:port"+ address into an endpoint.
     #
-    # Only the port is checked here. An unknown host is reported when it is
-    # used, as a +Resolve+ error. The port is whatever follows the last colon,
-    # so an IPv6 address is written without brackets.
+    # An unknown host is reported when it is used, as a +Resolve+ error. Write
+    # an IPv6 address in brackets, +"[::1]:8080"+; the endpoint's host is
+    # then +::1+. Without them, the port is whatever follows the last colon.
     #
     # @return [Result<Endpoint, NetError>] the endpoint, or a +Parse+ error
     #
@@ -271,8 +271,9 @@ capability TCP do
   # Reads the next line as text, without its line ending.
   #
   # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
-  # does. A line longer than 64 KiB is a +Limit+ error, and one that is not
-  # valid UTF-8 is a +Parse+ error.
+  # does. A last line without a newline is still returned, and the end of
+  # the input comes on the next call. A line longer than 64 KiB is a
+  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
   #
   # @example Echoing one line back to its sender
   #   match connection.readLine.try do
@@ -324,7 +325,9 @@ capability TCP do
   # Receives bytes up to and including a newline, reading at most +limit+
   # bytes.
   #
-  # The newline is kept. +readLine+ returns the line as text instead.
+  # The newline is kept. +readLine+ returns the line as text instead. When
+  # the stream ends after a last line without a newline, that line is
+  # returned without one, and the next call is a +Closed+ error.
   #
   # @example Reading a response line of at most 8 KiB
   #   let line = connection.receiveLine(8192).try.to(String).try.trim
@@ -429,9 +432,9 @@ capability UDP do
     let loopback(port) = Endpoint { host: "127.0.0.1", port: port }
     # Parses a +"host:port"+ address into an endpoint.
     #
-    # Only the port is checked here. An unknown host is reported when it is
-    # used, as a +Resolve+ error. The port is whatever follows the last colon,
-    # so an IPv6 address is written without brackets.
+    # An unknown host is reported when it is used, as a +Resolve+ error. Write
+    # an IPv6 address in brackets, +"[::1]:8080"+; the endpoint's host is
+    # then +::1+. Without them, the port is whatever follows the last colon.
     #
     # @return [Result<Endpoint, NetError>] the endpoint, or a +Parse+ error
     #
@@ -729,8 +732,9 @@ capability Unix do
   # Reads the next line as text, without its line ending.
   #
   # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
-  # does. A line longer than 64 KiB is a +Limit+ error, and one that is not
-  # valid UTF-8 is a +Parse+ error.
+  # does. A last line without a newline is still returned, and the end of
+  # the input comes on the next call. A line longer than 64 KiB is a
+  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
   #
   # @example Echoing one line back to its sender
   #   match connection.readLine.try do
@@ -763,6 +767,9 @@ capability Unix do
   foul receiveUntil(connection: UnixConnection, delimiter: Binary, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveUntil(connection, delimiter, limit)
   # Receives bytes up to and including a newline, reading at most +limit+
   # bytes.
+  #
+  # When the stream ends after a last line without a newline, that line is
+  # returned without one, and the next call is a +Closed+ error.
   foul receiveLine(connection: UnixConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveLine(connection, limit)
   # Closes the sending side of the connection, so the peer sees the end of
   # the stream, while receiving still works.
@@ -1067,20 +1074,33 @@ private do
     port : Net.Port
   end
 
-  # Splits a +"host:port"+ address at its last colon and checks the port.
+  # Splits a +"host:port"+ address and checks both parts.
+  #
+  # An IPv6 literal is written in brackets, as in a URL (+"[::1]:8080"+), and
+  # the brackets are dropped from the host. Without brackets the port is
+  # whatever follows the last colon, so +"::1:8080"+ still means +::1+.
   # Errors carry the caller's +operation+.
   foul splitHostPort(address: String, operation: NetOperation) -> Result<HostPort, NetError> do
-    let parts = address.split(":")
-    if parts.count < 2
-      return Error(NetError { kind: Parse, operation: operation, message: "expected host:port, got \"${address}\"" })
+    let malformed = NetError { kind: Net.Parse, operation: operation, message: "expected host:port, got \"${address}\"" }
+    let (host, portText) = if address.startsWith?("[")
+      match address.indexOf("]:") do
+        Just(close) => (address.take(close).drop(1), address.drop(close + 2))
+        None => return Error(malformed)
+      end
+    else
+      let parts = address.split(":")
+      return Error(malformed) if parts.count < 2
+      (parts.take(parts.count - 1).join(":"), parts.last.or(""))
     end
-    let host = parts.take(parts.count - 1).join(":")
-    match Integer.parse(parts.last.or("")) do
+    return Error(malformed) if host.empty?
+    let badPort = NetError { kind: Net.Parse, operation: operation, message: "bad port in \"${address}\"" }
+    return Error(badPort) if portText.empty? || !portText.all?(~digit?)
+    match Integer.parse(portText) do
       Ok(n) => match Net.Port.from(n) do
         Ok(port) => Ok(HostPort { host: host, port: port })
         Error(e) => Error(e)
       end
-      Error(_) => Error(NetError { kind: Parse, operation: operation, message: "bad port in \"${address}\"" })
+      Error(_) => Error(badPort)
     end
   end
 

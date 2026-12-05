@@ -19,7 +19,7 @@ connectWith({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
         [binary, {active,false}, {packet,raw}, {nodelay,NoDelay},
          {keepalive,KeepAlive}]),
     start_owner(fun() ->
-        gen_tcp:connect(binary_to_list(Host), Port, SocketOptions,
+        gen_tcp:connect(kex_intrinsic_net:host_address(Host), Port, SocketOptions,
                         timeout_ms(Timeout))
     end, 'Net.Socket.TCP.TCPConnection', 'TCP');
 connectWith(_, _) -> net_error('Parse','TCP',<<"invalid TCP connect options">>).
@@ -33,7 +33,7 @@ listenWith({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
        is_boolean(NoDelay), is_boolean(KeepAlive), is_integer(SendBuffer),
        SendBuffer >= 0, is_integer(ReceiveBuffer), ReceiveBuffer >= 0 ->
     start_owner(fun() ->
-        case inet:parse_address(binary_to_list(Host)) of
+        case inet:parse_address(kex_intrinsic_net:host_text(Host)) of
             {ok, IP} -> gen_tcp:listen(Port, buffer_options(SendBuffer,ReceiveBuffer,
                 [binary,{active,false},{packet,raw},{reuseaddr,ReuseAddress},
                  {backlog,Backlog},{nodelay,NoDelay},{keepalive,KeepAlive},{ip,IP}]));
@@ -120,9 +120,9 @@ owner(Socket, Tag, Buffer) ->
         {call,From,Ref,{recv_until,Delimiter,Limit,Timeout}} ->
             {Reply,Next}=recv_until(Socket,Delimiter,Limit,Buffer,Timeout),From!{Ref,Reply},owner(Socket,Tag,Next);
         {call, From, Ref, {recv_line, Limit}} ->
-            {Reply, Next} = recv_line(Socket, Limit, Buffer), From ! {Ref, Reply}, owner(Socket, Tag, Next);
+            {Reply, Next} = line_at_eof(recv_line(Socket, Limit, Buffer)), From ! {Ref, Reply}, owner(Socket, Tag, Next);
         {call,From,Ref,{recv_line,Limit,Timeout}} ->
-            {Reply,Next}=recv_line(Socket,Limit,Buffer,Timeout),From!{Ref,Reply},owner(Socket,Tag,Next);
+            {Reply,Next}=line_at_eof(recv_line(Socket,Limit,Buffer,Timeout)),From!{Ref,Reply},owner(Socket,Tag,Next);
         {call, From, Ref, shutdown_write} ->
             Reply = case gen_tcp:shutdown(Socket, write) of ok -> {'Ok', {}}; {error,R} -> net_error(classify(R),'TCP',diagnostic(R)) end,
             From ! {Ref, Reply}, owner(Socket, Tag, Buffer);
@@ -148,7 +148,7 @@ recv_chunk(_, Limit, Buffer) when byte_size(Buffer) > 0 ->
     Count = min(Limit, byte_size(Buffer)),
     {{'Ok', {'Binary', binary:part(Buffer, 0, Count)}},
      binary:part(Buffer, Count, byte_size(Buffer) - Count)};
-recv_chunk(Socket, Limit, <<>>) -> case gen_tcp:recv(Socket, 0, 30000) of
+recv_chunk(Socket, Limit, <<>>) -> case recv(Socket, 0, 30000) of
     {ok, Data} -> recv_chunk(Socket, Limit, Data);
     {error, R} -> {net_error(classify(R), 'TCP', diagnostic(R)), <<>>}
 end.
@@ -157,7 +157,7 @@ recv_chunk(_,Limit,Buffer,_) when not is_integer(Limit); Limit =< 0 ->
 recv_chunk(_,Limit,Buffer,_) when byte_size(Buffer) > 0 ->
     Count=min(Limit,byte_size(Buffer)),
     {{'Ok',{'Binary',binary:part(Buffer,0,Count)}},binary:part(Buffer,Count,byte_size(Buffer)-Count)};
-recv_chunk(Socket,Limit,<<>>,Timeout) -> case gen_tcp:recv(Socket,0,Timeout) of
+recv_chunk(Socket,Limit,<<>>,Timeout) -> case recv(Socket,0,Timeout) of
     {ok,Data}->recv_chunk(Socket,Limit,Data,Timeout);
     {error,R}->{net_error(classify(R),'TCP',diagnostic(R)),<<>>}
 end.
@@ -170,7 +170,7 @@ recv_exact(_, Count, Buffer) when not is_integer(Count); Count < 0 -> {net_error
 recv_exact(_, 0, Buffer) -> {{'Ok', {'Binary', <<>>}}, Buffer};
 recv_exact(_, Count, Buffer) when byte_size(Buffer) >= Count ->
     {{'Ok', {'Binary', binary:part(Buffer, 0, Count)}}, binary:part(Buffer, Count, byte_size(Buffer)-Count)};
-recv_exact(Socket, Count, Buffer) -> case gen_tcp:recv(Socket, Count-byte_size(Buffer), 30000) of
+recv_exact(Socket, Count, Buffer) -> case recv(Socket, Count-byte_size(Buffer), 30000) of
     {ok, Data} -> {{'Ok', {'Binary', <<Buffer/binary,Data/binary>>}}, <<>>};
     {error, R} -> {net_error(classify(R), 'TCP', diagnostic(R)), Buffer}
 end.
@@ -178,10 +178,28 @@ recv_exact(_,Count,Buffer,_) when not is_integer(Count); Count < 0 -> {net_error
 recv_exact(_,0,Buffer,_) -> {{'Ok',{'Binary',<<>>}},Buffer};
 recv_exact(_,Count,Buffer,_) when byte_size(Buffer) >= Count ->
     {{'Ok',{'Binary',binary:part(Buffer,0,Count)}},binary:part(Buffer,Count,byte_size(Buffer)-Count)};
-recv_exact(Socket,Count,Buffer,Timeout) -> case gen_tcp:recv(Socket,Count-byte_size(Buffer),Timeout) of
+recv_exact(Socket,Count,Buffer,Timeout) -> case recv(Socket,Count-byte_size(Buffer),Timeout) of
     {ok,Data}->{{'Ok',{'Binary',<<Buffer/binary,Data/binary>>}},<<>>};
     {error,R}->{net_error(classify(R),'TCP',diagnostic(R)),Buffer}
 end.
+
+%% The end of the stream ends an unterminated last line: that line is the
+%% answer, and the next read finds the end of the stream.
+line_at_eof({{'Error', {'Net.NetError', 'Closed', _, _, _, _}}, Rest}) when byte_size(Rest) > 0 ->
+    {{'Ok', {'Binary', Rest}}, <<>>};
+line_at_eof(Result) -> Result.
+
+%% gen_tcp:recv, except that once the peer has closed, every later read is
+%% the end of the stream again rather than whatever the closed port answers.
+recv(Socket, Length, Timeout) ->
+    case get(kex_end_of_stream) of
+        true -> {error, closed};
+        _ ->
+            case gen_tcp:recv(Socket, Length, Timeout) of
+                {error, closed} -> put(kex_end_of_stream, true), {error, closed};
+                Result -> Result
+            end
+    end.
 
 recv_line(_, Limit, Buffer) when not is_integer(Limit); Limit =< 0 ->
     {net_error('Limit', 'TCP', <<"line limit must be positive">>), Buffer};
@@ -193,7 +211,7 @@ recv_line(Socket, Limit, Buffer) ->
              binary:part(Buffer, Count, byte_size(Buffer)-Count)};
         _ when byte_size(Buffer) >= Limit ->
             {{'Error', {'Net.NetError', 'Limit', 'TCP', <<"line exceeds limit">>, 'None', {'Just', Limit}}}, Buffer};
-        nomatch -> case gen_tcp:recv(Socket, 0, 30000) of
+        nomatch -> case recv(Socket, 0, 30000) of
             {ok, Data} -> recv_line(Socket, Limit, <<Buffer/binary,Data/binary>>);
             {error, R} -> {net_error(classify(R), 'TCP', diagnostic(R)), Buffer}
         end
@@ -206,7 +224,7 @@ recv_line(Socket,Limit,Buffer,Timeout) ->
             {{'Ok',{'Binary',binary:part(Buffer,0,Count)}},binary:part(Buffer,Count,byte_size(Buffer)-Count)};
         _ when byte_size(Buffer) >= Limit ->
             {{'Error',{'Net.NetError','Limit','TCP',<<"line exceeds limit">>,'None',{'Just',Limit}}},Buffer};
-        nomatch -> case gen_tcp:recv(Socket,0,Timeout) of
+        nomatch -> case recv(Socket,0,Timeout) of
             {ok,Data}->recv_line(Socket,Limit,<<Buffer/binary,Data/binary>>,Timeout);
             {error,R}->{net_error(classify(R),'TCP',diagnostic(R)),Buffer}
         end
@@ -225,7 +243,7 @@ recv_until(Socket, Delimiter, Limit, Buffer) ->
         _ when byte_size(Buffer) >= Limit ->
             {{'Error', {'Net.NetError', 'Limit', 'TCP', <<"delimiter not found within limit">>, 'None', {'Just', Limit}}}, Buffer};
         nomatch ->
-            case gen_tcp:recv(Socket, 0, 30000) of
+            case recv(Socket, 0, 30000) of
                 {ok, Data} -> recv_until(Socket, Delimiter, Limit, <<Buffer/binary, Data/binary>>);
                 {error, R} -> {net_error(classify(R), 'TCP', diagnostic(R)), Buffer}
             end
@@ -240,7 +258,7 @@ recv_until(Socket,Delimiter,Limit,Buffer,Timeout) ->
             {{'Ok',{'Binary',binary:part(Buffer,0,Count)}},binary:part(Buffer,Count,byte_size(Buffer)-Count)};
         _ when byte_size(Buffer) >= Limit ->
             {{'Error',{'Net.NetError','Limit','TCP',<<"delimiter not found within limit">>,'None',{'Just',Limit}}},Buffer};
-        nomatch -> case gen_tcp:recv(Socket,0,Timeout) of
+        nomatch -> case recv(Socket,0,Timeout) of
             {ok,Data}->recv_until(Socket,Delimiter,Limit,<<Buffer/binary,Data/binary>>,Timeout);
             {error,R}->{net_error(classify(R),'TCP',diagnostic(R)),Buffer}
         end
