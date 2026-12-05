@@ -1,0 +1,49 @@
+# A constructor pattern is written bare, or with its module (`Geo.Square(x)`),
+# never with its type: `Shape.Box(x)` in a match arm, a `let`, a function
+# clause or a matched receiver (`@Shape.Box(x)`). Both backends match on the
+# tag alone, so this ran; the checker called it "`Shape` has no constructor".
+# spec/error_constructor_through_type.kex has the same mistake in expressions.
+type Shape = Box(Integer) | Dot
+
+module Geo do
+  type Area = Square(Integer) | Empty
+end
+
+let side(Shape.Box(x)) = x
+let side(Dot) = 0
+
+make Shape do
+  let doubled(@Shape.Box(x)) = x * 2
+  let doubled(@Dot) = 0
+end
+
+let describe(s: Shape) -> String do
+  match s do
+    Shape.Box(x) => return "box ${x}"
+    Shape.Dot => return "dot"
+  end
+end
+
+let area(a: Geo.Area) -> Integer do
+  match a do
+    Geo.Area.Square(x) => return x * x
+    Geo.Empty => return 0
+  end
+end
+
+let backend(b: Kex.Backend) -> String do
+  match b do
+    Kex.Backend.Beam => return "beam"
+    _ => return "other"
+  end
+end
+
+main do
+  let Shape.Box(n) = Box(3)
+  IO.printLine(n)
+  IO.printLine(side(Box(2)))
+  IO.printLine(Box(2).doubled)
+  IO.printLine(describe(Dot))
+  IO.printLine(area(Geo.Square(2)))
+  IO.printLine(backend(Kex.BACKEND))
+end

@@ -1,2 +1,2 @@
 3.0
-Error: Math.log: result overflowed (Infinity)
+Error: spec/error_math_log_base_one.kex:5:24: runtime error: Math.log: result overflowed (Infinity)

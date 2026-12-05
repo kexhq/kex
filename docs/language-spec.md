@@ -288,6 +288,10 @@ public  receive  record  return  serving  slot  spawn  then  this
 trait  true  type  using  var  when  while
 ```
 
+`async`, `starting` and `stopping` are contextual: they open a form only in a
+`serving` block (`async slot`, the `starting` and `stopping` hooks) and are
+ordinary names everywhere else.
+
 ---
 
 ## 3. Types
@@ -388,7 +392,8 @@ type ParseError = InvalidFormat(String) | Overflow | EmptyInput
 Union variants are constructors: `Circle(5.0)` constructs a `Shape` value.
 Variants with no payload (`Overflow`, `EmptyInput`) are atoms. A constructor
 is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
-§16), never with the type itself: `Shape.Circle(5.0)` is a check error.
+§16), never with the type itself: `Shape.Circle(5.0)` is a check error, and so
+is the pattern `Shape.Circle(r)`.
 
 A leading `|` is optional, and is what disambiguates a **one-variant** union
 from a transparent type alias — both are otherwise just a single capitalized
@@ -1922,6 +1927,35 @@ casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
 `Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
 replies, and BEAM interoperability are specified in
 [Typed Servers](serving.md).
+
+The forms of the `serving` redesign (kexhq/kex#1023) parse, and the checker
+refuses them (`KEXET-0538`) until the steps that give them their meaning land:
+
+```kex
+serving Counter do
+  slot add(by: Integer) -> Integer do   # the sender waits
+    ...
+  end
+
+  async slot reset do                   # the sender does not wait
+    ...
+  end
+
+  foul starting do                      # once, before the first message
+    ...
+  end
+
+  foul stopping(cause: StopCause) do    # once, when the server stops
+    ...
+  end
+end
+```
+
+In the redesign, `name ::> Args -> T` declares a slot of several clauses: an
+implicit `This` receiver plus the slot's implicit `new`, `self` and, in a slot
+that answers later, `sender` (today it still means an implicit `This` and
+`from`). Whether the clauses are `slot` or `async slot`, `let` or
+`foul`, is written on the clauses, never on the declaration.
 
 ### Receive with Timeout
 

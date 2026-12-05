@@ -87,7 +87,9 @@ end
 - A runtime fault is not a value: a division by zero, or a Float that
   overflows or is NaN (`Math.sqrt(-1.0)`). It ends the program unless
   `trying` or a `rescue` takes it, on both backends; the reason is then the
-  String the program would print after `Error:`. Check a divisor rather than
-  rescuing the division.
+  String the program would print after `Error:`, always
+  `file:line:col: runtime error: message`. A library function's fault
+  (`Math.sqrt: undefined result (NaN)`) takes the place of your call that led
+  to it. Check a divisor rather than rescuing the division.
 - `die("message")` ends the program. It is for a broken invariant, never for
   a failure a caller could handle.

@@ -1,2 +1,2 @@
 -1000.0
-Error: Math.pow: result overflowed (-Infinity)
+Error: spec/error_math_pow_negative_overflow.kex:5:24: runtime error: Math.pow: result overflowed (-Infinity)

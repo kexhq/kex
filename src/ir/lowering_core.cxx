@@ -2,6 +2,7 @@
 #include "lowering.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
+#include "../common/runtime_dir.hxx"
 #include "../common/source_name.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../common/mangle.hxx"
@@ -122,15 +123,57 @@ auto Lowering::structuredTypeLiteral(const semantic::StructuredType& type) -> Ex
 // An erlang:error carrying the walker's exact runtime-error text,
 // prefixed with the current source location.
 auto Lowering::runtimeError(const std::string& msg) -> ExprPtr {
-    std::string loc;
-    if (currentLoc) {
-        loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-              std::to_string(currentLoc->column) + ": ";
-    }
+    const auto loc = faultPrefix();
     // A module that shadows a stdlib one, as the program wrote it.
     return callE(
         "erlang", "error", 1,
         one(lit(LitKind::String, loc + "runtime error: " + names::unmarked(msg))));
+}
+
+auto Lowering::lowersProgramSource(const SourceLocation* at) const -> bool {
+    return !lowersPrelude && at && at->line > 0 && !isStandardLibrarySource(at->file);
+}
+
+auto Lowering::faultPrefix() const -> std::string {
+    if (!currentLoc || lowersPrelude || isStandardLibrarySource(currentLoc->file)) {
+        return {};
+    }
+    return std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
+           std::to_string(currentLoc->column) + ": ";
+}
+
+// A fault from library code names no place of the program's (`Math.sqrt:
+// undefined result (NaN)`): the call the program wrote that led there gives
+// it its own, as on the walker (Evaluator::locatedFault). Marked are the calls
+// into another BEAM module (the stdlib's, the runtime's, a unit compiled
+// apart) and of a function value. A call to a function of the program being
+// lowered is a local call and not marked, so recursion through it stays a tail
+// call; nor is any call in the stdlib's own source.
+auto Lowering::locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> ExprPtr {
+    if (!lowered || !lowersProgramSource(at)) {
+        return lowered;
+    }
+    Expr* last = lowered.get();
+    while (true) {
+        if (auto* let = std::get_if<Let>(&last->node); let && let->body) {
+            last = let->body.get();
+        } else if (auto* seq = std::get_if<Seq>(&last->node); seq && !seq->exprs.empty()) {
+            last = seq->exprs.back().get();
+        } else {
+            break;
+        }
+    }
+    auto site =
+        std::string(at->file) + ":" + std::to_string(at->line) + ":" + std::to_string(at->column);
+    if (auto* call = std::get_if<Call>(&last->node)) {
+        if (call->module.empty() || call->module == "erlang" || call->module == "kex_test") {
+            return lowered;
+        }
+        call->faultSite = std::move(site);
+    } else if (auto* apply = std::get_if<CallIndirect>(&last->node)) {
+        apply->faultSite = std::move(site);
+    }
+    return lowered;
 }
 
 // The same dispatch where the arguments are already lowered — the
@@ -369,11 +412,7 @@ auto Lowering::localCall(const std::string& name, std::vector<ExprPtr> args) -> 
 // `hint` follows the receiver's type name in the message.
 auto Lowering::undefinedMethod(const std::string& method, ExprPtr receiver, const std::string& hint)
     -> ExprPtr {
-    std::string loc;
-    if (currentLoc) {
-        loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-              std::to_string(currentLoc->column) + ": ";
-    }
+    const auto loc = faultPrefix();
     std::vector<ExprPtr> parts;
     parts.push_back(
         lit(LitKind::String, loc + "runtime error: undefined function: " + method + " for "));
@@ -394,11 +433,7 @@ auto Lowering::undefinedMethod(const std::string& method, ExprPtr receiver, cons
 // read by name at runtime because the reason this call is unresolved is
 // that lowering does not know the receiver's type.
 auto Lowering::undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver) -> ExprPtr {
-    std::string loc;
-    if (currentLoc) {
-        loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-              std::to_string(currentLoc->column) + ": ";
-    }
+    const auto loc = faultPrefix();
     std::vector<Binding> binds;
     std::vector<ExprPtr> callArgs;
     for (const auto& a : n.args) {

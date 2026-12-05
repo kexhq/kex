@@ -1623,6 +1623,12 @@ private:
     // Errors when a constructor pattern names an arm of a DIFFERENT ADT than
     // the value being matched — `if let Ok(x) = anOptional`.
     auto checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected) -> void;
+    // `Shape.Box`: how `name`, a constructor of the type `typePath` names,
+    // is written instead (`Box`, `Geo.Square` for `Geo.Area.Square`), or
+    // nullopt when that type declares no such constructor. A constructor is
+    // written with its module, never with its type (KEXET-0537).
+    auto constructorThroughType(const std::string& typePath, const std::string& name) const
+        -> std::optional<std::string>;
     std::unordered_set<std::string> m_nullaryConstructors;
     // Each ADT's nullary variants, by the ADT's identity: what a variant type
     // (`FileMode.Write`, NamedType::variant) may name.

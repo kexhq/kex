@@ -6106,6 +6106,29 @@ auto TypeChecker::adtNameOfType(const TypePtr& type) const -> std::string {
     return "";
 }
 
+auto TypeChecker::constructorThroughType(const std::string& typePath, const std::string& name) const
+    -> std::optional<std::string> {
+    const auto declares = [&](const std::string& key) {
+        const auto variants = m_adtVariants.find(key);
+        return variants != m_adtVariants.end() &&
+               std::find(variants->second.begin(), variants->second.end(), name) !=
+                   variants->second.end();
+    };
+    const auto owners = m_constructorOwners.find(name);
+    const bool own =
+        declares(typePath) || declares(kex::mangle::memberOf(typePath)) ||
+        (owners != m_constructorOwners.end() &&
+         std::any_of(
+             owners->second.begin(), owners->second.end(), [&](const ConstructorOwner& owner) {
+                 return owner.adt == typePath || owner.adt.ends_with("." + typePath);
+             }));
+    if (!own) {
+        return std::nullopt;
+    }
+    const auto dot = typePath.rfind('.');
+    return dot == std::string::npos ? name : typePath.substr(0, dot) + "." + name;
+}
+
 auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected)
     -> void {
     std::string ctorName;
@@ -6123,7 +6146,22 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
                      [&](const ConstructorOwner& owner) {
                          return owner.module == module || owner.adt.starts_with(module + ".");
                      }));
+            // `Shape.Box(x) =>`: the same mistake as `Shape.Box(3)` in an
+            // expression. Both backends match on the tag alone and ignore
+            // what is written before it, so only the checker catches it. The
+            // path must name that type itself: an unreachable `Permission`
+            // is not `FS.Permission`.
             if (!declared) {
+                const bool namesType = m_adtVariants.contains(ctor->module) ||
+                                       m_adtVariants.contains(kex::mangle::memberOf(ctor->module));
+                if (const auto written = namesType
+                                             ? constructorThroughType(ctor->module, ctor->name)
+                                             : std::nullopt) {
+                    error(
+                        diag::Code::ConstructorThroughType, pattern.location,
+                        {{"name", ctor->name}, {"type", ctor->module}, {"written", *written}});
+                    return;
+                }
                 error(
                     diag::Code::ModuleHasNoConstructor, pattern.location,
                     {{"module", ctor->module}, {"name", ctor->name}});
@@ -6799,6 +6837,17 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
 }
 
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
+    // The serving redesign's forms parse, and get their meaning in later steps
+    // of kexhq/kex#1023. Until then they are refused, rather than checked and
+    // run by today's rules for a slot.
+    if (def.isAsync || def.hook != ast::ServingHook::None) {
+        error(
+            diag::Code::ServingFormNotYetSupported, def.location,
+            {{"form", def.isAsync                              ? "async slot"
+                      : def.hook == ast::ServingHook::Starting ? "starting"
+                                                               : "stopping"}});
+        return;
+    }
     noteClauseCoverage(def);
     // A method of a `make` for a trait takes its receiver's dictionary.
     if (m_currentMakeType) {

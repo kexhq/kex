@@ -28,6 +28,13 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// A failed `assert`. The testing DSL reports it with the case it failed in, so
+// it is never given the location of a call it passes through, as a fault is.
+class AssertionFailure : public ProgramError {
+public:
+    using ProgramError::ProgramError;
+};
+
 // Thrown when compile-time evaluation tries to USE a PlaceholderValue rather
 // than just carry it around. Not a user-facing error: chain collapse catches
 // it and keeps the runtime form, which is always correct — the builder simply

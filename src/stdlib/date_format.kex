@@ -31,10 +31,6 @@ record TimeNames do
   dayPeriods : (String, String)
 end
 
-# One piece of a pattern: a field letter written +width+ times, or text
-# written as it stands.
-type Piece = PatternField(Char, Integer) | PatternText(String)
-
 # The English month, weekday and day-period names, which +to(String, format)+
 # writes with.
 ENGLISH_NAMES : TimeNames
@@ -60,22 +56,11 @@ let ENGLISH_NAMES = TimeNames {
 #   DateFormat.parse("yyyy-MM-dd")   # => Ok(DateFormat { pattern: "yyyy-MM-dd" })
 #   DateFormat.parse("yyyy-QQ")      # => Error(PatternError { message: "...", position: 5 })
 let parse(pattern: String) -> Result<DateFormat, PatternError> do
-  match DateFormat.pieces(pattern) do
+  match pieces(pattern) do
     Ok(_) => return Ok(DateFormat { pattern: pattern })
     Error((index, message)) => return Error(PatternError { position: index, message: message })
   end
 end
-
-# Splits a pattern into its fields and its literal text. For a bad pattern
-# it returns the index of the first problem and a message.
-#
-# @param pattern [String] the pattern
-# @return [Result<[Piece], (Integer, String)>] the pieces, or the problem
-#
-# @example
-#   DateFormat.pieces("d MMM")   # => Ok([PatternField('d', 1), PatternText(" "), PatternField('M', 3)])
-pieces : String -> Result<[Piece], (Integer, String)>
-let pieces(pattern) = scanPattern(pattern.chars, 0, [])
 
 # Writes whichever of +date+, +time+ and +offset+ are given by a pattern,
 # with +names+. Returns +None+ for a bad pattern or when the
@@ -92,16 +77,24 @@ let pieces(pattern) = scanPattern(pattern.chars, 0, [])
 # @return [String?] the text, or +None+
 renderParts : DateFormat -> Date? -> Time? -> Duration? -> TimeNames -> String?
 let renderParts(format, date, time, offset, names) do
-  match DateFormat.pieces(format.pattern) do
+  match pieces(format.pattern) do
     Error(_) => return None
-    Ok(pieces) => do
-      let parts = pieces.map { |piece| renderPiece(piece, date, time, offset, names) }
+    Ok(found) => do
+      let parts = found.map { |piece| renderPiece(piece, date, time, offset, names) }
       return parts.all?(~set?) then Just(parts.map { |part| part.or("") }.join) else None
     end
   end
 end
 
 private do
+  # One piece of a pattern: a field letter written +width+ times, or text
+  # written as it stands.
+  type Piece = PatternField(Char, Integer) | PatternText(String)
+
+  # Splits a pattern into its fields and its literal text. For a bad
+  # pattern it returns the index of the first problem and a message.
+  let pieces(pattern: String) -> Result<[Piece], (Integer, String)> = scanPattern(pattern.chars, 0, [])
+
   # Letters are fields, a quote starts literal text, and anything else is
   # written as it stands.
   let scanPattern(chars: [Char], index: Integer, acc: [Piece]) -> Result<[Piece], (Integer, String)> do
