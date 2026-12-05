@@ -128,7 +128,7 @@ connect(Origin, Limits) ->
         Timeout -> connect_within(Origin, Timeout)
     end.
 connect_within({<<"http">>, Host, Port}, Timeout) ->
-    case gen_tcp:connect(binary_to_list(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], Timeout) of
+    case gen_tcp:connect(kex_intrinsic_net:host_address(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], Timeout) of
         {ok, Socket} -> {ok, {tcp, Socket}};
         {error, Reason} -> {error, native_error('Connect', Reason)}
     end;
@@ -139,7 +139,7 @@ connect_within({<<"https">>, Host, Port}, Timeout) ->
                {customize_hostname_check,
                 [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]},
                {versions, ['tlsv1.2', 'tlsv1.3']}, {alpn_advertised_protocols, [<<"http/1.1">>]}],
-    case ssl:connect(binary_to_list(Host), Port, Options, Timeout) of
+    case ssl:connect(kex_intrinsic_net:host_address(Host), Port, Options, Timeout) of
         {ok, Socket} -> {ok, {tls, Socket}};
         {error, Reason} -> {error, native_error('Connect', Reason)}
     end.
