@@ -6,6 +6,7 @@
 #include "discovery.hxx"
 
 #include "../common/string_utils.hxx"
+#include "../common/well_known.hxx"
 
 #include <algorithm>
 #include <cctype>
@@ -72,7 +73,7 @@ auto numberedSnakeCased(const std::string& part) -> std::string {
 // `web/mock_data.kex` as readily as `web/mockdata.kex`.
 auto sourcePaths(const std::string& moduleName) -> std::vector<std::filesystem::path> {
     std::vector<std::filesystem::path> paths{{}};
-    std::stringstream parts(moduleName);
+    std::stringstream parts(names::unmarked(moduleName));
     std::string part;
     while (std::getline(parts, part, '.')) {
         std::vector<std::string> spellings{lowered(part)};
@@ -138,31 +139,14 @@ auto inStandardLibrary(const std::string& path) -> bool {
     return false;
 }
 
-// A program's own file found ahead of a standard-library module's file (a
-// stray units.kex beside the entry, for `using Units.SI`). The stdlib's
-// wins: the runtimes used to load the program's file while the checker read
-// the stdlib's interface, so a program checked clean and failed when run, or
-// failed to parse a file it never meant to use. Every mode resolves here, so
-// they agree; the file is named once, as a warning.
-auto warnShadowed(const std::string& path, const std::string& moduleName) -> void {
-    static std::mutex warnedMutex;
-    static std::set<std::string> warned;
-    {
-        std::lock_guard lock(warnedMutex);
-        if (!warned.insert(path + '\x1f' + moduleName).second) {
-            return;
-        }
-    }
-    kex::diagnostics::printSemanticDiagnostic(
-        kex::semantic::makeDiagnostic(
-            kex::semantic::Diagnostic::Level::Warning,
-            kex::diag::Code::ModuleFileShadowsStandardLibrary,
-            SourceLocation{.file = shownPath(path), .line = 1, .column = 1},
-            {{"module", moduleName}}));
-}
-
+// A name the standard library has a file for, written UNMARKED, is the
+// stdlib's module even when a program file of that spelling comes first: the
+// stdlib's own `using Parsing` must not reach a program's parsing.kex, and a
+// program file that does not declare the module (spec/math.kex, a program of
+// its own) is not it. A program module that does declare it shadows the
+// stdlib's, but its users name it marked (src/module/shadowing.hxx), which
+// resolves among the program's roots alone.
 auto standardLibraryWins(const Resolution& program, Resolution stdlib) -> Resolution {
-    warnShadowed(program.path, stdlib.moduleName);
     stdlib.shadowedPaths.push_back(program.path);
     return stdlib;
 }
@@ -230,7 +214,13 @@ auto Resolver::resolveUncached(const std::string& moduleName, const std::string&
     for (const auto& candidateName : candidates(moduleName, currentModule)) {
         std::optional<Resolution> result;
         std::optional<Resolution> stdlibMatch;
+        // A program module that shadows a stdlib one (`Console~program`):
+        // only the program's own roots have it.
+        const bool programOwn = names::isShadowMarked(candidateName);
         for (const auto& root : m_roots) {
+            if (programOwn && inStandardLibrary(root)) {
+                continue;
+            }
             std::optional<std::string> matchedPath;
             bool enclosing = false;
             for (const auto& relative : sourcePaths(candidateName)) {
@@ -280,15 +270,14 @@ auto Resolver::resolveUncached(const std::string& moduleName, const std::string&
                 }
             }
         }
-        if (result && stdlibMatch) {
+        if (result && stdlibMatch && !programOwn) {
             return standardLibraryWins(*result, std::move(*stdlibMatch));
         }
         // Roots without the stdlib's (a check or a walker run, which read a
         // stdlib module through its interface): its file is not ours to return,
         // so the program's is not found and the caller takes the interface.
-        if (result && !inStandardLibrary(result->path) &&
+        if (result && !programOwn && !inStandardLibrary(result->path) &&
             standardLibraryHasFile(candidateName, m_roots)) {
-            warnShadowed(result->path, candidateName);
             return std::nullopt;
         }
         if (result) {

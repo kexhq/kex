@@ -3,6 +3,10 @@ spec/error_measure_power_overload.kex:8:26: [KEXET-0491]: Error, `^` expects arg
 ^ : Measure<Quantity.Length> -> 2 -> Measure<Quantity.Area>
 
 ^ : Measure<Quantity.Length> -> 3 -> Measure<Quantity.Volume>
+
+^ : Rational.Rational -> Integer -> Rational.Rational
+
+^ : Rational.Rational -> Rational.Rational -> Float
   |
 8 |   let fourth = 3.meter ^ 4
   |                          ^ this has type Integer

@@ -91,6 +91,8 @@ struct KexiExport {
     std::vector<std::string> requiredCapabilities;
     // The letters a call passes the types of (Signature::typeParameters).
     std::vector<std::string> typeParameters;
+    // The intrinsics calling it reaches (Signature::reachedIntrinsics).
+    std::vector<std::string> reachedIntrinsics;
 };
 
 struct KexiConstant {
@@ -136,6 +138,8 @@ struct KexiReceiverFunction {
     std::string implementation;
     // The capabilities calling it needs, as KexiExport::requiredCapabilities.
     std::vector<std::string> requiredCapabilities;
+    // As KexiExport::reachedIntrinsics.
+    std::vector<std::string> reachedIntrinsics;
     // The receiver's type argument bounds, for a function of a bounded
     // `make` (Signature::receiverBounds).
     std::vector<std::pair<std::size_t, std::string>> receiverBounds;

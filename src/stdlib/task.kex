@@ -14,15 +14,16 @@ type Task<A>
 
 # Running work in another process and collecting the answer.
 module Task do
-  # Suspends the calling process for +duration+. A negative duration counts as
-  # zero.
+  # Suspends the calling process for +duration+, a Duration, or Integer
+  # milliseconds. A negative duration counts as zero.
   #
-  # @param duration [Duration] how long to sleep
+  # @param duration [Duration | Integer] how long to sleep: a Duration, or
+  #   Integer milliseconds
   # @return [Void]
   #
   # @example
-  #   Task.sleep(500.millisecond)
-  sleep : Duration -> Void
+  #   Task.sleep(500)   # or Task.sleep(500.millisecond)
+  sleep : (Duration | Integer) -> Void
   foul sleep(duration) = Kex.Intrinsic.Task.sleep(duration)
 
   # Runs +f+ in a new process and returns a handle on its result.
@@ -73,17 +74,20 @@ make Task<X> do
   await :> Result<X, Any>
   let await = Kex.Intrinsic.Process.await(this, :infinity)
 
-  # Waits for the task's result, giving up after +timeout+ milliseconds.
+  # Waits for the task's result, giving up after +timeout+: a Duration, or
+  # Integer milliseconds.
   #
   # Returns +Error(:timeout)+ if the task has not finished in time. The task
   # keeps running.
   #
-  # @param timeout [Integer] how long to wait, in milliseconds
+  # @param timeout [Duration | Integer] how long to wait: a Duration, or
+  #   Integer milliseconds
   # @return [Result<X, Any>] the result or failure reason
   #
   # @example
   #   let t = Task.start do Task.sleep(2.second) end
-  #   t.await(100)   # => Error(:timeout)
-  await :> Integer -> Result<X, Any>
+  #   t.await(100)               # => Error(:timeout)
+  #   t.await(100.millisecond)   # the same, as a Duration
+  await :> (Duration | Integer) -> Result<X, Any>
   let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
 end

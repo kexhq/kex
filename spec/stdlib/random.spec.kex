@@ -98,7 +98,7 @@ describe("Random") do
       assert(unit >= 0.0 && unit < 1.0)
     }
     let bounded = Random.float(10.0..11.0)
-    assert(bounded >= 10.0 && bounded < 11.0)
+    assert(bounded >= 10.0 && bounded <= 11.0)
     let flip = Random.boolean
     assert(flip == true || flip == false)
     assert(Random.chance?(1.0))
@@ -129,10 +129,13 @@ describe("Random") do
   it "draws weights from a floating range and replays the sequence" do
     let initial = Random.seeded(42)
     let (weight, advanced) = initial.float(-1.0..1.0)
-    let (unit, expectedNext) = initial.float
-    Assert.equal(weight, -1.0 * (1.0 - unit) + unit)
+    let (replayed, expectedNext) = initial.float(-1.0..1.0)
+    let (_, unitNext) = initial.float
+    Assert.equal(weight, replayed)
+    Assert.equal(weight, 0.48312975754364684)
     Assert.equal(advanced, expectedNext)
-    assert(weight >= -1.0 && weight < 1.0)
+    Assert.equal(advanced, unitNext)
+    assert(weight >= -1.0 && weight <= 1.0)
   end
 
   it "draws seeded probabilities and advances at both endpoints" do
@@ -183,15 +186,26 @@ describe("Random") do
     Assert.equal(advanced, afterSecond)
   end
 
-  it "excludes the upper float bound even when scaling rounds upward" do
-    let (value, _) = Random.seeded(42).float(1.0..1.0000000000000002)
-    Assert.equal(value, 1.0)
-    let (negative, _) = Random.seeded(42).float(-1.0000000000000002..-1.0)
-    Assert.equal(negative, -1.0000000000000002)
+  it "includes both float bounds, as Ruby's rand(a..b) does" do
+    let draws = (1..2000).map do |seed|
+      let (value, _) = Random.seeded(seed).float(0.0..5.0e-324)
+      value
+    end
+    assert(draws.any? { |x| x == 0.0 })
+    assert(draws.any? { |x| x == 5.0e-324 })
+    let (single, advanced) = Random.seeded(42).float(1.0..1.0)
+    Assert.equal(single, 1.0)
+    assert(advanced != Random.seeded(42))
+  end
+
+  it "keeps the argument-less float below 1.0, as Ruby's rand does" do
+    let (unit, _) = Random.seeded(42).float
+    Assert.equal(unit, 0.7415648787718233)
+    assert(unit < 1.0)
   end
 
   it "supports a floating interval wider than the largest finite float" do
     let (value, _) = Random.seeded(42).float(-1.0e308..1.0e308)
-    assert(value >= -1.0e308 && value < 1.0e308)
+    assert(value >= -1.0e308 && value <= 1.0e308)
   end
 end

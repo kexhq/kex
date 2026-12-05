@@ -1,0 +1,10 @@
+# kex: check-only
+# `.module` follows only a module path (#857): a value has no module, and a
+# path that names no module is an error, not an Unknown that each backend
+# prints its own way.
+let xs = [1, 2]
+
+main do
+  IO.printLine(xs.module.name)
+  IO.printLine(Nowhere.module.name)
+end

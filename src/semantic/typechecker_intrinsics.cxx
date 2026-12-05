@@ -6,6 +6,7 @@
 #include "../ast/walk.hxx"
 #include "../common/mangle.hxx"
 #include "../common/source_name.hxx"
+#include "resolve_core.hxx"
 
 #include <functional>
 
@@ -352,6 +353,197 @@ auto TypeChecker::checkIs(const ast::Expr& expr, const ast::MethodCall& node) ->
         owner += (owner.empty() ? "" : ",") + type;
     }
     m_decidedCalls[&expr] = {CallKind::TypeTest, owner};
+    return Type::boolean();
+}
+
+// The module `written` names through a `using` in scope (`TLS` under `using
+// Net.Socket`, `S` under `using Net.Socket, as: S`), when exactly one does.
+auto TypeChecker::moduleThroughImports(
+    const std::string& written, const std::function<bool(const std::string&)>& isModule) const
+    -> std::optional<std::string> {
+    std::vector<std::string> candidates;
+    const auto consider = [&](const ImportSelection& import) {
+        if (import.alias) {
+            const auto& alias = *import.alias;
+            if (written == alias || written.starts_with(alias + ".")) {
+                const auto target = import.module + written.substr(alias.size());
+                if (isModule(target)) {
+                    candidates.push_back(target);
+                }
+            }
+            return;
+        }
+        const auto root = written.substr(0, written.find('.'));
+        const bool included = import.onlyNames.empty() ||
+                              std::find(import.onlyNames.begin(), import.onlyNames.end(), root) !=
+                                  import.onlyNames.end();
+        const bool excluded =
+            std::find(import.exceptNames.begin(), import.exceptNames.end(), root) !=
+            import.exceptNames.end();
+        if (included && !excluded && isModule(import.module + "." + written)) {
+            candidates.push_back(import.module + "." + written);
+        }
+    };
+    for (const auto& import : m_declarationImports) {
+        consider(import);
+    }
+    for (const auto& scope : m_importScopeStack) {
+        for (const auto& import : scope) {
+            consider(import);
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+    if (candidates.size() == 1) {
+        return candidates.front();
+    }
+    return std::nullopt;
+}
+
+// `X.module` (#857): the module `X` names, described. `module` is a keyword,
+// so the member is the language's, not a function any module declares, and it
+// follows only a module path: a value has no module.
+auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call)
+    -> TypePtr {
+    const auto written = call.receiver ? ast::writtenModulePath(*call.receiver) : std::nullopt;
+    // A module that holds only modules (`Net.HTTP.WebSocket`, its functions in
+    // `Net.HTTP.WebSocket.WebSocket`) is one too, though no table may list it
+    // on its own.
+    const auto isModule = [&](const std::string& path) {
+        if (m_localModules.contains(path) || m_importedModulePaths.contains(path) ||
+            (m_importedInterfaces &&
+             (m_importedInterfaces->modules.contains(path) ||
+              m_importedInterfaces->modules.contains(names::moduleAtom(path))))) {
+            return true;
+        }
+        const auto prefix = path + ".";
+        const auto parentOf = [&](const std::string& module) {
+            return module.starts_with(prefix) || module.starts_with(names::moduleAtom(prefix));
+        };
+        return std::any_of(m_localModules.begin(), m_localModules.end(), parentOf) ||
+               std::any_of(m_importedModulePaths.begin(), m_importedModulePaths.end(), parentOf) ||
+               (m_importedInterfaces &&
+                std::any_of(
+                    m_importedInterfaces->modules.begin(), m_importedInterfaces->modules.end(),
+                    [&](const auto& entry) { return parentOf(entry.first); }));
+    };
+    std::string resolved;
+    if (written) {
+        // A module the build has not loaded yet is loaded for it, as for a
+        // call into it.
+        m_referencedModules.insert(resolveModulePath(*written, ""));
+        if (auto nested = resolve_core::resolveInScopes(m_currentModulePath, *written, isModule)) {
+            resolved = *nested;
+        } else if (auto imported = moduleThroughImports(*written, isModule)) {
+            resolved = *imported;
+        } else if (const auto imported = resolveModulePath(*written, ""); isModule(imported)) {
+            resolved = imported;
+        } else if (isModule(*written)) {
+            resolved = *written;
+        }
+    }
+    for (const auto& arg : call.args) {
+        if (arg) {
+            inferExpr(*arg);
+        }
+    }
+    if (resolved.empty() || !call.args.empty() || !call.namedArgs.empty() || call.block) {
+        std::string name = written ? *written : std::string{};
+        if (name.empty() && call.receiver) {
+            if (const auto* identifier = std::get_if<ast::Identifier>(&call.receiver->kind)) {
+                name = identifier->name;
+            }
+        }
+        error(
+            diag::Code::ModuleMemberNeedsModule, expr.location,
+            {{"name", name.empty() ? std::string("this receiver") : name}});
+        return Type::unknown();
+    }
+    // Each segment of the path names a module, and no value is built for it.
+    for (const ast::Expr* segment = call.receiver.get(); segment;) {
+        const auto path = ast::writtenModulePath(*segment);
+        if (!path) {
+            break;
+        }
+        m_decidedCalls[segment] = {CallKind::ModuleReference, *path};
+        const auto* inner = std::get_if<ast::MethodCall>(&segment->kind);
+        segment = inner ? inner->receiver.get() : nullptr;
+    }
+    m_moduleInfoCalls[&call] = resolved;
+    m_decidedCalls[&expr] = {CallKind::Intrinsic, names::kModuleMember};
+    return Type::named(names::kModuleRecord);
+}
+
+// `info.supports?(:f)` (#856): whether the module `info` describes can run its
+// function `f` here. The atom names the function; on a literal `X.module` it
+// must be one of `X`'s public functions. The
+// receiver is a `Kex.Module`: written as `X.module`, or a name bound to one.
+// Anything else is no call of this form, and is checked as any other.
+auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
+    if (!call.receiver) {
+        return nullptr;
+    }
+    const auto* literal = std::get_if<ast::MethodCall>(&call.receiver->kind);
+    const bool literalModule = literal && literal->method == names::kModuleMember;
+    if (!literalModule) {
+        const auto* identifier = std::get_if<ast::Identifier>(&call.receiver->kind);
+        const auto bound = identifier ? lookupVar(identifier->name) : nullptr;
+        const auto* named = bound ? std::get_if<NamedType>(&resolve(bound)->kind) : nullptr;
+        if (!named || named->name != names::kModuleRecord) {
+            return nullptr;
+        }
+    }
+    inferExpr(*call.receiver);
+    const auto moduleFound =
+        literalModule ? m_moduleInfoCalls.find(literal) : m_moduleInfoCalls.end();
+    const std::string module =
+        moduleFound != m_moduleInfoCalls.end() ? moduleFound->second : std::string("the module");
+    // The function is named by a literal atom, `:connect`: plain data, as
+    // Erlang's function_exported/3 and Ruby's respond_to? take it, so nothing
+    // reads as a call. Only a literal can be checked against the module.
+    const auto* atom =
+        call.args.size() == 1 && call.namedArgs.empty() && !call.block && call.args.front()
+            ? std::get_if<ast::AtomLiteral>(&call.args.front()->kind)
+            : nullptr;
+    if (!atom) {
+        for (const auto& arg : call.args) {
+            if (arg) {
+                inferExpr(*arg);
+            }
+        }
+        error(diag::Code::SupportsNeedsFunctionName, expr.location, {{"module", module}});
+        return Type::boolean();
+    }
+    if (moduleFound != m_moduleInfoCalls.end()) {
+        const auto& path = moduleFound->second;
+        bool declared = m_localModules.contains(path) &&
+                        m_userSignatures.contains(kex::mangle::qualify(path, atom->name)) &&
+                        !m_privateFreeFunctions.contains(path + "\n" + atom->name);
+        if (!declared && m_importedInterfaces) {
+            auto imported = m_importedInterfaces->modules.find(path);
+            if (imported == m_importedInterfaces->modules.end()) {
+                imported = m_importedInterfaces->modules.find(names::moduleAtom(path));
+            }
+            if (imported != m_importedInterfaces->modules.end()) {
+                const auto& exports = imported->second.exports.get();
+                const auto function = exports.find(atom->name);
+                declared = function != exports.end() &&
+                           std::any_of(
+                               function->second.begin(), function->second.end(),
+                               [](const ImportedFunction& f) {
+                                   return !f.isConstructor && !f.isReceiverMethod;
+                               });
+            }
+        }
+        if (!declared) {
+            error(
+                diag::Code::SupportsUnknownFunction, call.args.front()->location,
+                {{"module", path}, {"name", atom->name}});
+            return Type::boolean();
+        }
+    }
+    m_supportsCalls[&call] = atom->name;
+    m_decidedCalls[&expr] = {CallKind::Intrinsic, names::kSupportsCall};
     return Type::boolean();
 }
 

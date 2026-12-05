@@ -1,4 +1,4 @@
-spec/error_module_used_as_value.kex:7:21: [KEXET-0526]: Error, `Math` is a module, not a value: call one of its functions, as in `Math.function(...)`
+spec/error_module_used_as_value.kex:7:21: [KEXET-0526]: Error, `Math` is a module, not a value: call one of its functions, as in `Math.function(...)`, or describe it with `Math.module`
   |
 7 |   IO.printLine(show(Math))
   |                     ^^^^
