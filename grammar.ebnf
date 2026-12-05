@@ -170,8 +170,22 @@ make_item
 (* ===== Serving Blocks ===== *)
 
 serving_def = SERVING make_target DO serving_body END ;
-serving_body = ( slot_def | function_def | type_annotation )* ;
-slot_def = FOUL? SLOT LOWER_IDENT function_clauses ;
+serving_body = ( slot_def | hook_def | function_def | type_annotation )* ;
+
+(* A `slot` makes its sender wait for the answer; an `async slot` does not,
+   and answers nothing. *)
+slot_def = FOUL? ASYNC? SLOT LOWER_IDENT function_clauses ;
+
+(* `starting` runs once before the first message, `stopping` once when the
+   server stops. *)
+hook_def = FOUL? ( STARTING | STOPPING ) function_clauses ;
+
+(* `async`, `starting` and `stopping` are contextual: they are keywords only
+   in a serving body, where they open the forms above, and ordinary names
+   everywhere else. *)
+ASYNC    = "async" ;
+STARTING = "starting" ;
+STOPPING = "stopping" ;
 
 (* ===== Functions ===== *)
 
@@ -224,7 +238,9 @@ param
 
 (* Type annotations: *)
 (*   :> means implicit This as first param — used inside make/serving blocks *)
-(*  ::> means implicit This and From — used by synchronous slots *)
+(*  ::> declares a slot: implicit This, plus the implicit `new`, `self` and,   *)
+(*      in a slot that answers later, `sender`. Modifiers (`async`, `foul`)  *)
+(*      go on the clauses, never on the declaration.                         *)
 (*      e.g. modulo :> This -> This  means  This -> This -> This *)
 (*   :  means full explicit signature — used at top level *)
 (*      e.g. element : String -> [String] -> Element *)
