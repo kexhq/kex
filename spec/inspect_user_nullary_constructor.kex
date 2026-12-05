@@ -1,0 +1,13 @@
+# A user type's nullary constructor inspects as written, `Right : Side`, on
+# both backends; BEAM used to show the bare atom `:Right : Atom` (kexhq/kex#843).
+# Everything goes through IO.inspect, so it all reaches the same stream in
+# order (mixing it with printLine interleaved differently on the backends).
+
+type Side = Left | Right
+
+main do
+  IO.inspect(Right)
+  IO.inspect(Right.inspected)
+  IO.inspect([Left, Right])
+  IO.inspect(Type.of(Right).name)
+end

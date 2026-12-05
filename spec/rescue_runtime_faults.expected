@@ -1,0 +1,13 @@
+rescued int: spec/rescue_runtime_faults.kex:27:31: runtime error: division by zero
+rescued float: spec/rescue_runtime_faults.kex:32:34: runtime error: division by zero
+rescued sqrt: Math.sqrt: undefined result (NaN)
+rescued modulo: spec/rescue_runtime_faults.kex:42:33: runtime error: modulo by zero
+rescued match: spec/rescue_runtime_faults.kex:47:5: runtime error: pattern mismatch — got None
+rescued overflow: spec/rescue_runtime_faults.kex:53:39: runtime error: Float multiplication: result overflowed (Infinity)
+5
+safeRatio rescued: spec/rescue_runtime_faults.kex:9:52: runtime error: division by zero
+-1
+4.0
+0.0
+[5, -1, 2]
+after: 7 7

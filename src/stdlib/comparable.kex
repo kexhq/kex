@@ -152,6 +152,26 @@ make String, implement: Comparable do
   end
 end
 
+# Characters order by codepoint.
+make Char, implement: Comparable do
+  # Compares this character with +other+ by codepoint, the order +<+ and +>+
+  # use.
+  #
+  # @param other [Char] the character to compare against
+  # @return [Ordering] how this character orders against +other+
+  #
+  # @example
+  #   'a'.compare('b')   # => Less
+  #   'k'.compare('k')   # => Equal
+  #   'z'.compare('A')   # => Greater
+  let compare(other: Char) -> Ordering do
+    return Less if this < other
+    return Greater if this > other
+
+    return Equal
+  end
+end
+
 # Binaries order byte by byte, and a binary orders before any longer one it
 # starts.
 make Binary, implement: Comparable do

@@ -1,0 +1,27 @@
+# kex: no-check
+# Unchecked, so `message` is chosen at run time by the receiver's
+# constructor. Several stdlib error types share constructor names with
+# different payloads: `ReadFailed` (the prelude's ReadError, nullary) and
+# `FS.ReadFailed(path, reason)`, `WriteFailed(reason)` and
+# `FS.WriteFailed(path, reason)`, `InvalidUtf8(at)` and
+# `FS.InvalidUtf8(path, at)`. And the prelude's `NumberParseError<T>` shares its
+# name with `Parsing.ParseError`. BEAM's dispatcher matched each tag at one
+# arity for every type and took the prelude's NumberParseError for Parsing's, so
+# these went to the wrong `message` or to none (kexhq/kex#843).
+
+using Errorable
+using Parsing
+
+let describe(e) = e.message
+
+main do
+  IO.printLine(describe(ReadFailed))
+  IO.printLine(describe(FS.ReadFailed("a.txt", FS.NotFound)))
+  IO.printLine(describe(WriteFailed("enospc")))
+  IO.printLine(describe(FS.WriteFailed("b.txt", FS.PermissionDenied)))
+  IO.printLine(describe(InvalidUtf8(3)))
+  IO.printLine(describe(FS.InvalidUtf8("c.bin", 9)))
+  IO.printLine(describe(NoDigits(2)))
+  IO.printLine(describe(Unexpected("x", 4)))
+  IO.printLine(NoDigits(2).message)
+end

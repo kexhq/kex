@@ -109,19 +109,19 @@ make Result<X, E> do
   let into(@Ok(x), f) = f(x)
 
   # Applies +f+ to this success and +other+'s, or returns the first error.
-  # This is +Applicable+'s +with+.
+  # This is +Applicable+'s +mapWith+.
   #
   # @param other [Result<Y, E>] the second result
   # @param f [X -> Y -> Z] combines the two values
   # @return [Result<Z, E>] +Ok+ the combined value, or the first +Error+
   #
   # @example
-  #   Ok(1).with(Ok(2)) { |a, b| a + b }           # => Ok(3)
-  #   Ok(1).with(Error("no")) { |a, b| a + b }     # => Error("no")
-  with :> Result<Y, E> -> (X -> Y -> Z) -> Result<Z, E>
-  let with(@Error(e), _, _) = Error(e)
-  let with(@Ok(_), Error(e), _) = Error(e)
-  let with(@Ok(a), Ok(b), f) = Ok(f(a, b))
+  #   Ok(1).mapWith(Ok(2)) { |a, b| a + b }           # => Ok(3)
+  #   Ok(1).mapWith(Error("no")) { |a, b| a + b }     # => Error("no")
+  mapWith :> Result<Y, E> -> (X -> Y -> Z) -> Result<Z, E>
+  let mapWith(@Error(e), _, _) = Error(e)
+  let mapWith(@Ok(_), Error(e), _) = Error(e)
+  let mapWith(@Ok(a), Ok(b), f) = Ok(f(a, b))
 
   # Converts the result to an +Optional+, dropping the error.
   #
@@ -131,17 +131,27 @@ make Result<X, E> do
   # @return [X?] +Just+ of the +Ok+ value, or +None+
   #
   # @example
-  #   Ok(42).optional          # => Just(42)
-  #   Error("oops").optional   # => None
+  #   Ok(42).to(Optional)          # => Just(42)
+  #   Error("oops").to(Optional)   # => None
   #
   # @example Keeping only the values that parsed
   #   ["1", "x", "3"]
-  #     .map { |s| Integer.parse(s).optional }
+  #     .map { |s| Integer.parse(s).to(Optional) }
   #     .filter(~set?)
   #     .map { |o| o.or(0) }    # => [1, 3]
-  optional :> X?
-  let optional(@Ok(x)) = Just(x)
-  let optional(@Error(_)) = None
+  let to(@Ok(x), Optional) -> X? = Just(x)
+  let to(@Error(_), Optional) -> X? = None
+
+  # Renders the result as text, as +Showable+ does for any value: the +Ok+
+  # value as itself, an +Error+ as written. Declared here so that this
+  # block's +to(Optional)+ does not take the call.
+  #
+  # @return [String?] the text, always +Just+
+  #
+  # @example
+  #   Ok(42).to(String)   # => Just("42")
+  let to(@Ok(x), String) -> String? = Just(Ok(x).showValue)
+  let to(@Error(e), String) -> String? = Just(Error(e).showValue)
 
   # Applies +f+ to the error and leaves a success alone; +map+ for the error
   # side.
@@ -157,7 +167,7 @@ make Result<X, E> do
   let mapError(@Error(e), f) = Error(f(e))
 
   # Returns the error wrapped in +Just+, or +None+ for a success; the
-  # counterpart of +optional+.
+  # counterpart of +to(Optional)+.
   #
   # @return [E?] the error, or +None+
   #

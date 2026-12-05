@@ -7,7 +7,7 @@
 #
 #   main do
 #     IO.print("name? ")
-#     let name = IO.getLine.or("world")
+#     let name = IO.readLine.try.or("world")
 #     IO.printLine("hello, ${name.trim}")
 #   end
 capability IO do
@@ -47,7 +47,7 @@ capability IO do
   #
   # @example A prompt the answer is typed next to
   #   IO.print("continue? [y/N] ")
-  #   let answer = IO.getLine.or("n")
+  #   let answer = IO.readLine.try.or("n")
   print : Showable -> Void
   foul print(msg: Showable) = Kex.Intrinsic.IO.print(msg.showValue)
   foul print = Kex.Intrinsic.IO.print("")
@@ -85,30 +85,14 @@ capability IO do
 
   # Reads one line from stdin, without its line ending.
   #
-  # Returns +None+ at the end of the input and also when the read fails,
-  # which is usually what interactive code wants. Use +IO.readLine+ to tell
-  # the two apart. Same as +IO.in.getLine+.
-  #
-  # @return [String?] the line, or +None+ at end of input or on failure
-  #
-  # @example Reading an answer with a default
-  #   let answer = IO.getLine.or("")
-  getLine : String?
-  foul getLine do
-    match Kex.Intrinsic.FileHandle.readLine(Kex.Intrinsic.IO.stdin) do
-      Ok(value) => return value
-      Error(_) => return None
-    end
-  end
-
-  # Reads one line from stdin, without its line ending, and reports a failed
-  # read as an error.
-  #
   # Returns +Ok(None)+ at the end of the input, and an +Error+ only when the
   # input cannot be read as text. Same as +IO.in.readLine+.
   #
   # @return [Result<String?, ReadError>] the line, +Ok(None)+ at end of input,
   #   or why it could not be read
+  #
+  # @example Reading an answer with a default, at the end of input or not
+  #   let answer = IO.readLine.try.or("")
   #
   # @example Copying stdin to stdout line by line
   #   foul echoAll -> Void do
@@ -126,20 +110,17 @@ capability IO do
 
   # Reads one character from stdin, as a one-character +String+.
   #
-  # Same as +IO.in.getChar+.
+  # Returns +Ok(None)+ at the end of the input, and an +Error+ when the read
+  # fails. Same as +IO.in.readChar+.
   #
-  # @return [String?] the character, or +None+ at end of input or on failure
+  # @return [Result<String?, ReadError>] the character, +Ok(None)+ at end of
+  #   input, or why it could not be read
   #
   # @example
-  #   let key = IO.getChar.or("")
+  #   let key = IO.readChar.try.or("")
   #   IO.printLine("you pressed ${key}")
-  getChar : String?
-  foul getChar do
-    match Kex.Intrinsic.FileHandle.getChar(Kex.Intrinsic.IO.stdin) do
-      Ok(value) => return value
-      Error(_) => return None
-    end
-  end
+  readChar : Result<String?, ReadError>
+  foul readChar = Kex.Intrinsic.FileHandle.readChar(Kex.Intrinsic.IO.stdin)
 
   # Writes +msg+ to stderr followed by a newline.
   #
@@ -197,14 +178,14 @@ capability IO do
   error : FileHandle<CannotRead, CanWrite>
   let error = Kex.Intrinsic.IO.stderr
 
-  # Standard input, as a handle: where +IO.getLine+, +IO.readLine+ and
-  # +IO.getChar+ read from.
+  # Standard input, as a handle: where +IO.readLine+ and +IO.readChar+ read
+  # from.
   #
   # @return [FileHandle<CanRead, CannotWrite>] standard input, as a +Readable+
   #
   # @example One function for reading a file or a pipe
-  #   foul firstLine(source: Readable) -> String do
-  #     source.getLine.or("(empty)")
+  #   foul firstLine(source: Readable) -> Result<String, ReadError> do
+  #     source.readLine.try.or("(empty)")
   #   end
   #
   #   firstLine(IO.in)

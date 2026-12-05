@@ -971,16 +971,19 @@ auto lowerProgram(
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
                         if (node) {
                             std::vector<std::string> tags;
+                            const auto identity = L.identityOf("", node->name);
                             if (auto constructors = kex::typeConstructors(*node)) {
                                 for (const auto& constructor : *constructors) {
                                     tags.push_back(constructor.name);
+                                    L.typeVariantArity[{identity, constructor.name}] =
+                                        static_cast<int>(constructor.arity);
                                     if (constructor.arity == 0) {
                                         L.nullaryVariantTags.insert(constructor.name);
                                     }
                                 }
                             }
                             if (!tags.empty()) {
-                                L.typeVariantTags[L.identityOf("", node->name)] = std::move(tags);
+                                L.typeVariantTags[identity] = std::move(tags);
                             }
                         }
                     }
@@ -1053,6 +1056,7 @@ auto lowerProgram(
                                     return;
                                 }
                                 std::vector<std::string> tags;
+                                const auto identity = L.identityOf(m.name, td->name);
                                 for (const auto& variant : *td->variants) {
                                     auto tag = ast::dispatchNameOf(variant);
                                     if (tag.empty()) {
@@ -1061,11 +1065,16 @@ auto lowerProgram(
                                     tags.push_back(tag);
                                     if (std::holds_alternative<ast::TypeName>(variant->kind)) {
                                         L.nullaryVariantTags.insert(tag);
+                                        L.typeVariantArity[{identity, tag}] = 0;
+                                    } else if (
+                                        auto* generic =
+                                            std::get_if<ast::GenericType>(&variant->kind)) {
+                                        L.typeVariantArity[{identity, tag}] =
+                                            static_cast<int>(generic->args.size());
                                     }
                                 }
                                 if (!tags.empty()) {
-                                    L.typeVariantTags[L.identityOf(m.name, td->name)] =
-                                        std::move(tags);
+                                    L.typeVariantTags[identity] = std::move(tags);
                                 }
                             };
                             for (const auto& bi : m.body) {
@@ -1330,6 +1339,19 @@ auto lowerProgram(
                 def.clauses.push_back(std::move(fallback));
             }
             mod.functions.push_back(std::move(def));
+            // A name only this owner answers for has no collision dispatcher
+            // to route the bare `name/arity` to `name/Owner`, yet a call from
+            // another module names the bare function: String's
+            // `split(sep, limit: Integer)` and `split(sep, trim: Bool)` left
+            // `kex_prelude:split/3` undefined. Give the bare name the same
+            // dispatcher.
+            const bool bareTaken =
+                std::any_of(mod.functions.begin(), mod.functions.end(), [&](const FunDef& fn) {
+                    return fn.name == name && fn.arity == dispatchArity;
+                });
+            if (!L.collidingMethods.count(name) && !bareTaken) {
+                mod.functions.push_back(L.makeArgumentDispatcher(name, dispatchArity, dispatched));
+            }
             continue;
         }
         std::string fallbackModule;

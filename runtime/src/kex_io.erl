@@ -190,7 +190,7 @@ print_error_binary(Bin) when is_binary(Bin) ->
         false -> io:put_chars(standard_error, Bin), 'Kex.Unit'
     end.
 
-%% IO.getLine — read a line from stdin.
+%% IO.readLine — read a line from stdin.
 %% Both answer `String?` — `{'Just', Bin}` or `'None'` at end of input — as
 %% io.kex has always declared. They used to answer the line ITSELF, tagging
 %% only `None`, so the type was really `String | None`: `match ... Just(x)`
@@ -606,6 +606,10 @@ inspect_string({'FileHandle', _Device, Path}) ->
     "<FileHandle: " ++ inspect_string(Path) ++ ">";
 inspect_string({'Binary', Bin}) when is_binary(Bin) ->
     "#Binary<" ++ integer_to_list(byte_size(Bin)) ++ " bytes>";
+%% A Rational inspects as `n/d`, as its inspectValue does, nested in another
+%% value too; the walker does the same (Value::inspect).
+inspect_string({'Rational.Rational', N, D}) when is_integer(N), is_integer(D) ->
+    integer_to_list(N) ++ "/" ++ integer_to_list(D);
 inspect_string({'MockFileHandle', Path}) ->
     "<FileHandle: " ++ inspect_string(Path) ++ ">";
 %% Credential-bearing networking values stay redacted even when a selective

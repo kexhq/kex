@@ -1,5 +1,5 @@
 -module(kex_intrinsic_kex).
--export([backend/0, 'featureHas?'/1, 'featureList'/0, inspect/1, inspect/2, show/1, kind/1,
+-export([backend/0, inspect/1, inspect/2, show/1, kind/1,
          version/0, versionPreRelease/0, hash/1]).
 
 %% Defined by erlc from CMake (see CMakeLists.txt) so this reports the same
@@ -35,12 +35,6 @@ version() ->
 versionPreRelease() -> list_to_binary(?KEX_VERSION_PRERELEASE).
 
 backend() -> 'Beam'.
-
-'featureHas?'(Feature) ->
-    lists:member(Feature, 'featureList'()).
-
-'featureList'() ->
-    ['FileSystem', 'ExternalPrograms'].
 
 %% inspect(Value) -> String — pretty-printed representation.
 %%

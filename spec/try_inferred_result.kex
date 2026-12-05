@@ -20,7 +20,7 @@ main do
   let initialOf: String? = initial(["ada"])
   IO.printLine(initialOf == Just("ADA"))
   IO.printLine(initial([]) == None)
-  let following: Integer or! ParseError = nextOf("41")
+  let following: Integer or! NumberParseError<Integer> = nextOf("41")
   IO.printLine(following == Ok(42))
   IO.printLine(nextOf("x").ok?)
   IO.printLine(twice("2") == Ok(4))

@@ -1,14 +1,15 @@
-// A program's own file cannot replace a standard-library module.
+// A program's own module file named like a standard-library module shadows
+// the stdlib's module in that program (kexhq/kex#840): lib/parsing.kex
+// declaring `module Parsing` is the program's `Parsing`, in every mode, while
+// the stdlib's own code (JSON, written with the stdlib's Parsing) keeps the
+// stdlib's. A file that only happens to have a stdlib module's name, without
+// declaring that module (a program of its own, or a stray file in an older
+// syntax), is not that module: the stdlib's is used and the file is never
+// read.
 //
-// A stray `units.kex` beside the entry answered `using Units.SI` ahead of the
-// standard library's file. The runtimes loaded it while the checker read the
-// stdlib's interface, so `-C` passed and the run failed; a stray file in an
-// older syntax failed to parse with nothing pointing at the stdlib. Every
-// mode now takes the stdlib's module and names the file it skipped.
-//
-// The case needs files beside the entry, so it drives the real binary in a
-// directory of its own rather than living in spec/, where the stray file
-// would shadow the module for every other spec.
+// The cases need files beside the entry, so they drive the real binary in a
+// directory of their own rather than living in spec/, where such a file would
+// shadow the module for every other spec.
 #include "test.hxx"
 #include <cstdlib>
 #include <filesystem>
@@ -70,21 +71,52 @@ auto has(const std::string& text, const std::string& part) -> bool {
     return text.find(part) != std::string::npos;
 }
 
-constexpr const char* kEntry = R"KEX(using Units.SI
+// An opt-in module of the program's own, beside the stdlib's JSON, which is
+// written with the stdlib's Parsing.
+constexpr const char* kOwnParsing = R"KEX(module Parsing
+
+let greeting = "own parsing"
+)KEX";
+
+constexpr const char* kParsingEntry = R"KEX(using Parsing
 
 main do
-  IO.printLine(5.kilometer.to(String))
+  IO.printLine(greeting)
+  IO.printLine(Parsing.greeting)
+  IO.printLine(JSON.parse("[1, 2]").map { |value| value.inspected }.or("bad"))
 end
 )KEX";
 
-// A valid module of the program's own, answering `using Units.SI` through
-// its enclosing `Units`.
-constexpr const char* kValidStray = R"KEX(module Units.SI
+// A prelude module of the program's own, named qualified with no `using`.
+constexpr const char* kOwnConsole = R"KEX(module Console
 
-let meter = 1
+let label = "own console"
 )KEX";
 
-// The same file in an older syntax: `->` in a match clause.
+constexpr const char* kConsoleEntry = R"KEX(main do
+  IO.printLine(Console.label)
+end
+)KEX";
+
+constexpr const char* kConsoleMissEntry = R"KEX(main do
+  IO.printLine(Console.enabled?.to(String))
+end
+)KEX";
+
+// A program named like a stdlib module, declaring no module.
+constexpr const char* kStrayProgram = R"KEX(main do
+  IO.printLine("stray")
+end
+)KEX";
+
+constexpr const char* kMathEntry = R"KEX(main do
+  IO.printLine(Math.sqrt(16.0).to(String))
+end
+)KEX";
+
+// A file in an older syntax (`->` in a match clause) whose header names
+// another module than its path: not the program's `Units`, so `using
+// Units.SI` is the stdlib's.
 constexpr const char* kBrokenStray = R"KEX(module Units.SI
 
 let f(x) = match x do
@@ -92,34 +124,70 @@ let f(x) = match x do
 end
 )KEX";
 
+constexpr const char* kUnitsEntry = R"KEX(using Units.SI
+
+main do
+  IO.printLine(5.kilometer.to(String))
+end
+)KEX";
+
 } // namespace
 
 int main() {
-    const auto valid = makeProject("units.kex", kValidStray, kEntry);
-    const auto broken = makeProject("units.kex", kBrokenStray, kEntry);
+    const auto parsing = makeProject("parsing.kex", kOwnParsing, kParsingEntry);
+    const auto console = makeProject("console.kex", kOwnConsole, kConsoleEntry);
+    const auto consoleMiss = makeProject("console.kex", kOwnConsole, kConsoleMissEntry);
+    const auto math = makeProject("math.kex", kStrayProgram, kMathEntry);
+    const auto broken = makeProject("units.kex", kBrokenStray, kUnitsEntry);
     const auto own = makeProject(
         "geometry.kex", "module Geometry\n\nlet square(n: Integer) -> Integer = n * n\n",
         "using Geometry\n\nmain do\n  IO.printLine(square(4).to(String))\nend\n");
 
-    describe("a file that takes a standard-library module's name", [&]() {
-        for (const auto* mode : {"-C", "-R", "-r"}) {
-            it(std::string("loses to the standard library in ") + mode, [&, mode]() {
-                const auto result = run(*valid, mode);
+    describe("a module file of the program's own with a stdlib module's name", [&]() {
+        for (const auto* mode : {"-R", "-r"}) {
+            it(std::string("shadows an opt-in module, beside the stdlib's own use of it, in ") +
+                   mode,
+               [&, mode]() {
+                   const auto result = run(*parsing, mode);
+                   assertEqual(result.exitCode, 0, result.output);
+                   assertEqual(
+                       result.output, std::string("own parsing\nown parsing\n[1, 2]\n"),
+                       result.output);
+               });
+            it(std::string("shadows a prelude module in ") + mode, [&, mode]() {
+                const auto result = run(*console, mode);
                 assertEqual(result.exitCode, 0, result.output);
-                assertTrue(has(result.output, "KEXWM-0002"), result.output);
-                assertTrue(has(result.output, "units.kex"), result.output);
-                assertTrue(has(result.output, "not loaded for `Units.SI`"), result.output);
-                assertFalse(has(result.output, "kilometer"), result.output);
+                assertEqual(result.output, std::string("own console\n"), result.output);
             });
         }
-
-        for (const auto* mode : {"-C", "-R", "-r"}) {
-            it(std::string("is not parsed in ") + mode, [&, mode]() {
-                const auto result = run(*broken, mode);
+        it("checks clean in -C", [&]() {
+            for (const auto& project : {parsing, console}) {
+                const auto result = run(*project, "-C");
                 assertEqual(result.exitCode, 0, result.output);
-                assertTrue(has(result.output, "KEXWM-0002"), result.output);
-                assertFalse(has(result.output, "expected '=>'"), result.output);
+            }
+        });
+        it("does not reach the stdlib's functions through the program's module", [&]() {
+            const auto result = run(*consoleMiss, "-C");
+            assertEqual(result.exitCode, 1, result.output);
+            assertTrue(has(result.output, "enabled?"), result.output);
+            assertFalse(has(result.output, "~program"), result.output);
+        });
+    });
+
+    describe("a file that only has a stdlib module's name", [&]() {
+        for (const auto* mode : {"-C", "-R", "-r"}) {
+            it(std::string("is not the module, when it declares none, in ") + mode, [&, mode]() {
+                const auto result = run(*math, mode);
+                assertEqual(result.exitCode, 0, result.output);
+                assertFalse(has(result.output, "stray"), result.output);
             });
+            it(std::string("is not parsed when it declares another module, in ") + mode,
+               [&, mode]() {
+                   const auto result = run(*broken, mode);
+                   assertEqual(result.exitCode, 0, result.output);
+                   assertFalse(has(result.output, "expected '=>'"), result.output);
+                   assertFalse(has(result.output, "kilometer"), result.output);
+               });
         }
     });
 

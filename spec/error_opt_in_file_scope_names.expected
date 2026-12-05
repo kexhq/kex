@@ -1,4 +1,4 @@
-spec/error_opt_in_file_scope_names.kex:7:13: [KEXET-0154]: Error, undefined constructor or type: `OptionKind`. `OptionParser.OptionKind` is not imported here
+spec/error_opt_in_file_scope_names.kex:7:13: [KEXET-0534]: Error, undefined constructor or type: `OptionKind`. Did you mean `OptionParser.OptionKind`? Write that, or add `using OptionParser` to name it bare
   |
 7 | let kind(x: OptionKind) -> String = match x do
   |             ^^^^^^^^^^

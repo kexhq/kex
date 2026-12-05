@@ -4,7 +4,7 @@
 %% representation); the typed string stdlib lives in the Kex prelude
 %% (src/stdlib/string.kex). Receiver is the first argument.
 -module(kex_intrinsic_string).
--export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
+-export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, split/4, graphemes/1, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
           byteSize/1]).
@@ -139,8 +139,9 @@ fromCodepoint(Value)
     {'Just', unicode:characters_to_binary([Value])};
 fromCodepoint(_) -> 'None'.
 
-%% split/1 — Ruby's bare `split`: the runs of non-whitespace, where
-%% whitespace is what `Char.space?` and `trim` call it. No empty fields.
+%% split/1 — a bare `split` answers the words: the runs of non-whitespace,
+%% where whitespace is what `Char.space?` and `trim` call it. No empty fields
+%% (Ruby's and Elixir's bare split agree on this).
 split(S) -> [unicode:characters_to_binary(W) || W <- words(unicode:characters_to_list(S))].
 
 words(Cps) ->
@@ -151,20 +152,22 @@ words(Cps) ->
             [Word | words(Tail)]
     end.
 
-%% split/2 and split/3 follow Ruby, for a String separator as for a Regex:
-%% "" gives no fields, trailing empty fields are dropped unless Limit is
-%% non-zero, and a positive Limit caps the field count, leaving the rest of
-%% the string unsplit in the last field.
+%% split/2..4 keep every field, as Elixir's String.split does, for a String
+%% separator as for a Regex: "" is one empty field and "a,b,," ends in two.
+%% A positive Limit caps the field count, leaving the rest of the string
+%% unsplit in the last field; zero or negative means no cap. Trim drops every
+%% empty field, and a dropped field does not count toward Limit.
 %% A Regex separator dispatches to the regex engine, so `str.split(re)` and
 %% `str.split(",")` share one UFCS name — mirroring the same branch in
 %% src/interpreter/stdlib/string.cxx. Constructing a Regex needs `using Regex`,
 %% so that clause is unreachable without it.
-split(S, Sep) -> split(S, Sep, 0).
+split(S, Sep) -> split(S, Sep, 0, false).
 
-split(S, {'Regex.Regex', _} = Regex, Limit) -> kex_intrinsic_regex:split(S, Regex, Limit);
-split(<<>>, _Sep, _Limit) -> [];
+split(S, Sep, Limit) -> split(S, Sep, Limit, false).
+
+split(S, {'Regex.Regex', _} = Regex, Limit, Trim) -> kex_intrinsic_regex:split(S, Regex, Limit, Trim);
 %% An empty separator is the string form of `.chars`: one field per character.
-split(S, <<>>, Limit) ->
+split(S, <<>>, Limit, _Trim) ->
     Chars = [<<C/utf8>> || C <- unicode:characters_to_list(S)],
     case Limit > 0 andalso length(Chars) > Limit of
         true ->
@@ -176,19 +179,25 @@ split(S, <<>>, Limit) ->
 %% grapheme clusters, so a combining mark or the `\r` of a `\r\n` pair hid a
 %% separator the walker found. Both sides are valid UTF-8, so a byte match
 %% can only start and end on codepoint boundaries.
-split(S, Sep, Limit) when Limit > 0 -> split_capped(S, Sep, Limit);
-split(S, Sep, 0) -> drop_trailing_empty(binary:split(S, Sep, [global]));
-split(S, Sep, _Negative) -> binary:split(S, Sep, [global]).
+split(S, Sep, Limit, Trim) when Limit > 0 -> split_capped(S, Sep, Limit, Trim, []);
+split(S, Sep, _NoLimit, false) -> binary:split(S, Sep, [global]);
+split(S, Sep, _NoLimit, true) -> [F || F <- binary:split(S, Sep, [global]), F =/= <<>>].
 
-split_capped(S, _Sep, 1) -> [S];
-split_capped(S, Sep, Limit) ->
+split_capped(S, _Sep, Limit, Trim, Acc) when length(Acc) >= Limit - 1 ->
+    lists:reverse(keep_field(S, Trim, Acc));
+split_capped(S, Sep, Limit, Trim, Acc) ->
     case binary:split(S, Sep) of
-        [Field, Rest] -> [Field | split_capped(Rest, Sep, Limit - 1)];
-        Whole -> Whole
+        [Field, Rest] -> split_capped(Rest, Sep, Limit, Trim, keep_field(Field, Trim, Acc));
+        [Whole] -> lists:reverse(keep_field(Whole, Trim, Acc))
     end.
 
-drop_trailing_empty(Fields) ->
-    lists:reverse(lists:dropwhile(fun(F) -> F =:= <<>> end, lists:reverse(Fields))).
+keep_field(<<>>, true, Acc) -> Acc;
+keep_field(Field, _Trim, Acc) -> [Field | Acc].
+
+%% graphemes/1 — the extended grapheme clusters (Unicode UAX #29), each as a
+%% String: `"e\x{301}"` and `"\r\n"` are one cluster each. The one String
+%% function that does not work on codepoints; `graphemeCount` is its count.
+graphemes(S) -> [unicode:characters_to_binary([G]) || G <- string:to_graphemes(S)].
 
 %% Global literal replacement. Empty pattern follows Ruby's boundary
 %% semantics: "abc".replace("", "-") => "-a-b-c-".

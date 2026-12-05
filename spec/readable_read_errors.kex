@@ -1,0 +1,34 @@
+# Line and character reads keep their read errors (kexhq/kex#853, decided
+# 2026-12-04). `readLine` and `readChar` answer `Ok(Just(...))` for what they
+# read, `Ok(None)` at the end of the input and `Error(...)` when the read
+# failed, as `get` does; the old `getLine` / `getChar` folded the failure into
+# the `None` that also meant the end. Both backends answer alike.
+
+using FS
+
+foul show(result: Result<String?, ReadError>) -> String = result.inspectValue(false)
+
+main do
+  let path = "${FS.Directory.current}/.kex_spec_readable_read_errors.txt"
+  FS.File.write(path, "ab\nc")
+
+  let reader = FS.File.open(path, Read).try
+  IO.printLine("readLine: ${show(reader.readLine)}")
+  IO.printLine("readChar: ${show(reader.readChar)}")
+  IO.printLine("readLine at the end: ${show(reader.readLine)}")
+  IO.printLine("readChar at the end: ${show(reader.readChar)}")
+
+  # A closed handle is still typed readable, so its reads fail at run time.
+  reader.close
+  IO.printLine("readLine when closed: ${show(reader.readLine)}")
+  IO.printLine("readChar when closed: ${show(reader.readChar)}")
+
+  # Bytes that are not UTF-8 are an error too, with the offset of the bad byte.
+  FS.File.writeBytes(path, Binary.fromBytes([97, 255, 10, 255])).try
+  let bad = FS.File.open(path, Read).try
+  IO.printLine("readLine on bad bytes: ${show(bad.readLine)}")
+  IO.printLine("readChar on a bad byte: ${show(bad.readChar)}")
+  bad.close
+
+  FS.File.delete(path)
+end

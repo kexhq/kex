@@ -728,8 +728,14 @@ auto Lowering::makeDispatcher(
         if (vt != typeVariantTags.end() && !vt->second.empty()) {
             for (const auto& tag : vt->second) {
                 MatchClause mc;
+                // This type's own arity for the tag, when known: another type
+                // may declare the same constructor name with another payload.
+                const auto own = typeVariantArity.find({ty, tag});
+                const bool nullary = own != typeVariantArity.end()
+                                         ? own->second == 0
+                                         : nullaryVariantTags.count(tag) > 0;
                 // Nullary variant (no payload) → bare atom on BEAM.
-                if (nullaryVariantTags.count(tag)) {
+                if (nullary) {
                     auto pat = atomPattern(tag);
                     mc.patterns.push_back(std::move(pat));
                 } else {
@@ -742,7 +748,9 @@ auto Lowering::makeDispatcher(
                     auto tagPat = atomPattern(tag);
                     pat->args.push_back(std::move(tagPat));
                     const auto fields =
-                        variantArity.count(tag) ? std::max(1, variantArity.at(tag)) : 1;
+                        own != typeVariantArity.end()
+                            ? std::max(1, own->second)
+                            : (variantArity.count(tag) ? std::max(1, variantArity.at(tag)) : 1);
                     for (int field = 0; field < fields; ++field) {
                         auto wild = std::make_unique<Pattern>();
                         wild->kind = PatKind::Wild;

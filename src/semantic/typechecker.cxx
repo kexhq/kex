@@ -1212,8 +1212,13 @@ auto TypeChecker::reportUnknownMethods() -> void {
                 // `headers.set("a", "b")` all checked clean and then died at
                 // runtime with "Undefined method" (rodolfo docs/kex-issues.md
                 // #5). A module the call's own imports bring in still
-                // suppresses — and so does a prelude one, which needs no import.
-                if (!moduleInReach(moduleName, name)) {
+                // suppresses — and so does the file-level prelude, whose
+                // functions are named bare. Not another automatically imported
+                // module (Assert, Process): its functions are named through it
+                // (`Assert.ok(r)`), never on a receiver, so its `ok` let
+                // `Float.parse(s).ok` check clean and fail on both backends.
+                if (!moduleName.empty() && moduleName != kFileLevelPreludeModule &&
+                    !importedHere(moduleName, name)) {
                     continue;
                 }
                 if (module.exports.count(name)) {
@@ -1967,6 +1972,13 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
     const auto exportsMember = [&](const std::string& module) {
         if (m_localModules.contains(module) &&
             m_userSignatures.contains(kex::mangle::qualify(module, member))) {
+            return true;
+        }
+        // A constructor too: `Signal.Red =>` inside `module Lights`, beside
+        // its `module Signal`, is `Lights.Signal.Red`.
+        if (const auto constructors = m_moduleConstructors.find(module);
+            m_localModules.contains(module) && constructors != m_moduleConstructors.end() &&
+            constructors->second.contains(member)) {
             return true;
         }
         if (!m_importedInterfaces) {
@@ -5012,6 +5024,11 @@ auto TypeChecker::checkPatternMatrix(
         }
         return std::nullopt;
     };
+    // An arm's own `{ name: "root" }`, its type left to the subject's: set
+    // for each arm below when the subject is one record type, so the arm is
+    // read as that record's. A pattern nested in it names no subject.
+    const ast::Pattern* armStructuralRecord = nullptr;
+    std::string armRecordName;
     std::function<std::optional<Space>(const ast::Pattern&)> spaceOf =
         [&](const ast::Pattern& pattern) -> std::optional<Space> {
         return std::visit(
@@ -5096,12 +5113,14 @@ auto TypeChecker::checkPatternMatrix(
                     }
                     return tail;
                 } else if constexpr (std::is_same_v<T, ast::RecordPattern>) {
-                    const auto fields =
-                        kind.typeName.empty() ? std::nullopt : fieldsOf(kind.typeName);
+                    const auto& typeName = kind.typeName.empty() && &pattern == armStructuralRecord
+                                               ? armRecordName
+                                               : kind.typeName;
+                    const auto fields = typeName.empty() ? std::nullopt : fieldsOf(typeName);
                     if (!fields) {
                         return std::nullopt;
                     }
-                    Space space{record + kind.typeName, std::vector<Space>(fields->size())};
+                    Space space{record + typeName, std::vector<Space>(fields->size())};
                     for (const auto& field : kind.fields) {
                         const auto at = std::find(fields->begin(), fields->end(), field.name);
                         if (at == fields->end()) {
@@ -5175,6 +5194,11 @@ auto TypeChecker::checkPatternMatrix(
                 resolveRecordName(named->typeName) != subjectRecord) {
                 rows.push_back({Space{literal + named->typeName + "{}", {}}});
                 continue;
+            }
+            if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
+                structural && structural->typeName.empty() && !subjectRecord.empty()) {
+                armStructuralRecord = pattern.get();
+                armRecordName = subjectRecord;
             }
             auto space = spaceOf(*pattern);
             if (!space) {
@@ -5428,8 +5452,8 @@ auto TypeChecker::resolveTypeExpr(
             // (docs/typechecker-hm-plan.md §8.1, fix 3). A `make` target says
             // every instantiation on purpose, and `Type` carries no argument.
             if (const auto* written = std::get_if<ast::TypeName>(&typeExpr.kind);
-                written && named->typeArgs.empty() && !m_makeTargetNodes.contains(&typeExpr) &&
-                named->name != kex::names::kTypeRecord &&
+                written && !typeExpr.namesType && named->typeArgs.empty() &&
+                !m_makeTargetNodes.contains(&typeExpr) && named->name != kex::names::kTypeRecord &&
                 written->dotted() != kex::names::kThisType) {
                 std::size_t declared = 0;
                 if (const auto arity = m_declaredTypeArity.find(named->name);
@@ -8654,13 +8678,39 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             m_reportUnknownTypes = false;
             const auto key = makeTargetKey(resolveTypeExpr(*def.target, vars));
             m_reportUnknownTypes = reporting;
-            const auto own = m_ownMethodsByTarget.find(key);
-            if (own == m_ownMethodsByTarget.end()) {
+            if (const auto own = m_ownMethodsByTarget.find(key);
+                own != m_ownMethodsByTarget.end()) {
+                const auto prefix = method + "/";
+                const auto found = own->second.lower_bound(prefix);
+                if (found != own->second.end() && found->starts_with(prefix)) {
+                    return true;
+                }
+            }
+            // Or an imported unit's block for the same type: an opt-in
+            // module may claim a trait for a type the prelude declares,
+            // whose function the prelude already defines (`make ParseError<T>,
+            // implement: Errorable do end` in Errorable, with `message` beside
+            // ParseError in the prelude).
+            if (!m_importedInterfaces) {
                 return false;
             }
-            const auto prefix = method + "/";
-            const auto found = own->second.lower_bound(prefix);
-            return found != own->second.end() && found->starts_with(prefix);
+            const auto imported = m_importedInterfaces->receiverFunctions.find(method);
+            if (imported == m_importedInterfaces->receiverFunctions.end()) {
+                return false;
+            }
+            return std::any_of(
+                imported->second.begin(), imported->second.end(),
+                [&](const ImportedFunction& function) {
+                    if (function.implementationHead == key) {
+                        return true;
+                    }
+                    if (function.signature.params.empty() || !function.signature.params[0]) {
+                        return false;
+                    }
+                    const auto* receiver =
+                        std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
+                    return receiver && receiver->name == key;
+                });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
         for (const auto& req : trait->requiredMethods) {
@@ -8991,6 +9041,15 @@ auto TypeChecker::moduleMemberImported(
         if (bare && prefixMatch && module != import.module) {
             return false;
         }
+        // A `using` brings a constructor in bare, so one of a nested module
+        // is not brought in by a `using` of the parent, and one of a type
+        // named like its module (`module Permission do type Permission =
+        // Readable | ... end`) by no `using` at all: it is always written
+        // `Permission.Readable`.
+        if (!owningType.empty() &&
+            ((prefixMatch && module != import.module) || typeScopedModule(module, owningType))) {
+            return false;
+        }
         if (!prefixMatch) {
             // A `make X<A> do ... end` sitting directly in a file-header
             // module (`module Data`) attributes its receivers to the
@@ -9166,7 +9225,42 @@ auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
 auto TypeChecker::functionValueType(const std::string& name) -> TypePtr {
     auto it = m_userSignatures.find(name);
     if (it == m_userSignatures.end() || it->second.empty()) {
-        return nullptr;
+        // A function a `using` brings in, named bare, is that function as
+        // one of this program's is: left Unknown, `token.length` under
+        // `using Random` checked clean and failed on both backends (found by
+        // `make fuzz-metamorphic`). One plain function, not a receiver's.
+        auto candidates = importedCandidates(name);
+        if (candidates.empty() && m_importedInterfaces) {
+            // A module compiled apart, its names brought in bare by a `using`.
+            for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
+                if (!module.compiledApart || !moduleMemberImported(moduleName, name, true)) {
+                    continue;
+                }
+                if (const auto exported = module.exports.find(name);
+                    exported != module.exports.end()) {
+                    for (const auto& function : exported->second) {
+                        candidates.push_back(&function);
+                    }
+                }
+            }
+        }
+        const auto* only = candidates.size() == 1 ? candidates.front() : nullptr;
+        if (!only || only->isReceiverMethod || !only->signature.result ||
+            only->signature.params.empty()) {
+            return nullptr;
+        }
+        std::vector<TypePtr> params;
+        for (const auto& param : only->signature.params) {
+            params.push_back(resolve(param));
+        }
+        const auto result = resolve(only->signature.result);
+        if (containsOpenType(result) ||
+            std::any_of(params.begin(), params.end(), [](const TypePtr& p) {
+                return containsOpenType(p);
+            })) {
+            return nullptr;
+        }
+        return Type::func(std::move(params), result);
     }
     const auto& signature = it->second.front();
     if (signature.params.empty() || !signature.result) {
@@ -9880,6 +9974,13 @@ auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const Sou
         return false;
     }
     for (const auto& owner : owners->second) {
+        if (typeScopedModule(owner.module, owner.adt.substr(owner.adt.rfind('.') + 1))) {
+            error(
+                diag::Code::TypeScopedConstructor, at, {{"name", name}, {"module", owner.module}});
+            return true;
+        }
+    }
+    for (const auto& owner : owners->second) {
         if (!owner.module.empty()) {
             error(
                 diag::Code::ConstructorOutOfScope, at,
@@ -9888,6 +9989,15 @@ auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const Sou
         }
     }
     return false;
+}
+
+// A module nested in another and named like the type it declares
+// (`FS.Permission` with `type Permission`) scopes that type's constructors
+// to the type's name. A top-level module named like its type (`module
+// Validation`) does not: its constructors come in with a `using` as usual.
+auto TypeChecker::typeScopedModule(const std::string& module, const std::string& type) -> bool {
+    const auto dot = module.rfind('.');
+    return dot != std::string::npos && !type.empty() && module.substr(dot + 1) == type;
 }
 
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {
@@ -10721,6 +10831,14 @@ auto TypeChecker::reportUnreachedType(
     -> bool {
     if (name.parts.size() != 1 || unreached.empty() || bareTypeDeclared(name.parts.front())) {
         return false;
+    }
+    // One module has it: name the spelling that reaches it, and the `using`
+    // that would let it be written bare.
+    if (unreached.size() == 1) {
+        error(
+            diag::Code::UndefinedConstructorOrTypeNotUsed, at,
+            {{"name", name.parts.front()}, {"module", kex::mangle::scopeOf(unreached.front())}});
+        return true;
     }
     reportUnreachedName("constructor or type", name.parts.front(), unreached, at);
     return true;
@@ -11857,6 +11975,8 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_justArguments, nodes);
     forget(m_resolvedCalls, calls);
     forget(m_staticTypeOfCalls, calls);
+    forget(m_moduleInfoCalls, calls);
+    forget(m_supportsCalls, calls);
     forget(m_methodTypeArguments, calls);
 }
 

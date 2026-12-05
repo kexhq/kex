@@ -25,8 +25,8 @@ end
 # `Readable` works the same way. `IO.in` is one — see
 # error_standard_stream_typestate.kex for its typestate — but reading it here
 # would make the spec depend on what the runner hands it, so this reads a file.
-foul firstLine(source: Readable) -> String do
-  source.getLine.or("(empty)")
+foul firstLine(source: Readable) -> Result<String, ReadError> do
+  return Ok(source.readLine.try.or("(empty)"))
 end
 
 main do
@@ -50,7 +50,7 @@ main do
   # and leaves a file in the repo.
   Mock.FS.File("written.txt", "")
   let reader = FS.File.open("readable.txt", FS.Read).try
-  IO.printLine(firstLine(reader))
+  IO.printLine(firstLine(reader).try)
   reader.close
 
   # Writing answers Void on every implementation now.

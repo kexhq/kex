@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kex::beam {
@@ -32,5 +33,10 @@ auto readBeamFile(const std::string& path) -> BeamFile;
 auto readBeamFile(const std::vector<uint8_t>& bytes) -> BeamFile;
 auto writeBeamFile(const BeamFile& bf) -> std::vector<uint8_t>;
 void writeBeamFile(const BeamFile& bf, const std::string& path);
+
+// The atom table, in order (an atom index is its position plus one), and the
+// functions the module exports, by name and arity.
+auto readAtoms(const BeamFile& bf) -> std::vector<std::string>;
+auto readExports(const BeamFile& bf) -> std::vector<std::pair<std::string, int>>;
 
 } // namespace kex::beam

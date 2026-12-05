@@ -69,7 +69,8 @@ membership(Owner, Action, {'Net.IP.Address', GroupText},
         _ -> net_error('UnsupportedOption', <<"IPv4 multicast requires an IPv4 interface">>)
     end;
 membership(_, _, _, _) -> net_error('Parse', <<"invalid multicast membership">>).
-timeout_ms(Seconds) -> max(0, round(Seconds * 1000)).
+%% A Duration's Integer nanoseconds as milliseconds.
+timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
 call(Owner,Req)->case is_process_alive(Owner) of false->net_error('Closed',<<"UDP socket is closed">>);true->Ref=make_ref(),Owner!{call,self(),Ref,Req},receive{Ref,R}->R after 31000->net_error('Timeout',<<"UDP operation timed out">>)end end.
 diag(R)->kex_intrinsic_net:failure_message(R).
 net_error(K,M)->{'Error',{'Net.NetError',K,'UDP',M,'None','None'}}.

@@ -2,9 +2,9 @@
 # different types with one spelling: the program's own where it writes the
 # name, the prelude's where a prelude function answers one.
 
-# A record named like the prelude's ParseError, with a field the prelude's
+# A record named like the prelude's NumberParseError, with a field the prelude's
 # Errorable `message` function shares its name with.
-record ParseError do
+record NumberParseError do
   message : String
   line : Integer
 end
@@ -12,7 +12,7 @@ end
 # A variant type named like the prelude's PatternError record.
 type PatternError = Unclosed(Integer) | Empty
 
-let describe(error: ParseError) -> String = "line ${error.line}: ${error.message}"
+let describe(error: NumberParseError) -> String = "line ${error.line}: ${error.message}"
 
 let shown(error: PatternError) -> String = match error do
   Unclosed(at) => "unclosed at ${at}"
@@ -20,7 +20,7 @@ let shown(error: PatternError) -> String = match error do
 end
 
 main do
-  IO.printLine(describe(ParseError { message: "own", line: 3 }))
+  IO.printLine(describe(NumberParseError { message: "own", line: 3 }))
   match Integer.parse("12x") do
     Ok(n) => IO.printLine(n)
     Error(Trailing(n, rest)) => IO.printLine("${n} then ${rest}")

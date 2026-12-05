@@ -351,7 +351,8 @@ After it (2026-11-24):
   used); clauses that leave the result to the body keep their literals
   Integers (`fib(0) = 0`).
 - Applicable (named so, decided 2026-11-24; its operation `with`, over
-  `map2`): `trait Applicable<F>` with `wrap` and `with : F<A> -> F<B> -> (A
+  `map2`, renamed `mapWith` on 2026-12-04 so it no longer reads like the
+  capability `with`): `trait Applicable<F>` with `wrap` and `mapWith : F<A> -> F<B> -> (A
   -> B -> C) -> F<C>`, implemented by List (every pair), Optional, Result
   (the first failure) and `Validation<T, E> = Valid(T) | Invalid([E])`
   (every failure; Applicable but not a Monad). `traverse` and `sequence` in
@@ -361,7 +362,7 @@ After it (2026-11-24):
   in a prelude function too, a refused call no longer answers its
   unbound letters, the source-built prelude interface carries a claim's
   filled defaults as KexI does, and a block through `M<A>` takes its hints
-  from the higher-kinded requirements (`spec/applicable_with.kex`,
+  from the higher-kinded requirements (`spec/applicable_map_with.kex`,
   `spec/validation_signup.kex`, `spec/traverse_sequence.kex`, LSP and REPL
   tests).
 - `into`, the monadic bind (decided 2026-11-24), is `Monad`'s and `Bindable`'s

@@ -1,0 +1,20 @@
+# Applicable's `mapWith`: two independent containers, a function of both values.
+# A list combines every pair, an Optional or a Result the two values or the
+# first failure, and a Validation every value or every failure. `wrap` is
+# reached on the type, as Monad's is.
+
+using Validation
+
+main do
+  IO.printLine([1, 2].mapWith([10, 20]) { |a, b| a + b }.inspected)
+  IO.printLine([].mapWith([1]) { |a, b| a + b }.inspected)
+  IO.printLine(Just(2).mapWith(Just(3)) { |a, b| a * b }.inspected)
+  IO.printLine(Just(2).mapWith(None) { |a, b| a * b }.inspected)
+  IO.printLine(Ok(1).mapWith(Ok(2)) { |a, b| "${a}-${b}" }.inspected)
+  IO.printLine(Error("first").mapWith(Error("second")) { |a, b| a + b }.inspected)
+  IO.printLine(Valid(1).mapWith(Valid(2)) { |a, b| a + b }.inspected)
+  IO.printLine(Invalid(["a"]).mapWith(Invalid(["b"])) { |a, b| a + b }.inspected)
+  IO.printLine(Valid(1).mapWith(Invalid(["b"])) { |a, b| a + b }.inspected)
+  IO.printLine(Validation.wrap(5).inspected)
+  IO.printLine(List.wrap(5).inspected)
+end

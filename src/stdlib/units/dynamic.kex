@@ -14,6 +14,7 @@
 #   speed.convertTo(meters).ok?                         # => false
 module Units.Dynamic
 
+using Errorable
 using Units.Dimensions, only: [Dimension]
 
 record DynamicUnit do
@@ -30,6 +31,18 @@ end
 type UnitError = InvalidScale(Float)
                | ScaleOverflow
                | DimensionMismatch(Dimension, Dimension)
+
+make UnitError, implement: Errorable do
+  # Returns the failure as a sentence for a person to read.
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   Units.Dynamic.InvalidScale(-1.0).message   # => "the unit scale -1.0 is not positive and finite"
+  let message(@InvalidScale(scale)) -> String = "the unit scale ${scale} is not positive and finite"
+  let message(@ScaleOverflow) -> String = "the unit scale is too large"
+  let message(@DimensionMismatch(_, _)) -> String = "the units measure different dimensions"
+end
 
 # Returns a unit that is +scale+ times the canonical unit of +dimension+.
 #

@@ -16,6 +16,6 @@ main(args) do
       IO.printLine("  port:    ${options.integerValue("port").or(3000)}")
       IO.printLine("  verbose: ${options.flagEnabled?("verbose")}")
     end
-    Error(error) => IO.printError("Error: ${OptionParser.errorMessage(error)}\n\n${OPTIONS.help}\n")
+    Error(error) => IO.printError("Error: ${error.message}\n\n${OPTIONS.help}\n")
   end
 end

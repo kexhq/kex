@@ -457,15 +457,16 @@ private do
 
   foul askLibrary? -> Bool do
     IO.print("Create a ${Console.BOLD}library${Console.RESET}? [y/${Console.CYAN}N${Console.RESET}] ")
-    # End of input, a read error and a bare Enter all mean "the default", so
-    # they need no telling apart.
-    let choice = IO.getLine.or("").trim.lowerCase
+    # End of input and a bare Enter mean "the default"; so does a failed
+    # read, as there is nothing more to ask.
+    let choice = IO.readLine.try.or("").trim.lowerCase
     # The prompt carried no newline, so close its line before the scaffold
     # prints underneath.
     IO.printLine("") if choice == ""
     return true if choice == "y" || choice == "yes"
     return false if choice == "" || choice == "n" || choice == "no"
     Tey.Cli.askLibrary?
+  rescue return false
   end
 
   foul newPackage(options: ParsedOptions) -> Integer do

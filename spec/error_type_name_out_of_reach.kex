@@ -1,0 +1,6 @@
+# Without `using Regex`, `Match` names nothing in reach (Regex's `Match` and
+# the `Match` constructor of `Kex.AST.Expression` both need a `using`), so
+# `Match.name` is an unknown name, not a call to leave to the run time.
+main do
+  IO.printLine(Match.name)
+end

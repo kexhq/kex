@@ -225,22 +225,30 @@ make Integer do
   # Raises the integer to an integer power, exactly. +2.pow(100)+ is the
   # whole 31-digit number; +Math.pow+ returns a +Float+.
   #
-  # A negative exponent gives the reciprocal truncated toward zero, as +/+
-  # does: +0+ for any base but +1+ and +-1+.
+  # A negative exponent gives the exact reciprocal, a +Rational+, as Ruby's
+  # +2 ** -1+ does: +2.pow(-1)+ is +1/2+. Zero to a negative power raises the
+  # division-by-zero error +1 / 0+ raises.
+  #
+  # The result type is +Integer | Rational+. With an exponent the checker
+  # knows, such as a literal, it is the one the call answers: +2.pow(10)+ is
+  # an +Integer+ and +2.pow(-1)+ a +Rational+. With any other exponent,
+  # +match+ on the result. +^+ answers a +Float+ for a negative exponent
+  # instead: +2 ^ -1+ is +0.5+.
   #
   # @param exponent [Integer] the power to raise to
-  # @return [Integer] +this+ multiplied by itself +exponent+ times
+  # @return [Integer | Rational] +this+ multiplied by itself +exponent+ times,
+  #   or the reciprocal of that for a negative +exponent+
   #
   # @example
   #   2.pow(10)    # => 1024
   #   2.pow(100)   # => 1267650600228229401496703205376
   #   (-3).pow(3)  # => -27
-  pow :> Integer -> Integer
+  #   2.pow(-1).showValue      # => "1/2"
+  #   (-2).pow(-3).showValue   # => "-1/8"
+  pow :> Integer -> (Integer | Rational)
   let pow(exponent) do
-    return 1 / this.pow(0 - exponent) if exponent < 0
-    return 1 if exponent == 0
-    let half = this.pow(exponent / 2)
-    return exponent.even? then half * half else half * half * this
+    return Rational.Rational.from(1, this.power(0 - exponent)) if exponent < 0
+    this.power(exponent)
   end
 
   # Divides and rounds toward negative infinity, the quotient that goes with
@@ -331,6 +339,13 @@ make Integer do
   let negative? = this < 0
 
   private do
+    # +this+ to the non-negative +exponent+, by squaring.
+    let power(exponent: Integer) -> Integer do
+      return 1 if exponent == 0
+      let half = this.power(exponent / 2)
+      exponent.even? then half * half else half * half * this
+    end
+
     # +times+ when compiled: +block+ applied to each index from this one up
     # to +limit+, a recursion the specialize-blocks pass copies into the
     # caller with the block in place.
@@ -346,7 +361,7 @@ end
 # Reading integers out of text.
 #
 # +"42".to(Integer)+ returns an +Optional+. Use +parse+ when the caller needs
-# to know why the text is not a number: its +ParseError+ has one case per
+# to know why the text is not a number: its +NumberParseError+ has one case per
 # reason.
 module Integer do
   # Parses +text+ as an integer: an optional sign, then digits in +radix+.
@@ -358,7 +373,7 @@ module Integer do
   #
   # @param text [String] the text to read
   # @param radix [Integer] the base, 2 to 36; digits above 9 in either case
-  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not
+  # @return [Result<Integer, NumberParseError<Integer>>] the integer, or why not
   #
   # @example
   #   Integer.parse("42")                 # => Ok(42)
@@ -367,7 +382,7 @@ module Integer do
   #   Integer.parse("abc")                # => Error(NoDigits(0))
   # @example Reading a setting with a fallback
   #   let port = Integer.parse(raw).or(8080)
-  let parse(text: String, radix: Integer = 10) -> Result<Integer, ParseError<Integer>> do
+  let parse(text: String, radix: Integer = 10) -> Result<Integer, NumberParseError<Integer>> do
     # Plain digits convert directly: only the rest is scanned.
     match Kex.Intrinsic.Integer.fromDigits(text, radix) do
       Just(value) => Ok(value)

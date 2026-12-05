@@ -1467,9 +1467,10 @@ private do
     return Ok(approvals) if bindings.empty?
     let binding = bindings.first.try
     IO.print("Approve plugin `${binding.approvalKey}` with resources ${Tey.Commands.resourcesText(binding)}? [y/N] ")
-    let answer = match IO.getLine do
-      Just(line) => line.trim.lowerCase
-      _ => do
+    let answer = match IO.readLine do
+      Ok(Just(line)) => line.trim.lowerCase
+      Error(e) => return Error("cannot read the approval of plugin `${binding.approvalKey}`: ${e}")
+      Ok(None) => do
         IO.printLine("")
         let wanted = bindings.map do |pending|
           "  ${pending.approvalKey}: ${Tey.Commands.resourcesText(pending)}"

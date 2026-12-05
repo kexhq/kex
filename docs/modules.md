@@ -96,6 +96,26 @@ match shade do
 end
 ```
 
+A `using` of a module brings in its own constructors, not those of the modules
+nested in it. And a type declared in a nested module of its own name keeps
+its constructors behind that name everywhere: no `using` brings them in bare
+(a top-level module named like its type, as `module Validation`, does not). That
+is how a type whose constructors would collide with other names is written,
+as `FS.Permission`, whose `Readable` and `Writable` would otherwise shadow the
+traits:
+
+```kex
+module FS do
+  module Permission do
+    type Permission = Readable | Writable | Executable
+  end
+  type Permission = Permission.Permission
+end
+```
+
+`FS.Permission.Readable` anywhere, `Permission.Readable` under `using FS`; a
+bare `Readable` is the trait.
+
 Prefer a short `only:` list to a bare `using`: it says what this scope borrowed,
 and a name added to the module later cannot appear here without an edit. See
 [STYLE.md](../STYLE.md) §7 for the full ladder — qualified call, `as:`,
@@ -227,6 +247,91 @@ are `Culture.timeNames` either way.
 
 A tagged-literal tag is the exception: it stays at its module's top level, so
 `using Regex` brings `re` in bare and `` re`\d+` `` reads as a literal.
+
+## Module info
+
+Every module has a compiler-provided `X.module`, a `Kex.Module` record. A
+module is no value of its own, so this is the one way to hold one:
+
+```kex
+module App.Server do
+  foul serveSecurely(endpoint, config) = Net.Socket.TLS.connect(endpoint, config)
+end
+
+App.Server.module.name                          # "App.Server"
+App.Server.module.functions                     # [Kex.FunctionInfo]
+App.Server.module.supports?(:serveSecurely)    # false on the walker: it reaches TLS
+App.Server.module.supported?                    # false wherever any public function can't run
+```
+
+- `name` and `functions` are static. `supported?`, `supports?(:f)`, `whyNot`
+  and `unsupported` answer for the running backend and machine.
+- Availability is derived from the code: a function is supported when every
+  intrinsic it reaches, transitively, exists on the running backend and its
+  probe (if it has one) says it is usable now. Nothing lists features, so a
+  library tells its users what works where without declaring anything.
+- `supports?(:f)` takes a literal atom naming a public function of the module.
+  On a literal `X.module` a name `X` does not declare is a check error.
+
+### Declarations do not depend on the backend
+
+Every stdlib and library function is declared for every backend. Code that
+differs between backends lives behind intrinsics (`Kex.Intrinsic.…`) or
+interop (`BEAM.…`), never behind a declaration that exists on one backend
+only: a wrapper for a BEAM-only API is still declared everywhere and simply
+has no implementation elsewhere. Interop calls count as intrinsics of their
+backend, so `BEAM.lists.reverse` is supported only on BEAM. That is what lets
+`supports?(:f)` check the name the same way everywhere.
+
+### Guarding a call, and what folds
+
+A literal `X.module.supports?(:f)` or `X.module.supported?` is answered
+while compiling as far as it can be. Whether the backend implements what `f`
+reaches is fixed once the target is chosen; whether the machine allows it
+(Erlang's `ssl` loaded, say) is asked when the program runs:
+
+| case | walker | BEAM |
+|---|---|---|
+| `Process.module.supports?(:run)`, no probe | `true` | folds to `true` |
+| `Net.Socket.TLS.module.supports?(:connect)`, has a probe | `false` | becomes the `ssl` probe alone |
+| `App.Server.module.supports?(:backwards)`, reaches `BEAM.lists.reverse` | `false` | folds to `true` |
+
+The walker answers from its own intrinsic table when the line runs, which
+gives the same result. A module info held as a value
+(`let m = Net.Socket.TLS.module`) is answered by the running backend's tables.
+
+The checker checks a program for the backend it will run on: `kex -R` for
+the walker, `kex`, `kex -c` and `kex -C` for BEAM. A call in the program's own
+files to a library function that cannot work there is a warning (KEXWT-0003)
+naming what it reaches and how to guard it:
+
+```
+warning: serveSecurely reaches Net.Socket.TLS.connect, which the walker does not support (...):
+  guard it with `if Net.Socket.TLS.module.supports?(:connect)`, or handle Error(UnsupportedBackend)
+```
+
+A guard silences it: the call inside `if X.module.supports?(:f)` (covering
+calls to `f`) or `if X.module.supported?` (covering every call into `X`), or
+after `if !X.module.supported? ... return ... end`. A call whose Result is
+examined where it is made (the subject of a `match`, bound by `let`, or
+asked `.error?`, `.or`, ...) is not warned of either: it gets
+`Error(...UnsupportedBackend...)` and handles it as any error. Interop
+(`BEAM.…`) written in the program is not warned of: it names its backend on
+purpose. Inside `with X = substitute do ... end` the substitute answers, so
+calls into `X` there are not warned of.
+
+`kex --features app.kex` lists every such call, guarded or not, for the
+backend the program targets, from its call graph and that backend's real
+table: BEAM by default, the walker with `kex -R --features app.kex`. A guard
+is `supports?`/`supported?` or handling the Result; a `rescue` around the
+call is not one, so it still warns.
+
+Called anyway, a function whose intrinsic the backend does not define fails
+with an ordinary Kex runtime error, the kind `Math.sqrt(-1.0)` raises, that
+names it: `BEAM.lists.reverse is not supported on the walker; see kex
+--features`, rather than an `undefined intrinsic` or `undef`. Most
+networking functions answer `Error(...)` with `NetErrorKind.UnsupportedBackend`
+instead, so a caller that handles their `Result` needs no guard.
 
 ## Access
 

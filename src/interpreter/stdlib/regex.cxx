@@ -228,26 +228,29 @@ auto isRegex(const ValuePtr& value) -> bool {
     return rec && rec->typeName == "Regex.Regex";
 }
 
-auto split(const std::string& subject, const ValuePtr& regex, int64_t limit)
+auto split(const std::string& subject, const ValuePtr& regex, int64_t limit, bool trim)
     -> std::optional<std::vector<ValuePtr>> {
     const auto* source = regexSource(regex);
     if (!source) {
         return std::nullopt;
     }
 
-    // Ruby: "".split(",") is [], not [""].
-    if (subject.empty()) {
-        return std::vector<ValuePtr>{};
-    }
+    std::vector<ValuePtr> fields;
+    // Every field is kept unless `trim` asks for the empty ones to go.
+    auto keep = [&fields, trim](std::string text) {
+        if (!trim || !text.empty()) {
+            fields.push_back(Value::string(std::move(text)));
+        }
+    };
 
     CompileFailure failure;
     pcre2_code* code = compilePattern(*source, failure);
     if (!code) {
-        return std::vector<ValuePtr>{Value::string(subject)};
+        keep(subject);
+        return fields;
     }
 
     pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
-    std::vector<ValuePtr> fields;
     size_t start = 0, fieldStart = 0;
     size_t matchStart = 0, matchEnd = 0, nextStart = 0;
     int groupCount = 0;
@@ -255,39 +258,28 @@ auto split(const std::string& subject, const ValuePtr& regex, int64_t limit)
         if (limit > 0 && static_cast<int64_t>(fields.size()) >= limit - 1) {
             break;
         }
-        // A zero-width match sitting exactly at the field start would emit an
-        // empty field forever; skipping it is what makes splitting on an empty
-        // pattern yield characters ("abc" -> ["a","b","c"]).
-        if (matchEnd == matchStart && matchStart == fieldStart) {
+        // A zero-width match at the field start would emit an empty field
+        // forever, and one at the very end would add an empty last field;
+        // skipping both is what makes splitting on an empty pattern yield
+        // the characters ("abc" -> ["a","b","c"]), as `split("")` does.
+        if (matchEnd == matchStart && (matchStart == fieldStart || matchStart == subject.size())) {
             start = nextStart;
             continue;
         }
-        fields.push_back(Value::string(subject.substr(fieldStart, matchStart - fieldStart)));
+        keep(subject.substr(fieldStart, matchStart - fieldStart));
         // Capture groups land between the fields they separated.
         const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData);
         for (int g = 1; g < groupCount; ++g) {
             if (ovector[2 * g] == PCRE2_UNSET) {
                 continue;
             }
-            fields.push_back(
-                Value::string(subject.substr(ovector[2 * g], ovector[2 * g + 1] - ovector[2 * g])));
+            keep(subject.substr(ovector[2 * g], ovector[2 * g + 1] - ovector[2 * g]));
         }
         fieldStart = matchEnd;
         start = nextStart;
     }
     pcre2_match_data_free(matchData);
-    fields.push_back(Value::string(subject.substr(fieldStart)));
-
-    // Any non-zero limit suppresses the trailing-empty trim.
-    if (limit == 0) {
-        while (!fields.empty()) {
-            auto* last = std::get_if<StringValue>(&fields.back()->data);
-            if (!last || !last->value.empty()) {
-                break;
-            }
-            fields.pop_back();
-        }
-    }
+    keep(subject.substr(fieldStart));
     return fields;
 }
 
@@ -567,10 +559,11 @@ auto Evaluator::registerRegexBuiltins() -> void {
         return Value::string(out);
     });
 
-    // Regex::split(subject, re, limit) -> [String] — Ruby's semantics:
-    //   * trailing empty fields dropped, leading ones kept
-    //   * limit > 0 caps the field count, leaving the remainder unsplit
-    //   * limit < 0 keeps trailing empties; limit == 0 is the default
+    // Regex::split(subject, re, limit, trim) -> [String]:
+    //   * every field is kept, empty ones at the ends included
+    //   * limit > 0 caps the field count, leaving the remainder unsplit;
+    //     zero or negative means no cap
+    //   * trim drops the empty fields
     //   * capture groups are interleaved into the result
     defineIntrinsic("Regex.split", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
@@ -587,15 +580,21 @@ auto Evaluator::registerRegexBuiltins() -> void {
                 limit = i->value;
             }
         }
+        bool trim = false;
+        if (args.size() >= 4) {
+            if (auto* b = std::get_if<BoolValue>(&args[3]->data)) {
+                trim = b->value;
+            }
+        }
 
         // A plain String separator splits literally. `using Regex` makes the
         // BEAM backend route every `.split` through this module, including
         // `"a,b".split(",")`, so both entry points accept both separator kinds.
         if (auto* sep = std::get_if<StringValue>(&args[1]->data)) {
-            return Value::list(regexsupport::splitLiteral(subject->value, sep->value, limit));
+            return Value::list(regexsupport::splitLiteral(subject->value, sep->value, limit, trim));
         }
 
-        auto fields = regexsupport::split(subject->value, args[1], limit);
+        auto fields = regexsupport::split(subject->value, args[1], limit, trim);
         return fields ? Value::list(std::move(*fields)) : Value::list({});
     });
 }

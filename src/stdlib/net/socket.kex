@@ -291,25 +291,6 @@ capability TCP do
       Error(e) => return e.kind == Closed then Ok(None) else Error(e)
     end
   end
-  # Reads the next line as text, without its line ending, or returns +None+
-  # at the end of the input or on any failure.
-  #
-  # Use +readLine+ to tell the end of the input from an error.
-  #
-  # @example Printing one received line
-  #   IO.printLine(connection.getLine.or("(closed)"))
-  foul getLine(connection: TCPConnection) -> String? do
-    match Kex.Intrinsic.NetTCP.receiveLine(connection, 65536) do
-      Ok(bytes) => match bytes.to(String) do
-        Just(text) => do
-          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
-          return Just(t.endsWith?("\r") then t.take(t.count - 1) else t)
-        end
-        None => return None
-      end
-      Error(_) => return None
-    end
-  end
 
   # Receives whatever bytes are available, at most +limit+ of them.
   #
@@ -768,25 +749,6 @@ capability Unix do
       Error(e) => return e.kind == Closed then Ok(None) else Error(e)
     end
   end
-  # Reads the next line as text, without its line ending, or returns +None+
-  # at the end of the input or on any failure.
-  #
-  # Use +readLine+ to tell the end of the input from an error.
-  #
-  # @example Printing one received line
-  #   IO.printLine(connection.getLine.or("(closed)"))
-  foul getLine(connection: UnixConnection) -> String? do
-    match Kex.Intrinsic.NetUnix.receiveLine(connection, 65536) do
-      Ok(bytes) => match bytes.to(String) do
-        Just(text) => do
-          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
-          return Just(t.endsWith?("\r") then t.take(t.count - 1) else t)
-        end
-        None => return None
-      end
-      Error(_) => return None
-    end
-  end
   # Receives whatever bytes are available, at most +limit+ of them. The end
   # of the stream is a +Closed+ error.
   foul receiveChunk(connection: UnixConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveChunk(connection, limit)
@@ -1017,7 +979,6 @@ module Mock do
     foul print(connection, content) = ()
     foul printLine(connection, content) = ()
     foul readLine(connection) = refusing(@failure, Net.TCP, "TCP has no connection")
-    foul getLine(connection) = None
     foul receiveChunk(connection, limit) = refusing(@failure, Net.TCP, "TCP has no connection")
     foul receiveChunk(connection, limit, timeout) do
       refusing(@failure, Net.TCP, "TCP has no connection")
@@ -1076,7 +1037,6 @@ module Mock do
     foul print(connection, content) = ()
     foul printLine(connection, content) = ()
     foul readLine(connection) = refusing(@failure, Net.Unix, "Unix has no connection")
-    foul getLine(connection) = None
     foul receiveChunk(connection, limit) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul receiveExactly(connection, count) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul receiveUntil(connection, delimiter, limit) do
@@ -1110,7 +1070,7 @@ private do
   # Splits a +"host:port"+ address at its last colon and checks the port.
   # Errors carry the caller's +operation+.
   foul splitHostPort(address: String, operation: NetOperation) -> Result<HostPort, NetError> do
-    let parts = address.split(":", -1)
+    let parts = address.split(":")
     if parts.count < 2
       return Error(NetError { kind: Parse, operation: operation, message: "expected host:port, got \"${address}\"" })
     end

@@ -386,7 +386,9 @@ type ParseError = InvalidFormat(String) | Overflow | EmptyInput
 ```
 
 Union variants are constructors: `Circle(5.0)` constructs a `Shape` value.
-Variants with no payload (`Overflow`, `EmptyInput`) are atoms.
+Variants with no payload (`Overflow`, `EmptyInput`) are atoms. A constructor
+is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
+§16), never with the type itself: `Shape.Circle(5.0)` is a check error.
 
 A leading `|` is optional, and is what disambiguates a **one-variant** union
 from a transparent type alias — both are otherwise just a single capitalized
@@ -1539,14 +1541,14 @@ incremented([1, 2])    # [2, 3]
 incremented(Just(1))   # Just(2)
 ```
 
-`Applicable` combines two independent containers: `a.with(b) { |x, y| ... }`
+`Applicable` combines two independent containers: `a.mapWith(b) { |x, y| ... }`
 applies the function to the values of both. A list combines every pair, an
 Optional or a Result the two values or the first failure, and a `Validation`
 (`Valid(T)` or `Invalid([E])`, after `using Validation`) every value or every
 failure, which is what checking several independent inputs wants:
 
 ```kex
-name.checked.with(email.checked) { |n, e| Signup { name: n, email: e } }
+name.checked.mapWith(email.checked) { |n, e| Signup { name: n, email: e } }
 # Invalid(["name is empty", "email has no @"]), not just the first
 ```
 
@@ -1697,6 +1699,43 @@ module Shop do
   export Pricing, only: [subtotal, standardTotal]
 end
 ```
+
+### Module info
+
+A module is no value: `show(Math)` is an error. `X.module` is the one way to
+get a value for a module. It answers a `Kex.Module` record the compiler
+provides for every module, the program's own and libraries' included:
+
+```kex
+Math.module.name                          # "Math"
+Math.module.functions                     # [Kex.FunctionInfo]: name, arity, signature
+Net.Socket.TLS.module.supported?          # every public function works here, now
+Net.Socket.TLS.module.supports?(:connect)
+Net.Socket.TLS.module.whyNot              # String?: why not, e.g. "the ssl application is not available"
+Net.Socket.TLS.module.unsupported         # [Kex.FunctionInfo]: the public functions that don't
+```
+
+`module` is a keyword: no function can be named `module`, and `.module`
+follows only a module path (`x.module` on a value is an error).
+
+`name` and `functions` are **static**: the same on every backend.
+`supported?`, `supports?`, `whyNot` and `unsupported` are **dynamic**: they
+answer for the backend and the machine running the program. Nothing declares
+them. A function is supported when every intrinsic it reaches, through the
+functions it calls, exists on the running backend and is usable now; the
+backends' intrinsic tables and their environment probes (is Erlang's `ssl`
+application there, is this a Unix) decide it. A module is supported when all
+of its public functions are.
+
+`supports?(:name)` takes a literal atom naming a public function of the module,
+covering every overload of it. On a literal `X.module`, a name `X` does not
+declare is a check error (`Net.Socket.TLS has no function conect`), and any
+other argument, a computed atom included, is one too.
+
+This works because declarations do not depend on the backend: every stdlib
+and library function is declared for every backend, and what differs lives
+behind intrinsics or interop (`BEAM.lists.reverse`), which count as
+intrinsics of their backend.
 
 ### Nested Visibility Rules
 
@@ -1894,16 +1933,17 @@ after timeout: 5000
 end
 ```
 
-The timeout belongs to the `after` clause it governs. `after` takes no pattern
-and no arrow — it runs when nothing arrived, so there is nothing to bind — and
-its body is newline-delimited, closing with the receive's own `end`.
+The timeout, Integer milliseconds or a `Duration` (`after timeout: 5.second`),
+belongs to the `after` clause it governs. `after` takes no pattern and no
+arrow — it runs when nothing arrived, so there is nothing to bind — and its
+body is newline-delimited, closing with the receive's own `end`.
 
 A receive with no clauses and only an `after` waits out the timeout; one with
 no `after` blocks until a message matches:
 
 ```kex
 receive do
-after timeout: 1000     # a plain wait
+after timeout: 1000     # a plain wait; or after timeout: 1.second
 end
 ```
 
@@ -2104,8 +2144,10 @@ String implements `Enumerable` (over characters) and `Blankable`.
 | `chars` | `-> [Char]` | List of characters |
 | `rest` | `-> String` | All but first char |
 | `split` | `-> [String]` | Split on runs of whitespace |
-| `split(sep)` | `-> [String]` | Split on a separator, dropping trailing empty fields |
-| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; negative keeps trailing empty fields |
+| `split(sep)` | `-> [String]` | Split on a separator, keeping every field (empty ones included) |
+| `split(sep, trim: true)` | `-> [String]` | Split on a separator, dropping the empty fields |
+| `split(sep, limit)` | `-> [String]` | Split into at most `limit` fields; zero means no limit |
+| `graphemes` | `-> [String]` | Extended grapheme clusters (every other function works on codepoints) |
 | `trim` | `-> String` | Strip leading/trailing whitespace |
 | `upperCase` | `-> String` | Uppercase |
 | `lowerCase` | `-> String` | Lowercase |
@@ -2267,11 +2309,11 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 
 | Function | Returns | Description |
 |---|---|---|
-| `Integer.parse(s, radix: 10)` | `Result<Integer, ParseError<Integer>>` | Radix 2 to 36 |
-| `Float.parse(s)` | `Result<Float, ParseError<Float>>` | Fraction and exponent optional |
-| `Number.parse(s)` | `Result<Number, ParseError<Number>>` | A fraction or exponent makes a Float |
+| `Integer.parse(s, radix: 10)` | `Result<Integer, NumberParseError<Integer>>` | Radix 2 to 36 |
+| `Float.parse(s)` | `Result<Float, NumberParseError<Float>>` | Fraction and exponent optional |
+| `Number.parse(s)` | `Result<Number, NumberParseError<Number>>` | A fraction or exponent makes a Float |
 
-A failure says why as a case of `ParseError<T>`:
+A failure says why as a case of `NumberParseError<T>`:
 
 | Case | When |
 |---|---|
@@ -2336,9 +2378,8 @@ All functions take `Number` (Integer or Float) and return `Float` unless noted.
 | `printLine` | Blank line |
 | `print(x)` | Write `x` (no newline) |
 | `inspect(x)` | Pretty-print to stderr, return `x` |
-| `getLine` | Read a line from stdin → `String?` (`None` at end of input or on failure) |
 | `readLine` | Read a line from stdin → `Result<String?, ReadError>` (`Ok(None)` at end of input) |
-| `getChar` | Read one character from stdin → `String?` |
+| `readChar` | Read one character from stdin → `Result<String?, ReadError>` (`Ok(None)` at end of input) |
 | `printError(x)` | Write to stderr |
 
 ### 23.9 Range
@@ -2453,7 +2494,7 @@ entries.
 
 Read functions are only available on `FileHandle<CanRead, W>`, and write functions
 are only available on `FileHandle<R, CanWrite>`. For example, calling
-`getLine` on a handle opened with `Write` is a compile-time error. Capabilities
+`readLine` on a handle opened with `Write` is a compile-time error. Capabilities
 do not currently track whether a handle has been closed.
 
 **Directory:**
@@ -2466,9 +2507,9 @@ do not currently track whether a handle has been closed.
 
 **FileHandle** functions:
 
-- Read-capable (`Readable`): `get` (the next chunk of bytes), `readLine`, `getLine`, `read`, `readBytes`, `eof?`; also `getChar` and `feed`.
+- Read-capable (`Readable`): `get` (the next chunk of bytes), `readLine`, `readChar`, `read`, `readBytes`, `eof?`; also `feed`.
 - Write-capable (`Writable`): `put` (raw bytes), `write`, `writeLine`, `print`, `printLine`.
-- The `read`/`write` functions answer a `Result`; `getLine`/`getChar` answer an Optional, and `print`/`printLine` answer `Void`.
+- Every read answers a `Result`, with `Ok(None)` (or an empty value for `read`/`readBytes`) at the end of the input and `Error` on a failed read; `write` answers a `Result`, and `print`/`printLine` answer `Void`.
 - All handles: `close`.
 
 ### 23.14 HTTP (`foul`)
@@ -2569,16 +2610,13 @@ Run Kex source in an isolated evaluator. The options record has fields:
 | `Evaluator.runExpression(source)` | `Result<Any, String>` |
 | `Evaluator.runExpression(source, opts)` | `Result<Any, String>` |
 
-### 23.20 Kex (Backend / Feature Introspection)
+### 23.20 Kex (Backend Introspection)
 
-Both types live under `Kex`, so their constructors are qualified too — this
-keeps `FS`, `Http` and `Process` from colliding with the modules of the same
-name in the global namespace.
+`Kex.Backend` lives under `Kex`, so its constructors are qualified too.
 
 ```kex
 module Kex do
   type Backend = Interpreter | Beam
-  type Feature = FileSystem | ExternalPrograms
 end
 ```
 
@@ -2587,11 +2625,10 @@ end
 | `Kex.BACKEND` | Active backend (`Kex.Interpreter` or `Kex.Beam`) |
 | `Kex.BACKEND.interpreted?` / `.compiled?` / `.beam?` | Which kind of backend it is |
 | `Kex.VERSION` | The running toolchain's version (`.release`, `.number`, `.revision`) |
-| `Kex.Feature.has?(f)` | Whether this build includes `f`: `FileSystem`, `ExternalPrograms` |
-| `Kex.Feature.list` | All the features this build includes |
+| `X.module` | The module `X`, described: its functions and what of it runs here (§ Module info) |
 
 ```kex
-if Kex.Feature.has?(Kex.ExternalPrograms)
+if Process.module.supports?(:run)
   IO.printLine(Process.run("git", ["rev-parse", "HEAD"]))
 end
 ```
@@ -2703,6 +2740,14 @@ trait Errorable do
 end
 ```
 
+Not in the prelude: `using Errorable` brings it in. Every standard-library
+error type implements it (`NumberParseError<T>`, `TimeError`, `ReadError`,
+`WriteError`, `CallError`, `PatternError`, `FS.FileError`, `JSON.JSONError`,
+`Parsing.ParseError`, `Template.TemplateError`, `OptionParser.OptionParseError`,
+`Units.Dynamic.UnitError`, `Regex.RegexError`, `URIError`, `NetError` and
+`Kex.AST.ParseError`), so `e.message` describes any of them for a person,
+with or without the `using`. `.try` and `rescue` do not use it.
+
 ---
 
 ## 25. Backends
@@ -2728,6 +2773,7 @@ kex -c file.kex         # compile to BEAM (.beam)
 kex -R file.kex         # run on the tree-walk interpreter
 kex -i                  # interactive tree-walk REPL
 kex -C file.kex         # semantic check only
+kex --features file.kex  # what the program reaches that each backend lacks
 kex -n file.kex         # skip semantic check
 kex -p file.kex         # print AST
 kex -l file.kex         # print token stream

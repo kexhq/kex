@@ -1,6 +1,7 @@
 #include "diagnostic_codes.hxx"
 
 #include "version.hxx"
+#include "well_known.hxx"
 
 #include <algorithm>
 #include <cctype>
@@ -78,7 +79,8 @@ auto fill(std::string_view text, const Args& args) -> std::string {
 
 auto render(Code code, const Args& args) -> std::string {
     const auto* e = entry(code);
-    return e ? fill(e->english, args) : std::string{};
+    // A program's module that shadows a stdlib one is shown as written.
+    return e ? names::unmarked(fill(e->english, args)) : std::string{};
 }
 
 auto slots(std::string_view text) -> std::vector<std::string> {

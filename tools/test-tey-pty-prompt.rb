@@ -40,7 +40,7 @@ TEY_LAUNCHER = File.expand_path(ARGV.shift || File.join(ROOT, 'tey/bin/tey'))
 
 PROBE_SOURCE = <<~KEX_SOURCE
   main(args) do
-    IO.printLine("GOT:${IO.getLine.or("NONE")}")
+    IO.printLine("GOT:${IO.readLine.try.or("NONE")}")
     System.exit(0)
   end
 KEX_SOURCE

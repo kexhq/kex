@@ -1319,22 +1319,26 @@ int main() {
             assertTrue(ok.args.at(0)->isNone());
         });
 
-        it("IO.getChar reads a single character from stdin", []() {
+        it("IO.readChar reads a single character from stdin", []() {
             std::istringstream input("ab");
             auto* prevCin = std::cin.rdbuf(input.rdbuf());
-            auto result = run("main do\n  IO.getChar()\nend\n");
+            auto result = run("main do\n  IO.readChar()\nend\n");
             std::cin.rdbuf(prevCin);
-            const auto& character = std::get<VariantValue>(result->data);
+            const auto& ok = std::get<VariantValue>(result->data);
+            assertEqual(ok.tag, std::string("Ok"));
+            const auto& character = std::get<VariantValue>(ok.args.at(0)->data);
             assertEqual(character.tag, std::string("Just"));
             assertEqual(std::get<StringValue>(character.args.at(0)->data).value, std::string("a"));
         });
 
-        it("IO.getChar returns None at EOF", []() {
+        it("IO.readChar returns Ok(None) at EOF", []() {
             std::istringstream input("");
             auto* prevCin = std::cin.rdbuf(input.rdbuf());
-            auto result = run("main do\n  IO.getChar()\nend\n");
+            auto result = run("main do\n  IO.readChar()\nend\n");
             std::cin.rdbuf(prevCin);
-            assertTrue(result->isNone());
+            const auto& ok = std::get<VariantValue>(result->data);
+            assertEqual(ok.tag, std::string("Ok"));
+            assertTrue(ok.args.at(0)->isNone());
         });
     });
 
@@ -1613,7 +1617,7 @@ int main() {
                 "  let handle = FS.File.open(\"" +
                 path +
                 "\", Read).try\n"
-                "  handle.getLine\n"
+                "  handle.readLine\n"
                 "  handle.feed.try.take(5)\n"
                 "end\n");
             auto& list = std::get<ListValue>(result->data);

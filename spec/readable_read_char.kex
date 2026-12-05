@@ -1,0 +1,20 @@
+# `readChar` is part of `Readable` (kexhq/kex#853), as `IO.readChar` and
+# `FileHandle.readChar` are, so a function taking any source can read a
+# character from it.
+
+using FS
+
+foul firstTwo(source: Readable) -> Result<String, ReadError> do
+  let first = source.readChar.try.or("?")
+  let second = source.readChar.try.or("?")
+  return Ok("${first}${second}")
+end
+
+main do
+  let path = "${FS.Directory.current}/.kex_spec_readable_read_char.txt"
+  FS.File.write(path, "ñandú")
+  let handle = FS.File.open(path, Read).try
+  IO.printLine(firstTwo(handle).try)
+  handle.close
+  FS.File.delete(path)
+end

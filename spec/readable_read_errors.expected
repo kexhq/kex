@@ -1,0 +1,8 @@
+readLine: Ok(Just("ab"))
+readChar: Ok(Just("c"))
+readLine at the end: Ok(None)
+readChar at the end: Ok(None)
+readLine when closed: Error(ReadFailed)
+readChar when closed: Error(ReadFailed)
+readLine on bad bytes: Error(InvalidUtf8(1))
+readChar on a bad byte: Error(InvalidUtf8(0))

@@ -378,6 +378,19 @@ auto Program::typeOfAnswer(const ast::MethodCall& call) const -> const semantic:
     return found == m_typeOfAnswers->end() ? nullptr : &found->second;
 }
 
+auto Program::moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo* {
+    return m_analysis ? m_analysis->moduleInfoOf(call) : nullptr;
+}
+
+auto Program::supportsNameOf(const ast::MethodCall& call) const -> const std::string* {
+    if (!m_analysis) {
+        return nullptr;
+    }
+    const auto& calls = m_analysis->checker().supportsCalls();
+    const auto found = calls.find(&call);
+    return found == calls.end() ? nullptr : &found->second;
+}
+
 auto Program::selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature* {
     const auto found = m_selected->find(&call);
     return found == m_selected->end() ? nullptr : &found->second;
@@ -559,6 +572,18 @@ auto ProgramSet::typeOfAnswer(const ast::MethodCall& call) const
     -> const semantic::StaticTypeAnswer* {
     return newestAnswer<const semantic::StaticTypeAnswer*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.typeOfAnswer(call); },
+        [](const auto* a) { return a != nullptr; });
+}
+
+auto ProgramSet::moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo* {
+    return newestAnswer<const semantic::ModuleInfo*>(
+        m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.moduleInfoOf(call); },
+        [](const auto* a) { return a != nullptr; });
+}
+
+auto ProgramSet::supportsNameOf(const ast::MethodCall& call) const -> const std::string* {
+    return newestAnswer<const std::string*>(
+        m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.supportsNameOf(call); },
         [](const auto* a) { return a != nullptr; });
 }
 

@@ -197,7 +197,7 @@ module Tey.Docgen.Fragments do
   # +/prelude/0.4.0/+. Fragment-only (+#x+), absolute and external hrefs are
   # left as they are.
   let absolutize(html: String, model: PackageModel, urlPath: String) -> String do
-    let parts = html.split("href=\"", -1)
+    let parts = html.split("href=\"")
     let base = unitRoot(model).split("/").reject { |s| s.empty? } + Tey.Docgen.Index.dirNameOf(urlPath).split("/").reject { |s| s.empty? }
     let rewritten = parts.drop(1).map { |part|
       let href = part.split("\"").first.or("")
@@ -208,10 +208,10 @@ module Tey.Docgen.Fragments do
 
   let sitePath(href: String, base: [String]) -> String do
     return href if href.empty? || href.startsWith?("#") || href.startsWith?("/") || href.contains?("://") || href.startsWith?("mailto:")
-    let pieces = href.split("#", -1)
+    let pieces = href.split("#")
     let target = pieces.first.or("")
     let fragment = pieces.count > 1 then "#" + pieces.drop(1).join("#") else ""
-    let segments = normalize(base, target.split("/", -1))
+    let segments = normalize(base, target.split("/"))
     let last = segments.last.or("")
     if last.endsWith?(".html")
       let stem = last.take(last.count - 5)

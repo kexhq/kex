@@ -386,9 +386,9 @@ describe("Tey.Docgen.Extract.constantBinding?") do
   end
 
   it("calls a foul one a function") do
-    # `foul getLine = ...` reads a new line every time it is named, so it is
+    # `foul readLine = ...` reads a new line every time it is named, so it is
     # a zero-argument function Kex auto-calls, not a constant.
-    assert(!constantBinding?(aBinding("getLine", true)))
+    assert(!constantBinding?(aBinding("readLine", true)))
   end
 
   it("calls anything with a parameter list a function") do

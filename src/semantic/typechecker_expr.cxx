@@ -1017,6 +1017,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return own;
                     }
                 }
+                // A function of a module compiled apart, brought in bare by a
+                // `using`: declared, so not undefined, and that function.
+                if (!type && !boundLocally && bareNameDeclared(node.name)) {
+                    if (auto function = functionValueType(node.name)) {
+                        return function;
+                    }
+                }
                 if (!type) {
                     if (node.name == "new") {
                         error(
@@ -1085,6 +1092,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // A bare TYPE NAME used as a value (`x.to(Integer)`, `let t =
                 // String`) is a `Type<X>`: what a `Type<T>` parameter takes.
                 if (namesKnownType(node.name)) {
+                    // Only an opt-in module a `using` loads declares it
+                    // (`Match` of `Regex.Match`): out of reach here, as in an
+                    // annotation (kexhq/kex#840). The walker has no such name.
+                    if (auto unreached = unreachedImportedTypes(node.name); !unreached.empty()) {
+                        ast::TypeName written;
+                        written.parts = {node.name};
+                        reportUnreachedType(written, unreached, expr.location);
+                        return Type::unknown();
+                    }
                     // A type named as a value is that type's `Type` record
                     // (`Type<String>`), except `Void`, which is the unit value.
                     if (node.name == kex::names::kVoidType) {
@@ -1527,7 +1543,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // `Duration`'s (kexhq/kex#563).
                     if (m_traits.satisfies(resolve(leftType), "Number") &&
                         m_traits.satisfies(resolve(rightType), "Number")) {
-                        return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                        return inferBinaryOp(
+                            node.op, leftType, rightType, expr.location, node.right.get());
                     }
                     auto receiver = resolve(leftType);
                     // A trait-bounded variable is still a variable. `n - 1`
@@ -1683,7 +1700,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return Type::unknown();
                     }
                 }
-                return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                return inferBinaryOp(node.op, leftType, rightType, expr.location, node.right.get());
             } else if constexpr (std::is_same_v<T, ast::UnaryOp>) {
                 auto operandType = node.operand ? inferExpr(*node.operand) : Type::unknown();
                 auto resolved = resolve(operandType);
@@ -1881,6 +1898,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `X.module` and `info.supports?(:f)`: the compiler's own
+                // (#857, #856), never a function a module declares.
+                if (node.method == names::kModuleMember) {
+                    return checkModuleInfoCall(expr, node);
+                }
+                if (node.method == names::kSupportsCall) {
+                    if (auto checked = checkSupportsCall(expr, node)) {
+                        return checked;
+                    }
+                }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
                 // bounded type variable, answered by the bound trait's requirement
                 // at that type. No value carries A, so the type itself is passed
@@ -2305,6 +2332,57 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         const auto expandedDot = expanded.rfind('.');
                         expanded.resize(expandedDot == std::string::npos ? 0 : expandedDot);
                         segment = call->receiver.get();
+                    }
+                }
+                // `Shape.Box(3)`: a constructor is written with its module, never
+                // with its type (§16, docs/modules.md). Neither backend has a
+                // `Shape` to call it through, so both failed it at run time. A
+                // type in a module of its own name (`FS.Permission`) is that
+                // module, and a nested type (`Type.Constructor`) is no
+                // constructor.
+                if (writtenPath && !node.method.empty() && kex::startsUppercase(node.method) &&
+                    !namesType(*writtenPath + "." + node.method) && namesType(*writtenPath) &&
+                    !namesModule(*writtenPath) && (!importedPath || !namesModule(*importedPath))) {
+                    const auto& typePath = *writtenPath;
+                    const auto declares = [&](const std::string& key) {
+                        const auto variants = m_adtVariants.find(key);
+                        return variants != m_adtVariants.end() &&
+                               std::find(
+                                   variants->second.begin(), variants->second.end(), node.method) !=
+                                   variants->second.end();
+                    };
+                    const auto owners = m_constructorOwners.find(node.method);
+                    const bool ownConstructor = declares(typePath) ||
+                                                declares(kex::mangle::memberOf(typePath)) ||
+                                                (owners != m_constructorOwners.end() &&
+                                                 std::any_of(
+                                                     owners->second.begin(), owners->second.end(),
+                                                     [&](const ConstructorOwner& owner) {
+                                                         return owner.adt == typePath ||
+                                                                owner.adt.ends_with("." + typePath);
+                                                     }));
+                    if (ownConstructor) {
+                        const auto dot = typePath.rfind('.');
+                        const auto written = dot == std::string::npos
+                                                 ? node.method
+                                                 : typePath.substr(0, dot) + "." + node.method;
+                        error(
+                            diag::Code::ConstructorThroughType, expr.location,
+                            {{"name", node.method}, {"type", typePath}, {"written", written}});
+                        for (const auto& a : node.args) {
+                            if (a) {
+                                inferExpr(*a);
+                            }
+                        }
+                        for (const auto& [_, a] : node.namedArgs) {
+                            if (a) {
+                                inferExpr(*a);
+                            }
+                        }
+                        if (node.block) {
+                            inferExpr(**node.block);
+                        }
+                        return Type::unknown();
                     }
                 }
                 // A qualified type named as a value (`App.Models.User`, the argument
@@ -2789,8 +2867,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             return atom && atom->kind == PrimitiveType::Atom &&
                                    atom->literal == "infinity";
                         }();
-                        if (!infinity && !containsOpenType(resolved) &&
-                            !typesEqual(resolved, Type::integer())) {
+                        if (!infinity && !containsOpenType(resolved) && !isTimeoutType(resolved)) {
                             error(
                                 diag::Code::WithinNotMilliseconds,
                                 arg ? arg->location : expr.location,
@@ -3342,12 +3419,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     popScope();
                 }
-                // `after timeout:` waits a number of milliseconds: anything else
+                // `after timeout:` waits a Duration or Integer milliseconds: anything else
                 // (`Just(70)`, `"kex"`) checked clean, then BEAM raised
                 // `timeout_value` and the walker never woke.
                 if (node.timeout && *node.timeout) {
                     if (const auto waited = resolve(inferExpr(**node.timeout));
-                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer())) {
+                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer()) &&
+                        !isTimeoutType(waited)) {
                         error(
                             diag::Code::AfterTimeoutNotInteger, (*node.timeout)->location,
                             {{"type", typeToString(waited)}});
@@ -4108,9 +4186,42 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             }
         }
     }
+    result = narrowIntegerPow(expr, result);
     m_typeMap[&expr] = result;
     warnDivisionByZero(expr);
     return result;
+}
+
+auto TypeChecker::narrowIntegerPow(const ast::Expr& expr, const TypePtr& result) -> TypePtr {
+    const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+    if (!result || !call || call->method != "pow" || call->args.size() != 1 ||
+        !call->namedArgs.empty() || call->block || !call->receiver) {
+        return result;
+    }
+    const auto receiver = typeOf(call->receiver.get());
+    const auto* primitive =
+        receiver ? std::get_if<PrimitiveType>(&resolve(receiver)->kind) : nullptr;
+    const auto* members = std::get_if<UnionType>(&resolve(result)->kind);
+    if (!primitive || primitive->kind != PrimitiveType::Integer || !members ||
+        members->members.size() != 2) {
+        return result;
+    }
+    const auto exponent = constantNumber(*call->args.front());
+    if (!exponent || exponent->floating) {
+        return result;
+    }
+    const auto isInteger = [](const TypePtr& type) {
+        const auto* member = std::get_if<PrimitiveType>(&type->kind);
+        return member && member->kind == PrimitiveType::Integer;
+    };
+    const auto integer = std::ranges::find_if(members->members, isInteger);
+    if (integer == members->members.end()) {
+        return result;
+    }
+    if (exponent->integer >= 0) {
+        return *integer;
+    }
+    return members->members[integer == members->members.begin() ? 1 : 0];
 }
 
 auto TypeChecker::constantNumber(const ast::Expr& expr) const -> std::optional<ConstantNumber> {
@@ -4294,7 +4405,11 @@ auto TypeChecker::wrapDefaultedOptionals(
 }
 
 auto TypeChecker::inferBinaryOp(
-    TokenType op, const TypePtr& left, const TypePtr& right, SourceLocation loc) -> TypePtr {
+    TokenType op,
+    const TypePtr& left,
+    const TypePtr& right,
+    SourceLocation loc,
+    const ast::Expr* rightExpr) -> TypePtr {
     // Type predicates used both in the TypeVar bail-out and the concrete section.
     auto isString = [](const TypePtr& t) {
         auto* prim = std::get_if<PrimitiveType>(&t->kind);
@@ -4591,6 +4706,17 @@ auto TypeChecker::inferBinaryOp(
         case TokenType::Percent:
         case TokenType::Caret:
             if (leftIsInt && rightIsInt) {
+                // An Integer to a negative Integer power is a Float on both
+                // backends (`2 ^ -1` is 0.5), unlike `pow`, which answers a
+                // Rational (decided 2026-12-04). A known exponent settles it;
+                // one known only when run leaves both.
+                if (op == TokenType::Caret) {
+                    const auto exponent = rightExpr ? constantNumber(*rightExpr) : std::nullopt;
+                    if (exponent && !exponent->floating) {
+                        return exponent->integer < 0 ? Type::float64() : Type::integer();
+                    }
+                    return unionOf(Type::integer(), Type::float64());
+                }
                 return Type::integer();
             }
             // `%` is Integer remainder only: both backends refuse a Float
@@ -4891,8 +5017,10 @@ auto TypeChecker::namespaceCallProblem(
             if (!m_recordFields.count(record)) {
                 return false;
             }
+            // A bare alias of an opt-in module's record (`Match` of
+            // `Regex.Match`) is in reach only where a `using` loads it.
             if (record == root) {
-                return true;
+                return unreachedImportedTypes(root).empty();
             }
             const auto module = kex::mangle::scopeOf(record);
             return withinModule(module) || moduleMemberImported(module, root);
@@ -4904,9 +5032,15 @@ auto TypeChecker::namespaceCallProblem(
             m_nullaryConstructors.contains(root) || constructorResultType(root, {}) != nullptr ||
             m_capabilities.count(root) || m_traits.get(root) != nullptr ||
             lookupVar(root) != nullptr || constantInScope(root) ||
+            // A module's constructor only where it is in reach: `Match` of
+            // `Kex.AST.Expression`, with no `using Kex.AST`, let `Match.name`
+            // check clean though neither backend has a `Match` there.
             std::any_of(
-                m_moduleConstructors.begin(), m_moduleConstructors.end(),
-                [&](const auto& entry) { return entry.first == root || entry.second.count(root); });
+                m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& entry) {
+                    return entry.first == root || (entry.second.count(root) &&
+                                                   (withinModule(entry.first) ||
+                                                    moduleMemberImported(entry.first, root, true)));
+                });
         if (rootIsSomething) {
             return std::nullopt;
         }
@@ -4928,7 +5062,7 @@ auto TypeChecker::namespaceCallProblem(
             std::sort(unreached.begin(), unreached.end());
             if (unreached.size() == 1) {
                 return std::pair{
-                    diag::Code::UndefinedNameNotImported,
+                    diag::Code::UndefinedNameNotUsed,
                     diag::Args{
                         {"name", written}, {"module", kex::mangle::scopeOf(unreached.front())}}};
             }
@@ -4940,6 +5074,13 @@ auto TypeChecker::namespaceCallProblem(
                 return std::pair{
                     diag::Code::UndefinedNameNotVisible,
                     diag::Args{{"name", written}, {"owners", owners}}};
+            }
+            // No module of the name, but a type of an opt-in module's
+            // (`Match.name`, `Match` of `Regex.Match`): which module has it.
+            if (const auto types = unreachedImportedTypes(written); types.size() == 1) {
+                return std::pair{
+                    diag::Code::UndefinedConstructorOrTypeNotUsed,
+                    diag::Args{{"name", written}, {"module", kex::mangle::scopeOf(types.front())}}};
             }
         }
         return std::pair{diag::Code::UnknownModule, diag::Args{{"module", written}}};
@@ -6315,8 +6456,10 @@ auto TypeChecker::displaySignature(const std::string& name, const Signature& sig
         // A function-typed parameter needs parentheses of its own, or its
         // arrow merges into the signature's: `filter : [A] -> (A -> Bool) -> [A]`
         // rather than `[A] -> A -> Bool -> [A]`, which reads as three
-        // parameters.
-        if (param && std::holds_alternative<FuncType>(param->kind)) {
+        // parameters. A union parameter needs them too: `(Duration | Integer) -> Void`,
+        // since `Duration | Integer -> Void` reads as `Duration | (Integer -> Void)`.
+        if (param && (std::holds_alternative<FuncType>(param->kind) ||
+                      std::holds_alternative<UnionType>(param->kind))) {
             text = "(" + text + ")";
         }
         result += text + " -> ";
@@ -8323,6 +8466,28 @@ auto TypeChecker::checkCallCore(
                 std::holds_alternative<ast::TaggedLiteral>(callExpr->kind) ? "tag" : "function",
                 name, loc);
         }
+        // A function called through a type's name (`Match.name`), the type
+        // no module, that neither the type nor anything else answers: the
+        // backends have no `Match` to call it on, and failed it at run time.
+        if (isMethodCall && callExpr && m_importedInterfaces && kex::mangle::hasScope(name) &&
+            !kex::startsUppercase(kex::mangle::memberOf(name))) {
+            const auto scope = kex::mangle::scopeOf(name);
+            const auto canonical = resolveRecordName(scope);
+            const bool namesType = m_recordFields.contains(canonical) ||
+                                   m_adtVariants.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(scope) ||
+                                   m_importedInterfaces->recordFieldNames.contains(canonical);
+            const bool namesModule =
+                m_localModules.contains(scope) || m_moduleReexports.contains(scope) ||
+                m_importedModulePaths.contains(scope) ||
+                m_importedInterfaces->modules.contains(scope) ||
+                m_importedInterfaces->modules.contains(names::moduleAtom(scope));
+            if (namesType && !namesModule) {
+                error(
+                    diag::Code::UndefinedMethodFor, loc,
+                    {{"name", kex::mangle::memberOf(name)}, {"receiver", scope}});
+            }
+        }
         return Type::unknown();
     }
 
@@ -9437,9 +9602,16 @@ auto TypeChecker::checkCallCore(
                         if (erased && target.backendFunction.starts_with(name + "/")) {
                             const auto dispatcher = std::find_if(
                                 importedFunctions.begin(), importedFunctions.end(),
+                                // The call's own arity, not the winner's: a trait
+                                // implementation (`to/Showable`) takes its dictionary
+                                // too, and `reason.to(String)` on an `Any` went to
+                                // Optional's `to/3` (`to(Result) { ... }`), which
+                                // BEAM's IR verification refused.
                                 [&](const ImportedFunction* candidate) {
                                     return candidate->backendModule == target.backendModule &&
-                                           candidate->backendFunction == name;
+                                           candidate->backendFunction == name &&
+                                           candidate->backendArity ==
+                                               static_cast<int>(matched.params.size());
                                 });
                             if (dispatcher != importedFunctions.end()) {
                                 m_resolvedCalls[methodCall] = dispatcherTarget(**dispatcher);
@@ -11336,6 +11508,7 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
     m_structuralAliases.clear();
     m_moduleTypeIdentities.clear();
     m_typeDeclaringModules.clear();
+    m_topLevelTypeNames.clear();
     m_declaredTypeNames.clear();
     m_reportedUnknownTypes.clear();
     m_reportedTypeSplices.clear();
@@ -11349,6 +11522,8 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
         if (!module.empty()) {
             m_moduleTypeIdentities.insert(module + "." + def.name);
             m_typeDeclaringModules.emplace(def.name, module);
+        } else {
+            m_topLevelTypeNames.insert(def.name);
         }
         if (!def.variants) {
             return;
@@ -11479,6 +11654,13 @@ auto TypeChecker::typeIdentity(const std::string& scope, const std::string& name
         }
         const auto dot = module.rfind('.');
         module.resize(dot == std::string::npos ? 0 : dot);
+    }
+    // Outside the modules that declare one, the top-level type of that name
+    // is meant: the prelude's `ParseError<T>` beside `Parsing.ParseError`
+    // resolved to Parsing's, so BEAM dispatched `NoDigits(2).message` on
+    // Parsing's constructors and found none.
+    if (m_topLevelTypeNames.count(name)) {
+        return name;
     }
     if (const auto declaring = m_typeDeclaringModules.find(name);
         declaring != m_typeDeclaringModules.end()) {

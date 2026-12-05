@@ -22,6 +22,7 @@
 #include "../common/source_name.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/resolver.hxx"
+#include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
 #include "../ast/type_text.hxx"
 #include "../ast/walk.hxx"
@@ -39,6 +40,14 @@
 namespace kex::interpreter {
 
 Evaluator::Evaluator() : Evaluator(&defaultPreludeInterfaces()) {}
+
+Evaluator::Evaluator(IntrinsicsOnly) : m_interfaces(nullptr) {
+    m_globalEnv = std::make_shared<Environment>();
+    m_intrinsicEnv = std::make_shared<Environment>();
+    m_env = m_globalEnv;
+    m_scheduler = std::make_unique<Scheduler>(*this);
+    registerBuiltins();
+}
 
 Evaluator::Evaluator(const semantic::ImportedInterfaces* interfaces) : m_interfaces(interfaces) {
     m_globalEnv = std::make_shared<Environment>();
@@ -233,7 +242,7 @@ auto Evaluator::evaluateLoadedFunction(
         // ordinary validator crash during compilation, never terminate the
         // compiler process.
         auto blockedTermination = [](std::vector<ValuePtr>) -> ValuePtr {
-            throw ProgramError("process termination is not allowed during compile-time evaluation");
+            throw ProcessExit("process termination is not allowed during compile-time evaluation");
         };
         definePublic("die", blockedTermination);
         defineIntrinsic("System.die", blockedTermination);
@@ -264,7 +273,7 @@ auto Evaluator::runCompileTime(
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
         auto blockedTermination = [](std::vector<ValuePtr>) -> ValuePtr {
-            throw ProgramError("process termination is not allowed during compile-time evaluation");
+            throw ProcessExit("process termination is not allowed during compile-time evaluation");
         };
         definePublic("die", blockedTermination);
         defineIntrinsic("System.die", blockedTermination);
@@ -580,6 +589,9 @@ auto Evaluator::ensureModuleLoaded(
         // written: the tree-walker runs a `compiled do` as ordinary code, and
         // expanding it again from in here would never finish.
         static std::unordered_set<std::string> expanding;
+        // Expansion marks a module that shadows a stdlib one; one run as
+        // written still needs that (module/shadowing.hxx).
+        module::shadowStandardLibraryModules(*program, *path, m_moduleRoots);
         if (expanding.insert(cacheKey).second) {
             std::vector<semantic::Diagnostic> expandDiagnostics;
             compiled::ExpandOptions expandOptions;
@@ -2395,6 +2407,20 @@ auto Evaluator::execFunctionDef(
                                 *frame = false;
                             }
                         } frameGuard{returnFrame};
+                        const auto bodyScope = faultScope();
+                        auto rescueWith = [&](const ValuePtr& reason) -> ValuePtr {
+                            try {
+                                auto result = evalRescue(*clause.rescue, reason, funcDef->location);
+                                popEnv();
+                                return result;
+                            } catch (ReturnException& ret) {
+                                popEnv();
+                                if (!ret.targets(returnFrame)) {
+                                    throw;
+                                }
+                                return ret.value();
+                            }
+                        };
                         try {
                             auto result = evalBody(clause.body);
                             popEnv();
@@ -2405,20 +2431,17 @@ auto Evaluator::execFunctionDef(
                                 return wrappedSuccess(wrapper, std::move(result));
                             }
                             return result;
+                        } catch (const ProgramError& fault) {
+                            // A runtime fault: rescued by the function's own
+                            // `rescue`, and otherwise passed on to its caller.
+                            if (!clause.rescue || !rescuableFault(fault)) {
+                                popEnv();
+                                throw;
+                            }
+                            return rescueWith(rescuedFault(fault, bodyScope));
                         } catch (TryException& e) {
                             if (clause.rescue) {
-                                try {
-                                    auto result =
-                                        evalRescue(*clause.rescue, e.error(), funcDef->location);
-                                    popEnv();
-                                    return result;
-                                } catch (ReturnException& ret) {
-                                    popEnv();
-                                    if (!ret.targets(returnFrame)) {
-                                        throw;
-                                    }
-                                    return ret.value();
-                                }
+                                return rescueWith(e.error());
                             }
                             popEnv();
                             // No rescue — this call's result IS Error(e). Return
@@ -2732,8 +2755,18 @@ auto Evaluator::execMainBlock(const ast::MainBlock& block) -> ValuePtr {
             *frame = false;
         }
     } frameGuard{mainFrame};
+    const auto bodyScope = faultScope();
     try {
         result = evalBody(block.body);
+    } catch (const ProgramError& fault) {
+        if (!block.rescue || !rescuableFault(fault)) {
+            throw;
+        }
+        try {
+            result = evalRescue(*block.rescue, rescuedFault(fault, bodyScope), block.location);
+        } catch (ReturnException& ret) {
+            result = ret.value();
+        }
     } catch (TryException& e) {
         if (block.rescue) {
             try {
@@ -2913,7 +2946,12 @@ auto Evaluator::evalIntrinsicCall(
     const auto category = scope.substr(scope.rfind('.') + 1);
     const auto native = m_intrinsicEnv->get(kex::mangle::qualify(category, call.method));
     if (!native) {
-        throw RuntimeError("undefined intrinsic: " + category + "." + call.method, location);
+        // One this build does not define (#856): an ordinary runtime error
+        // that names it.
+        throw RuntimeError(
+            category + "." + call.method + " is not supported on " +
+                std::string(names::kWalkerSpokenName) + "; see kex --features",
+            location);
     }
     if (auto* function = std::get_if<FunctionValue>(&native->data)) {
         return function->native(std::move(args));
@@ -3394,6 +3432,23 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     node.tag, {Value::list(std::move(parts)), Value::list(std::move(values))}, {},
                     expr.location);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `X.module` and `info.supports?(:f)` (#857, #856): what the
+                // checker knows of the module, judged against this walker's
+                // intrinsics. The receiver of `X.module` is a module path, no
+                // value, so it is not evaluated.
+                if (node.method == names::kModuleMember) {
+                    if (const auto* info = m_programs.moduleInfoOf(node)) {
+                        return moduleInfoValue(*info);
+                    }
+                    throw RuntimeError(
+                        "`.module` is answered by the checker, which --no-check skips",
+                        expr.location);
+                }
+                if (node.method == names::kSupportsCall && node.receiver) {
+                    if (const auto* name = m_programs.supportsNameOf(node)) {
+                        return moduleSupports(eval(*node.receiver), *name);
+                    }
+                }
                 // A qualified type named as a value (`App.Models.User`) is its
                 // `Type` record, as a bare one is.
                 if (node.args.empty()) {
@@ -3438,6 +3493,12 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                             return evalIntrinsicCall(node, target.owner, expr.location);
                         }
                         break;
+                    // Interop is the BEAM's own (#856).
+                    case hir::TargetKind::Foreign:
+                        throw RuntimeError(
+                            target.owner + " is not supported on " +
+                                std::string(names::kWalkerSpokenName) + "; see kex --features",
+                            expr.location);
                     case hir::TargetKind::Constructor:
                         // A nullary constructor written through its module
                         // (`Roles.Admin`): the value its tag is bound to.
@@ -3651,13 +3712,13 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
                         }
-                        auto timeout = eval(*node.args[0]);
-                        auto* milliseconds = std::get_if<IntValue>(&timeout->data);
+                        const auto milliseconds = timeoutMilliseconds(eval(*node.args[0]));
                         if (!milliseconds) {
                             throw RuntimeError(
-                                "Server.within expects Integer milliseconds", expr.location);
+                                "Server.within expects a Duration or Integer milliseconds",
+                                expr.location);
                         }
-                        return Value::server(server->pid, server->scheduler, milliseconds->value);
+                        return Value::server(server->pid, server->scheduler, *milliseconds);
                     }
                     if (node.method == "process") {
                         return Value::process(server->pid, server->scheduler);
@@ -3703,8 +3764,8 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     for (const auto& [name, value] : node.namedArgs) {
                         if (name == "within") {
                             auto configured = value ? eval(*value) : Value::none();
-                            if (auto* ms = std::get_if<IntValue>(&configured->data)) {
-                                timeout = ms->value;
+                            if (const auto ms = timeoutMilliseconds(configured)) {
+                                timeout = *ms;
                             } else if (auto* atom = std::get_if<AtomValue>(&configured->data);
                                        atom && atom->name == "infinity") {
                                 timeout.reset();
@@ -4294,6 +4355,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                             m_env->define(paramNames[i], args[i]);
                         }
                         ValuePtr result;
+                        const auto bodyScope = faultScope();
                         // catch(...) so a RuntimeError propagating through this
                         // lambda (e.g. a failed `assert` caught higher up by
                         // `it`) still restores m_env before unwinding further —
@@ -4335,6 +4397,21 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                 if (!successWrapper.empty()) {
                                     result = wrappedSuccess(successWrapper, std::move(result));
                                 }
+                            }
+                        } catch (const ProgramError& fault) {
+                            if (!rescuePtr || !rescuableFault(fault)) {
+                                m_env = prevEnv;
+                                throw;
+                            }
+                            try {
+                                result = evalRescue(*rescuePtr, rescuedFault(fault, bodyScope), {});
+                            } catch (ReturnException& ret) {
+                                if (!(ownFrame && ret.targets(ownFrame)) &&
+                                    ret.passesThroughBlock()) {
+                                    m_env = prevEnv;
+                                    throw;
+                                }
+                                result = ret.value();
                             }
                         } catch (TryException& e) {
                             if (rescuePtr) {
@@ -4774,8 +4851,14 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 // X                // type; this identity fallback preserves that native ABI.
                 return value;
             } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
+                const auto scope = faultScope();
                 try {
                     return evalScopedBody(node.body);
+                } catch (const ProgramError& fault) {
+                    if (!rescuableFault(fault)) {
+                        throw;
+                    }
+                    return evalRescue(node.rescue, rescuedFault(fault, scope), expr.location);
                 } catch (TryException& e) {
                     return evalRescue(node.rescue, e.error(), expr.location);
                 }
@@ -6150,6 +6233,40 @@ auto Evaluator::resolveMethodName(
                         const auto& param = clause.params[i];
                         const auto* declared = dispatchParamType(param);
                         if (!declared) {
+                            // A bare type name in the clause (`let to(Rational)`)
+                            // takes only that type: Rational's `Integer.to(Rational)`
+                            // in the prelude took `5.to(Float)` from the generic
+                            // conversion, which then answered None. Only a type
+                            // argument naming another type is a misfit.
+                            const auto* named =
+                                param.pattern && *param.pattern
+                                    ? std::get_if<ast::ConstructorPattern>(&(*param.pattern)->kind)
+                                    : nullptr;
+                            if (!named || !named->args.empty()) {
+                                continue;
+                            }
+                            const auto& arg = (*args)[i + receiverOffset];
+                            std::optional<std::string> given;
+                            if (const auto* type = std::get_if<RecordValue>(&arg->data);
+                                type && type->typeName == kex::names::kTypeRecord) {
+                                if (const auto name = type->fields.find("name");
+                                    name != type->fields.end()) {
+                                    if (const auto* text =
+                                            std::get_if<StringValue>(&name->second->data)) {
+                                        given = text->value;
+                                    }
+                                }
+                            } else if (const auto* module = std::get_if<ModuleValue>(&arg->data)) {
+                                given = module->name;
+                            }
+                            if (given) {
+                                const auto selected = m_programs.typeSelectorOf(**param.pattern);
+                                const auto& wanted = selected.empty() ? named->name : selected;
+                                if (*given != wanted && *given != named->name) {
+                                    allMatch = false;
+                                    break;
+                                }
+                            }
                             continue;
                         }
                         if (!runtimeTypeMatches((*args)[i + receiverOffset], *declared)) {
@@ -6196,6 +6313,48 @@ auto Evaluator::resolveMethodName(
             return false;
         };
 
+        // A variant's type answers below, past the lookups by its tag. Its
+        // function must still take this many arguments: `make Optional` has
+        // `to(Result, ...)`, and `Just(42).to(String)` must go on to the
+        // Showable default, not end in a clause that takes one more. Only
+        // the count is compared; the types are the clauses' to decide.
+        const auto takesCount = [&](const std::string& candidate) {
+            const auto defs = m_functionDefs.find(candidate);
+            if (defs == m_functionDefs.end()) {
+                return true;
+            }
+            for (const auto* def : defs->second) {
+                if (!def) {
+                    continue;
+                }
+                for (const auto& clause : def->clauses) {
+                    std::size_t required = 0;
+                    for (const auto& param : clause.params) {
+                        required += param.defaultValue ? 0 : 1;
+                    }
+                    // The receiver is a parameter of its own (`@Just(x)`) or
+                    // implicit (one more argument than parameters).
+                    if (args->size() >= required && args->size() <= clause.params.size() + 1) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (const auto& parent :
+             {std::get_if<VariantValue>(&receiver->data) != nullptr
+                  ? std::get<VariantValue>(receiver->data).parentType
+                  : std::string{},
+              m_variantParent.count(receiverType) ? m_variantParent.at(receiverType)
+                                                  : std::string{}}) {
+            if (parent.empty()) {
+                continue;
+            }
+            auto candidate = kex::mangle::qualify(parent, method);
+            if (!takesCount(candidate)) {
+                rejected.insert(std::move(candidate));
+            }
+        }
         const bool typedMatches = matches(typed);
         const bool typedExists = m_env->get(typed) != nullptr || m_functionValues.count(typed) > 0;
         const bool typedHasSignatures = m_runtimeSignatures.count(typed) > 0;
@@ -6212,6 +6371,17 @@ auto Evaluator::resolveMethodName(
                 if (auto candidate = kex::mangle::qualify(super, method);
                     checkable(candidate) && !matches(candidate)) {
                     rejected.insert(std::move(candidate));
+                }
+            }
+        } else if (!typedMatches && checkable(typed)) {
+            // A supertype's function that fits is proof enough too: Rational's
+            // `Integer.to(Rational)` took `7.to(String, format)` from Number's
+            // `to(String, format: NumberFormat)`, and answered None.
+            for (const auto& super : dispatchSupertypes(receiverType)) {
+                if (const auto candidate = kex::mangle::qualify(super, method);
+                    checkable(candidate) && matches(candidate)) {
+                    rejected.insert(typed);
+                    break;
                 }
             }
         }
@@ -6267,10 +6437,22 @@ auto Evaluator::resolveMethodName(
     // trait's generic make block: `make Optional<Showable>, implement:
     // Showable` is a concrete implementation and must win over the structural
     // `make Showable` default, exactly as `Date::showValue` does.
+    // The value's own parent first: two types may share a constructor name
+    // (the prelude's `WriteFailed(reason)` and `FS.WriteFailed(path,
+    // reason)`), and `m_variantParent` keeps only the last one declared, so
+    // `WriteFailed("enospc").message` ran FS.FileError's clauses and matched
+    // none.
+    if (const auto* variant = std::get_if<VariantValue>(&receiver->data);
+        variant && !variant->parentType.empty()) {
+        auto typedByOwn = kex::mangle::qualify(variant->parentType, method);
+        if (m_env->get(typedByOwn) && !rejected.count(typedByOwn)) {
+            return typedByOwn;
+        }
+    }
     auto parentIt = m_variantParent.find(receiverType);
     if (parentIt != m_variantParent.end()) {
         auto typedByParent = kex::mangle::qualify(parentIt->second, method);
-        if (m_env->get(typedByParent)) {
+        if (m_env->get(typedByParent) && !rejected.count(typedByParent)) {
             return typedByParent;
         }
     }
@@ -7052,6 +7234,32 @@ auto Evaluator::tryFailureResult(const ValuePtr& failure) -> ValuePtr {
     auto errorVal = std::make_shared<Value>();
     errorVal->data = VariantValue{"Error", "Result", {failure}, {}, {}};
     return errorVal;
+}
+
+auto Evaluator::faultScope() const -> FaultScope {
+    return {
+        m_env, m_importScopes.size(), m_usingModules.size(), m_typeFrames.size(), m_currentModule};
+}
+
+auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
+    return !dynamic_cast<const SandboxViolation*>(&fault) &&
+           !dynamic_cast<const EvaluationTimeout*>(&fault) &&
+           !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {
+    m_env = scope.env;
+    if (m_importScopes.size() > scope.importScopes) {
+        m_importScopes.resize(scope.importScopes);
+    }
+    if (m_usingModules.size() > scope.usingModules) {
+        m_usingModules.resize(scope.usingModules);
+    }
+    if (m_typeFrames.size() > scope.typeFrames) {
+        m_typeFrames.resize(scope.typeFrames);
+    }
+    m_currentModule = scope.module;
+    return Value::string(names::unmarked(fault.what()));
 }
 
 auto Evaluator::evalRescue(

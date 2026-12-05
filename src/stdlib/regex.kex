@@ -1,5 +1,7 @@
 module Regex
 
+using Errorable
+
 # Regular expressions in PCRE syntax. Bring them into scope with
 # +using Regex+.
 #
@@ -65,6 +67,13 @@ record RegexError do
 
   # What was wrong, for a person to read.
   message  : String
+end
+
+make RegexError, implement: Errorable do
+  # Returns the error's +message+ field, the text for a person to read.
+  #
+  # @return [String] the message
+  let message -> String = @message
 end
 
 # Compiles +source+ into a +Regex+.
@@ -379,26 +388,23 @@ let replaceFirst(s, re, replacement) = Kex.Intrinsic.Regex.replace(s, re, replac
 # Splits +s+ on +re+, with a limit on the fields.
 #
 # A positive +limit+ is the most fields to return, and the last one holds the
-# rest of the string unsplit. A negative +limit+ keeps trailing empty fields,
-# which are dropped otherwise.
+# rest of the string unsplit; zero or a negative +limit+ means no limit.
 #
 # +s.split(re, limit)+ is the same call, and takes a String separator too.
-# Without a limit, use +s.split(re)+. It follows Ruby: trailing empty fields
-# are dropped, leading ones kept, and the text of capture groups is included
-# between the fields.
+# Without a limit, use +s.split(re)+. As for a String separator, every field
+# is kept, empty ones at the ends included (pass +trim: true+ to +split+ to
+# drop them), and the text of capture groups is included between the fields.
 #
 # @param s [String] the text to split
 # @param re [Regex] the separator pattern
-# @param limit [Integer] the field cap; negative keeps trailing empty fields
+# @param limit [Integer] the field cap, or zero for none
 # @return [[String]] the fields
 #
 # @example Plain splitting needs no limit
 #   "a, b ,c".split(re`\s*,\s*`)   # => ["a", "b", "c"]
+#   "a,b,,".split(re`,`)            # => ["a", "b", "", ""]
 #
 # @example Splitting off just the first field
 #   Regex.splitLimit("a,b,c", re`,`, 2)    # => ["a", "b,c"]
-#
-# @example Keeping the trailing empty fields
-#   Regex.splitLimit("a,b,,", re`,`, -1)   # => ["a", "b", "", ""]
 splitLimit : String -> Regex -> Integer -> [String]
 let splitLimit(s, re, limit) = Kex.Intrinsic.Regex.split(s, re, limit)

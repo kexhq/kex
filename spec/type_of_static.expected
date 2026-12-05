@@ -1,5 +1,5 @@
 Result<Date, TimeError>
-Result<Integer, ParseError<Integer>>
+Result<Integer, NumberParseError<Integer>>
 [Shade]
 String
 Integer -> Integer

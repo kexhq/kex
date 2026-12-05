@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../../common/utf8.hxx"
 
 #include <algorithm>
 #include <cctype>
@@ -14,6 +15,13 @@
 
 namespace kex::interpreter {
 namespace {
+
+// Why `X.module` counts a function reaching these as unsupported on the
+// walker (#856): each is defined, and answers an UnsupportedBackend error.
+constexpr const char* kDnsMockOnly =
+    "DNS is available only through a mock on the tree-walking backend";
+constexpr const char* kHttpClientMissing =
+    "HTTP client is not available on the tree-walking backend";
 
 struct ParsedURI {
     std::string source, scheme, authority, userinfo, host, port, path, query, fragment;
@@ -72,22 +80,29 @@ auto validEscapes(const std::string& text, size_t* bad = nullptr) -> bool {
 // authority, port or escape).
 constexpr std::string_view kURIInvalidSyntax = "InvalidSyntax";
 
-// Why parseURI rejected a text: the URIErrorKind and its message.
+// Why parseURI rejected a text: the URIErrorKind, its message, and the byte
+// offset where the problem starts.
 struct URIFailure {
     std::string kind{kURIInvalidSyntax}, message = "malformed URI reference";
+    std::optional<int64_t> position;
 };
 
 auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = nullptr)
     -> std::optional<ParsedURI> {
-    auto reject = [failure](const char* kind, const char* message) -> std::optional<ParsedURI> {
+    auto reject = [failure](
+                      const char* kind, const char* message,
+                      size_t position) -> std::optional<ParsedURI> {
         if (failure) {
-            *failure = {kind, message};
+            *failure = {kind, message, static_cast<int64_t>(position)};
         }
         return std::nullopt;
     };
-    auto badAuthority = [&] { return reject("InvalidAuthority", "invalid URI authority"); };
-    auto badPort = [&] {
-        return reject("InvalidPort", "URI port must be a number from 0 to 65535");
+    auto badScheme = [&](size_t at) { return reject("InvalidSyntax", "invalid URI scheme", at); };
+    auto badAuthority = [&](size_t at) {
+        return reject("InvalidAuthority", "invalid URI authority", at);
+    };
+    auto badPort = [&](size_t at) {
+        return reject("InvalidPort", "URI port must be a number from 0 to 65535", at);
     };
     if (asciiOnly) {
         for (unsigned char c : source) {
@@ -120,12 +135,12 @@ auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = n
     if (colon != std::string::npos && colon < end &&
         (slash == std::string::npos || colon < slash)) {
         if (colon == 0 || !std::isalpha(static_cast<unsigned char>(source[0]))) {
-            return std::nullopt;
+            return badScheme(0);
         }
         for (size_t i = 1; i < colon; ++i) {
             auto c = static_cast<unsigned char>(source[i]);
             if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') {
-                return std::nullopt;
+                return badScheme(i);
             }
         }
         out.scheme = source.substr(0, colon);
@@ -152,15 +167,17 @@ auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = n
             out.userinfo = out.authority.substr(0, at);
             hostport = out.authority.substr(at + 1);
         }
+        // Where the host starts in the source, for the position of an error.
+        const size_t hostStart = start + 2 + (at == std::string::npos ? 0 : at + 1);
         if (!hostport.empty() && hostport.front() == '[') {
             auto close = hostport.find(']');
             if (close == std::string::npos) {
-                return badAuthority();
+                return badAuthority(hostStart);
             }
             out.host = hostport.substr(0, close + 1);
             if (close + 1 < hostport.size()) {
                 if (hostport[close + 1] != ':') {
-                    return badAuthority();
+                    return badAuthority(hostStart + close + 1);
                 }
                 out.port = hostport.substr(close + 2);
             }
@@ -173,25 +190,27 @@ auto parseURI(const std::string& source, bool asciiOnly, URIFailure* failure = n
                 out.host = hostport;
             }
             // Only an IP literal in brackets may hold a colon: `http://::1/` is no host.
-            if (out.host.find(':') != std::string::npos) {
-                return badAuthority();
+            if (auto colonAt = out.host.find(':'); colonAt != std::string::npos) {
+                return badAuthority(hostStart + colonAt);
             }
         }
+        // The port follows the last `:` of the host and port.
+        const size_t portStart = start + 2 + out.authority.size() - out.port.size();
         if (!out.port.empty()) {
             if (!std::all_of(out.port.begin(), out.port.end(), [](unsigned char c) {
                     return std::isdigit(c);
                 })) {
-                return badPort();
+                return badPort(portStart);
             }
             try {
                 if (std::stoul(out.port) > 65535) {
-                    return badPort();
+                    return badPort(portStart);
                 }
             } catch (...) {
-                return badPort();
+                return badPort(portStart);
             }
         } else if (!hostport.empty() && hostport.back() == ':') {
-            return badPort();
+            return badPort(portStart);
         }
         start = authorityEnd;
     }
@@ -892,7 +911,42 @@ auto renderIP(const IPValue& value) -> std::string {
 }
 #endif
 
+auto redactedHeaders(const ValuePtr& headers) -> std::string {
+    std::ostringstream out;
+    out << "Headers { ";
+    bool first = true;
+    for (const auto& [name, value] : headerEntries(headers)) {
+        if (!first) {
+            out << ", ";
+        }
+        first = false;
+        auto key = lowerASCII(name);
+        const bool sensitive = key == "authorization" || key == "proxy-authorization" ||
+                               key == "cookie" || key == "set-cookie";
+        out << name << ": " << (sensitive ? "***" : value);
+    }
+    out << " }";
+    return out.str();
+}
+
 } // namespace
+
+// Credential-bearing networking values render redacted wherever they are
+// inspected, nested in a list or an Ok too, as kex_io:inspect_string renders
+// them on BEAM: a URI's password and a header's credentials as `***`.
+auto redactedNetworkValue(const RecordValue& record) -> std::optional<std::string> {
+    if (record.typeName == names::kURIRecord || record.typeName == names::kURLRecord) {
+        auto source = record.fields.find("source");
+        if (source != record.fields.end()) {
+            if (const auto* text = std::get_if<StringValue>(&source->second->data)) {
+                return redactedURI(text->value);
+            }
+        }
+    } else if (record.typeName == names::kHTTPHeadersRecord) {
+        return redactedHeaders(std::make_shared<Value>(Value{record}));
+    }
+    return std::nullopt;
+}
 
 auto Evaluator::registerNetBuiltins() -> void {
     defineIntrinsic("URI.parse", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -905,7 +959,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         URIFailure failure;
         if (!parseURI(source, true, &failure)) {
-            return uriError(failure.kind, failure.message);
+            return uriError(failure.kind, failure.message, failure.position);
         }
         return Value::ok(uriRecord("URI.URI", source));
     });
@@ -918,9 +972,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         URIFailure failure;
         auto parsed = parseURI(source, true, &failure);
         if (!parsed) {
-            return uriError(
-                failure.kind,
-                failure.kind == kURIInvalidSyntax ? "malformed URL" : failure.message);
+            return uriError(failure.kind, failure.message, failure.position);
         }
         if (parsed->scheme.empty()) {
             return uriError("NotAbsolute", "URL requires a scheme");
@@ -986,6 +1038,15 @@ auto Evaluator::registerNetBuiltins() -> void {
         auto host = lowerASCII(*textOf(args[1]));
         if (scheme.empty() || host.empty()) {
             return uriError("MissingAuthority", "URL requires scheme and host");
+        }
+        // An international host name is converted with IDNA, as URI.fromIRI
+        // converts one: `münich.example` is `xn--mnich-kva.example`.
+        if (std::any_of(host.begin(), host.end(), [](unsigned char c) { return c >= 0x80; })) {
+            auto ascii = idnaHost(utf8::toLower(host));
+            if (!ascii) {
+                return uriError("InvalidAuthority", "invalid internationalized hostname");
+            }
+            host = *ascii;
         }
         std::string source = scheme + "://" + host;
         auto* path = std::get_if<ListValue>(&args[2]->data);
@@ -1058,6 +1119,53 @@ auto Evaluator::registerNetBuiltins() -> void {
     };
     defineIntrinsic("URI.query", query);
     defineIntrinsic("URL.query", query);
+    // The parts of a URI or URL as written; kex_intrinsic_uri reads the same.
+    auto parsedText = [](const std::vector<ValuePtr>& args) {
+        auto text = args.empty() ? nullptr : textOf(args[0]);
+        return text ? parseURI(*text, false) : std::nullopt;
+    };
+    defineIntrinsic("URI.port", [parsedText](std::vector<ValuePtr> args) -> ValuePtr {
+        auto parsed = parsedText(args);
+        return parsed && !parsed->port.empty()
+                   ? Value::just(Value::integer(static_cast<int64_t>(std::stoul(parsed->port))))
+                   : Value::none();
+    });
+    defineIntrinsic("URI.path", [parsedText](std::vector<ValuePtr> args) -> ValuePtr {
+        auto parsed = parsedText(args);
+        return Value::string(parsed ? parsed->path : "");
+    });
+    // The path split at each `/`, a leading one dropped, and each segment
+    // decoded; a segment whose escapes are not UTF-8 text stays as written.
+    defineIntrinsic("URI.pathSegments", [parsedText](std::vector<ValuePtr> args) -> ValuePtr {
+        auto parsed = parsedText(args);
+        std::vector<ValuePtr> segments;
+        if (parsed && !parsed->path.empty()) {
+            auto path = parsed->path.front() == '/' ? parsed->path.substr(1) : parsed->path;
+            size_t start = 0;
+            while (true) {
+                auto slash = path.find('/', start);
+                auto segment = path.substr(
+                    start, slash == std::string::npos ? std::string::npos : slash - start);
+                segments.push_back(
+                    Value::string(decodeComponent(segment, false).value_or(segment)));
+                if (slash == std::string::npos) {
+                    break;
+                }
+                start = slash + 1;
+            }
+        }
+        return Value::list(std::move(segments));
+    });
+    defineIntrinsic("URI.fragment", [parsedText](std::vector<ValuePtr> args) -> ValuePtr {
+        auto parsed = parsedText(args);
+        return parsed && parsed->hasFragment ? Value::just(Value::string(parsed->fragment))
+                                             : Value::none();
+    });
+    defineIntrinsic("URI.userinfo", [parsedText](std::vector<ValuePtr> args) -> ValuePtr {
+        auto parsed = parsedText(args);
+        return parsed && parsed->hasUserinfo ? Value::just(Value::string(parsed->userinfo))
+                                             : Value::none();
+    });
     defineIntrinsic("URI.redacted", [](std::vector<ValuePtr> args) {
         auto text = args.empty() ? nullptr : textOf(args[0]);
         return Value::string(text ? redactedURI(*text) : "<invalid URI>");
@@ -1131,25 +1239,6 @@ auto Evaluator::registerNetBuiltins() -> void {
         }
         return Value::ok(Value::record("Net.Port", {{"value", integerResult(*value)}}));
     });
-    defineIntrinsic("Net.support", [](std::vector<ValuePtr>) -> ValuePtr {
-        auto support = [](bool compiled, bool usable) {
-            return Value::record(
-                "Net.SupportValue",
-                {{"compiled?", Value::boolean(compiled)}, {"usable?", Value::boolean(usable)}});
-        };
-        return Value::record(
-            "Net.SupportReport", {
-                                     {"dns", support(false, false)},
-                                     {"tcp", support(false, false)},
-                                     {"udp", support(false, false)},
-                                     {"unix", support(false, false)},
-                                     {"tls", support(false, false)},
-                                     {"httpClient", support(false, false)},
-                                     {"httpServer", support(false, false)},
-                                     {"webSocketClient", support(false, false)},
-                                     {"webSocketServer", support(false, false)},
-                                 });
-    });
     defineIntrinsic("Net.unsupported", [](std::vector<ValuePtr> args) -> ValuePtr {
         auto operation =
             args.empty() || !textOf(args[0]) ? std::string("Backend") : *textOf(args[0]);
@@ -1190,6 +1279,7 @@ auto Evaluator::registerNetBuiltins() -> void {
             "UnsupportedBackend", "DNS",
             "DNS is available only through a mock on the tree-walking backend");
     });
+    markUnavailable("NetDNS.addresses", kDnsMockOnly);
     for (const char* name :
          {"NetDNS.resolverDefault", "NetDNS.resolver", "NetDNS.resolverWith",
           "NetDNS.resolverAddresses", "NetDNS.lookup"}) {
@@ -1198,6 +1288,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "DNS",
                 "DNS is available only through a mock on the tree-walking backend");
         });
+        markUnavailable(name, kDnsMockOnly);
     }
     defineIntrinsic("NetDNS.clear", [](std::vector<ValuePtr>) { return Value::unit(); });
     defineIntrinsic("NetDNS.close", [](std::vector<ValuePtr>) { return Value::unit(); });
@@ -1210,12 +1301,14 @@ auto Evaluator::registerNetBuiltins() -> void {
                                         {"evictions", Value::integer(0)}});
     });
     for (const char* name :
-         {"NetWebSocket.connect", "NetWebSocket.send", "NetWebSocket.receiveMessage"}) {
+         {"NetWebSocket.connect", "NetWebSocket.send", "NetWebSocket.receiveMessage",
+          "NetWebSocket.receiveMessageWithin"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) -> ValuePtr {
             return netError(
                 "UnsupportedBackend", "WebSocketClient",
                 "WebSocket clients are unavailable on the tree-walking backend");
         });
+        markUnavailable(name, "WebSocket clients are unavailable on the tree-walking backend");
     }
     // Unlike the other WebSocket/HTTP-server intrinsics, `upgrade`'s declared
     // return type is `Response<Binary>`, not a `Result` — so the walker
@@ -1233,6 +1326,9 @@ auto Evaluator::registerNetBuiltins() -> void {
                 {"body", Value::binary({message.begin(), message.end()})},
             });
     });
+    markUnavailable(
+        "NetWebSocket.upgrade",
+        "WebSocket server upgrades are unavailable on the tree-walking backend");
     defineIntrinsic("NetWebSocket.session", [](std::vector<ValuePtr>) {
         return Value::record("Net.HTTP.WebSocket.Session", {{"subprotocol", Value::none()}});
     });
@@ -1468,23 +1564,7 @@ auto Evaluator::registerNetBuiltins() -> void {
         return Value::none();
     });
     defineIntrinsic("NetHTTP.redactedHeaders", [](std::vector<ValuePtr> args) {
-        std::ostringstream out;
-        out << "Headers { ";
-        bool first = true;
-        if (!args.empty()) {
-            for (const auto& [name, value] : headerEntries(args[0])) {
-                if (!first) {
-                    out << ", ";
-                }
-                first = false;
-                auto key = lowerASCII(name);
-                const bool sensitive = key == "authorization" || key == "proxy-authorization" ||
-                                       key == "cookie" || key == "set-cookie";
-                out << name << ": " << (sensitive ? "***" : value);
-            }
-        }
-        out << " }";
-        return Value::string(out.str());
+        return Value::string(args.empty() ? "Headers {  }" : redactedHeaders(args[0]));
     });
     defineIntrinsic("NetHTTP.status", [](std::vector<ValuePtr> args) -> ValuePtr {
         auto code = args.empty() ? std::optional<mpz_class>{} : asInteger(args[0]);
@@ -1523,6 +1603,8 @@ auto Evaluator::registerNetBuiltins() -> void {
             "UnsupportedBackend", "HTTPClient",
             "HTTP client is not available on the tree-walking backend");
     });
+    markUnavailable("NetHTTP.get", kHttpClientMissing);
+    markUnavailable("NetHTTP.request", kHttpClientMissing);
     for (const char* name :
          {"NetHTTPServer.start", "NetHTTPServer.serve", "NetHTTPServer.stop",
           "NetHTTPServer.join"}) {
@@ -1531,6 +1613,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "HTTPServer",
                 "HTTP server is not available on the tree-walking backend");
         });
+        markUnavailable(name, "HTTP server is not available on the tree-walking backend");
     }
     defineIntrinsic(
         "NetHTTPServer.running?", [](std::vector<ValuePtr>) { return Value::boolean(false); });
@@ -1544,6 +1627,7 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "UnsupportedBackend", "HTTPClient",
                 "HTTP client is not available on the tree-walking backend");
         });
+        markUnavailable(name, kHttpClientMissing);
     }
     defineIntrinsic("NetHTTPClient.statistics", [](std::vector<ValuePtr>) {
         return Value::record(
@@ -1557,6 +1641,9 @@ auto Evaluator::registerNetBuiltins() -> void {
                 "Net.HTTP.ClientCloseReport", {{"closedConnections", Value::integer(0)}}));
     });
 
+    auto socketsMockOnly = [](const std::string& operation) {
+        return operation + " is available only through a mock on the tree-walking backend";
+    };
     auto unsupportedSocket = [](const std::string& operation) {
         return [operation](std::vector<ValuePtr>) {
             return netError(
@@ -1572,20 +1659,24 @@ auto Evaluator::registerNetBuiltins() -> void {
           "NetTCP.receiveLineWithin", "NetTCP.shutdownWrite", "NetTCP.localAddress",
           "NetTCP.peerAddress"}) {
         defineIntrinsic(name, unsupportedSocket("TCP"));
+        markUnavailable(name, socketsMockOnly("TCP"));
     }
     for (const char* name :
          {"NetUDP.bind", "NetUDP.bindWith", "NetUDP.sendTo", "NetUDP.receiveFrom",
           "NetUDP.localAddress", "NetUDP.joinMulticast", "NetUDP.leaveMulticast"}) {
         defineIntrinsic(name, unsupportedSocket("UDP"));
+        markUnavailable(name, socketsMockOnly("UDP"));
     }
     for (const char* name :
          {"NetUnix.connect", "NetUnix.connectWith", "NetUnix.listen", "NetUnix.listenWith",
           "NetUnix.accept", "NetUnix.sendAll", "NetUnix.receiveChunk", "NetUnix.receiveExactly",
           "NetUnix.receiveUntil", "NetUnix.receiveLine", "NetUnix.shutdownWrite"}) {
         defineIntrinsic(name, unsupportedSocket("Unix"));
+        markUnavailable(name, socketsMockOnly("Unix"));
     }
     for (const char* name : {"NetTLS.connect", "NetTLS.sendAll", "NetTLS.receiveChunk"}) {
         defineIntrinsic(name, unsupportedSocket("TLS"));
+        markUnavailable(name, socketsMockOnly("TLS"));
     }
     for (const char* name : {"NetTCP.close", "NetUDP.close", "NetUnix.close", "NetTLS.close"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) { return Value::unit(); });

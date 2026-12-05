@@ -26,6 +26,8 @@
 # +directory?+ return a +Bool+, and +Directory.home+, which may not be known,
 # returns an +Optional+.
 module FS do
+  using Errorable
+
   # A filesystem path. It is another name for +String+, so every +String+
   # function works on one; +FS.Path+ has the path functions.
   type FilePath = String
@@ -35,23 +37,29 @@ module FS do
   # +FileHandle+ you get, and so which functions you can call on it.
   type FileMode = Read | Write | Append | ReadWrite
 
-  # Something a file may allow, for +FS.File.changePermission+.
-  type Permission = Readable | Writable | Executable
+  # Something a file may allow, for +FS.File.changePermission+. The
+  # constructors live in the module +FS.Permission+, so they are always
+  # written with it, +Permission.Readable+ (or +FS.Permission.Readable+),
+  # and never collide with the +Readable+ and +Writable+ traits.
+  module Permission do
+    type Permission = Readable | Writable | Executable
+  end
+  type Permission = Permission.Permission
 
   # Returns the POSIX mode +FS.File.changePermission+ gives a file.
   #
   # The owner gets every listed permission, and everyone else gets the same
-  # without +Writable+.
+  # without +Permission.Writable+.
   #
   # @param permissions [[Permission]] everything the file should allow
   # @return [Integer] the permission bits
   #
   # @example
-  #   FS.permissionMode([FS.Readable, FS.Writable])   # => 420, which is 0o644
+  #   FS.permissionMode([FS.Permission.Readable, FS.Permission.Writable])   # => 420 (0o644)
   let permissionMode(permissions: [Permission]) -> Integer do
-    let read = permissions.contains?(Readable) then 0o444 else 0
-    let write = permissions.contains?(Writable) then 0o200 else 0
-    let execute = permissions.contains?(Executable) then 0o111 else 0
+    let read = permissions.contains?(Permission.Readable) then 0o444 else 0
+    let write = permissions.contains?(Permission.Writable) then 0o200 else 0
+    let execute = permissions.contains?(Permission.Executable) then 0o111 else 0
     return read + write + execute
   end
 
@@ -101,6 +109,40 @@ module FS do
     | ModeFailed(FilePath, FileErrorReason)
     | InvalidUtf8(FilePath, Integer)
 
+  private do
+    # The reason as it follows the path in a +FileError+'s +message+.
+    let reasonPhrase(reason: FileErrorReason) -> String do
+      match reason do
+        NotFound => return "no such file or directory"
+        PermissionDenied => return "permission denied"
+        IsDirectory => return "is a directory"
+        Exists => return "already exists"
+        NotEmpty => return "directory not empty"
+        Other(code) => return code
+      end
+    end
+  end
+
+  make FileError, implement: Errorable do
+    # Returns the failure as a sentence for a person to read: the operation,
+    # the path and the reason.
+    #
+    # @return [String] the message
+    #
+    # @example
+    #   FS.File.read("nowhere.txt").mapError(~message)
+    #   # => Error("cannot read nowhere.txt: no such file or directory")
+    let message(@OpenFailed(path, reason)) -> String = "cannot open ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@ReadFailed(path, reason)) -> String = "cannot read ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@WriteFailed(path, reason)) -> String = "cannot write ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@CreateFailed(path, reason)) -> String = "cannot create ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@DeleteFailed(path, reason)) -> String = "cannot delete ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@CopyFailed(from, to, reason)) -> String = "cannot copy ${from} to ${to}: ${FS.reasonPhrase(reason)}"
+    let message(@RenameFailed(from, to, reason)) -> String = "cannot rename ${from} to ${to}: ${FS.reasonPhrase(reason)}"
+    let message(@ModeFailed(path, reason)) -> String = "cannot change the permissions of ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@InvalidUtf8(path, at)) -> String = "${path} is not valid UTF-8 at byte ${at}"
+  end
+
   # What a path names, as +FS.File.info+ reports it.
   #
   # A regular +:file+, a +:directory+, a +:symlink+ (the link itself, not what
@@ -143,7 +185,7 @@ module FS do
     # @example Reading a file line by line
     #   match FS.File.open("log.txt", FS.Read) do
     #     Ok(handle) => do
-    #       IO.printLine(handle.getLine.or(""))
+    #       IO.printLine(handle.readLine.try.or(""))
     #       handle.close
     #     end
     #     Error(e) => IO.printError("cannot open: ${e}")
@@ -419,9 +461,10 @@ module FS do
     #
     # The file gets exactly the listed permissions, and loses any left out.
     # The owner gets all of them and everyone else the same without
-    # +Writable+: on POSIX that is +0o755+ for all three, +0o644+ for
-    # +[Readable, Writable]+ and +0o444+ for +[Readable]+. On Windows only
-    # +Writable+ has an effect, through the read-only attribute.
+    # +Permission.Writable+: on POSIX that is +0o755+ for all three, +0o644+
+    # for +[Permission.Readable, Permission.Writable]+ and +0o444+ for
+    # +[Permission.Readable]+. On Windows only +Permission.Writable+ has an
+    # effect, through the read-only attribute.
     #
     # Use +changeMode+ for exact POSIX bits, such as a file only its owner may
     # read.
@@ -432,11 +475,11 @@ module FS do
     #   changed, or +ModeFailed+
     #
     # @example Making a file read-only
-    #   FS.File.changePermission("report.txt", [FS.Readable])   # => Ok(())
+    #   FS.File.changePermission("report.txt", [FS.Permission.Readable])   # => Ok(())
     #
     # @example Writing a script and running it
     #   FS.File.write(script, "#!/bin/sh\necho hello\n")
-    #   FS.File.changePermission(script, [FS.Readable, FS.Writable, FS.Executable])
+    #   FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable])
     #   Process.run(script, [])
     changePermission : FilePath -> [Permission] -> Result<Void, FileError>
     foul changePermission(path, permissions) do
@@ -837,7 +880,7 @@ module FS do
     let extension(path) do
       let name = FS.Path.basename(path)
       return "" if name.startsWith?(".")
-      let pieces = name.split(".", -1)
+      let pieces = name.split(".")
       return "" if pieces.count < 2
       match pieces.last do
         Just(suffix) => return ".${suffix}"

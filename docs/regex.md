@@ -183,16 +183,17 @@ regex engine when handed a `Regex`:
 "a, b ,c".split(regex`\s*,\s*`)   # ["a", "b", "c"]
 ```
 
-A `String` separator follows the same rules: trailing empty fields are
-dropped, leading ones kept, and `""` has no fields. The limit form is
+A `Regex` separator follows the same rules as a `String` one: every field is
+kept, empty ones at the ends included, and `trim: true` drops the empty ones.
+The text of capture groups is included between the fields. The limit form is
 `s.split(re, limit)`, or `Regex.splitLimit` qualified (the module deliberately
 does **not** export `split`, so that `"a,b".split(",")` and `"hi".split` keep
-working). A positive `limit` caps the number of fields; a negative one keeps
-trailing empty fields:
+working). A positive `limit` caps the number of fields; zero means no limit:
 
 ```kex
-Regex.splitLimit("a,b,c", regex`,`, 2)    # ["a", "b,c"]
-Regex.splitLimit("a,b,,", regex`,`, -1)   # ["a", "b", "", ""]
+"a,b,,".split(regex`,`)                # ["a", "b", "", ""]
+"a,b,,".split(regex`,`, trim: true)    # ["a", "b"]
+Regex.splitLimit("a,b,c", regex`,`, 2) # ["a", "b,c"]
 ```
 
 ## Notes and gaps

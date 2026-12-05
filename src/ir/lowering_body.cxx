@@ -47,9 +47,7 @@ auto Lowering::reassigningBlocks(const ast::Expr& e, std::vector<std::string>& v
                 continue;
             }
             std::unordered_set<std::string> mutated;
-            for (const auto& s : lambda->body) {
-                collectMutated(s, mutated);
-            }
+            collectBodyMutated(lambda->body, mutated);
             for (const auto& param : lambda->params) {
                 mutated.erase(param.name);
             }
@@ -353,6 +351,9 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         auto val = lower(le->value);
         auto pat = lowerPattern(le->pattern);
         auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+        // A mismatch is reported at this `let`, as the walker does, not where
+        // lowering the rest left the location.
+        currentLoc = &e->location;
         return makeMatch1(std::move(val), std::move(pat), std::move(rest));
     }
     // var PATTERN = value  (fresh mutable bindings)
@@ -416,6 +417,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             }
         }
         auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+        currentLoc = &e->location;
         return wrapLets(hoisted, makeMatch1(std::move(val), std::move(pat), std::move(rest)));
     }
     // name = value  (reassignment → fresh SSA name, value sees the OLD one)
@@ -752,6 +754,7 @@ auto Lowering::wrapSuccess(ExprPtr body, const ast::Expr* last) -> ExprPtr {
 auto Lowering::wrapPropagateTryError(ExprPtr body) -> ExprPtr {
     TryCatch tc;
     tc.body = std::move(body);
+    tc.tryOnly = true;
     // A failed Optional's `.try` leaves the function with `None`, a failed
     // Result's with `Error(e)`: the failure as it was, not a Result made of
     // an Optional's `None`.

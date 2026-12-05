@@ -1096,7 +1096,7 @@ end
 # A match with one of its single-line arms deleted, one variant per arm;
 # none for a match of fewer than two such arms.
 let withoutAnArm(text: String) -> [String] do
-  let lines = text.split("\n", -1)
+  let lines = text.split("\n")
   let arms = droppableArms(lines)
   return [] if arms.count < 2
   arms.map { |dropped| withoutLine(lines, dropped) }
@@ -1134,7 +1134,11 @@ foul runnableSpec?(name: String) -> Bool do
   return false if name.startsWith?("error_")
   let golden = FS.File.read("spec/${name.take(name.count - 4)}.expected")
   return false if !golden.ok? || crashText?(golden.or(""))
-  !FS.File.read("spec/${name}").or("# kex:").contains?("# kex:")
+  let source = FS.File.read("spec/${name}").or("# kex:")
+  # One reading the process environment prints what each backend's process
+  # was started with, which differ (a mutation printing all of `ENV` was a
+  # "disagreement" in CI).
+  !source.contains?("# kex:") && !source.contains?("ENV.")
 end
 
 record MutationCase do
@@ -1509,4 +1513,4 @@ end
 
 # A text is a safe site to replace only when it occurs once in the file, so
 # a source replacement cannot change a comment, another literal or a name.
-let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text, -1).count == 2
+let unique?(source: String, text: String) -> Bool = !text.empty? && source.split(text).count == 2

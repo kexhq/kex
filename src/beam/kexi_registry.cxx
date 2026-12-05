@@ -218,6 +218,7 @@ auto importedFunction(
     tieImportedTraitResult(result.signature);
     result.signature.paramNames = exported.paramNames;
     result.signature.requiredCapabilities = exported.requiredCapabilities;
+    result.signature.reachedIntrinsics = exported.reachedIntrinsics;
     result.signature.typeParameters = exported.typeParameters;
     if (exported.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - exported.defaultedParams;
@@ -291,6 +292,7 @@ auto importedReceiverFunction(
     tieImportedTraitResult(result.signature);
     result.signature.paramNames = receiver.paramNames;
     result.signature.requiredCapabilities = receiver.requiredCapabilities;
+    result.signature.reachedIntrinsics = receiver.reachedIntrinsics;
     result.signature.receiverBounds = receiver.receiverBounds;
     if (receiver.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - receiver.defaultedParams;

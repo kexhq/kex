@@ -69,7 +69,8 @@ end
   wrong, because the result is still wrapped. For a default worth computing
   only when needed, pass a block or a function: `.or { expensive() }`,
   `.or(~compute)`. On a result the block gets the error: `.or { |e| ... }`.
-- `opt.result(error)` turns an optional into a result, and `result.optional`
+- `opt.to(Result, error)` turns an optional into a result (`opt.to(Result) { ... }`
+  computes the error only for `None`), and `result.to(Optional)`
   goes the other way.
 - `.try` works on optionals and results alike, inside a function that can
   itself fail or that ends in a `rescue`, in a `make` block as anywhere else.
@@ -83,5 +84,10 @@ end
   `NotFound(path) => return "missing"`.
 - There is no `rescue do |error| ... end`, no `try do`, no `raise` and no
   `begin`.
+- A runtime fault is not a value: a division by zero, or a Float that
+  overflows or is NaN (`Math.sqrt(-1.0)`). It ends the program unless
+  `trying` or a `rescue` takes it, on both backends; the reason is then the
+  String the program would print after `Error:`. Check a divisor rather than
+  rescuing the division.
 - `die("message")` ends the program. It is for a broken invariant, never for
   a failure a caller could handle.

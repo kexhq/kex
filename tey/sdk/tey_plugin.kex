@@ -34,7 +34,8 @@ end
 # The invocation: read it first, and once. `{"context": {"workspaceRoot": …,
 # "options": {…}}, …}`.
 foul invocation -> Any do
-  return JSON.parse(IO.getLine.or("")).or({})
+  return JSON.parse(IO.readLine.try.or("")).or({})
+rescue return {}
 end
 
 # An option the plugin was invoked with, as text; "" when it was not given.
@@ -104,7 +105,8 @@ private do
   # One request, and Tey's answer to it — or why it was refused.
   foul asked(request: Any) -> Any or! String do
     IO.printLine(JSON.stringify(request))
-    let answer = match JSON.parse(IO.getLine.or("")) do
+    let line = IO.readLine.mapError { |e| "cannot read Tey's answer: ${e}" }.try
+    let answer = match JSON.parse(line.or("")) do
       Ok(parsed) => parsed
       Error(_) => return Error("Tey did not answer")
     end
