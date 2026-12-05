@@ -146,6 +146,7 @@ auto TypeChecker::check(
     m_mainImports.clear();
     m_recordImports.clear();
     m_typeImports.clear();
+    m_annotationImports.clear();
     pushScope();
 
     m_importedModulePaths.clear();
@@ -236,6 +237,10 @@ auto TypeChecker::check(
             } else if (const auto* type = std::get_if<std::unique_ptr<ast::TypeDef>>(&visible);
                        type && *type) {
                 m_typeImports[type->get()] = active;
+            } else if (const auto* annotation =
+                           std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&visible);
+                       annotation && *annotation) {
+                m_annotationImports[annotation->get()] = active;
             }
         }
     };
@@ -268,6 +273,10 @@ auto TypeChecker::check(
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
                         if (node) {
                             m_typeImports[node.get()] = active;
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
+                        if (node) {
+                            m_annotationImports[node.get()] = active;
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                         if (node) {
@@ -321,6 +330,10 @@ auto TypeChecker::check(
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
                     if (node) {
                         m_typeImports[node.get()] = topLevelImports;
+                    }
+                } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
+                    if (node) {
+                        m_annotationImports[node.get()] = topLevelImports;
                     }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                     if (node) {
@@ -3545,6 +3558,24 @@ auto TypeChecker::annotationToSignature(
     -> std::optional<Signature> {
     if (!ann.type) {
         return std::nullopt;
+    }
+    // Its types are spelled against the `using`s above it: `Wrap` under
+    // `using Web.Plugs, only: [Wrap]` is that unit's alias.
+    struct RestoreImports {
+        std::vector<ImportSelection>& slot;
+        std::vector<ImportSelection> saved;
+        explicit RestoreImports(std::vector<ImportSelection>& imports)
+            : slot(imports), saved(imports) {}
+        RestoreImports(const RestoreImports&) = delete;
+        auto operator=(const RestoreImports&) -> RestoreImports& = delete;
+        ~RestoreImports() {
+            slot = std::move(saved);
+        }
+    };
+    std::optional<RestoreImports> restore;
+    if (const auto imports = m_annotationImports.find(&ann); imports != m_annotationImports.end()) {
+        restore.emplace(m_declarationImports);
+        m_declarationImports = imports->second;
     }
     // Unroll `A -> B -> C` (right-nested FunctionType) into params=[A,B], result=C.
     // `A -> B -> C` and `A -> (B -> C)` build the identical right-nested
