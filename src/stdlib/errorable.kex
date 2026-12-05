@@ -35,7 +35,7 @@ end
 # The prelude's error types. Each one's +message+ is declared beside the
 # type, so it answers without this module; these blocks say that it is the
 # +Errorable+ message.
-make NumberParseError<T>, implement: Errorable do
+make NumberParseError.NumberParseError<T>, implement: Errorable do
 end
 
 make ReadError, implement: Errorable do

@@ -2313,7 +2313,8 @@ collection does not: `[1, 2.0]` is an `[Integer | Float]` (see Lists), and a
 | `Float.parse(s)` | `Result<Float, NumberParseError<Float>>` | Fraction and exponent optional |
 | `Number.parse(s)` | `Result<Number, NumberParseError<Number>>` | A fraction or exponent makes a Float |
 
-A failure says why as a case of `NumberParseError<T>`:
+A failure says why as a case of `NumberParseError<T>`. The cases live in the
+module `NumberParseError`, so they are written with it: `NumberParseError.NoDigits(at)`.
 
 | Case | When |
 |---|---|
@@ -2329,7 +2330,7 @@ Positions count characters. `e.message` gives the reason as a sentence.
 ```kex
 match Integer.parse(text) do
   Ok(n) => Money(n, Currency.DEFAULT)
-  Error(Trailing(n, unit)) => Money(n, unit.trim)
+  Error(NumberParseError.Trailing(n, unit)) => Money(n, unit.trim)
   Error(e) => die(e.message)
 end
 ```

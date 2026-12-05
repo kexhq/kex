@@ -1277,7 +1277,7 @@ auto lowerProgram(
         // owner has no function of that name: its clauses went to
         // `to/Measure,Any,Integer` and `to/Measure,Any,TimeUnit`. Give it
         // one that picks between them by argument type, so `90.minute.to(
-        // String, in: Hour)` from a user module reaches the TimeUnit clause
+        // String, in: TimeUnit.Hour)` from a user module reaches the TimeUnit clause
         // rather than the generic conversion.
         if (std::isalnum(static_cast<unsigned char>(name.front())) || name.front() == '_') {
             const auto owner = key.substr(firstBreak + 1, lastBreak - firstBreak - 1);

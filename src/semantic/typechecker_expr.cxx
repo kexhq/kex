@@ -6998,7 +6998,7 @@ auto TypeChecker::checkCallCore(
         argExprs.clear();
     }
     // A type named as the argument of a `Type<X>` parameter is that type as
-    // a value (`m.to(String, in: Hour)`).
+    // a value (`m.to(String, in: TimeUnit.Hour)`).
     const auto selectedType = [&](std::size_t i, const TypePtr& param) -> TypePtr {
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
@@ -11613,9 +11613,12 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once.
+    // this recurses at most once. One that names a type of its own name in
+    // a module (`type NumberParseError<T> = NumberParseError.NumberParseError<T>`)
+    // dispatches as `NumberParseError<T>`, which leads straight back here.
     if (const auto alias = m_structuralAliases.find(written);
-        alias != m_structuralAliases.end() && alias->second != written) {
+        alias != m_structuralAliases.end() &&
+        alias->second.substr(0, alias->second.find('<')) != written) {
         return valueFormOf(scope, alias->second);
     }
     // A function type first: it is parenthesized too.

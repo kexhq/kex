@@ -111,7 +111,7 @@ describe("Float.parse with culture") do
   end
 
   it("stops at a dot decimal in HU_HU") do
-    assert(Float.parse("1.44", culture: huHu) == Error(Trailing(1.0, ".44")))
+    assert(Float.parse("1.44", culture: huHu) == Error(NumberParseError.Trailing(1.0, ".44")))
   end
 
   it("rejects comma decimals without a culture") do
@@ -136,8 +136,8 @@ describe("Float.parse with culture") do
     let bad = Culture {
       numbers: NumberSettings { decimalSeparator: ',', groups: Just((',', [3])) }
     }
-    assert(Float.parse("1,44", culture: bad) == Error(BadCulture))
-    assert(Integer.parse("144", culture: bad) == Error(BadCulture))
+    assert(Float.parse("1,44", culture: bad) == Error(NumberParseError.BadCulture))
+    assert(Integer.parse("144", culture: bad) == Error(NumberParseError.BadCulture))
   end
 
   it("DEFAULT agrees with no-culture parsing") do
@@ -166,23 +166,23 @@ describe("Integer.parse with culture") do
   end
 
   it("stops at a comma in HU_HU, its decimal separator") do
-    assert(Integer.parse("1,500", culture: huHu) == Error(Trailing(1, ",500")))
+    assert(Integer.parse("1,500", culture: huHu) == Error(NumberParseError.Trailing(1, ",500")))
   end
 
   it("rejects misplaced groups in HU_HU") do
-    assert(Integer.parse("15 00", culture: huHu) == Error(BadGrouping(3)))
-    assert(Integer.parse("1 50", culture: huHu) == Error(BadGrouping(2)))
-    assert(Integer.parse("1500 000", culture: huHu) == Error(BadGrouping(0)))
-    assert(Integer.parse("-1 50", culture: huHu) == Error(BadGrouping(3)))
+    assert(Integer.parse("15 00", culture: huHu) == Error(NumberParseError.BadGrouping(3)))
+    assert(Integer.parse("1 50", culture: huHu) == Error(NumberParseError.BadGrouping(2)))
+    assert(Integer.parse("1500 000", culture: huHu) == Error(NumberParseError.BadGrouping(0)))
+    assert(Integer.parse("-1 50", culture: huHu) == Error(NumberParseError.BadGrouping(3)))
   end
 
   it("reads a number off the front in HU_HU") do
-    assert(Integer.parse("1 500 Ft", culture: huHu) == Error(Trailing(1500, " Ft")))
-    assert(Integer.parse("12 Ft", culture: huHu) == Error(Trailing(12, " Ft")))
+    assert(Integer.parse("1 500 Ft", culture: huHu) == Error(NumberParseError.Trailing(1500, " Ft")))
+    assert(Integer.parse("12 Ft", culture: huHu) == Error(NumberParseError.Trailing(12, " Ft")))
   end
 
   it("reads a radix with the culture's groups") do
-    assert(Integer.parse("ff ff", radix: 16, culture: huHu) == Error(BadGrouping(3)))
+    assert(Integer.parse("ff ff", radix: 16, culture: huHu) == Error(NumberParseError.BadGrouping(3)))
     assert(Integer.parse("f fff", radix: 16, culture: huHu) == Ok(65535))
   end
 
@@ -224,22 +224,22 @@ describe("Number.parse with culture") do
   end
 
   it("fails on non-numeric input in culture") do
-    assert(Number.parse("xx", culture: huHu) == Error(NoDigits(0)))
+    assert(Number.parse("xx", culture: huHu) == Error(NumberParseError.NoDigits(0)))
   end
 end
 
 describe("Trailing with culture") do
   it("reads the longest float in HU_HU") do
-    assert(Float.parse("12,34,56", culture: huHu) == Error(Trailing(12.34, ",56")))
+    assert(Float.parse("12,34,56", culture: huHu) == Error(NumberParseError.Trailing(12.34, ",56")))
   end
 
   it("reads the longest integer in HU_HU") do
-    assert(Integer.parse("12abc", culture: huHu) == Error(Trailing(12, "abc")))
+    assert(Integer.parse("12abc", culture: huHu) == Error(NumberParseError.Trailing(12, "abc")))
   end
 
   it("answers NoDigits when no number starts the text") do
-    assert(Integer.parse("abc", culture: huHu) == Error(NoDigits(0)))
-    assert(Float.parse("x", culture: huHu) == Error(NoDigits(0)))
+    assert(Integer.parse("abc", culture: huHu) == Error(NumberParseError.NoDigits(0)))
+    assert(Float.parse("x", culture: huHu) == Error(NumberParseError.NoDigits(0)))
   end
 end
 

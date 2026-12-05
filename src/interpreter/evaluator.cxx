@@ -6020,6 +6020,15 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
         return expected == kex::names::kTypeRecord && value &&
                std::holds_alternative<ModuleValue>(value->data);
     };
+    // An alias standing for a type of its own name in a module (`type
+    // TimeUnit = TimeUnit.TimeUnit`) names nothing the name checks above
+    // have not: following it only came back to the same name, forever.
+    auto selfAliased = [](const std::string& expected, const ast::TypeExpr& body) {
+        const auto* name = std::get_if<ast::TypeName>(&body.kind);
+        const auto* generic = std::get_if<ast::GenericType>(&body.kind);
+        const auto* parts = name ? &name->parts : generic ? &generic->name.parts : nullptr;
+        return parts && !parts->empty() && parts->back() == expected;
+    };
     return std::visit(
         [&](const auto& node) -> bool {
             using T = std::decay_t<decltype(node)>;
@@ -6053,7 +6062,8 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 // An alias is whatever it stands for: `handler: CommandHandler`
                 // has to accept a closure, and `path: FilePath` a String.
                 if (auto alias = m_typeAliases.find(expected);
-                    alias != m_typeAliases.end() && alias->second) {
+                    alias != m_typeAliases.end() && alias->second &&
+                    !selfAliased(expected, *alias->second)) {
                     return runtimeTypeMatches(value, *alias->second);
                 }
                 return expected == "Int" && actual == "Integer";
@@ -6082,7 +6092,8 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 // lines began feeding overload dispatch
                 // (docs/issue-free-function-overloads.md).
                 if (auto alias = m_typeAliases.find(expected);
-                    alias != m_typeAliases.end() && alias->second) {
+                    alias != m_typeAliases.end() && alias->second &&
+                    !selfAliased(expected, *alias->second)) {
                     return runtimeTypeMatches(value, *alias->second);
                 }
                 return false;

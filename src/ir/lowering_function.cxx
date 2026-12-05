@@ -302,7 +302,7 @@ auto Lowering::lowerFunctionGroup(
                 }
                 auto lowered = lowerParam(p);
                 // `@B(n)` binds `this` beside its parts. Only the first
-                // parameter is the receiver; a later `@Hour` is an
+                // parameter is the receiver; a later `@TimeUnit.Hour` is an
                 // argument's shape.
                 if (bindsReceiver(p) && p.pattern && *p.pattern &&
                     std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {

@@ -23,7 +23,7 @@ main do
   IO.printLine(describe(NumberParseError { message: "own", line: 3 }))
   match Integer.parse("12x") do
     Ok(n) => IO.printLine(n)
-    Error(Trailing(n, rest)) => IO.printLine("${n} then ${rest}")
+    Error(NumberParseError.Trailing(n, rest)) => IO.printLine("${n} then ${rest}")
     Error(e) => IO.printLine(e.message)
   end
   match Float.parse("abc") do

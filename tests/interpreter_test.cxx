@@ -775,7 +775,7 @@ int main() {
             auto result =
                 run("main do\n"
                     "  match Integer.parse(\"abc\") do\n"
-                    "    Error(NoDigits(at)) => at\n"
+                    "    Error(NumberParseError.NoDigits(at)) => at\n"
                     "    _ => -1\n"
                     "  end\n"
                     "end\n");
@@ -786,7 +786,7 @@ int main() {
             auto result =
                 run("main do\n"
                     "  match Integer.parse(\"12ab\") do\n"
-                    "    Error(Trailing(value, rest)) => (value, rest)\n"
+                    "    Error(NumberParseError.Trailing(value, rest)) => (value, rest)\n"
                     "    _ => (-1, \"\")\n"
                     "  end\n"
                     "end\n");
