@@ -288,6 +288,10 @@ public  receive  record  return  serving  slot  spawn  then  this
 trait  true  type  using  var  when  while
 ```
 
+`async`, `starting` and `stopping` are contextual: they open a form only in a
+`serving` block (`async slot`, the `starting` and `stopping` hooks) and are
+ordinary names everywhere else.
+
 ---
 
 ## 3. Types
@@ -1922,6 +1926,35 @@ casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
 `Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
 replies, and BEAM interoperability are specified in
 [Typed Servers](serving.md).
+
+The forms of the `serving` redesign (kexhq/kex#1023) parse, and the checker
+refuses them (`KEXET-0538`) until the steps that give them their meaning land:
+
+```kex
+serving Counter do
+  slot add(by: Integer) -> Integer do   # the sender waits
+    ...
+  end
+
+  async slot reset do                   # the sender does not wait
+    ...
+  end
+
+  foul starting do                      # once, before the first message
+    ...
+  end
+
+  foul stopping(cause: StopCause) do    # once, when the server stops
+    ...
+  end
+end
+```
+
+In the redesign, `name ::> Args -> T` declares a slot of several clauses: an
+implicit `This` receiver plus the slot's implicit `new`, `self` and, in a slot
+that answers later, `sender` (today it still means an implicit `This` and
+`from`). Whether the clauses are `slot` or `async slot`, `let` or
+`foul`, is written on the clauses, never on the declaration.
 
 ### Receive with Timeout
 
