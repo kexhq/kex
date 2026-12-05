@@ -1,0 +1,23 @@
+# A make block written inside a module, for a record declared in a module
+# nested in it, travels with the record's values: a call from outside the
+# module has the function's own return type. The checker used to leave the
+# call untyped, so a wrong argument count passed and then crashed on BEAM.
+# Found by the metamorphic relation "extra argument".
+module Outer do
+  module Tcp do
+    record Conn do
+      id : Integer = 0
+    end
+
+    let open(id: Integer) -> Conn = Conn { id: id }
+  end
+
+  make Outer.Tcp.Conn do
+    let getLine -> String? = Just("line ${@id}")
+  end
+end
+
+main do
+  let count: Integer = Outer.Tcp.open(5).getLine
+  IO.printLine(Outer.Tcp.open(5).getLine.or("none", 0))
+end
