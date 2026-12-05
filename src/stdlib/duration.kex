@@ -34,10 +34,13 @@ make TimeUnit, implement: Unit do
   let symbol(@Week) = "wk"
 end
 
-# Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+.
+# Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+, and
+# the calendar spans +1.month+ and +2.year+.
 #
 # The measure is shown in the unit you named, so +90.minute+ prints as
-# minutes, though it holds 5,400,000,000,000 nanoseconds.
+# minutes, though it holds 5,400,000,000,000 nanoseconds. +1.month+ and
+# +2.year+ answer a +Period+ (period.kex) instead: a month or a year has no
+# fixed length, so it is not a +Duration+.
 make Integer do
   # This many nanoseconds, as a +Duration+.
   #
@@ -102,6 +105,26 @@ make Integer do
   # @example
   #   2.week.to(String)   # => Just("2.0 wk")
   let week -> Duration = this.timeMeasure(604800000000000, Week)
+
+  # Returns a +Period+ of this many calendar months. A month has no fixed
+  # length, so this is a calendar span rather than a +Duration+.
+  #
+  # @return [Period.Period] the calendar span
+  #
+  # @example
+  #   (Date.of(2026, 7, 30).try + 1.month).iso   # => "2026-08-30"
+  #
+  # @example The calendar clamps a day that does not exist
+  #   (Date.of(2026, 1, 31).try + 1.month).iso   # => "2026-02-28"
+  let month -> Period.Period = Period.Period { years: 0, months: this, days: 0 }
+
+  # Returns a +Period+ of this many calendar years.
+  #
+  # @return [Period.Period] the calendar span
+  #
+  # @example
+  #   (Date.of(2024, 2, 29).try + 1.year).iso   # => "2025-02-28"
+  let year -> Period.Period = Period.Period { years: this, months: 0, days: 0 }
 
   private do
     # This many units of +nanosPerUnit+ nanoseconds each, shown in +unit+.

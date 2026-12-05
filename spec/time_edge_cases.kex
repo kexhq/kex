@@ -23,7 +23,7 @@ main do
     Ok(date) => IO.printLine("unexpected ${date}")
     Error(e) => IO.printLine("message: ${e.message}")
   end
-  let reason: Errorable = InvalidFormat("nope")
+  let reason: Errorable = Time.InvalidFormat("nope")
   IO.printLine("as Errorable: ${reason.message}")
 
   # Negative years: ISO form, parse round trip, and a pattern.

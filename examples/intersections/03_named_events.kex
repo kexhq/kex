@@ -1,5 +1,7 @@
 # Intersection-type example. See docs/intersections-spec.md.
 
+using DateTime
+
 record Deployment do
   name       : String
   occurredAt : DateTime

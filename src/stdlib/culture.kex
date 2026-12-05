@@ -12,6 +12,11 @@
 #   Float.parse("1,44")       # => Error(Trailing(1.0, ",44"))
 module Culture
 
+using Date, only: [Date]
+using Time, only: [Time]
+using DateTime, only: [DateTime]
+using DateFormat, only: [DateFormat, TimeNames]
+
 # How a culture writes numbers: its decimal separator and its digit
 # grouping.
 record NumberSettings do

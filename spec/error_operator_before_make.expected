@@ -22,23 +22,11 @@ spec/error_operator_before_make.kex:12:25: [KEXET-0491]: Error, `+` expects argu
 
 + : Binary -> Binary -> Binary
 
-+ : Date -> Measure<Quantity.Time> -> Date
-
-+ : Date -> Period -> Date
-
-+ : DateTime -> Measure<Quantity.Time> -> DateTime
-
-+ : DateTime -> Period -> DateTime
-
 + : Measure<A> -> Measure<A> -> Measure<A>
-
-+ : Period -> Period -> Period
 
 + : Rational.Rational -> Integer -> Rational.Rational
 
 + : Rational.Rational -> Rational.Rational -> Rational.Rational
-
-+ : Time -> Measure<Quantity.Time> -> Time
 
 + : Vec -> Vec -> Vec
    |
