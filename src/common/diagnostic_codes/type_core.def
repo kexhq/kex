@@ -103,3 +103,6 @@ KEX_DIAGNOSTIC(DivisionByConstantZero, "KEXWT-0002", "division by zero: the divi
 // backend it is checked for (#856): it reaches an intrinsic that backend lacks
 // or never runs. A guard (`if X.module.supports?(:f)`) silences it.
 KEX_DIAGNOSTIC(UnsupportedOnBackend, "KEXWT-0003", "{caller} reaches {function}, which {backend} does not support ({reason}): guard it with `if {module}.module.supports?(:{name})`, or handle Error(UnsupportedBackend)")
+// The serving redesign (kexhq/kex#1023) lands in steps: its forms parse before
+// the checker and the backends give them their meaning.
+KEX_DIAGNOSTIC(ServingFormNotYetSupported, "KEXET-0538", "`{form}` in a `serving` block is not supported yet (kexhq/kex#1023)")
