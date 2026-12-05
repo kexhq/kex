@@ -171,9 +171,14 @@ make Feed<A> do
   # only for a source small enough to hold. Like +items+, it consumes the
   # feed: read the elements from the stream, not from the feed.
   #
+  # +Stream+ is outside the prelude, so call the stream's functions after a
+  # +using Stream+.
+  #
   # @return [Stream<A>] the remaining elements, as a stream
   #
   # @example
+  #   using Stream
+  #
   #   let lines = FS.File.feed("small.txt").or(Feed.empty).toStream
   #   lines.take(2)   # => ["one", "two"]
   #   lines.take(2)   # => ["one", "two"]

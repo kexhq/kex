@@ -13,10 +13,9 @@
 # (+FS+), regular expressions (+Regex+), JSON, parser combinators (+Parsing+),
 # bit operations (+Bits+), data structures such as +Data.Set+, hashing
 # (+Digest+), command-line parsing (+OptionParser+), terminal styling
-# (+Console+), the +Assert+ helpers, tagged-literal validators
-# (+TaggedValidation+), the sandboxed evaluator (+Evaluator+) and the
-# error-message trait (+Errorable+) are all
-# outside the prelude.
+# (+Console+), lazy streams (+Stream+), the +Assert+ helpers, tagged-literal
+# validators (+TaggedValidation+), the sandboxed evaluator (+Evaluator+) and
+# the error-message trait (+Errorable+) are all outside the prelude.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -36,9 +35,7 @@
 # before it, so a module goes in the first tier after everything it needs.
 # Document a type or function next to its declaration in its source, not here.
 
-# Tier 0: the traits and runtime services the rest is written against. Feed
-# sits beside Stream: the two types name each other (+toFeed+ answers a Feed,
-# +toStream+ answers a Stream), so they resolve together.
+# Tier 0: the traits and runtime services the rest is written against.
 using Algebra
 using Comparable
 using IO
@@ -53,7 +50,6 @@ using Process
 using Task
 using Supervisor
 using Range
-using Stream
 using Feed
 using System
 using Test

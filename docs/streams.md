@@ -28,6 +28,9 @@ Streams and feeds provide their own traversal functions. They do not implement
 step function. `map`, `filter`, and `drop` return streams; `take` produces a
 list with at most the requested number of elements.
 
+Stream is outside the prelude: `Stream.from` works as written, and `using
+Stream` brings its names in to call them bare.
+
 ```kex
 let naturals = Stream.from(0) { |n| n + 1 }
 naturals.take(5)                         # => [0, 1, 2, 3, 4]
@@ -98,8 +101,9 @@ end
 
 `items` drains the remaining feed into a list. Use it only when the source
 is finite and fits in memory. `toStream` makes the values read from a feed
-replayable by caching them. `Stream.toFeed` gives a consuming cursor over a
-stream; release references to the stream's start when you do not need replay.
+replayable by caching them; call the stream's functions after `using Stream`.
+`Stream.toFeed` gives a consuming cursor over a stream; release references to
+the stream's start when you do not need replay.
 
 Opening a file-backed feed is `foul`, and so is every function that reads one
 (`pull`, `take`, `drop`, `map`, `filter`, `each`, `items`): each advances its

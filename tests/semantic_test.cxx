@@ -1351,7 +1351,7 @@ int main() {
             assertTrue(filters->second.size() >= size_t(3));
             assertTrue(interfaces.modules.at("List").automaticImport);
             assertTrue(interfaces.modules.at("String").automaticImport);
-            assertTrue(interfaces.modules.at("Stream").automaticImport);
+            assertTrue(interfaces.modules.at("Feed").automaticImport);
         });
 
         it("infers the typed result of a using-imported regex tag", []() {

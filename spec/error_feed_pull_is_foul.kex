@@ -3,6 +3,8 @@
 # cannot consume one. `map` and `filter` are foul too: the feed they answer
 # reads from the same cursor (kexhq/kex#851), and so is `toStream`, which
 # draws the rest of the feed (kexhq/kex#843).
+using Stream
+
 let first(lines: Feed<Integer>) -> Integer? = lines.pull
 let doubled(lines: Feed<Integer>) -> Feed<Integer> = lines.map { |n| n * 2 }
 let replayable(lines: Feed<Integer>) -> Stream<Integer> = lines.toStream
