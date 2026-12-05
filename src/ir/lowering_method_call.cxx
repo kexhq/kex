@@ -133,11 +133,7 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
     // a runtime error (matching the walker's behaviour). Statement-position
     // `!` calls are lowered by the caller as value + rebind.
     if (n.mutating && !m_lowerMutatingAsValue) {
-        std::string loc;
-        if (currentLoc) {
-            loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-                  std::to_string(currentLoc->column) + ": ";
-        }
+        const auto loc = faultPrefix();
         return callE(
             "erlang", "error", 1,
             one(

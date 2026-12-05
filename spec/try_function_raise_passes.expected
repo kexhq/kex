@@ -1,4 +1,4 @@
 Error("not positive")
 4.0
 1.2338405969061735e176
-Error: Math.pow: result overflowed (Infinity)
+Error: spec/try_function_raise_passes.kex:8:14: runtime error: Math.pow: result overflowed (Infinity)

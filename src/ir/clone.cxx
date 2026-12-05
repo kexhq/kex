@@ -77,11 +77,12 @@ struct Cloner {
                     out->node = Intrinsic{n.op, copyEach(n.args)};
                 } else if constexpr (std::is_same_v<T, Call>) {
                     const bool local = n.module.empty() && localFunctions.contains(n.name);
-                    out->node = Call{
-                        n.module, local ? renamed(n.name) : n.name, n.arity, copyEach(n.args),
-                        n.tail};
+                    out->node = Call{n.module, local ? renamed(n.name) : n.name,
+                                     n.arity,  copyEach(n.args),
+                                     n.tail,   n.faultSite};
                 } else if constexpr (std::is_same_v<T, CallIndirect>) {
-                    out->node = CallIndirect{maybe(n.callee), copyEach(n.args), n.tail};
+                    out->node =
+                        CallIndirect{maybe(n.callee), copyEach(n.args), n.tail, n.faultSite};
                 } else if constexpr (std::is_same_v<T, Let>) {
                     out->node = Let{renamed(n.name), maybe(n.value), maybe(n.body)};
                 } else if constexpr (std::is_same_v<T, Seq>) {

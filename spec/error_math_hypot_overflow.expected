@@ -1,2 +1,2 @@
 5.0e300
-Error: Math.hypot: result overflowed (Infinity)
+Error: spec/error_math_hypot_overflow.kex:4:26: runtime error: Math.hypot: result overflowed (Infinity)

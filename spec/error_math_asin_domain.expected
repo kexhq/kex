@@ -1,2 +1,2 @@
 1.5707963267948966
-Error: Math.asin: undefined result (NaN)
+Error: spec/error_math_asin_domain.kex:4:25: runtime error: Math.asin: undefined result (NaN)
