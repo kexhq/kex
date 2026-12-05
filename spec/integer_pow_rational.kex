@@ -1,0 +1,32 @@
+# `Integer.pow` with a negative exponent answers the exact reciprocal, a
+# Rational, as Ruby's `2 ** -1` does (kexhq/kex#845, #836). With an exponent
+# the checker knows the call has the one type it answers: `2.pow(10)` is an
+# Integer (`.even?`), `2.pow(-1)` a Rational (`.numerator`). Any other
+# exponent gives `Integer | Rational`, which a `match` takes apart.
+using Rational
+
+let describe(value: Integer | Rational) -> String do
+  match value do
+    n: Integer => "Integer ${n}"
+    r: Rational => "Rational ${r.showValue}"
+  end
+end
+
+let power(base: Integer, exponent: Integer) -> String = describe(base.pow(exponent))
+
+main do
+  IO.printLine(2.pow(10).even?)
+  IO.printLine(2.pow(100) + 1)
+  IO.printLine(2.pow(-1).numerator)
+  IO.printLine(2.pow(-1).showValue)
+  IO.printLine((-2).pow(-3).showValue)
+  IO.printLine((-3).pow(3))
+  IO.printLine(5.pow(0))
+  IO.printLine(1.pow(-5).showValue)
+  IO.printLine((-1).pow(-5).showValue)
+  IO.printLine(2.pow(-64).showValue)
+  IO.printLine(2.pow(-1) == Rational.from(1, 2))
+  IO.printLine(power(3, 4))
+  IO.printLine(power(3, -4))
+  IO.printLine(power(-10, -3))
+end

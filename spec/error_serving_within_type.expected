@@ -1,4 +1,4 @@
-spec/error_serving_within_type.kex:10:56: [KEXET-0437]: Error, `within:` expects Integer milliseconds or :infinity, got String
+spec/error_serving_within_type.kex:10:56: [KEXET-0437]: Error, `within:` expects a Duration, Integer milliseconds or :infinity, got String
    |
 10 | foul bad(server: Server<Counter>) = server.get(within: "soon")
    |                                                        ^^^^^^

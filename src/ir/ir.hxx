@@ -209,6 +209,10 @@ struct TryThrow {
 struct TryCatch {
     ExprPtr body;
     std::vector<MatchClause> clauses;
+    // Catches only a `.try` failure (`throw {kex_try_error, E}`), the
+    // function boundary `.try` returns through. Every other failure (`die`, a
+    // runtime fault) passes on, as on the walker. A `rescue` catches all.
+    bool tryOnly = false;
 };
 
 // A native selective `receive`. Plain receives match raw terms. Sender-binding

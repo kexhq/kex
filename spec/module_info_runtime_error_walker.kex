@@ -1,0 +1,14 @@
+# kex: skip-beam
+# kex: skip-wasm
+# What the walker does not define fails as an ordinary Kex runtime error, the
+# kind `Math.sqrt(-1.0)` raises, naming it and pointing at `kex --features`
+# (#856), rather than as "undefined intrinsic": here interop, which is the
+# BEAM's own. The checker warned of nothing: interop names its backend on
+# purpose. An intrinsic the walker lacks fails the same way.
+let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+
+main do
+  IO.printLine("before")
+  IO.printLine(backwards([1, 2]))
+  IO.printLine("not reached")
+end

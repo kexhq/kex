@@ -2,6 +2,7 @@
 #include "../../beam/beam_file.hxx"
 #include "../../beam/etf.hxx"
 #include "../evaluator.hxx"
+#include "../../semantic/module_info.hxx"
 
 namespace kex::interpreter {
 
@@ -132,45 +133,7 @@ auto Evaluator::registerKexBuiltins() -> void {
         return v;
     };
 
-    auto featureTag = [](const ValuePtr& arg) -> std::string {
-        if (auto* vv = std::get_if<VariantValue>(&arg->data)) {
-            return vv->tag;
-        }
-        if (auto* mv = std::get_if<ModuleValue>(&arg->data)) {
-            return mv->name;
-        }
-        return "";
-    };
-
-    // The browser build has no host programs to run; everything else does.
-#ifdef __EMSCRIPTEN__
-    static const std::vector<std::string> interpreterFeatures = {"FileSystem"};
-#else
-    static const std::vector<std::string> interpreterFeatures = {"FileSystem", "ExternalPrograms"};
-#endif
-
-    auto hasFeature = [featureTag](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::boolean(false);
-        }
-        auto tag = featureTag(args[0]);
-        for (const auto& f : interpreterFeatures) {
-            if (f == tag) {
-                return Value::boolean(true);
-            }
-        }
-        return Value::boolean(false);
-    };
-
-    auto listFeatures = [makeVariant](std::vector<ValuePtr>) -> ValuePtr {
-        std::vector<ValuePtr> features;
-        for (const auto& f : interpreterFeatures) {
-            features.push_back(makeVariant(f));
-        }
-        return Value::list(std::move(features));
-    };
-
-    // Kex.backend and Kex.Feature.* are source-owned. These implementations
+    // Kex.backend is source-owned. These implementations
     // are reachable only through the private Kex.Intrinsic.Kex boundary.
     // inspect(value) -> String — the pretty-printed representation, exposed as
     // an intrinsic (not only as a public native) so the prelude can declare it
@@ -334,9 +297,86 @@ auto Evaluator::registerKexBuiltins() -> void {
             return Value::none();
         }
     });
+}
 
-    defineIntrinsic("Kex.featureHas?", hasFeature);
-    defineIntrinsic("Kex.featureList", listFeatures);
+auto Evaluator::markUnavailable(const std::string& name, std::string reason) -> void {
+    m_unavailableIntrinsics[name] = std::move(reason);
+}
+
+auto Evaluator::backendTable() const -> semantic::BackendTable {
+    semantic::BackendTable table;
+    table.backend = names::kInterpreterBackend;
+    table.spokenName = std::string(names::kWalkerSpokenName);
+    for (const auto& name : m_intrinsicEnv->names()) {
+        table.intrinsics[name];
+    }
+    for (const auto& [name, reason] : m_unavailableIntrinsics) {
+        table.unavailable[name] = reason;
+    }
+    return table;
+}
+
+auto Evaluator::walkerBackendTable() -> const semantic::BackendTable& {
+    static const semantic::BackendTable table = [] {
+        const Evaluator walker{IntrinsicsOnly{}};
+        return walker.backendTable();
+    }();
+    return table;
+}
+
+auto Evaluator::moduleInfoValue(const semantic::ModuleInfo& info) const -> ValuePtr {
+    const auto& table = walkerBackendTable();
+    std::vector<ValuePtr> functions;
+    std::vector<ValuePtr> unsupported;
+    std::optional<std::string> whyNot;
+    for (const auto& function : info.functions) {
+        auto value = Value::record(
+            names::kFunctionInfoRecord, {{"name", Value::string(function.name)},
+                                         {"arity", Value::integer(function.arity)},
+                                         {"signature", Value::string(function.signature)}});
+        functions.push_back(value);
+        const auto verdict = semantic::judgeReached(table, function.intrinsics);
+        if (verdict.availability == semantic::Availability::Unsupported) {
+            unsupported.push_back(value);
+            if (!whyNot) {
+                whyNot = verdict.reason;
+            }
+        }
+    }
+    const bool supported = unsupported.empty();
+    return Value::record(
+        names::kModuleRecord,
+        {{"name", Value::string(info.name)},
+         {"functions", Value::list(std::move(functions))},
+         {"supported?", Value::boolean(supported)},
+         {"whyNot", whyNot ? Value::just(Value::string(*whyNot)) : Value::none()},
+         {"unsupported", Value::list(std::move(unsupported))}});
+}
+
+auto Evaluator::moduleSupports(const ValuePtr& info, const std::string& name) -> ValuePtr {
+    const auto* record = info ? std::get_if<RecordValue>(&info->data) : nullptr;
+    if (!record) {
+        return Value::boolean(false);
+    }
+    const auto field = record->fields.find("unsupported");
+    const auto* list = field != record->fields.end() && field->second
+                           ? std::get_if<ListValue>(&field->second->data)
+                           : nullptr;
+    if (!list) {
+        return Value::boolean(false);
+    }
+    for (const auto& element : list->elements) {
+        const auto* function = element ? std::get_if<RecordValue>(&element->data) : nullptr;
+        if (!function) {
+            continue;
+        }
+        const auto functionName = function->fields.find("name");
+        if (functionName != function->fields.end() && functionName->second &&
+            functionName->second->toString() == name) {
+            return Value::boolean(false);
+        }
+    }
+    return Value::boolean(true);
 }
 
 } // namespace kex::interpreter

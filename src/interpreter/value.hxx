@@ -478,4 +478,14 @@ auto textContent(const ValuePtr& v) -> std::optional<std::string>;
 // count too big for int64_t (a BigIntValue) means all of a positive one.
 auto clampedCount(const ValuePtr& count, size_t size) -> size_t;
 
+// A timeout as whole milliseconds: an Integer is milliseconds already, and a
+// Duration (a time Measure, whose canonical value is Integer nanoseconds) is
+// rounded up to the next millisecond, so a wait never ends before its span.
+// nullopt for anything else, such as `:infinity`. A negative span is zero.
+auto timeoutMilliseconds(const ValuePtr& timeout) -> std::optional<int64_t>;
+
+// The nanoseconds a Duration holds (its canonical value), or nullopt when
+// `value` is not a time Measure.
+auto durationNanoseconds(const ValuePtr& value) -> std::optional<mpz_class>;
+
 } // namespace kex::interpreter

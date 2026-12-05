@@ -11,23 +11,25 @@
 #   (1.hour + 30.minute).to(String)           # => Just("1.5 h")
 #   90.minute.to(String, in: Hour)            # => Just("1.5 h")
 #
-# The time units, +nanosecond+ through +week+, are in the prelude. Units for
-# other dimensions are in opt-in modules under +Units+, such as +Units.SI+
-# and +Units.Data+, and use the same +Measure+.
+# The time units, +nanosecond+ through +week+, are in the prelude (see
+# duration.kex). Units for other dimensions are in opt-in modules under
+# +Units+, such as +Units.SI+ and +Units.Data+, and use the same +Measure+.
 #
 # A time measure is a +Duration+, the span type that +Time+, +Date+ and
-# +DateTime+ take: +Date.today() + 3.day+.
+# +DateTime+ take: +Date.today() + 3.day+. Its +canonical+ value is an exact
+# Integer count of nanoseconds; every other dimension holds a Float.
 
 # The trait every unit implements: its conversion factor to the base unit
 # of its dimension, the dimension, and its symbol.
 trait Unit do
-  # Returns how many base units one of this unit is: +60.0+ for a minute,
-  # since the base unit of time is the second.
+  # Returns how many base units one of this unit is: +60000000000.0+ for a
+  # minute, since the base unit of time is the nanosecond, and +1000.0+ for a
+  # kilometre.
   #
   # @return [Float] the conversion factor
   #
   # @example
-  #   Minute.factor   # => 60.0
+  #   Minute.factor   # => 60000000000.0
   factor :> Float
 
   # Returns the dimension this unit measures, as an atom. Only measures of the
@@ -72,7 +74,7 @@ let measureSymbol(measure: Measure<D>) -> String = measure.unit.notation
 # @return [Float] the conversion factor
 #
 # @example
-#   measureFactor(5.minute)   # => 60.0
+#   measureFactor(5.minute)   # => 60000000000.0
 let measureFactor(measure: Measure<D>) -> Float = measure.unit.conversionFactor
 
 # A unit described by its fields instead of a constructor.
@@ -162,197 +164,16 @@ end
 # dimension's base unit and +unit+ decides how it is shown, which is how
 # +1.hour + 30.minute+ comes out right and still prints in hours.
 record Measure<D> do
-  # The quantity in the dimension's base unit, such as seconds for time.
-  # Arithmetic and conversion use this value.
-  canonical : Float
+  # The quantity in the dimension's base unit. Arithmetic and conversion use
+  # this value. For time it is an exact Integer count of nanoseconds, so long
+  # spans lose nothing; for every other dimension it is a Float.
+  canonical : Number
 
   # The quantity as written, in this measure's own unit.
   value : Float
 
   # The unit this measure displays in.
   unit : UnitDefinition
-end
-
-# A span of time, which is any measure of time.
-#
-# +Time+, +Date+ and +DateTime+ take one: +Date.today() + 3.day+.
-type Duration = Measure<Quantity.Time>
-
-# The units of time, from nanoseconds to weeks. The base unit is the second.
-type TimeUnit = Nanosecond | Microsecond | Millisecond
-              | Second | Minute | Hour | Day | Week
-
-make TimeUnit, implement: Unit do
-  let factor(@Nanosecond) = 0.000000001
-  let factor(@Microsecond) = 0.000001
-  let factor(@Millisecond) = 0.001
-  let factor(@Second) = 1.0
-  let factor(@Minute) = 60.0
-  let factor(@Hour) = 3600.0
-  let factor(@Day) = 86400.0
-  let factor(@Week) = 604800.0
-
-  let kind = :time
-
-  let symbol(@Nanosecond) = "ns"
-  let symbol(@Microsecond) = "μs"
-  let symbol(@Millisecond) = "ms"
-  let symbol(@Second) = "s"
-  let symbol(@Minute) = "min"
-  let symbol(@Hour) = "h"
-  let symbol(@Day) = "d"
-  let symbol(@Week) = "wk"
-end
-
-# Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+.
-#
-# The measure is shown in the unit you named, so +90.minute+ prints as
-# minutes, though it holds 5400 seconds as its base value.
-make Integer do
-  # This many nanoseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in nanoseconds
-  #
-  # @example
-  #   100.nanosecond.to(String)   # => Just("100.0 ns")
-  let nanosecond -> Measure<Quantity.Time> = this.timeMeasure(Nanosecond)
-
-  # This many microseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in microseconds
-  #
-  # @example
-  #   250.microsecond.to(String)   # => Just("250.0 μs")
-  let microsecond -> Measure<Quantity.Time> = this.timeMeasure(Microsecond)
-
-  # This many milliseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in milliseconds
-  #
-  # @example
-  #   500.millisecond.to(String)   # => Just("500.0 ms")
-  let millisecond -> Measure<Quantity.Time> = this.timeMeasure(Millisecond)
-
-  # Returns this many seconds, as a +Measure+. The second is the base unit of
-  # time.
-  #
-  # @return [Measure] the quantity, displayed in seconds
-  #
-  # @example
-  #   5.second.to(String)   # => Just("5.0 s")
-  let second -> Measure<Quantity.Time> = this.timeMeasure(Second)
-
-  # This many minutes, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in minutes
-  #
-  # @example
-  #   90.minute.to(String, in: Hour)   # => Just("1.5 h")
-  let minute -> Measure<Quantity.Time> = this.timeMeasure(Minute)
-
-  # This many hours, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in hours
-  #
-  # @example
-  #   (1.hour + 30.minute).showValue   # => "1.5 h"
-  let hour -> Measure<Quantity.Time> = this.timeMeasure(Hour)
-
-  # This many days, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in days
-  #
-  # @example
-  #   1.day.convertTo(Hour).map { |m| m.showValue }   # => Ok("24.0 h")
-  let day -> Measure<Quantity.Time> = this.timeMeasure(Day)
-
-  # This many weeks, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in weeks
-  #
-  # @example
-  #   2.week.to(String)   # => Just("2.0 wk")
-  let week -> Measure<Quantity.Time> = this.timeMeasure(Week)
-
-  private do
-    let timeMeasure(unit: TimeUnit) -> Measure<Quantity.Time> do
-      let value = Kex.Intrinsic.Fun.convertTo(this, Float).or(0.0)
-      return Measure {
-        canonical: value * unit.factor,
-        value: value,
-        unit: UnitDefinition {
-          conversionFactor: unit.factor,
-          dimension: unit.kind,
-          notation: unit.symbol
-        }
-      }
-    end
-  end
-end
-
-# Time measures from a +Float+, for fractional amounts: +1.5.hour+,
-# +0.25.second+.
-make Float do
-  # This many nanoseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in nanoseconds
-  let nanosecond -> Measure<Quantity.Time> = this.timeMeasure(Nanosecond)
-
-  # This many microseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in microseconds
-  let microsecond -> Measure<Quantity.Time> = this.timeMeasure(Microsecond)
-
-  # This many milliseconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in milliseconds
-  #
-  # @example
-  #   2.5.millisecond.to(String)   # => Just("2.5 ms")
-  let millisecond -> Measure<Quantity.Time> = this.timeMeasure(Millisecond)
-
-  # This many seconds, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in seconds
-  #
-  # @example
-  #   0.25.second.to(String)   # => Just("0.25 s")
-  let second -> Measure<Quantity.Time> = this.timeMeasure(Second)
-
-  # This many minutes, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in minutes
-  let minute -> Measure<Quantity.Time> = this.timeMeasure(Minute)
-
-  # This many hours, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in hours
-  #
-  # @example
-  #   1.5.hour.to(String)   # => Just("1.5 h")
-  let hour -> Measure<Quantity.Time> = this.timeMeasure(Hour)
-
-  # This many days, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in days
-  let day -> Measure<Quantity.Time> = this.timeMeasure(Day)
-
-  # This many weeks, as a +Measure+.
-  #
-  # @return [Measure] the quantity, displayed in weeks
-  let week -> Measure<Quantity.Time> = this.timeMeasure(Week)
-
-  private do
-    let timeMeasure(unit: TimeUnit) -> Measure<Quantity.Time> = Measure {
-      canonical: this * unit.factor,
-      value: this,
-      unit: UnitDefinition {
-        conversionFactor: unit.factor,
-        dimension: unit.kind,
-        notation: unit.symbol
-      }
-    }
-  end
 end
 
 make Measure<D>, implement: Showable do
@@ -440,13 +261,13 @@ make Measure<D>, implement: Showable do
   let scaled(binary: Bool) -> This do
     let base = scaledMeasureBase(@unit)
     let family = scaledMeasureFamily(base, binary)
-    let magnitude = Math.abs(@canonical)
+    let magnitude = Math.abs(floatOf(@canonical))
     let selected = magnitude == 0.0 then base else
       family.filter { |unit| unit.conversionFactor <= magnitude }
         .last.or(family.first.or(base))
     return Measure {
       canonical: @canonical,
-      value: scaledValue(@canonical, selected.conversionFactor),
+      value: scaledValue(floatOf(@canonical), selected.conversionFactor),
       unit: selected
     }
   end
@@ -463,22 +284,21 @@ make Measure<D>, implement: Showable do
 
   # Multiplies the measure by a plain number, keeping its unit.
   #
-  # Three times a two-second interval is six seconds, shown in seconds.
+  # Three times a two-second span is six seconds, shown in seconds. A time
+  # measure stays a whole number of nanoseconds, rounded to the nearest; a
+  # +Duration+ is usually scaled with +*+ instead (duration.kex).
   #
   # @param multiplier [Number] the factor to multiply by
   # @return [Measure] the scaled measure
   #
   # @example
-  #   2.second.scale(3).to(String)     # => Just("6.0 s")
-  #   1.hour.scale(0.5).to(String)  # => Just("0.5 h")
-  let scale(multiplier: Number) -> This do
-    let converted = Kex.Intrinsic.Fun.convertTo(multiplier, Float).or(0.0)
-    return Measure {
-      canonical: this.canonical * converted,
-      value: this.value * converted,
-      unit: this.unit
-    }
-  end
+  #   2.second.scale(3).to(String)    # => Just("6.0 s")
+  #   1.hour.scale(0.5).to(String)    # => Just("0.5 h")
+  let scale(multiplier: Number) -> This = Measure {
+    canonical: exactIn(@unit, @canonical * multiplier),
+    value: @value * multiplier,
+    unit: @unit
+  }
 
   # Returns this measure's unit raised to +exponent+, for +squared+ and
   # +cubed+: the factor raised to that power, a notation such as +m^2+, and
@@ -514,23 +334,11 @@ make Measure<D>, implement: Showable do
     match this.unit.kind == target.kind do
       true => return Ok(Measure {
         canonical: this.canonical,
-        value: scaledValue(this.canonical, target.factor),
+        value: scaledValue(floatOf(this.canonical), target.factor),
         unit: target
       })
       false => return Error("cannot convert between different measurement kinds")
     end
-  end
-
-  # Converts the measure to another time unit; +convertTo+ for time units
-  # only.
-  #
-  # @param unit [TimeUnit] the time unit to convert to
-  # @return [Result<Measure, String>] the converted measure, or why it could not be
-  #
-  # @example
-  #   90.minute.convert(Hour).map { |m| m.showValue }   # => Ok("1.5 h")
-  let convert(unit: TimeUnit) -> Result<This, String> do
-    return this.convertTo(unit)
   end
 
   # Adds two measures of the same dimension.
@@ -560,9 +368,21 @@ make Measure<D>, implement: Showable do
   let -(other) = this.inOwnUnit(this.canonical - other.canonical)
 
   # Returns a measure of +total+ base units, shown in this measure's unit.
-  let inOwnUnit(total: Float) -> This = Measure { canonical: total, value: total / this.unit.factor, unit: this.unit }
+  let inOwnUnit(total: Number) -> This = Measure {
+    canonical: total, value: total / @unit.conversionFactor, unit: @unit
+  }
 
   private do
+    # A canonical value as a Float, for display and conversion.
+    let floatOf(canonical: Number) -> Float = canonical * 1.0
+
+    # A scaled canonical value kept exact where the dimension is: time holds
+    # whole nanoseconds, so a fractional product is rounded to the nearest.
+    let exactIn(unit: UnitDefinition, total: Number) -> Number do
+      return total if unit.dimension != :time
+      return Kex.Intrinsic.Number.round(total)
+    end
+
     # Divides a canonical value by a unit factor. The conversion is exact in
     # principle (0.000005 W is 5 μW), but neither number is exactly
     # representable in binary, so the quotient can land an ulp or two off
@@ -585,7 +405,7 @@ make Measure<D>, implement: Showable do
 
     let scaledMeasureBase(unit: UnitDefinition) -> UnitDefinition do
       let (factor, symbol) = match unit.dimension do
-        :time => (1.0, "s")
+        :time => (1000000000.0, "s")
         :data => (1.0, "B")
         :length => (1.0, "m")
         :mass => (0.001, "g")
@@ -608,9 +428,9 @@ make Measure<D>, implement: Showable do
     let scaledMeasureFamily(base: UnitDefinition, binary: Bool) -> [UnitDefinition] do
       if base.dimension == :time
         return [
-          (0.000000001, "ns"), (0.000001, "μs"), (0.001, "ms"),
-          (1.0, "s"), (60.0, "min"), (3600.0, "h"),
-          (86400.0, "d"), (604800.0, "wk")
+          (1.0, "ns"), (1000.0, "μs"), (1000000.0, "ms"),
+          (1000000000.0, "s"), (60000000000.0, "min"), (3600000000000.0, "h"),
+          (86400000000000.0, "d"), (604800000000000.0, "wk")
         ].map do |factor, symbol|
           UnitDefinition {
             conversionFactor: factor, dimension: :time, notation: symbol
@@ -732,6 +552,13 @@ make Measure<D>, implement: Comparable do
   >= :> Measure<D> -> Bool
   let >=(other) = this.compare(other) != Less
 end
+
+# The units of time, from nanoseconds to weeks. The base unit is the
+# nanosecond: a time measure holds a whole number of them. Their factors and
+# symbols are in duration.kex; the type is declared here, ahead of the
+# +Units+ names below, so that +let Hour = Hour+ names the constructor.
+type TimeUnit = Nanosecond | Microsecond | Millisecond
+              | Second | Minute | Hour | Day | Week
 
 # The time units under the +Units+ name. They are also in the prelude.
 #

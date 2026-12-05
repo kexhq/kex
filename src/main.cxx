@@ -15,6 +15,7 @@
 #include "parser/parser.hxx"
 #include "semantic/analyzer.hxx"
 #include "semantic/symbol_info.hxx"
+#include "common/backend_tables.hxx"
 #include "common/runtime_dir.hxx"
 #include "common/version.hxx"
 #include "common/well_known.hxx"
@@ -139,6 +140,8 @@ auto usageText(const char* progName) -> std::string {
          << "      --explain CODE  What a diagnostic code means (KEXET-0001);\n"
             "                    `--explain all` lists every code\n"
          << "      --lsp         Run the Kex language server over stdio\n"
+         << "      --features    List what the program reaches that BEAM (or, with -R,\n"
+            "                    the walker) does not support, from its call graph\n"
          << "  -s, --summary     Print public API signatures (Kex syntax). With a name\n"
             "                    instead of a file, the standard library's help:\n"
             "                    `-s List`, `-s List.first`, or bare `-s` for the index\n"
@@ -349,6 +352,7 @@ enum Value {
     CollapseReport,
     Skill,
     Explain,
+    Features,
     Lsp,
     SourceRoot,
     Info,
@@ -443,6 +447,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         // language. Long-only, and named for what such a reader looks for.
         {"skill", no_argument, nullptr, Option::Skill},
         {"explain", required_argument, nullptr, Option::Explain},
+        {"features", no_argument, nullptr, Option::Features},
         {"no-colors", no_argument, nullptr, 'N'},
         {"colors", no_argument, nullptr, Option::Colors},
         {"no-snippets", no_argument, nullptr, Option::NoSnippets},
@@ -614,6 +619,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case 'R':
                 options.mode = Mode::Run;
                 options.compileRun = false;
+                options.walkerRequested = true;
                 break;
             case 'i': options.mode = Mode::Repl; break;
             case 'j':
@@ -628,6 +634,10 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
                 break;
             case Option::Skill: options.skillMode = true; break;
             case Option::Explain: options.explainCode = optarg; break;
+            case Option::Features:
+                options.featuresMode = true;
+                options.mode = Mode::Check;
+                break;
             case 't': options.dumpTypes = true; break;
             case 'E': options.mode = Mode::EmitCore; break;
             case 'e': options.evalCode.emplace_back(optarg); break;
@@ -695,6 +705,10 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         options.exitNow = buildPrelude(*options.buildPreludeDir, options.verifyHir);
         return options;
     }
+    // `--features` checks only; -R just names the backend it reports.
+    if (options.featuresMode) {
+        options.mode = Mode::Check;
+    }
 
     // No mode flag: BEAM. A file runs on the BEAM, and no file opens the BEAM
     // REPL (the `mode == Mode::Compile && compileRun` branch below). A wasm build
@@ -759,6 +773,8 @@ auto checkEntry(
     }
     kex::semantic::Analyzer analyzer(&preludeSemanticInterfaces());
     configureFullCheck(analyzer, std::move(checkedFiles), filepath);
+    // Checked for the default backend: a call that cannot work there warns.
+    analyzer.setTargetBackends({kex::beamBackendTable()});
     // The parser's errors first: a program that parsed with recovery is
     // still checked, so one run reports both.
     std::vector<kex::semantic::Diagnostic> allDiags;
@@ -779,6 +795,45 @@ auto checkEntry(
     }
 
     bool allOk = ok && validationOk;
+
+    // `kex --features`: what the program reaches that the target backend
+    // lacks (BEAM, or the walker with -R), from its call graph and that
+    // backend's real intrinsic table (#856).
+    if (options.featuresMode) {
+        if (!allOk) {
+            for (const auto& d : allDiags) {
+                if (d.level == kex::semantic::Diagnostic::Level::Error) {
+                    printSemanticDiagnostic(d);
+                }
+            }
+            return 1;
+        }
+        std::vector<const kex::semantic::BackendTable*> tables;
+        if (options.walkerRequested) {
+            tables.push_back(&kex::interpreter::Evaluator::walkerBackendTable());
+        } else if (const auto* beam = kex::beamBackendTable()) {
+            tables.push_back(beam);
+        }
+        for (const auto* table : tables) {
+            const auto calls = analyzer.unsupportedCalls(program, *table);
+            const std::string name =
+                table->backend == kex::names::kBeamBackend ? "BEAM" : "the walker (kex -R)";
+            if (calls.empty()) {
+                std::cout << name << ": everything this program reaches is supported\n";
+                continue;
+            }
+            std::cout << name << ": " << calls.size()
+                      << (calls.size() == 1 ? " call cannot work\n" : " calls cannot work\n");
+            for (const auto& call : calls) {
+                std::cout << "  " << call.location.file << ":" << call.location.line << ": "
+                          << call.caller << " reaches "
+                          << (call.module.empty() ? call.name : call.module + "." + call.name)
+                          << ": " << call.reason << (call.guarded ? " (guarded)" : "")
+                          << (call.handled ? " (its Error is handled)" : "") << "\n";
+            }
+        }
+        return 0;
+    }
 
     if (jsonOutput) {
         // Machine-readable JSON — one object per diagnostic
@@ -1031,6 +1086,8 @@ auto runOnWalker(
     // `--no-check` the analysis still runs, silently, for the decisions the
     // evaluator reads (the same ones lowering reads).
     kex::semantic::Analyzer runAnalyzer(&preludeSemanticInterfaces());
+    // Checked for the walker it runs on (#856).
+    runAnalyzer.setTargetBackends({&kex::interpreter::Evaluator::walkerBackendTable()});
     if (skipCheck) {
         runAnalyzer.analyze(program);
     } else {

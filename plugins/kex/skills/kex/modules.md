@@ -124,3 +124,13 @@ end
 - Standard-library modules outside the prelude work the same way: write
   `FS.File.read` or `JSON.parse` for a use or two, or `using FS` to call its
   names bare. `kex -s <Name>` says which module a name is in.
+- A module is not a value: `show(Math)` is an error. `X.module` describes one
+  (`module` is a keyword, so nothing can shadow it): `name`, `functions`, and
+  whether it runs on this backend, `supported?`, `supports?(:f)`, `whyNot`,
+  `unsupported`. Guard backend-specific code with it, not with `Kex.BACKEND`:
+  `if Process.module.supports?(:run)`. Every function is declared on every
+  backend; only what it reaches differs.
+- The checker warns (KEXWT-0003) of an unguarded call that cannot work on
+  the backend it checks for, and says which guard silences it.
+  `kex --features app.kex` lists everything the program reaches that each
+  backend lacks.

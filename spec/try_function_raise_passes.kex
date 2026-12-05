@@ -1,0 +1,21 @@
+# A function that uses `.try` returns a failed `.try` as its Error, and
+# nothing else: a runtime error in its body still ends the program. The BEAM
+# caught every error there and answered `Error("Math.pow: result
+# overflowed (Infinity)")`, where the walker raised (kexhq/kex#845, found
+# through `Units.Dynamic`'s `DynamicMeasure.pow`).
+let grow(x: Float) -> Result<Float, String> do
+  let base = Ok(x).try
+  Ok(Math.pow(base, 1000.0))
+end
+
+let checked(x: Float) -> Result<Float, String> do
+  let base = (x > 0.0 then Ok(x) else Error("not positive")).try
+  Ok(base * 2.0)
+end
+
+main do
+  IO.printLine(checked(-1.0))
+  IO.printLine(checked(2.0))
+  IO.printLine(grow(1.5))
+  IO.printLine(grow(10.0))
+end

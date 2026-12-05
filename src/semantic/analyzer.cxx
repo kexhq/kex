@@ -104,6 +104,9 @@ auto Analyzer::analyze(const ast::Program& program) -> bool {
     // foul call.
     computeTransitiveEffects(program);
     computeCapabilityRequirements(program);
+    computeReachedIntrinsics(program);
+    collectModuleInfos(program);
+    warnUnsupportedCalls(program);
     checkEffectFlow(program);
     m_diagnostics.insert(
         m_diagnostics.end(), std::make_move_iterator(checked.begin()),

@@ -62,16 +62,14 @@ describe("network value APIs") do
     assert(Net.Port.from(65536).error?)
   end
 
-  it("reports only capabilities the active backend can actually use") do
-    let support = Net.Support.current
+  it("says which network modules the running backend supports") do
     if Kex.BACKEND.interpreted?
-      assert(!support.httpClient.compiled?)
-      assert(!support.webSocketClient.usable?)
+      assert(!Net.HTTP.Client.module.supported?)
+      assert(!Net.HTTP.WebSocket.WebSocket.module.supports?(:connect))
     else
-      assert(support.httpClient.usable?)
-      assert(support.webSocketClient.usable?)
-      assert(support.webSocketServer.usable?, "WebSocket.upgrade runs on BEAM")
-      assert(support.webSocketServer.compiled?)
+      assert(Net.HTTP.Client.module.supported?)
+      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(:connect))
+      assert(Net.HTTP.WebSocket.WebSocket.module.supports?(:upgrade))
     end
   end
 end

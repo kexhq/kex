@@ -91,7 +91,7 @@ main do
   let task2 = Task.start { fetchPosts(id) }
 
   let user  = task1.await(timeout: 5000)
-  let posts = task2.await(timeout: 5000)
+  let posts = task2.await(timeout: 5.second)   # a Duration works too
   # `await` returns Result<User, TaskError> / Result<[Post], TaskError> —
   # handle with match or into rather than short-circuiting syntax.
 end
@@ -156,8 +156,10 @@ foul sleep(ms: Int) do
 end
 ```
 
-`after timeout: 0` polls the mailbox without blocking, and a receive with no
-`after` blocks until a message matches.
+The timeout is Integer milliseconds or a `Duration`: `after timeout: 5000` and
+`after timeout: 5.second` wait as long. `after timeout: 0` polls the mailbox
+without blocking, and a receive with no `after` blocks until a message
+matches.
 
 ## Hot Code Reload
 

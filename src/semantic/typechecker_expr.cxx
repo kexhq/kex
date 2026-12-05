@@ -1543,7 +1543,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // `Duration`'s (kexhq/kex#563).
                     if (m_traits.satisfies(resolve(leftType), "Number") &&
                         m_traits.satisfies(resolve(rightType), "Number")) {
-                        return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                        return inferBinaryOp(
+                            node.op, leftType, rightType, expr.location, node.right.get());
                     }
                     auto receiver = resolve(leftType);
                     // A trait-bounded variable is still a variable. `n - 1`
@@ -1699,7 +1700,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return Type::unknown();
                     }
                 }
-                return inferBinaryOp(node.op, leftType, rightType, expr.location);
+                return inferBinaryOp(node.op, leftType, rightType, expr.location, node.right.get());
             } else if constexpr (std::is_same_v<T, ast::UnaryOp>) {
                 auto operandType = node.operand ? inferExpr(*node.operand) : Type::unknown();
                 auto resolved = resolve(operandType);
@@ -1897,6 +1898,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `X.module` and `info.supports?(:f)`: the compiler's own
+                // (#857, #856), never a function a module declares.
+                if (node.method == names::kModuleMember) {
+                    return checkModuleInfoCall(expr, node);
+                }
+                if (node.method == names::kSupportsCall) {
+                    if (auto checked = checkSupportsCall(expr, node)) {
+                        return checked;
+                    }
+                }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
                 // bounded type variable, answered by the bound trait's requirement
                 // at that type. No value carries A, so the type itself is passed
@@ -2805,8 +2816,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             return atom && atom->kind == PrimitiveType::Atom &&
                                    atom->literal == "infinity";
                         }();
-                        if (!infinity && !containsOpenType(resolved) &&
-                            !typesEqual(resolved, Type::integer())) {
+                        if (!infinity && !containsOpenType(resolved) && !isTimeoutType(resolved)) {
                             error(
                                 diag::Code::WithinNotMilliseconds,
                                 arg ? arg->location : expr.location,
@@ -3358,12 +3368,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     popScope();
                 }
-                // `after timeout:` waits a number of milliseconds: anything else
+                // `after timeout:` waits a Duration or Integer milliseconds: anything else
                 // (`Just(70)`, `"kex"`) checked clean, then BEAM raised
                 // `timeout_value` and the walker never woke.
                 if (node.timeout && *node.timeout) {
                     if (const auto waited = resolve(inferExpr(**node.timeout));
-                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer())) {
+                        isConcreteValue(waited) && !argMatchesParam(waited, Type::integer()) &&
+                        !isTimeoutType(waited)) {
                         error(
                             diag::Code::AfterTimeoutNotInteger, (*node.timeout)->location,
                             {{"type", typeToString(waited)}});
@@ -4124,9 +4135,42 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             }
         }
     }
+    result = narrowIntegerPow(expr, result);
     m_typeMap[&expr] = result;
     warnDivisionByZero(expr);
     return result;
+}
+
+auto TypeChecker::narrowIntegerPow(const ast::Expr& expr, const TypePtr& result) -> TypePtr {
+    const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+    if (!result || !call || call->method != "pow" || call->args.size() != 1 ||
+        !call->namedArgs.empty() || call->block || !call->receiver) {
+        return result;
+    }
+    const auto receiver = typeOf(call->receiver.get());
+    const auto* primitive =
+        receiver ? std::get_if<PrimitiveType>(&resolve(receiver)->kind) : nullptr;
+    const auto* members = std::get_if<UnionType>(&resolve(result)->kind);
+    if (!primitive || primitive->kind != PrimitiveType::Integer || !members ||
+        members->members.size() != 2) {
+        return result;
+    }
+    const auto exponent = constantNumber(*call->args.front());
+    if (!exponent || exponent->floating) {
+        return result;
+    }
+    const auto isInteger = [](const TypePtr& type) {
+        const auto* member = std::get_if<PrimitiveType>(&type->kind);
+        return member && member->kind == PrimitiveType::Integer;
+    };
+    const auto integer = std::ranges::find_if(members->members, isInteger);
+    if (integer == members->members.end()) {
+        return result;
+    }
+    if (exponent->integer >= 0) {
+        return *integer;
+    }
+    return members->members[integer == members->members.begin() ? 1 : 0];
 }
 
 auto TypeChecker::constantNumber(const ast::Expr& expr) const -> std::optional<ConstantNumber> {
@@ -4310,7 +4354,11 @@ auto TypeChecker::wrapDefaultedOptionals(
 }
 
 auto TypeChecker::inferBinaryOp(
-    TokenType op, const TypePtr& left, const TypePtr& right, SourceLocation loc) -> TypePtr {
+    TokenType op,
+    const TypePtr& left,
+    const TypePtr& right,
+    SourceLocation loc,
+    const ast::Expr* rightExpr) -> TypePtr {
     // Type predicates used both in the TypeVar bail-out and the concrete section.
     auto isString = [](const TypePtr& t) {
         auto* prim = std::get_if<PrimitiveType>(&t->kind);
@@ -4607,6 +4655,17 @@ auto TypeChecker::inferBinaryOp(
         case TokenType::Percent:
         case TokenType::Caret:
             if (leftIsInt && rightIsInt) {
+                // An Integer to a negative Integer power is a Float on both
+                // backends (`2 ^ -1` is 0.5), unlike `pow`, which answers a
+                // Rational (decided 2026-12-04). A known exponent settles it;
+                // one known only when run leaves both.
+                if (op == TokenType::Caret) {
+                    const auto exponent = rightExpr ? constantNumber(*rightExpr) : std::nullopt;
+                    if (exponent && !exponent->floating) {
+                        return exponent->integer < 0 ? Type::float64() : Type::integer();
+                    }
+                    return unionOf(Type::integer(), Type::float64());
+                }
                 return Type::integer();
             }
             // `%` is Integer remainder only: both backends refuse a Float
@@ -6340,8 +6399,10 @@ auto TypeChecker::displaySignature(const std::string& name, const Signature& sig
         // A function-typed parameter needs parentheses of its own, or its
         // arrow merges into the signature's: `filter : [A] -> (A -> Bool) -> [A]`
         // rather than `[A] -> A -> Bool -> [A]`, which reads as three
-        // parameters.
-        if (param && std::holds_alternative<FuncType>(param->kind)) {
+        // parameters. A union parameter needs them too: `(Duration | Integer) -> Void`,
+        // since `Duration | Integer -> Void` reads as `Duration | (Integer -> Void)`.
+        if (param && (std::holds_alternative<FuncType>(param->kind) ||
+                      std::holds_alternative<UnionType>(param->kind))) {
             text = "(" + text + ")";
         }
         result += text + " -> ";
