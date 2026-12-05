@@ -121,6 +121,11 @@ private:
     auto parseMakeBody(ast::MakeDef& into, bool allowDrivers = false) -> void;
     auto isMakeDriverAhead() -> bool;
     auto parseFunctionDef(bool isFoul = false) -> std::unique_ptr<ast::FunctionDef>;
+    // `async slot` ahead, in a `serving` body.
+    auto asyncSlotAhead() const -> bool;
+    // A `starting` or `stopping` hook ahead, in a `serving` body: the name and
+    // then its parameters or its body.
+    auto servingHookAhead() const -> ast::ServingHook;
     auto parseCompiledBlock() -> std::unique_ptr<ast::CompiledBlock>;
     auto parseUsingBlock() -> std::unique_ptr<ast::UsingBlock>;
     auto parseModuleUsingBlock() -> std::unique_ptr<ast::UsingBlock>;
@@ -259,6 +264,9 @@ private:
     // Set by a make body for the member it is about to parse: any keyword may
     // name it, since it is only reached after `.` (kexhq/kex#508).
     bool m_makeMemberName = false;
+    // Set by a `serving` body for the member it is about to parse: `async slot`,
+    // `starting` and `stopping` are read as its forms only there.
+    bool m_servingMember = false;
     std::vector<ParseDiagnostic> m_diagnostics;
     // How deep the expression, type or pattern being parsed is: the parser
     // and every pass after it recurse once per level, so past kMaxNesting the

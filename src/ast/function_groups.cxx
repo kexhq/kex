@@ -205,8 +205,8 @@ auto continuesGroup(const GroupContext& context, const FunctionDef& open, const 
     }
     // Left apart so the checker can say the purity disagrees, rather than
     // the whole function silently taking the first declaration's.
-    if (open.isFoul != next.isFoul || open.isSlot != next.isSlot ||
-        open.isPredicate != next.isPredicate) {
+    if (open.isFoul != next.isFoul || open.isSlot != next.isSlot || open.isAsync != next.isAsync ||
+        open.hook != next.hook || open.isPredicate != next.isPredicate) {
         return false;
     }
     if (open.clauses.empty() || next.clauses.empty()) {

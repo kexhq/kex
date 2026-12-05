@@ -1089,9 +1089,13 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
                 def->body.push_back(parseVisibilityBlock());
             } else if (check(TokenType::Foul)) {
                 m_makeMemberName = true;
+                m_servingMember = def->isServing;
                 def->body.push_back(parseFunctionDef(true));
-            } else if (def->isServing && check(TokenType::Slot)) {
+            } else if (
+                def->isServing && (check(TokenType::Slot) || asyncSlotAhead() ||
+                                   servingHookAhead() != ast::ServingHook::None)) {
                 m_makeMemberName = true;
+                m_servingMember = true;
                 def->body.push_back(parseFunctionDef());
             } else if (check(TokenType::Let)) {
                 m_makeMemberName = true;
@@ -1142,6 +1146,31 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
 
 // ===== Functions =====
 
+// `async`, `starting` and `stopping` are ordinary names everywhere else, so a
+// program that uses them keeps working; in a `serving` body they open its
+// forms only where nothing else could follow.
+auto Parser::asyncSlotAhead() const -> bool {
+    return check(TokenType::LowerIdent) && peek().value == "async" &&
+           peekNext().type == TokenType::Slot;
+}
+
+auto Parser::servingHookAhead() const -> ast::ServingHook {
+    if (!check(TokenType::LowerIdent)) {
+        return ast::ServingHook::None;
+    }
+    const auto next = peekNext().type;
+    if (next != TokenType::Do && next != TokenType::LParen && next != TokenType::Equals) {
+        return ast::ServingHook::None;
+    }
+    if (peek().value == "starting") {
+        return ast::ServingHook::Starting;
+    }
+    if (peek().value == "stopping") {
+        return ast::ServingHook::Stopping;
+    }
+    return ast::ServingHook::None;
+}
+
 auto Parser::parseFunctionDef(bool isFoul) -> std::unique_ptr<ast::FunctionDef> {
     auto def = std::make_unique<ast::FunctionDef>();
     def->location = currentLocation();
@@ -1150,15 +1179,24 @@ auto Parser::parseFunctionDef(bool isFoul) -> std::unique_ptr<ast::FunctionDef> 
     // make member.
     const bool makeMember = m_makeMemberName;
     m_makeMemberName = false;
+    const bool servingMember = m_servingMember;
+    m_servingMember = false;
 
     if (isFoul) {
         expect(TokenType::Foul, diag::Code::ExpectedToken, {{"expected", "'foul'"}});
-        if (match(TokenType::Slot)) {
-            def->isSlot = true;
-        }
+    }
+    if (servingMember && asyncSlotAhead()) {
+        advance(); // async
+        advance(); // slot
+        def->isSlot = true;
+        def->isAsync = true;
+    } else if (const auto hook = servingMember ? servingHookAhead() : ast::ServingHook::None;
+               hook != ast::ServingHook::None) {
+        // The hook's own name is its name: `starting`, `stopping`.
+        def->hook = hook;
     } else if (match(TokenType::Slot)) {
         def->isSlot = true;
-    } else {
+    } else if (!isFoul) {
         expect(TokenType::Let, diag::Code::ExpectedToken, {{"expected", "'let'"}});
     }
 
