@@ -11,6 +11,8 @@
 # identically. A stand-in a program writes for itself is not a `Mock.*` and
 # needs no grant.
 
+using DateTime
+
 record OwnClock do
   at : DateTime
 end

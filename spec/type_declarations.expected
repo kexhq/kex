@@ -14,14 +14,14 @@ here
 String -> String
 [String] -> Integer
 foul String -> String
-String -> Result<Date, TimeError>
+String -> Result<Date.Date, Time.TimeError>
 false true
 2 Function
 
 === a type name IS a type ===
 Hello
 String
-Date
+Date.Date
 2 true
 Hello
 Hello

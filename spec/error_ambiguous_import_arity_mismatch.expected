@@ -2,7 +2,3 @@ spec/error_ambiguous_import_arity_mismatch.kex:13:1: [KEXET-0140]: Error, ambigu
    |
 13 | using DateFormat
    | ^^^^^^^^^^^^^^^^
-spec/error_ambiguous_import_arity_mismatch.kex:16:16: [KEXET-0479]: Error, ambiguous imported function 'parse' is provided by both 'Kex.Date' and 'Kex.DateFormat'
-   |
-16 |   IO.printLine(parse("x"))
-   |                ^^^^^^^^^^

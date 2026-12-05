@@ -1212,8 +1212,13 @@ auto TypeChecker::reportUnknownMethods() -> void {
                 // `headers.set("a", "b")` all checked clean and then died at
                 // runtime with "Undefined method" (rodolfo docs/kex-issues.md
                 // #5). A module the call's own imports bring in still
-                // suppresses — and so does a prelude one, which needs no import.
-                if (!moduleInReach(moduleName, name)) {
+                // suppresses — and so does the file-level prelude, whose
+                // functions are named bare. Not another automatically imported
+                // module (Assert, Process): its functions are named through it
+                // (`Assert.ok(r)`), never on a receiver, so its `ok` let
+                // `Float.parse(s).ok` check clean and fail on both backends.
+                if (!moduleName.empty() && moduleName != kFileLevelPreludeModule &&
+                    !importedHere(moduleName, name)) {
                     continue;
                 }
                 if (module.exports.count(name)) {

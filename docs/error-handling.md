@@ -145,6 +145,41 @@ a fault, not a result:
 let Just(first) = names.first
 ```
 
+## Runtime faults
+
+Some failures are not values: a division by zero (by an `Integer` or a
+`Float` zero), or a `Float` result that overflows (`1e308 * 10`) or has no
+value (`Math.sqrt(-1.0)`). Such a fault ends the program unless `trying`, a
+function's `rescue` or a block's `rescue` takes it. It is rescued like a
+`.try` failure, the same way on both backends, and the reason is a `String`:
+the message the program would otherwise print after `Error:`. A fault an
+operator raises says where it happened; one a library function raises names
+the function:
+
+```kex
+let zero() -> Integer = 0
+
+let ratio(a: Integer, b: Integer) -> Integer do
+  a / b
+rescue |reason|
+  IO.printError(reason)   # app.kex:4:7: runtime error: division by zero
+  0
+end
+
+main do
+  IO.printLine(ratio(1, zero()))   # 0
+  trying do
+    IO.printLine(Math.sqrt(-1.0))
+  rescue
+    reason => IO.printError(reason)   # Math.sqrt: undefined result (NaN)
+  end
+end
+```
+
+A function without a `rescue` passes a fault on to its caller: unlike a
+`.try` failure, it never becomes the function's result. Rescue a fault where
+the program can carry on, and prevent the ones you can foresee: check a
+divisor rather than rescuing the division.
 
 `.try` is for what can fail. To chain over any Monad, a list's every element
 for instance, `into` is its bind (`xs.into { |x| ... }`, see the language

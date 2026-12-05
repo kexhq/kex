@@ -38,7 +38,7 @@ describe("Type") do
     # spec/type_of_static.kex.
     assert(Type.of(Date.of(2026, 7, 30)).name == "Result")
     assert(Type.of(Date.of(2026, 7, 30)).args.count == 2)
-    assert(Type.of(Date.of(2026, 7, 30).try).to(String) == Just("Date"))
+    assert(Type.of(Date.of(2026, 7, 30).try).to(String) == Just("Date.Date"))
   end
 
   it("degrades honestly when nothing knows the type") do

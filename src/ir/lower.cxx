@@ -1354,20 +1354,39 @@ auto lowerProgram(
             }
             continue;
         }
+        // The dispatcher belongs beside the implementations it routes to.
+        // Several modules of one unit can each overload the operator for
+        // their own type (`Date`'s and `DateTime`'s `+` for a Duration and
+        // for a Period), and a call goes to the receiver type's module. Filed
+        // by its bare name alone, every module's dispatcher went to one of
+        // them, and `moment + 1.hour` was an `undef` on BEAM.
+        std::string declaringModule;
+        if (const auto implementation = std::ranges::find_if(
+                mod.functions,
+                [&](const FunDef& fn) {
+                    return !overloads.empty() && fn.name == overloads.front().first;
+                });
+            implementation != mod.functions.end()) {
+            declaringModule = implementation->declaringModule;
+        }
         std::string fallbackModule;
         if (L.externalModules) {
             auto external = L.externalModules->receiverFunctions.find(name);
             if (external != L.externalModules->receiverFunctions.end()) {
                 for (const auto& candidate : external->second) {
                     if (candidate.beamArity == arity && candidate.beamFunction == name &&
-                        candidate.moduleAtom != mod.name) {
+                        candidate.moduleAtom != mod.name &&
+                        (declaringModule.empty() ||
+                         candidate.moduleAtom != names::moduleAtom(declaringModule))) {
                         fallbackModule = candidate.moduleAtom;
                         break;
                     }
                 }
             }
         }
-        mod.functions.push_back(L.makeArgumentDispatcher(name, arity, overloads, fallbackModule));
+        auto dispatcher = L.makeArgumentDispatcher(name, arity, overloads, fallbackModule);
+        dispatcher.declaringModule = declaringModule;
+        mod.functions.push_back(std::move(dispatcher));
     }
     // Cross-type collision dispatchers (bare name → runtime-type dispatch).
     // Generated PER ARITY, including only the owner types that actually have a

@@ -1579,9 +1579,43 @@ void collectFromModuleBody(
             standaloneSigs[(*ann)->name].push_back(contractType(**ann, analysis));
         }
     }
+    // What the module's own types answer as receivers. A free function of
+    // the same name is emitted as `name$free` (lowerProgram), so the module
+    // has `Date.tomorrow()` and `date.tomorrow` side by side; exported as
+    // plain `name`, a call from another unit reached the receiver instead.
+    std::set<std::string> ownTypes;
+    kex::collectDeclaredTypeNames(body, ownTypes);
+    std::unordered_set<std::string> ownReceiverNames;
+    for (const auto& item : body) {
+        const auto* make = std::get_if<std::unique_ptr<kex::ast::MakeDef>>(&item);
+        if (!make || !*make) {
+            continue;
+        }
+        const auto targets = kex::makeTargetNames((*make)->target);
+        if (std::ranges::none_of(targets, [&](const auto& t) { return ownTypes.count(t) > 0; })) {
+            continue;
+        }
+        for (const auto& member : (*make)->body) {
+            if (const auto* fn = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&member);
+                fn && *fn) {
+                ownReceiverNames.insert((*fn)->name);
+            } else if (const auto* vb =
+                           std::get_if<std::unique_ptr<kex::ast::VisibilityBlock>>(&member);
+                       vb && *vb) {
+                for (const auto& inner : (*vb)->items) {
+                    if (const auto* vf =
+                            std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&inner);
+                        vf && *vf) {
+                        ownReceiverNames.insert((*vf)->name);
+                    }
+                }
+            }
+        }
+    }
 
     std::unordered_set<std::string> seenImpls;
     auto addFunction = [&](const kex::ast::FunctionDef& fd, size_t clause) {
+        const auto firstExport = iface.exports.size();
         seenImpls.insert(fd.name);
         collectFromFunctionDef(fd, iface, analysis, clause);
         meta.publicExports.push_back(fd.name);
@@ -1590,6 +1624,11 @@ void collectFromModuleBody(
             auto exported = std::move(iface.exports.back());
             iface.exports.pop_back();
             addPatchedExports(iface, exported, it->second, fd, analysis, clause);
+        }
+        if (!modulePath.empty() && ownReceiverNames.count(fd.name)) {
+            for (auto i = firstExport; i < iface.exports.size(); ++i) {
+                iface.exports[i].beamFunction = fd.name + "$free";
+            }
         }
         // A nested companion module's typed operations participate in UFCS
         // when its parent is imported. Keep plain namespace modules

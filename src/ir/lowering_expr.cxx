@@ -427,7 +427,10 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // runtime path, which reports what the walker reports.
                     const bool arithmetic =
                         op == Op::Sub || op == Op::Mul || op == Op::Div || op == Op::Pow;
-                    if (arithmetic && !integers) {
+                    // Integer `/` is a call either way, so it takes the
+                    // location too: a zero divisor says where, as it does on
+                    // the walker and for a Float (#704).
+                    if (arithmetic && (!integers || op == Op::Div)) {
                         std::string loc;
                         if (currentLoc) {
                             loc = std::string(currentLoc->file) + ":" +
@@ -468,6 +471,20 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (op == Op::Add && !integers) {
                         return callE(
                             "kex_intrinsic_number", "add", 2, two(std::move(a), std::move(b)));
+                    }
+                    // `%` by zero is the walker's "modulo by zero" at this
+                    // location, not a bare `badarith` (#704). A literal
+                    // divisor other than 0 needs no test.
+                    if (op == Op::Mod) {
+                        const auto* divisor = std::get_if<Lit>(&b->node);
+                        if (!divisor || divisor->kind != LitKind::Int || divisor->text == "0") {
+                            auto zero =
+                                callE("erlang", "==", 2, two(clone(b, "modulo"), litInt(0)));
+                            auto rem = std::make_unique<Expr>();
+                            rem->node = Intrinsic{op, two(std::move(a), std::move(b))};
+                            return matchBool(
+                                std::move(zero), runtimeError("modulo by zero"), std::move(rem));
+                        }
                     }
                     auto ex = std::make_unique<Expr>();
                     ex->node = Intrinsic{op, two(std::move(a), std::move(b))};

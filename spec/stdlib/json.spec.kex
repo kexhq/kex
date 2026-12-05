@@ -156,7 +156,7 @@ describe("JSON.stringify beyond maps and lists") do
     assert(JSON.stringify((1, "a")) == "[1,\"a\"]")
     assert(JSON.stringify(:ok) == "\"ok\"")
     assert(JSON.stringify('c') == "\"c\"")
-    assert(JSON.stringify(Monday) == "\"Monday\"")
+    assert(JSON.stringify(Date.Weekday.Monday) == "\"Monday\"")
   end
 
   it("writes a constructor with a payload as null") do

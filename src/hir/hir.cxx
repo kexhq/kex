@@ -747,6 +747,15 @@ auto ProgramSet::inheritedDefaultsOf(const ast::MakeDef& make) const
     return m_base ? m_base->inheritedDefaultsOf(make) : nullptr;
 }
 
+auto ProgramSet::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if (const auto* targets = (*program)->makeTargetsOf(make)) {
+            return targets;
+        }
+    }
+    return m_base ? m_base->makeTargetsOf(make) : nullptr;
+}
+
 auto ProgramSet::destructuresString(const ast::Pattern& pattern) const -> bool {
     for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
         if ((*program)->destructuresString(pattern)) {

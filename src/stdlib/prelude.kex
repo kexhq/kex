@@ -1,10 +1,11 @@
 # The standard-library modules every Kex source file sees without a +using+.
+# The standard-library modules every Kex source file sees without a +using+.
 #
 # The prelude holds everyday values and operations (+List+, +Map+, +String+,
 # +Math+, +IO+), the protocols the language itself relies on (+Enumerable+,
 # +Comparable+, +Showable+), and core runtime services such as processes and
-# time. That is why +.map+, +<+ and +inspect+ work without importing the traits
-# that define them.
+# timeouts. That is why +.map+, +<+ and +inspect+ work without importing the
+# traits that define them.
 #
 # Every prelude name is in scope in every program, so a module belongs here
 # only when most code needs it or the language depends on it. A module stays
@@ -14,8 +15,9 @@
 # bit operations (+Bits+), data structures such as +Data.Set+, hashing
 # (+Digest+), command-line parsing (+OptionParser+), terminal styling
 # (+Console+), lazy streams (+Stream+), the +Assert+ helpers, tagged-literal
-# validators (+TaggedValidation+), the sandboxed evaluator (+Evaluator+) and
-# the error-message trait (+Errorable+) are all outside the prelude.
+# validators (+TaggedValidation+), the sandboxed evaluator (+Evaluator+), the
+# error-message trait (+Errorable+) and the calendar (+Date+, +Time+,
+# +DateTime+, +Period+, +DateFormat+) are all outside the prelude.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -73,19 +75,12 @@ using Bool
 using Enumerable
 using FileHandle
 
-# Tier 3: collections, exact fractions, units and time. +Rational+ is here as
-# the type +Integer.pow+ answers for a negative exponent. The time modules come
-# after +Units+: Date, Time and DateTime are built on the Duration measure the
-# unit system declares. They name each other, so they resolve together in this
-# tier.
+# Tier 3: collections, exact fractions, units and spans of time. +Rational+ is
+# here as the type +Integer.pow+ answers for a negative exponent. +Duration+
+# comes after +Units+: it is the time measure the unit system declares.
 using List
 using Map
 using Rational
 using Units
-using Time
-using Date
-using DateTime
-using Period
 using Duration
-using DateFormat
 using Type

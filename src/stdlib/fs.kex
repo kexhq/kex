@@ -26,6 +26,7 @@
 # +directory?+ return a +Bool+, and +Directory.home+, which may not be known,
 # returns an +Optional+.
 module FS do
+  using DateTime, only: [DateTime]
   using Errorable
 
   # A filesystem path. It is another name for +String+, so every +String+

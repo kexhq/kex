@@ -11,6 +11,8 @@
 # `Mock.Clock`) rather than writing your own. They are test-only: an ordinary
 # program like this one would need `--allow-mocks` to build one.
 
+using DateTime
+
 # Every member of a capability is `foul`, and its body is what runs outside
 # any `with`. Here that is the real filesystem.
 capability Notes do

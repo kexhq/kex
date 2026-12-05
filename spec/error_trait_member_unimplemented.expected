@@ -6,8 +6,6 @@ message : NumberParseError<A> -> String
 
 message : ReadError -> String
 
-message : TimeError -> String
-
 message : WriteError -> String
    |
 10 |   let m : Integer = r.message
