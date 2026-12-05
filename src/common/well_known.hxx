@@ -162,6 +162,8 @@ inline const std::string kMeasureRecord = "Measure";
 inline const std::string kMeasureCanonical = "canonical";
 inline const std::string kMeasureUnit = "unit";
 inline const std::string kUnitDimension = "dimension";
+// The dimension of a Duration, `Measure<Quantity.Time>` (duration.kex).
+inline const std::string kTimeQuantityType = "Quantity.Time";
 
 // The testing DSL (stdlib/test.kex declares them, with no body): runtime
 // builtins the walker and `kex_test` implement. The checker decides that a

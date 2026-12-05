@@ -1,8 +1,8 @@
 spec/error_ambiguous_overload.kex:5:16: [KEXET-0486]: Error, ambiguous overload for `choose`; candidates:
 
-choose : Integer | String -> Integer
+choose : (Integer | String) -> Integer
 
-choose : Integer | Bool -> Integer
+choose : (Integer | Bool) -> Integer
   |
 5 |   IO.printLine(choose(1))
   |                ^^^^^^^^^
