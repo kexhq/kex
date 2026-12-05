@@ -1,11 +1,13 @@
-# A nullary constructor is a VALUE, so a method call on one is an ordinary
-# receiver call: `Monday.name` is the same thing as `let m = Monday` followed
-# by `m.name`.
+# A nullary constructor is a VALUE, so a function call on one is an ordinary
+# receiver call: `Weekday.Monday.name` is the same thing as
+# `let m = Weekday.Monday` followed by `m.name`.
 #
-# BEAM used to read `Upper.method` as a namespace access and report
-# `Undefined function: Monday.name`, while the walker called the method. Local
-# and prelude constructors both have to work — the prelude's tags are not in
-# the compiled module's own tag set.
+# BEAM used to read `Upper.function` as a namespace access and report
+# `Undefined function: Monday.name`, while the walker called the function.
+# Local and standard-library constructors both have to work — the standard
+# library's tags are not in the compiled module's own tag set.
+using Date
+
 type Shade = Light | Dark(Integer)
 
 make Shade do
@@ -16,12 +18,12 @@ end
 IO.printLine(Light.label)
 IO.printLine(Dark(2).label)
 
-# From the prelude.
-IO.printLine(Monday.name)
-IO.printLine(Sunday.name)
-IO.printLine("${Monday.number} ${Sunday.weekend?}")
+# From the standard library.
+IO.printLine(Weekday.Monday.name)
+IO.printLine(Weekday.Sunday.name)
+IO.printLine("${Weekday.Monday.number} ${Weekday.Sunday.weekend?}")
 IO.printLine("${None.blank?}")
 
 # The same call through a binding, which always worked.
-let day = Monday
+let day = Weekday.Monday
 IO.printLine(day.name)

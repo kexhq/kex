@@ -470,7 +470,7 @@ end
 
 describe("TimeError as Showable") do
   it("interpolates as its message") do
-    assert("${InvalidDate(2026, 13, 1)}" == "not a calendar date: 2026-13-1")
+    assert("${Time.InvalidDate(2026, 13, 1)}" == "not a calendar date: 2026-13-1")
     match Date.parse("nope") do
       Error(e) => assert("${e}" == "cannot parse as a date/time: nope")
       Ok(_) => assert(false)

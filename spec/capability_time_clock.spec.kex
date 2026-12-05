@@ -7,8 +7,11 @@
 # nests, cannot outlive its block, and reaches only the processes spawned
 # inside it.
 #
-# `Time` is in the prelude and `Clock` is nested in it, so this also pins the
-# route a nested prelude capability takes through the compiled interface.
+# `Clock` is nested in the standard-library module `Time`, so this also pins
+# the route a nested capability takes through the compiled interface.
+
+using Date, only: [Date]
+using DateTime, only: [DateTime]
 
 type Msg = | Ask(Process<String | Bool>)
 

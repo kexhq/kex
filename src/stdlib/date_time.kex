@@ -1,3 +1,10 @@
+module DateTime
+
+using Date, only: [Date, Weekday]
+using Period, only: [Period]
+using Time, only: [Time, TimeError]
+using DateFormat, only: [DateFormat]
+
 # An instant: a calendar date, a time of day, and a fixed offset from UTC.
 #
 #   let m = DateTime.parse("2026-07-30T14:03:00+02:00").try
@@ -18,130 +25,127 @@ record DateTime do
   offset : Duration
 end
 
-# Building instants and reading the current time.
-module DateTime do
-  # Combines a date, a time of day and a UTC offset into an instant.
-  #
-  # @param date [Date] the calendar date
-  # @param time [Time] the time of day
-  # @param offset [Duration] the offset from UTC
-  # @return [DateTime] the instant
-  #
-  # @example
-  #   DateTime.of(Date.of(2026, 7, 30).try,
-  #               Time.of(9, 0, 0).try,
-  #               Duration.zero()).iso
-  #   # => "2026-07-30T09:00:00Z"
-  #
-  # @example At an offset
-  #   DateTime.of(date, time, Duration.utcOffset(2, 0))
-  let of(date: Date, time: Time, offset: Duration) -> DateTime = DateTime { date: date, time: time, offset: offset }
+# Combines a date, a time of day and a UTC offset into an instant.
+#
+# @param date [Date] the calendar date
+# @param time [Time] the time of day
+# @param offset [Duration] the offset from UTC
+# @return [DateTime] the instant
+#
+# @example
+#   DateTime.of(Date.of(2026, 7, 30).try,
+#               Time.of(9, 0, 0).try,
+#               Duration.zero()).iso
+#   # => "2026-07-30T09:00:00Z"
+#
+# @example At an offset
+#   DateTime.of(date, time, Duration.utcOffset(2, 0))
+let of(date: Date, time: Time, offset: Duration) -> DateTime = DateTime { date: date, time: time, offset: offset }
 
-  # Returns the instant +count+ seconds after the Unix epoch, at UTC.
-  #
-  # @param count [Integer] seconds since the Unix epoch
-  # @return [DateTime] the instant
-  #
-  # @example
-  #   DateTime.fromEpochSeconds(0).iso   # => "1970-01-01T00:00:00Z"
-  let fromEpochSeconds(count: Integer) -> DateTime = DateTime.fromEpochSeconds(count, Duration.zero())
+# Returns the instant +count+ seconds after the Unix epoch, at UTC.
+#
+# @param count [Integer] seconds since the Unix epoch
+# @return [DateTime] the instant
+#
+# @example
+#   DateTime.fromEpochSeconds(0).iso   # => "1970-01-01T00:00:00Z"
+let fromEpochSeconds(count: Integer) -> DateTime = DateTime.fromEpochSeconds(count, Duration.zero())
 
-  # Returns the instant +count+ seconds after the Unix epoch, at +offset+.
-  #
-  # @param count [Integer] seconds since the Unix epoch
-  # @param offset [Duration] the offset from UTC
-  # @return [DateTime] the instant
-  #
-  # @example
-  #   DateTime.fromEpochSeconds(0, Duration.utcOffset(2, 0)).iso
-  #   # => "1970-01-01T02:00:00+02:00"
-  let fromEpochSeconds(count: Integer, offset: Duration) -> DateTime do
-    # Declared after the one-argument form: the interpreter resolves an
-    # overloaded module function to its LAST definition regardless of arity,
-    # so the delegating overload has to come first or it recurses into itself.
-    let local = count + offset.wholeSeconds
-    let day = local.div(86400)
-    return DateTime {
-      date: Time.civilFromDays(day),
-      time: Time.fromSecondsSinceMidnight(local - day * 86400),
-      offset: offset
-    }
-  end
-
-  # Parses an ISO 8601 instant.
-  #
-  # Accepts +2026-07-30T14:03:00+02:00+, the same with +Z+, or a date and
-  # time with no offset, which is read as UTC.
-  #
-  # @param text [String] the text to parse
-  # @return [Result<DateTime, TimeError>] the instant, or why it could not be read
-  #
-  # @example
-  #   DateTime.parse("2026-07-30T14:03:00+02:00").map { |m| m.utc.iso }
-  #   # => Ok("2026-07-30T12:03:00Z")
-  #   DateTime.parse("nope")   # => Error(InvalidFormat("nope"))
-  #
-  # @example Reading a timestamp out of a log line
-  #   DateTime.parse(line.take(20)).map { |m| m.epochSeconds }
-  let parse(text: String) -> Result<DateTime, TimeError> do
-    let parts = text.split("T")
-    return Error(InvalidFormat(text)) if parts.count != 2
-    # Each half reports against the whole datetime, not against the fragment
-    # it was handed.
-    let dateResult = Date.parse(parts.at(0).or(""))
-    return Error(InvalidFormat(text)) if dateResult.ok? == false
-    let halves = Time.splitOffset(parts.at(1).or(""))
-    let timeResult = Time.parse(halves.at(0).or(""))
-    return Error(InvalidFormat(text)) if timeResult.ok? == false
-    let offsetResult = Time.parseOffset(halves.at(1).or(""))
-    return Error(InvalidFormat(text)) if offsetResult.ok? == false
-    let date = dateResult.try
-    let time = timeResult.try
-    let offset = offsetResult.try
-    return Ok(DateTime { date: date, time: time, offset: offset })
-  end
-
-  # Returns the current instant at this machine's current UTC offset.
-  #
-  # The offset is fixed. Kex does not model named time zones, so adding
-  # months to the result keeps today's offset even across a daylight-saving
-  # change.
-  #
-  # @return [DateTime] the current instant
-  #
-  # @example
-  #   DateTime.now().iso   # => "2026-07-30T14:03:00+02:00"
-  foul now() -> DateTime do
-    return Time.Clock.now()
-  end
-
-  # Returns the current instant at UTC. Use it for values that are stored or
-  # sent elsewhere.
-  #
-  # @return [DateTime] the current instant, at UTC
-  #
-  # @example
-  #   DateTime.utcNow().iso   # => "2026-07-30T12:03:00Z"
-  foul utcNow() -> DateTime do
-    let nanos = Time.Clock.now().epochNanos
-    let epochSeconds = nanos.div(1000000000)
-    return Time.withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
-  end
-
-  # Returns the clock's reading in nanoseconds since the Unix epoch. It is
-  # the simplest way to time a short piece of work.
-  #
-  # @return [Integer] nanoseconds since the Unix epoch
-  #
-  # @example Timing a piece of work
-  #   let started = DateTime.epochNanos()
-  #   doTheThing()
-  #   let elapsedMs = (DateTime.epochNanos() - started) / 1000000
-  foul epochNanos() -> Integer do
-    return Time.Clock.now().epochNanos
-  end
-
+# Returns the instant +count+ seconds after the Unix epoch, at +offset+.
+#
+# @param count [Integer] seconds since the Unix epoch
+# @param offset [Duration] the offset from UTC
+# @return [DateTime] the instant
+#
+# @example
+#   DateTime.fromEpochSeconds(0, Duration.utcOffset(2, 0)).iso
+#   # => "1970-01-01T02:00:00+02:00"
+let fromEpochSeconds(count: Integer, offset: Duration) -> DateTime do
+  # Declared after the one-argument form: the interpreter resolves an
+  # overloaded module function to its LAST definition regardless of arity,
+  # so the delegating overload has to come first or it recurses into itself.
+  let local = count + offset.wholeSeconds
+  let day = local.div(86400)
+  return DateTime {
+    date: Time.civilFromDays(day),
+    time: Time.fromSecondsSinceMidnight(local - day * 86400),
+    offset: offset
+  }
 end
+
+# Parses an ISO 8601 instant.
+#
+# Accepts +2026-07-30T14:03:00+02:00+, the same with +Z+, or a date and
+# time with no offset, which is read as UTC.
+#
+# @param text [String] the text to parse
+# @return [Result<DateTime, TimeError>] the instant, or why it could not be read
+#
+# @example
+#   DateTime.parse("2026-07-30T14:03:00+02:00").map { |m| m.utc.iso }
+#   # => Ok("2026-07-30T12:03:00Z")
+#   DateTime.parse("nope")   # => Error(InvalidFormat("nope"))
+#
+# @example Reading a timestamp out of a log line
+#   DateTime.parse(line.take(20)).map { |m| m.epochSeconds }
+let parse(text: String) -> Result<DateTime, TimeError> do
+  let parts = text.split("T")
+  return Error(InvalidFormat(text)) if parts.count != 2
+  # Each half reports against the whole datetime, not against the fragment
+  # it was handed.
+  let dateResult = Date.parse(parts.at(0).or(""))
+  return Error(InvalidFormat(text)) if dateResult.ok? == false
+  let halves = Time.splitOffset(parts.at(1).or(""))
+  let timeResult = Time.parse(halves.at(0).or(""))
+  return Error(InvalidFormat(text)) if timeResult.ok? == false
+  let offsetResult = Time.parseOffset(halves.at(1).or(""))
+  return Error(InvalidFormat(text)) if offsetResult.ok? == false
+  let date = dateResult.try
+  let time = timeResult.try
+  let offset = offsetResult.try
+  return Ok(DateTime { date: date, time: time, offset: offset })
+end
+
+# Returns the current instant at this machine's current UTC offset.
+#
+# The offset is fixed. Kex does not model named time zones, so adding
+# months to the result keeps today's offset even across a daylight-saving
+# change.
+#
+# @return [DateTime] the current instant
+#
+# @example
+#   DateTime.now().iso   # => "2026-07-30T14:03:00+02:00"
+foul now() -> DateTime do
+  return Time.Clock.now()
+end
+
+# Returns the current instant at UTC. Use it for values that are stored or
+# sent elsewhere.
+#
+# @return [DateTime] the current instant, at UTC
+#
+# @example
+#   DateTime.utcNow().iso   # => "2026-07-30T12:03:00Z"
+foul utcNow() -> DateTime do
+  let nanos = Time.Clock.now().epochNanos
+  let epochSeconds = nanos.div(1000000000)
+  return Time.withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
+end
+
+# Returns the clock's reading in nanoseconds since the Unix epoch. It is
+# the simplest way to time a short piece of work.
+#
+# @return [Integer] nanoseconds since the Unix epoch
+#
+# @example Timing a piece of work
+#   let started = DateTime.epochNanos()
+#   doTheThing()
+#   let elapsedMs = (DateTime.epochNanos() - started) / 1000000
+foul epochNanos() -> Integer do
+  return Time.Clock.now().epochNanos
+end
+
 
 make DateTime, implement: Inspectable, Showable, Comparable do
   # Writes the instant as a record, for debugging output.
@@ -434,5 +438,21 @@ make DateTime, implement: Inspectable, Showable, Comparable do
     return Less if this.time.nanosecond < other.time.nanosecond
     return Greater if this.time.nanosecond > other.time.nanosecond
     return Equal
+  end
+end
+
+make DateTime do
+  # Writes the instant by a CLDR pattern, at its own offset.
+  # Patterns are described at +Date.format+.
+  #
+  # @param String [Type] the target type
+  # @param format [DateFormat] the pattern
+  # @return [String?] the text, or +None+ for a pattern that is not valid
+  #
+  # @example
+  #   DateTime.parse("2026-07-30T14:03:00+02:00").try.to(String, Date.format`yyyy-MM-dd HH:mm XXX`)
+  #   # => Just("2026-07-30 14:03 +02:00")
+  let to(String, format: DateFormat) -> String? do
+    return DateFormat.renderParts(format, Just(this.date), Just(this.time), Just(this.offset), DateFormat.ENGLISH_NAMES)
   end
 end

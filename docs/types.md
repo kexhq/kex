@@ -301,11 +301,11 @@ and take apart. It is in the prelude.
 Type.of(42).to(String)                  # Just("Integer")
 Type.of([1, 2]).to(String)              # Just("[Integer]")
 Type.of((1, "a")).to(String)            # Just("(Integer, String)")
-Type.of(Date.of(2026, 7, 30))         # Result<Date, TimeError>
-Type.of(x) == Type.named("Date")      # ordinary record equality
+Type.of(Date.of(2026, 7, 30))         # Result<Date.Date, Time.TimeError>
+Type.of(x) == Type.named("Date.Date")  # ordinary record equality
 Type.of(point).fieldNames             # ["x", "y"]
 Type.of(Light).constructorNames       # ["Light", "Dark"]
-Type.returnedBy(Date.parse).to(String)  # Just("Result<Date, TimeError>")
+Type.returnedBy(Date.parse).to(String)  # Just("Result<Date.Date, Time.TimeError>")
 
 "34".to(Type.of(234))                 # Just(34) — `.to` takes a Type value
 5.to(String)                          # Just("5") — or a bare type name
@@ -363,9 +363,16 @@ One limit: expressions inside a string interpolation are not type-checked, so a
 
 ## Dates and times
 
-Three civil record types, all in the prelude. `Date` is a calendar day with no
-time and no zone, `Time` a time of day with no date and no zone, and
-`DateTime` both plus a fixed offset from UTC.
+Three civil record types, each in a standard-library module of its own outside
+the prelude. `Date` is a calendar day with no time and no zone, `Time` a time of
+day with no date and no zone, and `DateTime` both plus a fixed offset from UTC.
+Their functions work qualified with no import (`Date.of`, `DateTime.now()`),
+and the type is `Date.Date` written in full. `using Date` names it bare, as in
+`let due: Date`, and brings in the weekdays as `Weekday.Monday` …
+`Weekday.Sunday`. The modules share function names (`of`, `parse`, `now`), so
+to name several of the types bare, import just the types:
+`using Date, only: [Date, Weekday]` and `using DateTime, only: [DateTime]`.
+The spans `5.second` and `1.month` are in the prelude.
 
 ```kex
 let due = Date.of(2026, 7, 30).try   # Date
