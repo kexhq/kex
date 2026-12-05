@@ -1,7 +1,7 @@
 # A record a module declares, served: its slots are filed under the record's
 # identity (`Ledger.Books.Account`), the tag its state carries, and a record
 # of the same name in another module is a different server. The replies are
-# typed: each slot's `Reply<A>` gives its call a `Result<A, CallError>`.
+# typed: each slot's `Reply<A>` gives its call a `Result<A, MessageError>`.
 module Ledger.Books do
   record Account do
     balance : Integer = 0

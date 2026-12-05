@@ -2564,7 +2564,7 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
     // decided. Read as written, the block extended a `Date` no value has,
     // and `date.to(String, culture: hu)` found no such clause. The name as
     // written stays too: a type declared in a module of its own name and
-    // aliased beside it (`make CallError` for `CallError.CallError`) has
+    // aliased beside it (`make MessageError` for `MessageError.MessageError`) has
     // values that carry the short name.
     if (const auto* decided = m_programs.makeTargetsOf(def);
         decided && decided->size() == targetNames.size()) {
@@ -3816,7 +3816,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result : Value::error(Value::variant("Timeout", "CallError"));
+                    return result ? *result
+                                  : Value::error(Value::variant("Timeout", "MessageError"));
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,

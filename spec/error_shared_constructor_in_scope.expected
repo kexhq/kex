@@ -1,8 +1,8 @@
-spec/error_shared_constructor_in_scope.kex:6:1: [KEXET-0001]: Error, type mismatch: expected Integer, got CallError.CallError.Timeout
+spec/error_shared_constructor_in_scope.kex:6:1: [KEXET-0001]: Error, type mismatch: expected Integer, got MessageError.MessageError.Timeout
   |
-6 | let count = CallError.Timeout
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-spec/error_shared_constructor_in_scope.kex:11:23: [KEXET-0536]: Error, `Timeout` is a constructor of CallError, which is always written with its type name: `CallError.Timeout`, never bare
+6 | let count = MessageError.Timeout
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_shared_constructor_in_scope.kex:11:23: [KEXET-0536]: Error, `Timeout` is a constructor of MessageError, which is always written with its type name: `MessageError.Timeout`, never bare
    |
 11 |   IO.inspect(describe(Timeout))
    |                       ^^^^^^^

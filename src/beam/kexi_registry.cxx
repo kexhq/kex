@@ -954,7 +954,7 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                             reply && reply->name == "Reply" && reply->typeArgs.size() == 1
                                 ? kex::semantic::Type::named(
                                       "Result", {reply->typeArgs.front(),
-                                                 kex::semantic::Type::named("CallError")})
+                                                 kex::semantic::Type::named("MessageError")})
                                 : kex::semantic::Type::voidType();
                         signature.isFoul = true;
                         remote.remoteSlot = true;

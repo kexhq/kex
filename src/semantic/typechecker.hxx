@@ -556,10 +556,10 @@ private:
     // it in); "" when the bare name may be used.
     auto moduleOfUnreachableConstructor(const std::string& name) const -> std::string;
     static auto typeScopedModule(const std::string& module, const std::string& type) -> bool;
-    // A top-level module named like the type it declares (`module CallError do
-    // type CallError = ... end`, in the prelude): unless a `using` names the
+    // A top-level module named like the type it declares (`module MessageError do
+    // type MessageError = ... end`, in the prelude): unless a `using` names the
     // module, its type's constructors are written with the type,
-    // `CallError.Timeout`, never bare.
+    // `MessageError.Timeout`, never bare.
     auto topLevelTypeScoped(const std::string& module, const std::string& adt) const -> bool;
     // Refuses `name`, a constructor of `declaring` named bare out of scope.
     auto reportUnreachableConstructor(
@@ -608,6 +608,8 @@ private:
         const SourceLocation& at) -> bool;
     auto reportPendingUnknownTypes() -> void;
     auto spellingHasSeveralArities(const std::string& name) const -> bool;
+    struct ModuleConstructor;
+    auto enclosingModuleConstructor(const std::string& name) const -> const ModuleConstructor*;
     auto variantType(const TypePtr& result, const std::string& name) const -> TypePtr;
     auto bareMethodCall(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
@@ -1474,7 +1476,7 @@ private:
         return "<prelude>." + name;
     }
     // Every imported ADT that declares a constructor spelling. The maps above
-    // drop a spelling two ADTs share (`Timeout` is Process.CallError's and
+    // drop a spelling two ADTs share (`Timeout` is Process.MessageError's and
     // Net.NetErrorKind's); this keeps them all, for resolution by scope.
     struct ConstructorOwner {
         std::string adt;
@@ -1614,6 +1616,12 @@ private:
     // Errors when a constructor pattern names an arm of a DIFFERENT ADT than
     // the value being matched — `if let Ok(x) = anOptional`.
     auto checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected) -> void;
+    // `Shape.Box`: how `name`, a constructor of the type `typePath` names,
+    // is written instead (`Box`, `Geo.Square` for `Geo.Area.Square`), or
+    // nullopt when that type declares no such constructor. A constructor is
+    // written with its module, never with its type (KEXET-0537).
+    auto constructorThroughType(const std::string& typePath, const std::string& name) const
+        -> std::optional<std::string>;
     std::unordered_set<std::string> m_nullaryConstructors;
     // Each ADT's nullary variants, by the ADT's identity: what a variant type
     // (`FileMode.Write`, NamedType::variant) may name.

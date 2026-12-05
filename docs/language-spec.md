@@ -388,7 +388,8 @@ type ParseError = InvalidFormat(String) | Overflow | EmptyInput
 Union variants are constructors: `Circle(5.0)` constructs a `Shape` value.
 Variants with no payload (`Overflow`, `EmptyInput`) are atoms. A constructor
 is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
-§16), never with the type itself: `Shape.Circle(5.0)` is a check error.
+§16), never with the type itself: `Shape.Circle(5.0)` is a check error, and so
+is the pattern `Shape.Circle(r)`.
 
 A leading `|` is optional, and is what disambiguates a **one-variant** union
 from a transparent type alias — both are otherwise just a single capitalized
@@ -1919,7 +1920,7 @@ when one mailbox mixes sender-bearing messages with OTP or foreign terms.
 A `serving State do ... end` block attaches typed request slots to record
 state. `Reply<T>` slots are synchronous calls; `Void` slots are asynchronous
 casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
-`Result<T, CallError>`. State/reply transitions, timeouts, deferred `From<T>`
+`Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
 replies, and BEAM interoperability are specified in
 [Typed Servers](serving.md).
 
@@ -2745,11 +2746,12 @@ end
 
 Not in the prelude: `using Errorable` brings it in. Every standard-library
 error type implements it (`NumberParseError<T>`, `TimeError`, `ReadError`,
-`WriteError`, `CallError`, `PatternError`, `FS.FileError`, `JSON.JSONError`,
-`Parsing.ParseError`, `Template.TemplateError`, `OptionParser.OptionParseError`,
-`Units.Dynamic.UnitError`, `Regex.RegexError`, `URIError`, `NetError` and
-`Kex.AST.ParseError`), so `e.message` describes any of them for a person,
-with or without the `using`. `.try` and `rescue` do not use it.
+`WriteError`, `MessageError`, `Crash`, `PatternError`, `FS.FileError`,
+`JSON.JSONError`, `Parsing.ParseError`, `Template.TemplateError`,
+`OptionParser.OptionParseError`, `Units.Dynamic.UnitError`, `Regex.RegexError`,
+`URIError`, `NetError` and `Kex.AST.ParseError`), so `e.message` describes any
+of them for a person, with or without the `using`. `.try` and `rescue` do not
+use it.
 
 ---
 
