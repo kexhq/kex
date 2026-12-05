@@ -88,4 +88,4 @@ InvalidEscape invalid percent escape in query
 InvalidEscape invalid percent escape in query
 [("x", Just("€")), ("y", None)]
 https://e.com/a%2Fb/c%20d/?k=v%20w
-NonASCII URI contains non-ASCII text
+https://xn--mnich-kva.example

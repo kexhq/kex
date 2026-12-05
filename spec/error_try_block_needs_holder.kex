@@ -13,7 +13,7 @@ let declared(texts: [String]) do
   texts.map(parsed)
 end
 
-let held(texts: [String]) -> [Integer or! ParseError] = texts.map { |text| Integer.parse(text).try }
+let held(texts: [String]) -> [Integer or! NumberParseError<Integer>] = texts.map { |text| Integer.parse(text).try }
 
 main do
   IO.printLine(held(["1"]).length)

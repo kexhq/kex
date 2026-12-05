@@ -26,6 +26,8 @@
 # +directory?+ return a +Bool+, and +Directory.home+, which may not be known,
 # returns an +Optional+.
 module FS do
+  using Errorable
+
   # A filesystem path. It is another name for +String+, so every +String+
   # function works on one; +FS.Path+ has the path functions.
   type FilePath = String
@@ -100,6 +102,40 @@ module FS do
     | RenameFailed(FilePath, FilePath, FileErrorReason)
     | ModeFailed(FilePath, FileErrorReason)
     | InvalidUtf8(FilePath, Integer)
+
+  private do
+    # The reason as it follows the path in a +FileError+'s +message+.
+    let reasonPhrase(reason: FileErrorReason) -> String do
+      match reason do
+        NotFound => return "no such file or directory"
+        PermissionDenied => return "permission denied"
+        IsDirectory => return "is a directory"
+        Exists => return "already exists"
+        NotEmpty => return "directory not empty"
+        Other(code) => return code
+      end
+    end
+  end
+
+  make FileError, implement: Errorable do
+    # Returns the failure as a sentence for a person to read: the operation,
+    # the path and the reason.
+    #
+    # @return [String] the message
+    #
+    # @example
+    #   FS.File.read("nowhere.txt").mapError(~message)
+    #   # => Error("cannot read nowhere.txt: no such file or directory")
+    let message(@OpenFailed(path, reason)) -> String = "cannot open ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@ReadFailed(path, reason)) -> String = "cannot read ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@WriteFailed(path, reason)) -> String = "cannot write ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@CreateFailed(path, reason)) -> String = "cannot create ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@DeleteFailed(path, reason)) -> String = "cannot delete ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@CopyFailed(from, to, reason)) -> String = "cannot copy ${from} to ${to}: ${FS.reasonPhrase(reason)}"
+    let message(@RenameFailed(from, to, reason)) -> String = "cannot rename ${from} to ${to}: ${FS.reasonPhrase(reason)}"
+    let message(@ModeFailed(path, reason)) -> String = "cannot change the permissions of ${path}: ${FS.reasonPhrase(reason)}"
+    let message(@InvalidUtf8(path, at)) -> String = "${path} is not valid UTF-8 at byte ${at}"
+  end
 
   # What a path names, as +FS.File.info+ reports it.
   #

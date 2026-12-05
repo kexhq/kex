@@ -13,6 +13,29 @@ type ReadError = ReadFailed | InvalidUtf8(Integer)
 # +"epipe"+ for a closed pipe.
 type WriteError = WriteFailed(String)
 
+make ReadError do
+  # Returns the failure as a sentence for a person to read. It is the
+  # +Errorable+ message (+using Errorable+).
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   InvalidUtf8(3).message   # => "the input is not valid UTF-8 at byte 3"
+  let message(@ReadFailed) -> String = "the read failed"
+  let message(@InvalidUtf8(at)) -> String = "the input is not valid UTF-8 at byte ${at}"
+end
+
+make WriteError do
+  # Returns the failure as a sentence for a person to read, with the reason
+  # +WriteFailed+ carries. It is the +Errorable+ message (+using Errorable+).
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   WriteFailed("enospc").message   # => "the write failed: enospc"
+  let message(@WriteFailed(reason)) -> String = "the write failed: ${reason}"
+end
+
 # A source of bytes and text.
 #
 # +IO.in+ and file handles opened for reading are +Readable+. Take this trait

@@ -1,4 +1,4 @@
-# Spec: parse answers Result<T, ParseError<T>>, one case per reason.
+# Spec: parse answers Result<T, NumberParseError<T>>, one case per reason.
 #
 # Run: ./build/kex spec/additional_improvements.kex
 

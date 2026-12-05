@@ -1,0 +1,14 @@
+Geometry
+cube/1: cube : Integer -> Integer
+square/1: square : Integer -> Integer
+true
+None
+0
+true
+true
+Geometry.Units
+Math
+true
+true
+true
+true

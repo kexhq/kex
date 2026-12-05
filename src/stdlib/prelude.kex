@@ -12,8 +12,11 @@
 # imports, or when most programs have no use for its names. The filesystem
 # (+FS+), regular expressions (+Regex+), JSON, parser combinators (+Parsing+),
 # bit operations (+Bits+), data structures such as +Data.Set+, hashing
-# (+Digest+), command-line parsing (+OptionParser+) and the sandboxed
-# evaluator (+Evaluator+) are all outside the prelude.
+# (+Digest+), command-line parsing (+OptionParser+), terminal styling
+# (+Console+), the +Assert+ helpers, tagged-literal validators
+# (+TaggedValidation+), the sandboxed evaluator (+Evaluator+) and the
+# error-message trait (+Errorable+) are all
+# outside the prelude.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -38,8 +41,6 @@
 # +toStream+ answers a Stream), so they resolve together.
 using Algebra
 using Comparable
-using Console
-using Errorable
 using IO
 using Showable
 using Kex
@@ -56,8 +57,6 @@ using Stream
 using Feed
 using System
 using Test
-using Assert
-using TaggedValidation
 
 # Tier 1: the primitive types.
 using Atom
@@ -78,11 +77,14 @@ using Bool
 using Enumerable
 using FileHandle
 
-# Tier 3: collections, units and time. The time modules come after +Units+:
-# Date, Time and DateTime are built on the Duration measure the unit system
-# declares. They name each other, so they resolve together in this tier.
+# Tier 3: collections, exact fractions, units and time. +Rational+ is here as
+# the type +Integer.pow+ answers for a negative exponent. The time modules come
+# after +Units+: Date, Time and DateTime are built on the Duration measure the
+# unit system declares. They name each other, so they resolve together in this
+# tier.
 using List
 using Map
+using Rational
 using Units
 using Time
 using Date

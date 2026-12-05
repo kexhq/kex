@@ -19,6 +19,7 @@
 #   JSON.parse("{\"a\": 1}")           # => Ok({ "a": 1 })
 #   JSON.stringify({ name: "Ada" })    # => "{\"name\":\"Ada\"}"
 using Parsing
+using Errorable
 
 module JSON do
 
@@ -37,6 +38,24 @@ type JSONError
   | UnterminatedComment(Integer)
   | TrailingInput(Integer)
   | UnknownOption(Atom)
+
+make JSONError, implement: Errorable do
+  # Returns the failure as a sentence for a person to read.
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   JSON.parse("[1, 2").mapError(~message)   # => Error("unexpected end of input at 5")
+  let message(@UnexpectedCharacter(found, at)) -> String = "unexpected character ${found} at ${at}"
+  let message(@UnexpectedEnd(at)) -> String = "unexpected end of input at ${at}"
+  let message(@InvalidLiteral(literal, at)) -> String = "expected ${literal} at ${at}"
+  let message(@InvalidNumber(text, at)) -> String = "invalid number ${text} at ${at}"
+  let message(@InvalidEscape(escape, at)) -> String = "invalid escape \\${escape} at ${at}"
+  let message(@InvalidUnicodeEscape(problem, at)) -> String = "invalid \\u escape at ${at}: ${problem}"
+  let message(@UnterminatedComment(at)) -> String = "unterminated comment at ${at}"
+  let message(@TrailingInput(at)) -> String = "unexpected text after the value at ${at}"
+  let message(@UnknownOption(option)) -> String = "unknown option ${option}"
+end
 
 # Parses a strict JSON document.
 #

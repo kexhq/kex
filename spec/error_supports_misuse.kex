@@ -1,0 +1,18 @@
+# kex: check-only
+# `supports?` takes a literal atom naming a public function of the module (#856):
+# a name the module does not declare is a check error on every backend, and
+# so is any other argument.
+module Geometry do
+  let square(n: Integer) -> Integer = n * n
+
+  private do
+    let helper(n: Integer) -> Integer = n
+  end
+end
+
+main do
+  IO.printLine(Geometry.module.supports?(:sqaure))
+  IO.printLine(Geometry.module.supports?(:helper))
+  IO.printLine(Geometry.module.supports?("square"))
+  IO.printLine(Math.module.supports?(:sqrtt))
+end

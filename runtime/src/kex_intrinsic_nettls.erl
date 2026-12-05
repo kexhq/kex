@@ -1,5 +1,15 @@
 -module(kex_intrinsic_nettls).
--export([connect/2, sendAll/2, receiveChunk/2, close/1, 'closed?'/1]).
+-export([connect/2, sendAll/2, receiveChunk/2, close/1, 'closed?'/1, kex_probe/1]).
+
+%% Whether a function can run here (#856): TLS is Erlang's ssl, which needs
+%% crypto and public_key.
+kex_probe(close) -> ok;
+kex_probe('closed?') -> ok;
+kex_probe(_) ->
+    case kex_intrinsic_module:missing_application([ssl, crypto, public_key]) of
+        none -> ok;
+        App -> {unavailable, <<"the ", (atom_to_binary(App))/binary, " application is not available">>}
+    end.
 
 connect({'Net.Socket.TCP.Endpoint',Host,{'Net.Port',Port}},
         {'Net.Socket.TLS.ClientConfig',ServerName,Verify,ALPN}) ->

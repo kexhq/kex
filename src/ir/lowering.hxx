@@ -317,6 +317,12 @@ struct Lowering {
     std::unordered_map<std::string, std::vector<std::string>> typeVariantTags;
     // Nullary variant tags (no payload) — dispatched as atoms, not tuples.
     std::unordered_set<std::string> nullaryVariantTags;
+    // Each ADT's own payload arity per tag, keyed by (type identity, tag).
+    // `nullaryVariantTags` and `variantArity` hold one answer per tag, but two
+    // types may share a constructor name with different payloads (the
+    // prelude's `WriteFailed(String)` and `FS.WriteFailed(path, reason)`):
+    // a dispatcher clause for one type must match that type's shape.
+    std::map<std::pair<std::string, std::string>, int> typeVariantArity;
     // Every variant tag of every ADT (flat).
     std::unordered_set<std::string> variantTagSet;
     auto qualifiedVariantTag(const std::string& name) const -> std::string;
@@ -558,6 +564,9 @@ struct Lowering {
     auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
+    // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
+    // the BEAM (#856); null for any other call, or when it cannot fold.
+    auto foldModuleCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerRecordConstruction(const ast::Expr& e, const ast::RecordConstruction& n) -> ExprPtr;
     // The record the checker typed `e` as, or "".
@@ -585,6 +594,10 @@ struct Lowering {
     static auto foulKey(const std::string& mod, const std::string& fn, int arity) -> std::string;
 
     auto callE(std::string mod, std::string fn, int arity, std::vector<ExprPtr> args) -> ExprPtr;
+    // A receive's `after timeout:` value as the milliseconds Core Erlang waits:
+    // an Integer literal as it is, anything else (a Duration, an Integer
+    // variable, `:infinity`) through `kex_intrinsic_time:timeout_ms`.
+    auto lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr;
     auto intrin(Op op, std::vector<ExprPtr> args) -> ExprPtr;
 
     auto withTestSummary(ExprPtr body) -> ExprPtr;

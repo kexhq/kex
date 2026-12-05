@@ -125,6 +125,13 @@ auto Lowering::foulKey(const std::string& mod, const std::string& fn, int arity)
     return mod + ":" + fn + "/" + std::to_string(arity);
 }
 
+auto Lowering::lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr {
+    if (std::holds_alternative<ast::IntLiteral>(timeout->kind)) {
+        return lower(timeout);
+    }
+    return callE("kex_intrinsic_time", "timeout_ms", 1, one(lower(timeout)));
+}
+
 auto Lowering::callE(std::string mod, std::string fn, int arity, std::vector<ExprPtr> args)
     -> ExprPtr {
     if (threadsCapabilities() && !mod.empty() && isFoulBackendTarget(mod, fn, arity)) {

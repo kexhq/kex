@@ -3,6 +3,7 @@
 # fraction of a second past one second, and the ZH_SG date layout.
 
 using Culture
+using Errorable
 
 main do
   # `date.tomorrow` / `date.yesterday` next to the module's

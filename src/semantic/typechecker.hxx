@@ -462,6 +462,14 @@ public:
         -> const std::unordered_map<const ast::MethodCall*, StaticTypeAnswer>& {
         return m_staticTypeOfCalls;
     }
+    // Each `X.module` (#857), with the module it names, resolved.
+    auto moduleInfoCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+        return m_moduleInfoCalls;
+    }
+    // Each `info.supports?(:f)` (#856), with the function it names.
+    auto supportsCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+        return m_supportsCalls;
+    }
     auto referencedModules() const -> const std::unordered_set<std::string>& {
         return m_referencedModules;
     }
@@ -894,8 +902,14 @@ private:
     // Whether `value` is an atom literal that `expected`, a set of atoms
     // (`:ok | :error`), does not admit (kexhq/kex#641).
     auto literalOutsideSet(const ast::Expr& value, const TypePtr& expected) const -> bool;
-    auto inferBinaryOp(TokenType op, const TypePtr& left, const TypePtr& right, SourceLocation loc)
-        -> TypePtr;
+    // `rightExpr`, when given, is the right operand itself: `^` types an
+    // Integer power by its exponent (a negative one answers a Float).
+    auto inferBinaryOp(
+        TokenType op,
+        const TypePtr& left,
+        const TypePtr& right,
+        SourceLocation loc,
+        const ast::Expr* rightExpr = nullptr) -> TypePtr;
 
     // Call checking (FunctionCall and MethodCall, the latter desugared to
     // the same path with the receiver prepended as the first argument).
@@ -1375,6 +1389,10 @@ private:
     };
     std::vector<PendingUnknownType> m_pendingUnknownTypes;
     std::unordered_map<std::string, std::string> m_typeDeclaringModules;
+    // Types declared at the top level, outside any module. A top-level
+    // `ParseError` is itself, even where a module (`Parsing`) declares a type
+    // of the same name.
+    std::unordered_set<std::string> m_topLevelTypeNames;
     // The trait each type spelling names in the module it was written in
     // (writtenKey), as resolveTypeExpr resolved it.
     std::unordered_map<std::string, std::string> m_writtenTraits;
@@ -1389,6 +1407,15 @@ private:
         std::unordered_map<std::string, std::vector<const ImportedFunction*>>>
         m_operatorImports;
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
+    std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
+    std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
+    // `X.module` and `info.supports?(:f)` (#857, #856): their type, or null
+    // for any other call.
+    auto checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto moduleThroughImports(
+        const std::string& written, const std::function<bool(const std::string&)>& isModule) const
+        -> std::optional<std::string>;
     std::unordered_set<std::string> m_referencedModules;
     // Source module identities declared by the current compilation unit.
     // Local modules take precedence over package interfaces with the same name.
@@ -1929,6 +1956,10 @@ private:
     // Warns on a `/`, `%`, `div`, `modulo` or `divmod` whose divisor is a
     // known 0 (kexhq/kex#702).
     auto warnDivisionByZero(const ast::Expr& expr) -> void;
+    // `Integer.pow` answers `Integer | Rational`: a Rational for a negative
+    // exponent. With a known exponent the call has the one member it answers,
+    // so `2.pow(10)` stays an Integer and `2.pow(-1)` is a Rational.
+    auto narrowIntegerPow(const ast::Expr& expr, const TypePtr& result) -> TypePtr;
     int m_tryBelowBlock = 0;
     // The complete receiver type of the current `make X do` block, used for
     // `this`, `This`, and receiver-aware body inference.

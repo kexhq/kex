@@ -1005,7 +1005,7 @@ int main() {
     // spread over lines, and a whole `main do ... end`.
     describe("REPL CLI — pasted multi-line code", []() {
         const std::string pasted = "[\"1\", \"x\", \"3\"]\n"
-                                   "  .map { |s| Integer.parse(s).optional }\n"
+                                   "  .map { |s| Integer.parse(s).to(Optional) }\n"
                                    "  .filter(~set?)\n"
                                    "  .map { |o| o.or(0) }\n"
                                    "let n = 5\n"
@@ -1900,7 +1900,8 @@ int main() {
             // The checked type also fills in the Ok half, which the value
             // alone cannot know (it only ever holds one side).
             auto out = runBeamRepl("Integer.parse(\"12x\")\n");
-            assertTrue(out.find("Result<Integer, ParseError<Integer>>") != std::string::npos, out);
+            assertTrue(
+                out.find("Result<Integer, NumberParseError<Integer>>") != std::string::npos, out);
             assertTrue(out.find("Tuple") == std::string::npos, out);
         });
 

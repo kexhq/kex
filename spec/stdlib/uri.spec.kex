@@ -1,5 +1,8 @@
 using URI
 
+# The kind and position of a parse error, or None for a success.
+let problem(r) = r.error.map { |e| (e.kind, e.position) }
+
 describe("URI.parse agrees on both backends") do
   it("names the problem and where it is") do
     assert(URI.parse("http://example.com/a b").error.map { |e| (e.kind, e.position) } == Just((InvalidSyntax, Just(20))))
@@ -44,5 +47,78 @@ describe("Normalization and queries") do
   it("reads an empty query and empty pieces as no entries") do
     assert(Query.parse("").map { |q| q.entries.count } == Ok(0))
     assert(Query.parse("&&a=1&").map { |q| q.entries } == Ok([("a", Just("1"))]))
+  end
+end
+
+describe("Parse errors name the kind and the position (#839)") do
+  it("points at the character that breaks the scheme") do
+    assert(problem(URI.parse("1http://e.com/")) == Just((InvalidSyntax, Just(0))))
+    assert(problem(URL.parse("ht_p://e.com/")) == Just((InvalidSyntax, Just(2))))
+  end
+
+  it("points at the host for a bad authority") do
+    assert(problem(URI.parse("http://[::1/")) == Just((InvalidAuthority, Just(7))))
+    assert(problem(URL.parse("http://u@[::1/")) == Just((InvalidAuthority, Just(9))))
+    assert(problem(URL.parse("http://::1/")) == Just((InvalidAuthority, Just(7))))
+    assert(problem(URL.parse("http://[::1]x/")) == Just((InvalidAuthority, Just(12))))
+  end
+
+  it("reports a port out of range as InvalidPort at the port") do
+    assert(problem(URL.parse("http://e.com:65536/")) == Just((InvalidPort, Just(13))))
+    assert(problem(URL.parse("http://e.com:99999999999999999999/")) == Just((InvalidPort, Just(13))))
+    assert(problem(URI.parse("http://e.com:-1/")) == Just((InvalidPort, Just(13))))
+    assert(URL.parse("http://e.com:65535/").ok?)
+  end
+
+  it("keeps the message of the problem rather than a generic one") do
+    assert(URL.parse("1http://e.com/").error.map { |e| e.message } == Just("invalid URI scheme"))
+  end
+end
+
+describe("The parts of a URI or URL (#839)") do
+  it("reads the port, path, fragment and user information as written") do
+    let url = URL.parse("http://ada:pw@Example.com:8080/a%20b/c?x=1#part-2").try
+    assert(url.port == Just(8080))
+    assert(url.path == "/a%20b/c")
+    assert(url.pathSegments == ["a b", "c"])
+    assert(url.fragment == Just("part-2"))
+    assert(url.userinfo == Just("ada:pw"))
+  end
+
+  it("answers None for a part that is absent") do
+    let uri = URI.parse("mailto:ada@example.com").try
+    assert(uri.port == None)
+    assert(uri.fragment == None)
+    assert(uri.userinfo == None)
+    assert(uri.path == "ada@example.com")
+    assert(URL.parse("https://e.com").try.port == None)
+  end
+
+  it("splits the path the way URL.build joins it") do
+    assert(URL.parse("https://e.com").try.pathSegments == [])
+    assert(URL.parse("https://e.com/").try.pathSegments == [""])
+    assert(URI.parse("a/b/").try.pathSegments == ["a", "b", ""])
+    assert(URI.parse("/x/%FF").try.pathSegments == ["x", "%FF"])
+    assert(URL.build("https", "e.com", ["a/b c", "d"], Query.from([])).try.pathSegments == ["a/b c", "d"])
+  end
+end
+
+describe("URL.build converts an international host with IDNA (#839)") do
+  it("writes the host in its xn-- form") do
+    assert(URL.build("https", "münich.example", ["straße"], Query.from([])).map { |u| u.string } == Ok("https://xn--mnich-kva.example/stra%C3%9Fe"))
+    assert(URL.build("https", "MÜNICH.example", [], Query.from([])).map { |u| u.string } == Ok("https://xn--mnich-kva.example"))
+  end
+
+  it("rejects a host IDNA cannot convert") do
+    assert(URL.build("https", "ü..example", [], Query.from([])).error.map { |e| e.kind } == Just(InvalidAuthority))
+  end
+end
+
+describe("Inspecting hides a password wherever the URI is (#839)") do
+  it("redacts a URI nested in a Result or a list, as on its own") do
+    let uri = URI.parse("http://ada:secret@example.com/").try
+    assert(uri.inspected == "http://ada:***@example.com/")
+    assert(Ok(uri).inspected == "Ok(http://ada:***@example.com/)")
+    assert([URL.parse("http://ada:secret@example.com/").try].inspected == "[http://ada:***@example.com/]")
   end
 end

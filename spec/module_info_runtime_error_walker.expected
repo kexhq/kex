@@ -1,0 +1,2 @@
+before
+Error: spec/module_info_runtime_error_walker.kex:8:63: runtime error: BEAM.lists.reverse is not supported on the walker; see kex --features

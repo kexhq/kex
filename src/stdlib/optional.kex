@@ -166,19 +166,34 @@ make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
   let filter(@None, _) = None
   let filter(@Just(x), pred) = pred(x) then Just(x) else None
 
+  # Converts to a +Result+, with the error +compute+ answers standing in for a
+  # missing value. +compute+ runs only on +None+, so the error may be costly
+  # to build.
+  #
+  # @param compute [Block<E>] computes the error when there is no value
+  # @return [Result<X, E>] +Ok+ of the value, or +Error+ of what +compute+ answers
+  #
+  # @example
+  #   Just(1).to(Result) { "missing" }   # => Ok(1)
+  #   None.to(Result) { "missing" }      # => Error("missing")
+  #
+  # @example An error that says what was looked for
+  #   users.get(id).to(Result) { "no user ${id}" }
+  let to(@Just(x), Result, _compute: Block<E>) -> Result<X, E> = Ok(x)
+  let to(@None, Result, compute: Block<E>) -> Result<X, E> = Error(compute())
+
   # Converts to a +Result+, with +error+ standing in for a missing value: the
-  # counterpart of +Result+'s +optional+.
+  # counterpart of +Result+'s +to(Optional)+.
   #
   # @param error [E] the error when there is no value
   # @return [Result<X, E>] +Ok+ of the value, or +Error(error)+
   #
   # @example
-  #   Just(1).result("missing")   # => Ok(1)
-  #   None.result("missing")      # => Error("missing")
+  #   Just(1).to(Result, "missing")   # => Ok(1)
+  #   None.to(Result, "missing")      # => Error("missing")
   #
   # @example Turning a lookup into a step of a +Result+ chain
-  #   ENV.get("PORT").result("PORT is not set").into { |raw| Integer.parse(raw).mapError(~message) }
-  result :> E -> Result<X, E>
-  let result(@Just(x), _) = Ok(x)
-  let result(@None, error) = Error(error)
+  #   ENV.get("PORT").to(Result, "PORT is not set").into { |raw| Integer.parse(raw).mapError(~message) }
+  let to(@Just(x), Result, _error: E) -> Result<X, E> = Ok(x)
+  let to(@None, Result, error: E) -> Result<X, E> = Error(error)
 end

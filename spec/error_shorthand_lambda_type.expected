@@ -2,13 +2,13 @@ spec/error_shorthand_lambda_type.kex:3:25: [KEXET-0491]: Error, `split` expects 
 
 split : String -> [String]
 
-split : String -> String | Regex.Regex -> [String]
+split : String -> (String | Regex.Regex) -> [String]
 
-split : String -> String | Regex.Regex -> Bool -> [String]
+split : String -> (String | Regex.Regex) -> Bool -> [String]
 
-split : String -> String | Regex.Regex -> Integer -> [String]
+split : String -> (String | Regex.Regex) -> Integer -> [String]
 
-split : String -> String | Regex.Regex -> Integer -> Bool -> [String]
+split : String -> (String | Regex.Regex) -> Integer -> Bool -> [String]
   |
 3 |   let result = nums.map(&.split(" "))
   |                         ^ this has type Integer

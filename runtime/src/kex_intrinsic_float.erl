@@ -78,18 +78,12 @@ formatFixed(Value, Places)
 formatFixed(_, _) ->
     erlang:error({kex_error, <<"decimal places must be between 0 and 15">>}).
 
-%% Clamp rounding at the excluded upper endpoint to its predecessor.
-scaleUnit(Low, High, Unit) when is_float(Low), is_float(High), Low < High ->
+%% Unit is in [0, 1]; both endpoints are included, so clamp rounding there.
+scaleUnit(Low, High, Unit) when is_float(Low), is_float(High), Low =< High ->
     Value = Low * (1.0 - Unit) + High * Unit,
-    if Value >= High -> previous(High);
+    if Value > High -> High;
        Value < Low -> Low;
        true -> Value
     end;
 scaleUnit(_, _, _) ->
-    erlang:error({kex_error, <<"Random.float: bounds must be finite and strictly ascending">>}).
-previous(Value) when Value == 0.0 -> -5.0e-324;
-previous(Value) ->
-    <<Bits:64/unsigned>> = <<Value:64/float>>,
-    Previous = if Value > 0.0 -> Bits - 1; true -> Bits + 1 end,
-    <<Result:64/float>> = <<Previous:64/unsigned>>,
-    Result.
+    erlang:error({kex_error, <<"Random.float: bounds must be finite and ascending">>}).

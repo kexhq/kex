@@ -1,0 +1,22 @@
+# kex: check-only
+# A program's own `Console` shadows the stdlib's completely (kexhq/kex#840):
+# the stdlib's functions are not reached through it, so `Console.enabled?`
+# is unknown rather than the stdlib's, and the same for the opt-in `Bits`
+# and the nested `Data.Set`.
+module Console do
+  let label = "x"
+end
+
+module Bits do
+  let both(a: Integer, b: Integer) -> Integer = a + b
+end
+
+module Data.Set do
+  let size = 0
+end
+
+main do
+  IO.printLine(Console.enabled?.to(String))
+  IO.printLine(Bits.and(6, 3).to(String))
+  IO.printLine(Data.Set.from([1]).count.to(String))
+end

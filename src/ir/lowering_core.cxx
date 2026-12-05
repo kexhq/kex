@@ -5,6 +5,7 @@
 #include "../common/source_name.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../common/mangle.hxx"
+#include "../common/well_known.hxx"
 #include <algorithm>
 #include <cstdlib>
 
@@ -126,7 +127,10 @@ auto Lowering::runtimeError(const std::string& msg) -> ExprPtr {
         loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
               std::to_string(currentLoc->column) + ": ";
     }
-    return callE("erlang", "error", 1, one(lit(LitKind::String, loc + "runtime error: " + msg)));
+    // A module that shadows a stdlib one, as the program wrote it.
+    return callE(
+        "erlang", "error", 1,
+        one(lit(LitKind::String, loc + "runtime error: " + names::unmarked(msg))));
 }
 
 // The same dispatch where the arguments are already lowered — the

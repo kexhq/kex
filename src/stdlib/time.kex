@@ -477,17 +477,6 @@ module Time do
     return DateTime { date: moment.date, time: time, offset: moment.offset }
   end
 
-  # Returns how many whole +unit+s fit in +seconds+.
-  #
-  # Both are rounded to the nanosecond first, since a +Duration+ holds Float
-  # seconds: 7 nanoseconds is 7e-9 seconds, and dividing that by 1e-9 gives
-  # 6.999..., which would truncate to 6.
-  let truncatedBy(seconds: Float, unit: Float) -> Integer do
-    let nanos = (seconds * 1000000000.0).round
-    let unitNanos = (unit * 1000000000.0).round
-    return nanos / unitNanos
-  end
-
   let pad2(value: Integer) -> String do
     return "0${value}" if value < 10
     return "${value}"
@@ -635,6 +624,16 @@ make Time, implement: Inspectable, Showable, Comparable do
   #   (Time.midnight() - 1.second).iso   # => "23:59:59"
   let -(span: Duration) -> Time = this + span.negated
 
+  # Returns the span from +other+ to this time of day as a +Duration+: +a - b+
+  # is +b.until(a)+, negative when +other+ is later.
+  #
+  # @param other [Time] the time to measure from
+  # @return [Duration] the elapsed span
+  #
+  # @example
+  #   (Time.of(15, 3, 0).try - Time.of(14, 3, 0).try).wholeMinutes   # => 60
+  let -(other: Time) -> Duration = other.until(this)
+
   # Returns the time of day +count+ seconds later, wrapping around midnight.
   #
   # @param count [Integer] how many seconds to add
@@ -672,9 +671,8 @@ make Time, implement: Inspectable, Showable, Comparable do
   # @example
   #   Time.of(14, 3, 0).try.until(Time.of(15, 3, 0).try).wholeMinutes   # => 60
   let until(other: Time) -> Duration do
-    let whole = (other.secondsSinceMidnight - this.secondsSinceMidnight) * 1.0
-    let fraction = (other.nanosecond - this.nanosecond) / 1000000000.0
-    return (whole + fraction).second
+    let seconds = other.secondsSinceMidnight - this.secondsSinceMidnight
+    return 0.second.inOwnUnit(seconds * 1000000000 + other.nanosecond - this.nanosecond)
   end
 
   # Returns the time of day as ISO 8601 text, with a fraction of a second only
@@ -705,8 +703,9 @@ make Time, implement: Inspectable, Showable, Comparable do
 end
 
 
-make TimeError, implement: Errorable, Showable do
-  # Returns the error as a sentence for a person to read.
+make TimeError, implement: Showable do
+  # Returns the error as a sentence for a person to read. It is the
+  # +Errorable+ message (+using Errorable+).
   #
   # @return [String] the message
   #

@@ -6,7 +6,7 @@ using OptionParser
 foul show(cli: OptionConfig, args: [String]) -> Void do
   match cli.parse(args) do
     Ok(parsed) => IO.printLine("${args} => ${parsed.values.entries.sort}")
-    Error(e) => IO.printLine("${args} => ${OptionParser.errorMessage(e)}")
+    Error(e) => IO.printLine("${args} => ${e.message}")
   end
 end
 

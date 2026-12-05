@@ -9,6 +9,7 @@
 #include <utility>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <optional>
 
@@ -1061,6 +1062,10 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         a->data);
 }
 
+// A URI, URL or HTTP headers value with its credentials written as `***`
+// (stdlib/net.cxx), or nothing for any other record.
+auto redactedNetworkValue(const RecordValue& record) -> std::optional<std::string>;
+
 auto Value::inspect(bool shown) const -> std::string {
     using namespace kex::color;
     auto c = [](const char* code) -> const char* { return apply(code); };
@@ -1186,6 +1191,20 @@ auto Value::inspect(bool shown) const -> std::string {
                     return std::string(c(gray)) + "<FileHandle: \"" +
                            kex::escapedLiteral(node.path, '"') + "\">" + c(reset);
                 } else if constexpr (std::is_same_v<T, RecordValue>) {
+                    // Nested in a container too, as BEAM's inspect_string does.
+                    if (auto redacted = redactedNetworkValue(node)) {
+                        return *redacted;
+                    }
+                    // A Rational inspects as `n/d`, as its inspectValue does,
+                    // nested in another value too.
+                    if (node.typeName == kex::names::kRationalRecord) {
+                        const auto numerator = node.fields.find("numerator");
+                        const auto denominator = node.fields.find("denominator");
+                        if (numerator != node.fields.end() && denominator != node.fields.end()) {
+                            return std::string(c(yellow)) + numerator->second->toString() + "/" +
+                                   denominator->second->toString() + c(reset);
+                        }
+                    }
                     bool positional = !node.fields.empty();
                     for (size_t i = 0; positional && i < node.fields.size(); i++) {
                         if (node.fields.find(std::to_string(i)) == node.fields.end()) {
@@ -1351,6 +1370,51 @@ auto clampedCount(const ValuePtr& count, size_t size) -> size_t {
         return sgn(big->value) <= 0 ? 0 : size;
     }
     return 0;
+}
+
+auto durationNanoseconds(const ValuePtr& value) -> std::optional<mpz_class> {
+    const auto* record = std::get_if<RecordValue>(&value->data);
+    if (!record || record->typeName != names::kMeasureRecord) {
+        return std::nullopt;
+    }
+    const auto unit = record->fields.find(names::kMeasureUnit);
+    if (unit == record->fields.end()) {
+        return std::nullopt;
+    }
+    const auto* definition = std::get_if<RecordValue>(&unit->second->data);
+    if (!definition) {
+        return std::nullopt;
+    }
+    const auto dimension = definition->fields.find(names::kUnitDimension);
+    const auto* atom = dimension == definition->fields.end()
+                           ? nullptr
+                           : std::get_if<AtomValue>(&dimension->second->data);
+    if (!atom || atom->name != "time") {
+        return std::nullopt;
+    }
+    const auto canonical = record->fields.find(names::kMeasureCanonical);
+    if (canonical == record->fields.end()) {
+        return std::nullopt;
+    }
+    return asInteger(canonical->second);
+}
+
+auto timeoutMilliseconds(const ValuePtr& timeout) -> std::optional<int64_t> {
+    if (const auto* milliseconds = std::get_if<IntValue>(&timeout->data)) {
+        return std::max<int64_t>(0, milliseconds->value);
+    }
+    const auto nanoseconds = durationNanoseconds(timeout);
+    if (!nanoseconds) {
+        return std::nullopt;
+    }
+    if (sgn(*nanoseconds) <= 0) {
+        return 0;
+    }
+    mpz_class milliseconds = (*nanoseconds + 999999) / 1000000;
+    if (!milliseconds.fits_slong_p()) {
+        return std::numeric_limits<int64_t>::max();
+    }
+    return milliseconds.get_si();
 }
 
 } // namespace kex::interpreter
