@@ -1,4 +1,5 @@
 #include "function_groups.hxx"
+#include "../common/well_known.hxx"
 #include "type_text.hxx"
 
 #include <algorithm>
@@ -440,7 +441,7 @@ auto slotResultName(const FunctionDef& slot, const TypeAnnotation* declaration) 
         last = arrow->result.get();
     }
     auto name = typeHeadName(last);
-    if (slot.isAsync && name != "Async") {
+    if (slot.isAsync && name != kex::names::kAsyncType) {
         return {};
     }
     return name;
@@ -449,9 +450,9 @@ auto slotResultName(const FunctionDef& slot, const TypeAnnotation* declaration) 
 auto slotKind(const FunctionDef& slot, const TypeAnnotation* declaration) -> SlotKind {
     const auto result = slotResultName(slot, declaration);
     if (slot.isAsync) {
-        return result == "Async" ? SlotKind::AsyncStop : SlotKind::Async;
+        return result == kex::names::kAsyncType ? SlotKind::AsyncStop : SlotKind::Async;
     }
-    return result == "Reply" ? SlotKind::Reply : SlotKind::Answer;
+    return result == kex::names::kReplyType ? SlotKind::Reply : SlotKind::Answer;
 }
 
 } // namespace kex::ast

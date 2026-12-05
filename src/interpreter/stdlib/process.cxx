@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../../common/well_known.hxx"
 
 #ifndef __EMSCRIPTEN__
 #include <csignal>
@@ -596,7 +597,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
             return Value::unit();
         }
         auto* from = std::get_if<RecordValue>(&args[0]->data);
-        if (!from || from->typeName != "Sender") {
+        if (!from || from->typeName != kex::names::kSenderType) {
             return Value::unit();
         }
         auto pidIt = from->fields.find("pid");
