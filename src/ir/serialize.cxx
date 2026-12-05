@@ -127,7 +127,9 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
             } else if constexpr (std::is_same_v<T, TryThrow>) {
                 return Term::tuple({Term::atom("throw"), encodeExpr(n.error)});
             } else if constexpr (std::is_same_v<T, TryCatch>) {
-                return Term::tuple({Term::atom("try"), encodeExpr(n.body), clauses(n.clauses)});
+                return Term::tuple(
+                    {Term::atom(n.tryOnly ? "try_failure" : "try"), encodeExpr(n.body),
+                     clauses(n.clauses)});
             } else if constexpr (std::is_same_v<T, LetRec>) {
                 return Term::tuple(
                     {Term::atom("letrec"), str(n.name), strings(n.params), encodeExpr(n.funBody),
@@ -297,8 +299,8 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
         e->node = Return{decodeExpr(at(f, 1))};
     } else if (kind == "throw") {
         e->node = TryThrow{decodeExpr(at(f, 1))};
-    } else if (kind == "try") {
-        e->node = TryCatch{decodeExpr(at(f, 1)), decodeClauses(at(f, 2))};
+    } else if (kind == "try" || kind == "try_failure") {
+        e->node = TryCatch{decodeExpr(at(f, 1)), decodeClauses(at(f, 2)), kind == "try_failure"};
     } else if (kind == "letrec") {
         e->node = LetRec{
             text(at(f, 1)), decodeStrings(at(f, 2)), decodeExpr(at(f, 3)), decodeExpr(at(f, 4))};

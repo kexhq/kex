@@ -1,0 +1,9 @@
+# kex: check-only
+# An Integer to an exponent known only when run is `Integer | Float`: a
+# negative one answers a Float, so it is no Integer.
+
+let power(n: Integer) -> Integer = 2 ^ n
+
+main do
+  IO.printLine(power(3))
+end

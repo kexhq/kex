@@ -57,9 +57,9 @@ receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid, _}, Timeout) ->
     receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, Timeout);
 receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, 'None') ->
     call(Pid, {receive_message, infinity}, infinity);
-receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, {'Just', {'Measure', Seconds, _, _}})
-  when is_number(Seconds), Seconds >= 0 ->
-    call(Pid, {receive_message, timeout_ms(Seconds)}, infinity);
+receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, {'Just', {'Measure', Nanos, _, _}})
+  when is_integer(Nanos), Nanos >= 0 ->
+    call(Pid, {receive_message, timeout_ms(Nanos)}, infinity);
 receiveMessageWithin(_, _) -> error_value('Parse', <<"invalid WebSocket receive timeout">>).
 session({'Net.HTTP.WebSocket.Connection', _, {_, _, Selected}}) ->
     {'Net.HTTP.WebSocket.Session', option(Selected)};
@@ -824,5 +824,6 @@ native_error('Connect', Reason) ->
     error_value(kex_intrinsic_net:failure_kind('Connect', Reason),
                 kex_intrinsic_net:failure_message(Reason));
 native_error(Kind, Reason) -> error_value(Kind, kex_intrinsic_net:failure_message(Reason)).
-timeout_ms(Seconds) -> max(0, round(Seconds * 1000)).
+%% A Duration's Integer nanoseconds as milliseconds.
+timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
 error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'WebSocketClient', Message, 'None', 'None'}}.

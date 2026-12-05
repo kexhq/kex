@@ -325,8 +325,8 @@ describe("Time") do
     assert((0 - 1).second.negative?)
     assert(1.second.positive?)
     assert(Duration.zero().zero?)
-    assert(1.hour.longerThan?(59.minute))
-    assert(59.minute.shorterThan?(1.hour))
+    assert(1.hour > 59.minute)
+    assert(59.minute < 1.hour)
   end
 
   # `Time.Clock` is a capability, so a mocked clock is scoped to its block:

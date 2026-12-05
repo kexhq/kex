@@ -5,7 +5,7 @@ main do
   let (roll, _) = initial.integer(-6..-1)
   assert(roll >= -6 && roll <= -1)
   let (weight, _) = initial.float(-1.0..1.0)
-  assert(weight >= -1.0 && weight < 1.0)
+  assert(weight >= -1.0 && weight <= 1.0)
   let huge = 0..18446744073709551615
   let (word, _) = initial.integer(huge)
   Assert.equal(word, 13679457532755275413)

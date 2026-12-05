@@ -43,27 +43,27 @@ listenWith({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
 listenWith(_, _) -> net_error('Parse','TCP',<<"invalid TCP listen options">>).
 
 accept({'Net.Socket.TCP.TCPListener', Owner}) -> call(Owner, accept).
-acceptWithin({'Net.Socket.TCP.TCPListener',Owner}, {'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 ->
-    Timeout=timeout_ms(Seconds), call(Owner,{accept,Timeout},Timeout+1000);
+acceptWithin({'Net.Socket.TCP.TCPListener',Owner}, {'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 ->
+    Timeout=timeout_ms(Nanos), call(Owner,{accept,Timeout},Timeout+1000);
 acceptWithin(_,_) -> net_error('Parse','TCP',<<"invalid TCP accept timeout">>).
 sendAll({'Net.Socket.TCP.TCPConnection', Owner}, {'Binary', Data}) -> call(Owner, {send, Data}).
 receiveChunk({'Net.Socket.TCP.TCPConnection', Owner}, Limit) -> call(Owner, {recv_chunk, Limit}).
-receiveChunkWithin({'Net.Socket.TCP.TCPConnection',Owner},Limit,{'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 -> Timeout=timeout_ms(Seconds), call(Owner,{recv_chunk,Limit,Timeout},Timeout+1000);
+receiveChunkWithin({'Net.Socket.TCP.TCPConnection',Owner},Limit,{'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 -> Timeout=timeout_ms(Nanos), call(Owner,{recv_chunk,Limit,Timeout},Timeout+1000);
 receiveChunkWithin(_,_,_) -> net_error('Parse','TCP',<<"invalid TCP receive timeout">>).
 receiveExactly({'Net.Socket.TCP.TCPConnection', Owner}, Count) -> call(Owner, {recv_exact, Count}).
-receiveExactlyWithin({'Net.Socket.TCP.TCPConnection',Owner},Count,{'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 -> Timeout=timeout_ms(Seconds), call(Owner,{recv_exact,Count,Timeout},Timeout+1000);
+receiveExactlyWithin({'Net.Socket.TCP.TCPConnection',Owner},Count,{'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 -> Timeout=timeout_ms(Nanos), call(Owner,{recv_exact,Count,Timeout},Timeout+1000);
 receiveExactlyWithin(_,_,_) -> net_error('Parse','TCP',<<"invalid TCP receive timeout">>).
 receiveUntil({'Net.Socket.TCP.TCPConnection', Owner}, {'Binary', Delimiter}, Limit) ->
     call(Owner, {recv_until, Delimiter, Limit}).
-receiveUntilWithin({'Net.Socket.TCP.TCPConnection',Owner},{'Binary',Delimiter},Limit,{'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 -> Timeout=timeout_ms(Seconds), call(Owner,{recv_until,Delimiter,Limit,Timeout},Timeout+1000);
+receiveUntilWithin({'Net.Socket.TCP.TCPConnection',Owner},{'Binary',Delimiter},Limit,{'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 -> Timeout=timeout_ms(Nanos), call(Owner,{recv_until,Delimiter,Limit,Timeout},Timeout+1000);
 receiveUntilWithin(_,_,_,_) -> net_error('Parse','TCP',<<"invalid TCP receive timeout">>).
 receiveLine({'Net.Socket.TCP.TCPConnection', Owner}, Limit) -> call(Owner, {recv_line, Limit}).
-receiveLineWithin({'Net.Socket.TCP.TCPConnection',Owner},Limit,{'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 -> Timeout=timeout_ms(Seconds), call(Owner,{recv_line,Limit,Timeout},Timeout+1000);
+receiveLineWithin({'Net.Socket.TCP.TCPConnection',Owner},Limit,{'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 -> Timeout=timeout_ms(Nanos), call(Owner,{recv_line,Limit,Timeout},Timeout+1000);
 receiveLineWithin(_,_,_) -> net_error('Parse','TCP',<<"invalid TCP receive timeout">>).
 shutdownWrite({'Net.Socket.TCP.TCPConnection', Owner}) -> call(Owner, shutdown_write).
 close({_, Owner}) when is_pid(Owner) ->
@@ -267,7 +267,7 @@ buffer_options(0,0,Options)->Options;
 buffer_options(Send,0,Options)->[{sndbuf,Send}|Options];
 buffer_options(0,Receive,Options)->[{recbuf,Receive}|Options];
 buffer_options(Send,Receive,Options)->[{sndbuf,Send},{recbuf,Receive}|Options].
-timeout_ms(Seconds)->max(0,round(Seconds*1000)).
+timeout_ms(Nanos)->kex_intrinsic_time:nanos_ms(Nanos).
 
 classify(Reason) -> kex_intrinsic_net:failure_kind('Backend', Reason).
 diagnostic(Reason) -> kex_intrinsic_net:failure_message(Reason).

@@ -15,9 +15,9 @@ using Net.HTTP.WebSocket
 The BEAM backend provides the real networking implementations described here.
 The tree-walking interpreter keeps pure values—URI, IP, headers, routing and
 retry policy logic—available, but real I/O returns a typed
-`UnsupportedBackend` error. Check `Net.Support.current` when a program can run
-on several backends; a capability is available only when its `usable?` field is
-true.
+`UnsupportedBackend` error. Ask the module when a program can run on several
+backends: `Net.Socket.TLS.module.supported?`, `Net.Socket.TCP.module.supports?(:connect)`
+(see "Module info" in docs/modules.md).
 
 All network failures use `NetError`. Match its stable `kind` and `operation`
 fields rather than backend diagnostic text. HTTP 4xx and 5xx statuses are

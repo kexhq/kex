@@ -1,0 +1,16 @@
+# Rational is in the prelude, as the type `pow` can answer: it is named
+# without a `using`, and inspects as `n/d`, nested in another value too. A
+# whole Rational keeps its denominator, `2/1`, so it never inspects like an
+# Integer; shown, it is `2`.
+
+main do
+  let half = Rational.from(1, 2)
+  IO.printLine(half.inspected)
+  IO.printLine([half, Rational.from(4, 2)].inspected)
+  IO.printLine(Just(Rational.from(-3, 4)).inspected)
+  IO.printLine("${Rational.from(4, 2)}")
+  match 2.pow(-2) do
+    r: Rational => IO.printLine("a Rational: ${r}")
+    i: Integer => IO.printLine("an Integer: ${i}")
+  end
+end

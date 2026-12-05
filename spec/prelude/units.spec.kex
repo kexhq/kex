@@ -1,21 +1,21 @@
 describe("time measures") do
-  it("constructs singular seconds for integers and floats") do
-    assert(1.second.canonical == 1.0)
-    assert(0.5.second.canonical == 0.5)
+  it("holds exact Integer nanoseconds for integers and floats") do
+    assert(1.second.canonical == 1000000000)
+    assert(0.5.second.canonical == 500000000)
   end
 
   it("creates time measures from integers and floats") do
-    assert(2.second.canonical == 2.0)
-    assert(2.5.minute.canonical == 150.0)
-    assert(1.hour.canonical == 3600.0)
-    assert(1.day.canonical == 86400.0)
+    assert(2.second.canonical == 2000000000)
+    assert(2.5.minute.canonical == 150000000000)
+    assert(1.hour.canonical == 3600000000000)
+    assert(1.day.canonical == 86400000000000)
     assert(2.second.kind == :time)
   end
 
   it("supports sub-second units") do
-    assert(1.millisecond.canonical == 0.001)
-    assert(1.microsecond.canonical == 0.000001)
-    assert(1.nanosecond.canonical == 0.000000001)
+    assert(1.millisecond.canonical == 1000000)
+    assert(1.microsecond.canonical == 1000)
+    assert(1.nanosecond.canonical == 1)
   end
 
   it("constructs every time unit") do
@@ -27,8 +27,8 @@ describe("time measures") do
     assert(1.hour.symbol == "h")
     assert(1.day.symbol == "d")
     assert(1.week.symbol == "wk")
-    assert(1.week.canonical == 604800.0)
-    assert(0.5.hour.canonical == 1800.0)
+    assert(1.week.canonical == 604800000000000)
+    assert(0.5.hour.canonical == 1800000000000)
   end
 
   it("reaches every time unit under Units as well as bare") do
@@ -45,10 +45,10 @@ describe("time measures") do
   it("aliases the constructor itself, not a lookalike") do
     # The alias has to carry the Unit trait and match the same patterns, or
     # `Units.Hour` would only look right until something dispatched on it.
-    assert(Units.Hour.factor == 3600.0)
+    assert(Units.Hour.factor == 3600000000000.0)
     assert(Units.Hour.symbol == "h")
     assert(Units.Hour.kind == :time)
-    match 90.minute.convert(Units.Hour) do
+    match 90.minute.convertTo(Units.Hour) do
       Ok(measure) => assert(measure.value == 1.5)
       Error(_) => assert(false)
     end
@@ -56,15 +56,15 @@ describe("time measures") do
 
   it("is distinct from Duration") do
     let measure = 2.second
-    let duration = (measure.canonical).second
+    let duration = measure.wholeSeconds.second
     assert(duration.seconds == 2.0)
   end
 end
 
 describe("Measure arithmetic") do
   it("adds and subtracts through the canonical value") do
-    assert((1.minute + 30.second).canonical == 90.0)
-    assert((2.minute - 30.second).canonical == 90.0)
+    assert((1.minute + 30.second).canonical == 90000000000)
+    assert((2.minute - 30.second).canonical == 90000000000)
     # The sum is in the left operand's unit.
     assert((1.minute + 30.second).showValue == "1.5 min")
   end
@@ -73,8 +73,8 @@ describe("Measure arithmetic") do
   # type (spec/error_measure_mixed_dimensions.kex).
 
   it("scales a measure") do
-    let measure = 2.5.second.scale(4)
-    assert(measure.canonical == 10.0)
+    let measure = 2.5.second * 4
+    assert(measure.canonical == 10000000000)
     assert(measure.to(String) == Just("10.0 s"))
   end
 
@@ -110,22 +110,22 @@ describe("time conversion and formatting") do
 
   it("chooses time units by magnitude while preserving the quantity") do
     let scaled = 90.second.scaled
-    assert(scaled.canonical == 90.0)
+    assert(scaled.canonical == 90000000000)
     assert(scaled.to(String, Number.format`#.0`) == Just("1.5 min"))
     assert(0.second.scaled.to(String, Number.format`#`) == Just("0 s"))
     assert(0.0005.second.scaled.to(String, Number.format`#`) == Just("500 μs"))
     assert((-3600).second.scaled.to(String, Number.format`#`) == Just("-1 h"))
-    assert(0.0000000001.second.scaled.symbol == "ns")
+    assert(0.000000002.second.scaled.symbol == "ns")
     assert(1209600.second.scaled.to(String, Number.format`#`) == Just("2 wk"))
   end
 
   it("converts between display units") do
-    match 90.minute.convert(Hour) do
+    match 90.minute.convertTo(Hour) do
       Ok(measure) => assert(measure.value == 1.5)
       Error(_) => assert(false)
     end
 
-    match 90.minute.convert(Second) do
+    match 90.minute.convertTo(Second) do
       Ok(measure) => assert(measure.value == 5400.0)
       Error(_) => assert(false)
     end
@@ -133,7 +133,7 @@ describe("time conversion and formatting") do
 
   it("formats the selected unit") do
     assert(2.hour.to(String) == Just("2.0 h"))
-    match 90.minute.convert(Hour) do
+    match 90.minute.convertTo(Hour) do
       Ok(measure) => assert(measure.to(String) == Just("1.5 h"))
       Error(_) => assert(false)
     end

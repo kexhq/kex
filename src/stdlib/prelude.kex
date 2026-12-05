@@ -77,11 +77,14 @@ using Bool
 using Enumerable
 using FileHandle
 
-# Tier 3: collections, units and time. The time modules come after +Units+:
-# Date, Time and DateTime are built on the Duration measure the unit system
-# declares. They name each other, so they resolve together in this tier.
+# Tier 3: collections, exact fractions, units and time. +Rational+ is here as
+# the type +Integer.pow+ answers for a negative exponent. The time modules come
+# after +Units+: Date, Time and DateTime are built on the Duration measure the
+# unit system declares. They name each other, so they resolve together in this
+# tier.
 using List
 using Map
+using Rational
 using Units
 using Time
 using Date

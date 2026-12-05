@@ -1,0 +1,15 @@
+# kex: check-only
+# `module` is a keyword (#857), so no function can take the name and shadow
+# `X.module`: not in a module, and not in a `make` block, where other
+# keywords may name a function (kexhq/kex#508).
+record Box do
+  value : Integer
+end
+
+make Box do
+  let module -> Integer = this.value
+end
+
+main do
+  IO.printLine(Box { value: 1 }.value)
+end

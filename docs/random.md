@@ -68,8 +68,8 @@ between runs.
 | Operation | Meaning |
 | --- | --- |
 | `integer(1..6)` | Both integer endpoints included |
-| `float(-1.0..1.0)` | Lower endpoint included, upper endpoint excluded |
-| `float` | Defaults to `[0.0, 1.0)` |
+| `float(-1.0..1.0)` | Both endpoints included, as Ruby's `rand(-1.0..1.0)` |
+| `float` | `[0.0, 1.0)`, as Ruby's `rand` |
 | `boolean` | Fair coin flip |
 | `chance?(0.25)` | True with probability 0.25 |
 | `choice(items)` | Uniformly chosen input position, wrapped in `Just`; `None` if empty |
@@ -79,7 +79,8 @@ between runs.
 Both endpoints must have the same type; use `1.0..6.0` for floating bounds,
 not `1..6.0`. Integer bounds must be ascending and contain at most 2^64 integers. A
 singleton range such as `7..7` returns 7 and consumes a draw. Float bounds
-must be finite and strictly ascending. Probabilities must lie in `[0.0, 1.0]`;
+must be finite and ascending; a singleton such as `1.0..1.0` returns 1.0
+and consumes a draw. Probabilities must lie in `[0.0, 1.0]`;
 both endpoint probabilities still consume one draw. Invalid arguments fail
 with a descriptive runtime error.
 

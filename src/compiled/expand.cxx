@@ -15,6 +15,7 @@
 #include "../interpreter/value.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/resolver.hxx"
+#include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
 
 #include <algorithm>
@@ -4588,6 +4589,11 @@ auto expand(
             activeOptions = previous;
         }
     } active{options};
+    // A module of the program's own under a stdlib module's name is its own
+    // from here on, in every mode: each of the program's files passes here
+    // right after it is parsed. Before the compile-time sandbox runs any of
+    // it, which would otherwise reach the stdlib's module.
+    module::shadowStandardLibraryModules(program, options.sourcePath, options.moduleRoots);
     // What this file's collapses are made from, for keeping them (collapseChains).
     std::optional<DependencyRecorder> recorder;
     if (reuseCollapses()) {

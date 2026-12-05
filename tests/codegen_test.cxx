@@ -2063,6 +2063,33 @@ int main() {
         });
     });
 
+    // A literal `X.module.supports?(:f)` folds to what the BEAM runtime's
+    // intrinsic table says (#856), read beside this test as the compiler
+    // reads it beside itself.
+    describe("IR lowering — module info folding", []() {
+        it("folds a function reaching no probed intrinsic to true", []() {
+            auto out = emit("main do\n  IO.printLine(Process.module.supports?(:exit))\nend\n");
+            assertTrue(
+                !contains(out, "'kex_intrinsic_module':'describe'"),
+                "the folded call must not build the module info");
+            assertTrue(
+                !contains(out, "'kex_intrinsic_module':'supports'"),
+                "the folded call must not ask the runtime tables");
+        });
+        it("folds a whole module's supported? the same way", []() {
+            auto out = emit("main do\n  IO.printLine(Math.module.supported?)\nend\n");
+            assertTrue(
+                !contains(out, "'kex_intrinsic_module':'describe'"),
+                "the folded field must not build the module info");
+        });
+        it("leaves a module info held as a value to the runtime tables", []() {
+            auto out = emit(
+                "main do\n  let info = Math.module\n  IO.printLine(info.supports?(:sqrt))\nend\n");
+            assertTrue(contains(out, "'kex_intrinsic_module':'describe'"), "the value is built");
+            assertTrue(contains(out, "'kex_intrinsic_module':'supports'"), "the runtime answers");
+        });
+    });
+
     describe("IR upgrade points — hot code reload", []() {
         it("makes a receiving function recurse through a remote call", []() {
             auto out = emitUpgradable(
