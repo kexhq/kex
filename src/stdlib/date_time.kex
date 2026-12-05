@@ -289,6 +289,16 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   #   (DateTime.utcNow() - 24.hour).iso   # yesterday, same wall clock
   let -(span: Duration) -> DateTime = this + span.negated
 
+  # Returns the span from +other+ to this moment as a +Duration+: +a - b+ is
+  # +b.until(a)+, negative when +other+ is later.
+  #
+  # @param other [DateTime] the moment to measure from
+  # @return [Duration] the elapsed span
+  #
+  # @example
+  #   (DateTime.utcNow() - started).wholeSeconds
+  let -(other: DateTime) -> Duration = other.until(this)
+
   # Adds a calendar span to the date, keeping the time of day and the offset.
   #
   # 09:00 on January 31st plus one month is 09:00 on February 28th.

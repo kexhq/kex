@@ -624,6 +624,16 @@ make Time, implement: Inspectable, Showable, Comparable do
   #   (Time.midnight() - 1.second).iso   # => "23:59:59"
   let -(span: Duration) -> Time = this + span.negated
 
+  # Returns the span from +other+ to this time of day as a +Duration+: +a - b+
+  # is +b.until(a)+, negative when +other+ is later.
+  #
+  # @param other [Time] the time to measure from
+  # @return [Duration] the elapsed span
+  #
+  # @example
+  #   (Time.of(15, 3, 0).try - Time.of(14, 3, 0).try).wholeMinutes   # => 60
+  let -(other: Time) -> Duration = other.until(this)
+
   # Returns the time of day +count+ seconds later, wrapping around midnight.
   #
   # @param count [Integer] how many seconds to add
