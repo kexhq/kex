@@ -2249,7 +2249,8 @@ auto Evaluator::execFunctionDef(
                     // bound, and it leaves as (Tag, Value, New). The flag holds
                     // for every clause tried; the loop clears it after the call.
                     const std::string* slotTag = nullptr;
-                    if (funcDef->isSlot && m_slotCall) {
+                    if ((funcDef->isSlot || funcDef->hook != ast::ServingHook::None) &&
+                        m_slotCall) {
                         if (auto tag = m_slotTags.find(funcDef); tag != m_slotTags.end()) {
                             slotTag = &tag->second;
                         }
@@ -2257,8 +2258,9 @@ auto Evaluator::execFunctionDef(
                             m_env->define("sender", m_servingFrom);
                         }
                         m_env->define(
-                            "self",
-                            Value::server(m_scheduler->currentProcessId(), m_scheduler.get()));
+                            "self", Value::server(
+                                        m_servingSelf.value_or(m_scheduler->currentProcessId()),
+                                        m_scheduler.get()));
                     }
                     const auto slotExit = [&](ValuePtr value) -> ValuePtr {
                         if (!slotTag) {
@@ -2655,6 +2657,11 @@ auto Evaluator::execMakeDefFor(
 
     if (def.isServing) {
         auto noteSlot = [&](const ast::FunctionDef* fd) {
+            if (fd && fd->hook != ast::ServingHook::None) {
+                m_slotTags[fd] = "kex_hook";
+                m_servingHooks[typeName][fd->name] = fd;
+                return;
+            }
             if (!fd || !fd->isSlot) {
                 return;
             }

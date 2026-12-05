@@ -348,6 +348,12 @@ auto lowerProgram(
                 if (md.isServing && !fd->isSlot && fd->name == "upgrade") {
                     L.servingUpgradeTypes.insert(typeName);
                 }
+                if (md.isServing && fd->hook != ast::ServingHook::None) {
+                    // With its parameter count: `stopping` may take the cause.
+                    L.servingHookTypes[typeName].insert(
+                        fd->name + "/" +
+                        std::to_string(fd->clauses.empty() ? 0 : fd->clauses[0].params.size()));
+                }
                 definedFns.insert(fd->name);
                 // A make-block method is a definition like any other, so if it is
                 // foul it takes the capability context and every call to it has
@@ -1911,6 +1917,9 @@ auto lowerProgram(
         if (L.servingUpgradeTypes.count(typeName)) {
             mod.servingUpgrades[owner].insert(typeName);
         }
+        if (auto hooks = L.servingHookTypes.find(typeName); hooks != L.servingHookTypes.end()) {
+            mod.servingHooks[owner][typeName] = hooks->second;
+        }
     }
     for (auto& [_, fn] : defaultFunctions) {
         FunClause fallback;
@@ -2535,6 +2544,7 @@ auto lowerModules(
     for (auto& module : stdlibModules) {
         module.servingSlots = result.front().servingSlots;
         module.servingUpgrades = result.front().servingUpgrades;
+        module.servingHooks = result.front().servingHooks;
         result.push_back(std::move(module));
     }
 

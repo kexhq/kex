@@ -1951,9 +1951,13 @@ end
   `async slot`, `let` or `foul`, is written on the clauses, never on the
   declaration; an `async slot`'s declaration lists only its arguments.
 
-The `starting` and `stopping` hooks parse, and the checker refuses them
-(`KEXET-0538`) until a later step of kexhq/kex#1023 gives them their meaning.
-Slots, timeouts and BEAM interoperability are specified in
+`starting` runs once in the new process before its first message, and may set
+`new`; `Process.spawn` returns once it has. `stopping`, optionally taking the
+`StopCause` (`Concluded`, `Shutdown` or `Crashed(Crash)`), runs once when the
+server stops: after `Conclude` or `Done`, a supervisor's shutdown, or a slot
+that crashed. Neither has a result type.
+
+Slots, hooks, timeouts and BEAM interoperability are specified in
 [Typed Servers](serving.md).
 
 ### Receive with Timeout

@@ -6816,13 +6816,27 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
 }
 
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
-    // The `starting` and `stopping` hooks parse, and get their meaning in a
-    // later step of kexhq/kex#1023. Until then they are refused.
+    // A server's `starting` and `stopping` hooks: not messages, so they have no
+    // result; `starting` takes nothing, `stopping` nothing or the StopCause.
     if (def.hook != ast::ServingHook::None) {
-        error(
-            diag::Code::ServingFormNotYetSupported, def.location,
-            {{"form", def.hook == ast::ServingHook::Starting ? "starting" : "stopping"}});
-        return;
+        const bool stopping = def.hook == ast::ServingHook::Stopping;
+        for (const auto& clause : def.clauses) {
+            if (clause.returnAnnotation && *clause.returnAnnotation) {
+                error(
+                    diag::Code::ServingHookResult, (*clause.returnAnnotation)->location,
+                    {{"name", def.name}});
+            }
+            const bool causeOnly =
+                stopping && clause.params.size() == 1 &&
+                (!clause.params.front().type || !*clause.params.front().type ||
+                 ast::typeText(**clause.params.front().type) == kex::names::kStopCauseType);
+            if (!clause.params.empty() && !causeOnly) {
+                error(
+                    stopping ? diag::Code::StoppingHookParameters
+                             : diag::Code::StartingHookParameters,
+                    def.location);
+            }
+        }
     }
     noteClauseCoverage(def);
     // A method of a `make` for a trait takes its receiver's dictionary.
@@ -7268,7 +7282,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             def.isSlot && !def.isAsync ? std::get_if<NamedType>(&slotResult->kind) : nullptr;
         const bool replySlot = slotReply && slotReply->name == kex::names::kReplyType &&
                                slotReply->typeArgs.size() == 1;
-        if (def.isSlot && m_currentMakeType) {
+        const bool servingHandler = def.isSlot || def.hook != ast::ServingHook::None;
+        if (servingHandler && m_currentMakeType) {
             defineVar(
                 "self", Type::named(kex::names::kServerType, {m_currentMakeType}),
                 {.isVar = false, .implicit = true});
@@ -7282,7 +7297,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         m_inCastSlot = def.isSlot && def.isAsync;
         const auto previousSlot = m_currentSlot;
         const bool previousSlotReplies = m_currentSlotReplies;
-        m_currentSlot = def.isSlot ? def.name : std::string{};
+        m_currentSlot = servingHandler ? def.name : std::string{};
         m_currentSlotReplies = replySlot;
         auto genericVars = m_currentMakeTargetVars;
         std::vector<TypePtr> paramTypes;
@@ -7567,7 +7582,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // The forms a slot used to answer with, each pointed to its
         // replacement: a map of `reply:`, `new:`, `state:` or `stop:` as an
         // exit, and the next state returned where `new` is now assigned.
-        if (def.isSlot && !clause.body.empty()) {
+        if (servingHandler && !clause.body.empty()) {
             std::vector<const ast::Expr*> exits{clause.body.back().get()};
             for (const auto& [returned, _] : clauseReturns) {
                 if (returned != exits.front()) {
@@ -7605,10 +7620,11 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             // value of a slot that answers nothing, which used to install it.
             const auto* last = clause.body.back().get();
             const bool answersNothing =
-                def.isAsync ? !effectiveReturnType ||
-                                  typesEqual(resolve(effectiveReturnType), Type::voidType())
-                            : effectiveReturnType &&
-                                  typesEqual(resolve(effectiveReturnType), Type::voidType());
+                def.isAsync || def.hook != ast::ServingHook::None
+                    ? !effectiveReturnType ||
+                          typesEqual(resolve(effectiveReturnType), Type::voidType())
+                    : effectiveReturnType &&
+                          typesEqual(resolve(effectiveReturnType), Type::voidType());
             if (answersNothing && m_currentMakeType &&
                 !std::holds_alternative<ast::AssignExpr>(last->kind)) {
                 const auto typed = m_typeMap.find(last);

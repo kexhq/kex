@@ -369,6 +369,9 @@ struct Module {
     // Serving types, by implementing module, whose block declares an
     // `upgrade` method (the `kex_serving_upgrade` attribute).
     std::map<std::string, std::set<std::string>> servingUpgrades;
+    // Serving types, by implementing module, and the `starting` and `stopping`
+    // hooks their block declares (the `kex_serving_hooks` attribute).
+    std::map<std::string, std::map<std::string, std::set<std::string>>> servingHooks;
 };
 
 // Small constructor helpers (keep lowering code readable).

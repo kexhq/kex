@@ -403,7 +403,7 @@ auto Lowering::lowerFunctionGroup(
             for (const auto& [nm, _] : prefix) {
                 subst[nm] = nm;
             }
-            if (fn->isSlot) {
+            if (fn->isSlot || fn->hook != ast::ServingHook::None) {
                 subst["sender"] = "sender";
                 subst["self"] = "self";
             }
@@ -433,7 +433,7 @@ auto Lowering::lowerFunctionGroup(
                 subst[*p.name] = bound;
             }
             ExprPtr body;
-            if (fn->isSlot) {
+            if (fn->isSlot || fn->hook != ast::ServingHook::None) {
                 body = lowerSlotClause(*fn, clause);
             } else {
                 body = lowerBody(clause.body);
@@ -481,13 +481,17 @@ auto Lowering::lowerSlotClause(const ast::FunctionDef& slot, const ast::Function
     const auto savedTag = slotExitTag;
     const auto* savedBody = slotTailBody;
     auto savedTail = std::move(slotTail);
-    switch (kind) {
+    // A `starting` or `stopping` hook leaves the same way, its value unused.
+    switch (slot.hook != ast::ServingHook::None ? ast::SlotKind::Async : kind) {
         case ast::SlotKind::Answer: slotExitTag = "kex_slot"; break;
         case ast::SlotKind::Reply: slotExitTag = "kex_reply"; break;
         case ast::SlotKind::Async: slotExitTag = "kex_async"; break;
         case ast::SlotKind::AsyncStop: slotExitTag = "kex_async_stop"; break;
     }
     const ast::Expr* lastExpr = clause.body.empty() ? nullptr : clause.body.back().get();
+    if (slot.hook != ast::ServingHook::None) {
+        slotExitTag = "kex_hook";
+    }
     slotTail = [this, lastExpr](ExprPtr value) {
         return slotExit(wrapSuccess(std::move(value), lastExpr));
     };

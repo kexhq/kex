@@ -77,8 +77,8 @@ message arrived with.
 | Name | Where | What |
 |---|---|---|
 | `this`, `@field` | every slot | the state the message arrived with |
-| `new` | every slot | the next state |
-| `self` | every slot | the server's own handle, `Server<This>` |
+| `new` | every slot and hook | the next state |
+| `self` | every slot and hook | the server's own handle, `Server<This>` |
 | `sender` | a `-> Reply<T>` slot | the waiting sender, a `Sender<T>` |
 
 `self` is the process, not the state: `self.items` is an error that points to
@@ -121,6 +121,34 @@ end
 An `async slot` that may stop the server declares `-> Async` and ends with
 `Done`; `Doing` keeps it running. A slot whose result is neither `Reply<T>`
 nor `Async` never stops the server.
+
+## Starting and stopping
+
+`starting` runs once in the new process, before the first message, and
+`Process.spawn` returns once it has: a failure in it shows at the spawn. It
+sees `this` (the state given to `spawn`), `new` and `self`, and may set the
+initial state through `new`. Slow work belongs in a message to itself, so the
+spawner is not held up.
+
+`stopping` runs once when the server stops: after `Conclude(value)` or
+`Done`, when its supervisor shuts it down, or when a slot crashes. It may take
+why, a `StopCause`:
+
+```kex
+foul stopping(cause: StopCause) do
+  match cause do
+    Concluded      => IO.printLine("stopped at ${@count}")
+    Shutdown       => IO.printLine("shut down")
+    Crashed(crash) => IO.printLine("crashed: ${crash}")
+  end
+end
+```
+
+After an orderly stop it sees the final state; after a crash, the state the
+crashing message arrived with. It does not run when the process is killed or
+its node goes down, so it is for tidying up, never for saving data. A
+supervisor's shutdown reaches it because a server with a `stopping` hook traps
+exits. Neither hook has a result type, and neither can be called from outside.
 
 ## Declarations
 
@@ -217,5 +245,7 @@ Only slots are exposed; `let` helpers are not message handlers.
 | `Conclude(v)` | `{stop, normal, V, New}` |
 | `async slot` | `handle_cast` → `{noreply, New}` |
 | `Done` | `{stop, normal, New}` |
+| `starting` | `init/1` |
+| `stopping(cause)` | `terminate/2`, with `trap_exit` set when the hook exists |
 
 The design and its decisions are in kexhq/kex#1023.
