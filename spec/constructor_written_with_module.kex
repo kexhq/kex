@@ -1,0 +1,17 @@
+# A constructor is written bare, or with the module declaring its type; a
+# type kept in a module of its own name (`FS.Permission`) is that module.
+# spec/error_constructor_through_type.kex has the type-qualified spellings.
+type Shape = Box(Integer) | Dot
+
+module Geo do
+  type Area = Square(Integer) | Empty
+end
+
+main do
+  IO.printLine(Box(3))
+  IO.printLine(Dot)
+  IO.printLine(Geo.Square(2))
+  IO.printLine(Geo.Empty)
+  IO.printLine(Kex.BACKEND == Kex.Beam || Kex.BACKEND == Kex.Interpreter)
+  IO.printLine(FS.Permission.Readable)
+end

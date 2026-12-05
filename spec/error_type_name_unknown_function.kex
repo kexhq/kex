@@ -1,0 +1,8 @@
+# `name` is no function of Regex's `Match` type, nor of the type itself:
+# `Match.name` checked clean, and was undefined on both backends.
+using Regex
+
+main do
+  IO.printLine(Match.name)
+  IO.printLine(Match.name("x"))
+end

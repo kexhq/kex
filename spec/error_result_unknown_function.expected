@@ -1,0 +1,13 @@
+spec/error_result_unknown_function.kex:7:25: [KEXET-0101]: Error, undefined function `ok` for `Result<Float, NumberParseError<Float>>`
+  |
+7 |   IO.printLine(parsed.ok)
+  |                ^^^^^^^^^
+spec/error_result_unknown_function.kex:8:28: [KEXET-0101]: Error, undefined function `some` for `Integer?`
+  |
+8 |   IO.printLine(Just(1).some)
+  |                ^^^^^^^^^^^^
+spec/error_result_unknown_function.kex:9:23: [KEXET-0101]: Error, undefined function `sleep` for `Integer`
+  |
+9 |   IO.printLine(5.sleep)
+  |                ^^^^^^^
+Aborted: 3 type errors. Fix them before running, or skip the check with --no-check.

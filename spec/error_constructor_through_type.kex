@@ -1,0 +1,16 @@
+# A constructor is written bare, or with its module (`Geo.Box(3)`), never with
+# its type: `Shape.Box(3)` checked clean and was undefined on both backends,
+# and `Shape.Dot` ran on BEAM alone. `Kex.Backend.Beam` is the same mistake
+# for a type a module declares: it is `Kex.Beam`.
+type Shape = Box(Integer) | Dot
+
+module Geo do
+  type Area = Square(Integer) | Empty
+end
+
+main do
+  IO.printLine(Shape.Box(3))
+  IO.printLine(Shape.Dot)
+  IO.printLine(Geo.Area.Square(2))
+  IO.printLine(Kex.Backend.Beam)
+end
