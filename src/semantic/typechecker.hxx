@@ -1238,6 +1238,10 @@ private:
     std::unordered_map<const ast::MainBlock*, std::vector<ImportSelection>> m_mainImports;
     std::unordered_map<const ast::RecordDef*, std::vector<ImportSelection>> m_recordImports;
     std::unordered_map<const ast::TypeDef*, std::vector<ImportSelection>> m_typeImports;
+    // A standalone contract (`prefixed : String -> Wrap`) reads its types
+    // against the `using`s above it, as its definition does.
+    std::unordered_map<const ast::TypeAnnotation*, std::vector<ImportSelection>>
+        m_annotationImports;
     // Every module path any `using` in this program names, wherever it sits.
     // Not what decides whether a method name is in reach: that is the call's
     // own imports (`m_unresolvedMethodImports`), since a union over the whole
