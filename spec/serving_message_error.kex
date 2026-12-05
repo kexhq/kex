@@ -1,0 +1,37 @@
+# A sender waiting on a server gets a `MessageError` when no answer comes,
+# the same constructors on both backends: `Timeout` when the server does not
+# answer in time, `NoProcess` when the server is gone.
+
+record Gate do
+  waiting : [From<Integer>] = []
+end
+
+serving Gate do
+  slot open -> Reply<Integer> = { reply: 1 }
+
+  # Never answers: the sender waits out its timeout.
+  foul slot hold -> Reply<Integer> do
+    new.waiting = @waiting.push(from)
+    return { new }
+  end
+
+  slot close -> Reply<Integer> = { stop: :normal, reply: 0 }
+end
+
+foul describe(answer: Integer or! MessageError) -> String do
+  match answer do
+    Ok(n) => "answered ${n}"
+    Error(MessageError.Timeout) => "timed out"
+    Error(MessageError.NoProcess) => "no server"
+    Error(MessageError.ServerCrashed) => "crashed"
+  end
+end
+
+main do
+  let gate = Process.spawn(Gate {})
+  IO.printLine(describe(gate.open))
+  IO.printLine(describe(gate.hold(within: 50)))
+  IO.printLine(describe(gate.within(50).hold))
+  IO.printLine(describe(gate.close))
+  IO.printLine(describe(gate.open))
+end

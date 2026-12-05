@@ -447,7 +447,7 @@ server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
     catch
         exit:{timeout, _} -> {'Error', 'Timeout'};
         exit:{noproc, _} -> {'Error', 'NoProcess'};
-        exit:_ -> {'Error', 'CallFailed'}
+        exit:_ -> {'Error', 'ServerCrashed'}
     end.
 
 server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->

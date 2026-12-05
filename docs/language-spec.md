@@ -1919,7 +1919,7 @@ when one mailbox mixes sender-bearing messages with OTP or foreign terms.
 A `serving State do ... end` block attaches typed request slots to record
 state. `Reply<T>` slots are synchronous calls; `Void` slots are asynchronous
 casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
-`Result<T, CallError>`. State/reply transitions, timeouts, deferred `From<T>`
+`Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
 replies, and BEAM interoperability are specified in
 [Typed Servers](serving.md).
 
@@ -2745,11 +2745,12 @@ end
 
 Not in the prelude: `using Errorable` brings it in. Every standard-library
 error type implements it (`NumberParseError<T>`, `TimeError`, `ReadError`,
-`WriteError`, `CallError`, `PatternError`, `FS.FileError`, `JSON.JSONError`,
-`Parsing.ParseError`, `Template.TemplateError`, `OptionParser.OptionParseError`,
-`Units.Dynamic.UnitError`, `Regex.RegexError`, `URIError`, `NetError` and
-`Kex.AST.ParseError`), so `e.message` describes any of them for a person,
-with or without the `using`. `.try` and `rescue` do not use it.
+`WriteError`, `MessageError`, `Crash`, `PatternError`, `FS.FileError`,
+`JSON.JSONError`, `Parsing.ParseError`, `Template.TemplateError`,
+`OptionParser.OptionParseError`, `Units.Dynamic.UnitError`, `Regex.RegexError`,
+`URIError`, `NetError` and `Kex.AST.ParseError`), so `e.message` describes any
+of them for a person, with or without the `using`. `.try` and `rescue` do not
+use it.
 
 ---
 

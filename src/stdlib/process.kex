@@ -72,27 +72,89 @@ end
 # +reply+ on it when the answer is ready.
 type From<A>
 
-# Why a call into a server failed: it timed out, the process is gone, or it
-# crashed while handling the call. The constructors live in the module
-# +CallError+, so they are always written with it, +CallError.Timeout+, and
-# never collide with a +Timeout+ of your own or +Net+'s.
-module CallError do
-  type CallError = Timeout | NoProcess | CallFailed
+# Why a sender waiting on a server's answer got none: it waited longer than
+# the handle's timeout, no server was there, or the server crashed while
+# handling the message. Only a sender that waits sees it: sending itself
+# never fails.
+#
+# The constructors live in the module +MessageError+, so they are always
+# written with it, +MessageError.Timeout+, and never collide with a
+# +Timeout+ of your own or +Net+'s.
+#
+#   match counter.add(2) do
+#     Ok(total)                         => IO.printLine(total)
+#     Error(MessageError.Timeout)       => IO.printError("the counter is busy")
+#     Error(MessageError.NoProcess)     => IO.printError("no counter is running")
+#     Error(MessageError.ServerCrashed) => IO.printError("the counter crashed")
+#   end
+module MessageError do
+  type MessageError = Timeout | NoProcess | ServerCrashed
 end
-type CallError = CallError.CallError
+type MessageError = MessageError.MessageError
 
-make CallError do
+make MessageError do
   # Returns the failure as a sentence for a person to read. It is the
   # +Errorable+ message (+using Errorable+).
   #
   # @return [String] the message
   #
   # @example
-  #   CallError.NoProcess.message   # => "the server process is not running"
-  let message(@CallError.Timeout) -> String = "the call timed out"
-  let message(@CallError.NoProcess) -> String = "the server process is not running"
-  let message(@CallError.CallFailed) -> String = "the server crashed while handling the call"
+  #   MessageError.NoProcess.message   # => "the server process is not running"
+  let message(@MessageError.Timeout) -> String = "the server did not answer in time"
+  let message(@MessageError.NoProcess) -> String = "the server process is not running"
+  let message(@MessageError.ServerCrashed) -> String = "the server crashed while handling the message"
 end
+
+# Whether a server keeps running after an +async slot+ that may stop it:
+# +Doing+ keeps it running, +Done+ ends it once +new+ is installed. An
+# +async slot+ without a result type never stops the server.
+type Async = Doing | Done
+
+# Why a server stopped, for its +stopping+ hook: it ended itself
+# (+Concluded+), its supervisor shut it down (+Shutdown+), or a slot failed
+# (+Crashed+).
+type StopCause = Concluded | Shutdown | Crashed(Crash)
+
+# What a server's slot crashed with: a failed match or any other runtime
+# failure.
+record Crash do
+  # A description of the failure, written for a person to read.
+  message : String
+end
+
+make Crash, implement: Showable do
+  # Returns the description of the failure. It is the +Errorable+ message
+  # (+using Errorable+).
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   Crash { message: "no match for 3" }.message   # => "no match for 3"
+  message :> String
+  let message = @message
+
+  # Renders the crash as its +message+, so +"${crash}"+ reads as a sentence.
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   "${Crash { message: "no match for 3" }}"   # => "no match for 3"
+  showValue :> String
+  let showValue -> String = @message
+end
+
+# A sender waiting on a slot's answer, for a slot that answers later. It is
+# an ordinary value: a slot may keep it in its state, hand it to a +Task+ or
+# send it to another process, and answer it later.
+type Sender<A>
+
+# A message a server scheduled to itself, which can be cancelled before it
+# is delivered.
+type Timer
+
+# A server watching another process, to be told when it dies. The watch can
+# be removed.
+type Watch
 
 # A running server and the default timeout for calls into it.
 #

@@ -1535,6 +1535,11 @@ auto TypeChecker::traitDeclaresOperator(const TypePtr& type, const std::string& 
 
 auto TypeChecker::constructorPatternType(const ast::Pattern& pattern) const -> std::string {
     const auto* ctor = std::get_if<ast::ConstructorPattern>(&pattern.kind);
+    // A module's own constructor is not the top-level one its spelling names;
+    // the parameter is left to its declaration.
+    if (ctor && ctor->module.empty() && enclosingModuleConstructor(ctor->name)) {
+        return {};
+    }
     const auto owner = ctor ? m_adtOfConstructor.find(ctor->name) : m_adtOfConstructor.end();
     if (owner == m_adtOfConstructor.end()) {
         return {};
@@ -3809,7 +3814,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
                 reply = named->typeArgs.front();
             }
-            remote.result = Type::named("Result", {reply, Type::named("CallError")});
+            remote.result = Type::named("Result", {reply, Type::named("MessageError")});
             remote.isFoul = true;
         } else {
             remote.result = Type::voidType();
@@ -6229,6 +6234,8 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
                 if (!node.module.empty()) {
                     // Checked against its declaring type by
                     // checkPatternConstructorOwner.
+                } else if (const auto* local = enclosingModuleConstructor(node.name)) {
+                    expected = local->arity;
                 } else if (auto it = m_constructorArity.find(node.name);
                            it != m_constructorArity.end()) {
                     expected = it->second;
@@ -9530,7 +9537,7 @@ auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
     // (NamedType::variant), found through the declaration the name means here:
     // one this program declares at top level, else one its module or a `using`
     // brings in, else a top-level one of an imported unit (the prelude's
-    // `CallError.Timeout` gives way to `using Net`'s `Timeout`).
+    // `MessageError.Timeout` gives way to `using Net`'s `Timeout`).
     const auto topLevel = [&]() -> TypePtr {
         if (!m_nullaryConstructors.contains(name)) {
             return nullptr;
@@ -10918,8 +10925,31 @@ auto TypeChecker::quantifiedContract(const Signature& contract) const -> Signatu
 
 namespace kex::semantic {
 
+// The constructor an enclosing module declares under the bare name `name`,
+// innermost module first. It comes before a top-level constructor of the same
+// spelling: inside Control.Retry, `Done(value)` is Retry.Decision's, not the
+// prelude's nullary `Async.Done`.
+auto TypeChecker::enclosingModuleConstructor(const std::string& name) const
+    -> const ModuleConstructor* {
+    for (auto scope = m_currentModulePath; !scope.empty();) {
+        if (const auto module = m_moduleConstructors.find(scope);
+            module != m_moduleConstructors.end()) {
+            if (const auto found = module->second.find(name); found != module->second.end()) {
+                return &found->second;
+            }
+        }
+        const auto dot = scope.rfind('.');
+        if (dot == std::string::npos) {
+            break;
+        }
+        scope.resize(dot);
+    }
+    return nullptr;
+}
+
 // Whether constructors of different arities share the spelling `name`
 // (`ReadFailed` of ReadError, nullary, and of FS.FileError, with a path).
+
 auto TypeChecker::spellingHasSeveralArities(const std::string& name) const -> bool {
     const auto owners = m_constructorOwners.find(name);
     if (owners == m_constructorOwners.end()) {

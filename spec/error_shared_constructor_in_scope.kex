@@ -1,9 +1,9 @@
 # A constructor spelling is typed as the declaration in scope, never left
 # unchecked. Process's call errors are written with their type,
-# `CallError.Timeout`, so a bare `Timeout` names none of them: it no longer
+# `MessageError.Timeout`, so a bare `Timeout` names none of them: it no longer
 # silently means the call error, and Net.NetErrorKind's needs `using Net`.
 count : Integer
-let count = CallError.Timeout
+let count = MessageError.Timeout
 
 let describe(backend: Kex.Backend) -> Bool = backend.beam?
 
