@@ -617,6 +617,123 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::unit();
     });
 
+    // Timers and watches. A Delivery is a server and the message it will
+    // receive; a Timer and a Watch are the scheduler's ids for them.
+    defineIntrinsic("Process.delivery", [](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        auto* server = std::get_if<ServerValue>(&args[0]->data);
+        if (!server) {
+            return Value::unit();
+        }
+        return Value::record(
+            "Delivery",
+            {{"server", Value::process(server->pid, server->scheduler)}, {"message", args[1]}});
+    });
+    const auto deliveryParts =
+        [](const ValuePtr& delivery) -> std::pair<const ProcessValue*, ValuePtr> {
+        const auto* record = std::get_if<RecordValue>(&delivery->data);
+        if (!record) {
+            return {nullptr, nullptr};
+        }
+        const auto server = record->fields.find("server");
+        const auto message = record->fields.find("message");
+        if (server == record->fields.end() || message == record->fields.end()) {
+            return {nullptr, nullptr};
+        }
+        return {std::get_if<ProcessValue>(&server->second->data), message->second};
+    };
+    defineIntrinsic(
+        "Process.deliver", [this, deliveryParts](std::vector<ValuePtr> args) -> ValuePtr {
+            if (!args.empty()) {
+                if (const auto [server, message] = deliveryParts(args[0]); server) {
+                    m_scheduler->castMessage(server->pid, message);
+                }
+            }
+            return Value::unit();
+        });
+    defineIntrinsic(
+        "Process.sendAfter", [this, deliveryParts](std::vector<ValuePtr> args) -> ValuePtr {
+            if (args.size() < 2) {
+                return Value::unit();
+            }
+            const auto* ms = std::get_if<IntValue>(&args[0]->data);
+            const auto [server, message] = deliveryParts(args[1]);
+            if (!ms || !server) {
+                return Value::unit();
+            }
+            const auto id = m_scheduler->sendAfter(server->pid, ms->value, message);
+            return Value::record("Timer", {{"id", Value::integer(static_cast<int64_t>(id))}});
+        });
+    const auto idOf = [](const ValuePtr& handle) -> std::optional<uint64_t> {
+        const auto* record = std::get_if<RecordValue>(&handle->data);
+        if (!record) {
+            return std::nullopt;
+        }
+        const auto id = record->fields.find("id");
+        const auto* number =
+            id == record->fields.end() ? nullptr : std::get_if<IntValue>(&id->second->data);
+        return number ? std::optional<uint64_t>(static_cast<uint64_t>(number->value))
+                      : std::nullopt;
+    };
+    defineIntrinsic("Process.mockTimer", [](std::vector<ValuePtr> args) -> ValuePtr {
+        return Value::record("Timer", {{"id", args.empty() ? Value::integer(0) : args[0]}});
+    });
+    defineIntrinsic("Process.timerId", [](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto* record = args.empty() ? nullptr : std::get_if<RecordValue>(&args[0]->data);
+        const auto id = record ? record->fields.find("id") : decltype(record->fields.end()){};
+        return record && id != record->fields.end() ? id->second : Value::integer(0);
+    });
+    defineIntrinsic("Process.cancelTimer", [this, idOf](std::vector<ValuePtr> args) -> ValuePtr {
+        if (!args.empty()) {
+            if (const auto id = idOf(args[0])) {
+                m_scheduler->cancelTimer(*id);
+            }
+        }
+        return Value::unit();
+    });
+    const auto watch = [this](
+                           const ValuePtr& server, std::optional<uint64_t> target,
+                           const ValuePtr& message) -> ValuePtr {
+        const auto* watcher = std::get_if<ServerValue>(&server->data);
+        if (!watcher || !target) {
+            return Value::unit();
+        }
+        const auto id = m_scheduler->watch(watcher->pid, *target, message);
+        return Value::record("Watch", {{"id", Value::integer(static_cast<int64_t>(id))}});
+    };
+    defineIntrinsic("Process.watch", [watch](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 3) {
+            return Value::unit();
+        }
+        const auto* target = std::get_if<ProcessValue>(&args[1]->data);
+        return watch(
+            args[0], target ? std::optional<uint64_t>(target->pid) : std::nullopt, args[2]);
+    });
+    defineIntrinsic("Process.watchSender", [watch](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 3) {
+            return Value::unit();
+        }
+        std::optional<uint64_t> target;
+        if (const auto* sender = std::get_if<RecordValue>(&args[1]->data)) {
+            if (const auto pid = sender->fields.find("pid"); pid != sender->fields.end()) {
+                if (const auto* process = std::get_if<ProcessValue>(&pid->second->data)) {
+                    target = process->pid;
+                }
+            }
+        }
+        return watch(args[0], target, args[2]);
+    });
+    defineIntrinsic("Process.unwatch", [this, idOf](std::vector<ValuePtr> args) -> ValuePtr {
+        if (!args.empty()) {
+            if (const auto id = idOf(args[0])) {
+                m_scheduler->unwatch(*id);
+            }
+        }
+        return Value::unit();
+    });
+
     // Private receiver primitives. The public methods are defined by
     // process.kex and call these category-qualified identities.
     defineIntrinsic("Process.send", [](std::vector<ValuePtr> args) -> ValuePtr {

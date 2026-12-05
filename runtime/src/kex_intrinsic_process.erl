@@ -6,7 +6,8 @@
 -export(['send'/2, 'sendFrom'/2, 'link'/1, 'unlink'/1, 'monitor'/1, 'alive?'/1, 'await'/2,
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
-          spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, answer/2]).
+          spawn/1, 'spawnServing'/3, 'spawnServing'/4, server_call/4, server_cast/3, answer/2,
+          delivery/2, deliver/1, 'sendAfter'/2, 'cancelTimer'/1, 'mockTimer'/1, 'timerId'/1, watch/3, 'watchSender'/3, unwatch/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3, terminate/2]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
 %% as `BEAM.kex_intrinsic_process.converse(...)`.
@@ -432,7 +433,12 @@ spawn(State) ->
     'spawnServing'(State, undefined, []).
 
 'spawnServing'(State, Module, Slots) ->
-    case gen_server:start_link(?MODULE, {State, Module, Slots}, []) of
+    'spawnServing'(State, Module, Slots, #{}).
+
+%% Ctx: the spawner's capability bindings (`with ... do`), which the server
+%% keeps for its slots and hooks, as a process started inside the block does.
+'spawnServing'(State, Module, Slots, Ctx) ->
+    case gen_server:start_link(?MODULE, {State, Module, Slots, Ctx}, []) of
         {ok, Pid} -> {'Server', Pid, 5000};
         {error, Reason} -> erlang:error(Reason)
     end.
@@ -456,7 +462,41 @@ server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
 %% Deferred.
 answer({'Sender', Pid, Tag}, Value) -> gen_server:reply({Pid, Tag}, Value), ok.
 
+%% A message on its way to a server, as a timer holds it. A Message is the
+%% request an `async slot` takes (`~slot(args)`), so delivering it is a cast.
+delivery({'Server', Pid, _Timeout}, Message) -> {'Delivery', Pid, Message}.
+
+deliver({'Delivery', Pid, Message}) -> gen_server:cast(Pid, Message).
+
+%% The real Process.Timers: the message arrives as a cast after Ms.
+'sendAfter'(Ms, {'Delivery', Pid, Message}) ->
+    {'Timer', erlang:send_after(Ms, Pid, {'$gen_cast', Message})}.
+
+'cancelTimer'({'Timer', Ref}) when is_reference(Ref) -> erlang:cancel_timer(Ref), ok;
+'cancelTimer'(_) -> ok.
+
+%% Mock.Timers' timers: an id it keeps, never a real timer.
+'mockTimer'(Id) -> {'Timer', Id}.
+'timerId'({'Timer', Id}) -> Id.
+%% self.watch(target, message): this process monitors the target, and its
+%% DOWN becomes the message (handle_info below). A target already gone
+%% answers DOWN at once.
+watch({'Server', _Self, _Timeout}, Pid, Message) ->
+    Ref = erlang:monitor(process, Pid),
+    erlang:put({kex_watch, Ref}, Message),
+    {'Watch', Ref}.
+
+'watchSender'(Server, {'Sender', Pid, _Tag}, Message) -> watch(Server, Pid, Message).
+
+unwatch({'Watch', Ref}) ->
+    erlang:demonitor(Ref, [flush]),
+    erlang:erase({kex_watch, Ref}),
+    ok.
+
 init({State, Module, Slots}) ->
+    init({State, Module, Slots, #{}});
+init({State, Module, Slots, Ctx}) ->
+    erlang:put(kex_serving_context, Ctx),
     erlang:put(kex_serving_module, Module),
     erlang:put(kex_serving_slots, Slots),
     erlang:put(kex_serving_version, module_version(Module)),
@@ -505,7 +545,7 @@ hooks(Module, State) ->
 run_hook(Module, Hook, State, Args) ->
     Type = state_type(State),
     Mangled = binary_to_atom(<<(atom_to_binary(Hook))/binary, "/", (atom_to_binary(Type))/binary>>),
-    Candidates = [{F, A} || F <- [Mangled, Hook], A <- [[State | Args], [State | Args] ++ [#{}]]],
+    Candidates = [{F, A} || F <- [Mangled, Hook], A <- [[State | Args], [State | Args] ++ [context()]]],
     code:ensure_loaded(Module),
     case [{F, A} || {F, A} <- Candidates, erlang:function_exported(Module, F, length(A))] of
         [{F, A} | _] ->
@@ -654,11 +694,17 @@ slot_result({Kind, _, _} = Result, _State, _Default)
     Result;
 slot_result(Other, State, Default) -> {Default, Other, State}.
 
+%% A watched process ended: the server receives the message it was given.
+handle_info({'DOWN', Ref, process, _Pid, _Reason}, State) ->
+    case erlang:erase({kex_watch, Ref}) of
+        undefined -> {noreply, State};
+        Message -> handle_cast(Message, State)
+    end;
 %% Task.start monitors its worker and reports completion to the process that
-%% started it. Deferred slots intentionally do not await that task: the task's
-%% useful result is delivered through From.reply, so consume its bookkeeping.
+%% started it. A slot that answers later through a Task does not await it: the
+%% answer goes through sender.answer, so its bookkeeping is consumed here.
 handle_info({kex_task_done, _Ref, _Result}, State) -> {noreply, State};
-handle_info({'DOWN', _Ref, process, _Pid, normal}, State) -> {noreply, State};
+%% Anything else is ignored: timers and watches arrive as their messages.
 handle_info(_Message, State) -> {noreply, State}.
 
 invoke_slot(Request, State) when is_tuple(Request), tuple_size(Request) >= 1 ->
@@ -687,9 +733,16 @@ invoke_slot(Request, State) when is_tuple(Request), tuple_size(Request) >= 1 ->
             code:ensure_loaded(Module),
             case erlang:function_exported(Module, Method, length(PlainArgs)) of
                 true -> erlang:apply(Module, Method, PlainArgs);
-                false -> erlang:apply(Module, Method, PlainArgs ++ [#{}])
+                false -> erlang:apply(Module, Method, PlainArgs ++ [context()])
             end
     end;
 invoke_slot(Method, State) when is_atom(Method) ->
     invoke_slot({Method}, State);
 invoke_slot(Request, _State) -> erlang:error({unknown_serving_request, Request}).
+
+%% The capability bindings the server was started with.
+context() ->
+    case erlang:get(kex_serving_context) of
+        undefined -> #{};
+        Ctx -> Ctx
+    end.

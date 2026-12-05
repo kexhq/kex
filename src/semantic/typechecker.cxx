@@ -3846,6 +3846,23 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         remote.result = Type::named("Result", {answer, Type::named("MessageError")});
         return remote;
     };
+    // An `async slot` on `self.after(d)`: its message is scheduled, and the
+    // call returns the Timer.
+    auto delayedSlotSignature = [&](const Signature& handler) -> Signature {
+        Signature delayed = handler;
+        delayed.params.front() = Type::named("Delayed", {receiver});
+        delayed.result = Type::named("Timer");
+        delayed.isFoul = true;
+        return delayed;
+    };
+    const auto addDelayed = [&](std::vector<Signature>& existing, const Signature& handler) {
+        auto delayed = delayedSlotSignature(handler);
+        if (std::none_of(existing.begin(), existing.end(), [&](const Signature& other) {
+                return sameParameters(other, delayed);
+            })) {
+            existing.push_back(std::move(delayed));
+        }
+    };
 
     for (const auto& item : def.body) {
         auto add = [&](const std::unique_ptr<ast::TypeAnnotation>& ann) {
@@ -3915,6 +3932,9 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     });
                 if (!remoteDuplicate) {
                     existing.push_back(std::move(remote));
+                }
+                if (!slotWaitsHere) {
+                    addDelayed(existing, *sig);
                 }
             }
         };
@@ -4056,6 +4076,9 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 });
             if (!remoteDuplicate) {
                 existing.push_back(std::move(remote));
+            }
+            if (method.isAsync) {
+                addDelayed(existing, signature);
             }
         }
     };

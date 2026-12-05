@@ -150,6 +150,58 @@ its node goes down, so it is for tidying up, never for saving data. A
 supervisor's shutdown reaches it because a server with a `stopping` hook traps
 exits. Neither hook has a result type, and neither can be called from outside.
 
+## Timers and watches
+
+Both deliver an ordinary message to one of the server's own `async slot`s.
+
+**Timers.** `self.after(d)` is a view of the server that sends its `async slot`
+messages after `d`, a `Duration` or Integer milliseconds. Sending one returns
+a `Timer`, and `timer.cancel` stops it before it fires. There are no repeating
+timers: a slot that should run again schedules itself.
+
+```kex
+foul async slot refill do
+  new.remaining = @limit
+  self.after(1.second).refill        # this server receives `refill` in 1 s
+end
+```
+
+Timers go through the `Process.Timers` capability, so a test replaces it and
+fires them itself instead of sleeping (`Mock` is for spec files):
+
+```kex
+with Process.Timers = Mock.Timers {} do
+  let limiter = Process.spawn(RateLimiter { limit: 2, remaining: 0 })
+  limiter.start
+  Mock.Timers {}.fireAll             # delivers the pending refill now
+end
+```
+
+**Watches.** `self.watch(target, message)` watches a `Process`, `Server` or
+`Sender`: when it ends, this server receives `message`. A target that has
+already ended sends it at once, so there is no race between checking and
+watching. It returns a `Watch`, and `watch.stop` removes it.
+
+The message is `~slot(args)`: one of the server's own `async slot`s with its
+arguments, a `SlotMessage<This>`. It is data, not a function, so the server can
+keep it, and it survives a code reload.
+
+```kex
+[] => do
+  let watch = self.watch(sender, ~senderGone(sender))
+  new.waiting = @waiting.push(Waiter { sender: sender, watch: watch })
+  Deferred
+end
+
+async slot senderGone(gone: Sender<Job>) do
+  new.waiting = @waiting.reject { |waiter| waiter.sender == gone }
+end
+```
+
+Setting or cancelling a timer and setting or removing a watch are effects:
+the slot doing it is `foul`. Every other message reaching the server is
+ignored.
+
 ## Declarations
 
 A slot with one body carries its types in its `slot` line. A slot written as
@@ -247,5 +299,7 @@ Only slots are exposed; `let` helpers are not message handlers.
 | `Done` | `{stop, normal, New}` |
 | `starting` | `init/1` |
 | `stopping(cause)` | `terminate/2`, with `trap_exit` set when the hook exists |
+| `self.after(d).slot` | `erlang:send_after`, delivered as a cast |
+| `self.watch(t, ~slot)` | `erlang:monitor`; its `DOWN` delivered as a cast |
 
 The design and its decisions are in kexhq/kex#1023.

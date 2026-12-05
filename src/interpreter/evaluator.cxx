@@ -3770,10 +3770,34 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                     : ((!isNamespaceCall && node.receiver) ? eval(*node.receiver)
                                                                            : Value::none());
 
+                // `self.after(d).slot(args)`: the slot's message, scheduled through
+                // `Delayed.deliver` (Process.Timers).
+                if (const auto* delayed = std::get_if<RecordValue>(&receiver->data);
+                    delayed && delayed->typeName == kex::names::kDelayedType &&
+                    m_castSlots.contains(node.method)) {
+                    std::vector<ValuePtr> slotArgs;
+                    for (const auto& arg : node.args) {
+                        slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                    }
+                    std::vector<ValuePtr> deliverArgs{
+                        receiver, Value::record(
+                                      "SlotMessage", {{"method", Value::string(node.method)},
+                                                      {"args", Value::list(std::move(slotArgs))}})};
+                    return callFunction(
+                        resolveMethodName(receiver, "deliver", &deliverArgs),
+                        std::move(deliverArgs), {}, expr.location);
+                }
                 // Serving calls cross the scheduler boundary.  The state is owned
                 // by the server fiber; the handle only contributes its default
                 // timeout, with `within:` overriding this one call.
-                if (auto* server = std::get_if<ServerValue>(&receiver->data)) {
+                // A function of `make Server<X>` the walker does not handle here
+                // (`watch`, `after`) is an ordinary call; anything else on a server
+                // is a slot.
+                const auto* server = std::get_if<ServerValue>(&receiver->data);
+                if (server && (node.method == "watch" || node.method == "after")) {
+                    server = nullptr;
+                }
+                if (server) {
                     if (node.method == "within") {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
@@ -4626,6 +4650,20 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 throw RuntimeError(
                     "CurryPlaceholder evaluated outside curry context", expr.location);
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot`, in a slot or hook: the
+                // slot's message, as data.
+                if (!node.isOperator && node.module.empty() && node.argGroups.size() <= 1 &&
+                    m_castSlots.contains(node.name) && m_env->get("self")) {
+                    std::vector<ValuePtr> slotArgs;
+                    if (!node.argGroups.empty()) {
+                        for (const auto& arg : node.argGroups.front()) {
+                            slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                        }
+                    }
+                    return Value::record(
+                        "SlotMessage", {{"method", Value::string(node.name)},
+                                        {"args", Value::list(std::move(slotArgs))}});
+                }
                 struct Slot {
                     bool isOpen;
                     ValuePtr value;

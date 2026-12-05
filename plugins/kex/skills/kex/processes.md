@@ -408,6 +408,12 @@ end
   may send its own `async slot`s, but never wait on its own `slot`s.
 - A slot is a message: call it on the `Server`, never on a state value. Put
   logic the slots share in a `make` or a `let` in the `serving` block.
+- A server sends itself a message later with `self.after(1.second).refill`,
+  which returns a `Timer` (`cancel`), and hears of a process ending with
+  `self.watch(target, ~gone(target))`, which returns a `Watch` (`stop`). Both
+  deliver one of its own `async slot`s; `~slot(args)` is that message. In a
+  spec, `with Process.Timers = Mock.Timers {} do` and `Mock.Timers {}.fireAll`
+  fire timers without sleeping.
 - `foul` marks a slot that acts on the world: answering a stored sender,
   writing, printing. Keeping a sender in the state is not an effect.
 - A slot and a function in a `make` for the same record cannot share a name.

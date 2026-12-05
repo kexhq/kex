@@ -3922,6 +3922,48 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, ast::CurryPlaceholder>) {
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~senderGone(sender)` in a `serving` block: one of its own
+                // `async slot`s with its arguments, a Message to the server,
+                // data rather than a function (Decision 9).
+                if (!node.isOperator && node.module.empty() && m_currentMakeType &&
+                    node.argGroups.size() <= 1) {
+                    if (const auto waits = servingSlotWaits(m_currentMakeType, node.name);
+                        waits && !*waits) {
+                        std::vector<TypePtr> argTypes;
+                        if (!node.argGroups.empty()) {
+                            for (const auto& arg : node.argGroups.front()) {
+                                argTypes.push_back(arg ? inferExpr(*arg) : Type::unknown());
+                            }
+                        }
+                        const auto state = resolve(m_currentMakeType);
+                        const Signature* slot = nullptr;
+                        if (const auto found = m_methodSignatures.find(node.name);
+                            found != m_methodSignatures.end()) {
+                            for (const auto& signature : found->second) {
+                                if (signature.params.size() == argTypes.size() + 1 &&
+                                    typesEqual(resolve(signature.params.front()), state)) {
+                                    slot = &signature;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slot) {
+                            for (std::size_t i = 0; i < argTypes.size(); ++i) {
+                                const auto& param = slot->params[i + 1];
+                                if (!containsOpenType(argTypes[i]) &&
+                                    !argMatchesParam(argTypes[i], param)) {
+                                    typeMismatch(
+                                        node.argGroups.front()[i]->location, param, argTypes[i]);
+                                }
+                            }
+                        } else {
+                            error(
+                                diag::Code::SlotMessageArity, expr.location,
+                                {{"name", node.name}, {"given", std::to_string(argTypes.size())}});
+                        }
+                        return Type::named("SlotMessage", {m_currentMakeType});
+                    }
+                }
                 decideCapture(expr, node);
                 std::vector<Signature> candidates;
                 if (node.isOperator) {

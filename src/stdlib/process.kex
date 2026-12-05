@@ -144,6 +144,28 @@ type Timer
 # be removed.
 type Watch
 
+# A message to a server whose state is +X+: one of its +async slot+s with its
+# arguments, written +~slotName(args)+ inside its +serving+ block. It is data,
+# not a function, so a server can keep it, and it survives a code reload.
+#
+#   let watch = self.watch(sender, ~senderGone(sender))
+type SlotMessage<X>
+
+# A message on its way to a server, as a timer holds it: which server, and
+# what it will receive. +Process.Timers+ schedules one.
+type Delivery
+
+# A view of a server that sends it its +async slot+ messages after a delay:
+# +self.after(1.second).refill+ sends +refill+ in a second and returns the
+# +Timer+. Only +async slot+s are offered, since nobody can wait for a timer.
+record Delayed<X> do
+  # The server the messages go to.
+  server : Server<X>
+
+  # How long each message waits, in milliseconds.
+  delay : Integer
+end
+
 # A running server and the default timeout for calls into it.
 #
 # Returned by +Process.spawn+. Each +slot+ in the type's +serving+ block
@@ -352,6 +374,28 @@ module Process do
   #   let current = site.get.or(emptySite)
   type Shared<X>
 
+  # Where a server's timers wait. +self.after(d).slot+ schedules its message
+  # here, so a test can replace it, +with Process.Timers = Mock.Timers { ... }
+  # do ... end+, and fire timers on demand instead of sleeping.
+  capability Timers do
+    # Delivers +delivery+ after +after+ milliseconds, and returns its timer.
+    #
+    # @param after [Integer] milliseconds to wait
+    # @param delivery [Delivery] the server and the message it will receive
+    # @return [Timer] the timer, which +cancel+ stops
+    foul schedule(after: Integer, delivery: Delivery) -> Timer do
+      return Kex.Intrinsic.Process.sendAfter(after, delivery)
+    end
+
+    # Stops +timer+ if its message has not been delivered yet.
+    #
+    # @param timer [Timer] the timer to stop
+    # @return [Void]
+    foul cancel(timer: Timer) -> Void do
+      Kex.Intrinsic.Process.cancelTimer(timer)
+    end
+  end
+
   module Shared do
     # Returns the handle on the slot called +name+. Nothing is stored or read
     # until +put+ or +get+.
@@ -536,6 +580,91 @@ make Server<X> do
   #   api.alive?   # => true
   alive? :> Bool
   let alive? = @process.alive?
+
+  # Returns a view of the server that sends its +async slot+ messages after
+  # +delay+: +self.after(1.second).refill+ sends +refill+ in a second, and
+  # returns the +Timer+. Building the view sends nothing.
+  #
+  # @param delay [Duration | Integer] how long each message waits, a Duration
+  #   or Integer milliseconds
+  # @return [Delayed<X>] the delayed view
+  #
+  # @example A server that refills itself every second
+  #   foul async slot refill do
+  #     new.remaining = @limit
+  #     self.after(1.second).refill
+  #   end
+  after :> (Duration | Integer) -> Delayed<X>
+  let after(delay) do
+    let milliseconds = match delay do
+      given: Integer => given
+      span: Duration => (span.wholeNanoseconds + 999999) / 1000000
+    end
+    return Delayed { server: this, delay: milliseconds.max(0) }
+  end
+
+  # Watches +target+: when it ends, this server receives +message+, one of its
+  # own +async slot+s, +~senderGone(sender)+. A target that has already ended
+  # sends it at once. A server watches through +self+.
+  #
+  # @param target [Process<A>] the process to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch, which +stop+ removes
+  #
+  # @example Forgetting a waiting sender that died
+  #   let watch = self.watch(sender, ~senderGone(sender))
+  foul watch(target: Process<A>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watch(this, target, message)
+  end
+
+  # Watches another server. See +watch+ on a +Process+.
+  #
+  # @param target [Server<Y>] the server to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch
+  foul watch(target: Server<Y>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watch(this, target.process, message)
+  end
+
+  # Watches a waiting sender, for a slot that answers later. See +watch+ on a
+  # +Process+.
+  #
+  # @param target [Sender<Y>] the sender to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch
+  foul watch(target: Sender<Y>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watchSender(this, target, message)
+  end
+end
+
+make Delayed<X> do
+  # Schedules +message+ for the server after the view's delay, through
+  # +Process.Timers+. +self.after(d).slot(args)+ calls it.
+  #
+  # @param message [SlotMessage<X>] the message to send
+  # @return [Timer] the timer, which +cancel+ stops
+  foul deliver(message: SlotMessage<X>) -> Timer do
+    Process.Timers.schedule(@delay, Kex.Intrinsic.Process.delivery(@server, message))
+  end
+end
+
+make Timer do
+  # Stops the timer if its message has not been delivered yet.
+  #
+  # @return [Void]
+  #
+  # @example
+  #   @idle.cancel
+  cancel :> Void
+  foul cancel = Process.Timers.cancel(this)
+end
+
+make Watch do
+  # Removes the watch: the watched process ending sends nothing any more.
+  #
+  # @return [Void]
+  stop :> Void
+  foul stop = Kex.Intrinsic.Process.unwatch(this)
 end
 
 make Sender<A> do

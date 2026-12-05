@@ -1,0 +1,7 @@
+before firing: 0
+fired: 1
+after one: 1
+fired: 1
+after two: 2
+waiting after a cancel: 1
+real, at once: 0

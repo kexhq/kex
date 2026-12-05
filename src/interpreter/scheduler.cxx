@@ -126,9 +126,10 @@ auto Scheduler::driveUntilFinished(ProcessId target) -> ValuePtr {
         }
 
         fireExpiredTimeouts();
+        fireTimersAndWatches();
 
         if (m_ready.empty()) {
-            if (m_timeouts.empty()) {
+            if (m_timeouts.empty() && m_timers.empty()) {
                 // Nothing runnable, nothing pending. Usually that is a
                 // process that crashed, leaving whoever waits on its reply
                 // blocked forever — so report the CRASH, which names the
@@ -148,7 +149,11 @@ auto Scheduler::driveUntilFinished(ProcessId target) -> ValuePtr {
             // avoids (no new thread, no lock) — acceptable for native
             // script/REPL execution; a wasm/browser embed drives via
             // step() instead and would never reach this branch that way.
-            std::this_thread::sleep_until(m_timeouts.begin()->first);
+            auto wake = !m_timeouts.empty() ? m_timeouts.begin()->first : m_timers.begin()->first;
+            if (!m_timers.empty() && m_timers.begin()->first < wake) {
+                wake = m_timers.begin()->first;
+            }
+            std::this_thread::sleep_until(wake);
             continue;
         }
 
@@ -873,6 +878,70 @@ auto Scheduler::tickReduction() -> void {
     // process the way send() wakes a receive-blocked one).
     m_ready.push_back(m_current);
     Fiber::yieldToScheduler();
+}
+
+} // namespace kex::interpreter
+
+namespace kex::interpreter {
+
+auto Scheduler::castMessage(ProcessId server, const ValuePtr& message) -> bool {
+    const auto* record = message ? std::get_if<RecordValue>(&message->data) : nullptr;
+    if (!record) {
+        return false;
+    }
+    const auto method = record->fields.find("method");
+    const auto args = record->fields.find("args");
+    if (method == record->fields.end() || args == record->fields.end()) {
+        return false;
+    }
+    const auto* name = std::get_if<StringValue>(&method->second->data);
+    const auto* list = std::get_if<ListValue>(&args->second->data);
+    if (!name || !list) {
+        return false;
+    }
+    return castServer(
+        server, name->value, std::vector<ValuePtr>(list->elements.begin(), list->elements.end()));
+}
+
+auto Scheduler::sendAfter(ProcessId server, int64_t ms, ValuePtr message) -> uint64_t {
+    const auto id = m_nextTimer++;
+    m_timers.emplace(
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(ms, 0)),
+        TimerEntry{id, server, std::move(message)});
+    return id;
+}
+
+auto Scheduler::cancelTimer(uint64_t id) -> void {
+    std::erase_if(m_timers, [&](const auto& entry) { return entry.second.id == id; });
+}
+
+auto Scheduler::watch(ProcessId watcher, ProcessId target, ValuePtr message) -> uint64_t {
+    const auto id = m_nextTimer++;
+    m_watches.emplace(id, WatchEntry{watcher, target, std::move(message)});
+    return id;
+}
+
+auto Scheduler::unwatch(uint64_t id) -> void {
+    m_watches.erase(id);
+}
+
+auto Scheduler::fireTimersAndWatches() -> void {
+    const auto now = std::chrono::steady_clock::now();
+    while (!m_timers.empty() && m_timers.begin()->first <= now) {
+        auto entry = std::move(m_timers.begin()->second);
+        m_timers.erase(m_timers.begin());
+        castMessage(entry.server, entry.message);
+    }
+    for (auto it = m_watches.begin(); it != m_watches.end();) {
+        const auto target = m_processes.find(it->second.target);
+        if (target != m_processes.end() && !target->second->finished) {
+            ++it;
+            continue;
+        }
+        auto entry = std::move(it->second);
+        it = m_watches.erase(it);
+        castMessage(entry.watcher, entry.message);
+    }
 }
 
 } // namespace kex::interpreter

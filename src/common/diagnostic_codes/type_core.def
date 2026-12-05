@@ -118,3 +118,4 @@ KEX_DIAGNOSTIC(SelfStateField, "KEXET-0551", "`self` is the server's process, no
 KEX_DIAGNOSTIC(ServingHookResult, "KEXET-0552", "`{name}` has no result type: it is not a message, so nothing receives its value")
 KEX_DIAGNOSTIC(StartingHookParameters, "KEXET-0553", "`starting` takes no parameters: it sees `this`, `new` and `self`")
 KEX_DIAGNOSTIC(StoppingHookParameters, "KEXET-0554", "`stopping` takes no parameter, or the cause of the stop: `stopping(cause: StopCause)`")
+KEX_DIAGNOSTIC(SlotMessageArity, "KEXET-0555", "`~{name}` is a message to this server, and `{name}` does not take {given} arguments: give the slot's own, `~{name}(...)`")

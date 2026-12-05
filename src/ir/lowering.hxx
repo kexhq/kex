@@ -803,6 +803,14 @@ struct Lowering {
     auto slotExit(ExprPtr value) -> ExprPtr;
     auto lowerSlotClause(const ast::FunctionDef& slot, const ast::FunctionClause& clause)
         -> ExprPtr;
+    // An `async slot`'s message, `{Name, Args...}`, the request it takes.
+    auto slotMessage(const std::string& slot, std::vector<ExprPtr> args) -> ExprPtr;
+    // Whether `name` is an `async slot` of the `serving` block being lowered:
+    // `~name(args)` there is its message.
+    auto servingAsyncSlot(const std::string& name) const -> bool;
+    // `self.after(d).slot(args)`: the message, scheduled through the prelude's
+    // `Delayed.deliver`, which goes through `Process.Timers`.
+    auto lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr;
     auto slotReturn(ExprPtr value) -> ExprPtr;
     // The last statement of a slot's body, `if` or `match`: each branch leaves
     // the slot itself, so `new` needs no merging after it. Null for any other.

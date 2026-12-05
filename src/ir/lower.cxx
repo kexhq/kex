@@ -2437,6 +2437,16 @@ auto lowerModules(
     std::vector<Module> result;
     std::unordered_map<std::string, std::vector<FunDef>> moduleBuckets;
     std::vector<FunDef> globalFunctions;
+    // Each module's own free functions, by name and arity: a function of a
+    // top-level `make` with the same name and arity is no part of them.
+    std::set<std::tuple<std::string, std::string, int>> moduleFreeFunctions;
+    for (const auto& fn : flat.functions) {
+        // Named as it will be in its module: the routing below renames it.
+        if (const auto found = definitions.find(fn.name);
+            fn.isFreeFunction && found != definitions.end()) {
+            moduleFreeFunctions.emplace(found->second.path, found->second.sourceName, fn.arity);
+        }
+    }
     for (auto& fn : flat.functions) {
         auto found = definitions.find(fn.name);
         if (found == definitions.end() || topLevelServingSlots.count(fn.name)) {
@@ -2456,6 +2466,15 @@ auto lowerModules(
         // name — just in its own module rather than the bare-name winner's.
         if (!fn.declaringModule.empty() && fn.declaringModule != def.path) {
             moduleBuckets[fn.declaringModule].push_back(std::move(fn));
+            continue;
+        }
+        // A function of a top-level `make` that a module's free function of
+        // the same name and arity would claim stays here instead: `Watch.stop`
+        // and `Net.HTTP.stop(server)` both lower to `stop/2`, and are two
+        // functions, not one.
+        if (fn.declaringModule.empty() && !fn.isFreeFunction &&
+            moduleFreeFunctions.contains({def.path, fn.name, fn.arity})) {
+            globalFunctions.push_back(std::move(fn));
             continue;
         }
         fn.name = def.sourceName;

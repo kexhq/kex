@@ -1003,6 +1003,18 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 ex->node = Return{slotReturn(lower(n.value))};
                 return ex;
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot` of this `serving` block:
+                // its message, the request the slot takes.
+                if (!n.isOperator && n.module.empty() && n.argGroups.size() <= 1 &&
+                    servingAsyncSlot(n.name)) {
+                    std::vector<ExprPtr> args;
+                    if (!n.argGroups.empty()) {
+                        for (const auto& arg : n.argGroups.front()) {
+                            args.push_back(lower(arg));
+                        }
+                    }
+                    return slotMessage(n.name, std::move(args));
+                }
                 return lowerCurry(*e, n);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 // A `do ... end` block as an expression (e.g. a match arm) is
