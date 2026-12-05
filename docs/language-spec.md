@@ -388,7 +388,8 @@ type ParseError = InvalidFormat(String) | Overflow | EmptyInput
 Union variants are constructors: `Circle(5.0)` constructs a `Shape` value.
 Variants with no payload (`Overflow`, `EmptyInput`) are atoms. A constructor
 is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
-§16), never with the type itself: `Shape.Circle(5.0)` is a check error.
+§16), never with the type itself: `Shape.Circle(5.0)` is a check error, and so
+is the pattern `Shape.Circle(r)`.
 
 A leading `|` is optional, and is what disambiguates a **one-variant** union
 from a transparent type alias — both are otherwise just a single capitalized
