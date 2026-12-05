@@ -101,6 +101,8 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"range.make", "runtime helper of compiled ranges"},
     {"stream.of_list", "runtime helper: a Stream over an Erlang list"},
     {"time.seconds", "runtime helper: a Duration's seconds, for the other runtime modules"},
+    {"time.nanos_ms", "runtime helper: a Duration's nanoseconds as whole milliseconds, rounded up"},
+    {"time.timeout_ms", "runtime helper: a timeout, Duration or Integer, as milliseconds"},
     {"type.distinct_backing", "compiled code's distinct-type registry"},
     {"type.register_distinct", "compiled code's distinct-type registry"},
     {"type.register_layouts", "compiled code's record-layout registry"},
