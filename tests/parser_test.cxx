@@ -800,6 +800,67 @@ int main() {
             assertTrue(cast->isSlot);
         });
 
+        it("parses async slots and the starting and stopping hooks", []() {
+            auto program = parse(
+                "record Counter do count : Integer = 0 end\n"
+                "serving Counter do\n"
+                "  slot add(by: Integer) -> Integer = @count + by\n"
+                "  async slot reset do\n"
+                "    new.count = 0\n"
+                "  end\n"
+                "  foul async slot tick do\n"
+                "    new.count = @count + 1\n"
+                "  end\n"
+                "  signal ::> Integer\n"
+                "  async slot signal(0) = this\n"
+                "  async slot signal(n) = this\n"
+                "  foul starting do\n"
+                "    IO.printLine(\"up\")\n"
+                "  end\n"
+                "  stopping(cause: StopCause) = this\n"
+                "end\n");
+            auto& serving = std::get<std::unique_ptr<ast::MakeDef>>(program.items[1]);
+            assertEqual(serving->body.size(), size_t(7));
+            const auto member = [&](size_t index) -> const ast::FunctionDef& {
+                return *std::get<std::unique_ptr<ast::FunctionDef>>(serving->body[index]);
+            };
+            assertTrue(member(0).isSlot && !member(0).isAsync);
+            assertTrue(member(1).isSlot && member(1).isAsync && !member(1).isFoul);
+            assertEqual(member(1).name, std::string("reset"));
+            assertTrue(member(2).isSlot && member(2).isAsync && member(2).isFoul);
+            assertEqual(member(2).name, std::string("tick"));
+            // The two `signal` clauses are one definition.
+            assertTrue(member(4).isAsync);
+            assertEqual(member(4).clauses.size(), size_t(2));
+            assertTrue(member(5).hook == ast::ServingHook::Starting);
+            assertTrue(member(5).isFoul && !member(5).isSlot);
+            assertEqual(member(5).name, std::string("starting"));
+            assertTrue(member(6).hook == ast::ServingHook::Stopping);
+            assertEqual(member(6).clauses.front().params.size(), size_t(1));
+        });
+
+        it("keeps async, starting and stopping ordinary names outside serving forms", []() {
+            auto program = parse(
+                "record Job do async : Bool = false end\n"
+                "serving Job do\n"
+                "  let starting(job: Job) -> Bool = job.async\n"
+                "  slot stopping -> Bool = @async\n"
+                "end\n"
+                "let async(x: Integer) -> Integer = x\n"
+                "main do\n"
+                "  let starting = async(1)\n"
+                "  let stopping = starting + 1\n"
+                "  IO.printLine(stopping)\n"
+                "end\n");
+            auto& serving = std::get<std::unique_ptr<ast::MakeDef>>(program.items[1]);
+            const auto& helper = *std::get<std::unique_ptr<ast::FunctionDef>>(serving->body[0]);
+            const auto& slot = *std::get<std::unique_ptr<ast::FunctionDef>>(serving->body[1]);
+            assertTrue(helper.hook == ast::ServingHook::None && !helper.isSlot);
+            assertEqual(helper.name, std::string("starting"));
+            assertTrue(slot.hook == ast::ServingHook::None && slot.isSlot && !slot.isAsync);
+            assertEqual(slot.name, std::string("stopping"));
+        });
+
         it("desugars the new transition shorthand", []() {
             auto program = parse("main do\n  { new, reply: 1 }\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
