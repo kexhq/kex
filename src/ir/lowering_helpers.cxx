@@ -407,11 +407,7 @@ auto Lowering::makeMatch1(ExprPtr subject, PatternPtr pattern, ExprPtr body) -> 
     any->kind = PatKind::Var;
     any->name = unmatched;
     fallback.patterns.push_back(std::move(any));
-    std::string where;
-    if (currentLoc) {
-        where = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-                std::to_string(currentLoc->column) + ": ";
-    }
+    const auto where = faultPrefix();
     fallback.body = callE(
         "kex_intrinsic_fun", "patternMismatch", 2,
         two(lit(LitKind::String, where), var(unmatched)));

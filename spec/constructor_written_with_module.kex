@@ -1,10 +1,51 @@
 # A constructor is written bare, or with the module declaring its type; a
 # type kept in a module of its own name (`FS.Permission`) is that module.
-# spec/error_constructor_through_type.kex has the type-qualified spellings.
+# The same holds in a pattern. spec/error_constructor_through_type.kex and
+# spec/error_constructor_pattern_through_type.kex have the type-qualified
+# spellings.
+using Date
+
 type Shape = Box(Integer) | Dot
 
 module Geo do
   type Area = Square(Integer) | Empty
+end
+
+let describe(s: Shape) -> String do
+  match s do
+    Box(x) => return "box ${x}"
+    Dot => return "dot"
+  end
+end
+
+let area(a: Geo.Area) -> Integer do
+  match a do
+    Geo.Square(x) => return x * x
+    Geo.Empty => return 0
+  end
+end
+
+let mode(p: FS.Permission) -> String do
+  match p do
+    FS.Permission.Readable => return "r"
+    FS.Permission.Writable => return "w"
+    _ => return "x"
+  end
+end
+
+let failure(e: MessageError) -> String do
+  match e do
+    MessageError.Timeout => return "timeout"
+    _ => return "other"
+  end
+end
+
+let day(w: Weekday) -> String do
+  match w do
+    Date.Weekday.Monday => return "Monday"
+    Weekday.Tuesday => return "Tuesday"
+    _ => return "later"
+  end
 end
 
 main do
@@ -14,4 +55,11 @@ main do
   IO.printLine(Geo.Empty)
   IO.printLine(Kex.BACKEND == Kex.Beam || Kex.BACKEND == Kex.Interpreter)
   IO.printLine(FS.Permission.Readable)
+  IO.printLine(describe(Box(3)))
+  IO.printLine(describe(Dot))
+  IO.printLine(area(Geo.Square(2)))
+  IO.printLine(mode(FS.Permission.Readable))
+  IO.printLine(failure(MessageError.Timeout))
+  IO.printLine(day(Weekday.Monday))
+  IO.printLine(day(Date.Weekday.Tuesday))
 end

@@ -85,9 +85,9 @@ end
 # @param source [String] the pattern
 # @return [[TaggedValidation.Issue]] the problem found, if any
 let validateFormat(source: String) -> [TaggedValidation.Issue] do
-  match DateFormat.pieces(source) do
+  match DateFormat.parse(source) do
     Ok(_) => return []
-    Error((index, message)) => return [TaggedValidation.fatalAt(source.take(index).byteSize, message)]
+    Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
   end
 end
 
