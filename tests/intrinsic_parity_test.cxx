@@ -96,6 +96,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"process.server_call", "compiled `serving` call through gen_server"},
     {"process.server_cast", "compiled `serving` cast through gen_server"},
     {"process.spawnServing", "compiled `serving` process start"},
+    {"process.terminate", "gen_server callback of a serving process: runs its `stopping` hook"},
     {"range.first", "runtime helper of compiled ranges"},
     {"range.last", "runtime helper of compiled ranges"},
     {"range.make", "runtime helper of compiled ranges"},
