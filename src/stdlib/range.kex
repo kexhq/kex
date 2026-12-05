@@ -288,12 +288,12 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
 
   # Returns the elements as a list, ordered by +comparator+.
   #
-  # @param comparator [A -> A -> Bool] +true+ when the first should come first
+  # @param comparator [A -> A -> Ordering] +Less+ when the first should come first
   # @return [[A]] the sorted elements
   #
   # @example
-  #   (1..4).sort { |a, b| a > b }   # => [4, 3, 2, 1]
-  sort :> (A -> A -> Bool) -> [A]
+  #   (1..4).sort { |a, b| b.compare(a) }   # => [4, 3, 2, 1]
+  sort :> (A -> A -> Ordering) -> [A]
   let sort(comparator) = this.items.sort(comparator)
 
   # Returns the element at index +index+, counting from 0, or +None+ when out

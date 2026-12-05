@@ -13,7 +13,7 @@ main do
   IO.printLine(points.sort)
   IO.printLine(points.min)
   IO.printLine(points.max)
-  IO.printLine(points.sort { |a, b| a.x < b.x })
+  IO.printLine(points.sort { |a, b| a.x.compare(b.x) })
   IO.printLine(points.sortBy { |p| p.y })
   IO.printLine(points.minBy { |p| p.x })
   IO.printLine(points.maxBy { |p| p.x })

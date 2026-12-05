@@ -1,0 +1,14 @@
+spec/error_sort_bool_comparator.kex:5:29: [KEXET-0491]: Error, `sort` expects argument 2 to be A -> A -> Ordering, but got Integer -> Integer -> Bool
+
+sort : Range<A> -> [A]
+
+sort : String -> String
+
+sort : [A] -> [A]
+
+sort : Range<A> -> (A -> A -> Ordering) -> [A]
+
+sort : [A] -> (A -> A -> Ordering) -> [A]
+  |
+5 |   IO.inspect([3, 1, 2].sort { |a, b| a > b })
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

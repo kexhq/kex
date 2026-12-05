@@ -106,6 +106,9 @@ inline const std::string kMapType = "Map";
 inline const std::string kVoidType = "Void";
 inline const std::string kResultType = "Result";
 inline const std::string kOptionalType = "Optional";
+// The Ordering variant a comparator answers when its first argument goes
+// first: `sort` with a block orders by it.
+inline const std::string kOrderingLess = "Less";
 // The hole a type lambda leaves (`make Result<_, E>`, §8.2).
 inline const std::string kTypeHole = "_";
 

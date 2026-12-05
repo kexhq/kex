@@ -557,8 +557,8 @@ takes a `match`.
 
 ### Sets
 
-Not part of the prelude, include via `using Data.Set` first — that one import
-brings in both flavours below.
+Not part of the prelude: `using Data.Set` brings in the sorted `Set`, and
+`using Data.UnorderedSet` the hash-based `UnorderedSet`.
 
 Collections of distinct elements, in two flavours. Both are built from a list
 and compare their elements structurally, the way map keys do.
@@ -2230,7 +2230,7 @@ List implements `Enumerable`, `Blankable`. Numeric lists (`[Number]`) have
 | `push(x)` | `X -> [X]` | Append |
 | `reverse` | `-> [X]` | |
 | `sort` | `-> [X]` | Natural order |
-| `sort(cmp)` | `(X -> X -> Bool) -> [X]` | Custom comparator |
+| `sort(cmp)` | `(X -> X -> Ordering) -> [X]` | Custom comparator answering `Less`, `Equal` or `Greater` |
 | `flatten` | `-> [X]` | One level |
 | `zip(other)` | `[Y] -> [(X, Y)]` | Pairwise |
 | `partition(pred)` | `(X -> Bool) -> ([X], [X])` | Split |
