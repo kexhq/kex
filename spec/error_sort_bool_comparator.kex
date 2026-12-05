@@ -1,0 +1,6 @@
+# kex: check-only
+# `sort`'s block answers an Ordering, not a Bool (kexhq/kex#851), so the old
+# "a before b" form is a type error rather than a silent misorder.
+main do
+  IO.inspect([3, 1, 2].sort { |a, b| a > b })
+end

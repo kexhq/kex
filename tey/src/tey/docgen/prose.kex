@@ -55,7 +55,7 @@ module Tey.Docgen.Prose do
     # Frontmatter `order` is the author's running order; ties keep the
     # scan's alphabetical order, so a tree with no `order` at all is still
     # deterministic rather than arbitrary.
-    let ordered = read.sort { |a, b| a.order < b.order }
+    let ordered = read.sort { |a, b| a.order.compare(b.order) }
     let model = PackageModel {
       package: pkg,
       version: version,

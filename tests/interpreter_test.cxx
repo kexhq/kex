@@ -2408,7 +2408,7 @@ int main() {
         });
 
         it("sort with custom comparator (2-arg form)", []() {
-            auto result = run("main do [3, 1, 4, 1, 5].sort { |a, b| a > b } end\n");
+            auto result = run("main do [3, 1, 4, 1, 5].sort { |a, b| b.compare(a) } end\n");
             auto& list = std::get<ListValue>(result->data).elements;
             assertEqual(std::get<IntValue>(list[0]->data).value, int64_t(5));
             assertEqual(std::get<IntValue>(list[1]->data).value, int64_t(4));

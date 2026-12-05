@@ -206,7 +206,7 @@ describe("List — sort") do
   end
 
   it("sort with comparator uses custom order") do
-    assert([3, 1, 2].sort { |a, b| a > b } == [3, 2, 1])
+    assert([3, 1, 2].sort { |a, b| b.compare(a) } == [3, 2, 1])
   end
 end
 
