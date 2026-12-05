@@ -16,10 +16,10 @@ record Counter do
 end
 
 serving Counter do
-  slot value() -> Reply<Integer> = { reply: @count }
-  slot bump(by: Integer) -> Reply<Integer> do
+  slot value() -> Integer = @count
+  slot bump(by: Integer) -> Integer do
     new.count = @count + by
-    return { new, reply: new.count }
+    new.count
   end
 end
 

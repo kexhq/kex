@@ -2245,9 +2245,29 @@ auto Evaluator::execFunctionDef(
                     for (const auto& [name, value] : dictionaries) {
                         m_env->define(name, value);
                     }
-                    if (funcDef->isSlot && m_servingFrom) {
-                        m_env->define("from", m_servingFrom);
+                    // A slot called by its server loop: `sender` and `self` are
+                    // bound, and it leaves as (Tag, Value, New). The flag holds
+                    // for every clause tried; the loop clears it after the call.
+                    const std::string* slotTag = nullptr;
+                    if (funcDef->isSlot && m_slotCall) {
+                        if (auto tag = m_slotTags.find(funcDef); tag != m_slotTags.end()) {
+                            slotTag = &tag->second;
+                        }
+                        if (m_servingFrom) {
+                            m_env->define("sender", m_servingFrom);
+                        }
+                        m_env->define(
+                            "self",
+                            Value::server(m_scheduler->currentProcessId(), m_scheduler.get()));
                     }
+                    const auto slotExit = [&](ValuePtr value) -> ValuePtr {
+                        if (!slotTag) {
+                            return value;
+                        }
+                        auto next = m_env->get("new");
+                        return Value::tuple(
+                            {Value::atom(*slotTag), std::move(value), next ? next : Value::unit()});
+                    };
                     bool matched = true;
 
                     // UFCS: if this function is a type-scoped method (its name carries a scope),
@@ -2423,13 +2443,14 @@ auto Evaluator::execFunctionDef(
                         };
                         try {
                             auto result = evalBody(clause.body);
-                            popEnv();
                             // A failing `.try` made this clause's result `T?` or
                             // `T or! E`: its success is `Just(v)` or `Ok(v)`.
                             if (const auto wrapper = m_programs.successWrapperOf(clause);
                                 !wrapper.empty()) {
-                                return wrappedSuccess(wrapper, std::move(result));
+                                result = wrappedSuccess(wrapper, std::move(result));
                             }
+                            result = slotExit(std::move(result));
+                            popEnv();
                             return result;
                         } catch (const ProgramError& fault) {
                             // A runtime fault: rescued by the function's own
@@ -2452,13 +2473,15 @@ auto Evaluator::execFunctionDef(
                             // `.try` failure propagated out of a nested call.
                             return tryFailureResult(e.error());
                         } catch (ReturnException& ret) {
-                            popEnv();
                             // A block's `return` for some other call — the one it
                             // was written in — passes through this one.
                             if (!ret.targets(returnFrame)) {
+                                popEnv();
                                 throw;
                             }
-                            return ret.value();
+                            auto result = slotExit(ret.value());
+                            popEnv();
+                            return result;
                         } catch (const BreakException&) {
                             popEnv();
                             throw RuntimeError("'break' used outside a loop", funcDef->location);
@@ -2631,23 +2654,30 @@ auto Evaluator::execMakeDefFor(
     }
 
     if (def.isServing) {
-        auto noteCast = [&](const ast::FunctionDef* fd) {
+        auto noteSlot = [&](const ast::FunctionDef* fd) {
             if (!fd || !fd->isSlot) {
                 return;
             }
-            for (const auto& clause : fd->clauses) {
-                if (clause.returnAnnotation && *clause.returnAnnotation) {
-                    if (const auto* named =
-                            std::get_if<ast::TypeName>(&(*clause.returnAnnotation)->kind);
-                        named && named->parts == std::vector<std::string>{"Void"}) {
-                        m_castSlots.insert(fd->name);
-                    }
-                }
+            if (fd->isAsync) {
+                m_castSlots.insert(fd->name);
+            }
+            switch (ast::slotKind(*fd, ast::slotDeclaration(def, fd->name))) {
+                case ast::SlotKind::Answer: m_slotTags[fd] = "kex_slot"; break;
+                case ast::SlotKind::Reply: m_slotTags[fd] = "kex_reply"; break;
+                case ast::SlotKind::Async: m_slotTags[fd] = "kex_async"; break;
+                case ast::SlotKind::AsyncStop: m_slotTags[fd] = "kex_async_stop"; break;
             }
         };
         for (const auto& item : def.body) {
             if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
-                noteCast(fn->get());
+                noteSlot(fn->get());
+            } else if (auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                       block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                        noteSlot(fn->get());
+                    }
+                }
             }
         }
     }

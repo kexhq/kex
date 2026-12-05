@@ -1,20 +1,30 @@
 # kex: check-only
+# What a slot's sender sees: `T or! MessageError` for a slot it waits on,
+# `Reply<T>`'s `T` for one that may answer later, and nothing for an
+# `async slot`.
 
 record Counter do
   count : Integer = 0
 end
 
 serving Counter do
-  get ::> Reply<Integer>
-  slot get -> Reply<Integer> = Kex.Intrinsic.Process.reply(@count)
+  slot get -> Integer = @count
 
-  reset :> Void
-  slot reset = Kex.Intrinsic.Process.cast
+  slot later -> Reply<Integer> = Answer(@count)
+
+  slot touch -> Void do
+    new.count = @count
+  end
+
+  async slot reset do
+    new.count = 0
+  end
 end
 
-foul read(server: Server<Counter>) -> Result<Integer, MessageError> = server.get()
+foul read(server: Server<Counter>) -> Result<Integer, MessageError> = server.get
 foul readQuickly(server: Server<Counter>) -> Result<Integer, MessageError> = server.get(within: 250)
-foul reset(server: Server<Counter>) -> Void = server.reset()
+foul readLater(server: Server<Counter>) -> Integer or! MessageError = server.later
+foul touch(server: Server<Counter>) -> Void or! MessageError = server.touch
+foul reset(server: Server<Counter>) -> Void = server.reset
 
-let local(state: Counter) -> Reply<Integer> = state.get()
 let configured(server: Server<Counter>) -> Server<Counter> = server.within(10_000)

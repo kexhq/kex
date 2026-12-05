@@ -1,0 +1,15 @@
+# kex: check-only
+# The maps a slot used to answer with point to what replaces them.
+
+record Queue do
+  depth : Integer = 0
+end
+
+serving Queue do
+  slot take -> Reply<Integer> do
+    return { new } if @depth == 0
+    { new, reply: @depth }
+  end
+
+  slot close -> Integer = { stop: :normal, reply: @depth }
+end

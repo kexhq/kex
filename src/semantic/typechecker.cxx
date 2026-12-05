@@ -1,4 +1,5 @@
 #include "../ast/function_groups.hxx"
+#include "../ast/type_text.hxx"
 #include "../common/name_case.hxx"
 #include "../ast/clone.hxx"
 #include "../ast/walk.hxx"
@@ -3795,31 +3796,54 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         }
     }
     std::unordered_set<std::string> slotNames;
+    // Whether each slot's sender waits: `false` for an `async slot`.
+    std::unordered_map<std::string, bool> slotWaits;
     if (def.isServing) {
-        for (const auto& item : def.body) {
-            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);
-                fn && *fn && (*fn)->isSlot) {
-                slotNames.insert((*fn)->name);
+        checkServingDeclarations(def);
+        const auto note = [&](const ast::FunctionDef& fn) {
+            if (fn.isSlot) {
+                slotNames.insert(fn.name);
+                slotWaits.emplace(fn.name, !fn.isAsync);
             }
+        };
+        for (const auto& item : def.body) {
+            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fn && *fn) {
+                note(**fn);
+            } else if (const auto* block =
+                           std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                       block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
+                        fn && *fn) {
+                        note(**fn);
+                    }
+                }
+            }
+        }
+        if (const auto* named = std::get_if<NamedType>(&resolve(receiver)->kind)) {
+            auto& slots = m_servingSlots[named->name];
+            slots.insert(slotWaits.begin(), slotWaits.end());
         }
     }
     m_slotMethodNames.insert(slotNames.begin(), slotNames.end());
 
-    auto remoteSlotSignature = [&](const Signature& handler, bool hasFrom) -> Signature {
+    // A slot as its sender sees it, a foul function on the running server: a
+    // slot whose sender waits answers `T or! MessageError`, `T` being what it
+    // answers (the `T` of `Reply<T>`), and an `async slot` returns at once.
+    auto remoteSlotSignature = [&](const Signature& handler, bool waits) -> Signature {
         Signature remote = handler;
         remote.params.front() = Type::named("Server", {receiver});
-        if (hasFrom) {
-            TypePtr reply = Type::unknown();
-            if (auto* named = std::get_if<NamedType>(&handler.result->kind);
-                named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
-                reply = named->typeArgs.front();
-            }
-            remote.result = Type::named("Result", {reply, Type::named("MessageError")});
-            remote.isFoul = true;
-        } else {
+        remote.isFoul = true;
+        if (!waits) {
             remote.result = Type::voidType();
-            remote.isFoul = true;
+            return remote;
         }
+        TypePtr answer = handler.result;
+        if (auto* named = std::get_if<NamedType>(&resolve(handler.result)->kind);
+            named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
+            answer = named->typeArgs.front();
+        }
+        remote.result = Type::named("Result", {answer, Type::named("MessageError")});
         return remote;
     };
 
@@ -3842,14 +3866,19 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             if (!sig) {
                 return;
             }
-            const bool replyResult = [&] {
-                auto result = resolve(sig->result);
-                auto* named = std::get_if<NamedType>(&result->kind);
-                return named && named->name == kex::names::kReplyType &&
-                       named->typeArgs.size() == 1;
-            }();
-            if (def.isServing && slotNames.count(ann->name) && ann->implicitFrom && !replyResult) {
-                error(diag::Code::CastSlotImplicitFrom, ann->location);
+            // An `async slot` answers nothing: under `::>` its types are its
+            // arguments (`signal ::> Signal`), unless the last is `Async`.
+            const auto waits = slotWaits.find(ann->name);
+            const bool slotWaitsHere = waits == slotWaits.end() || waits->second;
+            if (def.isServing && ann->implicitFrom && !slotWaitsHere) {
+                const auto* named = std::get_if<NamedType>(&resolve(sig->result)->kind);
+                if (!(named && named->name == "Async")) {
+                    sig->params.push_back(sig->result);
+                    sig->result = Type::voidType();
+                    if (sig->requiredParams) {
+                        ++*sig->requiredParams;
+                    }
+                }
             }
             sig->params.insert(sig->params.begin(), receiver);
             // The target's `X` is one inference variable for the whole block.
@@ -3879,7 +3908,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 existing.push_back(*sig);
             }
             if (def.isServing && slotNames.count(ann->name)) {
-                auto remote = remoteSlotSignature(*sig, replyResult);
+                auto remote = remoteSlotSignature(*sig, slotWaitsHere);
                 const bool remoteDuplicate =
                     std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
                         return sameParameters(other, remote);
@@ -4020,11 +4049,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             existing.push_back(signature);
         }
         if (def.isServing && method.isSlot) {
-            bool hasFrom = false;
-            if (auto* named = std::get_if<NamedType>(&signature.result->kind)) {
-                hasFrom = named->name == kex::names::kReplyType && named->typeArgs.size() == 1;
-            }
-            auto remote = remoteSlotSignature(signature, hasFrom);
+            auto remote = remoteSlotSignature(signature, !method.isAsync);
             const bool remoteDuplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
                     return sameParameters(other, remote);
@@ -6791,15 +6816,12 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
 }
 
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
-    // The serving redesign's forms parse, and get their meaning in later steps
-    // of kexhq/kex#1023. Until then they are refused, rather than checked and
-    // run by today's rules for a slot.
-    if (def.isAsync || def.hook != ast::ServingHook::None) {
+    // The `starting` and `stopping` hooks parse, and get their meaning in a
+    // later step of kexhq/kex#1023. Until then they are refused.
+    if (def.hook != ast::ServingHook::None) {
         error(
             diag::Code::ServingFormNotYetSupported, def.location,
-            {{"form", def.isAsync                              ? "async slot"
-                      : def.hook == ast::ServingHook::Starting ? "starting"
-                                                               : "stopping"}});
+            {{"form", def.hook == ast::ServingHook::Starting ? "starting" : "stopping"}});
         return;
     }
     noteClauseCoverage(def);
@@ -7238,17 +7260,30 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 defineVar("new", m_currentMakeType, {.isVar = true, .implicit = true});
             }
         }
+        // A slot's implicit names besides `this` and `new`: `self`, the server's
+        // own handle, and in a slot that may answer later (`-> Reply<T>`),
+        // `sender`, the sender waiting for the answer.
         const auto slotResult = resolve(returnType);
-        const auto* slotReply = def.isSlot ? std::get_if<NamedType>(&slotResult->kind) : nullptr;
-        const bool callSlot = slotReply && slotReply->name == kex::names::kReplyType &&
-                              slotReply->typeArgs.size() == 1;
-        if (callSlot) {
+        const auto* slotReply =
+            def.isSlot && !def.isAsync ? std::get_if<NamedType>(&slotResult->kind) : nullptr;
+        const bool replySlot = slotReply && slotReply->name == kex::names::kReplyType &&
+                               slotReply->typeArgs.size() == 1;
+        if (def.isSlot && m_currentMakeType) {
             defineVar(
-                "from", Type::named("From", {slotReply->typeArgs.front()}),
+                "self", Type::named(kex::names::kServerType, {m_currentMakeType}),
+                {.isVar = false, .implicit = true});
+        }
+        if (replySlot) {
+            defineVar(
+                "sender", Type::named("Sender", {slotReply->typeArgs.front()}),
                 {.isVar = false, .implicit = true});
         }
         const bool previousCastSlot = m_inCastSlot;
-        m_inCastSlot = def.isSlot && !callSlot;
+        m_inCastSlot = def.isSlot && def.isAsync;
+        const auto previousSlot = m_currentSlot;
+        const bool previousSlotReplies = m_currentSlotReplies;
+        m_currentSlot = def.isSlot ? def.name : std::string{};
+        m_currentSlotReplies = replySlot;
         auto genericVars = m_currentMakeTargetVars;
         std::vector<TypePtr> paramTypes;
         for (size_t pi = 0; pi < clause.params.size(); pi++) {
@@ -7488,6 +7523,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             checkRescue(*clause.rescue);
         }
         m_inCastSlot = previousCastSlot;
+        m_currentSlot = previousSlot;
+        m_currentSlotReplies = previousSlotReplies;
         // Verify body matches declared return type (if declared and concrete).
         // Use argMatchesParam (not typesEqual) to apply the same trait-family
         // relaxations that call-site checking uses — e.g. Int and Integer are
@@ -7524,6 +7561,68 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
+        // Exits a removed form was reported at: the generic mismatch below would
+        // only repeat it.
+        std::unordered_set<const ast::Expr*> explainedExits;
+        // The forms a slot used to answer with, each pointed to its
+        // replacement: a map of `reply:`, `new:`, `state:` or `stop:` as an
+        // exit, and the next state returned where `new` is now assigned.
+        if (def.isSlot && !clause.body.empty()) {
+            std::vector<const ast::Expr*> exits{clause.body.back().get()};
+            for (const auto& [returned, _] : clauseReturns) {
+                if (returned != exits.front()) {
+                    exits.push_back(returned);
+                }
+            }
+            for (const auto* exit : exits) {
+                const ast::Expr* value = exit;
+                if (const auto* returned = std::get_if<ast::ReturnExpr>(&value->kind)) {
+                    value = returned->value.get();
+                }
+                if (const auto* guarded =
+                        value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
+                    value = guarded->expr.get();
+                }
+                const auto* map = value ? std::get_if<ast::MapExpr>(&value->kind) : nullptr;
+                if (!map) {
+                    continue;
+                }
+                std::string keys;
+                for (const auto& entry : map->entries) {
+                    const auto* key =
+                        entry.key ? std::get_if<ast::AtomLiteral>(&entry.key->kind) : nullptr;
+                    if (key && (key->name == "reply" || key->name == "new" ||
+                                key->name == "state" || key->name == "stop")) {
+                        keys += (keys.empty() ? "" : ", ") + key->name + ":";
+                    }
+                }
+                if (!keys.empty()) {
+                    error(diag::Code::SlotOldAnswer, value->location, {{"keys", keys}});
+                    explainedExits.insert(exit);
+                }
+            }
+            // `slot reset -> Void = New { count: 0 }`: the next state as the
+            // value of a slot that answers nothing, which used to install it.
+            const auto* last = clause.body.back().get();
+            const bool answersNothing =
+                def.isAsync ? !effectiveReturnType ||
+                                  typesEqual(resolve(effectiveReturnType), Type::voidType())
+                            : effectiveReturnType &&
+                                  typesEqual(resolve(effectiveReturnType), Type::voidType());
+            if (answersNothing && m_currentMakeType &&
+                !std::holds_alternative<ast::AssignExpr>(last->kind)) {
+                const auto typed = m_typeMap.find(last);
+                if (typed != m_typeMap.end() &&
+                    typesEqual(resolve(typed->second), resolve(m_currentMakeType))) {
+                    std::string written = "New { ... }";
+                    if (const auto* id = std::get_if<ast::Identifier>(&last->kind)) {
+                        written = id->name;
+                    }
+                    error(diag::Code::SlotReturnsState, last->location, {{"value", written}});
+                    explainedExits.insert(last);
+                }
+            }
+        }
         // `Float` and `Number` are trait bounds, not concrete types, so a
         // result declared as one counted as open, and no `return` from such a
         // function was checked at all: `return "kex"` from `-> Float` passed.
@@ -7532,7 +7631,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                                 : nullptr;
         const bool primitiveNumberResult =
             numberBound && primitiveNumberTrait(numberBound->traitName);
-        if (effectiveReturnType && !def.isSlot &&
+        if (effectiveReturnType &&
             (!containsOpenType(effectiveReturnType) || primitiveNumberResult)) {
             for (const auto& [returned, type] : clauseReturns) {
                 const auto* value = std::get<ast::ReturnExpr>(returned->kind).value.get();
@@ -7564,6 +7663,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
                 const bool judged = !containsOpenType(actual) || (plainDeclared && shapedActual);
                 if (returned != clause.body.back().get() && judged &&
+                    !explainedExits.contains(returned) &&
                     !argMatchesParam(actual, effectiveReturnType) &&
                     !(value && literalCoercesTo(*value, effectiveReturnType))) {
                     error(
@@ -7574,190 +7674,16 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
-        const auto servingTransitionMatches = [&]() {
-            if (!def.isSlot || !effectiveReturnType || clause.body.empty()) {
-                return false;
-            }
-            auto expected = resolve(effectiveReturnType);
-            auto* replyType = std::get_if<NamedType>(&expected->kind);
-            if (!replyType || replyType->name != kex::names::kReplyType ||
-                replyType->typeArgs.size() != 1) {
-                return false;
-            }
-            const ast::Expr* result = clause.body.back().get();
-            if (auto* returned = std::get_if<ast::ReturnExpr>(&result->kind)) {
-                result = returned->value.get();
-            }
-            auto* map = result ? std::get_if<ast::MapExpr>(&result->kind) : nullptr;
-            if (!map) {
-                return false;
-            }
-            bool hasReply = false;
-            bool hasState = false;
-            for (const auto& entry : map->entries) {
-                if (!entry.key || !entry.value) {
-                    continue;
-                }
-                auto* key = std::get_if<ast::AtomLiteral>(&entry.key->kind);
-                if (!key || key->name != "reply") {
-                    continue;
-                }
-                hasReply = true;
-                auto actual = resolve(inferExpr(*entry.value));
-                if (!containsOpenType(actual) && !containsOpenType(replyType->typeArgs.front()) &&
-                    !argMatchesParam(actual, replyType->typeArgs.front())) {
-                    typeMismatch(entry.value->location, replyType->typeArgs.front(), actual);
-                }
-            }
-            for (const auto& entry : map->entries) {
-                if (!entry.key) {
-                    continue;
-                }
-                auto* key = std::get_if<ast::AtomLiteral>(&entry.key->kind);
-                if (key && (key->name == "new" || key->name == "state")) {
-                    hasState = true;
-                }
-            }
-            if (hasReply) {
-                return true;
-            }
-            if (!hasState) {
-                return false;
-            }
-
-            std::function<bool(const ast::Expr&)> mentionsFrom;
-            mentionsFrom = [&](const ast::Expr& expression) -> bool {
-                return std::visit(
-                    [&](const auto& node) -> bool {
-                        using E = std::decay_t<decltype(node)>;
-                        auto one = [&](const ast::ExprPtr& value) {
-                            return value && mentionsFrom(*value);
-                        };
-                        if constexpr (std::is_same_v<E, ast::Identifier>) {
-                            return node.name == "from";
-                        } else if constexpr (std::is_same_v<E, ast::MethodCall>) {
-                            if (one(node.receiver)) {
-                                return true;
-                            }
-                            for (const auto& arg : node.args) {
-                                if (one(arg)) {
-                                    return true;
-                                }
-                            }
-                            for (const auto& [_, value] : node.namedArgs) {
-                                if (one(value)) {
-                                    return true;
-                                }
-                            }
-                            return node.block && one(*node.block);
-                        } else if constexpr (std::is_same_v<E, ast::FunctionCall>) {
-                            for (const auto& arg : node.args) {
-                                if (one(arg)) {
-                                    return true;
-                                }
-                            }
-                            for (const auto& [_, value] : node.namedArgs) {
-                                if (one(value)) {
-                                    return true;
-                                }
-                            }
-                            return node.block && one(*node.block);
-                        } else if constexpr (
-                            std::is_same_v<E, ast::Lambda> || std::is_same_v<E, ast::BlockExpr>) {
-                            for (const auto& item : node.body) {
-                                if (one(item)) {
-                                    return true;
-                                }
-                            }
-                        } else if constexpr (std::is_same_v<E, ast::ReturnExpr>) {
-                            return one(node.value);
-                        } else if constexpr (std::is_same_v<E, ast::MapExpr>) {
-                            for (const auto& entry : node.entries) {
-                                if (one(entry.key) || one(entry.value)) {
-                                    return true;
-                                }
-                            }
-                        } else if constexpr (
-                            std::is_same_v<E, ast::LetExpr> || std::is_same_v<E, ast::VarExpr> ||
-                            std::is_same_v<E, ast::AssignExpr>) {
-                            return one(node.value);
-                        } else if constexpr (std::is_same_v<E, ast::IfExpr>) {
-                            if (one(node.condition)) {
-                                return true;
-                            }
-                            for (const auto& item : node.thenBody) {
-                                if (one(item)) {
-                                    return true;
-                                }
-                            }
-                            for (const auto& [condition, body] : node.elifs) {
-                                if (one(condition)) {
-                                    return true;
-                                }
-                                for (const auto& item : body) {
-                                    if (one(item)) {
-                                        return true;
-                                    }
-                                }
-                            }
-                            if (node.elseBody) {
-                                for (const auto& item : *node.elseBody) {
-                                    if (one(item)) {
-                                        return true;
-                                    }
-                                }
-                            }
-                        }
-                        return false;
-                    },
-                    expression.kind);
-            };
-            const bool deferred =
-                std::any_of(clause.body.begin(), clause.body.end(), [&](const ast::ExprPtr& item) {
-                    return item && mentionsFrom(*item);
-                });
-            if (!deferred) {
-                error(diag::Code::CallSlotNoReply, def.location);
-            }
-            return true;
-        }();
-        const auto servingCastTransitionMatches = [&]() {
-            if (!def.isSlot || !effectiveReturnType || clause.body.empty() ||
-                !typesEqual(resolve(effectiveReturnType), Type::voidType())) {
-                return false;
-            }
-            if (m_currentMakeType &&
-                argMatchesParam(resolve(bodyType), resolve(m_currentMakeType))) {
-                return true;
-            }
-            const ast::Expr* result = clause.body.back().get();
-            if (auto* returned = std::get_if<ast::ReturnExpr>(&result->kind)) {
-                result = returned->value.get();
-            }
-            auto* map = result ? std::get_if<ast::MapExpr>(&result->kind) : nullptr;
-            if (!map) {
-                return false;
-            }
-            return std::any_of(
-                map->entries.begin(), map->entries.end(), [](const ast::MapEntry& entry) {
-                    if (!entry.key) {
-                        return false;
-                    }
-                    auto* key = std::get_if<ast::AtomLiteral>(&entry.key->kind);
-                    return key &&
-                           (key->name == "new" || key->name == "state" || key->name == "stop");
-                });
-        }();
         if (effectiveReturnType && !std::holds_alternative<TypeVar>(effectiveReturnType->kind) &&
             !std::holds_alternative<UnknownType>(effectiveReturnType->kind) &&
             !deferIfPending(bodyType, effectiveReturnType, def.location) &&
             !std::holds_alternative<UnknownType>(bodyType->kind) &&
             !std::holds_alternative<TypeVar>(bodyType->kind) &&
             !argMatchesParam(bodyType, effectiveReturnType) &&
+            !(!clause.body.empty() && explainedExits.contains(clause.body.back().get())) &&
             // Only a result the function writes: a requirement's is the trait's.
             !(effectiveReturnType != requiredResult &&
               wrapsDeclaredSuccess(clause.body, effectiveReturnType, bodyType)) &&
-            !servingTransitionMatches && !servingCastTransitionMatches &&
             // `foul first() -> BookId = 1`: a literal result enters the
             // distinct type it is declared to return.
             ![&] {
@@ -12116,6 +12042,110 @@ auto TypeChecker::answerThroughTypeDispatcher(const ast::Expr& expr, const ast::
             provider.backendFunction == call.method && provider.backendArity == arity) {
             m_resolvedCalls[&call] = dispatcherTarget(provider);
             return;
+        }
+    }
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto TypeChecker::servingSlotWaits(const TypePtr& receiver, const std::string& name) const
+    -> std::optional<bool> {
+    auto type = resolve(receiver);
+    const auto* named = std::get_if<NamedType>(&type->kind);
+    if (named && named->name == kex::names::kServerType && named->typeArgs.size() == 1) {
+        named = std::get_if<NamedType>(&resolve(named->typeArgs.front())->kind);
+    }
+    if (!named) {
+        return std::nullopt;
+    }
+    const auto slots = m_servingSlots.find(named->name);
+    if (slots == m_servingSlots.end()) {
+        return std::nullopt;
+    }
+    const auto slot = slots->second.find(name);
+    if (slot == slots->second.end()) {
+        return std::nullopt;
+    }
+    return slot->second;
+}
+
+auto TypeChecker::checkServingDeclarations(const ast::MakeDef& serving) -> void {
+    std::vector<const ast::FunctionDef*> functions;
+    std::vector<const ast::TypeAnnotation*> annotations;
+    const auto collect = [&](const auto& items) {
+        for (const auto& item : items) {
+            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fn && *fn) {
+                functions.push_back(fn->get());
+            } else if (const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&item);
+                       ann && *ann) {
+                annotations.push_back(ann->get());
+            }
+        }
+    };
+    collect(serving.body);
+    for (const auto& item : serving.body) {
+        if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+            block && *block) {
+            collect((*block)->items);
+        }
+    }
+    std::map<std::string, std::vector<const ast::FunctionDef*>> slots;
+    for (const auto* fn : functions) {
+        if (fn->isSlot) {
+            slots[fn->name].push_back(fn);
+        }
+    }
+    for (const auto* ann : annotations) {
+        if (ann->implicitFrom && !slots.contains(ann->name)) {
+            error(diag::Code::SlotDeclarationWithoutSlot, ann->location, {{"name", ann->name}});
+        }
+        if (!ann->implicitFrom && slots.contains(ann->name)) {
+            error(
+                diag::Code::SlotDeclaredWithReceiverAnnotation, ann->location,
+                {{"name", ann->name}, {"written", ann->implicitThis ? ":>" : ":"}});
+        }
+    }
+    for (const auto& [name, defs] : slots) {
+        const auto* declaration = ast::slotDeclaration(serving, name);
+        for (const auto* fn : defs) {
+            if (fn->isAsync != defs.front()->isAsync) {
+                error(diag::Code::SlotClausesDisagree, fn->location, {{"name", name}});
+            }
+        }
+        std::size_t clauses = 0;
+        for (const auto* fn : defs) {
+            clauses += fn->clauses.size();
+        }
+        if (clauses > 1 && !declaration) {
+            error(diag::Code::SlotClausesNeedDeclaration, defs.back()->location, {{"name", name}});
+        }
+        for (const auto* fn : defs) {
+            const ast::TypeExpr* written = nullptr;
+            for (const auto& clause : fn->clauses) {
+                if (clause.returnAnnotation && *clause.returnAnnotation) {
+                    written = clause.returnAnnotation->get();
+                    break;
+                }
+            }
+            const auto result = ast::slotResultName(*fn, declaration);
+            if (fn->isAsync) {
+                if (written && result != "Async") {
+                    const auto type = ast::typeText(*written);
+                    error(
+                        diag::Code::AsyncSlotResult, fn->location,
+                        {{"name", name},
+                         {"fix", type == "Void"
+                                     ? "drop `-> Void`"
+                                     : "for an answer collected later, make it `slot " + name +
+                                           " -> " + type + "` and call it in a `Task`"}});
+                }
+            } else if (result.empty() && !written) {
+                error(diag::Code::SlotWithoutResult, fn->location, {{"name", name}});
+            } else if (result == "Async") {
+                error(diag::Code::AsyncOnBlockingSlot, fn->location, {{"name", name}});
+            }
         }
     }
 }

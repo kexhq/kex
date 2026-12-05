@@ -12,15 +12,15 @@
 #   end
 #
 #   serving RateLimiter do
-#     slot allowed? -> Reply<Bool> do
+#     slot allowed? -> Bool do
 #       let allowed = @remaining > 0
 #       new.remaining = allowed then @remaining - 1 else @remaining
-#       return { new, reply: allowed }
+#       allowed
 #     end
 #   end
 #
 #   let api = Process.spawn(RateLimiter { remaining: 2 })
-#   api.allowed?()   # => Ok(true)
+#   api.allowed?   # => Ok(true)
 #
 # +Process.run+ and +Process.stream+ run an external program:
 #
@@ -41,36 +41,24 @@ type Process<A>
 # values.
 type ProcessExitReason = Any
 
-# What a synchronous +slot+ returns: the reply for the caller, and optionally a
-# new state and a reason to stop.
+# What a +slot+ that may answer later returns: +Answer(value)+ answers its
+# sender now, +Deferred+ answers later through +sender.answer+, and
+# +Conclude(value)+ answers and then stops the server.
 #
-# `reply` goes back to the caller at once. A slot may leave it out only when it
-# answers later with `from.reply(...)`. `new` is the next state; leave it out
-# to keep the current one. `stop` ends the server after the transition. Inside
-# a `serving X` block the checker narrows `new` from `Any?` to `X?`.
+# A slot declared +-> T+ always answers at once with its value, and cannot
+# defer or stop. Either way its sender sees +T or! MessageError+.
 #
-#   slot allowed? -> Reply<Bool> do
-#     let allowed = @remaining > 0
-#     new.remaining = allowed then @remaining - 1 else @remaining
-#     return { new, reply: allowed }
+#   slot pickUp -> Reply<Bool> do
+#     if @taken?
+#       new.waiting = @waiting.push(sender)
+#       return Deferred
+#     end
+#     new.taken? = true
+#     Answer(true)
 #   end
 #
-#   slot stop -> Reply<Integer> = { stop: :normal, reply: @remaining }
-record Reply<A> do
-  # The value sent back to the caller.
-  reply : A
-
-  # The state the server continues with. Omitted, the current state is kept.
-  new : Any? = None
-
-  # A reason to stop the server after this transition. Omitted, it keeps
-  # running.
-  stop : ProcessExitReason? = None
-end
-
-# A caller still waiting for its reply, for a slot that answers later. Call
-# +reply+ on it when the answer is ready.
-type From<A>
+#   slot close -> Reply<Integer> = Conclude(@remaining)
+type Reply<T> = Answer(T) | Deferred | Conclude(T)
 
 # Why a sender waiting on a server's answer got none: it waited longer than
 # the handle's timeout, no server was there, or the server crashed while
@@ -550,27 +538,28 @@ make Server<X> do
   let alive? = @process.alive?
 end
 
-make From<X> do
-  # Sends +value+ as the reply to the waiting caller.
+make Sender<A> do
+  # Sends +value+ to the waiting sender as its answer.
   #
-  # A slot that cannot reply at once, because it is waiting on something
-  # else, leaves +reply+ out of its +Reply+ and calls this later.
+  # A slot declared +-> Reply<T>+ that returned +Deferred+ answers later
+  # through the +sender+ it kept. Answering is an effect, so the slot or
+  # function that does it is +foul+.
   #
-  # @param value [X] the answer to send
+  # @param value [A] the answer
   # @return [Void]
   #
-  # @example Answering after the work is done
-  #   Task.start do
-  #     from.reply(expensiveThing())
+  # @example Answering a sender kept in the state
+  #   foul async slot putDown do
+  #     match @waiting do
+  #       [] => new.taken? = false
+  #       [waiter | rest] => do
+  #         waiter.answer(true)
+  #         new.waiting = rest
+  #       end
+  #     end
   #   end
-  reply :> X -> Void
-  foul reply(value) = Kex.Intrinsic.Process.replyFrom(this, value)
-
-  # Returns the waiting caller.
-  #
-  # @return [Process<A>] the caller
-  pid :> Process<A>
-  let pid = Kex.Intrinsic.Process.fromPid(this)
+  answer :> A -> Void
+  foul answer(value) = Kex.Intrinsic.Process.answer(this, value)
 end
 
 make Reference do

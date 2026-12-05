@@ -340,14 +340,9 @@ auto lowerProgram(
                     if (std::find(slots.begin(), slots.end(), fd->name) == slots.end()) {
                         slots.push_back(fd->name);
                     }
-                    for (const auto& clause : fd->clauses) {
-                        if (clause.returnAnnotation && *clause.returnAnnotation) {
-                            if (const auto* named =
-                                    std::get_if<ast::TypeName>(&(*clause.returnAnnotation)->kind);
-                                named && named->parts == std::vector<std::string>{"Void"}) {
-                                L.servingCastSlots.insert(fd->name);
-                            }
-                        }
+                    // An `async slot`: its sender does not wait.
+                    if (fd->isAsync) {
+                        L.servingCastSlots.insert(fd->name);
                     }
                 }
                 if (md.isServing && !fd->isSlot && fd->name == "upgrade") {
@@ -843,6 +838,15 @@ auto lowerProgram(
                     if (!node) {
                         return;
                     }
+                    const auto* savedServing = L.currentServing;
+                    L.currentServing = node->isServing ? node.get() : nullptr;
+                    struct RestoreServing {
+                        Lowering& lowering;
+                        const ast::MakeDef* saved;
+                        ~RestoreServing() {
+                            lowering.currentServing = saved;
+                        }
+                    } restoreServing{L, savedServing};
                     // A union target applies the block to every member, so the
                     // whole emission repeats once per name.
                     for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, *node)) {
@@ -1004,6 +1008,15 @@ auto lowerProgram(
                             if (!mk) {
                                 return;
                             }
+                            const auto* savedServing = L.currentServing;
+                            L.currentServing = mk->isServing ? mk : nullptr;
+                            struct RestoreServing {
+                                Lowering& lowering;
+                                const ast::MakeDef* saved;
+                                ~RestoreServing() {
+                                    lowering.currentServing = saved;
+                                }
+                            } restoreServing{L, savedServing};
                             for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, *mk)) {
                                 auto pushMethod = [&](const ast::FunctionDef* fd) {
                                     if (!fd) {

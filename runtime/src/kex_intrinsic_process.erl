@@ -6,8 +6,7 @@
 -export(['send'/2, 'sendFrom'/2, 'link'/1, 'unlink'/1, 'monitor'/1, 'alive?'/1, 'await'/2,
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
-          spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, reply/1, cast/0,
-          replyFrom/2, fromPid/1]).
+          spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, answer/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
 %% as `BEAM.kex_intrinsic_process.converse(...)`.
@@ -453,10 +452,9 @@ server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
 server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
     gen_server:cast(Pid, list_to_tuple([Method | Args])).
 
-reply(Value) -> {'Reply', Value}.
-cast() -> ok.
-'replyFrom'({'From', Pid, Tag}, Value) -> gen_server:reply({Pid, Tag}, Value).
-'fromPid'({'From', Pid, _Tag}) -> Pid.
+%% sender.answer(value): answers a sender a slot kept, after it returned
+%% Deferred.
+answer({'Sender', Pid, Tag}, Value) -> gen_server:reply({Pid, Tag}, Value), ok.
 
 init({State, Module, Slots}) ->
     erlang:put(kex_serving_module, Module),
@@ -575,35 +573,33 @@ code_change(_OldVsn, State, _Extra) -> {ok, current(State)}.
 
 handle_call(Request, {Pid, Tag}, State0) ->
     State = current(State0),
-    erlang:put(kex_serving_from, {'From', Pid, Tag}),
+    erlang:put(kex_serving_sender, {'Sender', Pid, Tag}),
     Result = invoke_slot(Request, State),
-    erlang:erase(kex_serving_from),
-    case Result of
-        {'Reply', Reply} -> {reply, Reply, State};
-        {'Transition', Next, Reply} -> {reply, Reply, Next};
-        #{stop := Reason, new := Next, reply := Reply} -> {stop, Reason, Reply, Next};
-        #{stop := Reason, state := Next, reply := Reply} -> {stop, Reason, Reply, Next};
-        #{stop := Reason, reply := Reply} -> {stop, Reason, Reply, State};
-        #{new := Next, reply := Reply} -> {reply, Reply, Next};
-        #{state := Next, reply := Reply} -> {reply, Reply, Next};
-        #{reply := Reply} -> {reply, Reply, State};
-        #{new := Next} -> {noreply, Next};
-        #{state := Next} -> {noreply, Next};
-        Other -> erlang:error({invalid_serving_reply, Other})
+    erlang:erase(kex_serving_sender),
+    case slot_result(Result, State, kex_slot) of
+        {kex_slot, Answer, Next} -> {reply, Answer, Next};
+        {kex_reply, {'Answer', Answer}, Next} -> {reply, Answer, Next};
+        {kex_reply, 'Deferred', Next} -> {noreply, Next};
+        {kex_reply, {'Conclude', Answer}, Next} -> {stop, normal, Answer, Next};
+        {_, Other, _} -> erlang:error({invalid_slot_result, Other})
     end.
 
 handle_cast(Request, State0) ->
     State = current(State0),
-    case invoke_slot(Request, State) of
-        {'Transition', Next, _} -> {noreply, Next};
-        #{stop := Reason, new := Next} -> {stop, Reason, Next};
-        #{stop := Reason, state := Next} -> {stop, Reason, Next};
-        #{stop := Reason} -> {stop, Reason, State};
-        #{new := Next} -> {noreply, Next};
-        #{state := Next} -> {noreply, Next};
-        Next when is_tuple(Next) -> {noreply, Next};
-        _ -> {noreply, State}
+    case slot_result(invoke_slot(Request, State), State, kex_async) of
+        {kex_async, _, Next} -> {noreply, Next};
+        {kex_async_stop, 'Doing', Next} -> {noreply, Next};
+        {kex_async_stop, 'Done', Next} -> {stop, normal, Next};
+        {_, Other, _} -> erlang:error({invalid_slot_result, Other})
     end.
+
+%% A slot leaves with {Kind, Value, New}, New being the `new` it held when it
+%% ended (src/ir/lowering_function.cxx). A slot left by a failing `.try`
+%% returns that Error instead, and keeps the state it started with.
+slot_result({Kind, _, _} = Result, _State, _Default)
+  when Kind =:= kex_slot; Kind =:= kex_reply; Kind =:= kex_async; Kind =:= kex_async_stop ->
+    Result;
+slot_result(Other, State, Default) -> {Default, Other, State}.
 
 %% Task.start monitors its worker and reports completion to the process that
 %% started it. Deferred slots intentionally do not await that task: the task's

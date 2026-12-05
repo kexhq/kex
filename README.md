@@ -111,7 +111,7 @@ Kex tries to make the common path feel light:
 - Pattern matching works in function clauses, `match` expressions, and receiver patterns.
 - Effects are visible: functions are pure unless marked `foul`, and `main` is the effect boundary.
 - Immutable record updates stay concise: `New { field: value }` copies a receiver, while repeated `new.field = value` assignments functionally rebind a local copy.
-- `serving` turns a record into a typed OTP-style server protocol with checked calls, asynchronous casts, timeouts, and deferred replies.
+- `serving` turns a record into a typed OTP-style server: slots a sender waits on or sends to without waiting, `new` as the next state, timeouts, deferred answers and stopping in the type.
 - Records, sum types, optional values, result values, ranges, streams, maps, and lists are built into the language model.
 
 ## Language Tour
@@ -230,7 +230,8 @@ The original record is never mutated. See
 
 ### Typed Servers
 
-`serving` attaches checked call and cast slots to record state:
+`serving` gives a record a process and checked slots: a `slot`'s sender waits
+for its answer, an `async slot`'s does not, and `new` becomes the next state:
 
 ```rb
 record ShoppingList do
@@ -238,14 +239,16 @@ record ShoppingList do
 end
 
 serving ShoppingList do
-  slot items -> Reply<[String]> = { reply: @items }
+  slot items -> [String] = @items
 
-  slot add(item: String) -> Reply<Integer> do
+  slot add(item: String) -> Integer do
     new.items = [item | @items]
-    return { new, reply: new.items.count }
+    new.items.count
   end
 
-  slot clear -> Void = New { items: [] }
+  async slot clear do
+    new.items = []
+  end
 end
 
 let groceries = Process.spawn(ShoppingList {})
@@ -717,7 +720,7 @@ Working today:
 - Lexer, parser, AST, semantic analysis, and tree-walk evaluation
 - BEAM backend: lowering IR → Core Erlang codegen (`kex -c`/`-R`/`-e`), at full spec parity with the interpreter
 - Process primitives (`spawn`, `receive`, `send`, `loop`, `Task`) on both the interpreter and BEAM
-- Typed `Process<Message>` handles and `serving` state machines with calls, casts, state/stop transitions, timeouts, and deferred replies
+- Typed `Process<Message>` handles and `serving` processes with `slot` and `async slot`, `new` as the next state, `Reply<T>` for deferred answers and stopping, and timeouts
 - Records, sum types, functions, lambdas, pattern matching, destructuring
 - Lists, maps, ranges, streams, strings, chars, numbers, optional values, result values
 - UFCS, `make` dispatch, `to` conversion convention, operator overloading
