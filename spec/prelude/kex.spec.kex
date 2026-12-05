@@ -1,6 +1,6 @@
 # kex: interpreter-only
 # These assert what the TREE-WALKER reports about itself — `Kex.BACKEND`,
-# `Kex.BACKEND.interpreted?`, and which features it has. Running them through `-R`
+# `Kex.BACKEND.interpreted?`, and what of the stdlib it runs. Running them through `-R`
 # would assert the walker's answers against BEAM's, so `spec-prelude-beam`
 # skips this file; spec/backend_predicates_beam.kex is its BEAM counterpart.
 describe("Kex.BACKEND") do
@@ -15,26 +15,12 @@ describe("Kex.BACKEND") do
   end
 end
 
-describe("Kex.Feature.has?") do
+describe("X.module on the walker") do
   it("has the file system") do
-    assert(Kex.Feature.has?(Kex.FileSystem))
+    assert(FS.module.supported?)
   end
 
   it("runs external programs outside the browser") do
-    assert(Kex.Feature.has?(Kex.ExternalPrograms))
+    assert(Process.module.supports?(:run))
   end
-
-end
-
-describe("Kex.Feature.list") do
-  it("returns a list of available features") do
-    let features = Kex.Feature.list()
-    assert(features.length() >= 1)
-  end
-
-  it("lists the file system and external programs") do
-    assert(Kex.Feature.list().contains?(Kex.FileSystem))
-    assert(Kex.Feature.list().contains?(Kex.ExternalPrograms))
-  end
-
 end

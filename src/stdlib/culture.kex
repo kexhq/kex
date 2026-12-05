@@ -529,7 +529,7 @@ module Integer do
   #
   # @param text [String] the text to read
   # @param culture [Culture] whose group separators to accept
-  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not;
+  # @return [Result<Integer, NumberParseError<Integer>>] the integer, or why not;
   #   +BadCulture+ for an invalid culture (see +Culture.valid?+)
   #
   # @example
@@ -537,20 +537,20 @@ module Integer do
   #   Integer.parse("1 500", culture: hu)   # => Ok(1500)
   #   Integer.parse("1500", culture: hu)    # => Ok(1500)
   #   Integer.parse("1 50", culture: hu)    # => Error(BadGrouping(2))
-  let parse(text: String, culture: Culture) -> Result<Integer, ParseError<Integer>> = Culture.Integer.parse(text, 10, culture)
+  let parse(text: String, culture: Culture) -> Result<Integer, NumberParseError<Integer>> = Culture.Integer.parse(text, 10, culture)
 
   # Parses +text+ as an integer in +radix+ written in +culture+.
   #
   # @param text [String] the text to read
   # @param radix [Integer] the base, 2 to 36
   # @param culture [Culture] whose group separators to accept
-  # @return [Result<Integer, ParseError<Integer>>] the integer, or why not;
+  # @return [Result<Integer, NumberParseError<Integer>>] the integer, or why not;
   #   +BadCulture+ for an invalid culture
   #
   # @example
   #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
   #   Integer.parse("f fff", radix: 16, culture: hu)   # => Ok(65535)
-  let parse(text: String, radix: Integer, culture: Culture) -> Result<Integer, ParseError<Integer>> do
+  let parse(text: String, radix: Integer, culture: Culture) -> Result<Integer, NumberParseError<Integer>> do
     return Error(BadCulture) if !Culture.valid?(culture)
     match Kex.Intrinsic.Integer.fromDigits(text, radix) do
       Just(value) => Ok(value)
@@ -567,13 +567,13 @@ module Float do
   #
   # @param text [String] the text to read
   # @param culture [Culture] whose decimal and group separators to accept
-  # @return [Result<Float, ParseError<Float>>] the float, or why not;
+  # @return [Result<Float, NumberParseError<Float>>] the float, or why not;
   #   +BadCulture+ for an invalid culture
   #
   # @example
   #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
   #   Float.parse("1,44", culture: hu)   # => Ok(1.44)
-  let parse(text: String, culture: Culture) -> Result<Float, ParseError<Float>> do
+  let parse(text: String, culture: Culture) -> Result<Float, NumberParseError<Float>> do
     return Error(BadCulture) if !Culture.valid?(culture)
     Number.readNumber(text, culture.numbers.decimalSeparator, culture.numbers.groups, 10, true) { |digits, tail| Kex.Intrinsic.Float.fromDigits(digits + tail) }
   end
@@ -585,14 +585,14 @@ module Number do
   #
   # @param text [String] the text to read
   # @param culture [Culture] whose decimal and group separators to accept
-  # @return [Result<Number, ParseError<Number>>] the number, or why not;
+  # @return [Result<Number, NumberParseError<Number>>] the number, or why not;
   #   +BadCulture+ for an invalid culture
   #
   # @example
   #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
   #   Number.parse("1 500,5", culture: hu)   # => Ok(1500.5)
   #   Number.parse("1 500", culture: hu)     # => Ok(1500)
-  let parse(text: String, culture: Culture) -> Result<Number, ParseError<Number>> do
+  let parse(text: String, culture: Culture) -> Result<Number, NumberParseError<Number>> do
     return Error(BadCulture) if !Culture.valid?(culture)
     Number.readNumber(text, culture.numbers.decimalSeparator, culture.numbers.groups, 10, true) do |digits, tail|
       tail.empty? then Kex.Intrinsic.Integer.fromDigits(digits, 10) else Kex.Intrinsic.Float.fromDigits(digits + tail)

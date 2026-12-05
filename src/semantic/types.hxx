@@ -57,7 +57,7 @@ struct NamedType {
     // ignores it sees the ADT, which every variant value is.
     std::string variant;
     // A program's own type whose name a prelude type also has (its
-    // `record ParseError` beside the prelude's `ParseError<T>`): the two
+    // `record NumberParseError` beside the prelude's `NumberParseError<T>`): the two
     // are different types with one spelling, kept apart by this mark. The
     // prelude's keeps the bare identity every imported signature names.
     bool shadowsPrelude = false;
@@ -412,6 +412,12 @@ auto containsTypeVariable(const TypePtr& type) -> bool;
 // The type of a value an expression actually answers: fully concrete, and
 // not Never (which answers nothing).
 auto isConcreteValue(const TypePtr& type) -> bool;
+// A Duration: a time Measure, `Measure<Quantity.Time>`. Timeouts take one or
+// Integer milliseconds.
+auto isDurationType(const TypePtr& type) -> bool;
+// What a timeout takes: Integer milliseconds, a Duration, or a union of the two
+// (`Duration | Integer`, as `Task.sleep` declares).
+auto isTimeoutType(const TypePtr& type) -> bool;
 // A type a contract holds a value to: a concrete one, or a bare trait bound
 // (`area :> Float` takes any Float, never a String).
 auto isConcreteOrBound(const TypePtr& type) -> bool;

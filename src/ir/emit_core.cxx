@@ -818,15 +818,17 @@ struct Emitter {
                            "      <'throw', " +
                            thrown + ", " + thrTrc +
                            "> when 'true' ->\n"
-                           "        {'kex_rescuable', " +
-                           thrown +
-                           "}\n"
+                           "        " +
+                           (n.tryOnly ? std::string("'kex_unrescuable'")
+                                      : "{'kex_rescuable', " + thrown + "}") +
+                           "\n"
                            "      <'error', " +
                            erlErr + ", " + erlTrc +
                            "> when 'true' ->\n"
-                           "        {'kex_rescuable', " +
-                           erlErr +
-                           "}\n"
+                           "        " +
+                           (n.tryOnly ? std::string("'kex_unrescuable'")
+                                      : "{'kex_rescuable', " + erlErr + "}") +
+                           "\n"
                            "      <" +
                            c2 + ", " + r2 + ", " + tr2 +
                            "> when 'true' -> 'kex_unrescuable'\n"

@@ -1,0 +1,29 @@
+# A Duration holds exact Integer nanoseconds (kexhq/kex#849). It held Float
+# seconds, so a span past about 100 days lost its last nanoseconds: `until`
+# from 1900 to 2026 came out 1 ns short, and adding it back landed 1 ns early.
+
+main do
+  # The issue's repro, for a Date and a DateTime.
+  let start = Date.of(1900, 1, 1).try
+  let finish = Date.of(2026, 1, 1).try
+  let days = start.until(finish)
+  IO.printLine("days: ${days.wholeDays}, nanoseconds: ${days.wholeNanoseconds}")
+  IO.printLine("back: ${(start + days).iso}")
+
+  let early = DateTime.parse("1900-01-01T00:00:00.000000001Z").try
+  let late = DateTime.parse("2026-01-01T00:00:00Z").try
+  let span = early.until(late)
+  IO.printLine("span: ${span.wholeNanoseconds} ns, ${span.iso}")
+  IO.printLine("added back: ${(early + span).iso}")
+  IO.printLine("taken off: ${(late - span).iso}")
+  IO.printLine("exact: ${early + span == late}")
+
+  # The canonical value is the nanosecond count, whatever unit is shown.
+  IO.printLine("${7.nanosecond.wholeNanoseconds} ${1.5.second.canonical} ${90.minute.canonical}")
+  IO.printLine("${(1.hour + 30.minute).showValue} ${(90.minute * 2).wholeHours} ${(90.minute / 2).wholeMinutes}")
+  IO.printLine("${(1.day * 0.5).showValue} ${(1.second / 3).wholeNanoseconds}")
+  IO.printLine("${1.second.seconds} ${500.millisecond.seconds} ${(0 - 2).second.iso}")
+  IO.printLine("${90.minute.convertTo(Hour).map { |m| m.showValue }}")
+  IO.printLine("${90.second.scaled.to(String, Number.format`#.#`)} ${0.000000002.second.scaled.symbol}")
+  IO.printLine("${30.minute < 1.hour} ${1.minute == 60.second} ${[2.hour, 30.minute, 1.hour].sort.map { |d| d.showValue }}")
+end

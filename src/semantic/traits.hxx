@@ -55,6 +55,11 @@ struct Signature {
     // requirements computed from its body instead
     // (Analyzer::computeCapabilityRequirements).
     std::vector<std::string> requiredCapabilities;
+    // The intrinsics a call to it reaches, transitively, for one known only
+    // through an imported interface (ModuleFunctionInfo::intrinsics). A
+    // function of this program has them computed from its body instead
+    // (Analyzer::computeReachedIntrinsics).
+    std::vector<std::string> reachedIntrinsics;
     // For a function of a bounded `make` (`make A is Discrete => Range<A>`,
     // #651): each receiver type argument, by position, and the trait it must
     // satisfy for the function to apply.

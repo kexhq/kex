@@ -1,23 +1,23 @@
-URI http://[::1/: InvalidAuthority  invalid URI authority
-URL http://[::1/: InvalidAuthority  invalid URI authority
-URI http://::1/: InvalidAuthority  invalid URI authority
-URL http://::1/: InvalidAuthority  invalid URI authority
-URI http://a:b:80/: InvalidAuthority  invalid URI authority
-URL http://a:b:80/: InvalidAuthority  invalid URI authority
-URI http://[::1]x/: InvalidAuthority  invalid URI authority
-URL http://[::1]x/: InvalidAuthority  invalid URI authority
-URI http://e.com:-1/: InvalidPort  URI port must be a number from 0 to 65535
-URL http://e.com:-1/: InvalidPort  URI port must be a number from 0 to 65535
-URI http://e.com:65536/: InvalidPort  URI port must be a number from 0 to 65535
-URL http://e.com:65536/: InvalidPort  URI port must be a number from 0 to 65535
-URI http://e.com:73786976294838206464/: InvalidPort  URI port must be a number from 0 to 65535
-URL http://e.com:73786976294838206464/: InvalidPort  URI port must be a number from 0 to 65535
-URI http://e.com:/: InvalidPort  URI port must be a number from 0 to 65535
-URL http://e.com:/: InvalidPort  URI port must be a number from 0 to 65535
-URI http://[::1]:/: InvalidPort  URI port must be a number from 0 to 65535
-URL http://[::1]:/: InvalidPort  URI port must be a number from 0 to 65535
-URI 1http://e.com/: InvalidSyntax  malformed URI reference
-URL 1http://e.com/: InvalidSyntax  malformed URL
+URI http://[::1/: InvalidAuthority 7 invalid URI authority
+URL http://[::1/: InvalidAuthority 7 invalid URI authority
+URI http://::1/: InvalidAuthority 7 invalid URI authority
+URL http://::1/: InvalidAuthority 7 invalid URI authority
+URI http://a:b:80/: InvalidAuthority 8 invalid URI authority
+URL http://a:b:80/: InvalidAuthority 8 invalid URI authority
+URI http://[::1]x/: InvalidAuthority 12 invalid URI authority
+URL http://[::1]x/: InvalidAuthority 12 invalid URI authority
+URI http://e.com:-1/: InvalidPort 13 URI port must be a number from 0 to 65535
+URL http://e.com:-1/: InvalidPort 13 URI port must be a number from 0 to 65535
+URI http://e.com:65536/: InvalidPort 13 URI port must be a number from 0 to 65535
+URL http://e.com:65536/: InvalidPort 13 URI port must be a number from 0 to 65535
+URI http://e.com:73786976294838206464/: InvalidPort 13 URI port must be a number from 0 to 65535
+URL http://e.com:73786976294838206464/: InvalidPort 13 URI port must be a number from 0 to 65535
+URI http://e.com:/: InvalidPort 13 URI port must be a number from 0 to 65535
+URL http://e.com:/: InvalidPort 13 URI port must be a number from 0 to 65535
+URI http://[::1]:/: InvalidPort 13 URI port must be a number from 0 to 65535
+URL http://[::1]:/: InvalidPort 13 URI port must be a number from 0 to 65535
+URI 1http://e.com/: InvalidSyntax 0 invalid URI scheme
+URL 1http://e.com/: InvalidSyntax 0 invalid URI scheme
 URI http:///path: ok scheme=http host= query=
 URL http:///path: MissingAuthority  URL requires a host
 URI http://e.com/%zz: InvalidEscape 13 invalid URI text

@@ -492,8 +492,10 @@ auto loadDependencies(
                 // found through its enclosing module's file is not checked: the type
                 // `DB.Store.Store` lives in db/store.kex, whose stem only happens to
                 // match.
-                const auto lastPart =
-                    resolved->moduleName.substr(resolved->moduleName.rfind('.') + 1);
+                // As written: a module that shadows a stdlib one is marked
+                // (module/shadowing.hxx), its file is not.
+                const auto writtenName = kex::names::unmarked(resolved->moduleName);
+                const auto lastPart = writtenName.substr(writtenName.rfind('.') + 1);
                 const auto stem = std::filesystem::path(*path).stem().string();
                 const auto lowered = kex::lowered(lastPart);
                 const bool ownFile =

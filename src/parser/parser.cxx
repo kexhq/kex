@@ -1098,8 +1098,9 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
                 def->body.push_back(parseFunctionDef());
             } else if (
                 (check(TokenType::LowerIdent) && !(allowDrivers && isMakeDriverAhead())) ||
-                (isKeywordToken(peek().type) && (peekNext().type == TokenType::Colon ||
-                                                 peekNext().type == TokenType::TypeAnnotation))) {
+                (isKeywordToken(peek().type) && peek().type != TokenType::Module &&
+                 (peekNext().type == TokenType::Colon ||
+                  peekNext().type == TokenType::TypeAnnotation))) {
                 def->body.push_back(parseTypeAnnotation());
             } else if (
                 isOverloadableOperator(peek().type) &&
@@ -1179,11 +1180,12 @@ auto Parser::parseFunctionDef(bool isFoul) -> std::unique_ptr<ast::FunctionDef> 
     // `match` reads as the keyword (`match(1)` as a `match`), so it was
     // declared and could not be called, and `next` was refused only in some
     // forms, as a variable (kexhq/kex#779). A `make` block's functions are
-    // called through a receiver, and may (kexhq/kex#508).
+    // called through a receiver, and may (kexhq/kex#508), but for `module`:
+    // `X.module` is the language's own, and nothing may shadow it (#857).
     else if (
         check(TokenType::LowerIdent) || check(TokenType::UpperIdent) || check(TokenType::Loop) ||
         check(TokenType::Spawn) || check(TokenType::SpliceIdent) || check(TokenType::After) ||
-        (makeMember && isKeywordToken(peek().type))) {
+        (makeMember && isKeywordToken(peek().type) && !check(TokenType::Module))) {
         // A splice keeps its `%` so callers can tell `let %name(...)` (the name
         // is computed at compile time) from an ordinary `let name(...)`. The
         // lexer strips the sigil, so it is restored here.

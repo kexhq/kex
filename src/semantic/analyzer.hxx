@@ -3,6 +3,8 @@
 #include "../ast/ast.hxx"
 #include "../common/diagnostic_codes.hxx"
 #include "name_index.hxx"
+#include "backend_table.hxx"
+#include "module_info.hxx"
 #include "typechecker.hxx"
 #include <functional>
 #include <optional>
@@ -112,6 +114,32 @@ public:
     auto setEntryFiles(std::vector<std::string> files) -> void {
         m_entryFiles = std::move(files);
     }
+    // The backends the program is checked for (#856): a call in the entry
+    // files that cannot work on one of them, and is not guarded by
+    // `X.module.supports?(:f)`, is warned of. None: no such warning.
+    auto setTargetBackends(std::vector<const BackendTable*> targets) -> void {
+        m_targetBackends = std::move(targets);
+    }
+    // A call of the program's own code to a function that cannot work on
+    // `table`'s backend (#856): what `kex --features` lists, and, when not
+    // guarded, what the warning names. `function` is the callee as written
+    // qualified (`Net.Socket.TLS.connect`, `BEAM.lists.reverse`).
+    struct UnsupportedCall {
+        SourceLocation location;
+        std::string caller;
+        std::string module;
+        std::string name;
+        std::string backend;
+        std::string cause;
+        std::string reason;
+        bool guarded = false;
+        bool interop = false;
+        // It answers a Result, examined where it is made (a `match`, a
+        // `let`, `.error?`): Error(UnsupportedBackend) is handled there.
+        bool handled = false;
+    };
+    auto unsupportedCalls(const ast::Program& program, const BackendTable& table) const
+        -> std::vector<UnsupportedCall>;
     // Whether such a `using` is an error (a build) or a warning (an editor,
     // where a dependency may not be fetched yet).
     auto setMissingModuleIsError(bool error) -> void {
@@ -183,6 +211,19 @@ public:
             names.insert(own->second);
         }
         return {names.begin(), names.end()};
+    }
+    // The intrinsics a call to `def` reaches, transitively: what a KexI
+    // export records, and what `X.module` judges a function by (#856).
+    auto reachedIntrinsicsOf(const ast::FunctionDef& def) const -> std::vector<std::string> {
+        const auto found = m_reachedIntrinsics.find(&def);
+        return found == m_reachedIntrinsics.end()
+                   ? std::vector<std::string>{}
+                   : std::vector<std::string>(found->second.begin(), found->second.end());
+    }
+    // What `X.module` answers, for that call: null for any other.
+    auto moduleInfoOf(const ast::MethodCall& call) const -> const ModuleInfo* {
+        const auto found = m_moduleInfos.find(&call);
+        return found == m_moduleInfos.end() ? nullptr : &found->second;
     }
     // The parameters `name` runs, by position: a call is as foul as what it
     // hands them (#142). Nothing is written, so tooling shows it.
@@ -405,6 +446,15 @@ private:
     // The capability module each function is a member of, for those that are.
     std::unordered_map<const ast::FunctionDef*, std::string> m_capabilityOf;
     auto computeCapabilityRequirements(const ast::Program& program) -> void;
+    // The intrinsics each function reaches, transitively (#856), as
+    // ModuleFunctionInfo::intrinsics writes them.
+    std::unordered_map<const ast::FunctionDef*, std::set<std::string>> m_reachedIntrinsics;
+    auto computeReachedIntrinsics(const ast::Program& program) -> void;
+    // What each `X.module` answers, by its call (#857).
+    std::unordered_map<const ast::MethodCall*, ModuleInfo> m_moduleInfos;
+    auto collectModuleInfos(const ast::Program& program) -> void;
+    std::vector<const BackendTable*> m_targetBackends;
+    auto warnUnsupportedCalls(const ast::Program& program) -> void;
     auto checkEffectFlow(const ast::Program& program) -> void;
     // Each function's effect-transparent parameters, by position: the ones
     // it runs (checkEffectFlow).

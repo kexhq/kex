@@ -6,7 +6,7 @@
 # Most failed conversions need no explanation, so +to+ returns an
 # +Optional+. When you need to know where a parse gave up and on what, use
 # +Integer.parse+ or +Float.parse+, which return a +Result+ with a
-# +ParseError+.
+# +NumberParseError+.
 #
 # @param t [Type] the target type
 # @return [A?] the converted value, or +None+

@@ -4,9 +4,9 @@
 # different payloads: `ReadFailed` (the prelude's ReadError, nullary) and
 # `FS.ReadFailed(path, reason)`, `WriteFailed(reason)` and
 # `FS.WriteFailed(path, reason)`, `InvalidUtf8(at)` and
-# `FS.InvalidUtf8(path, at)`. And the prelude's `ParseError<T>` shares its
+# `FS.InvalidUtf8(path, at)`. And the prelude's `NumberParseError<T>` shares its
 # name with `Parsing.ParseError`. BEAM's dispatcher matched each tag at one
-# arity for every type and took the prelude's ParseError for Parsing's, so
+# arity for every type and took the prelude's NumberParseError for Parsing's, so
 # these went to the wrong `message` or to none (kexhq/kex#843).
 
 using Errorable

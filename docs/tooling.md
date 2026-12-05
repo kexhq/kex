@@ -68,6 +68,7 @@ kex -e <code>               # run <code> and exit
 kex --init <file.kex>       # boot the REPL from a file
 kex -U <Module>             # `using Module` first, for -e or the REPL
 kex -C <file.kex>           # run semantic analysis only
+kex --features <file.kex>   # what the program reaches that BEAM lacks (-R: the walker)
 kex -E <file.kex>           # emit Core Erlang (.core) without invoking erlc
 kex -s <file.kex>           # print the file's public signatures
 kex -s                      # list every type and module of the standard library

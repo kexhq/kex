@@ -1900,7 +1900,8 @@ int main() {
             // The checked type also fills in the Ok half, which the value
             // alone cannot know (it only ever holds one side).
             auto out = runBeamRepl("Integer.parse(\"12x\")\n");
-            assertTrue(out.find("Result<Integer, ParseError<Integer>>") != std::string::npos, out);
+            assertTrue(
+                out.find("Result<Integer, NumberParseError<Integer>>") != std::string::npos, out);
             assertTrue(out.find("Tuple") == std::string::npos, out);
         });
 

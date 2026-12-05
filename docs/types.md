@@ -271,12 +271,13 @@ is `Just("ff")`.
 
 `Measure` is the shared representation for every unit family. Time units are
 available directly from the prelude and produce time measures stored
-canonically in seconds:
+canonically as an exact Integer count of nanoseconds (other dimensions hold a
+Float in their base unit):
 
 ```kex
-let elapsed: Measure = 2.5.second
+let elapsed: Duration = 2.5.second
 
-elapsed.canonical                 # 2.5
+elapsed.canonical                 # 2500000000
 elapsed.kind                      # :time
 elapsed.to(String)                # Just("2.5 s")
 ```
@@ -285,9 +286,11 @@ Every `to(String…)` answers `String?`, whatever the receiver: a conversion
 may not apply, and one shape covers them all. Interpolation and printing go
 through `showValue` instead and need no unwrapping: `"took ${elapsed}"`.
 
-`Duration` is a separate elapsed-span concept, used by `Date`, `Time`, and
-`DateTime` (below); a value such as `5.second` is a `Measure`, not a `Duration`.
-The plural spellings build durations: `5.second`, `90.minute`, `2.day`.
+A time measure is a `Duration` (`Measure<Quantity.Time>`), the span `Date`,
+`Time` and `DateTime` take (below): `5.second`, `90.minute`, `2.day`. Every
+timeout takes a Duration or Integer milliseconds: `Task.sleep(500)` and
+`Task.sleep(500.millisecond)` wait as long. A Duration is scaled by a number
+with `*` and `/` (`1.day * 3`) and ordered with `<` and `compare`.
 
 ## Types as values
 

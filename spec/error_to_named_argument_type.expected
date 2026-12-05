@@ -10,6 +10,12 @@ to : Integer -> Type<Rational.Rational> -> Rational.Rational?
 
 to : Measure<A> -> Type<String> -> String?
 
+to : Rational.Rational -> Type<Float> -> Float?
+
+to : Rational.Rational -> Type<Integer> -> Integer?
+
+to : Rational.Rational -> Type<String> -> String?
+
 to : Result<A, B> -> Type<Optional> -> A?
 
 to : Result<A, B> -> Type<String> -> String?
