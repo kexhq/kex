@@ -1,2 +1,2 @@
 before: false
-Error: Mock.FS.File is test-only — Mock.* runs in spec files (*.spec.kex), the REPL, or with --allow-mocks
+Error: spec/mock_gate.kex:13:15: runtime error: Mock.FS.File is test-only — Mock.* runs in spec files (*.spec.kex), the REPL, or with --allow-mocks

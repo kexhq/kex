@@ -3098,6 +3098,19 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
             typeFrame.frames = &m_typeFrames;
         }
     }
+    // A fault that names no place yet takes this expression's, when it is a
+    // call the program wrote (locatedFault).
+    try {
+        return evalNode(expr);
+    } catch (const ProgramError& fault) {
+        if (auto located = locatedFault(fault, expr)) {
+            throw *located;
+        }
+        throw;
+    }
+}
+
+auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
     return std::visit(
         [this, &expr](const auto& node) -> ValuePtr {
             using T = std::decay_t<decltype(node)>;
@@ -7274,6 +7287,55 @@ auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
     return !dynamic_cast<const SandboxViolation*>(&fault) &&
            !dynamic_cast<const EvaluationTimeout*>(&fault) &&
            !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+RuntimeError::RuntimeError(const std::string& msg, SourceLocation loc)
+    : RuntimeError(msg, loc, !isStandardLibrarySource(loc.file)) {}
+
+RuntimeError::RuntimeError(const std::string& msg, SourceLocation loc, bool located)
+    : ProgramError(
+          located ? std::string(loc.file) + ":" + std::to_string(loc.line) + ":" +
+                        std::to_string(loc.column) + ": runtime error: " + msg
+                  : "runtime error: " + msg),
+      m_located(located) {}
+
+// The innermost call the program wrote (in its own source, not the stdlib's)
+// that a fault passes through gives it that call's place, as BEAM does at the
+// same calls (kex_intrinsic_fun:locate):
+// `app.kex:3:5: runtime error: Math.sqrt: undefined result (NaN)`. Only a
+// fault that names no place yet is located; a failed `assert` and what is no
+// fault (a sandbox limit, a process exit) never are. Asked only on the way
+// out of a fault, so a call that does not fail pays nothing.
+auto Evaluator::locatedFault(const ProgramError& fault, const ast::Expr& expr) const
+    -> std::optional<RuntimeError> {
+    if (!rescuableFault(fault) || dynamic_cast<const AssertionFailure*>(&fault)) {
+        return std::nullopt;
+    }
+    if (const auto* runtime = dynamic_cast<const RuntimeError*>(&fault);
+        runtime && runtime->located()) {
+        return std::nullopt;
+    }
+    const bool call = std::visit(
+        [this](const auto& node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, ast::FunctionCall>) {
+                return !testBuiltinCalled(node).has_value();
+            } else {
+                return std::is_same_v<T, ast::MethodCall> ||
+                       std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
+                       std::is_same_v<T, ast::UnaryOp>;
+            }
+        },
+        expr.kind);
+    if (!call || expr.location.line <= 0 || isStandardLibrarySource(expr.location.file)) {
+        return std::nullopt;
+    }
+    std::string_view message = fault.what();
+    constexpr std::string_view unplaced = "runtime error: ";
+    if (message.starts_with(unplaced)) {
+        message.remove_prefix(unplaced.size());
+    }
+    return RuntimeError(std::string(message), expr.location);
 }
 
 auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {

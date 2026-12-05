@@ -152,9 +152,27 @@ Some failures are not values: a division by zero (by an `Integer` or a
 value (`Math.sqrt(-1.0)`). Such a fault ends the program unless `trying`, a
 function's `rescue` or a block's `rescue` takes it. It is rescued like a
 `.try` failure, the same way on both backends, and the reason is a `String`:
-the message the program would otherwise print after `Error:`. A fault an
-operator raises says where it happened; one a library function raises names
-the function:
+the message the program would otherwise print after `Error:`. It always says
+where in the program it happened, in one form:
+
+```
+<file>:<line>:<column>: runtime error: <message>
+```
+
+A fault an operator or a pattern raises names the operator or the `let`
+(`app.kex:4:7: runtime error: division by zero`). One a library function
+raises names the function in its message, and its place is that of the call
+in your program that led to it: the innermost call written in your source
+(not the stdlib's) that the fault passes through, whether it calls the
+library function itself or a function value. A fault inside the stdlib, an
+operator's there included, never names a stdlib file:
+
+```
+app.kex:13:27: runtime error: Math.sqrt: undefined result (NaN)
+app.kex:15:5: runtime error: division by zero   # from Rational.from(1, 0)
+```
+
+A failed `assert` is not given a place: the test that ran it reports it.
 
 ```kex
 let zero() -> Integer = 0
@@ -171,7 +189,7 @@ main do
   trying do
     IO.printLine(Math.sqrt(-1.0))
   rescue
-    reason => IO.printError(reason)   # Math.sqrt: undefined result (NaN)
+    reason => IO.printError(reason)   # app.kex:13:27: runtime error: Math.sqrt: undefined result (NaN)
   end
 end
 ```

@@ -21,10 +21,7 @@ auto Lowering::sourceMatch(std::vector<ExprPtr> subjects, std::vector<MatchClaus
     match.subjects = std::move(subjects);
     match.clauses = std::move(clauses);
     match.guards = GuardExpansion::Source;
-    if (currentLoc) {
-        match.unmatchedAt = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) +
-                            ":" + std::to_string(currentLoc->column) + ": ";
-    }
+    match.unmatchedAt = faultPrefix();
     auto e = std::make_unique<Expr>();
     e->node = std::move(match);
     return e;
