@@ -325,6 +325,48 @@ let render(source: String, context: {String: String}) -> Result<String, Template
   renderParsed(parsed, context)
 end
 
+# Compiles a template into a function that renders HTML, escaping every
+# +<%= %>+ value with +Template.escapeHtml+.
+#
+# The compiler does the work: +source+ must be known while compiling, almost
+# always +Kex.embed(path)+ or a string literal, and the call is replaced by a
+# reference to a new function generated from the template. The function takes
+# the template's +params+, in the order the frontmatter lists them, and
+# returns a +String+; a +Block<String>+ parameter is passed as a block. Its
+# control tags are real Kex, type-checked with the rest of the program. Call
+# it as +Template.html(...)+, with the module written out.
+#
+# @param source [String] the template's full text, known at compile time
+# @return [Any] the generated function, taking the template's parameters
+#
+# @example With views/greet.html.ket holding a one-parameter template
+#   #   ---
+#   #   params: [name]
+#   #   ---
+#   #   Hi <%= name %>!
+#   let greet = Template.html(Kex.embed("views/greet.html.ket"))
+#   greet("<Ada>")   # => "Hi &lt;Ada&gt;!"
+let html(source: String) -> Any = Kex.Intrinsic.Template.html(source)
+
+# Compiles a template into a function that renders plain text, inserting
+# every +<%= %>+ value as is.
+#
+# It works as +Template.html+ does, for output that is not HTML, such as
+# Markdown or a configuration file: +source+ must be known while compiling,
+# and the call is replaced by the function generated from the template.
+#
+# @param source [String] the template's full text, known at compile time
+# @return [Any] the generated function, taking the template's parameters
+#
+# @example With greet.md.ket holding a one-parameter template
+#   #   ---
+#   #   params: [name]
+#   #   ---
+#   #   Hi <%= name %>!
+#   let greet = Template.text(Kex.embed("greet.md.ket"))
+#   greet("<Ada>")   # => "Hi <Ada>!"
+let text(source: String) -> Any = Kex.Intrinsic.Template.text(source)
+
 private do
   # True when `cursor` sits at the very start of the input and that line is
   # exactly `---`: the only place a frontmatter block may open.
