@@ -1,0 +1,22 @@
+# kex: check-only
+# `self` is the server: a slot whose sender waits, called through it, would
+# wait on this very server, and its state's fields are read as `@field`.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot current -> Integer = @count
+
+  async slot reset do
+    new.count = 0
+  end
+
+  foul slot twice -> Integer do
+    self.reset
+    self.current.or(0) + self.count
+  end
+end
+
+let local(counter: Counter) -> Integer = counter.current

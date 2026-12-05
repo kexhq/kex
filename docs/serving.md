@@ -1,7 +1,8 @@
 # Typed Servers with `serving`
 
-`serving` attaches a typed request protocol to a record. `Process.spawn(state)`
-owns that state in a server process and returns a `Server<State>` handle.
+`serving` describes a process: the state it holds and how it handles each
+message. `Process.spawn(state)` starts a process holding that state and
+returns a `Server<State>` handle.
 
 ```kex
 record ShoppingList do
@@ -9,67 +10,146 @@ record ShoppingList do
 end
 
 serving ShoppingList do
-  slot items -> Reply<[String]> = { reply: @items }
+  slot items -> [String] = @items
 
-  slot add(item: String) -> Reply<Integer> do
+  slot add(item: String) -> Integer do
     new.items = [item | @items]
-    return { new, reply: new.items.count }
+    new.items.count
   end
 
-  slot clear -> Void = New { items: [] }
+  async slot clear do
+    new.items = []
+  end
 end
 ```
 
-A slot returning `Reply<T>` is a synchronous call. A slot returning `Void` is
-an asynchronous cast. Calling the slot on a `Server<ShoppingList>` checks its
-name and arguments at compile time:
+A `slot`'s sender waits for the answer, the slot's value; an `async slot`'s
+sender does not wait, and nothing comes back. Calling a slot on a
+`Server<ShoppingList>` checks its name and arguments at compile time:
 
 ```kex
 let groceries = Process.spawn(ShoppingList {})
-groceries.add("coffee")              # Result<Integer, MessageError>
-groceries.clear()                     # enqueued; returns immediately
+groceries.add("coffee")              # Integer or! MessageError
+groceries.clear                      # sent; returns at once
 ```
 
-Calls are foul because they send and wait. Casts are foul because they send.
-Mailbox ordering guarantees that a following call observes a preceding cast
-sent by the same process.
+Sending is foul, whether the sender waits or not. Mailbox ordering guarantees
+that a message a process waits on sees the effect of an `async slot` message
+the same process sent before it.
 
-## Slot signatures are not duplicated
+## What a slot is
 
-The inline declaration is sufficient:
+| Declared | The sender | The slot ends with |
+|---|---|---|
+| `slot f -> T` | waits; gets `T or! MessageError` | its answer, a `T` |
+| `slot f -> Void` | waits until the message is handled | anything |
+| `slot f -> Reply<T>` | waits; gets `T or! MessageError` | `Answer(value)`, `Deferred` or `Conclude(value)` |
+| `async slot f` | does not wait | anything; nothing comes back |
+| `async slot f -> Async` | does not wait | `Doing`, or `Done` to stop the server |
+
+A slot whose sender waits always declares `->`; an `async slot` declares none,
+or `-> Async`. The slot's value is checked on every exit, the last expression
+and every `return`, by the rules every function's result follows.
+
+## The next state: `new`
+
+In every slot `new` is defined, like `this`: it starts as a copy of `this`, and
+whatever it holds when the slot ends, on whichever exit, becomes the server's
+next state. A slot that never assigns it leaves the state unchanged. `@field`
+always reads the state the message arrived with.
 
 ```kex
-slot items -> Reply<[String]> = { reply: @items }
+slot add(item: String) -> Integer do
+  new.items = [item | @items]       # one field
+  new.items.count
+end
+
+async slot restart do
+  new = New { items: [] }           # the whole state
+end
 ```
 
-For multi-clause slots, a separate annotation may be clearer:
+A slot left by a failing `.try` answers its `Error` and keeps the state the
+message arrived with.
+
+## Implicit names
+
+| Name | Where | What |
+|---|---|---|
+| `this`, `@field` | every slot | the state the message arrived with |
+| `new` | every slot | the next state |
+| `self` | every slot | the server's own handle, `Server<This>` |
+| `sender` | a `-> Reply<T>` slot | the waiting sender, a `Sender<T>` |
+
+`self` is the process, not the state: `self.items` is an error that points to
+`@items`. A slot may send its own `async slot`s through `self`; waiting on one
+of its own `slot`s would wait on itself, and the checker refuses it.
+
+## Answering later and stopping
+
+A `-> Reply<T>` slot says on every path whether it answers now
+(`Answer(value)`), later (`Deferred`), or answers and stops the server
+(`Conclude(value)`). `sender` is an ordinary value: it can be kept in the
+state, handed to a `Task` or sent to another process, and answered with
+`sender.answer(value)`, which is `foul`.
 
 ```kex
-apply ::> Command -> Reply<Integer>
-slot apply(Increment(by)) = { reply: @count + by }
-slot apply(Current) = { reply: @count }
+slot pop -> Reply<Job> do
+  match @jobs do
+    [job | rest] => do
+      new.jobs = rest
+      Answer(job)
+    end
+    [] => do
+      new.waiting = @waiting.push(sender)
+      Deferred
+    end
+  end
+end
+
+foul async slot push(job: Job) do
+  match @waiting do
+    [waiter | rest] => do
+      waiter.answer(job)
+      new.waiting = rest
+    end
+    [] => new.jobs = @jobs.push(job)
+  end
+end
 ```
 
-The annotation is optional. If both forms state a return type, they must agree.
-Call annotations use `::>` because the handler has a typed caller reference;
-cast annotations use `:>` and cannot access `from`.
+An `async slot` that may stop the server declares `-> Async` and ends with
+`Done`; `Doing` keeps it running. A slot whose result is neither `Reply<T>`
+nor `Async` never stops the server.
 
-## State and stop transitions
+## Declarations
 
-Slot results describe state and reply together:
+A slot with one body carries its types in its `slot` line. A slot written as
+several clauses takes one declaration above them, with `::>`: an implicit
+`This` receiver plus the slot's implicit names. Whether the clauses are `slot`
+or `async slot`, `let` or `foul`, is written on the clauses, and they agree.
 
-- `{ reply: value }` replies without changing state.
-- `{ new, reply: value }` installs the implicit updated record and replies.
-- `{ new }` installs state without an immediate reply.
-- adding `stop: reason` terminates after the transition; a call reply is sent
-  before termination.
+```kex
+apply ::> Command -> Integer
+slot apply(Increment(by)) = @count + by
+slot apply(Current) = @count
 
-The `new` and `New` forms are the ordinary functional record-update operations
-described in [Records and Functional Updates](records-and-updates.md).
+signal ::> Signal                  # an async slot's declaration has no `->`
+async slot signal(Reset) do
+  new = New { count: 0 }
+end
+async slot signal(Bump) do
+  new.count = @count + 1
+end
+```
+
+A `let` in a `serving` block is a pure function of `this`, as in a `make`: it
+runs in the caller's process and is never sent to the server. A slot is never
+called on a state value, only on the `Server`.
 
 ## Timeouts
 
-Calls use the first applicable timeout:
+A message a sender waits on uses the first applicable timeout:
 
 1. a per-call `within:` argument;
 2. the immutable handle returned by `server.within(milliseconds)`;
@@ -78,41 +158,26 @@ Calls use the first applicable timeout:
 ```kex
 groceries.add("coffee", within: 10_000)
 let patient = groceries.within(30_000)
-patient.items()
+patient.items
 ```
 
 Timeouts return `Error(MessageError.Timeout)`, a server that is gone
 `Error(MessageError.NoProcess)`, and one that crashed while handling the
 message `Error(MessageError.ServerCrashed)`: the cases of `MessageError`,
-always written with their type.
-
-## Deferred replies
-
-A foul call slot may capture its implicit `from : From<T>` and reply later:
-
-```kex
-foul slot lookup(key: String) -> Reply<Value> do
-  Task.start { from.reply(load(key)) }
-  return { new }
-end
-```
-
-`from` contains both the caller pid and the unique call reference. This keeps
-multiple outstanding calls distinct. A call slot returning without `reply:`
-must use `from`; casts have no caller and cannot use it.
+always written with their type. An `async slot` takes no `within:`.
 
 ## Hot code reload
 
 A server keeps running across a reload of the module that implements it:
 
-- **Changed slots.** A slot's new body takes effect on the next request,
-  because every request is dispatched to the currently loaded module.
+- **Changed slots.** A slot's new body takes effect on the next message,
+  because every message is dispatched to the currently loaded module.
 - **New slots.** A slot the new version adds can be called on a server that
   was started before the slot existed.
 - **Changed state record.** If the state record's fields changed, the live
-  state is rebuilt in the new layout by field name before the next request.
+  state is rebuilt in the new layout by field name before the next message.
   A kept field keeps its value, and a new field takes its declared default.
-  A new field without a default cannot be filled in, so that request fails.
+  A new field without a default cannot be filled in, so that message fails.
 - **The `upgrade` hook.** If the serving block declares an `upgrade` function,
   it runs once on the rebuilt state, for anything a default cannot express.
   This is the `code_change/3` of a hand-written gen_server, and OTP's
@@ -125,9 +190,9 @@ record Counter do
 end
 
 serving Counter do
-  slot bump -> Reply<Integer> do
+  slot bump -> Integer do
     new.n = @n + @step
-    return { new, reply: new.n }
+    new.n
   end
 
   # Runs once, on each live server, after this version is loaded.
@@ -137,10 +202,20 @@ end
 
 ## Erlang and Elixir interoperability
 
-On BEAM, a Kex server is an OTP `gen_server`. Slots use ordinary tuple request
-terms, so foreign callers can send `{add, <<"coffee">>}` with
-`gen_server:call/2` or the atom `clear` with `gen_server:cast/2`. Only declared
-slots are exposed; ordinary helper functions are not request handlers.
+On BEAM, a Kex server is an OTP `gen_server`, and a message is an ordinary
+tuple of the slot's name and arguments. A foreign process sends
+`{add, <<"coffee">>}` with `gen_server:call/2` to a `slot`, and the atom
+`clear` with `gen_server:cast/2` to an `async slot`; a slot without arguments
+is its bare name. The answer to a call is the slot's answer as is: `T` for a
+`-> T` slot, and the `T` inside `Answer` or `Conclude` for a `-> Reply<T>` one.
+Only slots are exposed; `let` helpers are not message handlers.
 
-The original design plan, with its rationale and rejected alternatives, was
-`docs/serving-plan.md`; it remains in the git history.
+| Kex | OTP |
+|---|---|
+| `slot` → its value | `handle_call` → `{reply, Value, New}` |
+| `Deferred`, `sender.answer(v)` | `{noreply, New}`, `gen_server:reply(From, V)` |
+| `Conclude(v)` | `{stop, normal, V, New}` |
+| `async slot` | `handle_cast` → `{noreply, New}` |
+| `Done` | `{stop, normal, New}` |
+
+The design and its decisions are in kexhq/kex#1023.

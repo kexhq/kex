@@ -1,0 +1,14 @@
+# kex: check-only
+# A slot is declared with `::>`; `:>` declares a function of the state.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  bump :> Integer -> Integer
+  slot bump(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+end

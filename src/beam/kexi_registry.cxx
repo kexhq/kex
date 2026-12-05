@@ -948,14 +948,21 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                         auto& signature = remote.signature;
                         signature.params.front() =
                             kex::semantic::Type::named("Server", {signature.params.front()});
+                        // A slot whose sender waits answers `T or! MessageError`,
+                        // `T` being what it answers (`Reply<T>`'s `T`); an
+                        // `async slot` returns at once.
                         const auto* reply =
                             std::get_if<kex::semantic::NamedType>(&signature.result->kind);
-                        signature.result =
+                        const auto answer =
                             reply && reply->name == "Reply" && reply->typeArgs.size() == 1
-                                ? kex::semantic::Type::named(
-                                      "Result", {reply->typeArgs.front(),
-                                                 kex::semantic::Type::named("MessageError")})
-                                : kex::semantic::Type::voidType();
+                                ? reply->typeArgs.front()
+                                : signature.result;
+                        signature.result =
+                            receiver.asyncSlot
+                                ? kex::semantic::Type::voidType()
+                                : kex::semantic::Type::named(
+                                      "Result",
+                                      {answer, kex::semantic::Type::named("MessageError")});
                         signature.isFoul = true;
                         remote.remoteSlot = true;
                         interfaces.receiverFunctions[receiver.name].push_back(std::move(remote));

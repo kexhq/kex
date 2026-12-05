@@ -280,6 +280,17 @@ struct Lowering {
     // names are not globally unique, so `this.field` must select the layout
     // owned by this type rather than the first same-named field in the file.
     std::string currentMakeType;
+    // The `serving` block whose functions are being lowered, for a slot's `::>`
+    // declaration; null elsewhere.
+    const ast::MakeDef* currentServing = nullptr;
+    // While a slot's body is lowered: its exit tag (`kex_slot`, `kex_reply`,
+    // `kex_async`, `kex_async_stop`), the statement list whose last statement
+    // leaves the slot, and what that statement's value becomes there. Every
+    // exit leaves as {Tag, Value, New}, New being `new` as it is at that exit
+    // (kex_intrinsic_process:slot_result).
+    std::string slotExitTag;
+    const std::vector<ast::ExprPtr>* slotTailBody = nullptr;
+    std::function<ExprPtr(ExprPtr)> slotTail;
     // Loaded external modules from KexI registry (/load).
     const ExternalModules* externalModules = nullptr;
     // Lowering the prelude itself: its `to` conversions are what other
@@ -706,8 +717,10 @@ struct Lowering {
         -> std::vector<std::pair<std::string, std::string>>;
     // A statement with its nested assignments hoisted, followed by `rest`
     // (null when it is the last statement, whose value it then is).
-    auto lowerStatementThen(const ast::ExprPtr& statement, const std::function<ExprPtr()>& rest)
-        -> ExprPtr;
+    auto lowerStatementThen(
+        const ast::ExprPtr& statement,
+        const std::function<ExprPtr()>& rest,
+        const std::function<ExprPtr(ExprPtr)>& finish = {}) -> ExprPtr;
     std::unordered_map<const ast::AssignExpr*, std::string> hoistedAssignments;
     // A statement passing a block that reassigns variables of the code around
     // it, threaded through `kex_intrinsic_fun:threadState` (lowering_body).
@@ -782,6 +795,18 @@ struct Lowering {
     // body's result `T?` or `T or! E` from a failing `.try` (`last` is the
     // body's last expression); `body` itself anywhere else.
     auto wrapSuccess(ExprPtr body, const ast::Expr* last) -> ExprPtr;
+    // A slot's exit: {Tag, Value, New}. And a `return`'s value, which is one
+    // when a slot is being lowered.
+    auto slotExit(ExprPtr value) -> ExprPtr;
+    auto lowerSlotClause(const ast::FunctionDef& slot, const ast::FunctionClause& clause)
+        -> ExprPtr;
+    auto slotReturn(ExprPtr value) -> ExprPtr;
+    // The last statement of a slot's body, `if` or `match`: each branch leaves
+    // the slot itself, so `new` needs no merging after it. Null for any other.
+    auto lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr;
+    // A statement list, or one arm expression, ending the slot.
+    auto lowerSlotTailBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr;
+    auto lowerSlotTailArm(const ast::ExprPtr& arm) -> ExprPtr;
 
     // ---- Function / program ----------------------------------------------
     auto lowerParam(const ast::Param& p) -> PatternPtr;

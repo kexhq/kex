@@ -1,0 +1,16 @@
+spec/error_serving_declarations.kex:11:3: [KEXET-0546]: Error, `total ::>` declares a slot, but `total` has no slot clauses: declare a function with `:>`
+   |
+11 |   total ::> Integer
+   |   ^^^^^^^^^^^^^^^^^
+spec/error_serving_declarations.kex:18:3: [KEXET-0547]: Error, the clauses of slot `apply` disagree: all of them are `slot`, or all `async slot`
+   |
+18 |   async slot apply(Current) do
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_declarations.kex:22:3: [KEXET-0548]: Error, slot `read` has several clauses: declare it once with `read ::> ...`
+   |
+22 |   slot read(0) -> Integer = 0
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_declarations.kex:18:3: [KEXET-0127]: Error, `apply` declared to return Integer but body returns Void
+   |
+18 |   async slot apply(Current) do
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

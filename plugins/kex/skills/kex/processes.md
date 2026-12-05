@@ -1,10 +1,10 @@
 # Processes in Kex
 
 State that outlives a call belongs to a process. Declare a record for the
-state and a `serving` block for what the process answers; `Process.spawn`
-starts it and returns a handle on which each slot is called like a function.
-Coming from Elixir or Erlang: this is a GenServer, and the table further down
-maps one onto the other.
+state and a `serving` block for the messages the process handles;
+`Process.spawn` starts it and returns a handle on which each slot is called
+like a function. Coming from Elixir or Erlang: this is a GenServer, and the
+table further down maps one onto the other.
 
 ```kex
 record Counter do
@@ -12,16 +12,20 @@ record Counter do
 end
 
 serving Counter do
-  # Reply<T>: the caller waits for an answer.
-  slot current -> Reply<Integer> = { reply: @count }
+  # `slot`: the sender waits for the answer, the slot's value.
+  slot current -> Integer = @count
 
-  slot add(by: Integer) -> Reply<Integer> do
+  # `new` starts as a copy of the state; what it holds when the slot ends
+  # becomes the next state.
+  slot add(by: Integer) -> Integer do
     new.count = @count + by
-    return { new, reply: new.count }
+    new.count
   end
 
-  # Void: the caller sends and moves on.
-  slot reset -> Void = New { count: 0 }
+  # `async slot`: the sender does not wait, and nothing comes back.
+  async slot reset do
+    new = New { count: 0 }
+  end
 end
 
 main do
@@ -40,24 +44,24 @@ A `serving` block is a GenServer: on the BEAM it compiles to an OTP
 `gen_server`, and Erlang or Elixir code can call it as one. What changes is
 that the protocol is declared and checked. There are no message tuples to
 keep in step with the callbacks, and no separate client functions to write:
-each `slot` is both the callback and the function a caller uses.
+each `slot` is both the callback and the function a sender uses.
 
 | GenServer | Kex |
 |-----------|-----|
 | `use GenServer` in a module | `serving Counter do` on a record |
 | the state | the record: `@count`, `this` |
 | `GenServer.start(Counter, state)` | `Process.spawn(Counter {})` |
-| `handle_call` plus its client function | `slot name(args) -> Reply<T>` |
-| `handle_cast` plus its client function | `slot name(args) -> Void` |
+| `handle_call` plus its client function | `slot name(args) -> T` |
+| `handle_cast` plus its client function | `async slot name(args)` |
 | `GenServer.call(pid, {:add, 2})` | `counter.add(2)`, answering `T or! MessageError` |
 | `GenServer.cast(pid, :reset)` | `counter.reset` |
-| `{:reply, value, state}` | `{ reply: value }` |
-| `{:reply, value, new_state}` | `{ new, reply: value }` |
-| `{:noreply, new_state}` | `New { ... }`, or `new` after assigning fields |
-| `{:stop, :normal, value, state}` | `{ stop: :normal, reply: value }` |
+| `{:reply, value, new_state}` | the slot's value, with `new` as the next state |
+| `{:noreply, new_state}` in `handle_cast` | an `async slot` assigning `new` |
+| `{:noreply, new_state}` in `handle_call`, then `GenServer.reply(from, value)` | `-> Reply<T>`: `Deferred`, then `sender.answer(value)` |
+| `{:stop, :normal, value, state}` | `-> Reply<T>`: `Conclude(value)` |
+| `{:stop, :normal, state}` in `handle_cast` | `async slot … -> Async`: `Done` |
 | a call's timeout argument | `counter.add(2, within: 1000)` or `within: 1.second` |
 | an exit on timeout or a dead server | `Error(MessageError.Timeout)`, `Error(MessageError.NoProcess)`, `Error(MessageError.ServerCrashed)` |
-| `GenServer.reply(from, value)` later | `from.reply(value)` in a `foul slot` |
 
 ```kex
 record Counter do
@@ -65,16 +69,19 @@ record Counter do
 end
 
 serving Counter do
-  slot current -> Reply<Integer> = { reply: @count }
+  slot current -> Integer = @count
 
-  slot add(by: Integer) -> Reply<Integer> do
+  slot add(by: Integer) -> Integer do
     new.count = @count + by
-    return { new, reply: new.count }
+    new.count
   end
 
-  slot reset -> Void = New { count: 0 }
+  async slot reset do
+    new = New { count: 0 }
+  end
 
-  slot finish -> Reply<Integer> = { stop: :normal, reply: @count }
+  # `Conclude(value)` answers the sender, then the server stops.
+  slot finish -> Reply<Integer> = Conclude(@count)
 end
 
 main do
@@ -92,10 +99,10 @@ end
 
 ## A slot that can refuse
 
-A server that validates answers a result, so its caller sees two layers: the
-call itself may fail (`MessageError`), and the request may be refused. Keep the
-decision in a `make` function that answers the next state or the reason, and
-let the slot wrap it:
+A server that validates answers a result, so its sender sees two layers: the
+message itself may fail (`MessageError`), and the request may be refused.
+Keep the decision in a `make` function that answers the next state or the
+reason, and let the slot act on it:
 
 ```kex
 type BankError = Insufficient(Integer) | Frozen
@@ -122,21 +129,27 @@ make Account do
 end
 
 serving Account do
-  # A slot that can refuse answers a result. In a `match` arm the answer needs
-  # `return`: without it the braces are read as an ordinary map.
-  slot withdraw(amount: Integer) -> Reply<Integer or! BankError> do
+  # A slot that can refuse answers a result. Every exit is checked against
+  # it, and `new` is installed whichever one is taken.
+  slot withdraw(amount: Integer) -> Integer or! BankError do
     match this.withdrawn(amount) do
-      Ok(account)  => return { new: account, reply: Ok(account.balance) }
-      Error(error) => return { reply: Error(error) }
+      Ok(account) => do
+        new = account
+        Ok(account.balance)
+      end
+      Error(error) => Error(error)
     end
   end
 
-  slot deposit(amount: Integer) -> Reply<Integer> do
+  slot deposit(amount: Integer) -> Integer do
     let (account, total) = this.deposited(amount)
-    return { new: account, reply: total }
+    new = account
+    total
   end
 
-  slot freeze -> Void = New { frozen?: true }
+  async slot freeze do
+    new.frozen? = true
+  end
 end
 
 # A parameter list too long for the line breaks one parameter per line.
@@ -145,7 +158,8 @@ foul transfer(
   to: Server<Account>,
   amount: Integer
 ) -> String do
-  # The caller sees two layers: the call may fail, and so may the withdrawal.
+  # The sender sees two layers: the message may fail, and so may the
+  # withdrawal.
   match from.withdraw(amount) do
     Ok(Ok(left))                => do
       to.deposit(amount)
@@ -168,16 +182,66 @@ main do
 end
 ```
 
+## Answering later: `Reply<T>` and `sender`
+
+A slot that cannot always answer at once declares `-> Reply<T>` and says on
+every path which it does: `Answer(value)` now, `Deferred` for later, or
+`Conclude(value)` to answer and then stop. In such a slot `sender` is the
+sender waiting for the answer: an ordinary value it may keep in its state,
+and answer with `sender.answer(value)` when it can. Answering is an effect, so
+the slot that does it is `foul`; keeping the sender is not.
+
+```kex
+record Fork do
+  taken?  : Bool           = false
+  waiting : [Sender<Bool>] = []
+end
+
+serving Fork do
+  slot pickUp -> Reply<Bool> do
+    if @taken?
+      new.waiting = @waiting.push(sender)
+      return Deferred
+    end
+    new.taken? = true
+    Answer(true)
+  end
+
+  foul async slot putDown do
+    match @waiting do
+      [] => new.taken? = false
+      [waiter | rest] => do
+        waiter.answer(true)
+        new.waiting = rest
+      end
+    end
+  end
+end
+
+main do
+  let fork = Process.spawn(Fork {})
+  IO.printLine(fork.pickUp.or(false))
+  let second = Task.start { fork.pickUp }
+  fork.putDown
+  IO.printLine(second.await(1000))
+end
+```
+
+The sender still sees `Bool or! MessageError`: whether a slot answers now or
+later is the slot's business.
+
 ## Slots with several clauses, and `::>`
 
 A slot with one body carries its types in the `slot` line, as a function does
 in its `let`. A slot written as several pattern-matching clauses takes a
-declaration above them, and `serving` has a separator of its own for it:
+declaration above them, with `::>`: the slot counterpart of a `make`'s `:>`.
+It implies the receiver and the slot's own names (`new`, `self`, `sender`).
+Whether the clauses are `slot` or `async slot`, `let` or `foul`, is written on
+the clauses, never on the declaration, and all of them agree.
 
-- `name ::> Args -> Reply<T>` declares a call. Both the receiver and the
-  caller, `from`, are implied.
-- `name :> Args -> Void` declares a cast. Only the receiver is implied, as in
-  a `make`; nobody is waiting, so there is no `from`.
+- `name ::> Args -> T` declares a slot whose sender waits for a `T`.
+- `name ::> Args` declares an `async slot`: no `->`, since nothing is
+  answered.
 
 ```kex
 type Command = Increment(Integer) | Current
@@ -189,18 +253,20 @@ record Tally do
 end
 
 serving Tally do
-  # A call: `::>`.
-  apply ::> Command -> Reply<Integer>
+  apply ::> Command -> Integer
   slot apply(Increment(by)) do
     new.count = @count + by
-    return { new, reply: new.count }
+    new.count
   end
-  slot apply(Current) = { reply: @count }
+  slot apply(Current) = @count
 
-  # A cast: `:>`.
-  signal :> Signal -> Void
-  slot signal(Reset) = New { count: 0 }
-  slot signal(Bump)  = New { count: @count + 1 }
+  signal ::> Signal
+  async slot signal(Reset) do
+    new = New { count: 0 }
+  end
+  async slot signal(Bump) do
+    new.count = @count + 1
+  end
 end
 
 main do
@@ -217,6 +283,8 @@ end
 
 A record can have both. The `make` holds the logic as plain functions, which
 can be called and tested without a process; the `serving` block calls them.
+A `let` in a `serving` block is such a function too: pure, run in the
+caller's process, never a message.
 
 ```kex
 record Account do
@@ -238,20 +306,24 @@ make Account do
   let rich? -> Bool = @balance > 100
 end
 
-# `serving`: what a process holding an Account answers. The same names work:
+# `serving`: what a process holding an Account handles. The same names work:
 # `@balance`, `this`, `New`, `new`, and the functions from the `make` above.
 serving Account do
-  slot balance -> Reply<Integer> = { reply: @balance }
+  let fee(amount: Integer) -> Integer = amount / 100
 
-  slot deposit(amount: Integer) -> Reply<Integer> do
-    let updated = this.deposited(amount)
-    return { new: updated, reply: updated.balance }
+  slot balance -> Integer = @balance
+
+  slot deposit(amount: Integer) -> Integer do
+    new = this.deposited(amount - fee(amount))
+    new.balance
   end
 
-  slot rename(owner: String) -> Void = New { owner: owner }
+  async slot rename(owner: String) do
+    new.owner = owner
+  end
 
   # A slot and a function on the same record cannot share a name.
-  slot wealthy? -> Reply<Bool> = { reply: this.rich? }
+  slot wealthy? -> Bool = this.rich?
 end
 
 main do
@@ -268,36 +340,41 @@ end
 
 ## Rules
 
-- A slot's return type is its protocol: `Reply<T>` for a call that answers
-  (`handle_call`), `Void` for a message nobody waits on (`handle_cast`).
-- The braces are a slot's answer only where the slot ends: after `=`, as the
-  last expression of its body, or after `return`. In a `match` arm or an `if`
-  branch write `return { ... }`; without it the braces are an ordinary map
-  and the checker reports a type mismatch.
-- Never build the answer as a record (`Reply { new: ..., reply: ... }`) and
-  never have a helper function return one: a `make` function answers the
-  next state, and the slot writes the braces itself.
-- A slot that can refuse is `Reply<T or! E>`, and its caller gets
-  `(T or! E) or! MessageError`: match `Ok(Ok(value))`, `Ok(Error(reason))` and
-  `Error(_)`.
-- Match a failed call as `Error(_)` unless the reason matters.
-- A slot answers with one of: `{ reply: value }` to answer and keep the state,
-  `{ new, reply: value }` to install the changed state and answer, or the new
-  record itself (`New { ... }`, or `new` after assigning its fields) to change
-  state without answering. Adding `stop: :normal` ends the process.
-- Inside a slot `@count` reads the current state and `new.count = ...` sets a
-  field on the copy that becomes the next state. `this`, `This` and
-  `New { ... }` mean what they mean in a `make`.
+- A `slot`'s sender waits: declare what it answers, `-> T`, and `-> Void`
+  when it answers nothing but the sender should know the message was
+  handled. An `async slot`'s sender does not wait, and it has no result type.
+- The slot's value is its answer, on every exit: the last expression and
+  every `return`, checked as any function's are.
+- `new` is the next state. It starts as a copy of `this`; assign its fields
+  (`new.count = ...`) or all of it (`new = New { ... }`), and whatever it
+  holds when the slot ends is installed, on every exit. A slot that never
+  assigns it leaves the state as it was.
+- `@count` always reads the state the message arrived with, also after
+  `new.count` has been assigned.
+- A slot that may answer later or stop the server says so: `-> Reply<T>`
+  with `Answer(value)`, `Deferred` or `Conclude(value)`, and `sender` to
+  answer later. An `async slot` that may stop it declares `-> Async` and
+  ends with `Doing` or `Done`. A slot without these never stops it.
+- A slot that can refuse answers `T or! E`, and its sender gets
+  `(T or! E) or! MessageError`: match `Ok(Ok(value))`, `Ok(Error(reason))`
+  and `Error(_)`.
+- Match a failed message as `Error(_)` unless the reason matters.
+- `self` is the server's own handle, `Server<This>`: the process, not the
+  state. Read a field as `@count`, never `self.count`. Through `self` a slot
+  may send its own `async slot`s, but never wait on its own `slot`s.
+- A slot is a message: call it on the `Server`, never on a state value. Put
+  logic the slots share in a `make` or a `let` in the `serving` block.
+- `foul` marks a slot that acts on the world: answering a stored sender,
+  writing, printing. Keeping a sender in the state is not an effect.
 - A slot and a function in a `make` for the same record cannot share a name.
-- Do not put a declaration above a slot that has one body. For a slot with
-  several clauses, declare it with `::>` when it answers `Reply<T>` and `:>`
-  when it answers `Void`.
-- A call to a `Reply<T>` slot answers `T or! MessageError`, because the process
+- Do not put a declaration above a slot that has one body. A slot with
+  several clauses is declared once with `::>`, and its clauses agree.
+- A message to a `slot` answers `T or! MessageError`, because the process
   may be gone or slow: finish it with `.or(default)`, `.try` or `match`. A
-  call waits five seconds unless told otherwise: `counter.add(2, within: 1000)`
-  for one call, `counter.within(30000)` for a handle that always waits longer.
-  A timeout is Integer milliseconds or a Duration: `within: 1.second`,
-  `counter.within(30.second)`.
+  sender waits five seconds unless told otherwise: `counter.add(2, within:
+  1000)` for one message, `counter.within(30000)` for a handle that always
+  waits longer. A timeout is Integer milliseconds or a Duration:
+  `within: 1.second`, `counter.within(30.second)`.
 - Calling a slot is an effect: only `main` and `foul` functions may do it.
 - Prefer `serving` to hand-written `send` and `receive`. `kex -s Process`
   lists the lower-level functions.

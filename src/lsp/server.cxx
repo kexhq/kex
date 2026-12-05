@@ -4429,59 +4429,6 @@ private:
             }
             if (brace != std::string::npos && keyPosition) {
                 const auto written = text.substr(brace + 1, cursor - brace - 1);
-                size_t first = 0;
-                while (first < written.size() &&
-                       std::isspace(static_cast<unsigned char>(written[first]))) {
-                    ++first;
-                }
-                size_t beforeBrace = brace;
-                while (beforeBrace &&
-                       std::isspace(static_cast<unsigned char>(text[beforeBrace - 1]))) {
-                    --beforeBrace;
-                }
-                const auto currentLine = text.rfind('\n', brace);
-                const auto returnStart = text.rfind("return", brace);
-                const bool emptyServingReturn =
-                    first == written.size() && returnStart != std::string::npos &&
-                    (currentLine == std::string::npos || returnStart > currentLine) &&
-                    text.rfind("serving ", brace) != std::string::npos;
-                const bool servingTransition =
-                    emptyServingReturn ||
-                    (written.compare(first, 3, "new") == 0 &&
-                     (first + 3 == written.size() ||
-                      std::isspace(static_cast<unsigned char>(written[first + 3])) ||
-                      written[first + 3] == ','));
-                if (servingTransition) {
-                    ::lsp::Array<::lsp::CompletionItem> fields;
-                    if (written.find("new") == std::string::npos) {
-                        fields.push_back({
-                            .label = "new",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "new : updated serving state",
-                            .filterText = "new",
-                            .insertText = "new, ",
-                        });
-                    }
-                    if (written.find("reply:") == std::string::npos) {
-                        fields.push_back({
-                            .label = "reply",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "reply : slot reply value",
-                            .filterText = "reply",
-                            .insertText = "reply: ",
-                        });
-                    }
-                    if (written.find("stop:") == std::string::npos) {
-                        fields.push_back({
-                            .label = "stop",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "stop : ProcessExitReason",
-                            .filterText = "stop",
-                            .insertText = "stop: ",
-                        });
-                    }
-                    return fields;
-                }
                 size_t end = brace;
                 while (end && std::isspace(static_cast<unsigned char>(text[end - 1]))) {
                     --end;
@@ -5101,14 +5048,13 @@ private:
         }
         if (replyContract) {
             const auto& [payload, state] = *replyContract;
-            replyContractDetail = "record Reply<" + payload + "> do\n" + "  reply : " + payload +
-                                  "\n" + "  new : " + state + "?\n" +
-                                  "  stop : ProcessExitReason?\n" + "end";
-            replyContractDocumentation = "`reply` is required for an immediate call response. "
-                                         "It may be omitted only when the slot sends a deferred "
-                                         "response with `from.reply(...)`. `new` installs the "
-                                         "updated serving state; `stop` terminates the server "
-                                         "after the transition.";
+            (void)state;
+            replyContractDetail = "type Reply<" + payload + "> = Answer(" + payload +
+                                  ") | Deferred | Conclude(" + payload + ")";
+            replyContractDocumentation =
+                "`Answer(value)` answers the sender now. `Deferred` answers later, through "
+                "`sender.answer(value)`. `Conclude(value)` answers and then stops the server. "
+                "The slot's `new` becomes the next state either way.";
         }
         // A local, as the checker bound it: a use names its binding, and a binding
         // is its own. By name, a text search for the nearest definition before
