@@ -81,7 +81,7 @@ let patient = groceries.within(30_000)
 patient.items()
 ```
 
-Timeouts return `Error(Timeout)`; stopped or failed servers use the other
+Timeouts return `Error(CallError.Timeout)`; stopped or failed servers use the other
 `CallError` cases.
 
 ## Deferred replies

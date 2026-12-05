@@ -8,8 +8,6 @@ map : Range<A> -> (A -> B) -> [B]
 
 map : Result<A, B> -> (A -> C) -> Result<C, B>
 
-map : Stream<A> -> (A -> B) -> Stream<B>
-
 map : String -> (Char -> A) -> [A]
 
 map : [A] -> (A -> B) -> [B]
@@ -30,8 +28,6 @@ map : Range<A> -> (A -> B) -> [B]
 
 map : Result<A, B> -> (A -> C) -> Result<C, B>
 
-map : Stream<A> -> (A -> B) -> Stream<B>
-
 map : String -> (Char -> A) -> [A]
 
 map : [A] -> (A -> B) -> [B]
@@ -51,8 +47,6 @@ map : Feed<A> -> (A -> B) -> Feed<B>
 map : Range<A> -> (A -> B) -> [B]
 
 map : Result<A, B> -> (A -> C) -> Result<C, B>
-
-map : Stream<A> -> (A -> B) -> Stream<B>
 
 map : String -> (Char -> A) -> [A]
 

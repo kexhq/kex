@@ -1,5 +1,7 @@
 # Intersection-type example. See docs/intersections-spec.md.
 
+using DateTime
+
 trait Timestamped do
   timestamp :> DateTime
 end

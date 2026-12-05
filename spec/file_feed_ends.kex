@@ -5,6 +5,7 @@
 # walks forward rather than answering the same lines again.
 
 using FS
+using Stream
 
 main do
   let path = "/tmp/kex_spec_file_feed_ends.txt"

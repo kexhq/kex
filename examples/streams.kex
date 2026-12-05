@@ -1,6 +1,7 @@
 # Streams (pure, lazy) and Feeds (foul, stateful)
 
 using FS
+using Stream
 
 # Pure streams — infinite lazy sequences
 let naturals = Stream.from(0) { |n| n + 1 }

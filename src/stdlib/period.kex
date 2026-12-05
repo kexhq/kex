@@ -1,3 +1,5 @@
+module Period
+
 # Calendar spans such as +1.month+ and +2.year+, whose length depends on the
 # date they are added to. Elapsed time is a +Duration+, in duration.kex.
 
@@ -24,91 +26,61 @@ record Period do
   days : Integer
 end
 
-# The calendar spans +1.month+ and +2.year+ on +Integer+.
+# Returns the empty span.
 #
-# These return a +Period+. The fixed time units (+5.second+, +90.minute+,
-# +2.week+) return a +Duration+ and live in units.kex; +4.week+ is always 28
-# days.
-make Integer do
-  # Returns a +Period+ of this many calendar months.
-  #
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   (Date.of(2026, 7, 30).try + 1.month).iso   # => "2026-08-30"
-  #
-  # @example The calendar clamps a day that does not exist
-  #   (Date.of(2026, 1, 31).try + 1.month).iso   # => "2026-02-28"
-  let month -> Period = Period { years: 0, months: this, days: 0 }
+# @return [Period] the zero span
+#
+# @example
+#   Period.zero().iso     # => "P0D"
+#   Period.zero().zero?   # => true
+let zero() -> Period = Period { years: 0, months: 0, days: 0 }
 
-  # Returns a +Period+ of this many calendar years.
-  #
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   (Date.of(2024, 2, 29).try + 1.year).iso   # => "2025-02-28"
-  let year -> Period = Period { years: this, months: 0, days: 0 }
-end
+# Returns a span of the given years, months and days.
+#
+# @param years [Integer] whole years
+# @param months [Integer] whole months
+# @param days [Integer] whole days
+# @return [Period] the calendar span
+#
+# @example
+#   Period.of(1, 2, 3).iso   # => "P1Y2M3D"
+let of(years: Integer, months: Integer, days: Integer) -> Period = Period { years: years, months: months, days: days }
 
+# Returns a span of +count+ calendar years.
+#
+# @param count [Integer] how many years
+# @return [Period] the calendar span
+#
+# @example
+#   (Date.of(2024, 2, 29).try + Period.years(1)).iso   # => "2025-02-28"
+let years(count: Integer) -> Period = Period { years: count, months: 0, days: 0 }
 
-# Constructors for +Period+.
-module Period do
-  # Returns the empty span.
-  #
-  # @return [Period] the zero span
-  #
-  # @example
-  #   Period.zero().iso     # => "P0D"
-  #   Period.zero().zero?   # => true
-  let zero() -> Period = Period { years: 0, months: 0, days: 0 }
+# Returns a span of +count+ calendar months.
+#
+# @param count [Integer] how many months
+# @return [Period] the calendar span
+#
+# @example
+#   (Date.of(2026, 1, 31).try + Period.months(1)).iso   # => "2026-02-28"
+let months(count: Integer) -> Period = Period { years: 0, months: count, days: 0 }
 
-  # Returns a span of the given years, months and days.
-  #
-  # @param years [Integer] whole years
-  # @param months [Integer] whole months
-  # @param days [Integer] whole days
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   Period.of(1, 2, 3).iso   # => "P1Y2M3D"
-  let of(years: Integer, months: Integer, days: Integer) -> Period = Period { years: years, months: months, days: days }
+# Returns a span of +count+ calendar days.
+#
+# @param count [Integer] how many days
+# @return [Period] the calendar span
+#
+# @example
+#   Period.days(10).iso   # => "P10D"
+let days(count: Integer) -> Period = Period { years: 0, months: 0, days: count }
 
-  # Returns a span of +count+ calendar years.
-  #
-  # @param count [Integer] how many years
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   (Date.of(2024, 2, 29).try + Period.years(1)).iso   # => "2025-02-28"
-  let years(count: Integer) -> Period = Period { years: count, months: 0, days: 0 }
-
-  # Returns a span of +count+ calendar months.
-  #
-  # @param count [Integer] how many months
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   (Date.of(2026, 1, 31).try + Period.months(1)).iso   # => "2026-02-28"
-  let months(count: Integer) -> Period = Period { years: 0, months: count, days: 0 }
-
-  # Returns a span of +count+ calendar days.
-  #
-  # @param count [Integer] how many days
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   Period.days(10).iso   # => "P10D"
-  let days(count: Integer) -> Period = Period { years: 0, months: 0, days: count }
-
-  # Returns a span of +count+ weeks, stored as +count * 7+ days.
-  #
-  # @param count [Integer] how many weeks
-  # @return [Period] the calendar span
-  #
-  # @example
-  #   Period.weeks(2).iso   # => "P14D"
-  let weeks(count: Integer) -> Period = Period { years: 0, months: 0, days: count * 7 }
-end
+# Returns a span of +count+ weeks, stored as +count * 7+ days.
+#
+# @param count [Integer] how many weeks
+# @return [Period] the calendar span
+#
+# @example
+#   Period.weeks(2).iso   # => "P14D"
+let weeks(count: Integer) -> Period = Period { years: 0, months: 0, days: count * 7 }
 
 make Period, implement: Inspectable, Showable do
   # Returns the period's fields, for debugging output.

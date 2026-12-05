@@ -73,7 +73,7 @@ main do
   # `Atom`. A bare type name is already a value in `x.to(String)`.
   IO.printLine(Type.of(Hello).to(String))
   IO.printLine(Type.of(String).to(String))
-  IO.printLine(Type.of(Date).to(String))
+  IO.printLine(Type.of(Date.Date).to(String))
   let hello = Type.of(Hello)
   IO.printLine("${hello.constructors.count} ${hello.adt?}")
   # A CONSTRUCTOR still reads as a value of its ADT.

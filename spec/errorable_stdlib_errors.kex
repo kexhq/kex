@@ -8,17 +8,17 @@ using Parsing
 let describe(e: Errorable) -> String = "error: ${e.message}"
 
 main do
-  # The prelude's error types.
+  # The prelude's error types, and Time's.
   IO.printLine(Integer.parse("12x").mapError { |e| e.message })
   IO.printLine(describe(NoDigits(2)))
   IO.printLine(describe(OutOfRange))
   IO.printLine(Date.parse("2026-02-30").mapError { |e| e.message })
-  IO.printLine(describe(InvalidFormat("nope")))
+  IO.printLine(describe(Time.InvalidFormat("nope")))
   IO.printLine(describe(InvalidUtf8(3)))
   IO.printLine(describe(ReadFailed))
   IO.printLine(describe(WriteFailed("enospc")))
-  IO.printLine(describe(NoProcess))
-  IO.printLine(describe(Timeout))
+  IO.printLine(describe(CallError.NoProcess))
+  IO.printLine(describe(CallError.Timeout))
   IO.printLine(NumberFormat.parse("#,##0.0.0").mapError { |e| e.message })
 
   # The opt-in modules' error types.

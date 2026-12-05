@@ -2559,6 +2559,24 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
     // target still runs once with an empty name, as it always has.
     auto targetNames =
         kex::makeTargetNames(def.target, enclosingModule, m_moduleDeclaredRecords[enclosingModule]);
+    // A type another module declares, named bare through a `using` (`make
+    // Date` under `using Date`), is that module's type, as the checker
+    // decided. Read as written, the block extended a `Date` no value has,
+    // and `date.to(String, culture: hu)` found no such clause. The name as
+    // written stays too: a type declared in a module of its own name and
+    // aliased beside it (`make CallError` for `CallError.CallError`) has
+    // values that carry the short name.
+    if (const auto* decided = m_programs.makeTargetsOf(def);
+        decided && decided->size() == targetNames.size()) {
+        const auto written = targetNames.size();
+        for (size_t i = 0; i < written; ++i) {
+            const auto& identity = (*decided)[i];
+            if (identity != targetNames[i] && identity.ends_with("." + targetNames[i]) &&
+                (enclosingModule.empty() || !identity.starts_with(enclosingModule + "."))) {
+                targetNames.push_back(identity);
+            }
+        }
+    }
     if (targetNames.empty()) {
         targetNames.push_back("");
     }
@@ -3644,6 +3662,17 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                 namespaceName = *module;
                                 isNamespaceCall = true;
                             }
+                        } else if (
+                            existing && m_moduleRegistry.contains(upperIdent->name) &&
+                            m_env->get(kex::mangle::qualify(upperIdent->name, node.method))) {
+                            // A type named like the module it is declared in,
+                            // brought in bare (`using DateTime, only:
+                            // [DateTime]`): `DateTime.utcNow()` is still the
+                            // module's function. Read as a call on the type,
+                            // it reached the nearest `utcNow`, and `Date`'s
+                            // own called itself until the stack ran out.
+                            namespaceName = upperIdent->name;
+                            isNamespaceCall = true;
                         } else if (!isKnownVariant && !existing) {
                             auto resolved =
                                 (!m_currentModule.empty())
@@ -3774,7 +3803,7 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result : Value::error(Value::atom("timeout"));
+                    return result ? *result : Value::error(Value::variant("Timeout", "CallError"));
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,

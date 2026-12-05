@@ -2156,7 +2156,8 @@ int main() {
 
         it("becomes a replayable stream with toStream", []() {
             auto result =
-                run("main do\n"
+                run("using Stream\n"
+                    "main do\n"
                     "  let s = Feed.Elements([1, 2, 3]).toStream\n"
                     "  s.take(2) + s.take(2)\n"
                     "end\n");

@@ -1,7 +1,20 @@
-# The days of the week, in ISO order: Monday is day 1.
-type Weekday = Monday | Tuesday | Wednesday | Thursday | Friday
-             | Saturday | Sunday
+module Date
 
+using Time, only: [Time, TimeError]
+using Period, only: [Period]
+using DateTime, only: [DateTime]
+using DateFormat, only: [DateFormat]
+
+# The days of the week, in ISO order: +Weekday.Monday+ is day 1.
+#
+# The constructors live in the module +Weekday+, so they are always written
+# with it: +Weekday.Monday+ under +using Date+, +Date.Weekday.Monday+
+# without one.
+module Weekday do
+  type Weekday = Monday | Tuesday | Wednesday | Thursday | Friday
+               | Saturday | Sunday
+end
+type Weekday = Weekday.Weekday
 
 # A calendar day: a year, a month and a day, with no time and no zone.
 #
@@ -26,200 +39,197 @@ record Date do
   day : Integer
 end
 
-# Building calendar dates, and asking what today is.
-module Date do
-  # Builds a +DateFormat+ from a CLDR pattern, for +to(String, format)+ on a
-  # +Date+, a +Time+ or a +DateTime+.
-  #
-  # The pattern is checked during compilation. For a pattern known only at
-  # run time, +DateFormat.parse+ says where it goes wrong, and
-  # +to(String, format)+ returns +None+ for a bad one.
-  #
-  # Letters are fields, repeated for width. Quote letters meant literally, as
-  # in +'at'+, and write +''+ for a quote itself. Anything else is written as
-  # it stands.
-  #
-  # - +yyyy+ the year, +yy+ its last two digits
-  # - +M+ / +MM+ the month number, +MMM+ / +MMMM+ its short / full name
-  # - +d+ / +dd+ the day of the month
-  # - +EEE+ / +EEEE+ the short / full weekday name
-  # - +H+ / +HH+ the hour 0-23, +h+ / +hh+ the hour 1-12, +a+ AM or PM
-  # - +m+ / +mm+ minutes, +s+ / +ss+ seconds, +S+ up to +SSSSSSSSS+ the
-  #   fraction of a second
-  # - +XXX+ the offset as +-05:00+, or +Z+ for UTC; +xxx+ the same without +Z+
-  #   (+XX+ / +xx+ write +-0500+, and one letter writes +-05+)
-  #
-  # Names come from the culture passed to +to(String, format, culture:)+,
-  # English without one.
-  #
-  # @param parts [[String]] the literal pieces of the tagged literal
-  # @param values [[Any]] the interpolated values
-  # @return [DateFormat] the format
-  #
-  # @example
-  #   let d = Date.of(2026, 11, 7).try
-  #   d.to(String, Date.format`yyyy-MM-dd`)        # => Just("2026-11-07")
-  #   d.to(String, Date.format`EEE, d MMM yyyy`)   # => Just("Sat, 7 Nov 2026")
-  #   d.to(String, Date.format`d MMMM yyyy`, culture: Culture.Culture.of("HU_HU").or(Culture.Culture.DEFAULT))
-  #   # => Just("7 november 2026")
-  format : [String] -> [Any] -> DateFormat
-  let format(parts, values) do
-    let rest = values.zip(parts.rest).map { |value, part| "${value}${part}" }
-    return DateFormat { pattern: parts.first.or("") + rest.join("") }
-  end
+# Builds a +DateFormat+ from a CLDR pattern, for +to(String, format)+ on a
+# +Date+, a +Time+ or a +DateTime+.
+#
+# The pattern is checked during compilation. For a pattern known only at
+# run time, +DateFormat.parse+ says where it goes wrong, and
+# +to(String, format)+ returns +None+ for a bad one.
+#
+# Letters are fields, repeated for width. Quote letters meant literally, as
+# in +'at'+, and write +''+ for a quote itself. Anything else is written as
+# it stands.
+#
+# - +yyyy+ the year, +yy+ its last two digits
+# - +M+ / +MM+ the month number, +MMM+ / +MMMM+ its short / full name
+# - +d+ / +dd+ the day of the month
+# - +EEE+ / +EEEE+ the short / full weekday name
+# - +H+ / +HH+ the hour 0-23, +h+ / +hh+ the hour 1-12, +a+ AM or PM
+# - +m+ / +mm+ minutes, +s+ / +ss+ seconds, +S+ up to +SSSSSSSSS+ the
+#   fraction of a second
+# - +XXX+ the offset as +-05:00+, or +Z+ for UTC; +xxx+ the same without +Z+
+#   (+XX+ / +xx+ write +-0500+, and one letter writes +-05+)
+#
+# Names come from the culture passed to +to(String, format, culture:)+,
+# English without one.
+#
+# @param parts [[String]] the literal pieces of the tagged literal
+# @param values [[Any]] the interpolated values
+# @return [DateFormat] the format
+#
+# @example
+#   let d = Date.of(2026, 11, 7).try
+#   d.to(String, Date.format`yyyy-MM-dd`)        # => Just("2026-11-07")
+#   d.to(String, Date.format`EEE, d MMM yyyy`)   # => Just("Sat, 7 Nov 2026")
+#   d.to(String, Date.format`d MMMM yyyy`, culture: Culture.Culture.of("HU_HU").or(Culture.Culture.DEFAULT))
+#   # => Just("7 november 2026")
+format : [String] -> [Any] -> DateFormat
+let format(parts, values) do
+  let rest = values.zip(parts.rest).map { |value, part| "${value}${part}" }
+  return DateFormat { pattern: parts.first.or("") + rest.join("") }
+end
 
-  # Checks a +Date.format+ pattern during compilation and reports the first
-  # character that does not fit.
-  #
-  # @param source [String] the pattern
-  # @return [[TaggedValidation.Issue]] the problem found, if any
-  let validateFormat(source: String) -> [TaggedValidation.Issue] do
-    match DateFormat.pieces(source) do
-      Ok(_) => return []
-      Error((index, message)) => return [TaggedValidation.fatalAt(source.take(index).byteSize, message)]
-    end
+# Checks a +Date.format+ pattern during compilation and reports the first
+# character that does not fit.
+#
+# @param source [String] the pattern
+# @return [[TaggedValidation.Issue]] the problem found, if any
+let validateFormat(source: String) -> [TaggedValidation.Issue] do
+  match DateFormat.pieces(source) do
+    Ok(_) => return []
+    Error((index, message)) => return [TaggedValidation.fatalAt(source.take(index).byteSize, message)]
   end
+end
 
-  # Builds a calendar date, checking that the day exists.
-  #
-  # The month must be 1 to 12 and the day must fit that month, so February
-  # 30th is an +InvalidDate+ error. The record literal +Date { ... }+ skips
-  # these checks; use +Date.of+ for anything that comes from input.
-  #
-  # @param year [Integer] the calendar year
-  # @param month [Integer] the month, 1 through 12
-  # @param day [Integer] the day of the month
-  # @return [Result<Date, TimeError>] the date, or why it is not one
-  #
-  # @example
-  #   Date.of(2026, 7, 30).map { |d| d.iso }   # => Ok("2026-07-30")
-  #   Date.of(2026, 13, 1)                     # => Error(InvalidDate(2026, 13, 1))
-  #   Date.of(2023, 2, 29)                     # => Error(InvalidDate(2023, 2, 29))
-  #
-  # @example Taking the date or failing loudly
-  #   let due = Date.of(year, month, day).try
-  let of(year: Integer, month: Integer, day: Integer) -> Result<Date, TimeError> do
-    return Error(InvalidDate(year, month, day)) if month < 1 || month > 12
-    return Error(InvalidDate(year, month, day)) if day < 1
-    return Error(InvalidDate(year, month, day)) if day > Time.daysInValidMonth(year, month)
-    return Ok(Date { year: year, month: month, day: day })
-  end
+# Builds a calendar date, checking that the day exists.
+#
+# The month must be 1 to 12 and the day must fit that month, so February
+# 30th is an +InvalidDate+ error. The record literal +Date { ... }+ skips
+# these checks; use +Date.of+ for anything that comes from input.
+#
+# @param year [Integer] the calendar year
+# @param month [Integer] the month, 1 through 12
+# @param day [Integer] the day of the month
+# @return [Result<Date, TimeError>] the date, or why it is not one
+#
+# @example
+#   Date.of(2026, 7, 30).map { |d| d.iso }   # => Ok("2026-07-30")
+#   Date.of(2026, 13, 1)                     # => Error(InvalidDate(2026, 13, 1))
+#   Date.of(2023, 2, 29)                     # => Error(InvalidDate(2023, 2, 29))
+#
+# @example Taking the date or failing loudly
+#   let due = Date.of(year, month, day).try
+let of(year: Integer, month: Integer, day: Integer) -> Result<Date, TimeError> do
+  return Error(InvalidDate(year, month, day)) if month < 1 || month > 12
+  return Error(InvalidDate(year, month, day)) if day < 1
+  return Error(InvalidDate(year, month, day)) if day > Time.daysInValidMonth(year, month)
+  return Ok(Date { year: year, month: month, day: day })
+end
 
-  # Returns the date a number of days after 1970-01-01. A negative count
-  # gives a date before it.
-  #
-  # @param day [Integer] days since the Unix epoch
-  # @return [Date] the calendar date
-  #
-  # @example
-  #   Date.fromEpochDay(0).iso       # => "1970-01-01"
-  #   Date.fromEpochDay(20664).iso   # => "2026-07-30"
-  let fromEpochDay(day: Integer) -> Date = Time.civilFromDays(day)
+# Returns the date a number of days after 1970-01-01. A negative count
+# gives a date before it.
+#
+# @param day [Integer] days since the Unix epoch
+# @return [Date] the calendar date
+#
+# @example
+#   Date.fromEpochDay(0).iso       # => "1970-01-01"
+#   Date.fromEpochDay(20664).iso   # => "2026-07-30"
+let fromEpochDay(day: Integer) -> Date = Time.civilFromDays(day)
 
-  # Parses an ISO 8601 calendar date such as +2026-07-30+.
-  #
-  # The year needs at least four digits, the month and day exactly two. A
-  # leading +-+ is a negative year, as +iso+ writes one: +-0005-01-01+.
-  # Text of the wrong shape is +InvalidFormat+; a well-formed day that does
-  # not exist is +InvalidDate+.
-  #
-  # @param text [String] the text to parse
-  # @return [Result<Date, TimeError>] the date, or why it could not be read
-  #
-  # @example
-  #   Date.parse("2026-07-30").map { |d| d.iso }   # => Ok("2026-07-30")
-  #   Date.parse("-0005-01-01").map { |d| d.year } # => Ok(-5)
-  #   Date.parse("nope")                           # => Error(InvalidFormat("nope"))
-  #   Date.parse("2026-02-30")                     # => Error(InvalidDate(2026, 2, 30))
-  let parse(text: String) -> Result<Date, TimeError> do
-    let negative = text.startsWith?("-")
-    let parts = (negative then text.drop(1) else text).split("-")
-    return Error(InvalidFormat(text)) if parts.count != 3
-    # At least four year digits (a wider year renders as-is, so it parses
-    # back); exactly two for the month and the day.
-    let yearText = parts.at(0).or("")
-    return Error(InvalidFormat(text)) if yearText.count < 4
-    let digits = Time.digitsIn(yearText, text).try
-    let month = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
-    let day = Time.fixedDigitsIn(parts.at(2).or(""), 2, text).try
-    return Date.of(negative then 0 - digits else digits, month, day)
-  end
+# Parses an ISO 8601 calendar date such as +2026-07-30+.
+#
+# The year needs at least four digits, the month and day exactly two. A
+# leading +-+ is a negative year, as +iso+ writes one: +-0005-01-01+.
+# Text of the wrong shape is +InvalidFormat+; a well-formed day that does
+# not exist is +InvalidDate+.
+#
+# @param text [String] the text to parse
+# @return [Result<Date, TimeError>] the date, or why it could not be read
+#
+# @example
+#   Date.parse("2026-07-30").map { |d| d.iso }   # => Ok("2026-07-30")
+#   Date.parse("-0005-01-01").map { |d| d.year } # => Ok(-5)
+#   Date.parse("nope")                           # => Error(InvalidFormat("nope"))
+#   Date.parse("2026-02-30")                     # => Error(InvalidDate(2026, 2, 30))
+let parse(text: String) -> Result<Date, TimeError> do
+  let negative = text.startsWith?("-")
+  let parts = (negative then text.drop(1) else text).split("-")
+  return Error(InvalidFormat(text)) if parts.count != 3
+  # At least four year digits (a wider year renders as-is, so it parses
+  # back); exactly two for the month and the day.
+  let yearText = parts.at(0).or("")
+  return Error(InvalidFormat(text)) if yearText.count < 4
+  let digits = Time.digitsIn(yearText, text).try
+  let month = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
+  let day = Time.fixedDigitsIn(parts.at(2).or(""), 2, text).try
+  return Date.of(negative then 0 - digits else digits, month, day)
+end
 
-  # Returns today's date in this machine's zone, the same as +Date.today()+.
-  #
-  # It matches +Time.now()+ and +DateTime.now()+; +Date.today()+ usually
-  # reads better.
-  #
-  # @return [Date] today's date
-  #
-  # @example
-  #   Date.now().iso   # => "2026-07-30"
-  foul now() -> Date do
-    let moment = DateTime.now()
-    return moment.date
-  end
+# Returns today's date in this machine's zone, the same as +Date.today()+.
+#
+# It matches +Time.now()+ and +DateTime.now()+; +Date.today()+ usually
+# reads better.
+#
+# @return [Date] today's date
+#
+# @example
+#   Date.now().iso   # => "2026-07-30"
+foul now() -> Date do
+  let moment = DateTime.now()
+  return moment.date
+end
 
-  # Returns today's date in this machine's zone.
-  #
-  # A test can fix the date by replacing +Time.Clock+.
-  #
-  # @return [Date] today's date
-  #
-  # @example
-  #   Date.today().iso   # => "2026-07-30"
-  #
-  # @example Testing code that depends on today
-  #   with Time.Clock = Mock.Clock { at: DateTime.parse("2026-07-30T00:00:00Z").try } do
-  #     Assert.equal(Date.today().iso, "2026-07-30")
-  #   end
-  foul today() -> Date do
-    let moment = DateTime.now()
-    return moment.date
-  end
+# Returns today's date in this machine's zone.
+#
+# A test can fix the date by replacing +Time.Clock+.
+#
+# @return [Date] today's date
+#
+# @example
+#   Date.today().iso   # => "2026-07-30"
+#
+# @example Testing code that depends on today
+#   with Time.Clock = Mock.Clock { at: DateTime.parse("2026-07-30T00:00:00Z").try } do
+#     Assert.equal(Date.today().iso, "2026-07-30")
+#   end
+foul today() -> Date do
+  let moment = DateTime.now()
+  return moment.date
+end
 
-  # Returns the day after today, in this machine's zone.
-  #
-  # @return [Date] tomorrow's date
-  #
-  # @example
-  #   Date.tomorrow().iso   # => "2026-07-31"
-  foul tomorrow() -> Date do
-    let moment = DateTime.now()
-    return moment.date.addDays(1)
-  end
+# Returns the day after today, in this machine's zone.
+#
+# @return [Date] tomorrow's date
+#
+# @example
+#   Date.tomorrow().iso   # => "2026-07-31"
+foul tomorrow() -> Date do
+  let moment = DateTime.now()
+  return moment.date.addDays(1)
+end
 
-  # Returns the day before today, in this machine's zone.
-  #
-  # @return [Date] yesterday's date
-  #
-  # @example
-  #   Date.yesterday().iso   # => "2026-07-29"
-  foul yesterday() -> Date do
-    let moment = DateTime.now()
-    return moment.date.addDays(0 - 1)
-  end
+# Returns the day before today, in this machine's zone.
+#
+# @return [Date] yesterday's date
+#
+# @example
+#   Date.yesterday().iso   # => "2026-07-29"
+foul yesterday() -> Date do
+  let moment = DateTime.now()
+  return moment.date.addDays(0 - 1)
+end
 
-  # Returns today's date in UTC, the same as +Date.utcToday()+.
-  #
-  # @return [Date] today's UTC date
-  #
-  # @example
-  #   Date.utcNow().iso   # => "2026-07-30"
-  foul utcNow() -> Date do
-    let moment = DateTime.utcNow()
-    return moment.date
-  end
+# Returns today's date in UTC, the same as +Date.utcToday()+.
+#
+# @return [Date] today's UTC date
+#
+# @example
+#   Date.utcNow().iso   # => "2026-07-30"
+foul utcNow() -> Date do
+  let moment = DateTime.utcNow()
+  return moment.date
+end
 
-  # Returns today's date in UTC, whatever this machine's zone is.
-  #
-  # @return [Date] today's UTC date
-  #
-  # @example
-  #   Date.utcToday().iso   # => "2026-07-30"
-  foul utcToday() -> Date do
-    let moment = DateTime.utcNow()
-    return moment.date
-  end
+# Returns today's date in UTC, whatever this machine's zone is.
+#
+# @return [Date] today's UTC date
+#
+# @example
+#   Date.utcToday().iso   # => "2026-07-30"
+foul utcToday() -> Date do
+  let moment = DateTime.utcNow()
+  return moment.date
 end
 
 make Date, implement: Inspectable, Showable, Comparable do
@@ -571,4 +581,53 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(2026, 3, 1).try.yesterday.iso   # => "2026-02-28"
   let yesterday -> Date = this.addDays(-1)
+end
+
+make Weekday do
+  # Returns the weekday's ISO number: 1 for Monday through 7 for Sunday.
+  #
+  # @return [Integer] the ISO number, 1 through 7
+  #
+  # @example
+  #   Weekday.Monday.number   # => 1
+  #   Weekday.Sunday.number   # => 7
+  let number -> Integer = Time.weekdayNumber(this)
+
+  # Returns the weekday's English name.
+  #
+  # @return [String] the name
+  #
+  # @example
+  #   Date.of(2026, 7, 30).try.weekday.name   # => "Thursday"
+  let name -> String = Time.weekdayName(this)
+
+  # Returns +true+ for Saturday and Sunday.
+  #
+  # @return [Bool] +true+ on a weekend day
+  #
+  # @example
+  #   Weekday.Saturday.weekend?   # => true
+  #   Weekday.Monday.weekend?     # => false
+  #
+  # @example Counting working days in a range
+  #   days.count { |d| !d.weekday.weekend? }
+  let weekend? -> Bool = Time.weekdayNumber(this) > 5
+end
+
+make Date do
+  # Writes the date by a CLDR pattern, with English month and weekday names.
+  # Patterns are described at +Date.format+.
+  #
+  # @param String [Type] the target type
+  # @param format [DateFormat] the pattern
+  # @return [String?] the text, or +None+ when the pattern asks for a time
+  #   field, which a date does not have
+  #
+  # @example
+  #   Date.of(2026, 11, 7).try.to(String, Date.format`yyyy-MM-dd`)   # => Just("2026-11-07")
+  #   Date.of(2026, 11, 7).try.to(String, Date.format`EEEE, d MMMM yyyy`)
+  #   # => Just("Saturday, 7 November 2026")
+  let to(String, format: DateFormat) -> String? do
+    return DateFormat.renderParts(format, Just(this), None, None, DateFormat.ENGLISH_NAMES)
+  end
 end

@@ -2399,6 +2399,9 @@ Implementing Enumerable provides its default functions (`map`, `filter`,
 
 ### 23.10 Stream
 
+Not in the prelude: `Stream.from` works as written, and `using Stream` brings
+the module's names in to call them bare.
+
 | Constructor / Function | Description |
 |---|---|
 | `Stream.from(start, step)` | Infinite stream from `start`, each next element `step` of the one before |

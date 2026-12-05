@@ -712,7 +712,8 @@ int main() {
             const std::string beam = runBeamFile(source, "", /*noCheck=*/true);
             for (const auto& out : {walker, beam}) {
                 assertTrue(
-                    out.find("undefined function: iso for Result<Date, ?>") != std::string::npos,
+                    out.find("undefined function: iso for Result<Date.Date, ?>") !=
+                        std::string::npos,
                     out);
                 assertTrue(out.find("if_clause") == std::string::npos, out);
             }
@@ -1638,8 +1639,10 @@ int main() {
             const std::string input = "Time.parse(\"14:03\")\n"
                                       "Date.of(2026, 2, 30)\n";
             for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
-                assertTrue(out.find(": Result<Time, TimeError>") != std::string::npos, out);
-                assertTrue(out.find(": Result<Date, TimeError>") != std::string::npos, out);
+                assertTrue(
+                    out.find(": Result<Time.Time, Time.TimeError>") != std::string::npos, out);
+                assertTrue(
+                    out.find(": Result<Date.Date, Time.TimeError>") != std::string::npos, out);
             }
         });
 

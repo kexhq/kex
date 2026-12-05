@@ -1,13 +1,13 @@
-Result<Date, TimeError>
+Result<Date.Date, Time.TimeError>
 Result<Integer, NumberParseError<Integer>>
 [Shade]
 String
 Integer -> Integer
 foul String -> String
-String -> Result<Date, TimeError>
+String -> Result<Date.Date, Time.TimeError>
 false 2
 4
 Integer
-Result<Date, TimeError>
-Time
+Result<Date.Date, Time.TimeError>
+Time.Time
 7

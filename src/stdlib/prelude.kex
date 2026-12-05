@@ -1,10 +1,11 @@
 # The standard-library modules every Kex source file sees without a +using+.
+# The standard-library modules every Kex source file sees without a +using+.
 #
 # The prelude holds everyday values and operations (+List+, +Map+, +String+,
 # +Math+, +IO+), the protocols the language itself relies on (+Enumerable+,
 # +Comparable+, +Showable+), and core runtime services such as processes and
-# time. That is why +.map+, +<+ and +inspect+ work without importing the traits
-# that define them.
+# timeouts. That is why +.map+, +<+ and +inspect+ work without importing the
+# traits that define them.
 #
 # Every prelude name is in scope in every program, so a module belongs here
 # only when most code needs it or the language depends on it. A module stays
@@ -13,10 +14,10 @@
 # (+FS+), regular expressions (+Regex+), JSON, parser combinators (+Parsing+),
 # bit operations (+Bits+), data structures such as +Data.Set+, hashing
 # (+Digest+), command-line parsing (+OptionParser+), terminal styling
-# (+Console+), the +Assert+ helpers, tagged-literal validators
-# (+TaggedValidation+), the sandboxed evaluator (+Evaluator+) and the
-# error-message trait (+Errorable+) are all
-# outside the prelude.
+# (+Console+), lazy streams (+Stream+), the +Assert+ helpers, tagged-literal
+# validators (+TaggedValidation+), the sandboxed evaluator (+Evaluator+), the
+# error-message trait (+Errorable+) and the calendar (+Date+, +Time+,
+# +DateTime+, +Period+, +DateFormat+) are all outside the prelude.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -36,9 +37,7 @@
 # before it, so a module goes in the first tier after everything it needs.
 # Document a type or function next to its declaration in its source, not here.
 
-# Tier 0: the traits and runtime services the rest is written against. Feed
-# sits beside Stream: the two types name each other (+toFeed+ answers a Feed,
-# +toStream+ answers a Stream), so they resolve together.
+# Tier 0: the traits and runtime services the rest is written against.
 using Algebra
 using Comparable
 using IO
@@ -53,7 +52,6 @@ using Process
 using Task
 using Supervisor
 using Range
-using Stream
 using Feed
 using System
 using Test
@@ -77,19 +75,12 @@ using Bool
 using Enumerable
 using FileHandle
 
-# Tier 3: collections, exact fractions, units and time. +Rational+ is here as
-# the type +Integer.pow+ answers for a negative exponent. The time modules come
-# after +Units+: Date, Time and DateTime are built on the Duration measure the
-# unit system declares. They name each other, so they resolve together in this
-# tier.
+# Tier 3: collections, exact fractions, units and spans of time. +Rational+ is
+# here as the type +Integer.pow+ answers for a negative exponent. +Duration+
+# comes after +Units+: it is the time measure the unit system declares.
 using List
 using Map
 using Rational
 using Units
-using Time
-using Date
-using DateTime
-using Period
 using Duration
-using DateFormat
 using Type

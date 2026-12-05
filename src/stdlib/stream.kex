@@ -15,42 +15,42 @@
 # or socket can only be read once, so functions that read them return a
 # +Feed+. A feed's +toStream+ gives a stream that can be replayed, at the cost
 # of keeping every value read so far, so use it only for small inputs.
+module Stream
+
+# A lazy, potentially infinite sequence. +Stream.from+ makes one.
 type Stream<A>
 
-# Constructors for +Stream+.
-module Stream do
-  # Builds an infinite stream from a first element and a step function.
-  #
-  # The stream is +start+, then +step(start)+, then +step(step(start))+, and so
-  # on. Nothing is computed until you take from it.
-  #
-  # @param start [A] the first element
-  # @param step [A -> A] produces the next element from the current one
-  # @return [Stream<A>] the generated stream
-  #
-  # @example Counting up
-  #   let naturals = Stream.from(0) { |n| n + 1 }
-  #   naturals.take(5)   # => [0, 1, 2, 3, 4]
-  #
-  # @example Powers of two
-  #   let powers = Stream.from(1) { |n| n * 2 }
-  #   powers.take(6)     # => [1, 2, 4, 8, 16, 32]
-  #
-  # @example A geometric decay
-  #   Stream.from(1.0) { |x| x / 2.0 }.take(4)
-  #   # => [1.0, 0.5, 0.25, 0.125]
-  from :> A -> (A -> A) -> Stream<A>
-  let from(start, step) = Kex.Intrinsic.Stream.generate(start, step)
+# Builds an infinite stream from a first element and a step function.
+#
+# The stream is +start+, then +step(start)+, then +step(step(start))+, and so
+# on. Nothing is computed until you take from it.
+#
+# @param start [A] the first element
+# @param step [A -> A] produces the next element from the current one
+# @return [Stream<A>] the generated stream
+#
+# @example Counting up
+#   let naturals = Stream.from(0) { |n| n + 1 }
+#   naturals.take(5)   # => [0, 1, 2, 3, 4]
+#
+# @example Powers of two
+#   let powers = Stream.from(1) { |n| n * 2 }
+#   powers.take(6)     # => [1, 2, 4, 8, 16, 32]
+#
+# @example A geometric decay
+#   Stream.from(1.0) { |x| x / 2.0 }.take(4)
+#   # => [1.0, 0.5, 0.25, 0.125]
+from :> A -> (A -> A) -> Stream<A>
+let from(start, step) = Kex.Intrinsic.Stream.generate(start, step)
 
-  # Returns the stream with no elements.
-  #
-  # @return [Stream<A>] the empty stream
-  #
-  # @example
-  #   Stream.empty.take(3)   # => []
-  empty :> Stream<A>
-  let empty = Kex.Intrinsic.Stream.empty()
-end
+# Returns the stream with no elements.
+#
+# @return [Stream<A>] the empty stream
+#
+# @example
+#   Stream.empty.take(3)   # => []
+empty :> Stream<A>
+let empty = Kex.Intrinsic.Stream.empty()
 
 make Stream<A> do
   # Returns the first +n+ elements as a list, computing the stream up to that
