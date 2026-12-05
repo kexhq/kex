@@ -1,6 +1,7 @@
 #include "scheduler.hxx"
 #include "environment.hxx"
 #include "evaluator.hxx"
+#include "../common/well_known.hxx"
 
 // std::this_thread::sleep_until — a plain blocking sleep on the single OS
 // thread this scheduler already owns, not thread *management* (no new
@@ -403,16 +404,19 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                     answer(Value::ok(value));
                 } else if (kind == "kex_reply") {
                     const auto* reply = constructor(value);
-                    if (reply && reply->tag == "Answer" && !reply->args.empty()) {
+                    if (reply && reply->tag == kex::names::kAnswerConstructor &&
+                        !reply->args.empty()) {
                         answer(Value::ok(reply->args.front()));
-                    } else if (reply && reply->tag == "Conclude" && !reply->args.empty()) {
+                    } else if (
+                        reply && reply->tag == kex::names::kConcludeConstructor &&
+                        !reply->args.empty()) {
                         answer(Value::ok(reply->args.front()));
                         stop = true;
                     }
                     // `Deferred`: answered later through `sender.answer`.
                 } else if (kind == "kex_async_stop") {
                     const auto* step = constructor(value);
-                    stop = step && step->tag == "Done";
+                    stop = step && step->tag == kex::names::kDoneConstructor;
                 }
                 if (stop) {
                     procPtr->exitValue = Value::atom("normal");

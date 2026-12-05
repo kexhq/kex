@@ -3872,7 +3872,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             const bool slotWaitsHere = waits == slotWaits.end() || waits->second;
             if (def.isServing && ann->implicitFrom && !slotWaitsHere) {
                 const auto* named = std::get_if<NamedType>(&resolve(sig->result)->kind);
-                if (!(named && named->name == "Async")) {
+                if (!(named && named->name == kex::names::kAsyncType)) {
                     sig->params.push_back(sig->result);
                     sig->result = Type::voidType();
                     if (sig->requiredParams) {
@@ -12131,19 +12131,19 @@ auto TypeChecker::checkServingDeclarations(const ast::MakeDef& serving) -> void 
             }
             const auto result = ast::slotResultName(*fn, declaration);
             if (fn->isAsync) {
-                if (written && result != "Async") {
+                if (written && result != kex::names::kAsyncType) {
                     const auto type = ast::typeText(*written);
                     error(
                         diag::Code::AsyncSlotResult, fn->location,
                         {{"name", name},
-                         {"fix", type == "Void"
+                         {"fix", type == kex::names::kVoidType
                                      ? "drop `-> Void`"
                                      : "for an answer collected later, make it `slot " + name +
                                            " -> " + type + "` and call it in a `Task`"}});
                 }
             } else if (result.empty() && !written) {
                 error(diag::Code::SlotWithoutResult, fn->location, {{"name", name}});
-            } else if (result == "Async") {
+            } else if (result == kex::names::kAsyncType) {
                 error(diag::Code::AsyncOnBlockingSlot, fn->location, {{"name", name}});
             }
         }
