@@ -1,0 +1,10 @@
+# `Result` has no `ok`: `ok?` asks which it is, and `Assert.ok(r)` asserts
+# it. Assert's `ok` is named through its module, never on a receiver, yet it
+# let `Float.parse(s).ok` check clean and fail on both backends. So did any
+# function of an automatically imported module (`Process.sleep`).
+main do
+  let parsed = Float.parse("1.5")
+  IO.printLine(parsed.ok)
+  IO.printLine(Just(1).some)
+  IO.printLine(5.sleep)
+end
