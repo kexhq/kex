@@ -1,0 +1,31 @@
+# `graphemes` splits a String into extended grapheme clusters; every other
+# String function works on codepoints, on both backends (kexhq/kex#852).
+main do
+  let acute = String.fromCodepoint(0x301).or("")
+  let e = "e" + acute
+  IO.printLine("hi".graphemes)
+  IO.printLine("".graphemes.count)
+  IO.printLine("a\r\nb".graphemes.map(~count))
+  IO.printLine((e + "x").graphemes.map(~count))
+  IO.printLine((e + "x").graphemes.count == (e + "x").graphemeCount)
+  IO.printLine("a\r\nb".graphemes.count == "a\r\nb".graphemeCount)
+  # A flag is two regional indicators; a skin-tone emoji is two codepoints.
+  let flag = String.fromCodepoint(0x1F1ED).or("") + String.fromCodepoint(0x1F1FA).or("")
+  let wave = String.fromCodepoint(0x1F44B).or("") + String.fromCodepoint(0x1F3FD).or("")
+  IO.printLine((flag + wave).graphemes.map(~count))
+  IO.printLine((flag + wave).count)
+
+  # The codepoint functions see a combining mark as its own character.
+  IO.printLine(e.count)
+  IO.printLine(e.contains?("e"))
+  IO.printLine(e.chars.count)
+  IO.printLine(e.at(1).map(&.codepoint))
+  IO.printLine(e.indexOf(acute))
+  IO.printLine(e.reverse.chars.map(&.codepoint))
+  IO.printLine(e.split("e").map(~count))
+  IO.printLine(e.occurrences("e"))
+  IO.printLine(e.replace("e", "E").count)
+  IO.printLine(e.take(1))
+  IO.printLine("a\r\nb".occurrences("\r"))
+  IO.printLine("a\r\nb".contains?("\r"))
+end

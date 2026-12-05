@@ -5,7 +5,7 @@ handle writeLine: Ok(())
 seek: Ok(())
 reset: true
 delete: true
-getChar: Just("ñ") Just("x")
+readChar: Ok(Just("ñ")) Ok(Just("x"))
 ENV after set: Just("set")
 env param after set: None
 bump: Ok(1)

@@ -3,8 +3,7 @@ type TextReader
 make TextReader, implement: Readable do
   let get = Ok(None)
   let readLine = Ok(None)
-  let getLine = None
-  let getChar = None
+  let readChar = Ok(None)
   let read = Ok("")
   let eof? = true
 end

@@ -364,7 +364,7 @@ make Marks.Mark do
 end
 )KEX");
         // A `make` naming a nested module's record from its module, and a
-        // function the prelude has for another type (`FileHandle.getLine`).
+        // function the prelude has for another type (`FileHandle.readLine`).
         write("lib/wire.kex", R"KEX(module Wire
 
 module Tcp do
@@ -376,7 +376,7 @@ module Tcp do
 end
 
 make Tcp.Conn do
-  foul getLine -> String? = Just("wire line")
+  foul readLine -> String? = Just("wire line")
 end
 )KEX");
         write("lib/web/routes.kex", R"KEX(module Web.Routes
@@ -619,7 +619,7 @@ main do
   # A block ending in a `.try` on an Optional is an `Outcome`'s `Reply?`,
   # through the bare `get` the prelude's own overloads share a name with.
   IO.printLine(get("/maybe", do |_| "${[1].first.try}" end))
-  IO.printLine(Wire.Tcp.open().getLine.or("no line"))
+  IO.printLine(Wire.Tcp.open().readLine.or("no line"))
 end
 )KEX";
 

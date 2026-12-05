@@ -1,0 +1,28 @@
+Error("unexpected \"x\" after the number")
+error: expected a digit at 2
+error: the number is out of range
+Error("not a calendar date: 2026-2-30")
+error: cannot parse as a date/time: nope
+error: the input is not valid UTF-8 at byte 3
+error: the read failed
+error: the write failed: enospc
+error: the server process is not running
+error: the call timed out
+Error("`,` is not part of a number format: `0` is a required digit, `#` an optional one, and `.` the decimal point")
+error: cannot read nowhere.txt: no such file or directory
+error: cannot copy a to b: exdev
+error: data.bin is not valid UTF-8 at byte 7
+Error("unexpected end of input at 5")
+error: unknown option :comments
+error: invalid escape \q at 4
+Error("expected abd at 0")
+error: no alternative matched at 0
+Error("unterminated tag at 3")
+error: undefined variable: user
+error: unknown option '--nope'
+error: --port expects an integer, got 'x'
+Error("(: true")
+error: the unit scale -1.0 is not positive and finite
+error: the unit scale is too large
+Error(true)
+Error(true)

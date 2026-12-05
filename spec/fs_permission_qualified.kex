@@ -1,0 +1,40 @@
+# `FS.Permission`'s constructors share their names with the `Readable` and
+# `Writable` traits, so they are always written with the type's name
+# (kexhq/kex#853): `FS.Permission.Readable`, or `Permission.Readable` under
+# `using FS`. The same holds for any type declared in a module of its own
+# name, as `Lights.Signal` here.
+using FS
+
+module Lights do
+  module Signal do
+    type Signal = Red | Amber | Green
+  end
+  type Signal = Signal.Signal
+
+  let advance(signal: Signal) -> Signal do
+    match signal do
+      Signal.Red => Signal.Green
+      Signal.Green => Signal.Amber
+      Signal.Amber => Signal.Red
+    end
+  end
+end
+
+let letter(permission: Permission) -> String do
+  match permission do
+    Permission.Readable => "r"
+    Permission.Writable => "w"
+    Permission.Executable => "x"
+  end
+end
+
+foul slurp(handle: Readable) -> Result<String, ReadError> = handle.read
+
+main do
+  IO.printLine(permissionMode([Permission.Readable, Permission.Writable]))
+  IO.printLine(FS.permissionMode([FS.Permission.Readable, FS.Permission.Executable]))
+  IO.printLine([Permission.Readable, Permission.Writable, Permission.Executable].map(letter).join)
+  IO.printLine(Permission.Readable == FS.Permission.Readable)
+  IO.printLine(Lights.advance(Lights.Signal.Red))
+  IO.printLine(Lights.advance(Lights.advance(Lights.Signal.Red)))
+end

@@ -7,7 +7,7 @@ using Validation
 let lookup(key: String) -> String? = key == "port" then Just("8080") else None
 
 let port(key: String) -> Result<Integer, String> do
-  lookup(key).result("${key} is not set").into { |raw| Integer.parse(raw).mapError { |e| e.message } }
+  lookup(key).to(Result, "${key} is not set").into { |raw| Integer.parse(raw).mapError { |e| e.message } }
 end
 
 main do
@@ -19,5 +19,9 @@ main do
   IO.inspect(Ok(80).filter("privileged") { |n| n >= 1024 })
   IO.inspect(port("host").or { |e| 0 })
   IO.inspect(port("host").recover { |e| Ok(80) })
-  IO.inspect(Invalid(["a", "b"]).result)
+  IO.inspect(Invalid(["a", "b"]).to(Result))
+  IO.inspect(lookup("host").to(Result) { "no host" })
+  IO.inspect(lookup("port").to(Result) { "no port" })
+  IO.inspect(port("host").to(Optional))
+  IO.inspect(port("port").to(Optional))
 end

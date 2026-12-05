@@ -1,0 +1,8 @@
+spec/error_module_member_value.kex:8:25: [KEXET-0530]: Error, `.module` follows a module path, and `xs` names no module
+  |
+8 |   IO.printLine(xs.module.name)
+  |                ^^^^^^^^^
+spec/error_module_member_value.kex:9:30: [KEXET-0530]: Error, `.module` follows a module path, and `Nowhere` names no module
+  |
+9 |   IO.printLine(Nowhere.module.name)
+  |                ^^^^^^^^^^^^^^

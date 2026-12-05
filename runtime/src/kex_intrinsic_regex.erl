@@ -19,7 +19,7 @@
 %%      every offset crossing into Kex is converted to a character offset.
 -module(kex_intrinsic_regex).
 -export([compile/1, tag/2, validate/1, quote/1, matches/2, 'matches?'/2,
-         scan/2, replace/3, replace/4, split/2, split/3]).
+         scan/2, replace/3, replace/4, split/2, split/3, split/4]).
 
 
 %% Pinned on both backends. Without ucp, `\d` matches only [0-9] here while
@@ -277,66 +277,63 @@ replacement_text(Subject, Source, Captures, Fun) when is_function(Fun, 1) ->
         R -> unicode:characters_to_binary(io_lib:format("~ts", [R]))
     end.
 
-%% Ruby's split semantics: trailing empty fields dropped (leading kept),
-%% positive limit caps the field count, negative limit keeps trailing empties,
-%% capture groups interleaved into the result.
-%% Arity-2 form for the default `limit = 0` — a Kex default argument can lower
-%% to a call that omits the trailing parameter.
-split(Subject, Regex) -> split(Subject, Regex, 0).
+%% Elixir's split semantics: every field is kept, empty ones at the ends
+%% included; a positive limit caps the field count (zero or negative: no
+%% cap); Trim drops the empty fields, which then do not count toward the
+%% limit; capture groups are interleaved into the result.
+%% Arity-2 and -3 forms for the defaults — a Kex default argument can lower
+%% to a call that omits the trailing parameters.
+split(Subject, Regex) -> split(Subject, Regex, 0, false).
+
+split(Subject, Regex, Limit) -> split(Subject, Regex, Limit, false).
 
 %% A plain String separator splits literally. Needed because `using Regex`
 %% makes BEAM route every `.split` call through this module, including
 %% `"a,b".split(",")` — see src/stdlib/regex.kex.
-split(Subject, Sep, Limit) when is_binary(Subject), is_binary(Sep) ->
-    kex_intrinsic_string:split(Subject, Sep, Limit);
+split(Subject, Sep, Limit, Trim) when is_binary(Subject), is_binary(Sep) ->
+    kex_intrinsic_string:split(Subject, Sep, Limit, Trim);
 
-split(Subject, {'Regex.Regex', Source}, Limit) when is_binary(Subject) ->
-    case Subject of
-        <<>> -> [];                        %% Ruby: "".split(",") is []
-        _ ->
-            Fields = split_loop(Subject, Source, Limit, 0, 0, []),
-            case Limit of
-                0 -> drop_trailing_empty(Fields);
-                _ -> Fields
-            end
-    end;
-split(Subject, _, _) -> [Subject].
+split(Subject, {'Regex.Regex', Source}, Limit, Trim) when is_binary(Subject) ->
+    split_loop(Subject, Source, Limit, Trim, 0, 0, []);
+split(Subject, _, _, _) -> [Subject].
 
-split_loop(Subject, Source, Limit, Offset, FieldStart, Acc)
+split_loop(Subject, Source, Limit, Trim, Offset, FieldStart, Acc)
   when Offset =< byte_size(Subject) ->
     case Limit > 0 andalso length(Acc) >= Limit - 1 of
-        true -> finish_split(Subject, FieldStart, Acc);
+        true -> finish_split(Subject, FieldStart, Trim, Acc);
         false ->
             case run(Subject, Source, Offset) of
-                nomatch -> finish_split(Subject, FieldStart, Acc);
+                nomatch -> finish_split(Subject, FieldStart, Trim, Acc);
                 {match, [{Start, Len} | Groups]} ->
                     Next = next_offset(Subject, Start, Len),
-                    %% A zero-width match at the field start would emit an empty
-                    %% field forever; skipping it is what makes splitting on an
-                    %% empty pattern yield characters.
-                    case Len =:= 0 andalso Start =:= FieldStart of
+                    %% A zero-width match at the field start would emit an
+                    %% empty field forever, and one at the very end would add
+                    %% an empty last field; skipping both is what makes
+                    %% splitting on an empty pattern yield the characters, as
+                    %% `split("")` does.
+                    case Len =:= 0 andalso (Start =:= FieldStart orelse Start =:= byte_size(Subject)) of
                         true ->
-                            split_loop(Subject, Source, Limit, Next, FieldStart, Acc);
+                            split_loop(Subject, Source, Limit, Trim, Next, FieldStart, Acc);
                         false ->
                             Field = binary:part(Subject, FieldStart,
                                                 Start - FieldStart),
                             Captured = [binary:part(Subject, GS, GL)
                                         || {GS, GL} <- Groups, GS =/= -1],
-                            split_loop(Subject, Source, Limit, Next, Start + Len,
-                                       lists:reverse(Captured) ++ [Field | Acc])
+                            Kept = [F || F <- [Field | Captured], not (Trim andalso F =:= <<>>)],
+                            split_loop(Subject, Source, Limit, Trim, Next, Start + Len,
+                                       lists:reverse(Kept) ++ Acc)
                     end
             end
     end;
-split_loop(Subject, _Source, _Limit, _Offset, FieldStart, Acc) ->
-    finish_split(Subject, FieldStart, Acc).
+split_loop(Subject, _Source, _Limit, Trim, _Offset, FieldStart, Acc) ->
+    finish_split(Subject, FieldStart, Trim, Acc).
 
-finish_split(Subject, FieldStart, Acc) ->
+finish_split(Subject, FieldStart, Trim, Acc) ->
     Tail = binary:part(Subject, FieldStart, byte_size(Subject) - FieldStart),
-    lists:reverse([Tail | Acc]).
-
-drop_trailing_empty(Fields) ->
-    lists:reverse(lists:dropwhile(fun(F) -> F =:= <<>> end,
-                                  lists:reverse(Fields))).
+    case Trim andalso Tail =:= <<>> of
+        true -> lists:reverse(Acc);
+        false -> lists:reverse([Tail | Acc])
+    end.
 
 %% ---------------------------------------------------------------------------
 %% UTF-8 helpers

@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -81,14 +82,12 @@ auto Evaluator::registerMathBuiltins() -> void {
         const auto low = toDouble(args.at(0));
         const auto high = toDouble(args.at(1));
         const auto unit = toDouble(args.at(2));
-        if (!std::isfinite(low) || !std::isfinite(high) || !(low < high)) {
-            throw ProgramError("Random.float: bounds must be finite and strictly ascending");
+        if (!std::isfinite(low) || !std::isfinite(high) || !(low <= high)) {
+            throw ProgramError("Random.float: bounds must be finite and ascending");
         }
+        // The unit is in [0, 1] and both ends are included: clamp rounding there.
         const auto value = low * (1.0 - unit) + high * unit;
-        return Value::floating(
-            value >= high ? std::nextafter(high, low)
-            : value < low ? low
-                          : value);
+        return Value::floating(std::clamp(value, low, high));
     });
 
     reg("Math.sqrt", [](std::vector<ValuePtr> args) -> ValuePtr {

@@ -62,10 +62,9 @@ make Validation<X, E> do
   # @return [Result<X, [E]>] the value, or every failure
   #
   # @example
-  #   Invalid(["a", "b"]).result   # => Error(["a", "b"])
-  result :> Result<X, [E]>
-  let result(@Valid(x)) = Ok(x)
-  let result(@Invalid(errors)) = Error(errors)
+  #   Invalid(["a", "b"]).to(Result)   # => Error(["a", "b"])
+  let to(@Valid(x), Result) -> Result<X, [E]> = Ok(x)
+  let to(@Invalid(errors), Result) -> Result<X, [E]> = Error(errors)
 end
 
 make Validation<_, E>, implement: Functor, Applicable do

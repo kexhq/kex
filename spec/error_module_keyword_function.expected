@@ -1,0 +1,4 @@
+spec/error_module_keyword_function.kex:10:7: [KEXEP-0001]: Error, `module` is a reserved keyword in Kex, so it cannot name a function. Rename it
+   |
+10 |   let module -> Integer = this.value
+   |       ^^^^^^

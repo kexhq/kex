@@ -2,14 +2,14 @@
 # (kexhq/kex#143).
 #
 # This is the one that matters most for testing, and it was the last to
-# convert. `IO` has nine `foul` members and one PURE one — `inspect`, which is
+# convert. `IO` has eight `foul` members and one PURE one — `inspect`, which is
 # deliberately exempt from purity checking so it can be dropped into a pure
 # pipeline. Requiring a stand-in to implement it would have meant either making
 # it `foul`, destroying the reason it exists, or leaving `IO` a plain module.
 #
 # The rule: a capability's INTERFACE is its `foul` members. A pure member
 # performs no effect, so there is nothing to substitute. `Canned` below
-# implements the nine and not `inspect`, and that is a complete implementation.
+# implements the eight and not `inspect`, and that is a complete implementation.
 
 record Canned do
   stdin : String
@@ -23,9 +23,8 @@ make Canned, implement: IO do
   foul print = @stdin
   foul printError(msg) = @stdin
   foul printError = @stdin
-  foul getLine = Just(@stdin)
   foul readLine = Ok(Just(@stdin))
-  foul getChar = Just("c")
+  foul readChar = Ok(Just("c"))
 end
 
 # Declares no dependency and threads nothing: written exactly as in production.
@@ -49,16 +48,16 @@ main do
   # without a pipe. `with` yields its body's value, so the captured line can be
   # printed out here by the REAL IO.
   let line = with IO = Canned { stdin: "canned line" } do
-    IO.getLine.or("(none)")
+    IO.readLine
   end
-  IO.printLine(line)
+  IO.printLine(line.try.or("(none)"))
 
   let ch = with IO = Canned { stdin: "x" } do
-    IO.getChar.or("(none)")
+    IO.readChar
   end
-  IO.printLine(ch)
+  IO.printLine(ch.try.or("(none)"))
 
-  # `Canned` implements the nine foul members and NOT `inspect`, and the
+  # `Canned` implements the eight foul members and NOT `inspect`, and the
   # conformance check accepts it — that omission is the assertion, and this
   # program failing to compile is how a regression would show up.
 

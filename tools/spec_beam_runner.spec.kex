@@ -30,7 +30,7 @@ foul runCase(body: String, expected: String) -> RunnerResult do
   FS.File.write("${root}/sample.kex", "")
   FS.File.write("${root}/sample.expected", "${expected}\n")
   FS.File.write(compiler, "#!/bin/bash\n${counting}\n${body}\n")
-  FS.File.changePermission(compiler, [FS.Readable, FS.Writable, FS.Executable])
+  FS.File.changePermission(compiler, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable])
   # 2s, not 0.2s: the trivial legs are a bash spawn plus file IO, which can
   # exceed 200ms on a loaded machine (CI, parallel ctest) and spuriously retry
   # (risk #7). The deliberate-timeout legs sleep 10, so they still time out

@@ -22,6 +22,8 @@
 # repetition and alternatives. The stdlib's +JSON+ parser is built from them.
 module Parsing
 
+using Errorable
+
 # Why a parser stopped, and at which position.
 #
 # +Unexpected+ carries the text that was found, +"EOF"+ at the end of the
@@ -33,6 +35,19 @@ module Parsing
 type ParseError = Unexpected(String, Integer)
                 | Expected(String, Integer)
                 | NoMatch(Integer)
+
+make ParseError, implement: Errorable do
+  # Returns the failure as a sentence for a person to read.
+  #
+  # @return [String] the message
+  #
+  # @example
+  #   Input { input: "abc" }.string("abd").mapError(~message)
+  #   # => Error("expected abd at 0")
+  let message(@Unexpected(found, at)) -> String = "unexpected ${found} at ${at}"
+  let message(@Expected(wanted, at)) -> String = "expected ${wanted} at ${at}"
+  let message(@NoMatch(at)) -> String = "no alternative matched at ${at}"
+end
 
 private do
   # How many bytes +c+ takes in UTF-8: what moving past it adds to a

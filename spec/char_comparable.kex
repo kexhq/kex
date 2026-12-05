@@ -1,0 +1,14 @@
+# Char implements Comparable (kexhq/kex#843): characters order by codepoint,
+# so they go wherever a Comparable is expected.
+
+let larger(A is Comparable => a: A, b: A) -> A = a.compare(b) == Less then b else a
+
+main do
+  IO.printLine('a'.compare('b'))
+  IO.printLine('k'.compare('k'))
+  IO.printLine('z'.compare('A'))
+  IO.printLine(larger('q', 'x'))
+  IO.printLine(larger('x', 'b'))
+  IO.printLine(['q', 'b', 'x'].max)
+  IO.printLine('a' < 'b')
+end

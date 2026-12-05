@@ -7,7 +7,7 @@
 using FS
 
 foul slurp(h: Readable) -> Result<String, ReadError> = h.read
-foul firstLine(h: Readable) -> String? = h.getLine
+foul firstLine(h: Readable) -> Result<String?, ReadError> = h.readLine
 
 main do
   let path = "${FS.Directory.current}/.kex_spec_trait_dispatch.txt"

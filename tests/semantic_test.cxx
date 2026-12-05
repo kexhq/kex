@@ -2023,8 +2023,8 @@ int main() {
             assertTrue(noErrors(
                 "main do\n"
                 "  let measure: Duration = 2.5.second\n"
-                "  let duration: Duration = (measure.canonical).second\n"
-                "  let converted: Result<Duration, String> = measure.convert(Millisecond)\n"
+                "  let duration: Duration = measure.wholeSeconds.second\n"
+                "  let converted: Result<Duration, String> = measure.convertTo(Millisecond)\n"
                 "end\n"));
         });
 
@@ -2445,7 +2445,7 @@ int main() {
                 "using FS\n"
                 "main do\n"
                 "  let writer = FS.File.open(\"output.txt\", FS.Write).try\n"
-                "  writer.getLine()\n"
+                "  writer.readLine()\n"
                 "end\n",
                 "FileHandle"));
         });

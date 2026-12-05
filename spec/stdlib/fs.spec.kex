@@ -154,9 +154,9 @@ describe("FS.File.open — typed Result (mocked)") do
   it("try unwraps a readable handle") do
     Mock.FS.File("lines.txt", "first\nsecond")
     let f = FS.File.open("lines.txt", FS.Read).try
-    let line = f.getLine
+    let line = f.readLine
     f.close()
-    assert(line.or("") == "first")
+    assert(line == Ok(Just("first")))
   end
 
   it("returns OpenFailed when the path does not exist") do
@@ -243,7 +243,7 @@ describe("Directory — real filesystem") do
     assert(FS.File.feed(path).map { |lines| lines.take(5) } == Ok(["l1", "l2"]))
     let handle = FS.File.open(path, Read).try
     assert(handle.readLine == Ok(Just("l1")))
-    assert(handle.getLine == Just("l2"))
+    assert(handle.readLine == Ok(Just("l2")))
     assert(handle.eof?)
     handle.close
     assert(handle.eof?)
@@ -319,7 +319,7 @@ describe("File — changePermission") do
     let script = FS.Path.join(root, "hello script")
     FS.File.write(script, "#!/bin/sh\necho hello\n")
     assert(Process.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "not runnable before")
-    assert(FS.File.changePermission(script, [FS.Readable, FS.Writable, FS.Executable]).ok?, "permission changed")
+    assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable]).ok?, "permission changed")
     assert(Process.run(script, []).map { |ran| ran.stdout }.or("") == "hello\n", "runs after")
     FS.Directory.deleteAll(root)
   end
@@ -328,21 +328,21 @@ describe("File — changePermission") do
     let root = FS.Directory.createTemporary("kex-spec").or("")
     let script = FS.Path.join(root, "script")
     FS.File.write(script, "#!/bin/sh\necho hello\n")
-    assert(FS.File.changePermission(script, [FS.Readable, FS.Writable, FS.Executable]).ok?)
-    assert(FS.File.changePermission(script, [FS.Readable, FS.Writable]).ok?)
+    assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable]).ok?)
+    assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable]).ok?)
     assert(Process.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "no longer runnable")
     FS.Directory.deleteAll(root)
   end
 
   it("maps permissions to the mode a file gets") do
-    Assert.equal(FS.permissionMode([FS.Readable, FS.Writable, FS.Executable]), 0o755)
-    Assert.equal(FS.permissionMode([FS.Readable, FS.Writable]), 0o644)
-    Assert.equal(FS.permissionMode([FS.Readable]), 0o444)
+    Assert.equal(FS.permissionMode([FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable]), 0o755)
+    Assert.equal(FS.permissionMode([FS.Permission.Readable, FS.Permission.Writable]), 0o644)
+    Assert.equal(FS.permissionMode([FS.Permission.Readable]), 0o444)
     Assert.equal(FS.permissionMode([]), 0)
   end
 
   it("answers false for a missing file") do
-    assert(!FS.File.changePermission("/nonexistent/kex-spec-script", [FS.Readable]).ok?)
+    assert(!FS.File.changePermission("/nonexistent/kex-spec-script", [FS.Permission.Readable]).ok?)
   end
 end
 

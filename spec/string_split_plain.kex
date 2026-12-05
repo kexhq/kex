@@ -1,0 +1,11 @@
+# Without `using Regex`, `split` takes the same String-separator rules and
+# named arguments (kexhq/kex#852).
+main do
+  IO.printLine("a,b,,".split(",").map(~count))
+  IO.printLine("".split(",").map(~count))
+  IO.printLine(",a,,b,,".split(",", trim: true))
+  IO.printLine("a,b,c".split(",", 2))
+  IO.printLine("a=b=c".split("=", limit: 2))
+  IO.printLine(" x  y ".split)
+  IO.printLine("a\r\nb".split("\r").map(~count))
+end

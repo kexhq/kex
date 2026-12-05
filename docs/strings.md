@@ -62,9 +62,11 @@ plus string-specific ones. Selected functions (see `src/stdlib/string.kex`):
 | `s.reverse` | `String` | |
 | `s.trim` | `String` | strip surrounding whitespace |
 | `s.upperCase` / `s.lowerCase` | `String` | (also defined on `Char`) |
-| `s.split` | `[String]` | the words: split on runs of whitespace, as in Ruby |
-| `s.split(sep)` | `[String]` | split on a separator (or a `Regex` — see `docs/regex.md`); trailing empty fields are dropped, as in Ruby |
-| `s.split(sep, limit)` | `[String]` | at most `limit` fields; a negative `limit` keeps the trailing empty fields |
+| `s.split` | `[String]` | the words: split on runs of whitespace, with no empty words |
+| `s.split(sep)` | `[String]` | split on a separator (or a `Regex` — see `docs/regex.md`); every field is kept, so `"a,b,,"` gives four and `""` gives `[""]` (as Elixir's `String.split`) |
+| `s.split(sep, trim: true)` | `[String]` | the same, with every empty field dropped |
+| `s.split(sep, limit)` | `[String]` | at most `limit` fields, the last holding the rest unsplit; zero means no limit |
+| `s.graphemes` | `[String]` | the user-perceived characters (extended grapheme clusters); every other function works on codepoints |
 | `s.contains?(sub)` | `Bool` | |
 | `s.startsWith?(p)` / `s.endsWith?(p)` | `Bool` | |
 | `s.map(f)` / `s.filter(f)` / `s.reduce(acc, f)` | — | operate over `Char`s |

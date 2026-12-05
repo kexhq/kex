@@ -70,19 +70,20 @@ module Random do
       #   let (roll, advanced) = Random.seeded(42).integer(1..6)   # roll is 2
       let integer(range: Range<Integer>) -> (Integer, Generator) = drawInteger(this, range)
 
-      # Draws a float from +range+, which includes its lower bound and
-      # excludes its upper one.
+      # Draws a float from +range+, both ends included, as Ruby's
+      # +rand(1.0..2.0)+ does. The bounds must be finite and ascending; a range
+      # of one float is allowed and still advances the generator.
       #
-      # Without an argument the range is +0.0..1.0+. The bounds must be finite
-      # and strictly ascending.
+      # Without an argument the float is at least +0.0+ and below +1.0+, as
+      # Ruby's +rand+ is.
       #
-      # @param range [Range<Float>] the bounds, upper one excluded
+      # @param range [Range<Float>] the bounds, both included
       # @return [(Float, Generator)] the float and the advanced generator
       #
       # @example Initializing a model weight
       #   let (weight, advanced) = Random.seeded(42).float(-1.0..1.0)
       let float(range: Range<Float>) -> (Float, Generator) = drawFloat(this, range)
-      let float -> (Float, Generator) = drawFloat(this, 0.0..1.0)
+      let float -> (Float, Generator) = drawUnit(this)
 
       # Draws +true+ or +false+ with equal probability.
       #
@@ -148,16 +149,22 @@ module Random do
     value
   end
 
-  # Draws a float from +range+, which includes its lower bound and excludes
-  # its upper one.
+  # Draws a float from +range+, both ends included, as Ruby's
+  # +rand(1.0..2.0)+ does. The bounds must be finite and ascending.
   #
-  # The range defaults to +0.0..1.0+. The bounds must be finite and strictly
-  # ascending.
-  #
-  # @param range [Range<Float>] the bounds, upper one excluded
+  # @param range [Range<Float>] the bounds, both included
   # @return [Float] the float
-  foul float(range: Range<Float> = 0.0..1.0) -> Float do
+  foul float(range: Range<Float>) -> Float do
     let (value, _) = drawFloat(fresh, range)
+    value
+  end
+
+  # Draws a float that is at least +0.0+ and below +1.0+, as Ruby's +rand+
+  # does.
+  #
+  # @return [Float] the float
+  foul float -> Float do
+    let (value, _) = drawUnit(fresh)
     value
   end
 
@@ -245,12 +252,19 @@ module Random do
 
     let drawFloat(source: Generator, range: Range<Float>) -> (Float, Generator) do
       let (low, high) = floatBounds(range)
-      if !(low < high)
-        die("Random.float: bounds must be finite and strictly ascending")
+      if !(low <= high)
+        die("Random.float: bounds must be finite and ascending")
       end
+      # 53 random bits over 2^53 - 1: both 0.0 and 1.0 can come up.
       let (word, advanced) = nextWord(source)
-      let unit = (Kex.Intrinsic.Bits.shiftRight(word, 11) * 1.0) / 9007199254740992.0
+      let unit = (Kex.Intrinsic.Bits.shiftRight(word, 11) * 1.0) / 9007199254740991.0
       (Kex.Intrinsic.Float.scaleUnit(low, high, unit), advanced)
+    end
+
+    # 53 random bits over 2^53: at least 0.0 and below 1.0.
+    let drawUnit(source: Generator) -> (Float, Generator) do
+      let (word, advanced) = nextWord(source)
+      ((Kex.Intrinsic.Bits.shiftRight(word, 11) * 1.0) / 9007199254740992.0, advanced)
     end
 
     let drawBoolean(source: Generator) -> (Bool, Generator) do
@@ -262,7 +276,7 @@ module Random do
       if !(probability >= 0.0 && probability <= 1.0)
         die("Random.chance?: probability must be between 0.0 and 1.0")
       end
-      let (value, advanced) = drawFloat(source, 0.0..1.0)
+      let (value, advanced) = drawUnit(source)
       (value < probability, advanced)
     end
 

@@ -125,9 +125,9 @@ describe("Units.SI") do
     assert(resistance.value == 4.0)
   end
 
-  it("provides times and per helpers") do
-    let voltage = times(2.ampere, 100.ohm)
-    let speed = per(100.meter, 10.second)
+  it("multiplies and divides across dimensions") do
+    let voltage = 2.ampere * 100.ohm
+    let speed = 100.meter / 10.second
     assert(voltage.value == 200.0)
     assert(speed.kind == :speed)
     assert(speed.value == 10.0)

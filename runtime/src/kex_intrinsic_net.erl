@@ -1,25 +1,8 @@
 -module(kex_intrinsic_net).
--export([port/1, support/0, unsupported/1, failure_kind/2, failure_message/1]).
+-export([port/1, unsupported/1, failure_kind/2, failure_message/1]).
 
 port(Value) when is_integer(Value), Value >= 0, Value =< 65535 -> {'Ok', {'Net.Port', Value}};
 port(_) -> net_error('Parse', 'IP', <<"port must be between 0 and 65535">>).
-
-%% Everything is compiled into the BEAM runtime; what can be used depends on
-%% the OTP installation and the operating system it runs on.
-support() ->
-    TLS = application_available(ssl) andalso application_available(crypto)
-          andalso application_available(public_key),
-    Unix = element(1, os:type()) =:= unix,
-    {'Net.SupportReport', value(true), value(true), value(true), value(Unix), value(TLS),
-     value(application_available(inets)), value(true), value(true), value(true)}.
-
-value(Usable) -> {'Net.SupportValue', true, Usable}.
-
-application_available(Application) ->
-    case code:lib_dir(Application) of
-        {error, _} -> false;
-        _ -> true
-    end.
 
 unsupported(Operation) -> net_error('UnsupportedBackend', binary_to_atom(Operation, utf8), <<Operation/binary, " is not available on this backend">>).
 net_error(Kind, Operation, Message) -> {'Error', {'Net.NetError', Kind, Operation, Message, 'None', 'None'}}.

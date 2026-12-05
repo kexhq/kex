@@ -17,17 +17,17 @@ start(_, _) -> net_error('Parse', <<"invalid HTTP server configuration">>).
 %% its own (kexhq/kex#488).
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _},
-      {'Net.HTTP.ServerOptions', MaximumHandlers, Backlog, {'Measure', GraceSeconds, _, _},
+      {'Net.HTTP.ServerOptions', MaximumHandlers, Backlog, {'Measure', GraceNanos, _, _},
        MaximumBody})
   when is_integer(MaximumHandlers), MaximumHandlers > 0,
-       is_integer(Backlog), Backlog > 0, is_number(GraceSeconds), GraceSeconds >= 0,
+       is_integer(Backlog), Backlog > 0, is_number(GraceNanos), GraceNanos >= 0,
        is_integer(MaximumBody), MaximumBody >= 0 ->
     case valid_route_limits(Router) of
         false -> net_error('Parse', <<"a route's maximumBodyBytes must not be negative">>);
         true ->
             case parse_address(Host) of
                 {ok, Address} -> open(Address, Port, {Router, MaximumBody}, MaximumHandlers,
-                                      Backlog, trunc(GraceSeconds * 1000));
+                                      Backlog, kex_intrinsic_time:nanos_ms(GraceNanos));
                 {error, Reason} -> net_error('Parse', Reason)
             end
     end;
@@ -52,8 +52,8 @@ serve(Endpoint, Router, Options) ->
 
 stop({'Net.HTTP.Server.Running', Pid, _, Grace}) -> stop_owner(Pid, Grace);
 stop({'Net.HTTP.Server.Running', Pid, _}) -> stop_owner(Pid, 10000).
-stop({'Net.HTTP.Server.Running', Pid, _, _}, {'Measure', Seconds, _, _})
-  when is_number(Seconds), Seconds >= 0 -> stop_owner(Pid, trunc(Seconds * 1000));
+stop({'Net.HTTP.Server.Running', Pid, _, _}, {'Measure', Nanos, _, _})
+  when is_integer(Nanos), Nanos >= 0 -> stop_owner(Pid, kex_intrinsic_time:nanos_ms(Nanos));
 stop(_, _) -> net_error('Parse', <<"invalid graceful shutdown duration">>).
 
 stop_owner(Pid, Grace) ->

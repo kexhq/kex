@@ -1,0 +1,12 @@
+spec/error_shadowed_stdlib_function.kex:19:16: [KEXET-0423]: Error, `Console` has no function `enabled?`
+   |
+19 |   IO.printLine(Console.enabled?.to(String))
+   |                ^^^^^^^
+spec/error_shadowed_stdlib_function.kex:20:16: [KEXET-0423]: Error, `Bits` has no function `and`
+   |
+20 |   IO.printLine(Bits.and(6, 3).to(String))
+   |                ^^^^
+spec/error_shadowed_stdlib_function.kex:21:24: [KEXET-0423]: Error, `Data.Set` has no function `from`
+   |
+21 |   IO.printLine(Data.Set.from([1]).count.to(String))
+   |                ^^^^^^^^

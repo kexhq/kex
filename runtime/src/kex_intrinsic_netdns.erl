@@ -205,7 +205,8 @@ make_room(Cache, _) ->
     {maps:remove(Key, Cache), 1}.
 strip_dot(<<>>) -> <<>>;
 strip_dot(Text) -> case binary:last(Text) of $. -> binary:part(Text, 0, byte_size(Text)-1); _ -> Text end.
-seconds_ms(Value) -> trunc(Value * 1000).
+%% A Duration's Integer nanoseconds as milliseconds.
+seconds_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
 bool(true) -> 1; bool(false) -> 0.
 is_error({'Error', _}) -> true; is_error(_) -> false.
 call_timeout(Query) -> maps:get(timeout, Query) * (1 bsl maps:get(retries, Query)) + 1000.

@@ -28,7 +28,7 @@ let passedOn(name: String) -> User or! String do
 end
 
 let maybe(name: String) -> User? do
-  let user = find(name).optional.try
+  let user = find(name).to(Optional).try
   Just(user)
 end
 

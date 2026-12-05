@@ -129,8 +129,9 @@ foul demoBulk do
   end
   IO.printLine(normalized)            # 2026/7/4
 
-  # split on a pattern — Ruby's semantics (trailing empties dropped, leading
-  # kept, capture groups interleaved). The limit form is Regex.splitLimit.
+  # split on a pattern — every field kept, as for a String separator (pass
+  # trim: true to drop empty ones), capture groups interleaved. The limit
+  # form is s.split(re, n) or Regex.splitLimit.
   let fields = "a, b ,c,  d".split(regex`\s*,\s*`)
   IO.printLine(fields.inspected)        # ["a", "b", "c", "d"]
   IO.printLine(Regex.splitLimit("a,b,c", regex`,`, 2).inspected)   # ["a", "b,c"]

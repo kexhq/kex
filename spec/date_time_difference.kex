@@ -1,0 +1,18 @@
+# Subtracting one Date, Time or DateTime from another answers the Duration
+# between them: `a - b` is `b.until(a)`, negative when `b` is later.
+
+main do
+  let a = Date.of(2026, 8, 9).try
+  let b = Date.of(2026, 7, 30).try
+  IO.printLine((a - b).wholeDays)
+  IO.printLine((b - a).wholeDays)
+  IO.printLine((a - 10.day).iso)
+  IO.printLine((Date.now() - Date.now()).wholeDays)
+  let t1 = Time.of(15, 3, 0).try
+  let t2 = Time.of(14, 3, 0).try
+  IO.printLine((t1 - t2).wholeMinutes)
+  let d1 = DateTime.utcNow()
+  let d2 = d1 + 90.second
+  IO.printLine((d2 - d1).wholeSeconds)
+  IO.printLine((d2 - 90.second) == d1)
+end

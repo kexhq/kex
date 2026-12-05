@@ -1,0 +1,6 @@
+spec/error_caret_runtime_exponent.kex:5:40: [KEXET-0127]: Error, `power` declared to return Integer but body returns Integer | Float
+  |
+5 | let power(n: Integer) -> Integer = 2 ^ n
+  |                          -------   ^^^^^ this has type Integer | Float
+  |                          |
+  |                          expected because of this return type

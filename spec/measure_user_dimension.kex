@@ -18,8 +18,8 @@ let euro(value: Float) -> Measure<Currency> = Measure {
 
 make Measure<Currency> do
   let /(other: Measure<Quantity.Time>) -> Measure<Rate> = Measure {
-    canonical: @canonical / other.canonical,
-    value: @canonical / other.canonical,
+    canonical: @canonical / other.seconds,
+    value: @canonical / other.seconds,
     unit: UnitDefinition { conversionFactor: 1.0, dimension: :rate, notation: "EUR/s" }
   }
 end

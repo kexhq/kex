@@ -941,7 +941,7 @@ int main() {
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
                 "let writer = FS.File.open(\"typed.txt\", FS.Write).try\n"
                 "writer.get\n"
-                "writer.getLine\n"
+                "writer.readChar\n"
                 "writer.read\n");
             assertTrue(out.find("FileHandle<CannotRead, CanWrite>") != std::string::npos, out);
             assertTrue(out.find("=> None : Optional") == std::string::npos, out);
@@ -1006,7 +1006,7 @@ int main() {
     // spread over lines, and a whole `main do ... end`.
     describe("REPL CLI — pasted multi-line code", []() {
         const std::string pasted = "[\"1\", \"x\", \"3\"]\n"
-                                   "  .map { |s| Integer.parse(s).optional }\n"
+                                   "  .map { |s| Integer.parse(s).to(Optional) }\n"
                                    "  .filter(~set?)\n"
                                    "  .map { |o| o.or(0) }\n"
                                    "let n = 5\n"
@@ -1464,14 +1464,14 @@ int main() {
                 "using FS\n"
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
                 "let writer = FS.File.open(\"typed.txt\", FS.Write).try\n"
-                "writer.getLine\n"
+                "writer.readLine\n"
                 "writer.print(\"ok\")\n");
             assertTrue(out.find("[KEXET-") != std::string::npos, out);
             assertTrue(out.find("=> None : Option") == std::string::npos, out);
             // The write SUCCEEDS, and answers Void rather than the Bool it
             // used to (kexhq/kex#139) — so the REPL suppresses its result the
             // way it suppresses `IO.printLine`, and the only "error:" above is
-            // the getLine one.
+            // the readLine one.
             assertTrue(out.find("=> true : Bool") == std::string::npos, out);
             assertTrue(out.find("badarg") == std::string::npos, out);
         });
@@ -1901,7 +1901,8 @@ int main() {
             // The checked type also fills in the Ok half, which the value
             // alone cannot know (it only ever holds one side).
             auto out = runBeamRepl("Integer.parse(\"12x\")\n");
-            assertTrue(out.find("Result<Integer, ParseError<Integer>>") != std::string::npos, out);
+            assertTrue(
+                out.find("Result<Integer, NumberParseError<Integer>>") != std::string::npos, out);
             assertTrue(out.find("Tuple") == std::string::npos, out);
         });
 

@@ -58,7 +58,7 @@ Integer.parse("21").into { |n|
   n > 0 then Ok(n) else Error("must be positive")
 }   # => Ok(21)
 
-Just("42").into { |text| Integer.parse(text).optional }   # => Just(42)
+Just("42").into { |text| Integer.parse(text).to(Optional) }   # => Just(42)
 ```
 
 An `Error` or `None` skips the remaining callbacks in its chain.

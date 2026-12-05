@@ -107,7 +107,12 @@ private do
                force?: Bool) -> Void or! String do
     return Ok(()) if !existing? || force?
     IO.print("Generator wants to ${kind} existing `${path}`. Continue? [y/N] ")
-    let answer = IO.getLine.or("").trim.lowerCase
+    let answer = IO.readLine
+      .mapError { |e| "cannot read the answer to the ${kind} of `${path}`: ${e}" }
+      .try
+      .or("")
+      .trim
+      .lowerCase
     return Ok(()) if answer == "y" || answer == "yes"
     return Error("generator ${kind} of `${path}` was not confirmed")
   end

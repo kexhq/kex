@@ -84,7 +84,7 @@ module DateTime do
   # @example Reading a timestamp out of a log line
   #   DateTime.parse(line.take(20)).map { |m| m.epochSeconds }
   let parse(text: String) -> Result<DateTime, TimeError> do
-    let parts = text.split("T", -1)
+    let parts = text.split("T")
     return Error(InvalidFormat(text)) if parts.count != 2
     # Each half reports against the whole datetime, not against the fragment
     # it was handed.
@@ -289,6 +289,16 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   #   (DateTime.utcNow() - 24.hour).iso   # yesterday, same wall clock
   let -(span: Duration) -> DateTime = this + span.negated
 
+  # Returns the span from +other+ to this moment as a +Duration+: +a - b+ is
+  # +b.until(a)+, negative when +other+ is later.
+  #
+  # @param other [DateTime] the moment to measure from
+  # @return [Duration] the elapsed span
+  #
+  # @example
+  #   (DateTime.utcNow() - started).wholeSeconds
+  let -(other: DateTime) -> Duration = other.until(this)
+
   # Adds a calendar span to the date, keeping the time of day and the offset.
   #
   # 09:00 on January 31st plus one month is 09:00 on February 28th.
@@ -366,13 +376,12 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   #   started.until(DateTime.utcNow()).wholeSeconds
   #
   # @example Enforcing a deadline
-  #   if started.until(DateTime.utcNow()).longerThan?(30.second)
+  #   if started.until(DateTime.utcNow()) > 30.second
   #     IO.printError("timed out")
   #   end
   let until(other: DateTime) -> Duration do
-    let whole = (other.epochSeconds - this.epochSeconds) * 1.0
-    let fraction = (other.time.nanosecond - this.time.nanosecond) / 1000000000.0
-    return (whole + fraction).second
+    let seconds = other.epochSeconds - this.epochSeconds
+    return 0.second.inOwnUnit(seconds * 1000000000 + other.time.nanosecond - this.time.nanosecond)
   end
 
   # Returns +true+ when this instant is earlier than +other+, whatever offsets

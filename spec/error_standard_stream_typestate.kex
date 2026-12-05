@@ -8,6 +8,6 @@
 
 main do
   IO.in.printLine("stdin is not a sink")
-  IO.out.getLine
+  IO.out.readLine
   IO.error.read
 end

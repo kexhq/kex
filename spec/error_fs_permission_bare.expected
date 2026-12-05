@@ -1,0 +1,16 @@
+spec/error_fs_permission_bare.kex:7:32: [KEXET-0517]: Error, `Readable` is a trait, not a value: to take any value that is a `Readable`, write `value: Readable`
+  |
+7 |   IO.printLine(permissionMode([Readable]))
+  |                                ^^^^^^^^
+spec/error_fs_permission_bare.kex:8:32: [KEXET-0536]: Error, `Executable` is a constructor of FS.Permission, which is always written with its type name: `FS.Permission.Executable`, never bare
+  |
+8 |   IO.printLine(permissionMode([Executable]))
+  |                                ^^^^^^^^^^
+spec/error_fs_permission_bare.kex:10:32: [KEXET-0517]: Error, `Writable` is a trait, not a value: to take any value that is a `Writable`, write `value: Writable`
+   |
+10 |   IO.printLine(permissionMode([Writable]))
+   |                                ^^^^^^^^
+spec/error_fs_permission_bare.kex:11:35: [KEXET-0536]: Error, `Executable` is a constructor of FS.Permission, which is always written with its type name: `FS.Permission.Executable`, never bare
+   |
+11 |   IO.printLine(FS.permissionMode([Executable]))
+   |                                   ^^^^^^^^^^

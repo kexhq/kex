@@ -77,7 +77,7 @@ device_source(Dev, Owned) ->
     fun() ->
         case file:read_line(Dev) of
             {ok, Line} ->
-                %% One "\n" off, as FileHandle.getLine does: string:chomp would
+                %% One "\n" off, as FileHandle.readLine does: string:chomp would
                 %% also take the "\r" of a CRLF line.
                 {kex_file:strip_newline(Line), device_source(Dev, Owned)};
             _ ->

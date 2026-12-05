@@ -1,5 +1,7 @@
 module URI
 
+using Errorable
+
 # Parses, builds and resolves URIs and URLs, and encodes query strings and
 # HTML forms.
 #
@@ -96,6 +98,13 @@ record URIError do
   position : Integer?
 end
 
+make URIError, implement: Errorable do
+  # Returns the error's +message+ field, the text for a person to read.
+  #
+  # @return [String] the message
+  let message -> String = @message
+end
+
 # What kind of problem a +URIError+ reports.
 type URIErrorKind = InvalidSyntax | InvalidEscape | InvalidAuthority | InvalidPort | NonASCII | NotAbsolute | NotHierarchical | MissingAuthority | UnsupportedScheme
 
@@ -117,19 +126,25 @@ module URL do
   #
   # Pass the path segments and query values unencoded. Each segment is
   # encoded on its own, so a +/+ inside a value stays part of that segment.
-  # The scheme and host are lowercased. The host must be ASCII: an
-  # international name has to be given in its +xn--+ form.
+  # The scheme and host are lowercased, and an international host name is
+  # converted to its ASCII +xn--+ form with IDNA, as +URI.fromIRI+ converts
+  # one.
   #
   # @param scheme [String] the URL scheme, such as +https+
-  # @param host [String] the host name, in ASCII
+  # @param host [String] the host name
   # @param path [[String]] the path segments, unencoded
   # @param query [Query] the query entries, unencoded
-  # @return [Result<URL, URIError>] the URL, or why it is invalid
+  # @return [Result<URL, URIError>] the URL, or why it is invalid: an
+  #   +InvalidAuthority+ error for a host name IDNA cannot convert
   #
   # @example Building an API URL from a name a user supplied
   #   URL.build("https", "api.example.com", ["users", "a/b c"],
   #     Query.from([("include", Just("profile"))])).try.string
   #   # => "https://api.example.com/users/a%2Fb%20c?include=profile"
+  #
+  # @example An international host name
+  #   URL.build("https", "münich.example", [], Query.from([])).try.string
+  #   # => "https://xn--mnich-kva.example"
   build : String -> String -> [String] -> Query -> Result<URL, URIError>
   let build(scheme, host, path, query) = Kex.Intrinsic.URL.build(scheme, host, path, query)
 end
@@ -280,6 +295,51 @@ make URI, implement: Showable, Inspectable do
   #
   # @return [Query?] the query, or +None+
   let query -> Query? = Kex.Intrinsic.URI.query(this)
+  # Returns the port, or +None+ when the authority names none.
+  #
+  # A default port is not filled in: +http://example.com/+ has +None+.
+  #
+  # @return [Integer?] the port, from 0 to 65535, or +None+
+  #
+  # @example
+  #   URL.parse("http://localhost:8080/").try.port   # => Just(8080)
+  let port -> Integer? = Kex.Intrinsic.URI.port(this)
+  # Returns the path as written, with its percent escapes.
+  #
+  # @return [String] the path, or +""+ when there is none
+  #
+  # @example
+  #   URL.parse("https://example.com/a%20b/c?x=1").try.path   # => "/a%20b/c"
+  let path -> String = Kex.Intrinsic.URI.path(this)
+  # Returns the path's segments, decoded, without the leading +/+.
+  #
+  # An empty path has no segments, and +/+ has one empty one, so the result
+  # is what +URL.build+ takes. A segment whose escapes do not decode to
+  # UTF-8 text, such as +%FF+, is kept as written.
+  #
+  # @return [[String]] the decoded segments
+  #
+  # @example
+  #   URL.parse("https://example.com/users/a%2Fb%20c").try.pathSegments
+  #   # => ["users", "a/b c"]
+  let pathSegments -> [String] = Kex.Intrinsic.URI.pathSegments(this)
+  # Returns the fragment as written, after the +#+, or +None+ when there is
+  # no +#+.
+  #
+  # @return [String?] the fragment, or +None+
+  #
+  # @example
+  #   URL.parse("https://example.com/guide#install").try.fragment   # => Just("install")
+  let fragment -> String? = Kex.Intrinsic.URI.fragment(this)
+  # Returns the user information before the host's +@+, as written, or
+  # +None+ when there is none. It may hold a password: +showValue+ and
+  # +inspectValue+ hide it, but this does not.
+  #
+  # @return [String?] the user information, or +None+
+  #
+  # @example
+  #   URL.parse("ftp://ada@example.com/").try.userinfo   # => Just("ada")
+  let userinfo -> String? = Kex.Intrinsic.URI.userinfo(this)
   # Renders the URI with any password in it replaced by +***+.
   let showValue -> String = Kex.Intrinsic.URI.redacted(this)
   # Renders the URI with any password in it replaced by +***+, as
@@ -331,6 +391,51 @@ make URL, implement: Showable, Inspectable do
   #
   # @return [Query?] the query, or +None+
   let query -> Query? = Kex.Intrinsic.URL.query(this)
+  # Returns the port, or +None+ when the authority names none.
+  #
+  # A default port is not filled in: +http://example.com/+ has +None+.
+  #
+  # @return [Integer?] the port, from 0 to 65535, or +None+
+  #
+  # @example
+  #   URL.parse("http://localhost:8080/").try.port   # => Just(8080)
+  let port -> Integer? = Kex.Intrinsic.URI.port(this)
+  # Returns the path as written, with its percent escapes.
+  #
+  # @return [String] the path, or +""+ when there is none
+  #
+  # @example
+  #   URL.parse("https://example.com/a%20b/c?x=1").try.path   # => "/a%20b/c"
+  let path -> String = Kex.Intrinsic.URI.path(this)
+  # Returns the path's segments, decoded, without the leading +/+.
+  #
+  # An empty path has no segments, and +/+ has one empty one, so the result
+  # is what +URL.build+ takes. A segment whose escapes do not decode to
+  # UTF-8 text, such as +%FF+, is kept as written.
+  #
+  # @return [[String]] the decoded segments
+  #
+  # @example
+  #   URL.parse("https://example.com/users/a%2Fb%20c").try.pathSegments
+  #   # => ["users", "a/b c"]
+  let pathSegments -> [String] = Kex.Intrinsic.URI.pathSegments(this)
+  # Returns the fragment as written, after the +#+, or +None+ when there is
+  # no +#+.
+  #
+  # @return [String?] the fragment, or +None+
+  #
+  # @example
+  #   URL.parse("https://example.com/guide#install").try.fragment   # => Just("install")
+  let fragment -> String? = Kex.Intrinsic.URI.fragment(this)
+  # Returns the user information before the host's +@+, as written, or
+  # +None+ when there is none. It may hold a password: +showValue+ and
+  # +inspectValue+ hide it, but this does not.
+  #
+  # @return [String?] the user information, or +None+
+  #
+  # @example
+  #   URL.parse("ftp://ada@example.com/").try.userinfo   # => Just("ada")
+  let userinfo -> String? = Kex.Intrinsic.URI.userinfo(this)
   # Renders the URL with any password in it replaced by +***+.
   let showValue -> String = Kex.Intrinsic.URI.redacted(this)
   # Renders the URL with any password in it replaced by +***+, as

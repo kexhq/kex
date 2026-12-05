@@ -14,20 +14,31 @@ parse(Text) ->
                 #{host := <<>>} -> error_value('MissingAuthority', <<"URL requires a host">>);
                 _ -> {'Ok', {'URI.URL', Text}}
             end;
-        {'Error', {'URI.URIError', 'InvalidSyntax', <<"malformed URI reference">>, Position}} ->
-            {'Error', {'URI.URIError', 'InvalidSyntax', <<"malformed URL">>, Position}};
         Error -> Error
     end.
 
 %% As the walker builds it: scheme and host lower-cased, and both required.
+%% An international host name is converted with IDNA, as URI.fromIRI
+%% converts one: `münich.example` is `xn--mnich-kva.example`.
 build(Scheme, Host, _Path, _Query) when Scheme =:= <<>>; Host =:= <<>> ->
     error_value('MissingAuthority', <<"URL requires scheme and host">>);
 build(Scheme, Host, Path, Query) ->
+    case ascii_host(string:lowercase(Host)) of
+        error -> error_value('InvalidAuthority', <<"invalid internationalized hostname">>);
+        {ok, ASCII} -> build_url(string:lowercase(Scheme), ASCII, Path, Query)
+    end.
+
+build_url(Scheme, Host, Path, Query) ->
     Segments = iolist_to_binary([[<<"/">>, uri_string:quote(S)] || S <- Path]),
     Q = kex_intrinsic_uri:queryEncode(Query),
     Tail = case Q of <<>> -> <<>>; _ -> <<"?", Q/binary>> end,
-    parse(<<(string:lowercase(Scheme))/binary, "://", (string:lowercase(Host))/binary,
-            Segments/binary, Tail/binary>>).
+    parse(<<Scheme/binary, "://", Host/binary, Segments/binary, Tail/binary>>).
+
+ascii_host(Host) ->
+    case lists:all(fun(C) -> C < 128 end, binary_to_list(Host)) of
+        true -> {ok, Host};
+        false -> kex_intrinsic_uri:idnaHost(Host)
+    end.
 
 normalize({'URI.URL', Text}) -> case kex_intrinsic_uri:normalize({'URI.URI', Text}) of {'URI.URI', N} -> {'URI.URL', N} end.
 %% As the walker's URL.resolve: the resolved parts, not a reparse of their
