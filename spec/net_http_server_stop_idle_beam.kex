@@ -1,0 +1,29 @@
+# kex: run-beam — the walker has no HTTP server (UnsupportedBackend)
+#
+# A graceful stop closes a kept-alive connection that waits for its next
+# request at once: it has nothing in flight, so it is neither waited for
+# until the grace period ends nor counted as forced.
+
+using Net.HTTP, except: [ClientOptions]
+using Net.Socket
+
+foul pong(_request: Request<Binary>, _context: Context) -> Response<Binary> = Response.text(200, "pong")
+
+main do
+  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
+  let server = Server.start(endpoint, Router.build.get("/", ~pong), ServerOptions {
+    gracefulShutdown: 10.second
+  }).try
+  let port = server.localAddress.port.string
+  let client = Client.open.try
+  let response = client.get("http://127.0.0.1:${port}/").try
+  IO.printLine("status: ${response.status.code}")
+  IO.printLine("pooled: ${client.statistics.openConnections}")
+
+  let report = server.stop.try
+  IO.printLine("forced: ${report.forced}")
+  IO.printLine("completed: ${report.completed}")
+  IO.printLine("within a second: ${report.elapsedMilliseconds < 1000}")
+  IO.printLine("running: ${server.running?}")
+  client.close
+end

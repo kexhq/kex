@@ -64,9 +64,9 @@ capability UDP do
     let loopback(port) = Endpoint { host: "127.0.0.1", port: port }
     # Parses a +"host:port"+ address into an endpoint.
     #
-    # Only the port is checked here. An unknown host is reported when it is
-    # used, as a +Resolve+ error. The port is whatever follows the last colon,
-    # so an IPv6 address is written without brackets.
+    # An unknown host is reported when it is used, as a +Resolve+ error. Write
+    # an IPv6 address in brackets, +"[::1]:8080"+; the endpoint's host is
+    # then +::1+. Without them, the port is whatever follows the last colon.
     #
     # @return [Result<Endpoint, NetError>] the endpoint, or a +Parse+ error
     #
@@ -181,19 +181,32 @@ private do
     port : Net.Port
   end
 
-  # Splits a +"host:port"+ address at its last colon and checks the port.
+  # Splits a +"host:port"+ address and checks both parts.
+  #
+  # An IPv6 literal is written in brackets, as in a URL (+"[::1]:8080"+), and
+  # the brackets are dropped from the host. Without brackets the port is
+  # whatever follows the last colon, so +"::1:8080"+ still means +::1+.
   foul splitHostPort(address: String) -> Result<HostPort, NetError> do
-    let parts = address.split(":")
-    if parts.count < 2
-      return Error(NetError { kind: Net.Parse, operation: Net.UDP, message: "expected host:port, got \"${address}\"" })
+    let malformed = NetError { kind: Net.Parse, operation: Net.UDP, message: "expected host:port, got \"${address}\"" }
+    let (host, portText) = if address.startsWith?("[")
+      match address.indexOf("]:") do
+        Just(close) => (address.take(close).drop(1), address.drop(close + 2))
+        None => return Error(malformed)
+      end
+    else
+      let parts = address.split(":")
+      return Error(malformed) if parts.count < 2
+      (parts.take(parts.count - 1).join(":"), parts.last.or(""))
     end
-    let host = parts.take(parts.count - 1).join(":")
-    match Integer.parse(parts.last.or("")) do
+    return Error(malformed) if host.empty?
+    let badPort = NetError { kind: Net.Parse, operation: Net.UDP, message: "bad port in \"${address}\"" }
+    return Error(badPort) if portText.empty? || !portText.all?(~digit?)
+    match Integer.parse(portText) do
       Ok(n) => match Net.Port.from(n) do
         Ok(port) => Ok(HostPort { host: host, port: port })
         Error(e) => Error(e)
       end
-      Error(_) => Error(NetError { kind: Net.Parse, operation: Net.UDP, message: "bad port in \"${address}\"" })
+      Error(_) => Error(badPort)
     end
   end
 end

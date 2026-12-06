@@ -1,0 +1,24 @@
+spec/error_serving_slot_kinds.kex:10:3: [KEXET-0542]: Error, slot `current` must say what its sender gets: add `-> T` (`-> Void` when it answers nothing), or make it an `async slot` if its sender does not wait
+   |
+10 |   slot current = @count
+   |   ^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_slot_kinds.kex:12:3: [KEXET-0543]: Error, an `async slot` answers nothing, so `fetch` has no result type (`-> Async` when it may stop the server): for an answer collected later, make it `slot fetch -> Integer` and call it in a `Task`
+   |
+12 |   async slot fetch -> Integer = @count
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_slot_kinds.kex:14:3: [KEXET-0544]: Error, `Async` is for an `async slot` that may stop the server: slot `halt` makes its sender wait, so it stops with `-> Reply<T>` and `Conclude(value)`
+   |
+14 |   slot halt -> Async = Done
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_slot_kinds.kex:16:3: [KEXET-0543]: Error, an `async slot` answers nothing, so `reset` has no result type (`-> Async` when it may stop the server): drop `-> Void`
+   |
+16 |   async slot reset -> Void = New { count: 0 }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_slot_kinds.kex:16:30: [KEXET-0541]: Error, a slot no longer returns its next state: assign it, `new = New { ... }`, and the slot installs `new` when it ends
+   |
+16 |   async slot reset -> Void = New { count: 0 }
+   |                              ^^^^^^^^^^^^^^^^
+spec/error_serving_slot_kinds.kex:18:24: [KEXET-0541]: Error, a slot no longer returns its next state: assign it, `new = New { ... }`, and the slot installs `new` when it ends
+   |
+18 |   slot clear -> Void = New { count: 0 }
+   |                        ^^^^^^^^^^^^^^^^

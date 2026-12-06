@@ -1,0 +1,60 @@
+# Decision 9 of kexhq/kex#1023: a server sends itself a message later with
+# `self.after(d).slot`, through the Process.Timers capability, so a test
+# fires the timers itself with Mock.Timers instead of sleeping.
+
+record Ticker do
+  ticks : Integer = 0
+  idle  : Timer?  = None
+end
+
+serving Ticker do
+  foul async slot start do
+    self.after(1.second).tick
+  end
+
+  # Ticks, and schedules the next one: there are no repeating timers.
+  foul async slot tick do
+    new.ticks = @ticks + 1
+    self.after(1.second).tick
+  end
+
+  # A timer can be kept, and cancelled before it fires.
+  foul async slot snooze do
+    new.idle = Just(self.after(1.second).expire)
+  end
+
+  foul async slot wake do
+    match @idle do
+      Just(timer) => timer.cancel
+      None => Void
+    end
+    new.idle = None
+  end
+
+  async slot expire do
+    new.ticks = 0 - 1
+  end
+
+  slot ticks -> Integer = @ticks
+end
+
+main do
+  with Process.Timers = Mock.Timers {} do
+    let ticker = Process.spawn(Ticker {})
+    ticker.start
+    IO.printLine("before firing: ${ticker.ticks.or(-9)}")
+    IO.printLine("fired: ${Mock.Timers {}.fireAll}")
+    IO.printLine("after one: ${ticker.ticks.or(-9)}")
+    IO.printLine("fired: ${Mock.Timers {}.fireAll}")
+    IO.printLine("after two: ${ticker.ticks.or(-9)}")
+    ticker.snooze
+    ticker.wake
+    IO.printLine("waiting after a cancel: ${Mock.Timers {}.pending}")
+    Mock.Timers {}.clear
+  end
+
+  # Without the mock, the timer is a real one.
+  let real = Process.spawn(Ticker {})
+  real.start
+  IO.printLine("real, at once: ${real.ticks.or(-9)}")
+end

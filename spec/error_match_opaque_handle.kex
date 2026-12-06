@@ -1,0 +1,12 @@
+# kex: check-only
+# An opaque library handle (`type UnixConnection`, declared with no body) is
+# never a Result, so `Ok`/`Error` arms against one can never match. They were
+# let through, and the program ended on whichever failure came first.
+using Net.Socket
+
+main do
+  match Unix.connectTo("/tmp/x.sock").try do
+    Error(e) => IO.printLine("refused")
+    Ok(_) => IO.printLine("connected")
+  end
+end

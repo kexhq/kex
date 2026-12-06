@@ -1,0 +1,19 @@
+# A "host:port" address takes an IPv6 literal in brackets, as a URL does,
+# and drops the brackets from the host. The bare form still splits at the
+# last colon. An empty host and a signed port are rejected.
+
+using Net.Socket
+
+foul show(address: String) -> String do
+  match TCP.Endpoint.parse(address) do
+    Ok(endpoint) => "${address} -> host ${endpoint.host}, port ${endpoint.port.string}"
+    Error(error) => "${address} -> ${error.kind}"
+  end
+end
+
+main do
+  ["[::1]:8080", "[fe80::1]:443", "::1:8080", "127.0.0.1:80", "localhost:0"].each { |address| IO.printLine(show(address)) }
+  ["[::1]", "[::1]8080", "[]:80", ":80", "host:+80", "host:-1", "[::1]:", "host:99999"].each { |address| IO.printLine(show(address)) }
+  let udp = UDP.Endpoint.parse("[::1]:5353").try
+  IO.printLine("udp ${udp.host} ${udp.port.string}")
+end

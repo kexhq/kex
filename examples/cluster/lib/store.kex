@@ -11,14 +11,14 @@ record Entries do
 end
 
 serving Entries do
-  slot put(key: String, value: String) -> Reply<Integer> do
+  slot put(key: String, value: String) -> Integer do
     new.values = @values.put(key, value)
-    return { new, reply: new.values.count }
+    new.values.count
   end
 
-  slot get(key: String) -> Reply<String?> = { reply: @values.get(key) }
+  slot get(key: String) -> String? = @values.get(key)
 
-  slot keys -> Reply<[String]> = { reply: @values.keys.sort }
+  slot keys -> [String] = @values.keys.sort
 end
 
 # What a client asks the store node for. The node answers `WantStore` with the

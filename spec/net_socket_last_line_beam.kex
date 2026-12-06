@@ -1,0 +1,71 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A last line without a newline is still a line: readLine returns it, and
+# the end of the input comes on the next call, and on every call after it.
+# receiveLine returns that line without a newline, then a Closed error.
+
+using Net
+using Net.Socket
+
+foul tcpLines -> Result<Void, NetError> do
+  let listener = TCP.bind("127.0.0.1:0").try
+  let port = listener.localAddress.try.port.string
+  let server = Task.start do
+    let peer = listener.accept.try
+    peer.put("a\r\nb".to(Binary).try)
+    peer.close
+  end
+  let client = TCP.connectTo("127.0.0.1:${port}").try
+  server.await
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  client.close
+  listener.close
+  Ok(())
+end
+
+foul tcpReceiveLine -> Result<Void, NetError> do
+  let listener = TCP.bind("127.0.0.1:0").try
+  let port = listener.localAddress.try.port.string
+  let server = Task.start do
+    let peer = listener.accept.try
+    peer.put("tail".to(Binary).try)
+    peer.close
+  end
+  let client = TCP.connectTo("127.0.0.1:${port}").try
+  server.await
+  IO.inspect(client.receiveLine(64).map { |bytes| bytes.to(String).or("") })
+  IO.inspect(client.receiveLine(64).mapError(&.kind))
+  client.close
+  listener.close
+  Ok(())
+end
+
+foul unixLines -> Result<Void, NetError> do
+  let path = "/tmp/kex-last-line-spec.sock"
+  FS.File.delete(path)
+  let listener = Unix.bind(path).try
+  let server = Task.start do
+    let peer = listener.accept.try
+    peer.put("one\ntwo".to(Binary).try)
+    peer.close
+  end
+  let client = Unix.connectTo(path).try
+  server.await
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  IO.inspect(client.readLine)
+  client.close
+  listener.close
+  FS.File.delete(path)
+  Ok(())
+end
+
+main do
+  tcpLines.try
+  tcpReceiveLine.try
+  unixLines.try
+end

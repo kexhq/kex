@@ -196,8 +196,9 @@ capability Unix do
   # Reads the next line as text, without its line ending.
   #
   # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
-  # does. A line longer than 64 KiB is a +Limit+ error, and one that is not
-  # valid UTF-8 is a +Parse+ error.
+  # does. A last line without a newline is still returned, and the end of
+  # the input comes on the next call. A line longer than 64 KiB is a
+  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
   #
   # @example Echoing one line back to its sender
   #   match connection.readLine.try do
@@ -230,6 +231,9 @@ capability Unix do
   foul receiveUntil(connection: UnixConnection, delimiter: Binary, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveUntil(connection, delimiter, limit)
   # Receives bytes up to and including a newline, reading at most +limit+
   # bytes.
+  #
+  # When the stream ends after a last line without a newline, that line is
+  # returned without one, and the next call is a +Closed+ error.
   foul receiveLine(connection: UnixConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveLine(connection, limit)
   # Closes the sending side of the connection, so the peer sees the end of
   # the stream, while receiving still works.

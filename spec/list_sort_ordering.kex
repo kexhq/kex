@@ -1,0 +1,24 @@
+# `sort` with a block takes a comparator that answers an Ordering, the way
+# `compare` does (kexhq/kex#851): `Less` puts the first argument first. The
+# sort is stable, so elements the comparator calls `Equal` keep their order.
+record Person do
+  name : String
+  age : Integer
+end
+
+main do
+  IO.printLine([3, 1, 2].sort { |a, b| b.compare(a) })
+  IO.printLine(["pear", "fig", "apple"].sort { |a, b| a.count.compare(b.count) })
+  let people = [
+    Person { name: "Cleo", age: 40 },
+    Person { name: "Ann", age: 30 },
+    Person { name: "Bea", age: 40 },
+    Person { name: "Abe", age: 30 },
+  ]
+  IO.printLine(people.sort { |a, b| a.age.compare(b.age) }.map { |p| p.name })
+  IO.printLine(people.sort { |a, b| a.age.compare(b.age).thenBy { a.name.compare(b.name) } }.map { |p| p.name })
+  IO.printLine(people.sort { |_, _| Equal }.map { |p| p.name })
+  IO.printLine(people.sortBy { |p| p.age }.map { |p| p.name })
+  IO.printLine((1..4).sort { |a, b| b.compare(a) })
+  IO.printLine([0].drop(1).sort { |a, b| a.compare(b) })
+end

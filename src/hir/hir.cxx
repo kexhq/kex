@@ -96,6 +96,7 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
         target.function = resolved.backendFunction;
         target.arity = resolved.backendArity;
         target.servingCast = resolved.isServingCast;
+        target.servingRefusable = resolved.servingRefusable;
     }
     collectSites();
 }

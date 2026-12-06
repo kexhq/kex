@@ -126,6 +126,8 @@ struct KexiReceiverFunction {
     int defaultedParams = 0;
     // A `serving` slot: callers reach it through a `Server<T>` too.
     bool isSlot = false;
+    // An `async slot`: its sender does not wait, and calling it returns at once.
+    bool asyncSlot = false;
     // A module function reached by UFCS (`"x".text` for `text(String)`),
     // visible only where its module is imported, unlike a `make` function.
     bool moduleFunction = false;

@@ -48,6 +48,9 @@ struct Target {
     // An OwnMethod written with no receiver inside its type's `make` block:
     // `this` is the receiver.
     bool onThis = false;
+    // A `serving` slot answering `T or! E`, whose answer is flattened into
+    // `T or! SlotError<E>`.
+    bool servingRefusable = false;
 };
 
 // The checker's answers a Program reads besides its call targets: borrowed
