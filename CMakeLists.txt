@@ -14,6 +14,9 @@ if(KEX_SANITIZE)
     add_compile_options(-fsanitize=${KEX_SANITIZE} -fno-omit-frame-pointer
                         -fno-sanitize-recover=all)
     add_link_options(-fsanitize=${KEX_SANITIZE})
+    # Wall-clock budgets (a compile-time template scan) stretched to fit:
+    # the sanitizers make the interpreter several times slower.
+    add_compile_definitions(KEX_SANITIZED=1)
     # ASan and UBSan do not see a read of an uninitialized local. Filled
     # with a pattern instead of whatever the stack held, one shows up as the
     # same wrong value on every run, where the tests and fuzzers catch it;
