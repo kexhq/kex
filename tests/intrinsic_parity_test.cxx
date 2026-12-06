@@ -89,6 +89,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"number.to_integer", "runtime helper: a Number as an integer"},
     {"process.code_change", "gen_server callback of a serving process"},
     {"process.converse", "compiled `serving` call: a request and its reply"},
+    {"process.flatten_slot", "compiled call of a slot that can refuse: its answer in one Result"},
     {"process.handle_call", "gen_server callback of a serving process"},
     {"process.handle_cast", "gen_server callback of a serving process"},
     {"process.handle_info", "gen_server callback of a serving process"},
