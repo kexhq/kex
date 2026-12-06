@@ -1,0 +1,9 @@
+spec/error_module_alias_out_of_reach.kex:7:17: [KEXET-0534]: Error, undefined constructor or type: `Tick`. Did you mean `Mock.Tick`? Write that, or add `using Mock` to name it bare
+  |
+7 | let ticks(tick: Tick) -> Integer = 1
+  |                 ^^^^
+spec/error_module_alias_out_of_reach.kex:8:22: [KEXET-0534]: Error, undefined constructor or type: `Handler`. Did you mean `Net.HTTP.Handler`? Write that, or add `using Net.HTTP` to name it bare
+  |
+8 | let handles(handler: Handler) -> Integer = 1
+  |                      ^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.

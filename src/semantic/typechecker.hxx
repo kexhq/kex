@@ -1262,6 +1262,10 @@ private:
     std::unordered_map<const ast::MainBlock*, std::vector<ImportSelection>> m_mainImports;
     std::unordered_map<const ast::RecordDef*, std::vector<ImportSelection>> m_recordImports;
     std::unordered_map<const ast::TypeDef*, std::vector<ImportSelection>> m_typeImports;
+    // A standalone contract (`prefixed : String -> Wrap`) reads its types
+    // against the `using`s above it, as its definition does.
+    std::unordered_map<const ast::TypeAnnotation*, std::vector<ImportSelection>>
+        m_annotationImports;
     // Every module path any `using` in this program names, wherever it sits.
     // Not what decides whether a method name is in reach: that is the call's
     // own imports (`m_unresolvedMethodImports`), since a union over the whole
@@ -1742,6 +1746,9 @@ private:
     // The imported alias `written` names through a `using` or an enclosing
     // module, when exactly one.
     auto aliasReachedAs(const std::string& written) const -> std::optional<TypePtr>;
+    // The body of the alias a type the checker already holds names: by its
+    // identity, its bare name, or the one module alias of that bare name.
+    auto aliasBody(const std::string& name) const -> TypePtr;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
     // The record a construction's written name reaches through a type alias
@@ -1857,6 +1864,10 @@ private:
 
     // Type alias map — populated before function bodies are checked.
     std::unordered_map<std::string, TypePtr> m_typeAliases;
+    // The imported aliases a module declares that a bare spelling does not
+    // reach by itself, by that spelling: `Tick` -> `Mock.Tick`. Written bare,
+    // one needs a `using` or an enclosing module (aliasReachedAs).
+    std::unordered_map<std::string, std::vector<std::string>> m_moduleAliases;
     std::unordered_map<std::string, ImportedDistinctType> m_distinctTypes;
 
     // Functions whose signatures came from a standalone TypeAnnotation
