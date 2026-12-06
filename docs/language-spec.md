@@ -577,8 +577,10 @@ seen.items.sort                        # [1, 2, 3]
 ```
 
 `Set` iterates in ascending element order, so its elements must be `Comparable`.
-`UnorderedSet` trades that for cheaper membership; its iteration order is
-unspecified, so sort `items` before comparing them. Both implement `Enumerable`
+Both answer `contains?` with a map lookup. `Set` also keeps the sorted list,
+so `add` and `delete` cost a pass over it; `UnorderedSet` skips the list and the
+`Comparable` requirement, and its iteration order is unspecified, so sort
+`items` before comparing them. Both implement `Enumerable`
 and `Monoid`, and offer `union`/`intersect`/`difference`/
 `symmetricDifference`, `subset?`/`superset?`/`disjoint?`, and `add`/`delete`.
 
