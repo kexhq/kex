@@ -316,7 +316,7 @@ make Map<K, V>, implement: Enumerable<(K, V)> do
   #   { a: 1, b: 2, c: 3 }.filter { |k, v| v > 1 }   # => { b: 2, c: 3 }
   #
   # @example Keeping only the options that were set
-  #   options.filter { |name, value| !value.blank? }
+  #   options.filter { |name, value| !value.trim.empty? }
   filter :> (K -> V -> Bool) -> Map<K, V>
   let filter(pred) do
     let kept = this.entries.filter { |pair| Kex.Intrinsic.Fun.applyItem(pred, pair) }
@@ -408,7 +408,7 @@ make Map<K, V>, implement: Enumerable<(K, V)> do
   #   { a: 1, b: 2 }.all? { |k, v| v > 1 }   # => false
   #
   # @example Validating a form
-  #   fields.all? { |name, value| !value.blank? }
+  #   fields.all? { |name, value| !value.trim.empty? }
   all? :> (K -> V -> Bool) -> Bool
   let all?(pred) = this.matching(pred).count == this.count
 

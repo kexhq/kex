@@ -116,7 +116,7 @@ trait Enumerable<T> do
   #   [].all? { |n| n.even? }       # => true
   #
   # @example Validating every field of a form
-  #   fields.all? { |name, value| !value.blank? }
+  #   fields.all? { |name, value| !value.trim.empty? }
   let all?(pred: T -> Bool) -> Bool = this.reduce(true) do |acc, item|
     acc && Kex.Intrinsic.Fun.applyItem(pred, item)
   end
