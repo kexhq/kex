@@ -9146,7 +9146,17 @@ auto TypeChecker::importedFunctionVisible(
     // which is still right for a bare `only: [someFunction]` import of an
     // ordinary module-level export.
     if (function.isReceiverMethod && !function.signature.params.empty()) {
-        if (auto* named = std::get_if<NamedType>(&function.signature.params.front()->kind)) {
+        auto* named = std::get_if<NamedType>(&function.signature.params.front()->kind);
+        const auto* declared = named;
+        // A function of `make Server<X>` belongs to `X` as much as one of
+        // `make X` does: `using Net.HTTP, only: [Client]` brings in
+        // `client.get` on its `Server<Client>`.
+        if (named && named->name == kex::names::kServerType && named->typeArgs.size() == 1) {
+            if (auto* state = std::get_if<NamedType>(&named->typeArgs.front()->kind)) {
+                named = state;
+            }
+        }
+        if (named) {
             // A qualified receiver carries access to its own companion's
             // methods, even when obtained without a using declaration.
             if (throughReceiver && named->name == function.sourceModule) {
@@ -9157,8 +9167,13 @@ auto TypeChecker::importedFunctionVisible(
             // is the one the function was declared for (`URI.URI`).
             if (throughReceiver && receiver && function.isReceiverMethod &&
                 !function.foreignTarget) {
-                if (const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
-                    actual && actual->name == named->name) {
+                const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
+                // A `Server<X>` reaches `make Server<X>` by its `X`.
+                if (actual && declared != named && actual->name == declared->name &&
+                    actual->typeArgs.size() == 1) {
+                    actual = std::get_if<NamedType>(&resolve(actual->typeArgs.front())->kind);
+                }
+                if (actual && actual->name == named->name) {
                     return true;
                 }
             }

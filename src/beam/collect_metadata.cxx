@@ -1115,7 +1115,20 @@ void collectFromMakeDef(
     }
     // A `make` inside a module for a type declared elsewhere: its functions stay
     // behind a `using` of the module (KexiReceiverFunction::foreignTarget).
-    const bool foreignTarget = !modulePath.empty() && !owned &&
+    // `make Server<X>` for an `X` the module declares is the module's own: its
+    // functions come with `X` (`client.get` on a `Server<Net.HTTP.Client>`).
+    const auto ownServer = [&] {
+        if (!receiverType || receiverType->kind != KexiType::Named ||
+            receiverType->name != kex::names::kServerType || receiverType->typeArgs.size() != 1) {
+            return false;
+        }
+        const auto& state = receiverType->typeArgs.front();
+        return state && state->kind == KexiType::Named &&
+               (state->name.starts_with(modulePath + ".") ||
+                (state->name.find('.') == std::string::npos &&
+                 ownedByModule(state->name, modulePath, iface, meta)));
+    };
+    const bool foreignTarget = !modulePath.empty() && !owned && !ownServer() &&
                                !(receiverType && receiverType->kind == KexiType::Named &&
                                  receiverType->name.starts_with(modulePath + "."));
     const auto firstReceiverFunction = iface.receiverFunctions.size();

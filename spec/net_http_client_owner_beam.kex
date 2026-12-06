@@ -22,6 +22,16 @@ foul body(result: Result<Response<Binary>, Net.NetError>) -> String = match resu
   Error(e) => "${e.kind}"
 end
 
+# Whether `probe` still answers true after waiting up to a second for it to
+# turn false: a process ends asynchronously.
+foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
+  if !probe() || tries == 0
+    return probe()
+  end
+  Task.sleep(25.millisecond)
+  stillTrue(tries - 1, probe)
+end
+
 main do
   BEAM.logger.set_primary_config(:level, :critical)
   let router = Router.build.get("/", ~hello)
@@ -30,8 +40,7 @@ main do
 
   # Its owner ends normally.
   let fromTask = Task.start { Client.open }.await.try.try
-  Task.sleep(50.millisecond)
-  IO.printLine("after its task: ${fromTask.alive?}")
+  IO.printLine("after its task: ${stillTrue(40) { fromTask.alive? }}")
   IO.printLine("request: ${body(fromTask.get(url))}")
 
   # Its owner crashes.
@@ -49,16 +58,14 @@ main do
   let orphan = opened.try
   IO.printLine("before the crash: ${orphan.alive?}")
   owner.send(Crash)
-  Task.sleep(50.millisecond)
-  IO.printLine("after the crash: ${orphan.alive?}")
+  IO.printLine("after the crash: ${stillTrue(40) { orphan.alive? }}")
 
   # Monitored like any server.
   let watched = Client.open.try
   IO.printLine("request: ${body(watched.get(url))}")
   let reference : Reference = watched.monitor
   watched.close.try
-  Task.sleep(50.millisecond)
-  IO.printLine("closed: ${watched.alive?}")
+  IO.printLine("closed: ${stillTrue(40) { watched.alive? }}")
   IO.printLine("closed again: ${watched.close.try.closedConnections}")
   reference.demonitor
 
@@ -72,7 +79,7 @@ main do
   let current : Process<Any> = BEAM.kex_intrinsic_process.serverProcess(named)
   Process.exit(current, :kill)
   Task.sleep(100.millisecond)
-  IO.printLine("restarted: ${named.alive?}")
+  IO.printLine("restarted: ${!stillTrue(40) { !named.alive? }}")
   IO.printLine("request: ${body(named.get(url))}")
 
   server.stop.try
