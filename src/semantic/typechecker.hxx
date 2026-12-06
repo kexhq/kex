@@ -565,6 +565,13 @@ private:
     // module, its type's constructors are written with the type,
     // `MessageError.Timeout`, never bare.
     auto topLevelTypeScoped(const std::string& module, const std::string& adt) const -> bool;
+    // The type of a module of its own name that `name` aliases (`TimeUnit.TimeUnit`
+    // for `type TimeUnit = TimeUnit.TimeUnit`), whose values a `make TimeUnit`
+    // block describes; "" for any other name.
+    auto aliasedModuleType(const std::string& name) const -> std::string;
+    // The type a `@Constructor` parameter pattern (`@Hour`, `@TimeUnit.Hour`)
+    // builds; "" for any other pattern.
+    auto receiverPatternAdt(const ast::Pattern& pattern) const -> std::string;
     // Refuses `name`, a constructor of `declaring` named bare out of scope.
     auto reportUnreachableConstructor(
         const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;

@@ -21,7 +21,7 @@ main do
   IO.printLine(describe(FS.WriteFailed("b.txt", FS.PermissionDenied)))
   IO.printLine(describe(InvalidUtf8(3)))
   IO.printLine(describe(FS.InvalidUtf8("c.bin", 9)))
-  IO.printLine(describe(NoDigits(2)))
+  IO.printLine(describe(NumberParseError.NoDigits(2)))
   IO.printLine(describe(Unexpected("x", 4)))
-  IO.printLine(NoDigits(2).message)
+  IO.printLine(NumberParseError.NoDigits(2).message)
 end

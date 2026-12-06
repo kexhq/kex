@@ -337,6 +337,11 @@ struct Lowering {
     // prelude's `WriteFailed(String)` and `FS.WriteFailed(path, reason)`):
     // a dispatcher clause for one type must match that type's shape.
     std::map<std::pair<std::string, std::string>, int> typeVariantArity;
+    // The tags of each type an imported unit declares (the prelude's
+    // `Ordering`, `TimeUnit.TimeUnit`), each with whether it is nullary. Kept
+    // apart from `typeVariantTags`, which says what this module declares: an
+    // overload on one of them guards with these, where it took every value.
+    std::unordered_map<std::string, std::vector<std::pair<std::string, bool>>> externalTypeVariants;
     // Every variant tag of every ADT (flat).
     std::unordered_set<std::string> variantTagSet;
     auto qualifiedVariantTag(const std::string& name) const -> std::string;
@@ -893,6 +898,8 @@ struct Lowering {
     auto recordGuard(const FieldSlot& slot, ExprPtr v) -> ExprPtr;
 
     auto adtGuard(const std::vector<std::string>& tags, ExprPtr v) -> ExprPtr;
+    // `adtGuard` for tags whose nullary-ness is given with each.
+    auto adtGuard(const std::vector<std::pair<std::string, bool>>& tags, ExprPtr v) -> ExprPtr;
 
     auto typeGuard(const std::string& written, ExprPtr v) -> ExprPtr;
 

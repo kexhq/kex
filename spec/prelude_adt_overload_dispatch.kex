@@ -1,0 +1,27 @@
+# A free function overloaded on a prelude type picks its clause by the
+# argument on both backends. On BEAM the clause for a type the prelude
+# declares (Ordering, TimeUnit, MessageError, NumberParseError) had no guard
+# of its tags, so it took every argument, or none.
+
+let ordered(n: Integer) -> String = "integer ${n}"
+let ordered(o: Ordering) -> String = "ordering ${o}"
+
+let unit(u: TimeUnit) -> String = "unit ${u.symbol}"
+let unit(n: Integer) -> String = "integer ${n}"
+
+let failed(e: MessageError) -> String = "message error"
+let failed(n: Integer) -> String = "integer ${n}"
+
+let parsed(e: NumberParseError<Integer>) -> String = "parse error: ${e.message}"
+let parsed(n: Integer) -> String = "integer ${n}"
+
+main do
+  IO.printLine(ordered(Less))
+  IO.printLine(ordered(3))
+  IO.printLine(unit(TimeUnit.Hour))
+  IO.printLine(unit(3))
+  IO.printLine(failed(MessageError.Timeout))
+  IO.printLine(failed(3))
+  IO.printLine(parsed(NumberParseError.OutOfRange))
+  IO.printLine(parsed(3))
+end

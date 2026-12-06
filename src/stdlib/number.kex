@@ -2,32 +2,40 @@
 # a number, with one case per reason. Positions count characters from the
 # start of the text.
 #
+# The constructors live in the module +NumberParseError+, so they are always
+# written with it, +NumberParseError.NoDigits+, and never collide with a
+# +NoDigits+ of your own.
+#
 #   match Integer.parse(text) do
 #     Ok(n) => Money(n, Currency.DEFAULT)
-#     Error(Trailing(n, unit)) => Money(n, unit.trim)
-#     Error(NoDigits(_)) => die("no amount in ${text}")
+#     Error(NumberParseError.Trailing(n, unit)) => Money(n, unit.trim)
+#     Error(NumberParseError.NoDigits(_)) => die("no amount in ${text}")
 #     Error(e) => die(e.message)
 #   end
 #
 # Use +parse+ when the reason matters. +to(Integer)+ only returns +None+.
-type NumberParseError<T> =
-  # No digit where one was expected, at this position. +""+ and +"abc"+ give
-  # +NoDigits(0)+; +"-"+ gives +NoDigits(1)+.
-  | NoDigits(Integer)
-  # A number, then text it does not belong to: +"10 USD"+ is
-  # +Trailing(10, " USD")+, and +"1.5"+ read as an Integer is
-  # +Trailing(1, ".5")+. What follows the number is left as written.
-  | Trailing(T, String)
-  # A group separator with the wrong number of digits behind it, at the
-  # group's first digit: +"1 50"+ in Hungarian, which groups by three.
-  | BadGrouping(Integer)
-  # Digits too large for the type: +Float.parse("1e999")+.
-  | OutOfRange
-  # A radix outside 2 to 36.
-  | BadRadix(Integer)
-  # A culture whose number settings are unusable: the same character for
-  # the decimal point and the groups, or a group size below 1 (+Culture.valid?+).
-  | BadCulture
+module NumberParseError do
+  type NumberParseError<T> =
+    # No digit where one was expected, at this position. +""+ and +"abc"+
+    # give +NoDigits(0)+; +"-"+ gives +NoDigits(1)+.
+    | NoDigits(Integer)
+    # A number, then text it does not belong to: +"10 USD"+ is
+    # +Trailing(10, " USD")+, and +"1.5"+ read as an Integer is
+    # +Trailing(1, ".5")+. What follows the number is left as written.
+    | Trailing(T, String)
+    # A group separator with the wrong number of digits behind it, at the
+    # group's first digit: +"1 50"+ in Hungarian, which groups by three.
+    | BadGrouping(Integer)
+    # Digits too large for the type: +Float.parse("1e999")+.
+    | OutOfRange
+    # A radix outside 2 to 36.
+    | BadRadix(Integer)
+    # A culture whose number settings are unusable: the same character for
+    # the decimal point and the groups, or a group size below 1
+    # (+Culture.valid?+).
+    | BadCulture
+end
+type NumberParseError<T> = NumberParseError.NumberParseError<T>
 
 make NumberParseError<T> do
   # Returns the failure as a sentence for a person to read. It is the
@@ -37,12 +45,12 @@ make NumberParseError<T> do
   #
   # @example
   #   Integer.parse("abc").mapError(~message)   # => Error("expected a digit at 0")
-  let message(@NoDigits(at)) -> String = "expected a digit at ${at}"
-  let message(@Trailing(_, rest)) -> String = "unexpected \"${rest}\" after the number"
-  let message(@BadGrouping(at)) -> String = "digit group out of place at ${at}"
-  let message(@OutOfRange) -> String = "the number is out of range"
-  let message(@BadRadix(radix)) -> String = "radix ${radix} is not between 2 and 36"
-  let message(@BadCulture) -> String = "the culture's number settings are unusable"
+  let message(@NumberParseError.NoDigits(at)) -> String = "expected a digit at ${at}"
+  let message(@NumberParseError.Trailing(_, rest)) -> String = "unexpected \"${rest}\" after the number"
+  let message(@NumberParseError.BadGrouping(at)) -> String = "digit group out of place at ${at}"
+  let message(@NumberParseError.OutOfRange) -> String = "the number is out of range"
+  let message(@NumberParseError.BadRadix(radix)) -> String = "radix ${radix} is not between 2 and 36"
+  let message(@NumberParseError.BadCulture) -> String = "the culture's number settings are unusable"
 end
 
 # Reading a number from text that may hold either an integer or a float, and
@@ -61,7 +69,7 @@ module Number do
   # @example
   #   Number.parse("42")     # => Ok(42)
   #   Number.parse("3.5")    # => Ok(3.5)
-  #   Number.parse("x")      # => Error(NoDigits(0))
+  #   Number.parse("x")      # => Error(NumberParseError.NoDigits(0))
   let parse(text: String) -> Result<Number, NumberParseError<Number>> do
     # Canonical text converts directly: only the rest is scanned.
     match Kex.Intrinsic.Integer.fromDigits(text, 10) do
@@ -89,7 +97,8 @@ module Number do
   # +convert+ gets the sign and digits without separators (+"-1500"+), and the
   # fraction and exponent in canonical form (+".5e3"+, +".0e3"+ for an
   # exponent alone, +""+ for neither). When it returns +None+ the result is
-  # +OutOfRange+. A number followed by more text is +Trailing+.
+  # +NumberParseError.OutOfRange+. A number followed by more text is
+  # +NumberParseError.Trailing+.
   #
   # @param text [String] the text to read
   # @param decimal [Char] the decimal separator
@@ -102,12 +111,12 @@ module Number do
   #
   # @example
   #   Number.readNumber("1 500 Ft", ',', Just((' ', [3])), 10, false) { |digits, _| digits.to(Integer) }
-  #   # => Error(Trailing(1500, " Ft"))
+  #   # => Error(NumberParseError.Trailing(1500, " Ft"))
   let readNumber(text: String, decimal: Char, groups: (Char, [Integer])?, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, NumberParseError<T>> do
     match scanNumber(text, decimal, groups, radix, fractional) do
       Ok((digits, tail, length)) => match convert(digits, tail) do
-        Just(value) => length == text.count then Ok(value) else Error(Trailing(value, text.drop(length)))
-        None => Error(OutOfRange)
+        Just(value) => length == text.count then Ok(value) else Error(NumberParseError.Trailing(value, text.drop(length)))
+        None => Error(NumberParseError.OutOfRange)
       end
       Error(problem) => Error(problem)
     end
@@ -167,21 +176,21 @@ module Number do
     # (+".5"+, +".0e3"+, +""+ when neither was read), and how many characters
     # the number took.
     let scanNumber(text: String, decimal: Char, grouping: (Char, [Integer])?, radix: Integer, fractional: Bool) -> Result<(String, String, Integer), NumberParseError<A>> do
-      return Error(BadRadix(radix)) if radix < 2 || radix > 36
+      return Error(NumberParseError.BadRadix(radix)) if radix < 2 || radix > 36
       let (sign, start, afterSign) = match text.chars do
         ['-' | rest] => ("-", 1, rest)
         ['+' | rest] => ("", 1, rest)
         chars => ("", 0, chars)
       end
       let (lead, afterLead) = digitRun(afterSign, radix, [])
-      return Error(NoDigits(start)) if lead.empty?
+      return Error(NumberParseError.NoDigits(start)) if lead.empty?
       var groups = [lead]
       var afterWhole = afterLead
       match grouping do
         Just((separator, sizes)) => do
           let (read, after) = groupRun(afterLead, separator, radix, [lead])
           match misplacedGroup(read, sizes) do
-            Just(at) => return Error(BadGrouping(start + at))
+            Just(at) => return Error(NumberParseError.BadGrouping(start + at))
             None => ()
           end
           groups = read

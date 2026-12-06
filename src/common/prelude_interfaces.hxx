@@ -704,9 +704,9 @@ inline auto sourceSemanticInterfaces(
         if (selfType) {
             sig.params.push_back(selfType);
         }
-        // `let *(@Watt, @Hour)`: a first parameter written `@Pattern` is the
+        // `let *(@Watt, @TimeUnit.Hour)`: a first parameter written `@Pattern` is the
         // receiver matched against a pattern, which selfType already is. As
-        // a parameter of its own, `Watt * Hour` met a three-argument `*` and
+        // a parameter of its own, `Watt * TimeUnit.Hour` met a three-argument `*` and
         // was "not defined" wherever Units.SI was known by its interface.
         const bool receiverPattern =
             selfType && !clause.params.empty() && clause.params.front().pattern &&
@@ -1668,6 +1668,24 @@ inline auto sourceSemanticInterfaces(
         const auto owned = absolute ? full : moduleAdtIn(owner, spelled);
         const std::string typeName = owned.empty() ? spelled : owned;
         ifaces.traitConformances.push_back({typeName, traitName, bounds, holes});
+        // A type declared in a module of its own name and aliased beside it
+        // (`type TimeUnit = TimeUnit.TimeUnit`, `make TimeUnit, implement:
+        // Unit`): its values are the module's type, so the claim is that
+        // type's and its constructors' too.
+        if (const auto alias = typeAliases.find(spelled);
+            !absolute && alias != typeAliases.end() && alias->second) {
+            const auto* named = std::get_if<kex::semantic::NamedType>(&alias->second->kind);
+            if (named && named->name != typeName && named->name == spelled + "." + spelled &&
+                moduleAdts.count(named->name)) {
+                ifaces.traitConformances.push_back({named->name, traitName, bounds, holes});
+                if (auto constructors = adtConstructors.find(named->name);
+                    constructors != adtConstructors.end()) {
+                    for (const auto& constructor : constructors->second) {
+                        ifaces.traitConformances.push_back({constructor, traitName, bounds, holes});
+                    }
+                }
+            }
+        }
         if (!absolute && owned.empty() && !owner.empty()) {
             ifaces.traitConformances.push_back({owner + "." + spelled, traitName, bounds, holes});
         }

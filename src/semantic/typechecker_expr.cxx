@@ -5806,7 +5806,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
         const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named) {
+        if (!named || named->shadowsPrelude) {
             return nullptr;
         }
         const auto last = named->name.substr(named->name.rfind('.') + 1);
@@ -7068,7 +7068,7 @@ auto TypeChecker::checkCallCore(
         argExprs.clear();
     }
     // A type named as the argument of a `Type<X>` parameter is that type as
-    // a value (`m.to(String, in: Hour)`).
+    // a value (`m.to(String, in: TimeUnit.Hour)`).
     const auto selectedType = [&](std::size_t i, const TypePtr& param) -> TypePtr {
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
@@ -11703,6 +11703,16 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     if (written.empty() || written == kex::names::kAnyType ||
         !traitWrittenAs(scope, written).empty()) {
         return {};
+    }
+    // An alias of a type of its own name in a module (`type TimeUnit =
+    // TimeUnit.TimeUnit`): its values are the module's type and carry its
+    // tags, so `TimeUnit` tests as `TimeUnit.TimeUnit`. Tested as the bare
+    // name, an overload on it took every value. The program's own type of
+    // that name is not the alias.
+    if (const auto base = written.substr(0, written.find('<')); !m_preludeShadows.contains(base)) {
+        if (const auto own = aliasedModuleType(base); !own.empty()) {
+            return {.form = TypeForm::Named, .name = base, .identity = own};
+        }
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so

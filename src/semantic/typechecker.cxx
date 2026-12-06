@@ -3202,6 +3202,11 @@ auto TypeChecker::registerLocalConformances(const ast::Program& program) -> void
             name && name->parts.size() == 1) {
             typeName = name->parts[0];
         }
+        // A type declared in a module of its own name and aliased beside it
+        // (`type TimeUnit = TimeUnit.TimeUnit`): its values are typed by the
+        // module's name, so `make TimeUnit, implement: Unit` claims for that
+        // one too, or a TimeUnit is no Unit until the block is checked.
+        const auto aliased = aliasedModuleType(typeName);
         static const std::vector<ImportSelection> kNoImports;
         const auto imports = m_makeImports.find(&def);
         for (const auto& written : def.implements) {
@@ -3213,6 +3218,9 @@ auto TypeChecker::registerLocalConformances(const ast::Program& program) -> void
                 if (!modulePath.empty()) {
                     registerConformance(def, modulePath + "." + key, traitName);
                 }
+            }
+            if (!aliased.empty()) {
+                registerConformance(def, aliased, traitName);
             }
         }
     };
@@ -5453,7 +5461,11 @@ auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> Typ
         const auto last = dot == std::string::npos ? named->name : named->name.substr(dot + 1);
         // Distinct types are nominal: `distinct type Meters = Integer` must
         // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
-        if (!m_distinctTypes.count(resolveDistinctName(last)) &&
+        // The program's own type of a prelude alias's name (`type
+        // NumberParseError = Bad(String)` beside the prelude's `type
+        // NumberParseError<T> = NumberParseError.NumberParseError<T>`) is
+        // not that alias: expanding it made the two one type.
+        if (!named->shadowsPrelude && !m_distinctTypes.count(resolveDistinctName(last)) &&
             !m_recordFields.count(named->name)) {
             if (const auto alias = aliasBody(named->name)) {
                 return expandTypeAliases(
@@ -7493,19 +7505,14 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 // `respond(JSON { status, body }, route)` a JSON beside a
                 // `respond(reply: String, route)`.
                 paramType = siblingParamContracts[pi];
-            } else if (!param.type && pi > 0 && param.pattern && [&] {
-                           // `@Hour` after the receiver (`let *(@Watt, @Hour)`): a value
-                           // of the type its constructor builds, TimeUnit's Hour here.
-                           const auto* at = std::get_if<ast::ThisPattern>(&(*param.pattern)->kind);
-                           const auto* ctor =
-                               at && at->inner
-                                   ? std::get_if<ast::ConstructorPattern>(&at->inner->kind)
-                                   : nullptr;
-                           return ctor && m_adtOfConstructor.contains(ctor->name);
-                       }()) {
-                const auto& at = std::get<ast::ThisPattern>((*param.pattern)->kind);
-                paramType = Type::named(
-                    m_adtOfConstructor.at(std::get<ast::ConstructorPattern>(at.inner->kind).name));
+            } else if (const auto patternAdt = !param.type && pi > 0 && param.pattern
+                                                   ? receiverPatternAdt(**param.pattern)
+                                                   : std::string{};
+                       !patternAdt.empty()) {
+                // `@TimeUnit.Hour` after the receiver (`let *(@Watt,
+                // @TimeUnit.Hour)`): a value of the type its constructor
+                // builds, TimeUnit here.
+                paramType = Type::named(patternAdt);
             } else if (
                 !param.type && param.pattern && !(pi == 0 && receiverIsFirstParam) &&
                 !constructorPatternType(**param.pattern).empty()) {
@@ -8825,10 +8832,16 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             if (imported == m_importedInterfaces->receiverFunctions.end()) {
                 return false;
             }
+            // A block written for a module's type through its alias (`make
+            // NumberParseError<T>` for `NumberParseError.NumberParseError<T>`)
+            // is that type's.
+            const auto sameType = [&](const std::string& name) {
+                return name == key || (!name.empty() && aliasedModuleType(name) == key);
+            };
             return std::any_of(
                 imported->second.begin(), imported->second.end(),
                 [&](const ImportedFunction& function) {
-                    if (function.implementationHead == key) {
+                    if (sameType(function.implementationHead)) {
                         return true;
                     }
                     if (function.signature.params.empty() || !function.signature.params[0]) {
@@ -8836,7 +8849,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                     }
                     const auto* receiver =
                         std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
-                    return receiver && receiver->name == key;
+                    return receiver && sameType(receiver->name);
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
@@ -8927,12 +8940,18 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             }
         }
         // Register so satisfies() / argMatchesParam can verify trait usage.
-        for (const auto& key : conformanceKeys(def, typeName)) {
+        auto keys = conformanceKeys(def, typeName);
+        // `make TimeUnit` for `type TimeUnit = TimeUnit.TimeUnit` claims for
+        // the module's type, whose values those are.
+        if (const auto aliased = aliasedModuleType(typeName); !aliased.empty()) {
+            keys.push_back(aliased);
+        }
+        for (const auto& key : keys) {
             registerConformance(def, key, traitName);
         }
         // What an interface exports for it: the keys, and the bounds.
         auto& exported = m_makeConformances[&def];
-        exported.keys = conformanceKeys(def, typeName);
+        exported.keys = std::move(keys);
         exported.bounds = makeReceiverBounds(def);
     }
 }
@@ -10204,6 +10223,35 @@ auto TypeChecker::topLevelTypeScoped(const std::string& module, const std::strin
         return false;
     }
     return adt == module + "." + module;
+}
+
+auto TypeChecker::receiverPatternAdt(const ast::Pattern& pattern) const -> std::string {
+    const auto* at = std::get_if<ast::ThisPattern>(&pattern.kind);
+    const auto* ctor =
+        at && at->inner ? std::get_if<ast::ConstructorPattern>(&at->inner->kind) : nullptr;
+    if (!ctor) {
+        return {};
+    }
+    // Written with its module (`@TimeUnit.Hour`): the module's constructor.
+    if (!ctor->module.empty()) {
+        const auto module = m_moduleConstructors.find(ctor->module);
+        if (module == m_moduleConstructors.end()) {
+            return {};
+        }
+        const auto found = module->second.find(ctor->name);
+        return found == module->second.end() ? std::string{} : found->second.typeName;
+    }
+    const auto owner = m_adtOfConstructor.find(ctor->name);
+    return owner == m_adtOfConstructor.end() ? std::string{} : owner->second;
+}
+
+auto TypeChecker::aliasedModuleType(const std::string& name) const -> std::string {
+    const auto alias = name.empty() ? m_typeAliases.end() : m_typeAliases.find(name);
+    if (alias == m_typeAliases.end() || !alias->second) {
+        return {};
+    }
+    const auto* named = std::get_if<NamedType>(&alias->second->kind);
+    return named && named->name == name + "." + name ? named->name : std::string{};
 }
 
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {

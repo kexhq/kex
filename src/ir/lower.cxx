@@ -210,6 +210,7 @@ auto lowerProgram(
             L.variantArity[variant.tag] = variant.arity;
             L.variantOwner[variant.tag] = variant.owner;
             L.variantShapes[{variant.tag, variant.arity}] = variant.owner;
+            L.externalTypeVariants[variant.owner].emplace_back(variant.tag, variant.arity == 0);
             if (!variant.methodOwner.empty()) {
                 L.externalMethodOwners[variant.owner] = variant.methodOwner;
             }
@@ -1296,7 +1297,7 @@ auto lowerProgram(
         // owner has no function of that name: its clauses went to
         // `to/Measure,Any,Integer` and `to/Measure,Any,TimeUnit`. Give it
         // one that picks between them by argument type, so `90.minute.to(
-        // String, in: Hour)` from a user module reaches the TimeUnit clause
+        // String, in: TimeUnit.Hour)` from a user module reaches the TimeUnit clause
         // rather than the generic conversion.
         if (std::isalnum(static_cast<unsigned char>(name.front())) || name.front() == '_') {
             const auto owner = key.substr(firstBreak + 1, lastBreak - firstBreak - 1);
