@@ -210,6 +210,7 @@ auto lowerProgram(
             L.variantArity[variant.tag] = variant.arity;
             L.variantOwner[variant.tag] = variant.owner;
             L.variantShapes[{variant.tag, variant.arity}] = variant.owner;
+            L.externalTypeVariants[variant.owner].emplace_back(variant.tag, variant.arity == 0);
             if (!variant.methodOwner.empty()) {
                 L.externalMethodOwners[variant.owner] = variant.methodOwner;
             }

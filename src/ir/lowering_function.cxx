@@ -83,6 +83,9 @@ auto Lowering::discriminatingType(const std::string& written) const -> bool {
     if (auto tags = typeVariantTags.find(test.identity); tags != typeVariantTags.end()) {
         return !tags->second.empty();
     }
+    if (auto tags = externalTypeVariants.find(test.identity); tags != externalTypeVariants.end()) {
+        return !tags->second.empty();
+    }
     // A type a module declares is tagged with its identity.
     return localTypeModules.count(test.name) > 0 || test.identity != test.name;
 }

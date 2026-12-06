@@ -11589,11 +11589,19 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
         !traitWrittenAs(scope, written).empty()) {
         return {};
     }
+    // An alias of a type of its own name in a module (`type TimeUnit =
+    // TimeUnit.TimeUnit`): its values are the module's type and carry its
+    // tags, so `TimeUnit` tests as `TimeUnit.TimeUnit`. Tested as the bare
+    // name, an overload on it took every value. The program's own type of
+    // that name is not the alias.
+    if (const auto base = written.substr(0, written.find('<')); !m_preludeShadows.contains(base)) {
+        if (const auto own = aliasedModuleType(base); !own.empty()) {
+            return {.form = TypeForm::Named, .name = base, .identity = own};
+        }
+    }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once. One that names a type of its own name in
-    // a module (`type NumberParseError<T> = NumberParseError.NumberParseError<T>`)
-    // dispatches as `NumberParseError<T>`, which leads straight back here.
+    // this recurses at most once.
     if (const auto alias = m_structuralAliases.find(written);
         alias != m_structuralAliases.end() &&
         alias->second.substr(0, alias->second.find('<')) != written) {
