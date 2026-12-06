@@ -152,6 +152,17 @@ inline const std::string kRangeType = "Range";
 inline const std::string kFilePathType = "FilePath";
 inline const std::string kServerType = "Server";
 inline const std::string kReplyType = "Reply";
+// A `serving` slot's kinds and answers (kexhq/kex#1023): an `async slot` that may
+// stop declares `Async`, a deferred answer's sender is a `Sender`, and the
+// constructors a slot ends with decide what the runtime does.
+inline const std::string kAsyncType = "Async";
+inline const std::string kSenderType = "Sender";
+inline const std::string kAnswerConstructor = "Answer";
+inline const std::string kConcludeConstructor = "Conclude";
+inline const std::string kDoneConstructor = "Done";
+inline const std::string kStopCauseType = "StopCause";
+inline const std::string kDelayedType = "Delayed";
+inline const std::string kSlotErrorType = "SlotError";
 inline const std::string kNewType = "New";
 // Module names the checker treats specially.
 inline const std::string kPreludeModuleName = "Prelude";

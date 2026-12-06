@@ -10,7 +10,7 @@
 %% the index.
 -module(kex_intrinsic_fun).
 -export([applyFlexible/2, applyItem/2, applyIndexed/3, applyPredicate/2, truthy/1,
-         patternMismatch/2,
+         patternMismatch/2, located/2,
          convertTo/2, convertTo/3, items/1, threadState/3, threadStates/3]).
 
 %% A statement passing a block that reassigns variables of the code it is
@@ -226,6 +226,25 @@ applyIndexed(F, Item, I) ->
 patternMismatch(Where, Value) ->
     Shown = unicode:characters_to_binary(kex_io:inspect_plain(Value)),
     erlang:error(<<Where/binary, "runtime error: pattern mismatch — got "/utf8, Shown/binary>>).
+
+%% A fault's reason as it leaves a call the program wrote into library code
+%% (the emitter's locatedCall, Call::faultSite in src/ir/ir.hxx): one that
+%% names no place yet (`Math.sqrt: undefined result (NaN)`, or a fault raised
+%% inside the stdlib, `runtime error: division by zero`) names the call's,
+%% `app.kex:3:5: runtime error: Math.sqrt: undefined result (NaN)`, as the
+%% walker's Evaluator::locatedFault does. One that names a place already, from
+%% a call further in, and a failed `assert`, which the testing DSL reports with
+%% its case, are left as they are. Only ever called on a fault.
+located(<<"assertion failed", _/binary>> = Reason, _Site) ->
+    Reason;
+located(Reason, Site) ->
+    case re:run(Reason, "^.*?:[0-9]+:[0-9]+: runtime error: ", [{capture, none}]) of
+        match -> Reason;
+        nomatch -> <<Site/binary, ": runtime error: ", (unplaced(Reason))/binary>>
+    end.
+
+unplaced(<<"runtime error: ", Message/binary>>) -> Message;
+unplaced(Message) -> Message.
 
 %% Kex truthiness (Crystal semantics): only
 %% `false`, `None` and `()` are falsy — every other value is truthy. The tree

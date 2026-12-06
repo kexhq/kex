@@ -26,7 +26,8 @@ enum class SnippetContext {
     None,         // inside a string or comment, after `.`, mid-expression
     TopLevel,     // a file's own items: declarations and `main`
     Declarations, // inside `module`, `capability`, `compiled`: declarations
-    Functions,    // inside `make` / `serving`: function declarations only
+    Functions,    // inside `make`: function declarations only
+    Serving,      // inside `serving`: its slots, hooks and functions
     Statements,   // a function, `main` or block body
     Expression,   // after `=`: the constructs that are values
     BlockArgument // after a call or a block header on the same line: `do`

@@ -364,12 +364,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 if (n.op == TokenType::Slash && n.right) {
                     if (auto* il = std::get_if<ast::IntLiteral>(&n.right->kind)) {
                         if (il->value == "0") {
-                            std::string loc;
-                            if (currentLoc) {
-                                loc = std::string(currentLoc->file) + ":" +
-                                      std::to_string(currentLoc->line) + ":" +
-                                      std::to_string(currentLoc->column) + ": ";
-                            }
+                            const auto loc = faultPrefix();
                             return callE(
                                 "erlang", "error", 1,
                                 one(lit(LitKind::String, loc + "runtime error: division by zero")));
@@ -431,12 +426,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // location too: a zero divisor says where, as it does on
                     // the walker and for a Float (#704).
                     if (arithmetic && (!integers || op == Op::Div)) {
-                        std::string loc;
-                        if (currentLoc) {
-                            loc = std::string(currentLoc->file) + ":" +
-                                  std::to_string(currentLoc->line) + ":" +
-                                  std::to_string(currentLoc->column) + ": ";
-                        }
+                        const auto loc = faultPrefix();
                         std::vector<ExprPtr> args;
                         args.push_back(std::move(a));
                         args.push_back(std::move(b));
@@ -451,12 +441,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     }
                     if (isOrderingOp(op)) {
                         if (operands == BuiltinOperands::Checked) {
-                            std::string loc;
-                            if (currentLoc) {
-                                loc = std::string(currentLoc->file) + ":" +
-                                      std::to_string(currentLoc->line) + ":" +
-                                      std::to_string(currentLoc->column) + ": ";
-                            }
+                            const auto loc = faultPrefix();
                             std::vector<ExprPtr> args;
                             args.push_back(std::move(a));
                             args.push_back(std::move(b));
@@ -750,7 +735,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             : Call{
                                   std::string{}, std::string(tokenTypeName(n.op)), 1,
                                   one(std::move(operand)), false};
-                    return wrapLets(binds, std::move(call));
+                    return locateLibraryCall(wrapLets(binds, std::move(call)), &e->location);
                 }
                 std::vector<Binding> binds;
                 auto a = atomize(n.operand, binds);
@@ -994,15 +979,27 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (const auto* ti = std::get_if<ast::TrailingIf>(&n.value->kind)) {
                         auto c = lower(ti->condition);
                         auto retX = std::make_unique<Expr>();
-                        retX->node =
-                            Return{ti->expr ? lower(ti->expr) : lit(LitKind::None, "none")};
+                        retX->node = Return{
+                            slotReturn(ti->expr ? lower(ti->expr) : lit(LitKind::None, "none"))};
                         return matchBool(std::move(c), std::move(retX), lit(LitKind::None, "none"));
                     }
                 }
                 auto ex = std::make_unique<Expr>();
-                ex->node = Return{lower(n.value)};
+                ex->node = Return{slotReturn(lower(n.value))};
                 return ex;
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot` of this `serving` block:
+                // its message, the request the slot takes.
+                if (!n.isOperator && n.module.empty() && n.argGroups.size() <= 1 &&
+                    servingAsyncSlot(n.name)) {
+                    std::vector<ExprPtr> args;
+                    if (!n.argGroups.empty()) {
+                        for (const auto& arg : n.argGroups.front()) {
+                            args.push_back(lower(arg));
+                        }
+                    }
+                    return slotMessage(n.name, std::move(args));
+                }
                 return lowerCurry(*e, n);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 // A `do ... end` block as an expression (e.g. a match arm) is
@@ -1213,6 +1210,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
             }
         },
         e->kind);
+    if (std::holds_alternative<ast::FunctionCall>(e->kind) ||
+        std::holds_alternative<ast::MethodCall>(e->kind) ||
+        std::holds_alternative<ast::TaggedLiteral>(e->kind)) {
+        r = locateLibraryCall(std::move(r), &e->location);
+    }
     currentLoc = prevLoc;
     return r;
 }
@@ -1808,6 +1810,8 @@ namespace kex::ir {
 // overloaded `&&` or `||` builds a value from both.
 auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& decision)
     -> ExprPtr {
+    // The operator's own place, before its operands are lowered.
+    const auto* at = currentLoc;
     const auto& implementation = decision.function;
     std::vector<Binding> binds;
     std::vector<ExprPtr> args;
@@ -1846,6 +1850,7 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
                 : implementation,
             2, std::move(args), false};
     }
+    call = locateLibraryCall(std::move(call), at);
     if (decision.negated) {
         call = callE("erlang", "not", 1, one(std::move(call)));
     }

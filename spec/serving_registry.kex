@@ -1,0 +1,47 @@
+# Named servers of kexhq/kex#1023 (requirement 12): `Supervisor.register(X)`
+# starts a server of X from its field defaults and names it by its type,
+# `as:` names a second one, `key:` one of many, and `Server.of` finds each.
+# A name nothing holds answers `NoProcess`. A restart keeping the name is
+# `serving_registry_restart`.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot increment -> Integer do
+    new.count = @count + 1
+    new.count
+  end
+end
+
+record Gauge do
+  level : Integer = 7
+end
+
+serving Gauge do
+  slot level -> Integer = @level
+end
+
+main do
+  let rooms = ["north", "south"].map { |room| Supervisor.register(Counter, key: room) }
+  let started = Supervisor.start(restart: :only_crashed, rooms + [
+    Supervisor.register(Counter),
+    Supervisor.register(Counter, as: :spare),
+    Supervisor.register(Gauge),
+  ])
+  IO.printLine(started.ok?)
+
+  let counter = Server.of(Counter)
+  IO.printLine(counter.increment)
+  IO.printLine(counter.increment)
+  IO.printLine(Server.of(Counter, as: :spare).increment)
+  IO.printLine(Server.of(Counter, key: "north").increment)
+  IO.printLine(Server.of(Counter, key: "south").increment)
+  IO.printLine(Server.of(Counter, key: "north").increment)
+  IO.printLine(Server.of(Gauge).level)
+
+  # Nothing is registered under these.
+  IO.printLine(Server.of(Counter, as: :missing).increment)
+  IO.printLine(Server.of(Counter, key: "west").alive?)
+end

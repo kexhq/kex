@@ -1,2 +1,2 @@
 2.0
-Error: sqrt: undefined result (NaN)
+Error: spec/error_math_sqrt_negative.kex:5:27: runtime error: sqrt: undefined result (NaN)

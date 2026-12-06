@@ -1,0 +1,27 @@
+# Test server 3.1 of kexhq/kex#1023: a slot answers its value and installs
+# `new`; an `async slot`'s sender does not wait.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot current -> Integer = @count
+
+  slot add(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+
+  async slot reset do
+    new = New { count: 0 }
+  end
+end
+
+main do
+  let counter = Process.spawn(Counter {})
+  IO.printLine(counter.add(2))
+  IO.printLine(counter.add(3))
+  counter.reset
+  IO.printLine(counter.current)
+end

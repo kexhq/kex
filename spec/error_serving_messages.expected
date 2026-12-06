@@ -1,0 +1,8 @@
+spec/error_serving_messages.kex:11:31: [KEXET-0001]: Error, type mismatch: expected Integer, got String
+   |
+11 |     self.watch(worker, ~ended("oops"))
+   |                               ^^^^^^
+spec/error_serving_messages.kex:12:24: [KEXET-0555]: Error, `~ended` is a message to this server, and `ended` does not take 2 arguments: give the slot's own, `~ended(...)`
+   |
+12 |     self.watch(worker, ~ended(1, 2))
+   |                        ^^^^^^^^^^^^

@@ -570,6 +570,13 @@ private:
         -> void;
     // Whether a free function of the program named `name` is in reach here.
     auto bareFunctionReachable(const std::string& name) const -> bool;
+    // The result of a body with no declared result: its last value joined
+    // with what each early `return` of it (`returns`) leaves with, as the
+    // branches of an `if` are joined.
+    auto joinedReturns(
+        const TypePtr& bodyType,
+        const std::vector<ast::ExprPtr>& body,
+        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr;
     // The result a body with no declared result gets from its failing
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
     // a refusal. A function's (`isFunction`) refuses its `return`s and a mix
@@ -599,6 +606,7 @@ private:
     // function: a trait's required or default method, or a record field.
     auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
+    auto declaredWithoutConstructors(const std::string& name) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
     // Reports a bare type name that names only `unreached` (imported types
     // out of reach, unreachedImportedTypes); whether there were any.
@@ -744,6 +752,10 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
+    // A `serving` block's declarations and slots fit together: `::>` over slot
+    // clauses only, clauses that agree, a declaration for several, and a result
+    // that fits the kind of slot (kexhq/kex#1023, Decision 2).
+    auto checkServingDeclarations(const ast::MakeDef& serving) -> void;
     auto checkMakeDef(const ast::MakeDef& def) -> void;
     // A make function redefining what an import already gives its target
     // type at that arity (kexhq/kex#637).
@@ -881,6 +893,11 @@ private:
     // receiver functions for bare names, qualified module exports for
     // `Module.name`, and automatic-import module exports otherwise.
     auto importedCandidateSignatures(const std::string& name) const -> std::vector<Signature>;
+    // The ones a block or a function passed to the call is typed from: those
+    // of the type the dot call goes through (`receiver`) too, as the call
+    // itself is matched against them.
+    auto importedHintSignatures(const std::string& name, const TypePtr& receiver) const
+        -> std::vector<Signature>;
     // The same, as the imported functions that carry them; `receiver`, the
     // checked type of the value a dot call or an operator goes through.
     auto importedCandidates(const std::string& name, const TypePtr& receiver = nullptr) const
@@ -1090,6 +1107,9 @@ private:
         -> void;
     auto checkProcessSpawn(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
     auto foldProcessSpawn(
+        const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+        -> void;
+    auto foldSupervisorRegister(
         const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
         -> void;
     // Backing store for the pointer namedFunctionSignature returns when the
@@ -1620,6 +1640,12 @@ private:
     // Errors when a constructor pattern names an arm of a DIFFERENT ADT than
     // the value being matched — `if let Ok(x) = anOptional`.
     auto checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected) -> void;
+    // `Shape.Box`: how `name`, a constructor of the type `typePath` names,
+    // is written instead (`Box`, `Geo.Square` for `Geo.Area.Square`), or
+    // nullopt when that type declares no such constructor. A constructor is
+    // written with its module, never with its type (KEXET-0537).
+    auto constructorThroughType(const std::string& typePath, const std::string& name) const
+        -> std::optional<std::string>;
     std::unordered_set<std::string> m_nullaryConstructors;
     // Each ADT's nullary variants, by the ADT's identity: what a variant type
     // (`FileMode.Write`, NamedType::variant) may name.
@@ -1928,6 +1954,16 @@ private:
     // Protocol entry names declared with `slot`, used to recognize the
     // compiler-owned `within:` call option on a Server<X> receiver.
     std::unordered_set<std::string> m_slotMethodNames;
+    // Each serving type's slots (by the type's name as `typeToString` shows
+    // it), and whether the sender of each waits: `false` for an `async slot`.
+    std::unordered_map<std::string, std::unordered_map<std::string, bool>> m_servingSlots;
+    // Whether `name` is a slot of `receiver`'s serving type, and whether its
+    // sender waits; nullopt when it is no slot of it.
+    auto servingSlotWaits(const TypePtr& receiver, const std::string& name) const
+        -> std::optional<bool>;
+    // Whether a slot call answers `T or! SlotError<E>`: a slot that can refuse,
+    // whose answer the call flattens.
+    auto refusableSlotResult(const TypePtr& result) const -> bool;
     // Checked interface attached to its exact syntax declaration. Unlike the
     // call-resolution table above, this preserves ownership when separate
     // modules or overload declarations reuse the same unqualified name.
@@ -1992,6 +2028,10 @@ private:
     // Module owning the `make` block being checked, "" at top level.
     std::string m_currentMakeModule;
     bool m_inCastSlot = false;
+    // The slot whose body is being checked: its name, and whether it may
+    // answer later (`-> Reply<T>`). Empty outside a slot.
+    std::string m_currentSlot;
+    bool m_currentSlotReplies = false;
 
     // Populated by inferExpr; maps each visited Expr node to its inferred type.
     std::unordered_map<const ast::Expr*, TypePtr> m_typeMap;
@@ -2064,5 +2104,16 @@ private:
     // the variables the body answers.
     auto generalizeTargetVariables(Signature& signature, const TypePtr& receiver) -> void;
 };
+
+// A slot as its sender sees it, a foul function on the running server
+// (`Server<receiver>`): a slot whose sender waits answers `T or! MessageError`,
+// `T` being what it answers (the `T` of `Reply<T>`), a slot answering
+// `T or! E` answers `T or! SlotError<E>`, and an `async slot` returns at once.
+// `resolve` follows the checker's substitution; outside it, the identity.
+auto senderSignature(
+    const Signature& handler,
+    const TypePtr& receiver,
+    bool waits,
+    const std::function<TypePtr(const TypePtr&)>& resolve) -> Signature;
 
 } // namespace kex::semantic
