@@ -1,0 +1,38 @@
+# kex: check-only
+# A function in a `make` or `serving` block calls a foul function on a
+# value, such as a kept sender or a server it holds, only when it is `foul`
+# itself, as a free function does.
+
+record Fork do
+  taken?  : Bool           = false
+  waiting : [Sender<Bool>] = []
+end
+
+serving Fork do
+  slot pickUp -> Reply<Bool> do
+    if @taken?
+      new.waiting = @waiting.push(sender)
+      return Deferred
+    end
+    new.taken? = true
+    Answer(true)
+  end
+
+  async slot putDown do
+    match @waiting do
+      [] => new.taken? = false
+      [waiter | rest] => do
+        waiter.answer(true)
+        new.waiting = rest
+      end
+    end
+  end
+end
+
+record Table do
+  fork : Server<Fork>
+end
+
+make Table do
+  let release -> Void = @fork.putDown
+end
