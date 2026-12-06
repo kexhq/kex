@@ -4130,14 +4130,19 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
         // The trait's parameters as this claim fills them, read with the
         // target's letters: `make [X], implement: Enumerable<X>` makes the
-        // defaults' `T` this list's `X`.
-        auto letters = targetVars;
+        // defaults' `T` this list's `X`. Only those: a default's other letters
+        // are its own, whatever the target names its letters. Read with the
+        // target's, `groupBy(f: T -> K)` on `make Map<K, V>` took the map's
+        // key for the group key, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::unordered_map<std::string, TypePtr> letters;
         if (const auto* trait = m_traits.get(traitIdentity);
             trait && claim < def.implementArgs.size()) {
             const auto& args = def.implementArgs[claim];
+            auto written = targetVars;
             for (std::size_t i = 0; i < args.size() && i < trait->paramNames.size(); ++i) {
                 if (args[i]) {
-                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], letters);
+                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], written);
                 }
             }
         }
