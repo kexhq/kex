@@ -22,7 +22,7 @@ end
 
 # Foul
 foul readConfig(path: String) -> Result<Config, AppError> do
-  IO.readFile(path)?.parse()
+  IO.readFile(path).try.parse()
 end
 
 foul startApp do

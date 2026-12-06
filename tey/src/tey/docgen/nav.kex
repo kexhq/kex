@@ -82,7 +82,7 @@ module Tey.Docgen.Nav do
   end
 
   let sortedByTitle(pages: [SourcePage]) -> [SourcePage] do
-    return pages.sort { |a, b| a.title.lowerCase < b.title.lowerCase }
+    return pages.sort { |a, b| a.title.lowerCase.compare(b.title.lowerCase) }
   end
 
   # Returns the names that can be linked, each with its page and anchor.

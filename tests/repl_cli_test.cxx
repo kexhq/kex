@@ -1274,19 +1274,18 @@ int main() {
     });
 
     describe("BEAM REPL — serving", []() {
-        const std::string entries =
-            "record Entries do\n"
-            "  values : {String: String} = {}\n"
-            "end\n"
-            "serving Entries do\n"
-            "  slot put(key: String, value: String) -> Reply<Integer> do\n"
-            "    new.values = @values.put(key, value)\n"
-            "    return { new, reply: new.values.count }\n"
-            "  end\n"
-            "  slot get(key: String) -> Reply<String?> = { reply: @values.get(key) }\n"
-            "  slot keys -> Reply<[String]> = { reply: @values.keys.sort }\n"
-            "end\n"
-            "let pa = Process.spawn(Entries {})\n";
+        const std::string entries = "record Entries do\n"
+                                    "  values : {String: String} = {}\n"
+                                    "end\n"
+                                    "serving Entries do\n"
+                                    "  slot put(key: String, value: String) -> Integer do\n"
+                                    "    new.values = @values.put(key, value)\n"
+                                    "    new.values.count\n"
+                                    "  end\n"
+                                    "  slot get(key: String) -> String? = @values.get(key)\n"
+                                    "  slot keys -> [String] = @values.keys.sort\n"
+                                    "end\n"
+                                    "let pa = Process.spawn(Entries {})\n";
 
         it("accepts a serving block entered after its record", [entries]() {
             auto out = runBeamRepl(entries);
@@ -1404,7 +1403,7 @@ int main() {
                 "  values : {String: String} = {}\n"
                 "end\n"
                 "serving Entries do\n"
-                "  slot keys -> Reply<[String]> = { reply: @values.keys }\n"
+                "  slot keys -> [String] = @values.keys\n"
                 "end\n"
                 "main do\n"
                 "  let p = Process.spawn(Entries)\n"
@@ -1905,7 +1904,9 @@ int main() {
             // alone cannot know (it only ever holds one side).
             auto out = runBeamRepl("Integer.parse(\"12x\")\n");
             assertTrue(
-                out.find("Result<Integer, NumberParseError<Integer>>") != std::string::npos, out);
+                out.find("Result<Integer, NumberParseError.NumberParseError<Integer>>") !=
+                    std::string::npos,
+                out);
             assertTrue(out.find("Tuple") == std::string::npos, out);
         });
 

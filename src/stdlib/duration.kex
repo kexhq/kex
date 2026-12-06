@@ -1,10 +1,10 @@
 # Elapsed time. A +Duration+ is a +Measure<Quantity.Time>+ (see units.kex)
 # whose +canonical+ value is an exact +Integer+ count of nanoseconds, so a
 # span of centuries adds back to the nanosecond it came from. This file
-# declares the type, the time units' factors (+TimeUnit+ itself is in
-# units.kex, beside the +Units+ names for it), the +5.second+ constructors,
-# the functions a span has beyond those of every measure, its ISO 8601 form,
-# and the +Duration+ module for zero spans and UTC offsets.
+# declares the type, the time units (+TimeUnit+) and their factors, the
+# +5.second+ constructors, the functions a span has beyond those of every
+# measure, its ISO 8601 form, and the +Duration+ module for zero spans and
+# UTC offsets.
 
 # A span of time, which is any measure of time.
 #
@@ -12,26 +12,41 @@
 # timeout takes one too: +Task.sleep(500.millisecond)+.
 type Duration = Measure<Quantity.Time>
 
+# The units of time, from nanoseconds to weeks. The base unit is the
+# nanosecond: a time measure holds a whole number of them.
+#
+# The constructors live in the module +TimeUnit+, so they are always written
+# with it, +TimeUnit.Hour+, and never collide with an +Hour+ or a +Second+ of
+# your own. The receivers +5.second+ through +2.week+ below build measures in
+# them.
+#
+#   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
+module TimeUnit do
+  type TimeUnit = Nanosecond | Microsecond | Millisecond
+                | Second | Minute | Hour | Day | Week
+end
+type TimeUnit = TimeUnit.TimeUnit
+
 make TimeUnit, implement: Unit do
-  let factor(@Nanosecond) = 1.0
-  let factor(@Microsecond) = 1000.0
-  let factor(@Millisecond) = 1000000.0
-  let factor(@Second) = 1000000000.0
-  let factor(@Minute) = 60000000000.0
-  let factor(@Hour) = 3600000000000.0
-  let factor(@Day) = 86400000000000.0
-  let factor(@Week) = 604800000000000.0
+  let factor(@TimeUnit.Nanosecond) = 1.0
+  let factor(@TimeUnit.Microsecond) = 1000.0
+  let factor(@TimeUnit.Millisecond) = 1000000.0
+  let factor(@TimeUnit.Second) = 1000000000.0
+  let factor(@TimeUnit.Minute) = 60000000000.0
+  let factor(@TimeUnit.Hour) = 3600000000000.0
+  let factor(@TimeUnit.Day) = 86400000000000.0
+  let factor(@TimeUnit.Week) = 604800000000000.0
 
   let kind = :time
 
-  let symbol(@Nanosecond) = "ns"
-  let symbol(@Microsecond) = "μs"
-  let symbol(@Millisecond) = "ms"
-  let symbol(@Second) = "s"
-  let symbol(@Minute) = "min"
-  let symbol(@Hour) = "h"
-  let symbol(@Day) = "d"
-  let symbol(@Week) = "wk"
+  let symbol(@TimeUnit.Nanosecond) = "ns"
+  let symbol(@TimeUnit.Microsecond) = "μs"
+  let symbol(@TimeUnit.Millisecond) = "ms"
+  let symbol(@TimeUnit.Second) = "s"
+  let symbol(@TimeUnit.Minute) = "min"
+  let symbol(@TimeUnit.Hour) = "h"
+  let symbol(@TimeUnit.Day) = "d"
+  let symbol(@TimeUnit.Week) = "wk"
 end
 
 # Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+, and
@@ -48,7 +63,7 @@ make Integer do
   #
   # @example
   #   100.nanosecond.to(String)   # => Just("100.0 ns")
-  let nanosecond -> Duration = this.timeMeasure(1, Nanosecond)
+  let nanosecond -> Duration = this.timeMeasure(1, TimeUnit.Nanosecond)
 
   # This many microseconds, as a +Duration+.
   #
@@ -56,7 +71,7 @@ make Integer do
   #
   # @example
   #   250.microsecond.to(String)   # => Just("250.0 μs")
-  let microsecond -> Duration = this.timeMeasure(1000, Microsecond)
+  let microsecond -> Duration = this.timeMeasure(1000, TimeUnit.Microsecond)
 
   # This many milliseconds, as a +Duration+.
   #
@@ -64,7 +79,7 @@ make Integer do
   #
   # @example
   #   500.millisecond.to(String)   # => Just("500.0 ms")
-  let millisecond -> Duration = this.timeMeasure(1000000, Millisecond)
+  let millisecond -> Duration = this.timeMeasure(1000000, TimeUnit.Millisecond)
 
   # This many seconds, as a +Duration+.
   #
@@ -72,15 +87,15 @@ make Integer do
   #
   # @example
   #   5.second.to(String)   # => Just("5.0 s")
-  let second -> Duration = this.timeMeasure(1000000000, Second)
+  let second -> Duration = this.timeMeasure(1000000000, TimeUnit.Second)
 
   # This many minutes, as a +Duration+.
   #
   # @return [Duration] the span, displayed in minutes
   #
   # @example
-  #   90.minute.to(String, in: Hour)   # => Just("1.5 h")
-  let minute -> Duration = this.timeMeasure(60000000000, Minute)
+  #   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
+  let minute -> Duration = this.timeMeasure(60000000000, TimeUnit.Minute)
 
   # This many hours, as a +Duration+.
   #
@@ -88,15 +103,15 @@ make Integer do
   #
   # @example
   #   (1.hour + 30.minute).showValue   # => "1.5 h"
-  let hour -> Duration = this.timeMeasure(3600000000000, Hour)
+  let hour -> Duration = this.timeMeasure(3600000000000, TimeUnit.Hour)
 
   # This many days, as a +Duration+.
   #
   # @return [Duration] the span, displayed in days
   #
   # @example
-  #   1.day.convertTo(Hour).map { |m| m.showValue }   # => Ok("24.0 h")
-  let day -> Duration = this.timeMeasure(86400000000000, Day)
+  #   1.day.convertTo(TimeUnit.Hour).map { |m| m.showValue }   # => Ok("24.0 h")
+  let day -> Duration = this.timeMeasure(86400000000000, TimeUnit.Day)
 
   # This many weeks, as a +Duration+.
   #
@@ -104,7 +119,7 @@ make Integer do
   #
   # @example
   #   2.week.to(String)   # => Just("2.0 wk")
-  let week -> Duration = this.timeMeasure(604800000000000, Week)
+  let week -> Duration = this.timeMeasure(604800000000000, TimeUnit.Week)
 
   # Returns a +Period+ of this many calendar months. A month has no fixed
   # length, so this is a calendar span rather than a +Duration+.
@@ -144,12 +159,12 @@ make Float do
   # This many nanoseconds, as a +Duration+.
   #
   # @return [Duration] the span, displayed in nanoseconds
-  let nanosecond -> Duration = this.timeMeasure(Nanosecond)
+  let nanosecond -> Duration = this.timeMeasure(TimeUnit.Nanosecond)
 
   # This many microseconds, as a +Duration+.
   #
   # @return [Duration] the span, displayed in microseconds
-  let microsecond -> Duration = this.timeMeasure(Microsecond)
+  let microsecond -> Duration = this.timeMeasure(TimeUnit.Microsecond)
 
   # This many milliseconds, as a +Duration+.
   #
@@ -157,7 +172,7 @@ make Float do
   #
   # @example
   #   2.5.millisecond.to(String)   # => Just("2.5 ms")
-  let millisecond -> Duration = this.timeMeasure(Millisecond)
+  let millisecond -> Duration = this.timeMeasure(TimeUnit.Millisecond)
 
   # This many seconds, as a +Duration+.
   #
@@ -165,12 +180,12 @@ make Float do
   #
   # @example
   #   0.25.second.to(String)   # => Just("0.25 s")
-  let second -> Duration = this.timeMeasure(Second)
+  let second -> Duration = this.timeMeasure(TimeUnit.Second)
 
   # This many minutes, as a +Duration+.
   #
   # @return [Duration] the span, displayed in minutes
-  let minute -> Duration = this.timeMeasure(Minute)
+  let minute -> Duration = this.timeMeasure(TimeUnit.Minute)
 
   # This many hours, as a +Duration+.
   #
@@ -178,17 +193,17 @@ make Float do
   #
   # @example
   #   1.5.hour.to(String)   # => Just("1.5 h")
-  let hour -> Duration = this.timeMeasure(Hour)
+  let hour -> Duration = this.timeMeasure(TimeUnit.Hour)
 
   # This many days, as a +Duration+.
   #
   # @return [Duration] the span, displayed in days
-  let day -> Duration = this.timeMeasure(Day)
+  let day -> Duration = this.timeMeasure(TimeUnit.Day)
 
   # This many weeks, as a +Duration+.
   #
   # @return [Duration] the span, displayed in weeks
-  let week -> Duration = this.timeMeasure(Week)
+  let week -> Duration = this.timeMeasure(TimeUnit.Week)
 
   private do
     # This many +unit+s, rounded to the nearest nanosecond.

@@ -1460,8 +1460,9 @@ let typeCrash?(Error(_))  = false
 # that no longer ends (`n + 1` as `n - 1`), which overflows the walker's stack
 # while BEAM runs until the timeout; a Math function outside its domain
 # (`a + b` as `a - b` under `Math.sqrt`), which both backends report as an
-# undefined result.
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result"]
+# undefined result; a Float that leaves the finite range (`1.0e308 * 0.5` as
+# `1.0e308 / 0.5`), which both report as an overflow.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
 

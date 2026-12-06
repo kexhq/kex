@@ -34,14 +34,13 @@ to : Integer -> Type<String> -> Fmt -> String?
 
 to : Measure<A> -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit -> String?
+to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> String?
 
 to : Number -> Type<String> -> Integer -> String?
 
 to : Number -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit -> NumberFormat -> String?
+to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
    |
 15 |   IO.inspect(255.to(String, radix: "kex"))
    |                                    ^^^^^ this has type String
-Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

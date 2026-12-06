@@ -4,6 +4,7 @@
 # `windows` and the rest, not only a List. Map blocks take `|k, v|`.
 using Data.Queue
 using Data.Set
+using Data.UnorderedSet
 using Data.Stack
 
 main do

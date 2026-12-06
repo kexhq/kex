@@ -83,16 +83,17 @@ request(MethodText, URL, {'Net.HTTP.Headers', RequestHeaders}, {'Binary', Reques
     %% Streamed, so a body over the limit is refused as it arrives rather
     %% than read whole into memory first (kexhq/kex#484).
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    Profile = profile(URL),
     case httpc:request(Method, Request, HTTPOptions,
-                       [{body_format, binary}, {sync, false}, {stream, self}]) of
-        {ok, RequestId} -> await(RequestId, Deadline, BodyLimit);
+                       [{body_format, binary}, {sync, false}, {stream, self}], Profile) of
+        {ok, RequestId} -> await({RequestId, Profile}, Deadline, BodyLimit);
         {error, Reason} -> client_error(Reason)
     end
     end;
 request(_, _, _, _, _) -> net_error(<<"invalid HTTP request values">>).
 
 %% httpc streams only a 200 or 206 answer; any other arrives whole.
-await(RequestId, Deadline, BodyLimit) ->
+await(Request = {RequestId, _}, Deadline, BodyLimit) ->
     receive
         {http, {RequestId, {{_Version, Code, _Reason}, ResponseHeaders, Body}}} ->
             case byte_size(Body) =< BodyLimit of
@@ -104,27 +105,27 @@ await(RequestId, Deadline, BodyLimit) ->
                        true -> 206;
                        false -> 200
                    end,
-            stream(RequestId, Deadline, BodyLimit, Code, ResponseHeaders, [], 0);
+            stream(Request, Deadline, BodyLimit, Code, ResponseHeaders, [], 0);
         {http, {RequestId, {error, Reason}}} -> client_error(Reason)
     after remaining(Deadline) ->
-        httpc:cancel_request(RequestId),
+        cancel(Request),
         client_error(timeout)
     end.
 
-stream(RequestId, Deadline, BodyLimit, Code, ResponseHeaders, Parts, Bytes) ->
+stream(Request = {RequestId, _}, Deadline, BodyLimit, Code, ResponseHeaders, Parts, Bytes) ->
     receive
         {http, {RequestId, stream, Part}} ->
             Next = [Part | Parts],
             NextBytes = Bytes + iolist_size(Part),
             case NextBytes =< BodyLimit of
-                true -> stream(RequestId, Deadline, BodyLimit, Code, ResponseHeaders, Next, NextBytes);
-                false -> httpc:cancel_request(RequestId), body_limit()
+                true -> stream(Request, Deadline, BodyLimit, Code, ResponseHeaders, Next, NextBytes);
+                false -> cancel(Request), body_limit()
             end;
         {http, {RequestId, stream_end, _Trailers}} ->
             response(Code, ResponseHeaders, iolist_to_binary(lists:reverse(Parts)));
         {http, {RequestId, {error, Reason}}} -> client_error(Reason)
     after remaining(Deadline) ->
-        httpc:cancel_request(RequestId),
+        cancel(Request),
         client_error(timeout)
     end.
 
@@ -134,6 +135,21 @@ response(Code, ResponseHeaders, Body) ->
                || {Name, Value} <- ResponseHeaders],
     {'Ok', {'Net.HTTP.Response', {'Net.HTTP.Status', Code},
             {'Net.HTTP.Headers', Headers}, {'Binary', Body}}}.
+
+cancel({RequestId, Profile}) -> httpc:cancel_request(RequestId, Profile).
+
+%% The httpc profile for a URL. The default one resolves hosts as IPv4, so
+%% "::1" fails to resolve: a URL whose host is an IPv6 literal goes through
+%% a profile of its own, started on first use, that connects over IPv6.
+profile(URL) ->
+    Host = try maps:get(host, uri_string:parse(URL), <<>>) catch _:_ -> <<>> end,
+    case is_binary(Host) andalso inet:parse_ipv6strict_address(binary_to_list(Host)) of
+        {ok, _} ->
+            inets:start(httpc, [{profile, kex_inet6}]),
+            ok = httpc:set_options([{ipfamily, inet6}], kex_inet6),
+            kex_inet6;
+        _ -> default
+    end.
 
 %% httpc refuses a URL it cannot parse, or one that is not http or https,
 %% before it connects: that is the caller's text, so a Parse error.

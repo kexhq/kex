@@ -31,24 +31,15 @@ describe("time measures") do
     assert(0.5.hour.canonical == 1800000000000)
   end
 
-  it("reaches every time unit under Units as well as bare") do
-    assert(Units.Nanosecond == Nanosecond)
-    assert(Units.Microsecond == Microsecond)
-    assert(Units.Millisecond == Millisecond)
-    assert(Units.Second == Second)
-    assert(Units.Minute == Minute)
-    assert(Units.Hour == Hour)
-    assert(Units.Day == Day)
-    assert(Units.Week == Week)
-  end
-
-  it("aliases the constructor itself, not a lookalike") do
-    # The alias has to carry the Unit trait and match the same patterns, or
-    # `Units.Hour` would only look right until something dispatched on it.
-    assert(Units.Hour.factor == 3600000000000.0)
-    assert(Units.Hour.symbol == "h")
-    assert(Units.Hour.kind == :time)
-    match 90.minute.convertTo(Units.Hour) do
+  it("scopes every time unit to TimeUnit") do
+    let units = [TimeUnit.Nanosecond, TimeUnit.Microsecond, TimeUnit.Millisecond, TimeUnit.Second,
+                 TimeUnit.Minute, TimeUnit.Hour, TimeUnit.Day, TimeUnit.Week]
+    assert(units.map(&.symbol) == ["ns", "μs", "ms", "s", "min", "h", "d", "wk"])
+    assert(TimeUnit.Hour.factor == 3600000000000.0)
+    assert(TimeUnit.Hour.kind == :time)
+    let unit: TimeUnit = TimeUnit.Minute
+    assert(unit == TimeUnit.Minute)
+    match 90.minute.convertTo(TimeUnit.Hour) do
       Ok(measure) => assert(measure.value == 1.5)
       Error(_) => assert(false)
     end
@@ -120,12 +111,12 @@ describe("time conversion and formatting") do
   end
 
   it("converts between display units") do
-    match 90.minute.convertTo(Hour) do
+    match 90.minute.convertTo(TimeUnit.Hour) do
       Ok(measure) => assert(measure.value == 1.5)
       Error(_) => assert(false)
     end
 
-    match 90.minute.convertTo(Second) do
+    match 90.minute.convertTo(TimeUnit.Second) do
       Ok(measure) => assert(measure.value == 5400.0)
       Error(_) => assert(false)
     end
@@ -133,14 +124,14 @@ describe("time conversion and formatting") do
 
   it("formats the selected unit") do
     assert(2.hour.to(String) == Just("2.0 h"))
-    match 90.minute.convertTo(Hour) do
+    match 90.minute.convertTo(TimeUnit.Hour) do
       Ok(measure) => assert(measure.to(String) == Just("1.5 h"))
       Error(_) => assert(false)
     end
   end
 
   it("converts through the Unit trait and rejects incompatible targets") do
-    match 3600.second.convertTo(Hour) do
+    match 3600.second.convertTo(TimeUnit.Hour) do
       Ok(measure) => assert(measure.to(String) == Just("1.0 h"))
       Error(_) => assert(false)
     end

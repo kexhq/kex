@@ -2,12 +2,16 @@ spec/error_opt_in_file_scope_names.kex:7:13: [KEXET-0534]: Error, undefined cons
   |
 7 | let kind(x: OptionKind) -> String = match x do
   |             ^^^^^^^^^^
+spec/error_opt_in_file_scope_names.kex:12:14: [KEXET-0534]: Error, undefined constructor or type: `Tick`. Did you mean `Mock.Tick`? Write that, or add `using Mock` to name it bare
+   |
+12 | let ticks(t: Tick) -> Integer = 1
+   |              ^^^^
 spec/error_opt_in_file_scope_names.kex:8:3: [KEXET-0138]: Error, `FlagValue` is a constructor of OptionParser.OptionKind, declared in module OptionParser: write `OptionParser.FlagValue`, or bring it in with `using OptionParser`
   |
 8 |   FlagValue => "flag"
   |   ^^^^^^^^^
-spec/error_opt_in_file_scope_names.kex:13:21: [KEXET-0138]: Error, `FlagValue` is a constructor of OptionParser.OptionKind, declared in module OptionParser: write `OptionParser.FlagValue`, or bring it in with `using OptionParser`
+spec/error_opt_in_file_scope_names.kex:15:21: [KEXET-0138]: Error, `FlagValue` is a constructor of OptionParser.OptionKind, declared in module OptionParser: write `OptionParser.FlagValue`, or bring it in with `using OptionParser`
    |
-13 |   IO.printLine(kind(FlagValue))
+15 |   IO.printLine(kind(FlagValue))
    |                     ^^^^^^^^^
-Aborted: 3 type errors. Fix them before running, or skip the check with --no-check.
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

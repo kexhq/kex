@@ -58,7 +58,8 @@ auto TypeChecker::resolveBlockHints(
     if (skippedTo) {
         skippedTo->clear();
     }
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !nonBlockArgTypes.empty() ? nonBlockArgTypes.front() : nullptr);
     // A `using` brings a module's functions in for a bare call as well as a
     // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
     // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
@@ -351,7 +352,8 @@ auto TypeChecker::resolveArgHints(
     const std::vector<TypePtr>& argTypes,
     size_t slArgIdx,
     bool isMethodCall) -> std::vector<TypePtr> {
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {
@@ -961,9 +963,21 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         m_referencedConstants[&expr] = std::move(constant);
                     }
                 }
-                if (node.name == "from" && m_inCastSlot) {
-                    error(diag::Code::FromInCast, expr.location);
-                    return Type::unknown();
+                // `from` was a slot's waiting caller; it is `sender` now, and
+                // only a slot that may answer later has one.
+                if (!m_currentSlot.empty() && !boundLocally) {
+                    if (node.name == "from") {
+                        error(diag::Code::SlotFrom, expr.location);
+                        return Type::unknown();
+                    }
+                    if (node.name == "sender" && !m_currentSlotReplies) {
+                        error(
+                            diag::Code::SlotSenderOutsideReply, expr.location,
+                            {{"why", m_inCastSlot ? ": an `async slot` has none, since nobody "
+                                                    "waits for its answer"
+                                                  : ""}});
+                        return Type::unknown();
+                    }
                 }
                 if (m_recordsNames && boundLocally) {
                     if (const auto* binding = bindingOf(node.name); binding && binding->line > 0) {
@@ -1045,6 +1059,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 if (auto constant = constantDeclaration(node.name); !constant.empty()) {
                     m_referencedConstants[&expr] = std::move(constant);
+                }
+                if (auto imported = importedTypeOverPrelude(node.name)) {
+                    return Type::named(kex::names::kTypeRecord, {imported});
                 }
                 if (auto constructed = nullaryConstructorType(node.name)) {
                     // A module's constructor: which module's, so a backend binds
@@ -1908,6 +1925,24 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return checked;
                     }
                 }
+                // `self.count` in a slot: `self` is the server, and the field is
+                // its state's, read as `@count`.
+                if (const auto* self = !m_currentSlot.empty() && node.receiver && node.args.empty()
+                                           ? std::get_if<ast::Identifier>(&node.receiver->kind)
+                                           : nullptr;
+                    self && self->name == "self" && m_currentMakeType) {
+                    if (const auto* state =
+                            std::get_if<NamedType>(&resolve(m_currentMakeType)->kind)) {
+                        const auto record = findRecordFields(*state);
+                        if (record != m_recordFields.end() &&
+                            record->second.contains(node.method)) {
+                            error(
+                                diag::Code::SelfStateField, node.receiver->location,
+                                {{"name", node.method}});
+                            return Type::unknown();
+                        }
+                    }
+                }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
                 // bounded type variable, answered by the bound trait's requirement
                 // at that type. No value carries A, so the type itself is passed
@@ -2697,7 +2732,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                !(!imported && namesModule(written)) &&
                                !m_userSignatures.count(
                                    kex::mangle::qualify(written, node.method)) &&
-                               (m_typeAliases.count(written) ||
+                               (m_typeAliases.count(written) || aliasReachedAs(written) ||
                                 (m_importedInterfaces &&
                                  m_importedInterfaces->typeAliases.count(written)));
                     }();
@@ -3870,6 +3905,48 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, ast::CurryPlaceholder>) {
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~senderGone(sender)` in a `serving` block: one of its own
+                // `async slot`s with its arguments, a Message to the server,
+                // data rather than a function (Decision 9).
+                if (!node.isOperator && node.module.empty() && m_currentMakeType &&
+                    node.argGroups.size() <= 1) {
+                    if (const auto waits = servingSlotWaits(m_currentMakeType, node.name);
+                        waits && !*waits) {
+                        std::vector<TypePtr> argTypes;
+                        if (!node.argGroups.empty()) {
+                            for (const auto& arg : node.argGroups.front()) {
+                                argTypes.push_back(arg ? inferExpr(*arg) : Type::unknown());
+                            }
+                        }
+                        const auto state = resolve(m_currentMakeType);
+                        const Signature* slot = nullptr;
+                        if (const auto found = m_methodSignatures.find(node.name);
+                            found != m_methodSignatures.end()) {
+                            for (const auto& signature : found->second) {
+                                if (signature.params.size() == argTypes.size() + 1 &&
+                                    typesEqual(resolve(signature.params.front()), state)) {
+                                    slot = &signature;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slot) {
+                            for (std::size_t i = 0; i < argTypes.size(); ++i) {
+                                const auto& param = slot->params[i + 1];
+                                if (!containsOpenType(argTypes[i]) &&
+                                    !argMatchesParam(argTypes[i], param)) {
+                                    typeMismatch(
+                                        node.argGroups.front()[i]->location, param, argTypes[i]);
+                                }
+                            }
+                        } else {
+                            error(
+                                diag::Code::SlotMessageArity, expr.location,
+                                {{"name", node.name}, {"given", std::to_string(argTypes.size())}});
+                        }
+                        return Type::named("SlotMessage", {m_currentMakeType});
+                    }
+                }
                 decideCapture(expr, node);
                 std::vector<Signature> candidates;
                 if (node.isOperator) {
@@ -4669,6 +4746,21 @@ auto TypeChecker::inferBinaryOp(
                     {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
                 return Type::unknown();
             }
+            // Nor does a Bool, Atom or Void add: `false + true` was typed as
+            // a Bool, and both backends failed to add them.
+            if (const auto nonNumber =
+                    [&](const TypePtr& t) {
+                        return std::holds_alternative<PrimitiveType>(t->kind) &&
+                               !isNumericType(t) && !isChar(t);
+                    };
+                nonNumber(lhs) || nonNumber(rhs)) {
+                error(
+                    diag::Code::ArithmeticRequiresNumbers, loc,
+                    {{"op", std::string(tokenTypeName(op))},
+                     {"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (!argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
                 error(
                     diag::Code::PlusOperandsDiffer, loc,
@@ -4774,8 +4866,35 @@ auto TypeChecker::inferBinaryOp(
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).
-                if (!containsOpenType(lhs) && !containsOpenType(rhs) &&
-                    !argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
+                // Each member of a union is compared on its own: an element
+                // of `[1, 2, "kex"]` against `1` fitted, as one of its
+                // members is an Integer, and the String failed the
+                // comparison on both backends.
+                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
+                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
+                           argMatchesParam(right, left);
+                };
+                const auto membersOf = [](const TypePtr& type) {
+                    const auto* members = std::get_if<UnionType>(&type->kind);
+                    return members ? members->members : std::vector<TypePtr>{type};
+                };
+                const bool unrelated = [&] {
+                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
+                        return false;
+                    }
+                    if (!comparable(lhs, rhs)) {
+                        return true;
+                    }
+                    for (const auto& left : membersOf(lhs)) {
+                        for (const auto& right : membersOf(rhs)) {
+                            if (!comparable(left, right)) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }();
+                if (unrelated) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
@@ -5006,7 +5125,7 @@ auto TypeChecker::namespaceCallProblem(
         const bool rootIsSomething =
             root == names::kForeignRoot || root == names::kRuntimeRoot ||
             root == names::kThisType || isPrimitiveTypeName(root) || recordInReach ||
-            m_adtVariants.count(root) || m_typeAliases.count(root) ||
+            m_adtVariants.count(root) || m_typeAliases.count(root) || aliasReachedAs(root) ||
             m_nullaryConstructors.contains(root) || constructorResultType(root, {}) != nullptr ||
             m_capabilities.count(root) || m_traits.get(root) != nullptr ||
             lookupVar(root) != nullptr || constantInScope(root) ||
@@ -5099,8 +5218,8 @@ auto TypeChecker::namespaceCallProblem(
             m_scopedDeclaredSignatures.count(deepest + "\n" + next) ||
             m_recordFields.count(resolveRecordName(next)) ||
             m_recordFields.count(deepest + "." + next) || m_adtVariants.count(next) ||
-            m_typeAliases.count(next) || m_nullaryConstructors.contains(next) ||
-            constructorResultType(next, {}) != nullptr ||
+            m_typeAliases.count(next) || m_typeAliases.count(deepest + "." + next) ||
+            m_nullaryConstructors.contains(next) || constructorResultType(next, {}) != nullptr ||
             (m_moduleConstructors.count(deepest) && m_moduleConstructors.at(deepest).count(next));
         // Or the type's own module holds it, which a `using` lets the module
         // be left out of: under `using Geo`, `Geo.ORIGIN` is `Geo.Geo.ORIGIN`.
@@ -5185,7 +5304,8 @@ auto TypeChecker::namespaceCallProblem(
 auto TypeChecker::moduleNamesType(const std::string& path) const -> bool {
     const auto last = kex::mangle::memberOf(path);
     return isPrimitiveTypeName(last) || m_recordFields.count(resolveRecordName(last)) ||
-           m_recordFields.count(path) || m_adtVariants.count(last) || m_typeAliases.count(last);
+           m_recordFields.count(path) || m_adtVariants.count(last) || m_typeAliases.count(last) ||
+           m_typeAliases.count(path) || aliasReachedAs(path);
 }
 
 // The single signature of the function an expression NAMES, or null when the
@@ -5728,11 +5848,11 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
         const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named) {
+        if (!named || named->shadowsPrelude) {
             return nullptr;
         }
         const auto last = named->name.substr(named->name.rfind('.') + 1);
-        if (!m_typeAliases.contains(last) || m_distinctTypes.count(resolveDistinctName(last)) ||
+        if (!aliasBody(named->name) || m_distinctTypes.count(resolveDistinctName(last)) ||
             m_recordFields.count(named->name)) {
             return nullptr;
         }
@@ -6309,6 +6429,20 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
     };
     const auto [wantedParams, wanted] = flatten(expected);
     const auto [givenParams, produced] = flatten(given);
+    // A block spreading a tuple over its parameters (`{ |a, b| … }` for one
+    // `(A, B)`) takes one element as a whole, which is the shape it reaches
+    // here as: the whole tuple first, then the rest of its elements
+    // (argMatchesParam's destructuring block). It answers the element as
+    // any other block does: `Stream.from((0, 1)) { |a, b| (b, a + b, 0) }`
+    // went unchecked and failed at run time.
+    const bool spreads = [&] {
+        const auto* function = std::get_if<FuncType>(&resolve(given)->kind);
+        if (wantedParams != 1 || givenParams < 2 || !function || function->params.empty()) {
+            return false;
+        }
+        const auto* tuple = std::get_if<TupleType>(&resolve(function->params.front())->kind);
+        return tuple && tuple->elements.size() == givenParams;
+    }();
     // A result still open (a letter this call did not fix, an unknown, a
     // bound), or one nothing reads, says nothing yet.
     const auto open = [&](const TypePtr& type) {
@@ -6317,8 +6451,8 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
         }
         return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
     };
-    if (wantedParams != givenParams || !wanted || !produced || open(wanted) || open(produced) ||
-        isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
+    if ((wantedParams != givenParams && !spreads) || !wanted || !produced || open(wanted) ||
+        open(produced) || isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
         argMatchesParam(produced, wanted)) {
         return std::nullopt;
     }
@@ -6976,7 +7110,7 @@ auto TypeChecker::checkCallCore(
         argExprs.clear();
     }
     // A type named as the argument of a `Type<X>` parameter is that type as
-    // a value (`m.to(String, in: Hour)`).
+    // a value (`m.to(String, in: TimeUnit.Hour)`).
     const auto selectedType = [&](std::size_t i, const TypePtr& param) -> TypePtr {
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
@@ -9507,6 +9641,7 @@ auto TypeChecker::checkCallCore(
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
                     // wait for, and lowering would drop the timeout.
                     if (target.isServingCast) {
@@ -9700,6 +9835,28 @@ auto TypeChecker::checkCallCore(
                     target.isServingCast = named && named->name == kex::names::kServerType &&
                                            m_slotMethodNames.count(name) &&
                                            typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = named && named->name == kex::names::kServerType &&
+                                              m_slotMethodNames.count(name) &&
+                                              refusableSlotResult(matched.result);
+                    // A slot is a message to the running server, never a
+                    // function of a state value; and through `self` a slot
+                    // whose sender waits would wait on this very server.
+                    if (const auto waits = servingSlotWaits(receiver, name)) {
+                        const bool onServer = named && named->name == kex::names::kServerType;
+                        const auto* selfReceiver =
+                            methodCall->receiver
+                                ? std::get_if<ast::Identifier>(&methodCall->receiver->kind)
+                                : nullptr;
+                        if (!onServer) {
+                            error(
+                                diag::Code::SlotCalledOnState, loc,
+                                {{"name", name}, {"type", typeToString(receiver)}});
+                        } else if (
+                            *waits && !m_currentSlot.empty() && selfReceiver &&
+                            selfReceiver->name == "self") {
+                            error(diag::Code::SelfBlockingSlot, loc, {{"name", name}});
+                        }
+                    }
                 }
                 if (target.isServingCast) {
                     for (const auto& [label, value] : methodCall->namedArgs) {
@@ -11246,7 +11403,7 @@ namespace kex::semantic {
 auto TypeChecker::namesKnownType(const std::string& name) const -> bool {
     // A type the imported sources declare counts too: `Binary`, `List`.
     return isPrimitiveTypeName(name) || m_recordFields.count(resolveRecordName(name)) ||
-           m_adtVariants.count(name) || m_typeAliases.count(name) ||
+           m_adtVariants.count(name) || m_typeAliases.count(name) || aliasReachedAs(name) ||
            (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
 }
 
@@ -11675,11 +11832,24 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
         !traitWrittenAs(scope, written).empty()) {
         return {};
     }
+    // An alias of a type of its own name in a module (`type TimeUnit =
+    // TimeUnit.TimeUnit`): its values are the module's type and carry its
+    // tags, so `TimeUnit` tests as `TimeUnit.TimeUnit`. Tested as the bare
+    // name, an overload on it took every value. The program's own type of
+    // that name is not the alias.
+    if (const auto base = written.substr(0, written.find('<')); !m_preludeShadows.contains(base)) {
+        if (const auto own = aliasedModuleType(base); !own.empty()) {
+            return {.form = TypeForm::Named, .name = base, .identity = own};
+        }
+    }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once.
+    // this recurses at most once. The alias a module's type takes outside it,
+    // `type Retry<E> = Retry.Retry<E>`, is spelled `Retry<E>`: the name it
+    // renames is its own, so it is not followed.
     if (const auto alias = m_structuralAliases.find(written);
-        alias != m_structuralAliases.end() && alias->second != written) {
+        alias != m_structuralAliases.end() &&
+        alias->second.substr(0, alias->second.find('<')) != written) {
         return valueFormOf(scope, alias->second);
     }
     // A function type first: it is parenthesized too.
@@ -11811,6 +11981,21 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
         return Type::voidType(); // a branch without a value: the conditional has none
     }
     return unionOf(a, b);
+}
+
+auto TypeChecker::joinedReturns(
+    const TypePtr& bodyType,
+    const std::vector<ast::ExprPtr>& body,
+    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr {
+    const ast::Expr* last = body.empty() ? nullptr : body.back().get();
+    auto joined = bodyType;
+    for (const auto& [returned, type] : returns) {
+        // A `return` ending the body is its last value already.
+        if (returned != last && type) {
+            joined = joinBranchType(joined, type);
+        }
+    }
+    return joined;
 }
 
 auto TypeChecker::branchCheckTarget(const TypePtr& expected) const -> TypePtr {

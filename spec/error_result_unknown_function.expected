@@ -1,4 +1,4 @@
-spec/error_result_unknown_function.kex:7:25: [KEXET-0101]: Error, undefined function `ok` for `Result<Float, NumberParseError<Float>>`
+spec/error_result_unknown_function.kex:7:25: [KEXET-0101]: Error, undefined function `ok` for `Result<Float, NumberParseError.NumberParseError<Float>>`
   |
 7 |   IO.printLine(parsed.ok)
   |                ^^^^^^^^^

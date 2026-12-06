@@ -151,6 +151,9 @@ struct ServerValue {
     uint64_t pid;
     class Scheduler* scheduler;
     int64_t timeoutMs = 5000;
+    // A handle Server.of gave: the registration it names, looked up when
+    // used (Scheduler::serverPid); empty for a handle on one process.
+    std::string name;
 };
 
 struct ListValue {
@@ -376,6 +379,7 @@ struct Value {
     static auto module(std::string name) -> ValuePtr;
     static auto process(uint64_t pid, class Scheduler* scheduler) -> ValuePtr;
     static auto task(uint64_t pid, class Scheduler* scheduler) -> ValuePtr;
+    static auto server(ServerValue handle) -> ValuePtr;
     static auto server(uint64_t pid, class Scheduler* scheduler, int64_t timeoutMs = 5000)
         -> ValuePtr;
     static auto list(std::vector<ValuePtr> elems) -> ValuePtr;

@@ -547,7 +547,7 @@ module OptionParser do
   #   # => Just((docsBuildSpec, ["src"]))
   let commandFor(commands: [CommandSpec], arguments: [String])
       -> (CommandSpec, [String])? do
-    let ordered = commands.sort { |a, b| a.name.split(" ").count > b.name.split(" ").count }
+    let ordered = commands.sort { |a, b| b.name.split(" ").count.compare(a.name.split(" ").count) }
     match ordered.find { |command| OptionParser.opensWith?(arguments, command.name) } do
       None => return None
       Just(command) => do

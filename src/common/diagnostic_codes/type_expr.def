@@ -2,7 +2,7 @@
 // KEXET-0400 to KEXET-0799. See all.def.
 KEX_DIAGNOSTIC(CollectionSpreadNotList, "KEXET-0400", "collection-block spread expects a list, got {type}")
 KEX_DIAGNOSTIC(CollectionGuardNotBool, "KEXET-0401", "collection-block guard requires Bool, got {type}")
-KEX_DIAGNOSTIC(FromInCast, "KEXET-0402", "`from` is not available in a cast: no caller is waiting for a reply")
+KEX_DIAGNOSTIC(SlotFrom, "KEXET-0402", "`from` is gone: a slot declared `-> Reply<T>` has `sender`, the sender waiting for its answer")
 KEX_DIAGNOSTIC(NewRequiresRecordReceiver, "KEXET-0403", "`new` requires a record receiver")
 KEX_DIAGNOSTIC(NewRequiresRecordReceiverOrBinding, "KEXET-0404", "`new` requires a record receiver (or an explicit local binding)")
 KEX_DIAGNOSTIC(ConstructorUsedAsValueOneValue, "KEXET-0405", "`{name}` is a constructor taking 1 value, not a value: call it (`{name}(…)`), or pass a block (`{block}`)")
@@ -76,7 +76,7 @@ KEX_DIAGNOSTIC(MissingRequiredArgument, "KEXET-0483", "missing required argument
 KEX_DIAGNOSTIC(ReturnedFunctionArity, "KEXET-0484", "`{name}` takes no arguments; the function it returns expects {expected} argument(s), got {actual}")
 KEX_DIAGNOSTIC(TakesNoArguments, "KEXET-0485", "`{name}` takes no arguments, got {actual}")
 KEX_DIAGNOSTIC(AmbiguousOverload, "KEXET-0486", "ambiguous overload for `{name}`; candidates:{signatures}")
-KEX_DIAGNOSTIC(WithinOnCastSlot, "KEXET-0487", "`within:` is not valid on an asynchronous cast slot")
+KEX_DIAGNOSTIC(WithinOnCastSlot, "KEXET-0487", "`within:` is not valid on an `async slot`: its sender does not wait")
 KEX_DIAGNOSTIC(PrivateMakeMethod, "KEXET-0488", "`{name}` is private to `make {type}`. It is only callable inside that block")
 KEX_DIAGNOSTIC(PrivateMakeMethodInModule, "KEXET-0489", "`{name}` is private to `make {type}` in `{module}`. It is only callable inside that block")
 KEX_DIAGNOSTIC(NoOverloadArgumentMismatch, "KEXET-0491", "`{name}` expects argument {index} to be {expected}, but got {actual}{signatures}")

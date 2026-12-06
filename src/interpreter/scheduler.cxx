@@ -1,6 +1,7 @@
 #include "scheduler.hxx"
 #include "environment.hxx"
 #include "evaluator.hxx"
+#include "../common/well_known.hxx"
 
 // std::this_thread::sleep_until — a plain blocking sleep on the single OS
 // thread this scheduler already owns, not thread *management* (no new
@@ -125,9 +126,10 @@ auto Scheduler::driveUntilFinished(ProcessId target) -> ValuePtr {
         }
 
         fireExpiredTimeouts();
+        fireTimersAndWatches();
 
         if (m_ready.empty()) {
-            if (m_timeouts.empty()) {
+            if (m_timeouts.empty() && m_timers.empty()) {
                 // Nothing runnable, nothing pending. Usually that is a
                 // process that crashed, leaving whoever waits on its reply
                 // blocked forever — so report the CRASH, which names the
@@ -147,7 +149,11 @@ auto Scheduler::driveUntilFinished(ProcessId target) -> ValuePtr {
             // avoids (no new thread, no lock) — acceptable for native
             // script/REPL execution; a wasm/browser embed drives via
             // step() instead and would never reach this branch that way.
-            std::this_thread::sleep_until(m_timeouts.begin()->first);
+            auto wake = !m_timeouts.empty() ? m_timeouts.begin()->first : m_timers.begin()->first;
+            if (!m_timers.empty() && m_timers.begin()->first < wake) {
+                wake = m_timers.begin()->first;
+            }
+            std::this_thread::sleep_until(wake);
             continue;
         }
 
@@ -305,6 +311,47 @@ auto Scheduler::startTask(ValuePtr blockFn) -> ProcessId {
     return id;
 }
 
+auto Scheduler::runServingHook(
+    ProcessId id, ValuePtr state, const std::string& hook, std::vector<ValuePtr> extra)
+    -> ValuePtr {
+    const auto* record = std::get_if<RecordValue>(&state->data);
+    if (!record) {
+        return state;
+    }
+    const auto hooks = m_evaluator.m_servingHooks.find(record->typeName);
+    if (hooks == m_evaluator.m_servingHooks.end()) {
+        return state;
+    }
+    const auto found = hooks->second.find(hook);
+    if (found == hooks->second.end()) {
+        return state;
+    }
+    std::vector<ValuePtr> args{state};
+    if (!found->second->clauses.empty() && found->second->clauses.front().params.size() == 1) {
+        args.insert(args.end(), extra.begin(), extra.end());
+    }
+    const auto savedSelf = m_evaluator.m_servingSelf;
+    m_evaluator.m_servingSelf = id;
+    m_evaluator.m_slotCall = true;
+    ValuePtr exit;
+    try {
+        exit = m_evaluator.callFunction(
+            m_evaluator.resolveMethodName(state, hook, &args), std::move(args), {},
+            SourceLocation{});
+    } catch (...) {
+        m_evaluator.m_slotCall = false;
+        m_evaluator.m_servingSelf = savedSelf;
+        throw;
+    }
+    m_evaluator.m_slotCall = false;
+    m_evaluator.m_servingSelf = savedSelf;
+    if (const auto* triple = std::get_if<TupleValue>(&exit->data);
+        triple && triple->elements.size() == 3) {
+        return triple->elements[2];
+    }
+    return state;
+}
+
 auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
     ProcessId id = m_nextId++;
     auto proc = std::make_unique<Process>();
@@ -314,6 +361,9 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
     proc->savedCapabilities = m_evaluator.m_capabilityBindings;
     Process* procPtr = proc.get();
     Scheduler* self = this;
+    // `starting` runs before any message, and `Process.spawn` returns once it
+    // has: an error raised in it fails the spawn.
+    initialState = runServingHook(id, std::move(initialState), "starting", {});
 
     proc->fiber = std::make_unique<Fiber>([self, procPtr,
                                            state = std::move(initialState)]() mutable {
@@ -333,114 +383,112 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                 auto* tag = std::get_if<AtomValue>(&request->elements[0]->data);
                 const bool isCast =
                     tag && tag->name == "server_cast" && request->elements.size() == 3;
-                if (isCast) {
-                    self->m_evaluator.m_servingFrom.reset();
-                    auto* method = std::get_if<StringValue>(&request->elements[1]->data);
-                    auto* arguments = std::get_if<ListValue>(&request->elements[2]->data);
-                    if (!method || !arguments) {
-                        continue;
-                    }
-                    std::vector<ValuePtr> callArgs{state};
-                    callArgs.insert(
-                        callArgs.end(), arguments->elements.begin(), arguments->elements.end());
-                    auto transition = self->m_evaluator.callFunction(
-                        self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
-                        std::move(callArgs), {}, SourceLocation{});
-                    ValuePtr stop;
-                    if (auto* record = std::get_if<RecordValue>(&transition->data)) {
-                        if (record->typeName != "Reply") {
-                            state = transition;
-                        }
-                        if (auto next = record->fields.find("state");
-                            next != record->fields.end()) {
-                            state = next->second;
-                        }
-                    } else if (auto* map = std::get_if<MapValue>(&transition->data)) {
-                        for (const auto& [key, value] : map->entries) {
-                            std::string name;
-                            if (auto* string = std::get_if<StringValue>(&key->data)) {
-                                name = string->value;
-                            } else if (auto* atom = std::get_if<AtomValue>(&key->data)) {
-                                name = atom->name;
-                            }
-                            if (name == "state" || name == "new") {
-                                state = value;
-                            }
-                            if (name == "stop") {
-                                stop = value;
-                            }
-                        }
-                    }
-                    if (stop) {
-                        procPtr->exitValue = stop;
-                        procPtr->finished = true;
-                        return;
-                    }
+                const bool isCall =
+                    tag && tag->name == "server_call" && request->elements.size() == 5;
+                if (!isCast && !isCall) {
                     continue;
                 }
-                if (!tag || tag->name != "server_call" || request->elements.size() != 5) {
+                auto* method = std::get_if<StringValue>(&request->elements[isCast ? 1 : 2]->data);
+                auto* arguments = std::get_if<ListValue>(&request->elements[isCast ? 2 : 3]->data);
+                auto* ref = isCall ? std::get_if<IntValue>(&request->elements[1]->data) : nullptr;
+                auto* caller =
+                    isCall ? std::get_if<ProcessValue>(&request->elements[4]->data) : nullptr;
+                if (!method || !arguments || (isCall && (!ref || !caller))) {
                     continue;
                 }
-                auto* ref = std::get_if<IntValue>(&request->elements[1]->data);
-                auto* method = std::get_if<StringValue>(&request->elements[2]->data);
-                auto* arguments = std::get_if<ListValue>(&request->elements[3]->data);
-                auto* caller = std::get_if<ProcessValue>(&request->elements[4]->data);
-                if (!ref || !method || !arguments || !caller) {
-                    continue;
-                }
-
-                std::vector<ValuePtr> callArgs{state};
-                self->m_evaluator.m_servingFrom = Value::record(
-                    "From", {
-                                {"pid", Value::process(caller->pid, self)},
-                                {"ref", Value::integer(ref->value)},
-                            });
-                callArgs.insert(
-                    callArgs.end(), arguments->elements.begin(), arguments->elements.end());
-                auto transition = self->m_evaluator.callFunction(
-                    self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
-                    std::move(callArgs), {}, SourceLocation{});
-                ValuePtr reply = transition;
-                bool hasReply = false;
-                ValuePtr stop;
-                if (auto* record = std::get_if<RecordValue>(&transition->data)) {
-                    if (auto next = record->fields.find("state"); next != record->fields.end()) {
-                        state = next->second;
-                    }
-                    if (auto value = record->fields.find("reply"); value != record->fields.end()) {
-                        reply = value->second;
-                        hasReply = true;
-                    }
-                } else if (auto* map = std::get_if<MapValue>(&transition->data)) {
-                    for (const auto& [key, value] : map->entries) {
-                        std::string name;
-                        if (auto* string = std::get_if<StringValue>(&key->data)) {
-                            name = string->value;
-                        } else if (auto* atom = std::get_if<AtomValue>(&key->data)) {
-                            name = atom->name;
-                        } else {
-                            continue;
-                        }
-                        if (name == "state" || name == "new") {
-                            state = value;
-                        }
-                        if (name == "reply") {
-                            reply = value;
-                            hasReply = true;
-                        }
-                        if (name == "stop") {
-                            stop = value;
-                        }
-                    }
-                }
-                if (hasReply) {
+                const auto answer = [&](ValuePtr result) {
                     self->send(
                         caller->pid, Value::tuple(
                                          {Value::atom("server_reply"), Value::integer(ref->value),
-                                          Value::ok(reply)}));
+                                          std::move(result)}));
+                };
+                // The sender of a waited-on message, as `sender` in the slot.
+                self->m_evaluator.m_servingFrom =
+                    isCall ? Value::record(
+                                 "Sender",
+                                 {
+                                     {"pid", Value::process(caller->pid, self)},
+                                     {"ref", Value::integer(ref->value)},
+                                 })
+                           : nullptr;
+                std::vector<ValuePtr> callArgs{state};
+                callArgs.insert(
+                    callArgs.end(), arguments->elements.begin(), arguments->elements.end());
+                ValuePtr exit;
+                try {
+                    self->m_evaluator.m_slotCall = true;
+                    exit = self->m_evaluator.callFunction(
+                        self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
+                        std::move(callArgs), {}, SourceLocation{});
+                    self->m_evaluator.m_slotCall = false;
+                } catch (...) {
+                    rethrowIfForcedUnwind();
+                    self->m_evaluator.m_slotCall = false;
+                    // A slot that crashes ends the server, and its waiting
+                    // sender is told so rather than left to time out.
+                    if (isCall) {
+                        answer(Value::error(Value::variant("ServerCrashed", "MessageError")));
+                    }
+                    // `stopping` sees the state the crashing message arrived
+                    // with, and why: the error, as a Crash.
+                    std::string message = "the server crashed";
+                    try {
+                        throw;
+                    } catch (const std::exception& error) {
+                        message = error.what();
+                    } catch (...) {}
+                    try {
+                        self->runServingHook(
+                            procPtr->id, state, "stopping",
+                            {Value::variant(
+                                "Crashed", "StopCause",
+                                {Value::record("Crash", {{"message", Value::string(message)}})})});
+                    } catch (...) {
+                        rethrowIfForcedUnwind();
+                    }
+                    throw;
+                }
+                // A slot leaves with (Tag, Value, New); one left by a failing
+                // `.try` answers its Error and keeps the state it started
+                // with, as on the BEAM (kex_intrinsic_process:slot_result).
+                std::string kind = isCall ? "kex_slot" : "kex_async";
+                ValuePtr value = exit;
+                if (auto* triple = std::get_if<TupleValue>(&exit->data);
+                    triple && triple->elements.size() == 3) {
+                    if (auto* name = std::get_if<AtomValue>(&triple->elements[0]->data);
+                        name && name->name.starts_with("kex_")) {
+                        kind = name->name;
+                        value = triple->elements[1];
+                        state = triple->elements[2];
+                    }
+                }
+                const auto constructor = [](const ValuePtr& v) -> const VariantValue* {
+                    return std::get_if<VariantValue>(&v->data);
+                };
+                bool stop = false;
+                if (kind == "kex_slot") {
+                    answer(Value::ok(value));
+                } else if (kind == "kex_reply") {
+                    const auto* reply = constructor(value);
+                    if (reply && reply->tag == kex::names::kAnswerConstructor &&
+                        !reply->args.empty()) {
+                        answer(Value::ok(reply->args.front()));
+                    } else if (
+                        reply && reply->tag == kex::names::kConcludeConstructor &&
+                        !reply->args.empty()) {
+                        answer(Value::ok(reply->args.front()));
+                        stop = true;
+                    }
+                    // `Deferred`: answered later through `sender.reply`.
+                } else if (kind == "kex_async_stop") {
+                    const auto* step = constructor(value);
+                    stop = step && step->tag == kex::names::kDoneConstructor;
                 }
                 if (stop) {
-                    procPtr->exitValue = stop;
+                    // The server ended itself: `stopping` sees its final state.
+                    state = self->runServingHook(
+                        procPtr->id, state, "stopping", {Value::variant("Concluded", "StopCause")});
+                    procPtr->exitValue = Value::atom("normal");
                     procPtr->finished = true;
                     return;
                 }
@@ -610,40 +658,42 @@ auto Scheduler::startSupervisor(std::vector<ValuePtr> childBlocks) -> ProcessId 
     Process* procPtr = proc.get();
     Scheduler* self = this;
 
-    proc->fiber = std::make_unique<Fiber>([self, procPtr, childBlocks]() mutable {
-        auto callBlock = [](const ValuePtr& fn) -> ValuePtr {
-            auto* f = std::get_if<FunctionValue>(&fn->data);
-            return (f && f->native) ? f->native({}) : Value::none();
-        };
-        auto pidOf = [](const ValuePtr& v) -> ProcessId {
-            auto* p = std::get_if<ProcessValue>(&v->data);
-            return p ? p->pid : 0;
-        };
+    auto callBlock = [](const ValuePtr& fn) -> ValuePtr {
+        auto* f = std::get_if<FunctionValue>(&fn->data);
+        return (f && f->native) ? f->native({}) : Value::none();
+    };
+    auto pidOf = [](const ValuePtr& v) -> ProcessId {
+        auto* p = std::get_if<ProcessValue>(&v->data);
+        return p ? p->pid : 0;
+    };
+    // The children start before Supervisor.start returns, as OTP's start_link
+    // has them: a server it registered is there for the next line to find.
+    std::vector<ProcessId> childPids;
+    childPids.reserve(childBlocks.size());
+    for (const auto& block : childBlocks) {
+        childPids.push_back(pidOf(callBlock(block)));
+    }
 
-        std::vector<ProcessId> childPids;
-        childPids.reserve(childBlocks.size());
-        for (const auto& block : childBlocks) {
-            childPids.push_back(pidOf(callBlock(block)));
-        }
-
-        try {
-            // Runs forever, same as a real BEAM supervisor — nothing ever
-            // explicitly stops it; it's cooperatively abandoned (see
-            // link's doc comment on why that's safe here) when the program
-            // or REPL session ends.
-            while (true) {
-                self->sleepFor(50);
-                for (size_t i = 0; i < childBlocks.size(); i++) {
-                    if (childPids[i] != 0 && !self->isAlive(childPids[i])) {
-                        childPids[i] = pidOf(callBlock(childBlocks[i]));
+    proc->fiber = std::make_unique<Fiber>(
+        [self, procPtr, childBlocks, childPids, callBlock, pidOf]() mutable {
+            try {
+                // Runs forever, same as a real BEAM supervisor — nothing ever
+                // explicitly stops it; it's cooperatively abandoned (see
+                // link's doc comment on why that's safe here) when the program
+                // or REPL session ends.
+                while (true) {
+                    self->sleepFor(50);
+                    for (size_t i = 0; i < childBlocks.size(); i++) {
+                        if (childPids[i] != 0 && !self->isAlive(childPids[i])) {
+                            childPids[i] = pidOf(callBlock(childBlocks[i]));
+                        }
                     }
                 }
+            } catch (...) {
+                rethrowIfForcedUnwind();
             }
-        } catch (...) {
-            rethrowIfForcedUnwind();
-        }
-        procPtr->finished = true;
-    });
+            procPtr->finished = true;
+        });
 
     m_processes.emplace(id, std::move(proc));
     m_ready.push_back(id);
@@ -778,6 +828,13 @@ auto Scheduler::whereIs(const std::string& name) const -> std::optional<ProcessI
     return it->second;
 }
 
+auto Scheduler::serverPid(const ServerValue& server) const -> ProcessId {
+    if (server.name.empty()) {
+        return server.pid;
+    }
+    return whereIs(server.name).value_or(kNoProcess);
+}
+
 auto Scheduler::terminate(ProcessId id) -> bool {
     auto it = m_processes.find(id);
     if (it == m_processes.end() || it->second->finished || id == m_current) {
@@ -830,6 +887,70 @@ auto Scheduler::tickReduction() -> void {
     // process the way send() wakes a receive-blocked one).
     m_ready.push_back(m_current);
     Fiber::yieldToScheduler();
+}
+
+} // namespace kex::interpreter
+
+namespace kex::interpreter {
+
+auto Scheduler::castMessage(ProcessId server, const ValuePtr& message) -> bool {
+    const auto* record = message ? std::get_if<RecordValue>(&message->data) : nullptr;
+    if (!record) {
+        return false;
+    }
+    const auto method = record->fields.find("method");
+    const auto args = record->fields.find("args");
+    if (method == record->fields.end() || args == record->fields.end()) {
+        return false;
+    }
+    const auto* name = std::get_if<StringValue>(&method->second->data);
+    const auto* list = std::get_if<ListValue>(&args->second->data);
+    if (!name || !list) {
+        return false;
+    }
+    return castServer(
+        server, name->value, std::vector<ValuePtr>(list->elements.begin(), list->elements.end()));
+}
+
+auto Scheduler::sendAfter(ProcessId server, int64_t ms, ValuePtr message) -> uint64_t {
+    const auto id = m_nextTimer++;
+    m_timers.emplace(
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(ms, 0)),
+        TimerEntry{id, server, std::move(message)});
+    return id;
+}
+
+auto Scheduler::cancelTimer(uint64_t id) -> void {
+    std::erase_if(m_timers, [&](const auto& entry) { return entry.second.id == id; });
+}
+
+auto Scheduler::watch(ProcessId watcher, ProcessId target, ValuePtr message) -> uint64_t {
+    const auto id = m_nextTimer++;
+    m_watches.emplace(id, WatchEntry{watcher, target, std::move(message)});
+    return id;
+}
+
+auto Scheduler::unwatch(uint64_t id) -> void {
+    m_watches.erase(id);
+}
+
+auto Scheduler::fireTimersAndWatches() -> void {
+    const auto now = std::chrono::steady_clock::now();
+    while (!m_timers.empty() && m_timers.begin()->first <= now) {
+        auto entry = std::move(m_timers.begin()->second);
+        m_timers.erase(m_timers.begin());
+        castMessage(entry.server, entry.message);
+    }
+    for (auto it = m_watches.begin(); it != m_watches.end();) {
+        const auto target = m_processes.find(it->second.target);
+        if (target != m_processes.end() && !target->second->finished) {
+            ++it;
+            continue;
+        }
+        auto entry = std::move(it->second);
+        it = m_watches.erase(it);
+        castMessage(entry.watcher, entry.message);
+    }
 }
 
 } // namespace kex::interpreter

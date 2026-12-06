@@ -83,6 +83,9 @@ auto Lowering::discriminatingType(const std::string& written) const -> bool {
     if (auto tags = typeVariantTags.find(test.identity); tags != typeVariantTags.end()) {
         return !tags->second.empty();
     }
+    if (auto tags = externalTypeVariants.find(test.identity); tags != externalTypeVariants.end()) {
+        return !tags->second.empty();
+    }
     // A type a module declares is tagged with its identity.
     return localTypeModules.count(test.name) > 0 || test.identity != test.name;
 }
@@ -302,7 +305,7 @@ auto Lowering::lowerFunctionGroup(
                 }
                 auto lowered = lowerParam(p);
                 // `@B(n)` binds `this` beside its parts. Only the first
-                // parameter is the receiver; a later `@Hour` is an
+                // parameter is the receiver; a later `@TimeUnit.Hour` is an
                 // argument's shape.
                 if (bindsReceiver(p) && p.pattern && *p.pattern &&
                     std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {
@@ -403,8 +406,9 @@ auto Lowering::lowerFunctionGroup(
             for (const auto& [nm, _] : prefix) {
                 subst[nm] = nm;
             }
-            if (fn->isSlot) {
-                subst["from"] = "from";
+            if (fn->isSlot || fn->hook != ast::ServingHook::None) {
+                subst["sender"] = "sender";
+                subst["self"] = "self";
             }
             // Each argument the caller left out, from its default: in
             // parameter order, so a default reads the parameters before it.
@@ -431,14 +435,14 @@ auto Lowering::lowerFunctionGroup(
                 defaulted.emplace_back(bound, std::move(value));
                 subst[*p.name] = bound;
             }
-            ExprPtr body = lowerBody(clause.body);
-            if (!clause.body.empty()) {
-                body = wrapSuccess(std::move(body), clause.body.back().get());
-            }
-            if (fn->isSlot) {
-                body = makeLet(
-                    "from", callE("erlang", "get", 1, one(lit(LitKind::Atom, "kex_serving_from"))),
-                    std::move(body));
+            ExprPtr body;
+            if (fn->isSlot || fn->hook != ast::ServingHook::None) {
+                body = lowerSlotClause(*fn, clause);
+            } else {
+                body = lowerBody(clause.body);
+                if (!clause.body.empty()) {
+                    body = wrapSuccess(std::move(body), clause.body.back().get());
+                }
             }
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 body = makeLet(it->first, std::move(it->second), std::move(body));
@@ -464,6 +468,53 @@ auto Lowering::lowerFunctionGroup(
     currentModulePath = std::move(savedModulePath);
     currentFunctionSymbol = std::move(savedFunctionSymbol);
     return def;
+}
+
+} // namespace kex::ir
+
+namespace kex::ir {
+
+// A slot's body, leaving on every exit as {Tag, Value, New}: the tag says
+// what the value is (kex_intrinsic_process:slot_result), and New is `new` as
+// it is at that exit. `sender` and `self` are bound around it.
+auto Lowering::lowerSlotClause(const ast::FunctionDef& slot, const ast::FunctionClause& clause)
+    -> ExprPtr {
+    const auto kind = ast::slotKind(
+        slot, currentServing ? ast::slotDeclaration(*currentServing, slot.name) : nullptr);
+    const auto savedTag = slotExitTag;
+    const auto* savedBody = slotTailBody;
+    auto savedTail = std::move(slotTail);
+    // A `starting` or `stopping` hook leaves the same way, its value unused.
+    switch (slot.hook != ast::ServingHook::None ? ast::SlotKind::Async : kind) {
+        case ast::SlotKind::Answer: slotExitTag = "kex_slot"; break;
+        case ast::SlotKind::Reply: slotExitTag = "kex_reply"; break;
+        case ast::SlotKind::Async: slotExitTag = "kex_async"; break;
+        case ast::SlotKind::AsyncStop: slotExitTag = "kex_async_stop"; break;
+    }
+    const ast::Expr* lastExpr = clause.body.empty() ? nullptr : clause.body.back().get();
+    if (slot.hook != ast::ServingHook::None) {
+        slotExitTag = "kex_hook";
+    }
+    slotTail = [this, lastExpr](ExprPtr value) {
+        return slotExit(wrapSuccess(std::move(value), lastExpr));
+    };
+    slotTailBody = &clause.body;
+    auto body = lowerSlotTailBody(clause.body);
+    slotExitTag = savedTag;
+    slotTailBody = savedBody;
+    slotTail = std::move(savedTail);
+    // `sender` is the waiting sender of a slot that answers later; `self`
+    // the server's own handle, a Server record on this process.
+    std::vector<ExprPtr> server;
+    server.push_back(lit(LitKind::Atom, "Server"));
+    server.push_back(callE("erlang", "self", 0, {}));
+    server.push_back(lit(LitKind::Int, "5000"));
+    auto handle = std::make_unique<Expr>();
+    handle->node = MakeTuple{std::move(server)};
+    body = makeLet("self", std::move(handle), std::move(body));
+    return makeLet(
+        "sender", callE("erlang", "get", 1, one(lit(LitKind::Atom, "kex_serving_sender"))),
+        std::move(body));
 }
 
 } // namespace kex::ir

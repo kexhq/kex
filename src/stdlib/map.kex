@@ -229,7 +229,7 @@ make Map<K, V>, implement: Enumerable<(K, V)> do
   #   { a: 1, b: 2 }.entries   # => [(:a, 1), (:b, 2)]
   #
   # @example Sorting entries by value
-  #   scores.entries.sort { |x, y| x.items.last.or(0) > y.items.last.or(0) }
+  #   scores.entries.sort { |x, y| y.items.last.or(0).compare(x.items.last.or(0)) }
   entries :> [(K, V)]
   let entries = Kex.Intrinsic.Map.entries(this)
 

@@ -1,0 +1,22 @@
+# kex: check-only
+# `from` is `sender` now, and only a slot that may answer later has one.
+
+record Queue do
+  depth : Integer = 0
+end
+
+serving Queue do
+  foul slot take -> Reply<Integer> do
+    from.reply(@depth)
+    Deferred
+  end
+
+  foul async slot enqueue(value: Integer) do
+    sender.reply(value)
+  end
+
+  foul slot peek -> Integer do
+    sender.reply(@depth)
+    @depth
+  end
+end

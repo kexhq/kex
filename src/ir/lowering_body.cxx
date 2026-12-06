@@ -12,7 +12,8 @@ namespace kex::ir {
 // a throwaway name; the last statement is the sequence's value.
 auto Lowering::lowerBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr {
     if (body.empty()) {
-        return lit(LitKind::Atom, "ok");
+        // Nothing to answer: the unit value, as the walker gives it.
+        return lit(LitKind::Atom, "Kex.Unit");
     }
     return lowerBodyFrom(body, 0);
 }
@@ -256,11 +257,22 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
     const auto& e = body[i];
     bool isLast = (i + 1 == body.size());
     currentLoc = &e->location;
+    // The last statement of a slot's body leaves the slot: its value goes out
+    // with the slot's `new` (slotTail). A branching one sends each branch out.
+    const bool slotTailHere = isLast && slotTail && &body == slotTailBody;
+    const auto last = [&](ExprPtr value) -> ExprPtr {
+        return slotTailHere ? slotTail(std::move(value)) : std::move(value);
+    };
+    if (slotTailHere) {
+        if (auto branching = lowerSlotTailBranching(e)) {
+            return branching;
+        }
+    }
 
     // A statement passing a block that reassigns variables around it.
     {
         const auto next = [&](const std::string& name) {
-            return isLast ? var(name) : lowerBodyFrom(body, i + 1);
+            return isLast ? last(var(name)) : lowerBodyFrom(body, i + 1);
         };
         const auto bindValue = [&](ExprPtr value) -> ExprPtr {
             if (const auto* le = std::get_if<ast::LetExpr>(&e->kind)) {
@@ -285,7 +297,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 return makeLet(ssa, std::move(value), next(ssa));
             }
             if (isLast) {
-                return value;
+                return last(std::move(value));
             }
             const auto discarded = fresh("Statement");
             return makeLet(discarded, std::move(value), lowerBodyFrom(body, i + 1));
@@ -314,7 +326,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             } else {
                 curryOrigin.erase(vp->name);
             }
-            auto rest = isLast ? var(ssa) : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
             return wrapLets(hoisted, makeLet(ssa, std::move(val), std::move(rest)));
         }
         // Record destructure `let { f, g: { h } } = value`: fields are read
@@ -329,7 +341,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 for (const auto& name : names) {
                     subst[name] = name;
                 }
-                auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
                 // Lowering the rest moved the location on; a missing key
                 // is reported at this `let`, as the walker does.
                 currentLoc = &e->location;
@@ -342,7 +354,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             for (auto& [nm, _] : prefix) {
                 subst[nm] = nm;
             }
-            auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 rest = makeLet(it->first, std::move(it->second), std::move(rest));
             }
@@ -350,7 +362,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         }
         auto val = lower(le->value);
         auto pat = lowerPattern(le->pattern);
-        auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+        auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
         // A mismatch is reported at this `let`, as the walker does, not where
         // lowering the rest left the location.
         currentLoc = &e->location;
@@ -369,7 +381,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             } else {
                 curryOrigin.erase(vp->name);
             }
-            auto rest = isLast ? var(ssa) : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
             return makeLet(ssa, std::move(val), std::move(rest));
         }
         // Record destructure, mirroring `let` above — bound mutable.
@@ -383,7 +395,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                     subst[name] = name;
                     immutableBindings.erase(name);
                 }
-                auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
                 currentLoc = &e->location;
                 return makeLet(
                     rv, lower(ve->value), wrapAnonymousRecordPattern(rv, *rp, std::move(rest)));
@@ -395,7 +407,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 subst[nm] = nm;
                 immutableBindings.erase(nm);
             }
-            auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 rest = makeLet(it->first, std::move(it->second), std::move(rest));
             }
@@ -416,7 +428,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 immutableBindings.erase(name);
             }
         }
-        auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+        auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
         currentLoc = &e->location;
         return wrapLets(hoisted, makeMatch1(std::move(val), std::move(pat), std::move(rest)));
     }
@@ -425,7 +437,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         auto val = lowerAssignmentValue(*ae);
         std::string ssa = fresh(ae->name);
         subst[ae->name] = ssa;
-        auto rest = isLast ? var(ssa) : lowerBodyFrom(body, i + 1);
+        auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
         return makeLet(ssa, std::move(val), std::move(rest));
     }
     // x.push!(v) / name.upperCase!  → rebind x to the (non-mutating) result.
@@ -445,7 +457,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             auto val = lowerMutatingAsValue(*mc);
             std::string ssa = fresh(id->name);
             subst[id->name] = ssa;
-            auto rest = isLast ? var(ssa) : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
             return makeLet(ssa, std::move(val), std::move(rest));
         }
     }
@@ -532,7 +544,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                         MatchClause c;
                         c.patterns.push_back(wildPat());
                         auto retExpr = std::make_unique<Expr>();
-                        retExpr->node = Return{lower(rescue.inlineReturnExpr)};
+                        retExpr->node = Return{slotReturn(lower(rescue.inlineReturnExpr))};
                         c.body = std::move(retExpr);
                         tc.clauses.push_back(std::move(c));
                     } else if (rescue.isCatchAll) {
@@ -589,7 +601,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 if (mutVars.size() == 1) {
                     std::string nv = fresh(mutVars[0]);
                     subst[mutVars[0]] = nv;
-                    auto rest = isLast ? var(nv) : lowerBodyFrom(body, i + 1);
+                    auto rest = isLast ? last(var(nv)) : lowerBodyFrom(body, i + 1);
                     return makeLet(nv, std::move(caseE), std::move(rest));
                 }
                 auto pat = std::make_unique<Pattern>();
@@ -602,7 +614,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                     vp->name = nv;
                     pat->args.push_back(std::move(vp));
                 }
-                auto rest = isLast ? lit(LitKind::Atom, "ok") : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
                 return makeMatch1(std::move(caseE), std::move(pat), std::move(rest));
             }
         }
@@ -624,7 +636,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             // lowerBodyFrom() rebinds mutated vars — sequence it last.
             auto c = lower(ti->condition);
             auto retX = std::make_unique<Expr>();
-            retX->node = Return{lower(ti->expr)};
+            retX->node = Return{slotReturn(lower(ti->expr))};
             auto rest = lowerBodyFrom(body, i + 1);
             return matchBool(std::move(c), std::move(retX), std::move(rest));
         }
@@ -644,8 +656,10 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
     }
 
     return lowerStatementThen(
-        e, isLast ? std::function<ExprPtr()>{}
-                  : std::function<ExprPtr()>([&] { return lowerBodyFrom(body, i + 1); }));
+        e, isLast ? std::function<ExprPtr()>{} : std::function<ExprPtr()>([&] {
+            return lowerBodyFrom(body, i + 1);
+        }),
+        slotTailHere ? std::function<ExprPtr(ExprPtr)>(last) : std::function<ExprPtr(ExprPtr)>{});
 }
 
 // `blockValue`: the rescue belongs to a block, where `rescue return X`
@@ -662,7 +676,7 @@ auto Lowering::lowerRescueClauses(const ast::RescueBlock& rescue, bool blockValu
             c.body = lower(rescue.inlineReturnExpr);
         } else {
             auto retExpr = std::make_unique<Expr>();
-            retExpr->node = Return{lower(rescue.inlineReturnExpr)};
+            retExpr->node = Return{slotReturn(lower(rescue.inlineReturnExpr))};
             c.body = std::move(retExpr);
         }
         out.push_back(std::move(c));
@@ -776,6 +790,105 @@ auto Lowering::wrapPropagateTryError(ExprPtr body) -> ExprPtr {
     auto ex = std::make_unique<Expr>();
     ex->node = std::move(tc);
     return ex;
+}
+
+} // namespace kex::ir
+
+namespace kex::ir {
+
+auto Lowering::slotExit(ExprPtr value) -> ExprPtr {
+    std::vector<ExprPtr> parts;
+    parts.push_back(lit(LitKind::Atom, slotExitTag));
+    parts.push_back(std::move(value));
+    parts.push_back(var(currentName("new")));
+    auto tuple = std::make_unique<Expr>();
+    tuple->node = MakeTuple{std::move(parts)};
+    return tuple;
+}
+
+auto Lowering::slotReturn(ExprPtr value) -> ExprPtr {
+    return slotExitTag.empty() ? std::move(value) : slotExit(std::move(value));
+}
+
+auto Lowering::lowerSlotTailBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr {
+    if (body.empty()) {
+        return slotTail(lit(LitKind::Atom, "ok"));
+    }
+    const auto* saved = slotTailBody;
+    slotTailBody = &body;
+    auto lowered = lowerBodyFrom(body, 0);
+    slotTailBody = saved;
+    return lowered;
+}
+
+// One arm expression lowered as a statement list of its own, so that an
+// assignment (`[] => new.taken? = false`) is a statement there and the arm
+// still leaves the slot. The arm is the AST's: it is moved into the list and
+// back, so it keeps the identity the checker's answers are keyed by.
+auto Lowering::lowerSlotTailArm(const ast::ExprPtr& arm) -> ExprPtr {
+    if (const auto* block = std::get_if<ast::BlockExpr>(&arm->kind)) {
+        return lowerSlotTailBody(block->body);
+    }
+    auto& owned = const_cast<ast::ExprPtr&>(arm);
+    std::vector<ast::ExprPtr> one;
+    one.push_back(std::move(owned));
+    struct Restore {
+        ast::ExprPtr& into;
+        std::vector<ast::ExprPtr>& from;
+        ~Restore() {
+            into = std::move(from.front());
+        }
+    } restore{owned, one};
+    return lowerSlotTailBody(one);
+}
+
+auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr {
+    if (const auto* ie = std::get_if<ast::IfExpr>(&statement->kind)) {
+        const auto branch = [&](const std::vector<ast::ExprPtr>& body) {
+            auto snap = subst;
+            auto lowered = lowerSlotTailBody(body);
+            subst = snap;
+            return lowered;
+        };
+        ExprPtr otherwise =
+            ie->elseBody ? branch(*ie->elseBody) : slotTail(lit(LitKind::Atom, "ok"));
+        for (auto it = ie->elifs.rbegin(); it != ie->elifs.rend(); ++it) {
+            auto condition = lower(it->first);
+            auto taken = branch(it->second);
+            otherwise = matchBool(std::move(condition), std::move(taken), std::move(otherwise));
+        }
+        auto condition = lower(ie->condition);
+        auto taken = branch(ie->thenBody);
+        return matchBool(std::move(condition), std::move(taken), std::move(otherwise));
+    }
+    if (const auto* me = std::get_if<ast::MatchExpr>(&statement->kind); me && !me->subjectBinding) {
+        std::vector<ExprPtr> subjects;
+        subjects.push_back(lower(me->subject));
+        std::vector<MatchClause> clauses;
+        for (const auto& clause : me->clauses) {
+            auto snap = subst;
+            MatchClause lowered;
+            for (const auto& pattern : clause.patterns) {
+                lowered.patterns.push_back(lowerPattern(pattern));
+            }
+            lowered.guard = withTypeGuards(clause.guard ? lower(*clause.guard) : nullptr);
+            lowered.body = lowerSlotTailArm(clause.body);
+            subst = snap;
+            clauses.push_back(std::move(lowered));
+        }
+        return sourceMatch(std::move(subjects), std::move(clauses));
+    }
+    // A loop leaves the slot when it ends.
+    if (const auto* le = std::get_if<ast::LoopExpr>(&statement->kind)) {
+        return lowerLoopCore(
+            le->body, nullptr, false, [&] { return slotTail(lit(LitKind::Atom, "ok")); },
+            &le->counter);
+    }
+    if (const auto* we = std::get_if<ast::WhileExpr>(&statement->kind)) {
+        return lowerLoopCore(
+            we->body, &we->condition, false, [&] { return slotTail(lit(LitKind::Atom, "ok")); });
+    }
+    return nullptr;
 }
 
 } // namespace kex::ir

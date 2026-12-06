@@ -398,7 +398,7 @@ Each type has a module of its own — `Date.of`, `Date.parse`, `Date.fromEpochDa
 `Time.of`, `Time.parse`, `Time.midnight`, `DateTime.of`, `DateTime.parse`,
 `DateTime.fromEpochSeconds` — and all three answer `now()` and `utcNow()`
 (`Date.today()` reads better where you want a day). Shared calendar helpers
-(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`)
+(`Time.daysInMonth`, `Time.leapYear?`, `Time.parseOffset`)
 live in `module Time`. Use UFCS to call functions with these record values as their first argument.
 
 Zones are fixed offsets only — UTC, an explicit `+02:00`, or the system zone's
@@ -418,17 +418,17 @@ let speed = distance / 9.58.second
 distance.to(String, in: Kilo(Meter))  # Just("0.1 km")
 5.kilometer.to(String)                # Just("5.0 km")
 let energy = 31544.watt * 1.hour
-energy.to(String, in: Kilo(Watt * Hour))  # Just("31.544 kWh")
+energy.to(String, in: Kilo(Watt * TimeUnit.Hour))  # Just("31.544 kWh")
 ```
 
 `Kilo`, `Mega`, `Giga`, `Milli`, `Micro`, and `Nano` applied to a unit make a
-unit of their own: `Kilo(Meter)` is the kilometre, `Kilo(Watt * Hour)` the
-kilowatt-hour. Like any unit, one is a target for `convertTo` and for
+unit of their own: `Kilo(Meter)` is the kilometre, `Kilo(Watt * TimeUnit.Hour)`
+the kilowatt-hour. Like any unit, one is a target for `convertTo` and for
 `to(String, in:)`, which formats a measure without changing its canonical
 value. To *write* a measure in a prefixed unit, use the fused constructor:
 `5.kilometer`, `3.kilowatt`, `250.milligram`.
 
-Every unit is displayed the same way: `90.minute.to(String, in: Hour)`,
+Every unit is displayed the same way: `90.minute.to(String, in: TimeUnit.Hour)`,
 `5000.meter.to(String, in: Kilo(Meter))`, `size.to(String, in: MiB)`. Each
 takes a digit pattern as well (see [Formatting numbers](#formatting-numbers)),
 labelled `format:` after `in:`:
@@ -440,13 +440,13 @@ it for its own units, so `in: Kilo(Meter)` needs `using Units.SI` —
 qualifying the arguments alone is not enough. Without it the call is an
 undefined function that names the module to import.
 
-Note that `Hour` in that example is *not* an `Units.SI` name. The time units
-(`Nanosecond` through `Week`) are prelude-global, because every unit module
-measures against the same dimensions: `Units.SI` defines `Watt * Hour` in terms
-of the shared `Hour`, and `Units.Data` uses the same units for transfer rates.
-They are also reachable as `Units.Hour`, `Units.Minute`, and so on, for call
-sites that prefer to name where a unit comes from — the qualified spelling is
-an alias for the identical constructor, not a separate one.
+Note that `TimeUnit.Hour` in that example is *not* an `Units.SI` name. The
+time units (`TimeUnit.Nanosecond` through `TimeUnit.Week`) are in the
+prelude, because every unit module measures against the same dimensions:
+`Units.SI` defines `Watt * TimeUnit.Hour` in terms of the shared hour, and
+`Units.Data` uses the same units for transfer rates. Their constructors live
+in the module `TimeUnit`, so they are always written with it and never
+collide with a `Second` or a `Day` of your own.
 
 Decimal and binary information units are provided separately by `Units.Data`.
 They produce the same `Measure` type; the uppercase names are conversion unit

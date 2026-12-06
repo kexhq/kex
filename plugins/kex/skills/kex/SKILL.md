@@ -110,7 +110,7 @@ main do
   IO.printLine("42".to(Integer).or(0) + 1)   # not: "42".to_i, toInteger, parseInt
   IO.printLine(count.to(String).or("") + "!")  # not: to_s, toString
   IO.printLine(Integer.parse("x").or(-1))    # parse answers Ok(n) or Error(why): NoDigits(0) here
-  IO.inspect(Integer.parse("10 USD"))        # Error(Trailing(10, " USD")): match it to read a number off the front
+  IO.inspect(Integer.parse("10 USD"))        # Error(Trailing(10, " USD")): match NumberParseError.Trailing to read the number
 
   # Numbers.
   IO.printLine(7 / 2)                        # 3
@@ -272,7 +272,7 @@ end
 # Functions on a type go in a `make` block, never inside the record. It is
 # not a class: `ada.label` is the function `label` called on `ada`.
 make User, implement: Describable do
-  let label = "${@name} <${@email}>"         # @name is this user's field; not: self.name
+  let label = "${@name} <${@email}>"         # @name is this user's field, never self.name
 
   # `This` is the type being made, User. `New` copies with a field changed.
   let promote -> This = New { admin?: true }

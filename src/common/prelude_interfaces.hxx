@@ -621,6 +621,9 @@ inline auto sourceSemanticInterfaces(
     }
 
     std::unordered_map<std::string, kex::semantic::TypePtr> typeAliases;
+    // The same bodies keyed by identity: bare at the top level of a file,
+    // qualified inside a module (collectTypeAlias).
+    std::unordered_map<std::string, kex::semantic::TypePtr> exportedAliases;
     // `make T, implement: Trait` claims, plus the constructors of every ADT
     // seen, so the claims can be expanded to constructors once all files are
     // read (a `make` block may precede the type it targets). Without this a
@@ -706,9 +709,9 @@ inline auto sourceSemanticInterfaces(
         if (selfType) {
             sig.params.push_back(selfType);
         }
-        // `let *(@Watt, @Hour)`: a first parameter written `@Pattern` is the
+        // `let *(@Watt, @TimeUnit.Hour)`: a first parameter written `@Pattern` is the
         // receiver matched against a pattern, which selfType already is. As
-        // a parameter of its own, `Watt * Hour` met a three-argument `*` and
+        // a parameter of its own, `Watt * TimeUnit.Hour` met a three-argument `*` and
         // was "not defined" wherever Units.SI was known by its interface.
         const bool receiverPattern =
             selfType && !clause.params.empty() && clause.params.front().pattern &&
@@ -997,12 +1000,17 @@ inline auto sourceSemanticInterfaces(
                 if (args.empty() || trait == declaredTraits.end()) {
                     continue;
                 }
-                auto letters = tvars;
+                // Only the trait's parameters, filled with the target's letters:
+                // a default's other letters are its own. `groupBy(f: T -> K)`
+                // read with `make Map<K, V>`'s took the map's key for the
+                // group key.
+                std::unordered_map<std::string, kex::semantic::TypePtr> letters;
+                auto written = tvars;
                 for (std::size_t i = 0; i < args.size() && i < trait->second->typeParams.size();
                      ++i) {
                     if (args[i]) {
                         letters[trait->second->typeParams[i]] =
-                            resolveSourceType(*args[i], letters, &typeAliases, &traitNames);
+                            resolveSourceType(*args[i], written, &typeAliases, &traitNames);
                     }
                 }
                 for (const auto& item : trait->second->body) {
@@ -1077,7 +1085,16 @@ inline auto sourceSemanticInterfaces(
             return kex::semantic::Type::func(std::move(params), result);
         };
 
-        auto collectTypeAlias = [&](const ast::TypeDef& td) {
+        // `moduleName` is the module the alias is declared in, empty at the
+        // top level of a file. The bare name serves the signatures read
+        // here; importers get its identity (`Mock.Tick`), which a bare
+        // spelling reaches only through a `using`.
+        auto collectTypeAlias = [&](const ast::TypeDef& td, const std::string& moduleName) {
+            const auto declareAlias = [&](const std::string& name,
+                                          const kex::semantic::TypePtr& body) {
+                typeAliases[name] = body;
+                exportedAliases[moduleName.empty() ? name : moduleName + "." + name] = body;
+            };
             if (td.isDistinct && td.variants && td.variants->size() == 1) {
                 std::unordered_map<std::string, kex::semantic::TypePtr> vars;
                 auto backing = resolveSourceType(*td.variants->front(), vars, &typeAliases);
@@ -1087,7 +1104,7 @@ inline auto sourceSemanticInterfaces(
             if (td.variants && td.variants->size() == 1 && !td.leadingPipe) {
                 if (const auto* query = std::get_if<ast::TypeQuery>(&(*td.variants)[0]->kind)) {
                     if (auto resolved = resolveComputedAlias(*query)) {
-                        typeAliases[td.name] = resolved;
+                        declareAlias(td.name, resolved);
                     }
                     return;
                 }
@@ -1097,7 +1114,7 @@ inline auto sourceSemanticInterfaces(
                 auto resolved = resolveSourceType(*(*td.variants)[0], noVars, &typeAliases);
                 if (!std::holds_alternative<kex::semantic::NamedType>(resolved->kind) ||
                     std::get<kex::semantic::NamedType>(resolved->kind).name != td.name) {
-                    typeAliases[td.name] = resolved;
+                    declareAlias(td.name, resolved);
                 }
                 return;
             }
@@ -1128,7 +1145,7 @@ inline auto sourceSemanticInterfaces(
                     }
                 }
                 if (parts.empty()) {
-                    typeAliases[td.name] = kex::semantic::Type::unknown();
+                    declareAlias(td.name, kex::semantic::Type::unknown());
                     return;
                 }
                 kex::semantic::TypePtr resolved =
@@ -1137,7 +1154,7 @@ inline auto sourceSemanticInterfaces(
                                             kex::semantic::UnionType{std::move(parts)}});
                 if (!std::holds_alternative<kex::semantic::NamedType>(resolved->kind) ||
                     std::get<kex::semantic::NamedType>(resolved->kind).name != td.name) {
-                    typeAliases[td.name] = resolved;
+                    declareAlias(td.name, resolved);
                 }
             }
         };
@@ -1439,7 +1456,7 @@ inline auto sourceSemanticInterfaces(
                     }
                     if (const auto* td = std::get_if<std::unique_ptr<ast::TypeDef>>(&item)) {
                         if (*td) {
-                            collectTypeAlias(**td);
+                            collectTypeAlias(**td, moduleName);
                             collectModuleConstructors(moduleName, **td);
                         }
                     }
@@ -1450,7 +1467,7 @@ inline auto sourceSemanticInterfaces(
                             if (const auto* td =
                                     std::get_if<std::unique_ptr<ast::TypeDef>>(&visible);
                                 td && *td) {
-                                collectTypeAlias(**td);
+                                collectTypeAlias(**td, moduleName);
                                 collectModuleConstructors(moduleName, **td);
                             }
                         }
@@ -1639,7 +1656,7 @@ inline auto sourceSemanticInterfaces(
                 // compile path never learned `type List<X> = [X]` (risk #1).
                 // ADTs need no call here — collectArities above owns them.
                 if (*td) {
-                    collectTypeAlias(**td);
+                    collectTypeAlias(**td, "");
                 }
             }
         }
@@ -1661,6 +1678,24 @@ inline auto sourceSemanticInterfaces(
         const auto owned = absolute ? full : moduleAdtIn(owner, spelled);
         const std::string typeName = owned.empty() ? spelled : owned;
         ifaces.traitConformances.push_back({typeName, traitName, bounds, holes});
+        // A type declared in a module of its own name and aliased beside it
+        // (`type TimeUnit = TimeUnit.TimeUnit`, `make TimeUnit, implement:
+        // Unit`): its values are the module's type, so the claim is that
+        // type's and its constructors' too.
+        if (const auto alias = typeAliases.find(spelled);
+            !absolute && alias != typeAliases.end() && alias->second) {
+            const auto* named = std::get_if<kex::semantic::NamedType>(&alias->second->kind);
+            if (named && named->name != typeName && named->name == spelled + "." + spelled &&
+                moduleAdts.count(named->name)) {
+                ifaces.traitConformances.push_back({named->name, traitName, bounds, holes});
+                if (auto constructors = adtConstructors.find(named->name);
+                    constructors != adtConstructors.end()) {
+                    for (const auto& constructor : constructors->second) {
+                        ifaces.traitConformances.push_back({constructor, traitName, bounds, holes});
+                    }
+                }
+            }
+        }
         if (!absolute && owned.empty() && !owner.empty()) {
             ifaces.traitConformances.push_back({owner + "." + spelled, traitName, bounds, holes});
         }
@@ -1682,8 +1717,9 @@ inline auto sourceSemanticInterfaces(
         }
     }
     // Importers need these to expand a field or signature spelled against a
-    // defining module's alias, the same way the KexI path carries them.
-    for (auto& [name, body] : typeAliases) {
+    // defining module's alias, the same way the KexI path carries them: by
+    // identity, so a module's alias is not a bare global.
+    for (auto& [name, body] : exportedAliases) {
         ifaces.typeAliases.try_emplace(name, body);
     }
     kex::semantic::qualifyModuleTypeIdentities(ifaces);

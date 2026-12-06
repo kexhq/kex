@@ -1,0 +1,19 @@
+# kex: check-only
+# A slot's result fits its kind: a slot whose sender waits says what it
+# answers, and an `async slot` answers nothing.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot current = @count
+
+  async slot fetch -> Integer = @count
+
+  slot halt -> Async = Done
+
+  async slot reset -> Void = New { count: 0 }
+
+  slot clear -> Void = New { count: 0 }
+end

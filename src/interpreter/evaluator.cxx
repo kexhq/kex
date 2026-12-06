@@ -22,6 +22,7 @@
 #include "../common/source_name.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/resolver.hxx"
+#include "../module/parts.hxx"
 #include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
 #include "../ast/type_text.hxx"
@@ -529,149 +530,160 @@ auto Evaluator::ensureModuleLoaded(
         std::shared_ptr<hir::CheckedProgram> checked;
     };
     static std::unordered_map<std::string, ExpandedModule> expandedModules;
-    std::string cacheKey;
-    {
-        std::error_code ec;
-        const auto size = std::filesystem::file_size(resolved->path, ec);
-        const auto modified =
-            std::filesystem::last_write_time(resolved->path, ec).time_since_epoch().count();
-        cacheKey = resolved->path + "|" + canonicalName + "|" +
-                   std::to_string(static_cast<unsigned long long>(size)) + "|" +
-                   std::to_string(static_cast<long long>(modified));
-        for (const auto& root : m_moduleRoots) {
-            cacheKey += "|" + root;
-        }
-    }
-    compiled::noteDependency(resolved->path);
-    std::shared_ptr<std::string> path;
-    std::shared_ptr<ast::Program> program;
-    if (const auto cached = expandedModules.find(cacheKey); cached != expandedModules.end()) {
-        path = cached->second.path;
-        program = cached->second.program;
-        compiled::noteDependencies(cached->second.dependencies);
-    } else {
-        std::optional<compiled::DependencyRecorder> recorder;
-        if (compiled::recordingDependencies()) {
-            recorder.emplace();
-            compiled::noteDependency(resolved->path);
-        }
-        path = std::make_shared<std::string>(std::move(resolved->path));
-        std::ifstream input(*path);
-        std::string source(
-            (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        Lexer lexer(std::move(source), *path);
-        Parser parser(lexer.tokenizeAll(), *path);
-        program = std::make_shared<ast::Program>(parser.parseProgram());
-        if (!parser.diagnostics().empty()) {
-            const auto& diagnostic = parser.diagnostics().front();
-            m_loadingModules.erase(canonicalName);
-            throw RuntimeError(
-                "failed to parse module " + canonicalName + ": " + diagnostic.message,
-                diagnostic.location);
-        }
-        // A source root can supply a leading package namespace for leaf module
-        // declarations. Qualify such a declaration with the resolver's canonical
-        // identity before executing it, just as the compiled module loader does.
-        for (auto& item : program->items) {
-            auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-            if (!module || !*module || (*module)->name.find('.') != std::string::npos ||
-                throughEnclosing) {
-                continue;
-            }
-            const auto dot = canonicalName.rfind('.');
-            if (dot != std::string::npos && canonicalName.substr(dot + 1) == (*module)->name) {
-                (*module)->name = canonicalName;
-                break;
+    // Parses, expands, checks and runs one source file of the module: its own,
+    // then each part of a module split over a directory (moduleParts).
+    const auto loadSource = [&](std::string sourcePath) -> void {
+        std::string cacheKey;
+        {
+            std::error_code ec;
+            const auto size = std::filesystem::file_size(sourcePath, ec);
+            const auto modified =
+                std::filesystem::last_write_time(sourcePath, ec).time_since_epoch().count();
+            cacheKey = sourcePath + "|" + canonicalName + "|" +
+                       std::to_string(static_cast<unsigned long long>(size)) + "|" +
+                       std::to_string(static_cast<long long>(modified));
+            for (const auto& root : m_moduleRoots) {
+                cacheKey += "|" + root;
             }
         }
-        // A module asked for while it is itself being expanded — its own
-        // `compiled do` runs in a sandbox that loads it — is run as it was
-        // written: the tree-walker runs a `compiled do` as ordinary code, and
-        // expanding it again from in here would never finish.
-        static std::unordered_set<std::string> expanding;
-        // Expansion marks a module that shadows a stdlib one; one run as
-        // written still needs that (module/shadowing.hxx).
-        module::shadowStandardLibraryModules(*program, *path, m_moduleRoots);
-        if (expanding.insert(cacheKey).second) {
-            std::vector<semantic::Diagnostic> expandDiagnostics;
-            compiled::ExpandOptions expandOptions;
-            expandOptions.sourcePath = *path;
-            expandOptions.moduleRoots = m_moduleRoots;
-            expandOptions.interfaces = m_interfaces;
-            bool expanded;
-            try {
-                expanded = compiled::expand(*program, expandDiagnostics, expandOptions);
-            } catch (...) {
-                expanding.erase(cacheKey);
-                m_loadingModules.erase(canonicalName);
-                throw;
+        compiled::noteDependency(sourcePath);
+        std::shared_ptr<std::string> path;
+        std::shared_ptr<ast::Program> program;
+        if (const auto cached = expandedModules.find(cacheKey); cached != expandedModules.end()) {
+            path = cached->second.path;
+            program = cached->second.program;
+            compiled::noteDependencies(cached->second.dependencies);
+        } else {
+            std::optional<compiled::DependencyRecorder> recorder;
+            if (compiled::recordingDependencies()) {
+                recorder.emplace();
+                compiled::noteDependency(sourcePath);
             }
-            expanding.erase(cacheKey);
-            if (!expanded) {
-                const auto& diagnostic = expandDiagnostics.front();
+            path = std::make_shared<std::string>(std::move(sourcePath));
+            std::ifstream input(*path);
+            std::string source(
+                (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            Lexer lexer(std::move(source), *path);
+            Parser parser(lexer.tokenizeAll(), *path);
+            program = std::make_shared<ast::Program>(parser.parseProgram());
+            if (!parser.diagnostics().empty()) {
+                const auto& diagnostic = parser.diagnostics().front();
                 m_loadingModules.erase(canonicalName);
                 throw RuntimeError(
-                    "failed to expand module " + canonicalName + ": " + diagnostic.message,
+                    "failed to parse module " + canonicalName + ": " + diagnostic.message,
                     diagnostic.location);
             }
-            expandedModules.emplace(
-                cacheKey,
-                ExpandedModule{
-                    path, program, recorder ? recorder->files() : std::set<std::string>{}});
+            // A source root can supply a leading package namespace for leaf module
+            // declarations. Qualify such a declaration with the resolver's canonical
+            // identity before executing it, just as the compiled module loader does.
+            for (auto& item : program->items) {
+                auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                if (!module || !*module || (*module)->name.find('.') != std::string::npos ||
+                    throughEnclosing) {
+                    continue;
+                }
+                const auto dot = canonicalName.rfind('.');
+                if (dot != std::string::npos && canonicalName.substr(dot + 1) == (*module)->name) {
+                    (*module)->name = canonicalName;
+                    break;
+                }
+            }
+            // A module asked for while it is itself being expanded — its own
+            // `compiled do` runs in a sandbox that loads it — is run as it was
+            // written: the tree-walker runs a `compiled do` as ordinary code, and
+            // expanding it again from in here would never finish.
+            static std::unordered_set<std::string> expanding;
+            // Expansion marks a module that shadows a stdlib one; one run as
+            // written still needs that (module/shadowing.hxx).
+            module::shadowStandardLibraryModules(*program, *path, m_moduleRoots);
+            if (expanding.insert(cacheKey).second) {
+                std::vector<semantic::Diagnostic> expandDiagnostics;
+                compiled::ExpandOptions expandOptions;
+                expandOptions.sourcePath = *path;
+                expandOptions.moduleRoots = m_moduleRoots;
+                expandOptions.interfaces = m_interfaces;
+                bool expanded;
+                try {
+                    expanded = compiled::expand(*program, expandDiagnostics, expandOptions);
+                } catch (...) {
+                    expanding.erase(cacheKey);
+                    m_loadingModules.erase(canonicalName);
+                    throw;
+                }
+                expanding.erase(cacheKey);
+                if (!expanded) {
+                    const auto& diagnostic = expandDiagnostics.front();
+                    m_loadingModules.erase(canonicalName);
+                    throw RuntimeError(
+                        "failed to expand module " + canonicalName + ": " + diagnostic.message,
+                        diagnostic.location);
+                }
+                expandedModules.emplace(
+                    cacheKey,
+                    ExpandedModule{
+                        path, program, recorder ? recorder->files() : std::set<std::string>{}});
+            }
         }
-    }
 
-    // Checked as its own unit against the prelude's interfaces, so a module
-    // loaded at run time is evaluated on the checker's answers too: once per
-    // process, and read back from the cache by every later process that loads
-    // the same module (its source, and the files its expansion read).
-    if (m_interfaces) {
-        const auto checkOf = [&](const std::set<std::string>& expansionReads) {
-            std::string key = *path + "\n" + kex::sha256Hex(readFile(*path));
-            for (const auto& root : m_moduleRoots) {
-                key += "\n" + root;
+        // Checked as its own unit against the prelude's interfaces, so a module
+        // loaded at run time is evaluated on the checker's answers too: once per
+        // process, and read back from the cache by every later process that loads
+        // the same module (its source, and the files its expansion read).
+        if (m_interfaces) {
+            const auto checkOf = [&](const std::set<std::string>& expansionReads) {
+                std::string key = *path + "\n" + kex::sha256Hex(readFile(*path));
+                for (const auto& root : m_moduleRoots) {
+                    key += "\n" + root;
+                }
+                for (const auto& read : expansionReads) {
+                    key += "\n" + read + "=" + compiled::fileStamp(read);
+                }
+                return hir::cachedCheck(*program, m_interfaces, key);
+            };
+            std::shared_ptr<hir::CheckedProgram> checked;
+            if (const auto cached = expandedModules.find(cacheKey);
+                cached != expandedModules.end() && cached->second.program == program) {
+                if (!cached->second.checked) {
+                    cached->second.checked = checkOf(cached->second.dependencies);
+                }
+                checked = cached->second.checked;
+            } else {
+                checked = checkOf({});
             }
-            for (const auto& read : expansionReads) {
-                key += "\n" + read + "=" + compiled::fileStamp(read);
-            }
-            return hir::cachedCheck(*program, m_interfaces, key);
-        };
-        std::shared_ptr<hir::CheckedProgram> checked;
-        if (const auto cached = expandedModules.find(cacheKey);
-            cached != expandedModules.end() && cached->second.program == program) {
-            if (!cached->second.checked) {
-                cached->second.checked = checkOf(cached->second.dependencies);
-            }
-            checked = cached->second.checked;
-        } else {
-            checked = checkOf({});
+            m_programs.push(&*checked->program);
+            m_checkedPrograms.push_back(std::move(checked));
         }
-        m_programs.push(&*checked->program);
-        m_checkedPrograms.push_back(std::move(checked));
-    }
-    m_loadedModulePaths.push_back(path);
-    auto* ownedProgram = program.get();
-    m_loadedModulePrograms.push_back(program);
-    // A module's declarations are global for the rest of the run. Loading is
-    // lazy, so this can fire from inside a function body — executing the
-    // items against the CURRENT m_env would define them into that call's
-    // transient scope, and every binding would vanish when the call returned:
-    // the first `FS.File.read` through a wrapper function registered
-    // `FS.File::read` in the wrapper's local env and the next call reported
-    // `Undefined function: FS.File.read` (issue #144's secondary bug). Swap
-    // to the global environment for the duration of the load.
-    {
-        auto savedEnv = m_env;
-        m_env = m_globalEnv;
-        try {
-            for (const auto& item : ownedProgram->items) {
-                execTopLevel(item);
+        m_loadedModulePaths.push_back(path);
+        auto* ownedProgram = program.get();
+        m_loadedModulePrograms.push_back(program);
+        // A module's declarations are global for the rest of the run. Loading is
+        // lazy, so this can fire from inside a function body — executing the
+        // items against the CURRENT m_env would define them into that call's
+        // transient scope, and every binding would vanish when the call returned:
+        // the first `FS.File.read` through a wrapper function registered
+        // `FS.File::read` in the wrapper's local env and the next call reported
+        // `Undefined function: FS.File.read` (issue #144's secondary bug). Swap
+        // to the global environment for the duration of the load.
+        {
+            auto savedEnv = m_env;
+            m_env = m_globalEnv;
+            try {
+                for (const auto& item : ownedProgram->items) {
+                    execTopLevel(item);
+                }
+            } catch (...) {
+                m_env = std::move(savedEnv);
+                throw;
             }
-        } catch (...) {
             m_env = std::move(savedEnv);
-            throw;
         }
-        m_env = std::move(savedEnv);
+    };
+    const auto modulePath = resolved->path;
+    loadSource(resolved->path);
+    if (!throughEnclosing) {
+        for (const auto& part : module::moduleParts(canonicalName, modulePath)) {
+            loadSource(part);
+        }
     }
     m_loadingModules.erase(canonicalName);
 
@@ -1321,12 +1333,18 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
     }
 
     ModuleEntry entry;
-    entry.submodules = std::move(m_moduleRegistry[moduleName].submodules);
+    auto& standing = m_moduleRegistry[moduleName];
+    entry.submodules = std::move(standing.submodules);
+    // A module whose files are split (net/socket/*.kex are each `module
+    // Net.Socket`) keeps what its earlier files exported.
+    if (!standing.parentOnly) {
+        entry.exports = std::move(standing.exports);
+    }
     const auto prefix = moduleName + std::string(kex::mangle::kSeparator);
     for (const auto& name : publicNames) {
         const auto qualified = prefix + name;
         if (auto value = m_env->get(qualified)) {
-            entry.exports.emplace(name, std::move(value));
+            entry.exports.insert_or_assign(name, std::move(value));
         }
     }
     m_moduleRegistry[moduleName] = std::move(entry);
@@ -2245,9 +2263,31 @@ auto Evaluator::execFunctionDef(
                     for (const auto& [name, value] : dictionaries) {
                         m_env->define(name, value);
                     }
-                    if (funcDef->isSlot && m_servingFrom) {
-                        m_env->define("from", m_servingFrom);
+                    // A slot called by its server loop: `sender` and `self` are
+                    // bound, and it leaves as (Tag, Value, New). The flag holds
+                    // for every clause tried; the loop clears it after the call.
+                    const std::string* slotTag = nullptr;
+                    if ((funcDef->isSlot || funcDef->hook != ast::ServingHook::None) &&
+                        m_slotCall) {
+                        if (auto tag = m_slotTags.find(funcDef); tag != m_slotTags.end()) {
+                            slotTag = &tag->second;
+                        }
+                        if (m_servingFrom) {
+                            m_env->define("sender", m_servingFrom);
+                        }
+                        m_env->define(
+                            "self", Value::server(
+                                        m_servingSelf.value_or(m_scheduler->currentProcessId()),
+                                        m_scheduler.get()));
                     }
+                    const auto slotExit = [&](ValuePtr value) -> ValuePtr {
+                        if (!slotTag) {
+                            return value;
+                        }
+                        auto next = m_env->get("new");
+                        return Value::tuple(
+                            {Value::atom(*slotTag), std::move(value), next ? next : Value::unit()});
+                    };
                     bool matched = true;
 
                     // UFCS: if this function is a type-scoped method (its name carries a scope),
@@ -2423,13 +2463,14 @@ auto Evaluator::execFunctionDef(
                         };
                         try {
                             auto result = evalBody(clause.body);
-                            popEnv();
                             // A failing `.try` made this clause's result `T?` or
                             // `T or! E`: its success is `Just(v)` or `Ok(v)`.
                             if (const auto wrapper = m_programs.successWrapperOf(clause);
                                 !wrapper.empty()) {
-                                return wrappedSuccess(wrapper, std::move(result));
+                                result = wrappedSuccess(wrapper, std::move(result));
                             }
+                            result = slotExit(std::move(result));
+                            popEnv();
                             return result;
                         } catch (const ProgramError& fault) {
                             // A runtime fault: rescued by the function's own
@@ -2452,13 +2493,15 @@ auto Evaluator::execFunctionDef(
                             // `.try` failure propagated out of a nested call.
                             return tryFailureResult(e.error());
                         } catch (ReturnException& ret) {
-                            popEnv();
                             // A block's `return` for some other call — the one it
                             // was written in — passes through this one.
                             if (!ret.targets(returnFrame)) {
+                                popEnv();
                                 throw;
                             }
-                            return ret.value();
+                            auto result = slotExit(ret.value());
+                            popEnv();
+                            return result;
                         } catch (const BreakException&) {
                             popEnv();
                             throw RuntimeError("'break' used outside a loop", funcDef->location);
@@ -2631,23 +2674,35 @@ auto Evaluator::execMakeDefFor(
     }
 
     if (def.isServing) {
-        auto noteCast = [&](const ast::FunctionDef* fd) {
+        auto noteSlot = [&](const ast::FunctionDef* fd) {
+            if (fd && fd->hook != ast::ServingHook::None) {
+                m_slotTags[fd] = "kex_hook";
+                m_servingHooks[typeName][fd->name] = fd;
+                return;
+            }
             if (!fd || !fd->isSlot) {
                 return;
             }
-            for (const auto& clause : fd->clauses) {
-                if (clause.returnAnnotation && *clause.returnAnnotation) {
-                    if (const auto* named =
-                            std::get_if<ast::TypeName>(&(*clause.returnAnnotation)->kind);
-                        named && named->parts == std::vector<std::string>{"Void"}) {
-                        m_castSlots.insert(fd->name);
-                    }
-                }
+            if (fd->isAsync) {
+                m_castSlots.insert(fd->name);
+            }
+            switch (ast::slotKind(*fd, ast::slotDeclaration(def, fd->name))) {
+                case ast::SlotKind::Answer: m_slotTags[fd] = "kex_slot"; break;
+                case ast::SlotKind::Reply: m_slotTags[fd] = "kex_reply"; break;
+                case ast::SlotKind::Async: m_slotTags[fd] = "kex_async"; break;
+                case ast::SlotKind::AsyncStop: m_slotTags[fd] = "kex_async_stop"; break;
             }
         };
         for (const auto& item : def.body) {
             if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
-                noteCast(fn->get());
+                noteSlot(fn->get());
+            } else if (auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                       block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                        noteSlot(fn->get());
+                    }
+                }
             }
         }
     }
@@ -3019,7 +3074,10 @@ auto Evaluator::evalTestBuiltin(
 }
 
 auto Evaluator::evalBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr {
-    ValuePtr last = Value::none();
+    // An empty body answers nothing, the unit value BEAM gives it too: it was
+    // None here and `ok` there, so `IO.printLine(f(1))` for an `f` that does
+    // nothing printed an empty line on one and `:ok` on the other.
+    ValuePtr last = Value::unit();
     for (const auto& expr : body) {
         if (expr) {
             last = eval(*expr);
@@ -3746,10 +3804,39 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                     : ((!isNamespaceCall && node.receiver) ? eval(*node.receiver)
                                                                            : Value::none());
 
+                // `self.after(d).slot(args)`: the slot's message, scheduled through
+                // `Delayed.deliver` (Process.Timers).
+                if (const auto* delayed = std::get_if<RecordValue>(&receiver->data);
+                    delayed && delayed->typeName == kex::names::kDelayedType &&
+                    m_castSlots.contains(node.method)) {
+                    std::vector<ValuePtr> slotArgs;
+                    for (const auto& arg : node.args) {
+                        slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                    }
+                    std::vector<ValuePtr> deliverArgs{
+                        receiver, Value::record(
+                                      "SlotMessage", {{"method", Value::string(node.method)},
+                                                      {"args", Value::list(std::move(slotArgs))}})};
+                    return callFunction(
+                        resolveMethodName(receiver, "deliver", &deliverArgs),
+                        std::move(deliverArgs), {}, expr.location);
+                }
                 // Serving calls cross the scheduler boundary.  The state is owned
                 // by the server fiber; the handle only contributes its default
                 // timeout, with `within:` overriding this one call.
-                if (auto* server = std::get_if<ServerValue>(&receiver->data)) {
+                // A function of `make Server<X>` the walker does not handle here
+                // (`watch`, `after`) is an ordinary call; anything else on a server
+                // is a slot.
+                const auto* server = std::get_if<ServerValue>(&receiver->data);
+                if (server && (node.method == "watch" || node.method == "after")) {
+                    server = nullptr;
+                }
+                if (server) {
+                    // A handle Server.of gave reaches the server registered now.
+                    const auto* handle = server;
+                    ServerValue resolved = *handle;
+                    resolved.pid = handle->scheduler->serverPid(*handle);
+                    server = &resolved;
                     if (node.method == "within") {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
@@ -3760,7 +3847,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                 "Server.within expects a Duration or Integer milliseconds",
                                 expr.location);
                         }
-                        return Value::server(server->pid, server->scheduler, *milliseconds);
+                        ServerValue timed = *handle;
+                        timed.timeoutMs = *milliseconds;
+                        return Value::server(std::move(timed));
                     }
                     if (node.method == "process") {
                         return Value::process(server->pid, server->scheduler);
@@ -3816,8 +3905,30 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result
-                                  : Value::error(Value::variant("Timeout", "MessageError"));
+                    auto answer =
+                        result ? *result : Value::error(Value::variant("Timeout", "MessageError"));
+                    // A slot that can refuse answers its sender in one level:
+                    // `T or! SlotError<E>` (kex_intrinsic_process:flatten_slot).
+                    if (target && target->servingRefusable) {
+                        const auto* outer = std::get_if<VariantValue>(&answer->data);
+                        if (outer && !outer->args.empty()) {
+                            if (outer->tag == kex::names::kErrorConstructor) {
+                                return Value::error(
+                                    Value::variant("Failed", "SlotError", {outer->args.front()}));
+                            }
+                            const auto* inner =
+                                std::get_if<VariantValue>(&outer->args.front()->data);
+                            if (inner && inner->tag == kex::names::kErrorConstructor &&
+                                !inner->args.empty()) {
+                                return Value::error(
+                                    Value::variant("Refused", "SlotError", {inner->args.front()}));
+                            }
+                            if (inner && !inner->args.empty()) {
+                                return Value::ok(inner->args.front());
+                            }
+                        }
+                    }
+                    return answer;
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,
@@ -4602,6 +4713,20 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 throw RuntimeError(
                     "CurryPlaceholder evaluated outside curry context", expr.location);
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot`, in a slot or hook: the
+                // slot's message, as data.
+                if (!node.isOperator && node.module.empty() && node.argGroups.size() <= 1 &&
+                    m_castSlots.contains(node.name) && m_env->get("self")) {
+                    std::vector<ValuePtr> slotArgs;
+                    if (!node.argGroups.empty()) {
+                        for (const auto& arg : node.argGroups.front()) {
+                            slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                        }
+                    }
+                    return Value::record(
+                        "SlotMessage", {{"method", Value::string(node.name)},
+                                        {"args", Value::list(std::move(slotArgs))}});
+                }
                 struct Slot {
                     bool isOpen;
                     ValuePtr value;
@@ -6033,6 +6158,15 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
         return expected == kex::names::kTypeRecord && value &&
                std::holds_alternative<ModuleValue>(value->data);
     };
+    // An alias standing for a type of its own name in a module (`type
+    // TimeUnit = TimeUnit.TimeUnit`) names nothing the name checks above
+    // have not: following it only came back to the same name, forever.
+    auto selfAliased = [](const std::string& expected, const ast::TypeExpr& body) {
+        const auto* name = std::get_if<ast::TypeName>(&body.kind);
+        const auto* generic = std::get_if<ast::GenericType>(&body.kind);
+        const auto* parts = name ? &name->parts : generic ? &generic->name.parts : nullptr;
+        return parts && !parts->empty() && parts->back() == expected;
+    };
     return std::visit(
         [&](const auto& node) -> bool {
             using T = std::decay_t<decltype(node)>;
@@ -6066,7 +6200,8 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 // An alias is whatever it stands for: `handler: CommandHandler`
                 // has to accept a closure, and `path: FilePath` a String.
                 if (auto alias = m_typeAliases.find(expected);
-                    alias != m_typeAliases.end() && alias->second) {
+                    alias != m_typeAliases.end() && alias->second &&
+                    !selfAliased(expected, *alias->second)) {
                     return runtimeTypeMatches(value, *alias->second);
                 }
                 return expected == "Int" && actual == "Integer";
@@ -6095,7 +6230,8 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 // lines began feeding overload dispatch
                 // (docs/issue-free-function-overloads.md).
                 if (auto alias = m_typeAliases.find(expected);
-                    alias != m_typeAliases.end() && alias->second) {
+                    alias != m_typeAliases.end() && alias->second &&
+                    !selfAliased(expected, *alias->second)) {
                     return runtimeTypeMatches(value, *alias->second);
                 }
                 return false;

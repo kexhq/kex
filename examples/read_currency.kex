@@ -39,7 +39,7 @@ module Money do
   let fromValue(text: String) -> Money or! MoneyError do
     match Integer.parse(text) do
       Ok(amount) => Error(NoCurrency(amount))
-      Error(Trailing(value, rest)) => do
+      Error(NumberParseError.Trailing(value, rest)) => do
         let rem = rest.trim
         let curr = Currency.fromCode(rem)
 

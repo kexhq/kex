@@ -951,14 +951,33 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                         auto& signature = remote.signature;
                         signature.params.front() =
                             kex::semantic::Type::named("Server", {signature.params.front()});
+                        // A slot whose sender waits answers `T or! MessageError`,
+                        // `T` being what it answers (`Reply<T>`'s `T`); an
+                        // `async slot` returns at once.
                         const auto* reply =
                             std::get_if<kex::semantic::NamedType>(&signature.result->kind);
-                        signature.result =
+                        const auto answer =
                             reply && reply->name == "Reply" && reply->typeArgs.size() == 1
-                                ? kex::semantic::Type::named(
-                                      "Result", {reply->typeArgs.front(),
-                                                 kex::semantic::Type::named("MessageError")})
-                                : kex::semantic::Type::voidType();
+                                ? reply->typeArgs.front()
+                                : signature.result;
+                        // A slot that can refuse: one level, `T or! SlotError<E>`.
+                        const auto* refusable =
+                            std::get_if<kex::semantic::NamedType>(&answer->kind);
+                        const bool refuses = refusable &&
+                                             refusable->name == kex::names::kResultType &&
+                                             refusable->typeArgs.size() == 2;
+                        if (receiver.asyncSlot) {
+                            signature.result = kex::semantic::Type::voidType();
+                        } else if (refuses) {
+                            signature.result = kex::semantic::Type::named(
+                                kex::names::kResultType,
+                                {refusable->typeArgs[0],
+                                 kex::semantic::Type::named(
+                                     kex::names::kSlotErrorType, {refusable->typeArgs[1]})});
+                        } else {
+                            signature.result = kex::semantic::Type::named(
+                                "Result", {answer, kex::semantic::Type::named("MessageError")});
+                        }
                         signature.isFoul = true;
                         remote.remoteSlot = true;
                         interfaces.receiverFunctions[receiver.name].push_back(std::move(remote));
@@ -1001,7 +1020,7 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     }
 
     // A module can export a constructor of an ADT declared in another
-    // module (Units.Hour belongs to the prelude's TimeUnit). Resolve against
+    // module (a `let Hour = TimeUnit.Hour` re-export). Resolve against
     // all loaded ADTs, preserving the singleton refinement source interfaces
     // provide, rather than widening Hour to TimeUnit before overload lookup.
     for (auto& [_, module] : interfaces.modules) {
@@ -1042,6 +1061,11 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     // only (risk #1). The signature expander below must not splice these:
     // a bare name carries no arguments to substitute.
     std::unordered_set<std::string> genericAliasNames;
+    // Both spellings expand the signatures below; importers get each alias
+    // by its identity only (`Mock.Tick`, bare at a file's top level), so a
+    // module's alias is written bare only where a `using` reaches it.
+    std::unordered_map<std::string, semantic::TypePtr> aliasBodies;
+    std::unordered_set<std::string> aliasIdentities;
     for (const auto& [_, unit] : m_units) {
         for (const auto& module : unit.modules) {
             for (const auto& te : module.chunk.typeInterface.types) {
@@ -1067,7 +1091,10 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                         // Artifacts written before alias bodies were recorded
                         // store an Unknown placeholder; that is not an alias.
                         if (body && !std::holds_alternative<semantic::UnknownType>(body->kind)) {
-                            interfaces.typeAliases.try_emplace(name, body);
+                            aliasBodies.try_emplace(name, body);
+                            if (name == names.back()) {
+                                aliasIdentities.insert(name);
+                            }
                             if (!te.genericParams.empty()) {
                                 genericAliasNames.insert(name);
                             }
@@ -1131,8 +1158,7 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
         }
         if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);
             named && named->typeArgs.empty() && !genericAliasNames.count(named->name)) {
-            if (auto alias = interfaces.typeAliases.find(named->name);
-                alias != interfaces.typeAliases.end()) {
+            if (auto alias = aliasBodies.find(named->name); alias != aliasBodies.end()) {
                 return expand(alias->second, depth + 1);
             }
         }
@@ -1145,14 +1171,14 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
         }
         signature.result = expand(signature.result, 0);
     };
-    if (!interfaces.typeAliases.empty()) {
+    if (!aliasBodies.empty()) {
         // An alias body names other aliases too (`type Plug = Handler ->
         // Handler`, `type Handler = Context -> Reply`). Left names, a
         // signature written against the alias in an importing unit
         // (`marked : String -> Lib.Plug`) held `Lib.Handler` where every
         // imported signature, expanded below, holds its body, and the two
         // never matched.
-        for (auto& [_, body] : interfaces.typeAliases) {
+        for (auto& [_, body] : aliasBodies) {
             body = expand(body, 0);
         }
         for (auto& [_, module] : interfaces.modules) {
@@ -1167,6 +1193,9 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                 expandSignature(function.signature);
             }
         }
+    }
+    for (const auto& identity : aliasIdentities) {
+        interfaces.typeAliases.try_emplace(identity, aliasBodies.at(identity));
     }
 
     kex::semantic::qualifyModuleTypeIdentities(interfaces);

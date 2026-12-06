@@ -1,0 +1,8 @@
+# kex: check-only
+# A block spreading a tuple element over its parameters answers that element
+# as any other block does: from a pair it must make a pair. A triple checked
+# clean, and the walker failed on an undefined `b` while BEAM hit a badarity.
+main do
+  let fibonacci = Stream.from((0, 1)) { |a, b| (b, a + b, 0) }
+  IO.printLine(fibonacci.take(5))
+end

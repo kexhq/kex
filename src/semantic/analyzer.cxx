@@ -894,7 +894,26 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
 
     // Check each function for newly discovered foul resolved calls.
     bool newFoul = false;
-    auto checkFn = [&](const ast::FunctionDef& def) {
+    // A `make` or `serving` block's functions are checked the same way, but
+    // stay out of `m_transitivelyFoul`: it is keyed by bare name, and a
+    // receiver function's name says nothing about a free function's.
+    auto checkFn = [&](const ast::FunctionDef& def, bool inBlock = false) {
+        if (inBlock) {
+            foulValueCall = nullptr;
+            for (const auto& clause : def.clauses) {
+                for (const auto& ex : clause.body) {
+                    if (ex) {
+                        hasFoulResolved(*ex);
+                    }
+                }
+            }
+            if (!def.isFoul && foulValueCall) {
+                error(
+                    diag::Code::FoulCallFromPure, foulValueCall->location,
+                    {{"name", foulValueMethod}});
+            }
+            return;
+        }
         bool known = m_transitivelyFoul.count(def.name) > 0;
         foulValueCall = nullptr;
         bool found = false;
@@ -919,6 +938,28 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
         }
     };
 
+    // A slot that answers a kept `sender`, or a `make` function that sends to
+    // a server it holds, calls a foul function on a value just as a free
+    // function does.
+    auto checkMake = [&](const ast::MakeDef& make) {
+        for (const auto& entry : make.body) {
+            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&entry);
+                fn && *fn) {
+                checkFn(**fn, true);
+            } else if (const auto* block =
+                           std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&entry);
+                       block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    if (const auto* innerFn =
+                            std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
+                        innerFn && *innerFn) {
+                        checkFn(**innerFn, true);
+                    }
+                }
+            }
+        }
+    };
+
     for (const auto& item : program.items) {
         std::visit(
             [&](const auto& n) {
@@ -926,6 +967,10 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                     if (n) {
                         checkFn(*n);
+                    }
+                } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
+                    if (n) {
+                        checkMake(*n);
                     }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     if (n) {
@@ -937,6 +982,11 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                                                       MT, std::unique_ptr<ast::FunctionDef>>) {
                                         if (mn) {
                                             checkFn(*mn);
+                                        }
+                                    } else if constexpr (std::is_same_v<
+                                                             MT, std::unique_ptr<ast::MakeDef>>) {
+                                        if (mn) {
+                                            checkMake(*mn);
                                         }
                                     }
                                 },

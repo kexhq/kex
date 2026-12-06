@@ -216,6 +216,11 @@ private:
             if (!ann || !*ann) {
                 continue;
             }
+            // A slot's `::>` with no clauses is the checker's to report
+            // (checkServingDeclarations), with what to write instead.
+            if (def.isServing && (*ann)->implicitFrom) {
+                continue;
+            }
             const bool plainColon = !(*ann)->implicitThis && !(*ann)->implicitFrom;
             const bool fieldTyped =
                 (*ann)->type && !std::holds_alternative<ast::FunctionType>((*ann)->type->kind);

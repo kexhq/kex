@@ -1,5 +1,5 @@
 Result<Date.Date, Time.TimeError>
-Result<Integer, NumberParseError<Integer>>
+Result<Integer, NumberParseError.NumberParseError<Integer>>
 [Shade]
 String
 Integer -> Integer

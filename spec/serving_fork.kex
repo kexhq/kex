@@ -1,0 +1,41 @@
+# Test server 3.6 of kexhq/kex#1023: a slot that answers later. `pickUp`
+# keeps its sender when the fork is taken, and `putDown` answers it.
+
+record Fork do
+  taken?  : Bool           = false
+  waiting : [Sender<Bool>] = []
+end
+
+serving Fork do
+  slot pickUp -> Reply<Bool> do
+    if @taken?
+      new.waiting = @waiting.push(sender)
+      return Deferred
+    end
+    new.taken? = true
+    Answer(true)
+  end
+
+  foul async slot putDown do
+    match @waiting do
+      [] => new.taken? = false
+      [waiter | rest] => do
+        waiter.reply(true)
+        new.waiting = rest
+      end
+    end
+  end
+
+  slot taken? -> Bool = @taken?
+end
+
+main do
+  let fork = Process.spawn(Fork {})
+  IO.printLine(fork.pickUp)
+  let second = Task.start { fork.pickUp }
+  Task.sleep(10)
+  fork.putDown
+  IO.printLine(second.await(1000))
+  fork.putDown
+  IO.printLine(fork.taken?)
+end

@@ -1,0 +1,12 @@
+spec/error_serving_from_is_sender.kex:10:5: [KEXET-0402]: Error, `from` is gone: a slot declared `-> Reply<T>` has `sender`, the sender waiting for its answer
+   |
+10 |     from.reply(@depth)
+   |     ^^^^
+spec/error_serving_from_is_sender.kex:15:5: [KEXET-0539]: Error, `sender` is defined only in a slot declared `-> Reply<T>`, which may answer later: an `async slot` has none, since nobody waits for its answer
+   |
+15 |     sender.reply(value)
+   |     ^^^^^^
+spec/error_serving_from_is_sender.kex:19:5: [KEXET-0539]: Error, `sender` is defined only in a slot declared `-> Reply<T>`, which may answer later
+   |
+19 |     sender.reply(@depth)
+   |     ^^^^^^
