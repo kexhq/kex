@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../scheduler.hxx"
 #include "lazy.hxx"
 
 namespace kex::interpreter {
@@ -12,6 +13,17 @@ namespace kex::interpreter {
 // feed front something larger than memory, where a stream, memoising while
 // anything holds its head, cannot.
 auto Evaluator::registerFeedBuiltins() -> void {
+    // A feed belongs to the process that makes it, and is spent once that
+    // process ends, as the BEAM's cursor process ends with its owner. The
+    // main program owns none: it ending ends everything.
+    feedOwnerHook() = [scheduler = m_scheduler.get(),
+                       token = std::weak_ptr<int>(m_feedOwnerToken)]() -> std::function<bool()> {
+        if (token.expired() || !scheduler->inProcess()) {
+            return {};
+        }
+        const auto owner = scheduler->currentProcessId();
+        return [scheduler, token, owner]() { return token.expired() || scheduler->isAlive(owner); };
+    };
     auto feedOf = [](const ValuePtr& v) -> std::shared_ptr<FeedState> {
         auto* feed = std::get_if<FeedValue>(&v->data);
         return feed ? feed->state : nullptr;
@@ -68,7 +80,7 @@ auto Evaluator::registerFeedBuiltins() -> void {
             return Value::boolean(true);
         }
         auto state = feedOf(args[0]);
-        return Value::boolean(!state || state->spent);
+        return Value::boolean(feedSpent(state));
     });
 
     // Feed.take(n) -> [A] — the next n elements, consumed. Unlike the stream

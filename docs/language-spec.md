@@ -2063,6 +2063,33 @@ end
 Server.of(RateLimiter).allowed?
 ```
 
+### Processes behind standard-library handles
+
+A standard-library value that needs a process of its own is one under these
+rules, and its type says so:
+
+- **Services** shared by many processes are `serving` servers, typed
+  `Server<X>`: an HTTP client (`Server<Net.HTTP.Client>`, from `Client.open`)
+  and a DNS resolver (`Server<Net.DNS.Resolver>`, from `Resolver.system` and
+  `Resolver.custom`). They start as `Process.spawn` starts a server, linked to
+  the caller, and stop when the caller ends. Their work runs in each caller's
+  process, so callers do not wait for one another, and a supervisor keeps one
+  running by its type: `Supervisor.register(Client)`, then `Server.of(Client)`.
+- **Resources** with one owner are `Linkable`: sockets, listeners, the
+  WebSocket client's connection and a running HTTP server. The process behind
+  one is linked to the process that opened it and ends when that process ends,
+  closing what it holds, as an Erlang port does; a connection `accept` returns
+  belongs to the caller of `accept`. `Linkable` gives each the functions of a
+  process, `link`, `unlink`, `monitor` and `alive?`, and `handle.process` is
+  the process itself.
+  To keep one running, supervise the process that owns it, or start it in a
+  worker: `Supervisor.worker { TCP.listen(endpoint).try.process }`.
+- A `Feed`'s cursor belongs to the process that made the feed and ends with
+  it. A feed is a value, not a service, and is not `Linkable`.
+
+No other standard-library value starts a process that outlives the call
+making it.
+
 ---
 
 ## 19. Streams

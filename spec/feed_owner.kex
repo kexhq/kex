@@ -1,0 +1,23 @@
+# A feed belongs to the process that made it, and is spent once that process
+# ends (kexhq/kex#1055): on the BEAM its cursor is a process owned by its
+# maker, and the walker agrees. A feed made by `main` lives as long as the
+# program.
+
+main do
+  let mine = Feed.Elements([1, 2, 3])
+  IO.printLine(mine.pull.or(0))
+
+  let orphan = Task.start { Feed.Elements([4, 5, 6]) }.await.try
+  Task.sleep(50.millisecond)
+  IO.printLine(orphan.spent?)
+  IO.printLine(orphan.pull.set?)
+
+  # Read before its maker ends, it reads as any feed does.
+  let read = Task.start do
+    let feed = Feed.Elements([7, 8, 9])
+    feed.take(2)
+  end
+  IO.printLine(read.await.try)
+
+  IO.printLine(mine.items)
+end
