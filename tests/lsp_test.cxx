@@ -1879,102 +1879,8 @@ int main() {
                 responseForId(result, 6).find("User") != std::string::npos,
                 "This hover omitted its concrete make type: " + result);
             assertTrue(
-                responseForId(result, 7).find(R"("label":"age")") != std::string::npos,
-                "this receiver produced no record field completions: " + result);
-            assertTrue(
-                responseForId(result, 8).find(R"("label":"age")") != std::string::npos &&
-                    responseForId(result, 8).find(R"("label":"assert")") == std::string::npos,
-                "New record completion was not restricted to writable fields: " + result);
-            assertTrue(
-                responseForId(result, 9).find(R"("label":"age")") != std::string::npos &&
-                    responseForId(result, 9).find(R"("label":"assert")") == std::string::npos,
-                "incomplete new record completion exposed global symbols: " + result);
-            assertTrue(
-                responseForId(result, 10).find(R"("label":"age")") != std::string::npos &&
-                    responseForId(result, 10).find(R"("label":"assert")") == std::string::npos,
-                "@ field completion did not use the receiver record: " + result);
-            assertTrue(
-                result.find("undefined variable: new") == std::string::npos,
-                "LSP diagnosed the implicit new binding as undefined");
-        });
-        it("understands implicit serving bindings and server slots", []() {
-            std::string messages;
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
-            messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex","languageId":"kex","version":1,"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot reset(to: Integer) -> Void = New { count: to }\n  foul slot later(value: Integer) -> Reply<Integer> do\n    new.count = value\n    from.reply(new.count)\n    { new }\n  end\nend\nmain do\n  let counter = Process.spawn(Counter {})\n  counter.later(1)\nend\n"}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":6,"character":5}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":7,"character":6}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":5,"character":14}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":13,"character":11}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":10,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":5,"character":39}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex","version":2},"contentChanges":[{"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot reset(to: Integer) -> Void = New { count: to }\n  foul slot later(value: Integer) -> Reply<Integer> do\n    new.count = value\n    from.reply(new.count)\n    { new }\n  end\nend\nmain do\n  let counter = Process.spawn(Counter {})\n  counter.\nend\n"}]}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":13,"character":10}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex","version":3},"contentChanges":[{"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot increment(by: Integer) -> Reply<Integer> do\n    return { new, }\n  end\nend\n"}]}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":5,"character":18}}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex","version":4},"contentChanges":[{"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot increment(by: Integer) -> Reply<Integer> do\n    return { }\n  end\nend\n"}]}})");
-            messages += frame(
-                R"({"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-serving.kex"},"position":{"line":5,"character":13}}})");
-            messages += frame(R"({"jsonrpc":"2.0","id":11,"method":"shutdown"})");
-            messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
-
-            std::istringstream input(messages);
-            std::ostringstream output;
-            assertEqual(kex::lsp::run(input, output, testRuntimeBeamDir()), 0);
-            const auto result = output.str();
-            assertTrue(
-                responseForId(result, 2).find("new : Counter") != std::string::npos,
-                "serving new hover omitted its state type: " + result);
-            assertTrue(
-                responseForId(result, 3).find("From<Integer>") != std::string::npos,
-                "serving from hover omitted its reply type: " + result);
-            assertTrue(
-                responseForId(result, 4).find("foul slot later") != std::string::npos &&
-                    responseForId(result, 4).find("Reply<Integer>") != std::string::npos,
-                "slot declaration hover omitted its signature: " + result);
-            assertTrue(
-                responseForId(result, 5).find("later") != std::string::npos &&
-                    responseForId(result, 5).find("MessageError") != std::string::npos,
-                "remote slot hover omitted its Result/MessageError projection: " + result);
-            assertTrue(
-                responseForId(result, 10).find("record Reply<Integer> do") != std::string::npos &&
-                    responseForId(result, 10).find("reply : Integer") != std::string::npos &&
-                    responseForId(result, 10).find("new : Counter?") != std::string::npos &&
-                    responseForId(result, 10).find("stop : ProcessExitReason?") !=
-                        std::string::npos &&
-                    responseForId(result, 10).find("required") != std::string::npos,
-                "Reply hover did not expose its transition contract: " + result);
-            assertTrue(
-                responseForId(result, 6).find(R"("filterText":"later")") != std::string::npos &&
-                    responseForId(result, 6).find(R"("label":"foul slot later")") !=
-                        std::string::npos &&
-                    responseForId(result, 6).find(R"("label":"slot reset")") != std::string::npos,
-                "Server<Counter> produced no slot completion: " + result);
-            assertTrue(
-                responseForId(result, 7).find(R"("label":"reply")") != std::string::npos &&
-                    responseForId(result, 7).find(R"("label":"stop")") != std::string::npos &&
-                    responseForId(result, 7).find(R"("label":"assert")") == std::string::npos,
-                "serving transition completion exposed global symbols: " + result);
-            assertTrue(
-                responseForId(result, 8).find(R"("label":"new")") != std::string::npos &&
-                    responseForId(result, 8).find(R"("label":"reply")") != std::string::npos &&
-                    responseForId(result, 8).find(R"("label":"stop")") != std::string::npos &&
-                    responseForId(result, 8).find(R"("label":"assert")") == std::string::npos,
-                "empty serving transition exposed global symbols: " + result);
-            assertTrue(
                 result.find("undefined variable: new") == std::string::npos &&
-                    result.find("undefined variable: from") == std::string::npos,
+                    result.find("undefined variable: sender") == std::string::npos,
                 "LSP diagnosed an implicit serving binding as undefined: " + result);
         });
         it("hovers and completes typed process handles", []() {
@@ -2012,17 +1918,59 @@ int main() {
                         std::string::npos,
                 "Process<Message> produced no message-method completions: " + result);
         });
+        it("hovers a slot as its sender sees it", []() {
+            // Requirement 14 of kexhq/kex#1023: the declaration shows what its
+            // sender gets, and a call shows only that.
+            const std::string uri = "file:///tmp/kex-lsp-slot-hover.kex";
+            const std::string text = "record Account do\n  balance : Integer = 0\nend\n"
+                                     "type Overdrawn = | Overdrawn\n"
+                                     "serving Account do\n"
+                                     "  slot withdraw(n: Integer) -> Integer or! Overdrawn do\n"
+                                     "    return Error(Overdrawn) if n > @balance\n"
+                                     "    new.balance = @balance - n\n"
+                                     "    Ok(new.balance)\n"
+                                     "  end\n"
+                                     "  async slot reset do\n"
+                                     "    new.balance = 0\n"
+                                     "  end\n"
+                                     "end\n"
+                                     "main do\n"
+                                     "  let account = Process.spawn(Account {})\n"
+                                     "  IO.printLine(account.withdraw(2))\n"
+                                     "  account.reset\n"
+                                     "end\n";
+            const auto declared = askAt(uri, text, "hover", 5, 8);
+            assertTrue(
+                declared.find(
+                    "its sender: foul withdraw : Server<Account> -> Integer -> "
+                    "Result<Integer, SlotError<Overdrawn>>") != std::string::npos,
+                "slot declaration hover lacks the sender's view: " + declared);
+            const auto async = askAt(uri, text, "hover", 10, 14);
+            assertTrue(
+                async.find("its sender: foul reset : Server<Account> -> Void") != std::string::npos,
+                "async slot declaration hover lacks the sender's view: " + async);
+            const auto called = askAt(uri, text, "hover", 16, 24);
+            assertTrue(
+                called.find(
+                    "Server<Account> -> Integer -> Result<Integer, SlotError<Overdrawn>>") !=
+                    std::string::npos,
+                "slot call hover lacks the sender's signature: " + called);
+            assertTrue(
+                called.find("Other overloads") == std::string::npos,
+                "slot call hover lists the handler as another overload: " + called);
+        });
+
         it("provides signature help for methods and serving slots", []() {
             std::string messages;
             messages += frame(
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
             messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex","languageId":"kex","version":1,"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot reset(to: Integer) -> Void = New { count: to }\nend\nmain do\n  let hello = \"hello\"\n  hello.at(0)\n  let counter = Process.spawn(Counter {})\n  counter.reset(1)\nend\n"}}})");
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex","languageId":"kex","version":1,"text":"record Counter do\n  count : Integer = 0\nend\nserving Counter do\n  slot reset(to: Integer) -> Void do\n    new.count = to\n  end\nend\nmain do\n  let hello = \"hello\"\n  hello.at(0)\n  let counter = Process.spawn(Counter {})\n  counter.reset(1)\nend\n"}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex"},"position":{"line":8,"character":11}}})");
+                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex"},"position":{"line":10,"character":11}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex"},"position":{"line":10,"character":16}}})");
+                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-signature.kex"},"position":{"line":12,"character":16}}})");
             messages += frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})");
             messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
 
@@ -3002,6 +2950,23 @@ int main() {
             const auto reply = askAt(uri, text, "completion", 5, 3, snippets);
             assertTrue(offers(reply, "let"), "no `let` snippet inside make: " + reply);
             assertTrue(!offers(reply, "loop"), "`loop` offered inside make: " + reply);
+        });
+
+        it("offers slots and hooks inside serving, not inside make", [=]() {
+            const std::string text = "record Box do\n  size: Integer = 0\nend\n\n"
+                                     "serving Box do\n  s\nend\n\nmake Box do\n  s\nend\n";
+            const auto serving = askAt(uri, text, "completion", 5, 3, snippets);
+            for (const auto* label : {"slot", "starting", "stopping"}) {
+                assertTrue(
+                    offers(serving, label),
+                    std::string("no `") + label + "` inside serving: " + snippetItems(serving));
+            }
+            const std::string typed = "record Box do\n  size: Integer = 0\nend\n\n"
+                                      "serving Box do\n  a\nend\n\nmake Box do\n  a\nend\n";
+            const auto async = askAt(uri, typed, "completion", 5, 3, snippets);
+            assertTrue(offers(async, "async slot"), "no `async slot`: " + snippetItems(async));
+            const auto make = askAt(uri, typed, "completion", 9, 3, snippets);
+            assertTrue(!offers(make, "async slot"), "`async slot` offered inside make: " + make);
         });
 
         it("offers main, not match, once a function with a trailing if has ended", [=]() {

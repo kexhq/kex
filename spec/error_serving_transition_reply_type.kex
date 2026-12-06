@@ -1,10 +1,15 @@
 # kex: check-only
+# A slot's answer is checked like any function's result, on every exit.
 
 record Counter do
   count : Integer = 0
 end
 
 serving Counter do
-  bad ::> Reply<Integer>
-  slot bad -> Reply<Integer> = { new, reply: "wrong" }
+  slot bad -> Reply<Integer> = Answer("wrong")
+
+  slot early -> Integer do
+    return "wrong" if @count == 0
+    @count
+  end
 end

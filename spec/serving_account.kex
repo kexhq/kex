@@ -1,0 +1,59 @@
+# Test server 3.3 of kexhq/kex#1023: `make` functions, a `let` helper, and an
+# answer that can fail, with an early `return` that leaves the state as it
+# was. A refusal reaches the sender as `SlotError.Refused`, one level of
+# `Result` with a failed message (`SlotError.Failed`).
+
+type Overdrawn = | Overdrawn
+
+record Account do
+  owner   : String
+  balance : Integer = 0
+end
+
+make Account do
+  let deposited(amount: Integer) -> This = New { balance: @balance + amount }
+
+  let rich? -> Bool = @balance > 100
+end
+
+serving Account do
+  let fee(amount: Integer) -> Integer = amount / 100
+
+  slot balance -> Integer = @balance
+
+  slot deposit(amount: Integer) -> Integer do
+    new = this.deposited(amount)
+    new.balance
+  end
+
+  slot withdraw(amount: Integer) -> Integer or! Overdrawn do
+    let total = amount + fee(amount)
+    return Error(Overdrawn) if total > @balance
+    new.balance = @balance - total
+    Ok(new.balance)
+  end
+
+  async slot rename(owner: String) do
+    new.owner = owner
+  end
+
+  slot owner -> String = @owner
+
+  slot wealthy? -> Bool = this.rich?
+end
+
+main do
+  let account = Process.spawn(Account { owner: "shop" })
+  IO.printLine(account.deposit(150))
+  IO.printLine(account.withdraw(100))
+  IO.printLine(account.withdraw(100))
+  match account.withdraw(100) do
+    Ok(left)                            => IO.printLine(left)
+    Error(SlotError.Refused(Overdrawn)) => IO.printLine("not enough")
+    Error(SlotError.Failed(_))          => IO.printLine("no answer")
+  end
+  IO.printLine(account.balance)
+  account.rename("bakery")
+  IO.printLine(account.owner)
+  IO.printLine(account.wealthy?)
+end

@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../../common/well_known.hxx"
 
 #ifndef __EMSCRIPTEN__
 #include <csignal>
@@ -589,19 +590,71 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::server(m_scheduler->startServer(args[0]), m_scheduler.get());
     });
 
-    defineIntrinsic("Process.reply", [](std::vector<ValuePtr> args) -> ValuePtr {
-        return Value::record("Reply", {{"reply", args.empty() ? Value::unit() : args[0]}});
+    // Registered servers (Supervisor.register, Server.of): by the type's name
+    // and the variant, `:default`, `(:as, name)` or `(:key, k)`, in the
+    // scheduler's name table under a prefix Process.register's atoms never
+    // have. The BEAM keeps them in kex_registry.
+    const auto servedName = [](const ValuePtr& name, const ValuePtr& variant) {
+        const auto* text = std::get_if<StringValue>(&name->data);
+        return "kex_server " + (text ? text->value : name->toString()) + " " + variant->toRepr();
+    };
+
+    // Kex.Intrinsic.Process.serverOf(name, variant): Server.of's handle, on
+    // whichever server holds the registration when it is used.
+    defineIntrinsic("Process.serverOf", [this, servedName](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        ServerValue handle{Scheduler::kNoProcess, m_scheduler.get()};
+        handle.name = servedName(args[0], args[1]);
+        return Value::server(std::move(handle));
     });
 
-    defineIntrinsic(
-        "Process.cast", [](std::vector<ValuePtr>) -> ValuePtr { return Value::unit(); });
+    // Kex.Intrinsic.Process.serverProcess(server): the process behind a
+    // handle, for link, monitor and watch.
+    defineIntrinsic("Process.serverProcess", [](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto* server = args.empty() ? nullptr : std::get_if<ServerValue>(&args[0]->data);
+        if (!server) {
+            return args.empty() ? Value::unit() : args[0];
+        }
+        return Value::process(server->scheduler->serverPid(*server), server->scheduler);
+    });
 
-    defineIntrinsic("Process.replyFrom", [](std::vector<ValuePtr> args) -> ValuePtr {
+    // Kex.Intrinsic.Supervisor.serve(name, variant): Supervisor.register's
+    // child. Each start, the first and every restart, builds the type's state
+    // from its field defaults, starts its server and registers it.
+    defineIntrinsic("Supervisor.serve", [this, servedName](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        const auto construct = m_intrinsicEnv->get("Type.construct");
+        const auto* build = construct ? std::get_if<FunctionValue>(&construct->data) : nullptr;
+        if (!build || !build->native) {
+            throw RuntimeError("Supervisor.register: Type.construct is missing", {});
+        }
+        auto empty = std::make_shared<Value>();
+        empty->data = MapValue{};
+        const auto built = build->native({args[0], empty});
+        const auto* result = std::get_if<VariantValue>(&built->data);
+        if (!result || result->tag != kex::names::kOkConstructor || result->args.empty()) {
+            const auto why =
+                result && !result->args.empty() ? result->args.front()->toString() : "";
+            throw RuntimeError(
+                "Supervisor.register cannot start " + args[0]->toString() + ": " + why, {});
+        }
+        const auto pid = m_scheduler->startServer(result->args.front());
+        m_scheduler->registerName(servedName(args[0], args[1]), pid);
+        return Value::process(pid, m_scheduler.get());
+    });
+
+    // `sender.answer(value)`: answers a sender a slot kept after returning
+    // `Deferred`.
+    defineIntrinsic("Process.answer", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
             return Value::unit();
         }
         auto* from = std::get_if<RecordValue>(&args[0]->data);
-        if (!from || from->typeName != "From") {
+        if (!from || from->typeName != kex::names::kSenderType) {
             return Value::unit();
         }
         auto pidIt = from->fields.find("pid");
@@ -621,16 +674,122 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::unit();
     });
 
-    defineIntrinsic("Process.fromPid", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::none();
+    // Timers and watches. A Delivery is a server and the message it will
+    // receive; a Timer and a Watch are the scheduler's ids for them.
+    defineIntrinsic("Process.delivery", [](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
         }
-        auto* from = std::get_if<RecordValue>(&args[0]->data);
-        if (!from) {
-            return Value::none();
+        auto* server = std::get_if<ServerValue>(&args[0]->data);
+        if (!server) {
+            return Value::unit();
         }
-        auto found = from->fields.find("pid");
-        return found == from->fields.end() ? Value::none() : found->second;
+        return Value::record(
+            "Delivery",
+            {{"server", Value::process(server->scheduler->serverPid(*server), server->scheduler)},
+             {"message", args[1]}});
+    });
+    const auto deliveryParts =
+        [](const ValuePtr& delivery) -> std::pair<const ProcessValue*, ValuePtr> {
+        const auto* record = std::get_if<RecordValue>(&delivery->data);
+        if (!record) {
+            return {nullptr, nullptr};
+        }
+        const auto server = record->fields.find("server");
+        const auto message = record->fields.find("message");
+        if (server == record->fields.end() || message == record->fields.end()) {
+            return {nullptr, nullptr};
+        }
+        return {std::get_if<ProcessValue>(&server->second->data), message->second};
+    };
+    defineIntrinsic(
+        "Process.deliver", [this, deliveryParts](std::vector<ValuePtr> args) -> ValuePtr {
+            if (!args.empty()) {
+                if (const auto [server, message] = deliveryParts(args[0]); server) {
+                    m_scheduler->castMessage(server->pid, message);
+                }
+            }
+            return Value::unit();
+        });
+    defineIntrinsic(
+        "Process.sendAfter", [this, deliveryParts](std::vector<ValuePtr> args) -> ValuePtr {
+            if (args.size() < 2) {
+                return Value::unit();
+            }
+            const auto* ms = std::get_if<IntValue>(&args[0]->data);
+            const auto [server, message] = deliveryParts(args[1]);
+            if (!ms || !server) {
+                return Value::unit();
+            }
+            const auto id = m_scheduler->sendAfter(server->pid, ms->value, message);
+            return Value::record("Timer", {{"id", Value::integer(static_cast<int64_t>(id))}});
+        });
+    const auto idOf = [](const ValuePtr& handle) -> std::optional<uint64_t> {
+        const auto* record = std::get_if<RecordValue>(&handle->data);
+        if (!record) {
+            return std::nullopt;
+        }
+        const auto id = record->fields.find("id");
+        const auto* number =
+            id == record->fields.end() ? nullptr : std::get_if<IntValue>(&id->second->data);
+        return number ? std::optional<uint64_t>(static_cast<uint64_t>(number->value))
+                      : std::nullopt;
+    };
+    defineIntrinsic("Process.mockTimer", [](std::vector<ValuePtr> args) -> ValuePtr {
+        return Value::record("Timer", {{"id", args.empty() ? Value::integer(0) : args[0]}});
+    });
+    defineIntrinsic("Process.timerId", [](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto* record = args.empty() ? nullptr : std::get_if<RecordValue>(&args[0]->data);
+        const auto id = record ? record->fields.find("id") : decltype(record->fields.end()){};
+        return record && id != record->fields.end() ? id->second : Value::integer(0);
+    });
+    defineIntrinsic("Process.cancelTimer", [this, idOf](std::vector<ValuePtr> args) -> ValuePtr {
+        if (!args.empty()) {
+            if (const auto id = idOf(args[0])) {
+                m_scheduler->cancelTimer(*id);
+            }
+        }
+        return Value::unit();
+    });
+    const auto watch = [this](
+                           const ValuePtr& server, std::optional<uint64_t> target,
+                           const ValuePtr& message) -> ValuePtr {
+        const auto* watcher = std::get_if<ServerValue>(&server->data);
+        if (!watcher || !target) {
+            return Value::unit();
+        }
+        const auto id = m_scheduler->watch(watcher->pid, *target, message);
+        return Value::record("Watch", {{"id", Value::integer(static_cast<int64_t>(id))}});
+    };
+    defineIntrinsic("Process.watch", [watch](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 3) {
+            return Value::unit();
+        }
+        const auto* target = std::get_if<ProcessValue>(&args[1]->data);
+        return watch(
+            args[0], target ? std::optional<uint64_t>(target->pid) : std::nullopt, args[2]);
+    });
+    defineIntrinsic("Process.watchSender", [watch](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 3) {
+            return Value::unit();
+        }
+        std::optional<uint64_t> target;
+        if (const auto* sender = std::get_if<RecordValue>(&args[1]->data)) {
+            if (const auto pid = sender->fields.find("pid"); pid != sender->fields.end()) {
+                if (const auto* process = std::get_if<ProcessValue>(&pid->second->data)) {
+                    target = process->pid;
+                }
+            }
+        }
+        return watch(args[0], target, args[2]);
+    });
+    defineIntrinsic("Process.unwatch", [this, idOf](std::vector<ValuePtr> args) -> ValuePtr {
+        if (!args.empty()) {
+            if (const auto id = idOf(args[0])) {
+                m_scheduler->unwatch(*id);
+            }
+        }
+        return Value::unit();
     });
 
     // Private receiver primitives. The public methods are defined by
@@ -701,7 +860,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         auto* p = std::get_if<ProcessValue>(&args[0]->data);
         if (!p) {
             if (auto* server = std::get_if<ServerValue>(&args[0]->data)) {
-                server->scheduler->terminate(server->pid);
+                server->scheduler->terminate(server->scheduler->serverPid(*server));
             }
             return Value::unit();
         }

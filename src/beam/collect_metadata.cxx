@@ -1162,6 +1162,7 @@ void collectFromMakeDef(
     auto addWithSigPatch = [&](const kex::ast::FunctionDef& fd, size_t clause) {
         addReceiverFunction(fd, receiverType, iface, meta, analysis, false, clause);
         iface.receiverFunctions.back().isSlot = md.isServing && fd.isSlot;
+        iface.receiverFunctions.back().asyncSlot = md.isServing && fd.isAsync;
         auto it = standaloneSigs.find(fd.name);
         if (it == standaloneSigs.end()) {
             return;

@@ -961,9 +961,21 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         m_referencedConstants[&expr] = std::move(constant);
                     }
                 }
-                if (node.name == "from" && m_inCastSlot) {
-                    error(diag::Code::FromInCast, expr.location);
-                    return Type::unknown();
+                // `from` was a slot's waiting caller; it is `sender` now, and
+                // only a slot that may answer later has one.
+                if (!m_currentSlot.empty() && !boundLocally) {
+                    if (node.name == "from") {
+                        error(diag::Code::SlotFrom, expr.location);
+                        return Type::unknown();
+                    }
+                    if (node.name == "sender" && !m_currentSlotReplies) {
+                        error(
+                            diag::Code::SlotSenderOutsideReply, expr.location,
+                            {{"why", m_inCastSlot ? ": an `async slot` has none, since nobody "
+                                                    "waits for its answer"
+                                                  : ""}});
+                        return Type::unknown();
+                    }
                 }
                 if (m_recordsNames && boundLocally) {
                     if (const auto* binding = bindingOf(node.name); binding && binding->line > 0) {
@@ -1906,6 +1918,24 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (node.method == names::kSupportsCall) {
                     if (auto checked = checkSupportsCall(expr, node)) {
                         return checked;
+                    }
+                }
+                // `self.count` in a slot: `self` is the server, and the field is
+                // its state's, read as `@count`.
+                if (const auto* self = !m_currentSlot.empty() && node.receiver && node.args.empty()
+                                           ? std::get_if<ast::Identifier>(&node.receiver->kind)
+                                           : nullptr;
+                    self && self->name == "self" && m_currentMakeType) {
+                    if (const auto* state =
+                            std::get_if<NamedType>(&resolve(m_currentMakeType)->kind)) {
+                        const auto record = findRecordFields(*state);
+                        if (record != m_recordFields.end() &&
+                            record->second.contains(node.method)) {
+                            error(
+                                diag::Code::SelfStateField, node.receiver->location,
+                                {{"name", node.method}});
+                            return Type::unknown();
+                        }
                     }
                 }
                 // `A.identity` with `A is Monoid` (§12 step 7): a call through a
@@ -3870,6 +3900,48 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, ast::CurryPlaceholder>) {
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~senderGone(sender)` in a `serving` block: one of its own
+                // `async slot`s with its arguments, a Message to the server,
+                // data rather than a function (Decision 9).
+                if (!node.isOperator && node.module.empty() && m_currentMakeType &&
+                    node.argGroups.size() <= 1) {
+                    if (const auto waits = servingSlotWaits(m_currentMakeType, node.name);
+                        waits && !*waits) {
+                        std::vector<TypePtr> argTypes;
+                        if (!node.argGroups.empty()) {
+                            for (const auto& arg : node.argGroups.front()) {
+                                argTypes.push_back(arg ? inferExpr(*arg) : Type::unknown());
+                            }
+                        }
+                        const auto state = resolve(m_currentMakeType);
+                        const Signature* slot = nullptr;
+                        if (const auto found = m_methodSignatures.find(node.name);
+                            found != m_methodSignatures.end()) {
+                            for (const auto& signature : found->second) {
+                                if (signature.params.size() == argTypes.size() + 1 &&
+                                    typesEqual(resolve(signature.params.front()), state)) {
+                                    slot = &signature;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slot) {
+                            for (std::size_t i = 0; i < argTypes.size(); ++i) {
+                                const auto& param = slot->params[i + 1];
+                                if (!containsOpenType(argTypes[i]) &&
+                                    !argMatchesParam(argTypes[i], param)) {
+                                    typeMismatch(
+                                        node.argGroups.front()[i]->location, param, argTypes[i]);
+                                }
+                            }
+                        } else {
+                            error(
+                                diag::Code::SlotMessageArity, expr.location,
+                                {{"name", node.name}, {"given", std::to_string(argTypes.size())}});
+                        }
+                        return Type::named("SlotMessage", {m_currentMakeType});
+                    }
+                }
                 decideCapture(expr, node);
                 std::vector<Signature> candidates;
                 if (node.isOperator) {
@@ -9508,6 +9580,7 @@ auto TypeChecker::checkCallCore(
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
                     // wait for, and lowering would drop the timeout.
                     if (target.isServingCast) {
@@ -9701,6 +9774,28 @@ auto TypeChecker::checkCallCore(
                     target.isServingCast = named && named->name == kex::names::kServerType &&
                                            m_slotMethodNames.count(name) &&
                                            typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = named && named->name == kex::names::kServerType &&
+                                              m_slotMethodNames.count(name) &&
+                                              refusableSlotResult(matched.result);
+                    // A slot is a message to the running server, never a
+                    // function of a state value; and through `self` a slot
+                    // whose sender waits would wait on this very server.
+                    if (const auto waits = servingSlotWaits(receiver, name)) {
+                        const bool onServer = named && named->name == kex::names::kServerType;
+                        const auto* selfReceiver =
+                            methodCall->receiver
+                                ? std::get_if<ast::Identifier>(&methodCall->receiver->kind)
+                                : nullptr;
+                        if (!onServer) {
+                            error(
+                                diag::Code::SlotCalledOnState, loc,
+                                {{"name", name}, {"type", typeToString(receiver)}});
+                        } else if (
+                            *waits && !m_currentSlot.empty() && selfReceiver &&
+                            selfReceiver->name == "self") {
+                            error(diag::Code::SelfBlockingSlot, loc, {{"name", name}});
+                        }
+                    }
                 }
                 if (target.isServingCast) {
                     for (const auto& [label, value] : methodCall->namedArgs) {
@@ -11591,9 +11686,12 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once.
+    // this recurses at most once. The alias a module's type takes outside it,
+    // `type Retry<E> = Retry.Retry<E>`, is spelled `Retry<E>`: the name it
+    // renames is its own, so it is not followed.
     if (const auto alias = m_structuralAliases.find(written);
-        alias != m_structuralAliases.end() && alias->second != written) {
+        alias != m_structuralAliases.end() &&
+        alias->second.substr(0, alias->second.find('<')) != written) {
         return valueFormOf(scope, alias->second);
     }
     // A function type first: it is parenthesized too.

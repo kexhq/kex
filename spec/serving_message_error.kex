@@ -3,19 +3,19 @@
 # answer in time, `NoProcess` when the server is gone.
 
 record Gate do
-  waiting : [From<Integer>] = []
+  waiting : [Sender<Integer>] = []
 end
 
 serving Gate do
-  slot open -> Reply<Integer> = { reply: 1 }
+  slot open -> Integer = 1
 
   # Never answers: the sender waits out its timeout.
-  foul slot hold -> Reply<Integer> do
-    new.waiting = @waiting.push(from)
-    return { new }
+  slot hold -> Reply<Integer> do
+    new.waiting = @waiting.push(sender)
+    Deferred
   end
 
-  slot close -> Reply<Integer> = { stop: :normal, reply: 0 }
+  slot close -> Reply<Integer> = Conclude(0)
 end
 
 foul describe(answer: Integer or! MessageError) -> String do

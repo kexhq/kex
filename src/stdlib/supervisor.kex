@@ -81,4 +81,54 @@ module Supervisor do
   #   Supervisor.supervisor(restart: :all, [Supervisor.worker { startPool() }])
   supervisor : Atom -> [(Atom, Block<Process<A>>)] -> (Atom, Block<Process<A>>)
   let supervisor(restart, children) = Kex.Intrinsic.Supervisor.nested(restart, children)
+
+  # Returns a child spec for a server of the type +kind+ names, started from
+  # that type's field defaults and registered under the type, so
+  # +Server.of(kind)+ finds it. The name stays when the supervisor restarts
+  # the server, while a handle +Process.spawn+ gave names one process only.
+  #
+  # Every field of the type needs a default; give the server its starting work
+  # in a +starting+ hook. The registry is the node's own.
+  #
+  # +as: name+ registers a second server of the type, and +key: k+ one of many;
+  # +Server.of+ takes the same label.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @return [(Atom, Block<Process<Any>>)] the child spec
+  #
+  # @example
+  #   Supervisor.start(restart: :only_crashed) do
+  #     Supervisor.register(RateLimiter)
+  #   end
+  #   Server.of(RateLimiter).allowed?   # => Ok(true)
+  let register(kind: Type<X>) -> (Atom, Block<Process<Any>>) do
+    Supervisor.worker { Kex.Intrinsic.Supervisor.serve(kind.name, :default) }
+  end
+
+  # Returns a child spec for a second server of the same type, registered
+  # under +as+ next to the type: +Server.of(kind, as: name)+ finds it.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param as [Atom] the server's name among those of its type
+  # @return [(Atom, Block<Process<Any>>)] the child spec
+  #
+  # @example
+  #   Supervisor.register(Queue, as: :urgent)
+  let register(kind: Type<X>, as: Atom) -> (Atom, Block<Process<Any>>) do
+    Supervisor.worker { Kex.Intrinsic.Supervisor.serve(kind.name, (:as, as)) }
+  end
+
+  # Returns a child spec for one of many servers of a type, registered under
+  # +key+: +Server.of(kind, key: k)+ finds it.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param key [K] the server's key among those of its type
+  # @return [(Atom, Block<Process<Any>>)] the child spec
+  #
+  # @example One room server per room
+  #   let rooms = ["north", "south"].map { |room| Supervisor.register(Room, key: room) }
+  #   Supervisor.start(restart: :only_crashed, rooms)
+  let register(kind: Type<X>, key: K) -> (Atom, Block<Process<Any>>) do
+    Supervisor.worker { Kex.Intrinsic.Supervisor.serve(kind.name, (:key, key)) }
+  end
 end

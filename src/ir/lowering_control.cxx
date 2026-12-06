@@ -451,7 +451,7 @@ auto Lowering::loopControl(
     }
     if (auto* re = std::get_if<ast::ReturnExpr>(&e->kind)) {
         auto ex = std::make_unique<Expr>();
-        ex->node = Return{lower(re->value)};
+        ex->node = Return{slotReturn(lower(re->value))};
         return ex;
     }
     return nullptr;
@@ -608,12 +608,12 @@ auto Lowering::lowerLoopBodyFrom(
             // Sequenced for the same reason as the TrailingIf case above.
             auto c = lower(ti->condition);
             auto retX = std::make_unique<Expr>();
-            retX->node = Return{lower(ti->expr)};
+            retX->node = Return{slotReturn(lower(ti->expr))};
             auto rest = cont();
             return matchBool(std::move(c), std::move(retX), std::move(rest));
         }
         auto ex = std::make_unique<Expr>();
-        ex->node = Return{lower(re->value)};
+        ex->node = Return{slotReturn(lower(re->value))};
         return ex;
     }
     if (auto* ie = std::get_if<ast::IfExpr>(&e->kind)) {
@@ -722,7 +722,7 @@ auto Lowering::lowerLoopBodyFrom(
             MatchClause c;
             c.patterns.push_back(wildPat());
             auto retExpr = std::make_unique<Expr>();
-            retExpr->node = Return{lower(rescue.inlineReturnExpr)};
+            retExpr->node = Return{slotReturn(lower(rescue.inlineReturnExpr))};
             c.body = std::move(retExpr);
             tc.clauses.push_back(std::move(c));
         } else if (rescue.isCatchAll) {
@@ -795,12 +795,12 @@ auto Lowering::lowerLoopArmU(
         if (auto* ti = std::get_if<ast::TrailingIf>(&re->value->kind)) {
             auto c = lower(ti->condition);
             auto retX = std::make_unique<Expr>();
-            retX->node = Return{lower(ti->expr)};
+            retX->node = Return{slotReturn(lower(ti->expr))};
             auto rest = armEnd();
             return matchBool(std::move(c), std::move(retX), std::move(rest));
         }
         auto ex = std::make_unique<Expr>();
-        ex->node = Return{lower(re->value)};
+        ex->node = Return{slotReturn(lower(re->value))};
         return ex;
     }
     if (auto* ae = std::get_if<ast::AssignExpr>(&arm->kind)) {
@@ -887,7 +887,9 @@ auto Lowering::hoistNestedAssignments(const ast::ExprPtr& statement, std::vector
 }
 
 auto Lowering::lowerStatementThen(
-    const ast::ExprPtr& statement, const std::function<ExprPtr()>& rest) -> ExprPtr {
+    const ast::ExprPtr& statement,
+    const std::function<ExprPtr()>& rest,
+    const std::function<ExprPtr(ExprPtr)>& finish) -> ExprPtr {
     std::vector<Binding> hoisted;
     const auto assigned = hoistNestedAssignments(statement, hoisted);
     auto value = lower(statement);
@@ -895,7 +897,7 @@ auto Lowering::lowerStatementThen(
         subst[name] = ssa;
     }
     if (!rest) {
-        return wrapLets(hoisted, std::move(value));
+        return wrapLets(hoisted, finish ? finish(std::move(value)) : std::move(value));
     }
     auto after = rest();
     return wrapLets(hoisted, makeLet(fresh("S"), std::move(value), std::move(after)));

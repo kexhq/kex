@@ -76,9 +76,9 @@ record Counter do
 end
 
 serving Counter do
-  slot bump -> Reply<Integer> do
+  slot bump -> Integer do
     new.n = @n + 1
-    return { new, reply: new.n }
+    new.n
   end
 end
 
