@@ -1,0 +1,8 @@
+spec/error_foul_value_call_in_block.kex:25:21: [KEXEF-0001]: Error, cannot call foul function 'reply' from pure context
+   |
+25 |         waiter.reply(true)
+   |         ^^^^^^^^^^^^^^^^^^
+spec/error_foul_value_call_in_block.kex:37:38: [KEXEF-0001]: Error, cannot call foul function 'putDown' from pure context
+   |
+37 |   let release -> Void = @fork.putDown
+   |                         ^^^^^^^^^^^^^
