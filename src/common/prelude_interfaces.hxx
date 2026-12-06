@@ -992,12 +992,17 @@ inline auto sourceSemanticInterfaces(
                 if (args.empty() || trait == declaredTraits.end()) {
                     continue;
                 }
-                auto letters = tvars;
+                // Only the trait's parameters, filled with the target's letters:
+                // a default's other letters are its own. `groupBy(f: T -> K)`
+                // read with `make Map<K, V>`'s took the map's key for the
+                // group key.
+                std::unordered_map<std::string, kex::semantic::TypePtr> letters;
+                auto written = tvars;
                 for (std::size_t i = 0; i < args.size() && i < trait->second->typeParams.size();
                      ++i) {
                     if (args[i]) {
                         letters[trait->second->typeParams[i]] =
-                            resolveSourceType(*args[i], letters, &typeAliases, &traitNames);
+                            resolveSourceType(*args[i], written, &typeAliases, &traitNames);
                     }
                 }
                 for (const auto& item : trait->second->body) {

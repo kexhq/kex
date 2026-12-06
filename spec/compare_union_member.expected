@@ -1,0 +1,8 @@
+spec/compare_union_member.kex:9:30: [KEXET-0467]: Error, cannot compare Integer | String and Integer
+  |
+9 |     total = total + 1 if n > 1
+  |                          ^^^^^
+spec/compare_union_member.kex:12:30: [KEXET-0467]: Error, cannot compare Integer | Integer? and Integer
+   |
+12 |     total = total + 1 if n > 1
+   |                          ^^^^^

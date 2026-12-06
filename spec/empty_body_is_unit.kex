@@ -1,0 +1,16 @@
+# A body with nothing in it answers the unit value, `()`, on both backends,
+# as `IO.printLine` itself does. The walker gave None and BEAM `:ok`, so
+# printing what an empty block returned printed an empty line on one and
+# `:ok` on the other.
+module Factory do
+  let render = { |value|  }
+end
+
+let nothing(x) do
+end
+
+main do
+  IO.printLine(Factory.render("value"))
+  IO.printLine(nothing(1))
+  IO.printLine(IO.printLine("side"))
+end
