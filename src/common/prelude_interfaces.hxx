@@ -396,13 +396,18 @@ inline auto backfillExternalTraitDefaults(
                 if (!trait || !*trait) {
                     continue;
                 }
-                const auto found =
-                    std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                auto found = std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                // Or by the bare name a `using` of its module lets the claim
+                // write (`implement: Blankable` under `using Blankable`): named
+                // by its identity still, as the checker resolves the claim.
+                if (found == missing.end()) {
+                    found = std::find(missing.begin(), missing.end(), (*trait)->name);
+                }
                 if (found == missing.end()) {
                     continue;
                 }
                 auto copy = ast::clone(**trait);
-                copy->name = *found;
+                copy->name = path + "." + (*trait)->name;
                 program.items.push_back(std::move(copy));
                 missing.erase(found);
             }
