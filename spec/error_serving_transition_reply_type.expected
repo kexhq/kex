@@ -1,4 +1,10 @@
-spec/error_serving_transition_reply_type.kex:9:46: [KEXET-0001]: Error, type mismatch: expected Integer, got String
+spec/error_serving_transition_reply_type.kex:9:32: [KEXET-0127]: Error, `bad` declared to return Reply<Integer> but body returns Reply<String>
   |
-9 |   slot bad -> Reply<Integer> = { new, reply: "wrong" }
-  |                                              ^^^^^^^
+9 |   slot bad -> Reply<Integer> = Answer("wrong")
+  |               --------------   ^^^^^^^^^^^^^^^ this has type Reply<String>
+  |               |
+  |               expected because of this return type
+spec/error_serving_transition_reply_type.kex:12:5: [KEXET-0124]: Error, `early` declared to return Integer but returns String here
+   |
+12 |     return "wrong" if @count == 0
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

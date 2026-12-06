@@ -272,7 +272,7 @@ end
 # Functions on a type go in a `make` block, never inside the record. It is
 # not a class: `ada.label` is the function `label` called on `ada`.
 make User, implement: Describable do
-  let label = "${@name} <${@email}>"         # @name is this user's field; not: self.name
+  let label = "${@name} <${@email}>"         # @name is this user's field, never self.name
 
   # `This` is the type being made, User. `New` copies with a field changed.
   let promote -> This = New { admin?: true }

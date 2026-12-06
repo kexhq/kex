@@ -340,18 +340,19 @@ auto lowerProgram(
                     if (std::find(slots.begin(), slots.end(), fd->name) == slots.end()) {
                         slots.push_back(fd->name);
                     }
-                    for (const auto& clause : fd->clauses) {
-                        if (clause.returnAnnotation && *clause.returnAnnotation) {
-                            if (const auto* named =
-                                    std::get_if<ast::TypeName>(&(*clause.returnAnnotation)->kind);
-                                named && named->parts == std::vector<std::string>{"Void"}) {
-                                L.servingCastSlots.insert(fd->name);
-                            }
-                        }
+                    // An `async slot`: its sender does not wait.
+                    if (fd->isAsync) {
+                        L.servingCastSlots.insert(fd->name);
                     }
                 }
                 if (md.isServing && !fd->isSlot && fd->name == "upgrade") {
                     L.servingUpgradeTypes.insert(typeName);
+                }
+                if (md.isServing && fd->hook != ast::ServingHook::None) {
+                    // With its parameter count: `stopping` may take the cause.
+                    L.servingHookTypes[typeName].insert(
+                        fd->name + "/" +
+                        std::to_string(fd->clauses.empty() ? 0 : fd->clauses[0].params.size()));
                 }
                 definedFns.insert(fd->name);
                 // A make-block method is a definition like any other, so if it is
@@ -843,6 +844,15 @@ auto lowerProgram(
                     if (!node) {
                         return;
                     }
+                    const auto* savedServing = L.currentServing;
+                    L.currentServing = node->isServing ? node.get() : nullptr;
+                    struct RestoreServing {
+                        Lowering& lowering;
+                        const ast::MakeDef* saved;
+                        ~RestoreServing() {
+                            lowering.currentServing = saved;
+                        }
+                    } restoreServing{L, savedServing};
                     // A union target applies the block to every member, so the
                     // whole emission repeats once per name.
                     for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, *node)) {
@@ -1004,6 +1014,15 @@ auto lowerProgram(
                             if (!mk) {
                                 return;
                             }
+                            const auto* savedServing = L.currentServing;
+                            L.currentServing = mk->isServing ? mk : nullptr;
+                            struct RestoreServing {
+                                Lowering& lowering;
+                                const ast::MakeDef* saved;
+                                ~RestoreServing() {
+                                    lowering.currentServing = saved;
+                                }
+                            } restoreServing{L, savedServing};
                             for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, *mk)) {
                                 auto pushMethod = [&](const ast::FunctionDef* fd) {
                                     if (!fd) {
@@ -1898,6 +1917,9 @@ auto lowerProgram(
         if (L.servingUpgradeTypes.count(typeName)) {
             mod.servingUpgrades[owner].insert(typeName);
         }
+        if (auto hooks = L.servingHookTypes.find(typeName); hooks != L.servingHookTypes.end()) {
+            mod.servingHooks[owner][typeName] = hooks->second;
+        }
     }
     for (auto& [_, fn] : defaultFunctions) {
         FunClause fallback;
@@ -2415,6 +2437,16 @@ auto lowerModules(
     std::vector<Module> result;
     std::unordered_map<std::string, std::vector<FunDef>> moduleBuckets;
     std::vector<FunDef> globalFunctions;
+    // Each module's own free functions, by name and arity: a function of a
+    // top-level `make` with the same name and arity is no part of them.
+    std::set<std::tuple<std::string, std::string, int>> moduleFreeFunctions;
+    for (const auto& fn : flat.functions) {
+        // Named as it will be in its module: the routing below renames it.
+        if (const auto found = definitions.find(fn.name);
+            fn.isFreeFunction && found != definitions.end()) {
+            moduleFreeFunctions.emplace(found->second.path, found->second.sourceName, fn.arity);
+        }
+    }
     for (auto& fn : flat.functions) {
         auto found = definitions.find(fn.name);
         if (found == definitions.end() || topLevelServingSlots.count(fn.name)) {
@@ -2434,6 +2466,15 @@ auto lowerModules(
         // name — just in its own module rather than the bare-name winner's.
         if (!fn.declaringModule.empty() && fn.declaringModule != def.path) {
             moduleBuckets[fn.declaringModule].push_back(std::move(fn));
+            continue;
+        }
+        // A function of a top-level `make` that a module's free function of
+        // the same name and arity would claim stays here instead: `Watch.stop`
+        // and `Net.HTTP.stop(server)` both lower to `stop/2`, and are two
+        // functions, not one.
+        if (fn.declaringModule.empty() && !fn.isFreeFunction &&
+            moduleFreeFunctions.contains({def.path, fn.name, fn.arity})) {
+            globalFunctions.push_back(std::move(fn));
             continue;
         }
         fn.name = def.sourceName;
@@ -2522,6 +2563,7 @@ auto lowerModules(
     for (auto& module : stdlibModules) {
         module.servingSlots = result.front().servingSlots;
         module.servingUpgrades = result.front().servingUpgrades;
+        module.servingHooks = result.front().servingHooks;
         result.push_back(std::move(module));
     }
 

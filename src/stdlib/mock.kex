@@ -108,6 +108,25 @@ module Mock do
     onNow : Tick? = None
   end
 
+  # A stand-in for the +Process.Timers+ capability, for
+  # +with Process.Timers = Mock.Timers {} do ... end+. A server started inside
+  # the block schedules its +self.after(d)+ messages here instead of on the
+  # clock, and they wait until the test fires them: no sleeping, and no race.
+  #
+  #   with Process.Timers = Mock.Timers {} do
+  #     let limiter = Process.spawn(RateLimiter { limit: 2, remaining: 0 })
+  #     Mock.Timers {}.fireAll   # delivers the pending refill
+  #     assert(limiter.allowed?.or(false))
+  #   end
+  #
+  # The messages wait in a +Process.Shared+ store named +store+, so every
+  # process sees the same ones. Fired or not, they stay until +fireAll+ or
+  # +clear+.
+  record Timers do
+    # The name of the store the scheduled messages wait in.
+    store : String = "Mock.Timers"
+  end
+
   # A global stand-in for the filesystem: files a test declares here are what
   # the real +FS.File+ reads.
   #
@@ -461,6 +480,61 @@ module Mock do
     foul now() = match @onNow do
       Just(rule) => rule()
       None       => @at
+    end
+  end
+
+  make Timers, implement: Process.Timers do
+    # Keeps +delivery+ until the test fires it; +after+ is not waited for.
+    foul schedule(after: Integer, delivery: Delivery) -> Timer do
+      let pending = this.waiting
+      let id = pending.reduce(0) { |highest, (n, _)| n.max(highest) } + 1
+      this.keep(pending.push((id, delivery)))
+      Kex.Intrinsic.Process.mockTimer(id)
+    end
+
+    # Drops +timer+'s message if it has not been fired yet.
+    foul cancel(timer: Timer) -> Void do
+      let id : Integer = Kex.Intrinsic.Process.timerId(timer)
+      this.keep(this.waiting.reject { |(n, _)| n == id })
+    end
+  end
+
+  make Timers do
+    # Delivers every scheduled message now, oldest first, and returns how
+    # many it delivered. A message a delivery schedules in turn waits for the
+    # next +fireAll+.
+    #
+    # @return [Integer] the number delivered
+    #
+    # @example
+    #   Mock.Timers {}.fireAll   # => 1
+    foul fireAll -> Integer do
+      let pending = this.waiting
+      this.keep([])
+      pending.each { |(_, delivery)| Kex.Intrinsic.Process.deliver(delivery) }
+      pending.length
+    end
+
+    # Returns how many scheduled messages are waiting.
+    #
+    # @return [Integer] the number waiting
+    foul pending -> Integer = this.waiting.length
+
+    # Drops every waiting message.
+    #
+    # @return [Void]
+    foul clear -> Void = this.keep([])
+
+    private do
+      foul waiting -> [(Integer, Delivery)] do
+        let store : Process.Shared<[(Integer, Delivery)]> = Process.Shared.named(@store)
+        store.get.or([])
+      end
+
+      foul keep(pending: [(Integer, Delivery)]) -> Void do
+        let store : Process.Shared<[(Integer, Delivery)]> = Process.Shared.named(@store)
+        store.put(pending)
+      end
     end
   end
 end

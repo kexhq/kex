@@ -50,9 +50,9 @@ record Counter do
 end
 
 serving Counter do
-  slot add(x: Integer) -> Reply<Integer> do
+  slot add(x: Integer) -> Integer do
     new.n = @n + x
-    return { new, reply: new.n }
+    new.n
   end
 end
 )KEX";

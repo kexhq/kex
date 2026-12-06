@@ -1,4 +1,4 @@
-spec/error_constructor_named_like_type.kex:11:1: [KEXET-0001]: Error, type mismatch: expected NetErrorKind, got Kex.Backend
+spec/error_constructor_named_like_type.kex:11:1: [KEXET-0001]: Error, type mismatch: expected Net.NetErrorKind, got Kex.Backend
    |
 11 | let kind = Kex.BACKEND
    | ^^^^^^^^^^^^^^^^^^^^^^

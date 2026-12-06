@@ -1,0 +1,162 @@
+module Net.Socket
+
+# Stand-ins for the socket capabilities, for testing how code handles a
+# failure.
+#
+# They are +Net.Socket.Mock+, beside the capabilities they replace, not
+# part of +Mock+ in mock.kex.
+module Mock do
+  # A stand-in for the +Net.Socket.TCP+ capability.
+  #
+  # Every function that would open a connection or listener returns
+  # +failure+ when it is set, so a test can force a refused connection or a
+  # timeout. Otherwise they, and every function on a connection, return a
+  # +MockEmpty+ error. The mock cannot make a working connection; test that
+  # path against a loopback listener (see +spec/net_socket_text_beam.kex+).
+  #
+  #   with Net.Socket.TCP = Mock.TCP {} do
+  #     TCP.connectTo("127.0.0.1:9")
+  #   end
+  record TCP do
+    failure : NetError? = None
+  end
+
+  # A stand-in for the +Net.Socket.UDP+ capability. It fails the same way as
+  # +Mock.TCP+: with +failure+ when it is set, and with +MockEmpty+
+  # otherwise.
+  #
+  #   with Net.Socket.UDP = Mock.UDP {} do
+  #     UDP.bindTo("127.0.0.1:0")
+  #   end
+  record UDP do
+    failure : NetError? = None
+  end
+
+  # A stand-in for the +Net.Socket.Unix+ capability. It fails the same way as
+  # +Mock.TCP+: with +failure+ when it is set, and with +MockEmpty+
+  # otherwise.
+  #
+  #   with Net.Socket.Unix = Mock.Unix {} do
+  #     Unix.connectTo("/tmp/app.sock")
+  #   end
+  record Unix do
+    failure : NetError? = None
+  end
+
+  # A stand-in for the +Net.Socket.TLS+ capability. It fails the same way as
+  # +Mock.TCP+: with +failure+ when it is set, and with +MockEmpty+
+  # otherwise.
+  #
+  #   with Net.Socket.TLS = Mock.TLS {} do
+  #     TLS.connect(endpoint, config)
+  #   end
+  record TLS do
+    failure : NetError? = None
+  end
+
+  make TCP, implement: Net.Socket.TCP do
+    foul connect(endpoint) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connect(endpoint, options) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connectTo(address) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connectTo(address, block) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul listen(endpoint) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul listen(endpoint, options) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul bind(address) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul bind(address, block) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul accept(listener) = refusing(@failure, Net.TCP, "TCP refused to accept")
+    foul accept(listener, timeout) = refusing(@failure, Net.TCP, "TCP refused to accept")
+    foul sendAll(connection, data) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul put(connection, content) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul write(connection, content) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul writeLine(connection, content) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul print(connection, content) = ()
+    foul printLine(connection, content) = ()
+    foul readLine(connection) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul receiveChunk(connection, limit) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul receiveChunk(connection, limit, timeout) do
+      refusing(@failure, Net.TCP, "TCP has no connection")
+    end
+    foul receiveExactly(connection, count) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul receiveExactly(connection, count, timeout) do
+      refusing(@failure, Net.TCP, "TCP has no connection")
+    end
+    foul receiveUntil(connection, delimiter, limit) do
+      refusing(@failure, Net.TCP, "TCP has no connection")
+    end
+    foul receiveUntil(connection, delimiter, limit, timeout) do
+      refusing(@failure, Net.TCP, "TCP has no connection")
+    end
+    foul receiveLine(connection, limit) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul receiveLine(connection, limit, timeout) do
+      refusing(@failure, Net.TCP, "TCP has no connection")
+    end
+    foul shutdownWrite(connection) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul closed?(handle) = true
+    foul localAddress(handle) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul peerAddress(connection) = refusing(@failure, Net.TCP, "TCP has no connection")
+  end
+
+  make UDP, implement: Net.Socket.UDP do
+    foul bind(endpoint) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bind(endpoint, options) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bindTo(address) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bindTo(address, block) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul sendTo(socket, endpoint, data) = refusing(@failure, Net.UDP, "UDP has no socket")
+    foul receiveFrom(socket, limit) = refusing(@failure, Net.UDP, "UDP has no socket")
+    foul closed?(socket) = true
+    foul localAddress(socket) = refusing(@failure, Net.UDP, "UDP has no socket")
+    foul joinMulticast(socket, group, interface) do
+      refusing(@failure, Net.UDP, "UDP has no socket")
+    end
+    foul leaveMulticast(socket, group, interface) do
+      refusing(@failure, Net.UDP, "UDP has no socket")
+    end
+  end
+
+  make Unix, implement: Net.Socket.Unix do
+    foul connect(address) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul connect(address, options) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul listen(address) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul listen(address, options) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul connectTo(path) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul connectTo(path, block) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul bind(path) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul bind(path, block) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul accept(listener) = refusing(@failure, Net.Unix, "Unix refused to accept")
+    foul sendAll(connection, data) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul put(connection, content) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul write(connection, content) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul writeLine(connection, content) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul print(connection, content) = ()
+    foul printLine(connection, content) = ()
+    foul readLine(connection) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul receiveChunk(connection, limit) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul receiveExactly(connection, count) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul receiveUntil(connection, delimiter, limit) do
+      refusing(@failure, Net.Unix, "Unix has no connection")
+    end
+    foul receiveLine(connection, limit) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul shutdownWrite(connection) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul closed?(handle) = true
+  end
+
+  make TLS, implement: Net.Socket.TLS do
+    foul connect(endpoint, config) = refusing(@failure, Net.TLS, "TLS refused to connect")
+    foul sendAll(connection, data) = refusing(@failure, Net.TLS, "TLS has no connection")
+    foul put(connection, content) = refusing(@failure, Net.TLS, "TLS has no connection")
+    foul write(connection, content) = refusing(@failure, Net.TLS, "TLS has no connection")
+    foul writeLine(connection, content) = refusing(@failure, Net.TLS, "TLS has no connection")
+    foul print(connection, content) = ()
+    foul printLine(connection, content) = ()
+    foul receiveChunk(connection, limit) = refusing(@failure, Net.TLS, "TLS has no connection")
+    foul closed?(connection) = true
+  end
+end
+
+private do
+  # Returns +failure+ as an error when a test set one, and a +MockEmpty+
+  # error otherwise.
+  foul refusing(failure, operation, what) do
+    Error(failure.or(NetError { kind: Net.MockEmpty, operation: operation, message: what }))
+  end
+end

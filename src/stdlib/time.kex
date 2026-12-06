@@ -39,8 +39,8 @@ using Errorable
 #
 # +Date+ and +Weekday+ are in date.kex, +DateTime+ in date_time.kex, +Period+
 # in period.kex, +Duration+'s functions in duration.kex and pattern
-# formatting in date_format.kex. This file has +Time+, the clock,
-# +TimeError+, and the calendar arithmetic the others use.
+# formatting in date_format.kex. This file has +Time+, the clock and
+# +TimeError+, with the ISO 8601 offset and field readers the others use.
 
 # The error for a date or time field out of range, or for text that is not
 # a date or time.
@@ -159,7 +159,7 @@ let parse(text: String) -> Result<Time, TimeError> do
   return Error(InvalidFormat(text)) if secondParts.count > 2
   let second = Time.fixedDigitsIn(secondParts.at(0).or(""), 2, text).try
   let fraction = secondParts.at(1)
-  let nanosecond = fraction.set? then Time.parseFraction(fraction.or(""), text).try else 0
+  let nanosecond = fraction.set? then parseFraction(fraction.or(""), text).try else 0
   return Time.of(hour, minute, second, nanosecond)
 end
 
@@ -256,11 +256,10 @@ foul momentAt(nanos: Integer) -> DateTime do
   let zone = Kex.Intrinsic.Time.localOffset(epochSeconds)
   let minutes = zone < 0 then 0 - (0 - zone) / 60 else zone / 60
   let offset = (minutes * 60).second
-  return Time.withNanosecond(DateTime.fromEpochSeconds(epochSeconds, offset), nanos - epochSeconds * 1000000000)
+  let moment = DateTime.fromEpochSeconds(epochSeconds, offset)
+  let time = Time.fromSecondsSinceMidnight(moment.time.secondsSinceMidnight, nanos - epochSeconds * 1000000000)
+  return DateTime { date: moment.date, time: time, offset: offset }
 end
-
-# The functions below are public because the make blocks at file level call
-# them, and they are useful on their own too.
 
 # Returns +true+ when +year+ is a leap year in the proleptic Gregorian
 # calendar.
@@ -294,148 +293,17 @@ end
 #   Time.daysInMonth(2026, 13)  # => Error(InvalidDate(2026, 13, 1))
 let daysInMonth(year: Integer, month: Integer) -> Result<Integer, TimeError> do
   return Error(InvalidDate(year, month, 1)) if month < 1 || month > 12
-  return Ok(Time.daysInValidMonth(year, month))
+  return Ok(Date { year: year, month: month, day: 1 }.daysInMonth)
 end
-
-# Returns the number of days in a month that is known to be 1 through 12.
-#
-# Use +daysInMonth+ for a month from outside the program.
-#
-# @param year [Integer] the calendar year
-# @param month [Integer] the month, which must be 1 through 12
-# @return [Integer] the number of days
-#
-# @example
-#   Time.daysInValidMonth(2024, 2)   # => 29
-let daysInValidMonth(year: Integer, month: Integer) -> Integer do
-  return 31 if month == 1 || month == 3 || month == 5 || month == 7
-  return 31 if month == 8 || month == 10 || month == 12
-  return 30 if month == 4 || month == 6 || month == 9 || month == 11
-  return 29 if Time.leapYear?(year)
-  return 28
-end
-
-# Returns the number of days from 1970-01-01 to a calendar date, negative
-# for earlier dates.
-#
-# It uses Howard Hinnant's algorithms, which are exact across the whole
-# proleptic Gregorian calendar.
-#
-# @param year [Integer] the calendar year
-# @param month [Integer] the month, 1 through 12
-# @param day [Integer] the day of the month
-# @return [Integer] days since the Unix epoch
-#
-# @example
-#   Time.daysFromCivil(1970, 1, 1)   # => 0
-#   Time.daysFromCivil(2026, 7, 30)  # => 20664
-let daysFromCivil(year: Integer, month: Integer, day: Integer) -> Integer do
-  let y = month <= 2 then year - 1 else year
-  let era = y < 0 then (y - 399) / 400 else y / 400
-  let yoe = y - era * 400
-  let mp = month > 2 then month - 3 else month + 9
-  let doy = (153 * mp + 2) / 5 + day - 1
-  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-  return era * 146097 + doe - 719468
-end
-
-# Returns the date a number of days after 1970-01-01; the inverse of
-# +daysFromCivil+.
-#
-# @param epochDay [Integer] days since the Unix epoch
-# @return [Date] the calendar date
-#
-# @example
-#   Time.civilFromDays(0).iso       # => "1970-01-01"
-#   Time.civilFromDays(20664).iso   # => "2026-07-30"
-let civilFromDays(epochDay: Integer) -> Date do
-  let z = epochDay + 719468
-  let era = z < 0 then (z - 146096) / 146097 else z / 146097
-  let doe = z - era * 146097
-  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-  let y = yoe + era * 400
-  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-  let mp = (5 * doy + 2) / 153
-  let day = doy - (153 * mp + 2) / 5 + 1
-  let month = mp < 10 then mp + 3 else mp - 9
-  let year = month <= 2 then y + 1 else y
-  return Date { year: year, month: month, day: day }
-end
-
-# Returns the weekday of the date a number of days after 1970-01-01.
-#
-# @param epochDay [Integer] days since the Unix epoch
-# @return [Weekday] the day of the week
-#
-# @example
-#   Time.weekdayFromEpochDay(0)   # => Weekday.Thursday   (1970-01-01 was a Thursday)
-let weekdayFromEpochDay(epochDay: Integer) -> Weekday do
-  let index = (epochDay + 3).modulo(7)
-  return Weekday.Monday if index == 0
-  return Weekday.Tuesday if index == 1
-  return Weekday.Wednesday if index == 2
-  return Weekday.Thursday if index == 3
-  return Weekday.Friday if index == 4
-  return Weekday.Saturday if index == 5
-  return Weekday.Sunday
-end
-
-# Returns the ISO number of a weekday: 1 for Monday through 7 for Sunday.
-#
-# +weekday.number+ reads better.
-#
-# @param weekday [Weekday] the day of the week
-# @return [Integer] its ISO number, 1 through 7
-#
-# @example
-#   Time.weekdayNumber(Weekday.Monday)   # => 1
-let weekdayNumber(weekday: Weekday) -> Integer do
-  match weekday do
-    Date.Weekday.Monday => return 1
-    Date.Weekday.Tuesday => return 2
-    Date.Weekday.Wednesday => return 3
-    Date.Weekday.Thursday => return 4
-    Date.Weekday.Friday => return 5
-    Date.Weekday.Saturday => return 6
-    Date.Weekday.Sunday => return 7
-  end
-end
-
-# Returns the English name of a weekday.
-#
-# +weekday.name+ reads better.
-#
-# @param weekday [Weekday] the day of the week
-# @return [String] its English name
-#
-# @example
-#   Time.weekdayName(Weekday.Sunday)   # => "Sunday"
-let weekdayName(weekday: Weekday) -> String do
-  match weekday do
-    Date.Weekday.Monday => return "Monday"
-    Date.Weekday.Tuesday => return "Tuesday"
-    Date.Weekday.Wednesday => return "Wednesday"
-    Date.Weekday.Thursday => return "Thursday"
-    Date.Weekday.Friday => return "Friday"
-    Date.Weekday.Saturday => return "Saturday"
-    Date.Weekday.Sunday => return "Sunday"
-  end
-end
-
-let formatDate(value: Date) -> String = "${Time.padYear(value.year)}-${Time.pad2(value.month)}-${Time.pad2(value.day)}"
-
-let formatDateTime(value: DateTime) -> String = "${Time.formatDate(value.date)}T${Time.formatTime(value.time)}${Time.formatOffset(value.offset)}"
-
-let formatTime(value: Time) -> String = "${Time.pad2(value.hour)}:${Time.pad2(value.minute)}:${Time.pad2(value.second)}${Time.formatFraction(value.nanosecond)}"
 
 # Formats a fraction of a second for ISO 8601 output: 3, 6 or 9 digits,
 # whichever is the shortest that loses nothing, with a leading +.+. A
 # fraction of 0 gives +""+, so +14:03:00+ has no fraction.
 let formatFraction(nanosecond: Integer) -> String do
   return "" if nanosecond == 0
-  return ".${Time.padTo(nanosecond / 1000000, 3)}" if nanosecond.dividesBy?(1000000)
-  return ".${Time.padTo(nanosecond / 1000, 6)}" if nanosecond.dividesBy?(1000)
-  return ".${Time.padTo(nanosecond, 9)}"
+  return ".${padTo(nanosecond / 1000000, 3)}" if nanosecond.dividesBy?(1000000)
+  return ".${padTo(nanosecond / 1000, 6)}" if nanosecond.dividesBy?(1000)
+  return ".${padTo(nanosecond, 9)}"
 end
 
 # Formats an offset from UTC as ISO 8601 +±HH:MM+, or +Z+ for UTC.
@@ -444,48 +312,14 @@ let formatOffset(offset: Duration) -> String do
   return "Z" if total == 0
   let sign = total < 0 then "-" else "+"
   let magnitude = total < 0 then 0 - total else total
-  return "${sign}${Time.pad2(magnitude / 3600)}:${Time.pad2(magnitude.modulo(3600) / 60)}"
-end
-
-
-let withNanosecond(moment: DateTime, nanosecond: Integer) -> DateTime do
-  let time = Time {
-    hour: moment.time.hour,
-    minute: moment.time.minute,
-    second: moment.time.second,
-    nanosecond: nanosecond
-  }
-  return DateTime { date: moment.date, time: time, offset: moment.offset }
-end
-
-let pad2(value: Integer) -> String do
-  return "0${value}" if value < 10
-  return "${value}"
-end
-
-# Pads +value+ with leading zeros to +width+ digits. A wider value is left
-# as it is, not cut.
-let padTo(value: Integer, width: Integer) -> String do
-  var text = "${value}"
-  while text.count < width do
-    text = "0${text}"
-  end
-  return text
-end
-
-# Formats a year with at least four digits, as ISO 8601 does: a negative
-# year (year 0 is 1 BC) is a minus sign and four digits, so -5 is +-0005+.
-# A wider year is written as it is.
-let padYear(value: Integer) -> String do
-  return "-${Time.padTo(value.abs, 4)}" if value < 0
-  return Time.padTo(value, 4)
+  return "${sign}${pad2(magnitude / 3600)}:${pad2(magnitude.modulo(3600) / 60)}"
 end
 
 # Reads +fragment+ as ASCII digits. On failure, the error names +whole+,
 # the full input: +Time.parse("2:03 pm")+ should report "2:03 pm", not
 # "03 pm".
 let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
-  match Time.digitsToInteger(fragment) do
+  match digitsToInteger(fragment) do
     Ok(value) => return Ok(value)
     Error(_) => return Error(InvalidFormat(whole))
   end
@@ -497,42 +331,6 @@ let fixedDigitsIn(fragment: String, width: Integer, whole: String) -> Result<Int
   return Error(InvalidFormat(whole)) if fragment.count != width
   return Time.digitsIn(fragment, whole)
 end
-
-# Reads text of ASCII digits only. Unlike +Integer.parse+, it rejects a
-# sign, which has no place inside an ISO 8601 field.
-let digitsToInteger(text: String) -> Result<Integer, TimeError> do
-  return Error(InvalidFormat(text)) if text.empty? || text.chars.any? { |c| !c.in?('0'..'9') }
-  match Integer.parse(text) do
-    Ok(value) => return Ok(value)
-    Error(_) => return Error(InvalidFormat(text))
-  end
-end
-
-# Reads the digits after a decimal point as nanoseconds: "5" is 500000000.
-# Empty text, or more than nine digits, is an +InvalidFormat+ error.
-let parseFraction(text: String, whole: String) -> Result<Integer, TimeError> do
-  return Error(InvalidFormat(whole)) if text.empty? || text.count > 9
-  var digits = text
-  while digits.count < 9 do
-    digits = "${digits}0"
-  end
-  return Time.digitsIn(digits, whole)
-end
-
-# Splits text such as "14:03:00+02:00" into the time and the offset. With
-# no offset, the offset part is "Z", for UTC.
-let splitOffset(text: String) -> [String] do
-  # Only the final "Z" is the designator: "...00ZZ" leaves "...00Z" to fail
-  # as a time rather than quietly dropping the extra one.
-  return [text.take(text.count - 1), "Z"] if text.endsWith?("Z")
-  let plus = text.split("+")
-  return [plus.at(0).or(""), "+${plus.at(1).or("")}"] if plus.count == 2
-  # The date half is already gone, so any "-" left here starts the offset.
-  let minus = text.split("-")
-  return [minus.at(0).or(""), "-${minus.at(1).or("")}"] if minus.count == 2
-  return [text, "Z"]
-end
-
 
 make Time, implement: Inspectable, Showable, Comparable do
   # Renders the time structurally, for debugging output.
@@ -663,7 +461,7 @@ make Time, implement: Inspectable, Showable, Comparable do
   # @example
   #   Time.of(14, 3, 0).try.iso              # => "14:03:00"
   #   Time.of(14, 3, 0, 123456789).try.iso   # => "14:03:00.123456789"
-  let iso -> String = Time.formatTime(this)
+  let iso -> String = formatTime(this)
 
   # Compares this time of day with +other+, nanoseconds included.
   #
@@ -730,5 +528,32 @@ make Time do
   #   Time.of(14, 3, 0).try.to(String, Date.format`h:mm a`)    # => Just("2:03 PM")
   let to(String, format: DateFormat) -> String? do
     return DateFormat.renderParts(format, None, Just(this), None, DateFormat.ENGLISH_NAMES)
+  end
+end
+
+private do
+  let formatTime(value: Time) -> String = "${pad2(value.hour)}:${pad2(value.minute)}:${pad2(value.second)}${Time.formatFraction(value.nanosecond)}"
+
+  let pad2(value: Integer) -> String = padTo(value, 2)
+
+  # Pads +value+ with leading zeros to +width+ digits. A wider value is left
+  # as it is, not cut.
+  let padTo(value: Integer, width: Integer) -> String = "${value}".padLeft(width, "0")
+
+  # Reads text of ASCII digits only. Unlike +Integer.parse+, it rejects a
+  # sign, which has no place inside an ISO 8601 field.
+  let digitsToInteger(text: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(text)) if text.empty? || text.chars.any? { |c| !c.in?('0'..'9') }
+    match Integer.parse(text) do
+      Ok(value) => return Ok(value)
+      Error(_) => return Error(InvalidFormat(text))
+    end
+  end
+
+  # Reads the digits after a decimal point as nanoseconds: "5" is 500000000.
+  # Empty text, or more than nine digits, is an +InvalidFormat+ error.
+  let parseFraction(text: String, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if text.empty? || text.count > 9
+    return Time.digitsIn(text.padRight(9, "0"), whole)
   end
 end

@@ -13,6 +13,7 @@
 #include "../common/well_known.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/discovery.hxx"
+#include "../module/parts.hxx"
 #include "../module/resolver.hxx"
 #include "../parser/parser.hxx"
 #include "../semantic/analyzer.hxx"
@@ -339,6 +340,20 @@ auto loadDependencies(
                       const std::optional<std::unordered_set<std::string>>& seedModules,
                       const std::string* source, const std::string& from) {
             auto modules = collectUsingModules(prog);
+            // A module split over a directory (net/socket/*.kex, each `module
+            // Net.Socket`) builds with its parts, as the walker loads them.
+            if (!from.empty()) {
+                for (const auto& item : prog.items) {
+                    const auto* header = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item);
+                    if (header && *header && (*header)->fileModule) {
+                        auto parts = kex::module::partModuleNames((*header)->name, from);
+                        modules.insert(modules.end(), parts.begin(), parts.end());
+                    }
+                    if (header && *header) {
+                        break;
+                    }
+                }
+            }
             if (seedModules) {
                 modules.insert(modules.end(), seedModules->begin(), seedModules->end());
             }

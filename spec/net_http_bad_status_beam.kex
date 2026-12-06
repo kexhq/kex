@@ -1,0 +1,55 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A handler that returns a status HTTP cannot carry (outside 100..599) makes
+# the server answer 500 Internal Server Error instead of dropping the
+# connection. The connection stays usable afterwards.
+
+using Net.HTTP
+using Net.Socket
+
+foul tooHigh(
+  _request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.empty(999)
+
+foul tooLow(
+  _request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.text(42, "too low")
+
+foul negative(
+  _request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.empty(-5)
+
+foul pong(
+  _request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.text(200, "pong")
+
+foul statusOf(client: Client, url: String) -> Result<Integer, Net.NetError> do
+  return Ok(client.request("GET", url, Headers.empty, Binary.empty).try.status.code)
+end
+
+main do
+  let router = Router.build
+    .get("/high", ~tooHigh)
+    .get("/low", ~tooLow)
+    .get("/negative", ~negative)
+    .get("/ping", ~pong)
+  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
+  let server = Server.start(endpoint, router).try
+  let base = "http://127.0.0.1:${server.localAddress.port.value}"
+  let client = Client.open().try
+
+  IO.printLine(statusOf(client, "${base}/high").try)
+  IO.printLine(statusOf(client, "${base}/low").try)
+  IO.printLine(statusOf(client, "${base}/negative").try)
+
+  let after = client.request("GET", "${base}/ping", Headers.empty, Binary.empty).try
+  IO.printLine(after.status.code)
+  IO.printLine(after.body.to(String).try)
+
+  client.close.try
+  server.stop.try
+end

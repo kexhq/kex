@@ -1,4 +1,5 @@
 #include "../evaluator.hxx"
+#include "../../common/well_known.hxx"
 #include "lazy.hxx"
 #include <algorithm>
 #include <functional>
@@ -740,14 +741,18 @@ auto Evaluator::registerListBuiltins() -> void {
             return Value::list({});
         }
 
-        // 2-arg form: sort(list, comparator) where comparator(a,b) -> Bool
+        // 2-arg form: sort(list, comparator), where comparator(a, b) answers
+        // an Ordering, as `compare` does. `a` goes first when it is Less.
         if (args.size() >= 2) {
             auto* fn = std::get_if<FunctionValue>(&args[1]->data);
             if (fn && fn->native) {
                 auto cmp = fn->native;
                 std::stable_sort(
-                    elems.begin(), elems.end(),
-                    [&cmp](const ValuePtr& a, const ValuePtr& b) { return cmp({a, b})->isTrue(); });
+                    elems.begin(), elems.end(), [&cmp](const ValuePtr& a, const ValuePtr& b) {
+                        auto r = cmp({a, b});
+                        auto* var = std::get_if<VariantValue>(&r->data);
+                        return var && var->tag == names::kOrderingLess;
+                    });
                 return Value::list(std::move(elems));
             }
         }
