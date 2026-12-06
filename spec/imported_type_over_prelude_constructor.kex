@@ -1,0 +1,30 @@
+# A type a `using` brings in by name is that type where a type goes as a
+# value, even when the prelude has a constructor of the same spelling:
+# `Answer` here is the record, not `Reply`'s `Answer` (kexhq/kex#1023 added
+# that one, and an application's `Answer` record stopped type-checking).
+
+module Models.Answer do
+  record Answer do
+    text : String = ""
+  end
+end
+
+module Models.Signal do
+  record Done do
+    at : Integer = 0
+  end
+end
+
+using Models.Answer, only: [Answer]
+using Models.Signal, only: [Done]
+
+let none(kind: Type<T>) -> [T] = []
+
+let answers() -> [Answer] = none(Answer)
+
+let finished() -> [Done] = none(Done)
+
+main do
+  IO.printLine(answers().length)
+  IO.printLine(finished().length)
+end

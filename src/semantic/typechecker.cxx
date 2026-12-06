@@ -9528,6 +9528,52 @@ auto TypeChecker::constructorArityInScope(const std::string& name) -> std::optio
     return std::nullopt;
 }
 
+auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> TypePtr {
+    const bool preludeConstructor =
+        m_importedInterfaces &&
+        std::any_of(
+            m_importedInterfaces->adts.begin(), m_importedInterfaces->adts.end(),
+            [&](const ImportedADT& adt) {
+                return adt.module.empty() &&
+                       std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
+                           adt.constructors.end();
+            });
+    if (!preludeConstructor) {
+        return nullptr;
+    }
+    if (const auto declared = m_constructorResult.find(name);
+        declared != m_constructorResult.end() && declared->second.declaredHere) {
+        return nullptr;
+    }
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (constructors.contains(name) &&
+            (withinModule(module) || moduleMemberImported(module, name))) {
+            return nullptr;
+        }
+    }
+    const auto suffix = "." + name;
+    const auto inScope = [&](const std::string& qualified) {
+        if (!qualified.ends_with(suffix) || qualified.starts_with("<prelude>")) {
+            return false;
+        }
+        const auto module = qualified.substr(0, qualified.size() - suffix.size());
+        return withinModule(module) || moduleMemberImported(module, name);
+    };
+    for (const auto& [qualified, _] : m_recordFields) {
+        if (inScope(qualified)) {
+            return Type::named(qualified);
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [qualified, _] : m_importedInterfaces->recordFields) {
+            if (inScope(qualified)) {
+                return Type::named(qualified);
+            }
+        }
+    }
+    return nullptr;
+}
+
 auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
     if (auto constructed = constructorResultType(name, {});
         constructed && m_nullaryConstructors.contains(name)) {
