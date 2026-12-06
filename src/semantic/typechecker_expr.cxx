@@ -5728,7 +5728,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
         const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named) {
+        if (!named || named->shadowsPrelude) {
             return nullptr;
         }
         const auto last = named->name.substr(named->name.rfind('.') + 1);

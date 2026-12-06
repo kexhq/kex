@@ -5359,7 +5359,11 @@ auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> Typ
         const auto last = dot == std::string::npos ? named->name : named->name.substr(dot + 1);
         // Distinct types are nominal: `distinct type Meters = Integer` must
         // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
-        if (!m_distinctTypes.count(resolveDistinctName(last)) &&
+        // The program's own type of a prelude alias's name (`type
+        // NumberParseError = Bad(String)` beside the prelude's `type
+        // NumberParseError<T> = NumberParseError.NumberParseError<T>`) is
+        // not that alias: expanding it made the two one type.
+        if (!named->shadowsPrelude && !m_distinctTypes.count(resolveDistinctName(last)) &&
             !m_recordFields.count(named->name)) {
             if (auto alias = m_typeAliases.find(last); alias != m_typeAliases.end()) {
                 return expandTypeAliases(
