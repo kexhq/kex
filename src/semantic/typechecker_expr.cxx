@@ -2343,32 +2343,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (writtenPath && !node.method.empty() && kex::startsUppercase(node.method) &&
                     !namesType(*writtenPath + "." + node.method) && namesType(*writtenPath) &&
                     !namesModule(*writtenPath) && (!importedPath || !namesModule(*importedPath))) {
-                    const auto& typePath = *writtenPath;
-                    const auto declares = [&](const std::string& key) {
-                        const auto variants = m_adtVariants.find(key);
-                        return variants != m_adtVariants.end() &&
-                               std::find(
-                                   variants->second.begin(), variants->second.end(), node.method) !=
-                                   variants->second.end();
-                    };
-                    const auto owners = m_constructorOwners.find(node.method);
-                    const bool ownConstructor = declares(typePath) ||
-                                                declares(kex::mangle::memberOf(typePath)) ||
-                                                (owners != m_constructorOwners.end() &&
-                                                 std::any_of(
-                                                     owners->second.begin(), owners->second.end(),
-                                                     [&](const ConstructorOwner& owner) {
-                                                         return owner.adt == typePath ||
-                                                                owner.adt.ends_with("." + typePath);
-                                                     }));
-                    if (ownConstructor) {
-                        const auto dot = typePath.rfind('.');
-                        const auto written = dot == std::string::npos
-                                                 ? node.method
-                                                 : typePath.substr(0, dot) + "." + node.method;
+                    if (const auto written = constructorThroughType(*writtenPath, node.method)) {
                         error(
                             diag::Code::ConstructorThroughType, expr.location,
-                            {{"name", node.method}, {"type", typePath}, {"written", written}});
+                            {{"name", node.method}, {"type", *writtenPath}, {"written", *written}});
                         for (const auto& a : node.args) {
                             if (a) {
                                 inferExpr(*a);

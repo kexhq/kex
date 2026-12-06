@@ -329,6 +329,17 @@ struct Lowering {
     auto structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr;
 
     auto runtimeError(const std::string& msg) -> ExprPtr;
+    // `file:line:col: ` for the expression being lowered, which a fault raised
+    // there starts with; "" in the stdlib's own source, whose faults name the
+    // place of the program's call that led there instead (locateLibraryCall).
+    auto faultPrefix() const -> std::string;
+    // Whether the expression at `at` is the program's, not the stdlib's.
+    auto lowersProgramSource(const SourceLocation* at) const -> bool;
+    // `lowered`, the lowering of a call the program wrote at `at` (a function
+    // call, a tagged literal, a type's operator), with the call it ends in
+    // marked with that place when it leads into library code
+    // (Call::faultSite).
+    auto locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> ExprPtr;
 
     // `overloadKey` spells the parameter types of the overload the checker
     // selected (`String`), so a stand-in's same-arity overloads each have a

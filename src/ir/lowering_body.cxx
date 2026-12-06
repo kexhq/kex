@@ -433,11 +433,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
             if (immutableBindings.count(id->name)) {
                 auto err = std::make_unique<Expr>();
-                std::string loc;
-                if (currentLoc) {
-                    loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) +
-                          ":" + std::to_string(currentLoc->column) + ": ";
-                }
+                const auto loc = faultPrefix();
                 err->node = Call{
                     "erlang", "error", 1,
                     one(lit(

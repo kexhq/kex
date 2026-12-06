@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 2;
+constexpr int64_t kFormat = 3;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);
@@ -95,10 +95,11 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
             } else if constexpr (std::is_same_v<T, Call>) {
                 return Term::tuple(
                     {Term::atom("call"), str(n.module), str(n.name), integer(n.arity),
-                     exprs(n.args), boolean(n.tail)});
+                     exprs(n.args), boolean(n.tail), str(n.faultSite)});
             } else if constexpr (std::is_same_v<T, CallIndirect>) {
                 return Term::tuple(
-                    {Term::atom("apply"), encodeExpr(n.callee), exprs(n.args), boolean(n.tail)});
+                    {Term::atom("apply"), encodeExpr(n.callee), exprs(n.args), boolean(n.tail),
+                     str(n.faultSite)});
             } else if constexpr (std::is_same_v<T, Let>) {
                 return Term::tuple(
                     {Term::atom("let"), str(n.name), encodeExpr(n.value), encodeExpr(n.body)});
@@ -267,11 +268,11 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
     } else if (kind == "op") {
         e->node = Intrinsic{static_cast<Op>(at(f, 1)->asInt()), decodeExprs(at(f, 2))};
     } else if (kind == "call") {
-        e->node = Call{
-            text(at(f, 1)), text(at(f, 2)), static_cast<int>(at(f, 3)->asInt()),
-            decodeExprs(at(f, 4)), flag(at(f, 5))};
+        e->node = Call{text(at(f, 1)),        text(at(f, 2)), static_cast<int>(at(f, 3)->asInt()),
+                       decodeExprs(at(f, 4)), flag(at(f, 5)), text(at(f, 6))};
     } else if (kind == "apply") {
-        e->node = CallIndirect{decodeExpr(at(f, 1)), decodeExprs(at(f, 2)), flag(at(f, 3))};
+        e->node = CallIndirect{
+            decodeExpr(at(f, 1)), decodeExprs(at(f, 2)), flag(at(f, 3)), text(at(f, 4))};
     } else if (kind == "let") {
         e->node = Let{text(at(f, 1)), decodeExpr(at(f, 2)), decodeExpr(at(f, 3))};
     } else if (kind == "seq") {

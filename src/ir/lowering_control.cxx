@@ -585,11 +585,7 @@ auto Lowering::lowerLoopBodyFrom(
     if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
             if (immutableBindings.count(id->name)) {
-                std::string loc;
-                if (currentLoc) {
-                    loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) +
-                          ":" + std::to_string(currentLoc->column) + ": ";
-                }
+                const auto loc = faultPrefix();
                 auto ex = std::make_unique<Expr>();
                 ex->node = Call{
                     "erlang", "error", 1,

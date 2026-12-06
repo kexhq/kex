@@ -64,12 +64,22 @@ private:
     ValuePtr m_error;
 };
 
+// A fault the program ran into, saying where: `file:line:col: runtime error:
+// <message>`. One raised inside the stdlib names no place (`runtime error:
+// <message>`): a stdlib path tells the program nothing. Like a library
+// function's fault (`Math.sqrt: undefined result (NaN)`), it is given the
+// place of the call in the program that led to it (Evaluator::locatedFault).
 class RuntimeError : public ProgramError {
 public:
-    RuntimeError(const std::string& msg, SourceLocation loc)
-        : ProgramError(
-              std::string(loc.file) + ":" + std::to_string(loc.line) + ":" +
-              std::to_string(loc.column) + ": runtime error: " + msg) {}
+    RuntimeError(const std::string& msg, SourceLocation loc);
+    // Whether the text names a place in the program.
+    auto located() const -> bool {
+        return m_located;
+    }
+
+private:
+    RuntimeError(const std::string& msg, SourceLocation loc, bool located);
+    bool m_located;
 };
 
 class EvaluationTimeout : public ProgramError {
@@ -393,6 +403,8 @@ private:
 
     // Expressions
     auto eval(const ast::Expr& expr) -> ValuePtr;
+    // `expr` itself, which eval wraps.
+    auto evalNode(const ast::Expr& expr) -> ValuePtr;
     auto evalBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr;
     // +body+ in a scope of its own, popped however it leaves: a `let` made
     // there ends with it, and may shadow an outer name without replacing it
@@ -498,6 +510,10 @@ private:
     };
     auto faultScope() const -> FaultScope;
     static auto rescuableFault(const ProgramError& fault) -> bool;
+    // `fault` with the location of `expr` when it names no place yet and `expr`
+    // is a call the program wrote (not the stdlib): nothing otherwise.
+    auto locatedFault(const ProgramError& fault, const ast::Expr& expr) const
+        -> std::optional<RuntimeError>;
     // The rescued fault's reason, with the scopes the fault unwound past put
     // back as they were where it was rescued.
     auto rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr;

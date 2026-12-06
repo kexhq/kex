@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace kex {
@@ -41,6 +43,15 @@ auto defaultPreludeInterfaces() -> const semantic::ImportedInterfaces& {
 }
 
 auto isStandardLibrarySource(std::string_view file) -> bool {
+    // Asked once per expression by lowering and on every fault by the walker,
+    // of a handful of files: each answer, which reads the filesystem, is kept.
+    static std::mutex mutex;
+    static std::unordered_map<std::string, bool> answers;
+    const std::lock_guard lock(mutex);
+    const auto [known, inserted] = answers.try_emplace(std::string(file), false);
+    if (!inserted) {
+        return known->second;
+    }
     static const std::vector<std::filesystem::path> roots = [] {
         std::vector<std::filesystem::path> paths;
         for (const auto& root : standardLibraryModuleRoots()) {
@@ -56,11 +67,12 @@ auto isStandardLibrarySource(std::string_view file) -> bool {
     if (ec) {
         return false;
     }
-    return std::any_of(roots.begin(), roots.end(), [&](const std::filesystem::path& root) {
+    known->second = std::any_of(roots.begin(), roots.end(), [&](const std::filesystem::path& root) {
         const auto [rootEnd, _] =
             std::mismatch(root.begin(), root.end(), canonical.begin(), canonical.end());
         return rootEnd == root.end();
     });
+    return known->second;
 }
 
 } // namespace kex
