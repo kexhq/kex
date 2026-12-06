@@ -10710,6 +10710,28 @@ auto TypeChecker::ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std
     const auto inherits =
         m_traits.implementsInHome(m_traits.implementorKey(argTypes.front()), method);
     if (!home->empty()) {
+        // A default of a trait an opt-in stdlib module declares and claims
+        // for the type (Algebra's Monoid for Rational) is that module's: the
+        // type's own unit never saw the claim, and emits no such function.
+        const auto traits =
+            m_traits.declaringTraits(m_traits.implementorKey(argTypes.front()), method);
+        const auto ownerModule = kex::mangle::scopeOf(owner);
+        const bool optInTraits =
+            m_importedInterfaces && !traits.empty() &&
+            std::all_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+                const auto dot = trait.rfind('.');
+                if (dot == std::string::npos) {
+                    return false;
+                }
+                const auto module = trait.substr(0, dot);
+                const auto imported = m_importedInterfaces->modules.find(module);
+                return module != ownerModule && imported != m_importedInterfaces->modules.end() &&
+                       !imported->second.automaticImport &&
+                       imported->second.backendModule.rfind("Kex.", 0) == 0;
+            });
+        if (optInTraits) {
+            return std::nullopt;
+        }
         return inherits ? std::optional<OwnAnswer>({owner, *home, {}}) : std::nullopt;
     }
     // Only a `make` the call's candidates include: in scope here, or of the
