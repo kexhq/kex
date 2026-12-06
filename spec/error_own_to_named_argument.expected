@@ -44,3 +44,4 @@ to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
    |
 15 |   IO.inspect(255.to(String, radix: "kex"))
    |                                    ^^^^^ this has type String
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
