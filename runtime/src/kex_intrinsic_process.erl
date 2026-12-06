@@ -6,7 +6,7 @@
 -export(['send'/2, 'sendFrom'/2, 'link'/1, 'unlink'/1, 'monitor'/1, 'alive?'/1, 'await'/2,
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
-          spawn/1, 'spawnServing'/3, 'spawnServing'/4, server_call/4, server_cast/3, answer/2, flatten_slot/1,
+          spawn/1, 'spawnServing'/3, 'spawnServing'/4, server_call/4, server_cast/3, reply/2, flatten_slot/1,
           'serverOf'/2, 'serverProcess'/1,
           delivery/2, deliver/1, 'sendAfter'/2, 'cancelTimer'/1, 'mockTimer'/1, 'timerId'/1, watch/3, 'watchSender'/3, unwatch/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3, terminate/2]).
@@ -484,9 +484,9 @@ flatten_slot({'Ok', {'Ok', Value}}) -> {'Ok', Value};
 flatten_slot({'Ok', {'Error', Refusal}}) -> {'Error', {'Refused', Refusal}};
 flatten_slot({'Error', Failure}) -> {'Error', {'Failed', Failure}}.
 
-%% sender.answer(value): answers a sender a slot kept, after it returned
+%% sender.reply(value): answers a sender a slot kept, after it returned
 %% Deferred.
-answer({'Sender', Pid, Tag}, Value) -> gen_server:reply({Pid, Tag}, Value), ok.
+reply({'Sender', Pid, Tag}, Value) -> gen_server:reply({Pid, Tag}, Value), ok.
 
 %% A message on its way to a server, as a timer holds it. A Message is the
 %% request an `async slot` takes (`~slot(args)`), so delivering it is a cast.
@@ -728,7 +728,7 @@ handle_info({'DOWN', Ref, process, _Pid, _Reason}, State) ->
     end;
 %% Task.start monitors its worker and reports completion to the process that
 %% started it. A slot that answers later through a Task does not await it: the
-%% answer goes through sender.answer, so its bookkeeping is consumed here.
+%% answer goes through sender.reply, so its bookkeeping is consumed here.
 handle_info({kex_task_done, _Ref, _Result}, State) -> {noreply, State};
 %% Anything else is ignored: timers and watches arrive as their messages.
 handle_info(_Message, State) -> {noreply, State}.

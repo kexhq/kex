@@ -1,0 +1,5 @@
+{ false: [("ada", 3), ("cy", 2)], true: [("bob", 1)] } : Map
+[("bob", 1), ("cy", 2), ("ada", 3)] : [Tuple]
+([("ada", 3), ("cy", 2)], [("bob", 1)]) : Tuple
+Just(("ada", 3)) : Optional<Tuple>
+["ada", "cy"] : [String]

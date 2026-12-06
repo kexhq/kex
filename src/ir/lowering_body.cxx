@@ -12,7 +12,8 @@ namespace kex::ir {
 // a throwaway name; the last statement is the sequence's value.
 auto Lowering::lowerBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr {
     if (body.empty()) {
-        return lit(LitKind::Atom, "ok");
+        // Nothing to answer: the unit value, as the walker gives it.
+        return lit(LitKind::Atom, "Kex.Unit");
     }
     return lowerBodyFrom(body, 0);
 }
