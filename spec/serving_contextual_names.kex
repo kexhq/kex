@@ -1,0 +1,21 @@
+# `async`, `starting` and `stopping` open forms only in a `serving` body;
+# everywhere else, and as slot and helper names there, they are ordinary names.
+
+record Job do
+  async : Bool = false
+end
+
+serving Job do
+  let starting(job: Job) -> Bool = job.async
+  slot stopping -> Bool = @async
+end
+
+let async(x: Integer) -> Integer = x
+
+main do
+  let starting = async(1)
+  let stopping = starting + 1
+  IO.printLine(stopping)
+  let job = Process.spawn(Job { async: true })
+  IO.printLine(job.stopping)
+end

@@ -1,12 +1,14 @@
 # kex: check-only
+# The sender of an `async slot` does not wait, so it takes no `within:`.
 
 record Counter do
   count : Integer = 0
 end
 
 serving Counter do
-  reset :> Void
-  slot reset -> Void = Kex.Intrinsic.Process.cast
+  async slot reset do
+    new.count = 0
+  end
 end
 
 foul bad(server: Server<Counter>) = server.reset(within: 10)

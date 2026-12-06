@@ -201,11 +201,12 @@ end
 
 - **Shape.** `make Type do ... end`. The `let`s inside it are ordinary
   functions that take the receiver implicitly. There is no `class`, no
-  `initialize`, no `self` and no instance variable to assign. Never put a
-  function inside the `record` itself.
+  `initialize` and no instance variable to assign. Never put a function
+  inside the `record` itself.
 - **The receiver** is `this`. Its fields are `@field`, not `this.field` and
-  not `self.field`. Use `this` to pass the whole receiver or to call another
-  function on it (`this.length`).
+  not `self.field`: `self` exists only in a `serving` slot, where it is the
+  server's process, not the value. Use `this` to pass the whole receiver or
+  to call another function on it (`this.length`).
 - **Types go in the `let`** when a function has one body:
   `let scaled(factor: Float) -> This = ...`. Do not put a declaration above
   a single `let`.

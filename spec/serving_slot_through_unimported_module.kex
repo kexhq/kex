@@ -28,9 +28,9 @@ module Catalog.Shelf do
   end
 
   serving Stock do
-    slot filed() -> Reply<Integer> do
+    slot filed() -> Integer do
       new.count = @count + 1
-      return { new, reply: new.count }
+      new.count
     end
   end
 end

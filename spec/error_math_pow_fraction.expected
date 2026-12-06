@@ -1,2 +1,2 @@
 2.8284271247461903
-Error: Math.pow: undefined result (NaN)
+Error: spec/error_math_pow_fraction.kex:4:24: runtime error: Math.pow: undefined result (NaN)

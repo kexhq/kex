@@ -110,10 +110,10 @@ record Counter do
 end
 
 serving Counter do
-  get ::> Reply<Integer>
-  slot get -> Reply<Integer> = Kex.Intrinsic.Process.reply(@count)
-  reset :> Void
-  slot reset -> Void = Kex.Intrinsic.Process.cast
+  slot get -> Integer = @count
+  async slot reset do
+    new.count = 0
+  end
 end
 )KEX");
         write("lib/store.kex", R"KEX(capability Store do
@@ -648,7 +648,7 @@ foul timed(server: Server<Counter>) = server.reset(within: 10)
             for (const std::string expected :
                  {"`wrong` declared to return String but body returns Shapes.Shape.Dot",
                   "`text` expects argument 5 to be String, but got Integer",
-                  "`within:` is not valid on an asynchronous cast slot"}) {
+                  "`within:` is not valid on an `async slot`: its sender does not wait"}) {
                 assertTrue(
                     text.find(expected) != std::string::npos,
                     "the check missed \"" + expected + "\": " + text);

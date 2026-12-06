@@ -1,0 +1,24 @@
+# kex: check-only
+# A `serving` block's declarations and slot clauses fit together.
+
+type Command = Increment(Integer) | Current
+
+record Tally do
+  count : Integer = 0
+end
+
+serving Tally do
+  total ::> Integer
+
+  apply ::> Command -> Integer
+  slot apply(Increment(by)) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+  async slot apply(Current) do
+    new.count = @count
+  end
+
+  slot read(0) -> Integer = 0
+  slot read(n: Integer) -> Integer = @count + n
+end

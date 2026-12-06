@@ -1,0 +1,12 @@
+spec/error_serving_old_answer_map.kex:11:5: [KEXET-0540]: Error, a map of `new:, reply:` is no longer how a slot answers: its value is the answer, `new` is installed as the next state when it ends, and `Conclude(value)` or `Done` stops the server
+   |
+11 |     { new, reply: @depth }
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_old_answer_map.kex:10:12: [KEXET-0540]: Error, a map of `new:` is no longer how a slot answers: its value is the answer, `new` is installed as the next state when it ends, and `Conclude(value)` or `Done` stops the server
+   |
+10 |     return { new } if @depth == 0
+   |            ^^^^^^^
+spec/error_serving_old_answer_map.kex:14:27: [KEXET-0540]: Error, a map of `stop:, reply:` is no longer how a slot answers: its value is the answer, `new` is installed as the next state when it ends, and `Conclude(value)` or `Done` stops the server
+   |
+14 |   slot close -> Integer = { stop: :normal, reply: @depth }
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

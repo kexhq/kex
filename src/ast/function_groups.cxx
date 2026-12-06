@@ -1,4 +1,5 @@
 #include "function_groups.hxx"
+#include "../common/well_known.hxx"
 #include "type_text.hxx"
 
 #include <algorithm>
@@ -205,8 +206,8 @@ auto continuesGroup(const GroupContext& context, const FunctionDef& open, const 
     }
     // Left apart so the checker can say the purity disagrees, rather than
     // the whole function silently taking the first declaration's.
-    if (open.isFoul != next.isFoul || open.isSlot != next.isSlot ||
-        open.isPredicate != next.isPredicate) {
+    if (open.isFoul != next.isFoul || open.isSlot != next.isSlot || open.isAsync != next.isAsync ||
+        open.hook != next.hook || open.isPredicate != next.isPredicate) {
         return false;
     }
     if (open.clauses.empty() || next.clauses.empty()) {
@@ -376,6 +377,82 @@ auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void {
 
 auto groupFunctionClauses(Program& program) -> void {
     foldItems(program.items, GroupContext{});
+}
+
+} // namespace kex::ast
+
+namespace kex::ast {
+
+auto slotDeclaration(const MakeDef& serving, const std::string& name) -> const TypeAnnotation* {
+    const auto find = [&](const auto& items) -> const TypeAnnotation* {
+        for (const auto& item : items) {
+            if (const auto* ann = std::get_if<std::unique_ptr<TypeAnnotation>>(&item);
+                ann && *ann && (*ann)->name == name && (*ann)->implicitFrom) {
+                return ann->get();
+            }
+        }
+        return nullptr;
+    };
+    if (const auto* found = find(serving.body)) {
+        return found;
+    }
+    for (const auto& item : serving.body) {
+        if (const auto* block = std::get_if<std::unique_ptr<VisibilityBlock>>(&item);
+            block && *block) {
+            if (const auto* found = find((*block)->items)) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+namespace {
+
+auto typeHeadName(const TypeExpr* type) -> std::string {
+    if (!type) {
+        return {};
+    }
+    if (const auto* named = std::get_if<TypeName>(&type->kind)) {
+        return named->parts.empty() ? std::string{} : named->parts.back();
+    }
+    if (const auto* generic = std::get_if<GenericType>(&type->kind)) {
+        return generic->name.parts.empty() ? std::string{} : generic->name.parts.back();
+    }
+    return {};
+}
+
+} // namespace
+
+auto slotResultName(const FunctionDef& slot, const TypeAnnotation* declaration) -> std::string {
+    for (const auto& clause : slot.clauses) {
+        if (clause.returnAnnotation && *clause.returnAnnotation) {
+            return typeHeadName(clause.returnAnnotation->get());
+        }
+    }
+    if (!declaration || !declaration->type) {
+        return {};
+    }
+    const TypeExpr* last = declaration->type.get();
+    while (const auto* arrow = std::get_if<FunctionType>(&last->kind)) {
+        if (!arrow->result) {
+            break;
+        }
+        last = arrow->result.get();
+    }
+    auto name = typeHeadName(last);
+    if (slot.isAsync && name != kex::names::kAsyncType) {
+        return {};
+    }
+    return name;
+}
+
+auto slotKind(const FunctionDef& slot, const TypeAnnotation* declaration) -> SlotKind {
+    const auto result = slotResultName(slot, declaration);
+    if (slot.isAsync) {
+        return result == kex::names::kAsyncType ? SlotKind::AsyncStop : SlotKind::Async;
+    }
+    return result == kex::names::kReplyType ? SlotKind::Reply : SlotKind::Answer;
 }
 
 } // namespace kex::ast

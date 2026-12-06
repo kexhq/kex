@@ -1,0 +1,19 @@
+# A module's generic type named outside it through an alias of its own name,
+# `type Attempt<E> = Attempt.Attempt<E>`, the way `Process` exposes
+# `SlotError<E>`. Lowering followed the alias to `Attempt<E>`, dropped the
+# arguments, found the alias again, and recursed until the stack ran out.
+
+module Attempt do
+  type Attempt<E> = Retry(E) | GiveUp
+end
+type Attempt<E> = Attempt.Attempt<E>
+
+make Attempt do
+  let describe(@Attempt.Retry(why)) -> String = "retry: ${why}"
+  let describe(@Attempt.GiveUp) -> String = "give up"
+end
+
+let advise(a: Attempt<String>) -> String = a.describe
+
+IO.printLine(advise(Attempt.Retry("busy")))
+IO.printLine(advise(Attempt.GiveUp))

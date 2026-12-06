@@ -133,11 +133,7 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
     // a runtime error (matching the walker's behaviour). Statement-position
     // `!` calls are lowered by the caller as value + rebind.
     if (n.mutating && !m_lowerMutatingAsValue) {
-        std::string loc;
-        if (currentLoc) {
-            loc = std::string(currentLoc->file) + ":" + std::to_string(currentLoc->line) + ":" +
-                  std::to_string(currentLoc->column) + ": ";
-        }
+        const auto loc = faultPrefix();
         return callE(
             "erlang", "error", 1,
             one(
@@ -163,6 +159,7 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
         case hir::TargetKind::Foreign: return lowerRuntimeCall(n, target.owner);
         case hir::TargetKind::Builtin:
             return names::isIntrinsicPath(target.owner) ? lowerRuntimeCall(n, target.owner)
+                   : n.method == "register"             ? lowerSupervisorRegister(n, target.owner)
                                                         : lowerProcessSpawn(n, target.owner);
         case hir::TargetKind::Conversion: return lowerConversion(n, target.owner);
         case hir::TargetKind::TypeTest: return lowerTypeTest(n, target.owner);
@@ -200,6 +197,10 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
         if (!resolved->localDispatchTypes.empty() &&
             resolved->localDispatchTypes.front().starts_with("Server<")) {
             return lowerServerSlotCall(n, *resolved);
+        }
+        if (!resolved->localDispatchTypes.empty() &&
+            resolved->localDispatchTypes.front().starts_with("Delayed<")) {
+            return lowerDelayedSlotCall(n);
         }
         // Semantic analysis has already applied lexical `using` policy
         // and argument-type specificity. Once it names an imported
@@ -985,6 +986,44 @@ auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& st
     -> ExprPtr {
     std::vector<Binding> binds;
     auto state = atomize(n.args[0], binds);
+    return wrapLets(binds, spawnServingCall(std::move(state), stateType, currentContext()));
+}
+
+// `Supervisor.register(X)`, `as: name` or `key: k`: a child spec whose start
+// builds X from its field defaults and spawns it as `Process.spawn` would,
+// which only the call site can (lowerProcessSpawn), then registers it under
+// the type and the variant (kex_intrinsic_supervisor:register/3).
+auto Lowering::lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType)
+    -> ExprPtr {
+    std::vector<Binding> binds;
+    auto kind = atomize(n.args[0], binds);
+    ExprPtr variant = lit(LitKind::Atom, "default");
+    for (const auto& [label, value] : n.namedArgs) {
+        if (value && (label == "as" || label == "key")) {
+            auto tagged = std::make_unique<Expr>();
+            tagged->node = MakeTuple{two(lit(LitKind::Atom, label), atomize(value, binds))};
+            variant = std::move(tagged);
+        }
+    }
+    // The capability bindings where it is registered, not the supervisor's.
+    auto context = atomize_ir(currentContext(), binds);
+    const auto state = fresh("State");
+    Lambda spawner;
+    spawner.params.push_back(state);
+    spawner.body = spawnServingCall(var(state), stateType, std::move(context));
+    auto fun = std::make_unique<Expr>();
+    fun->node = std::move(spawner);
+    std::vector<ExprPtr> args;
+    args.push_back(std::move(kind));
+    args.push_back(std::move(variant));
+    args.push_back(std::move(fun));
+    return wrapLets(binds, callE("kex_intrinsic_supervisor", "register", 3, std::move(args)));
+}
+
+// `kex_intrinsic_process:spawnServing(State, Module, Slots, Ctx)` for a state
+// of `stateType`.
+auto Lowering::spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context)
+    -> ExprPtr {
     std::vector<ExprPtr> slotAtoms;
     // The module holding the slot dispatchers. A serving block at the top
     // level compiles into the entry module; one inside `module Store`
@@ -1017,11 +1056,14 @@ auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& st
     }
     auto allowedSlots = std::make_unique<Expr>();
     allowedSlots->node = MakeList{std::move(slotAtoms), std::nullopt};
-    return wrapLets(
-        binds,
-        callE(
-            "kex_intrinsic_process", "spawnServing", 3,
-            three(std::move(state), lit(LitKind::Atom, servingModule), std::move(allowedSlots))));
+    // The spawner's capability bindings go with the server, as they do with
+    // any process started inside a `with` block.
+    std::vector<ExprPtr> args;
+    args.push_back(std::move(state));
+    args.push_back(lit(LitKind::Atom, servingModule));
+    args.push_back(std::move(allowedSlots));
+    args.push_back(std::move(context));
+    return callE("kex_intrinsic_process", "spawnServing", 4, std::move(args));
 }
 
 // A `serving` slot called on its running server (`Server<T>`): a cast, or a
@@ -1060,7 +1102,12 @@ auto Lowering::lowerServerSlotCall(
     callArgs.push_back(lit(LitKind::Atom, n.method));
     callArgs.push_back(std::move(argsList));
     callArgs.push_back(std::move(timeout));
-    return wrapLets(binds, callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs)));
+    auto call = callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs));
+    // A slot that can refuse answers its sender in one level.
+    if (target.servingRefusable) {
+        call = callE("kex_intrinsic_process", "flatten_slot", 1, one(std::move(call)));
+    }
+    return wrapLets(binds, std::move(call));
 }
 
 // A call the checker resolved to one target: its module and function, the
@@ -1499,6 +1546,89 @@ namespace kex::ir {
 auto Lowering::recordTypeOf(const ast::Expr& e) const -> std::string {
     auto record = hir->recordOf(e);
     return records.count(record) ? record : std::string{};
+}
+
+} // namespace kex::ir
+
+namespace kex::ir {
+
+auto Lowering::slotMessage(const std::string& slot, std::vector<ExprPtr> args) -> ExprPtr {
+    std::vector<ExprPtr> parts;
+    parts.push_back(lit(LitKind::Atom, slot));
+    for (auto& arg : args) {
+        parts.push_back(std::move(arg));
+    }
+    auto tuple = std::make_unique<Expr>();
+    tuple->node = MakeTuple{std::move(parts)};
+    return tuple;
+}
+
+auto Lowering::servingAsyncSlot(const std::string& name) const -> bool {
+    if (!currentServing) {
+        return false;
+    }
+    const auto isAsync = [&](const auto& items) {
+        for (const auto& item : items) {
+            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);
+                fn && *fn && (*fn)->isSlot && (*fn)->isAsync && (*fn)->name == name) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (isAsync(currentServing->body)) {
+        return true;
+    }
+    for (const auto& item : currentServing->body) {
+        if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+            block && *block && isAsync((*block)->items)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto Lowering::lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr {
+    std::vector<Binding> binds;
+    auto delayed = atomize(n.receiver, binds);
+    std::vector<ExprPtr> args;
+    for (const auto& arg : n.args) {
+        args.push_back(atomize(arg, binds));
+    }
+    auto message = slotMessage(n.method, std::move(args));
+    // The prelude's `Delayed.deliver`, which schedules through the
+    // Process.Timers capability; a program lowered without the prelude's
+    // interface sends after the delay directly.
+    if (externalModules) {
+        if (const auto found = externalModules->receiverFunctions.find("deliver");
+            found != externalModules->receiverFunctions.end()) {
+            for (const auto& provider : found->second) {
+                if (provider.receiverType != kex::names::kDelayedType) {
+                    continue;
+                }
+                std::vector<ExprPtr> callArgs;
+                callArgs.push_back(std::move(delayed));
+                callArgs.push_back(std::move(message));
+                // Its arity counts the capability context when it takes one.
+                if (provider.isFoul && static_cast<int>(callArgs.size()) < provider.beamArity) {
+                    callArgs.push_back(currentContext());
+                }
+                return wrapLets(
+                    binds, callE(
+                               provider.moduleAtom, provider.beamFunction, provider.beamArity,
+                               std::move(callArgs)));
+            }
+        }
+    }
+    const auto held = fresh("Delayed");
+    std::vector<ExprPtr> deliveryArgs;
+    deliveryArgs.push_back(callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), var(held))));
+    deliveryArgs.push_back(std::move(message));
+    std::vector<ExprPtr> sendArgs;
+    sendArgs.push_back(callE("erlang", "element", 2, two(lit(LitKind::Int, "3"), var(held))));
+    sendArgs.push_back(callE("kex_intrinsic_process", "delivery", 2, std::move(deliveryArgs)));
+    binds.push_back({held, std::move(delayed)});
+    return wrapLets(binds, callE("kex_intrinsic_process", "sendAfter", 2, std::move(sendArgs)));
 }
 
 } // namespace kex::ir

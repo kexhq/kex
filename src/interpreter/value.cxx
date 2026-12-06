@@ -307,6 +307,10 @@ auto Value::server(uint64_t pid, class Scheduler* scheduler, int64_t timeoutMs) 
     return std::make_shared<Value>(Value{ServerValue{pid, scheduler, timeoutMs}});
 }
 
+auto Value::server(ServerValue handle) -> ValuePtr {
+    return std::make_shared<Value>(Value{std::move(handle)});
+}
+
 auto Value::list(std::vector<ValuePtr> elems) -> ValuePtr {
     return std::make_shared<Value>(Value{ListValue{ListElements(std::move(elems))}});
 }
@@ -492,7 +496,7 @@ auto Value::toString() const -> std::string {
             } else if constexpr (std::is_same_v<T, TaskValue>) {
                 return "#Task<" + std::to_string(v.pid) + ">";
             } else if constexpr (std::is_same_v<T, ServerValue>) {
-                return "#Server<" + std::to_string(v.pid) + ">";
+                return "#Server<" + (v.name.empty() ? std::to_string(v.pid) : v.name) + ">";
             } else if constexpr (std::is_same_v<T, ListValue>) {
                 // A [Char] prints as the list it is, so `"hi".chars` is visibly
                 // a conversion rather than looking like a no-op.
@@ -970,7 +974,7 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
             } else if constexpr (std::is_same_v<AT, TaskValue>) {
                 return av.pid == bv->pid;
             } else if constexpr (std::is_same_v<AT, ServerValue>) {
-                return av.pid == bv->pid;
+                return av.pid == bv->pid && av.name == bv->name;
             } else if constexpr (std::is_same_v<AT, ListValue>) {
                 if (av.elements.size() != bv->elements.size()) {
                     return false;
@@ -1121,7 +1125,8 @@ auto Value::inspect(bool shown) const -> std::string {
                     return std::string(c(gray)) + "#Task<" + std::to_string(node.pid) + ">" +
                            c(reset);
                 } else if constexpr (std::is_same_v<T, ServerValue>) {
-                    return std::string(c(gray)) + "#Server<" + std::to_string(node.pid) + ">" +
+                    return std::string(c(gray)) + "#Server<" +
+                           (node.name.empty() ? std::to_string(node.pid) : node.name) + ">" +
                            c(reset);
                 } else if constexpr (std::is_same_v<T, ListValue>) {
                     std::string result = "[";
