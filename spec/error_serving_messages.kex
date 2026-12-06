@@ -1,0 +1,18 @@
+# kex: check-only
+# `~slot(args)` is one of the server's own `async slot`s with its arguments:
+# they are checked as the slot's are.
+
+record Guard do
+  gone : Integer = 0
+end
+
+serving Guard do
+  foul async slot follow(worker: Process<Integer>) do
+    self.watch(worker, ~ended("oops"))
+    self.watch(worker, ~ended(1, 2))
+  end
+
+  async slot ended(code: Integer) do
+    new.gone = @gone + code
+  end
+end

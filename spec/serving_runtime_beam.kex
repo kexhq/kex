@@ -2,60 +2,73 @@
 
 record Counter do
   count : Integer = 0
+  waiting : [Sender<Integer>] = []
 end
 
 serving Counter do
-  get ::> Reply<Integer>
-  slot get = Kex.Intrinsic.Process.reply(@count)
+  slot get -> Integer = @count
 
-  peek ::> Reply<Integer>
-  slot peek -> Reply<Integer> = Kex.Intrinsic.Process.reply(@count)
+  peek ::> Integer
+  slot peek -> Integer = @count
 
-  slot increment(by: Integer) -> Reply<Integer> do
-    new.count = new.count + by
-    return { new, reply: new.count }
+  slot increment(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
   end
 
-  slot reset(to: Integer) -> Void do
+  async slot reset(to: Integer) do
     new.count = to
-    new
   end
 
-  slot shutdown -> Reply<Integer> = { stop: :normal, reply: @count }
+  slot shutdown -> Reply<Integer> = Conclude(@count)
 
   foul slot later(value: Integer) -> Reply<Integer> do
-    Task.start { from.reply(value) }
-    return { new }
+    let waiting = sender
+    Task.start { waiting.answer(value) }
+    Deferred
   end
 
-  foul slot caller -> Reply<Process<Any>> = { reply: from.pid }
+  # Answers when `release` comes, in the order the senders came.
+  slot hold -> Reply<Integer> do
+    new.waiting = @waiting.push(sender)
+    Deferred
+  end
+
+  foul async slot release do
+    @waiting.each { |waiting| waiting.answer(@count) }
+    new.waiting = []
+  end
 end
 
 main do
   let counter = Process.spawn(Counter { count: 12 })
-  assert(counter.get() == Ok(12), "server call should return its reply")
-  assert(counter.peek() == Ok(12), "matching duplicate slot signatures should agree")
-  assert(counter.get(within: 1000) == Ok(12), "per-call timeout should preserve the reply")
+  assert(counter.get == Ok(12), "a slot answers its value")
+  assert(counter.peek == Ok(12), "a declared slot answers its value")
+  assert(counter.get(within: 1000) == Ok(12), "per-call timeout keeps the answer")
   let patient = counter.within(10_000)
-  assert(patient.get() == Ok(12), "configured handles should address the same server")
-  assert(patient.increment(3) == Ok(15), "slot should install its next state")
-  assert(counter.increment(2) == Ok(17), "timeout views should share server state")
+  assert(patient.get == Ok(12), "configured handles address the same server")
+  assert(patient.increment(3) == Ok(15), "a slot installs its new state")
+  assert(counter.increment(2) == Ok(17), "timeout views share the server state")
   patient.reset(4)
-  assert(counter.get() == Ok(4), "a later call should observe the preceding cast")
-  assert(patient.alive?, "the server process should remain alive across calls")
+  assert(counter.get == Ok(4), "a later message sees the preceding async slot")
+  assert(patient.alive?, "the server stays alive across messages")
   counter.link
   counter.unlink
   let disposable = Process.spawn(Counter { count: 9 })
-  assert(disposable.shutdown() == Ok(9), "a stopping call should reply first")
-  assert(!disposable.alive?, "the server should terminate after its reply")
-  assert(counter.later(23) == Ok(23), "a captured From should complete a deferred call")
-  assert(counter.caller() == Ok(Process.self), "From.pid should expose the waiting caller")
+  assert(disposable.shutdown == Ok(9), "Conclude answers first")
+  Task.sleep(10)
+  assert(!disposable.alive?, "Conclude then stops the server")
+  assert(counter.later(23) == Ok(23), "a kept sender completes a deferred answer")
   let first = Task.start { counter.later(31) }
   let second = Task.start { counter.later(47) }
-  assert(first.await(1000) == Ok(Ok(31)), "first outstanding call should keep its reference")
-  assert(second.await(1000) == Ok(Ok(47)), "second outstanding call should keep its reference")
+  assert(first.await(1000) == Ok(Ok(31)), "first waiting sender keeps its reference")
+  assert(second.await(1000) == Ok(Ok(47)), "second waiting sender keeps its reference")
+  let held = Task.start { counter.hold }
+  Task.sleep(10)
+  counter.release
+  assert(held.await(1000) == Ok(Ok(4)), "a sender kept in the state is answered later")
   let foreignReply = BEAM.erlang.apply(:gen_server, :call, [counter.process, (:increment, 5)])
-  assert(foreignReply == 9, "plain Erlang gen_server.call should invoke a Kex slot")
+  assert(foreignReply == 9, "plain Erlang gen_server.call reaches a Kex slot")
   BEAM.erlang.apply(:gen_server, :cast, [counter.process, (:reset, 6)])
-  assert(counter.get() == Ok(6), "plain Erlang gen_server.cast should preserve mailbox ordering")
+  assert(counter.get == Ok(6), "plain Erlang gen_server.cast keeps mailbox order")
 end

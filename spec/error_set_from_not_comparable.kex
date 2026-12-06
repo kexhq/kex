@@ -1,0 +1,15 @@
+# kex: check-only
+# A `Set` keeps its elements sorted, so `Set.from` takes only a Comparable
+# element type (kexhq/kex#851). `UnorderedSet.from` takes any.
+using Data.Set
+using Data.UnorderedSet
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+main do
+  IO.inspect(UnorderedSet.from([Point { x: 1, y: 2 }]).count)
+  IO.inspect(Set.from([Point { x: 1, y: 2 }]).count)
+end

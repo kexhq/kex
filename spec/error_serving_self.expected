@@ -1,0 +1,12 @@
+spec/error_serving_self.kex:18:17: [KEXET-0550]: Error, `self.current` would wait for this server's own answer, which never comes while it handles this message: make `current` an `async slot`, or do the work in a `let` helper
+   |
+18 |     self.current.or(0) + self.count
+   |     ^^^^^^^^^^^^
+spec/error_serving_self.kex:18:26: [KEXET-0551]: Error, `self` is the server's process, not its state: read the field as `@count`
+   |
+18 |     self.current.or(0) + self.count
+   |                          ^^^^
+spec/error_serving_self.kex:22:57: [KEXET-0549]: Error, `current` is a slot, a message to the running server, not a function of its state: call it on the `Server<Counter>`
+   |
+22 | let local(counter: Counter) -> Integer = counter.current
+   |                                          ^^^^^^^^^^^^^^^

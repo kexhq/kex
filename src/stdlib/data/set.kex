@@ -1,9 +1,12 @@
-# Immutable collections of distinct elements.
+# An immutable, sorted set of distinct elements.
 #
-# Nothing here is in scope until `using Data.Set`, which brings in both kinds
-# of set:
+# Nothing here is in scope until `using Data.Set`:
 #
 #   using Data.Set
+#
+# The elements are kept sorted, so iteration is in ascending order and the
+# elements must be +Comparable+. For a hash-based set whose elements need only
+# support equality, see +Data.UnorderedSet+.
 #
 # Membership uses the same structural equality as +==+ and map keys, so
 # records and tuples are compared by value. Updates return a new set. The +!+
@@ -15,45 +18,30 @@
 #   tags.contains?("beam")         # => true
 #   tags.add("erlang").items       # => ["beam", "erlang", "kex"]
 #
-# The two kinds differ in how they store their elements:
-#
-#   Set           kept sorted, so iteration is in ascending order and the
-#                 elements must be +Comparable+.
-#   UnorderedSet  hash-based, so +contains?+ is a map lookup and the elements
-#                 need only support equality. Iteration order is unspecified,
-#                 so don't write a test that depends on it.
-#
-# Use +Set+ when you will read the elements back out, and +UnorderedSet+ when
-# the set is mostly asked +contains?+.
+# A map beside the sorted list makes +contains?+ a lookup; +add+ and
+# +delete+ cost a pass over the list.
 #
 # Two sets are equal when they have the same elements. +items+ returns the
-# elements as a list, in no particular order for an +UnorderedSet+.
+# elements as a list, in ascending order.
 module Data.Set
 
 # A set whose elements are kept sorted and free of duplicates.
 #
-# Build one with +Set.from+. A +Set { sorted: ... }+ literal neither sorts nor
-# removes duplicates, and every function here assumes both. +items+ answers
-# the stored list, so reading it costs nothing.
+# Build one with +Set.from+ or +Set.empty+. The elements are stored twice: as
+# a sorted list, which +items+ answers without copying, and as a map beside it,
+# which makes +contains?+ a lookup. The two must agree, so build a set
+# through these functions, never with a +Set { ... }+ literal.
 #
 #   Set.from([3, 1, 2]).items   # => [1, 2, 3]
 record Set<A> do
   sorted : [A] = []
-end
-
-# A set stored as a map from each element to +true+.
-#
-# Build one with +UnorderedSet.from+. Iteration follows the map's internal
-# order, so use +items.sort+ when you need a stable order.
-#
-#   UnorderedSet.from([3, 1, 2]).contains?(2)   # => true
-record UnorderedSet<A> do
-  slots : {A: Bool} = {}
+  members : {A: Bool} = {}
 end
 
 # Constructors for the sorted +Set+.
 module Set do
-  # Builds a sorted set from a list, discarding duplicates.
+  # Builds a sorted set from a list of +Comparable+ elements, discarding
+  # duplicates.
   #
   # @param items [[A]] the elements, in any order and with any duplicates
   # @return [Set<A>] the distinct elements, sorted
@@ -64,9 +52,9 @@ module Set do
   #
   # @example Removing duplicates from a list
   #   Set.from(["b", "a", "b"]).items   # => ["a", "b"]
-  let from(items: [A]) -> Set<A> do
-    let unique = Kex.Intrinsic.Map.fromEntries(items.map { |x| (x, true) })
-    return Set { sorted: unique.keys.sort }
+  let from(A is Comparable => items: [A]) -> Set<A> do
+    let members = Kex.Intrinsic.Map.fromEntries(items.map { |x| (x, true) })
+    return Set { sorted: members.keys.sort, members: members }
   end
 
   # Returns the empty set, the +Monoid+ identity: +s.combine(Set.empty)+ is
@@ -77,35 +65,7 @@ module Set do
   # @example
   #   Set.empty.empty?   # => true
   #   Set.empty.add(1)   # => Set(1)
-  let empty -> Set<A> = Set { sorted: [] }
-end
-
-# Constructors for the hash-backed +UnorderedSet+.
-module UnorderedSet do
-  # Builds an unordered set from a list, discarding duplicates.
-  #
-  # Unlike +Set.from+, this does not need the elements to be +Comparable+.
-  #
-  # @param items [[A]] the elements, in any order and with any duplicates
-  # @return [UnorderedSet<A>] the distinct elements
-  #
-  # @example
-  #   UnorderedSet.from([3, 1, 2, 3]).count   # => 3
-  #
-  # @example A fast membership test over a large list
-  #   let stopWords = UnorderedSet.from(["the", "a", "of"])
-  #   words.reject { |w| stopWords.contains?(w) }
-  let from(items: [A]) -> UnorderedSet<A> do
-    return UnorderedSet { slots: Kex.Intrinsic.Map.fromEntries(items.map { |x| (x, true) }) }
-  end
-
-  # Returns the empty unordered set, the +Monoid+ identity.
-  #
-  # @return [UnorderedSet<A>] the empty set
-  #
-  # @example
-  #   UnorderedSet.empty.empty?   # => true
-  let empty -> UnorderedSet<A> = UnorderedSet { slots: {} }
+  let empty -> Set<A> = Set { sorted: [], members: {} }
 end
 
 make Set<A>, implement: Enumerable<A>, Monoid, Showable do
@@ -138,7 +98,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #
   # @return [Set<A>] the empty set
   identity :> Set<A>
-  let identity = Set { sorted: [] }
+  let identity = Set { sorted: [], members: {} }
 
   # Returns the union of the two sets. This is the +Monoid+ operation.
   #
@@ -165,7 +125,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   let allowed = Set.from(["get", "post"])
   #   verbs.filter { |v| allowed.contains?(v.lowerCase) }
   contains? :> A -> Bool
-  let contains?(value) = @sorted.contains?(value)
+  let contains?(value) = @members.has?(value)
 
   # Returns the number of elements. Duplicates in the list the set was built
   # from are not counted.
@@ -190,6 +150,17 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   empty? :> Bool
   let empty? = @sorted.empty?
 
+  # Returns +true+ when both sets have the same elements, whatever order they
+  # were added in.
+  #
+  # @param other [Set<A>] the set to compare against
+  # @return [Bool] +true+ when both have the same elements
+  #
+  # @example
+  #   Set.from([1, 2]) == Set.from([2]).add(1)   # => true
+  == :> Set<A> -> Bool
+  let ==(other) = @sorted == other.items
+
   # Returns a new set with +value+ added. Adding an existing member changes
   # nothing.
   #
@@ -206,7 +177,11 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   var seen = Set.empty
   #   ids.each { |id| seen.add!(id) }
   add :> A -> Set<A>
-  let add(value) = this.contains?(value) then this else Set { sorted: (@sorted + [value]).sort }
+  let add(value) do
+    return this if @members.has?(value)
+    let (lower, upper) = @sorted.partition { |x| x < value }
+    return Set { sorted: lower + [value] + upper, members: @members.put(value, true) }
+  end
 
   # Returns a new set without +value+. Removing a non-member changes nothing.
   #
@@ -219,7 +194,10 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   Set.from([1, 2, 3]).delete(2)   # => Set(1, 3)
   #   Set.from([1, 2, 3]).delete(9)   # => Set(1, 2, 3)
   delete :> A -> Set<A>
-  let delete(value) = Set { sorted: @sorted.reject { |x| x == value } }
+  let delete(value) do
+    return this if !@members.has?(value)
+    return Set { sorted: @sorted.reject { |x| x == value }, members: @members.delete(value) }
+  end
 
   # Returns every element of either set.
   #
@@ -246,10 +224,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Which requested permissions the user actually has
   #   requested.intersect(granted)
   intersect :> Set<A> -> Set<A>
-  let intersect(other) do
-    let lookup = UnorderedSet.from(other.items)
-    return Set { sorted: @sorted.filter { |x| lookup.contains?(x) } }
-  end
+  let intersect(other) = this.filter { |x| other.contains?(x) }
 
   # Returns the elements of this set that +other+ does not have.
   #
@@ -265,10 +240,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Which required fields are still missing
   #   required.difference(Set.from(form.keys))
   difference :> Set<A> -> Set<A>
-  let difference(other) do
-    let lookup = UnorderedSet.from(other.items)
-    return Set { sorted: @sorted.reject { |x| lookup.contains?(x) } }
-  end
+  let difference(other) = this.reject { |x| other.contains?(x) }
 
   # Returns the elements that are in exactly one of the two sets.
   #
@@ -296,10 +268,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example An authorisation check
   #   required.subset?(granted)
   subset? :> Set<A> -> Bool
-  let subset?(other) do
-    let lookup = UnorderedSet.from(other.items)
-    return @sorted.all? { |x| lookup.contains?(x) }
-  end
+  let subset?(other) = @sorted.all? { |x| other.contains?(x) }
 
   # Returns +true+ when this set has every element of +other+; the reverse of
   # +subset?+.
@@ -325,10 +294,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Checking that two rulesets cannot both apply
   #   allowList.disjoint?(denyList)
   disjoint? :> Set<A> -> Bool
-  let disjoint?(other) do
-    let lookup = UnorderedSet.from(other.items)
-    return !@sorted.any? { |x| lookup.contains?(x) }
-  end
+  let disjoint?(other) = !@sorted.any? { |x| other.contains?(x) }
 
   # Returns the union with another set or with a list.
   #
@@ -383,7 +349,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example
   #   Set.from([1, 2, 3]).filter { |x| x > 1 }   # => Set(2, 3)
   filter :> (A -> Bool) -> Set<A>
-  let filter(pred) = Set { sorted: @sorted.filter(pred) }
+  let filter(pred) = fromSorted(@sorted.filter(pred))
 
   # Returns a new set without the elements +pred+ accepts.
   #
@@ -393,7 +359,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example
   #   Set.from([1, 2, 3]).reject { |x| x > 1 }   # => Set(1)
   reject :> (A -> Bool) -> Set<A>
-  let reject(pred) = Set { sorted: @sorted.reject(pred) }
+  let reject(pred) = fromSorted(@sorted.reject(pred))
 
   # Renders the set as +Set(...)+, with the elements in order.
   #
@@ -416,254 +382,6 @@ make Set<A>, implement: Blankable do
   #   Set.from([1]).blank?     # => false
   blank? :> Bool
   let blank? = @sorted.empty?
-end
-
-make UnorderedSet<A>, implement: Enumerable<A>, Monoid, Showable do
-  # Folds over the elements in unspecified order.
-  #
-  # Use a +Set+ when the order of the fold matters.
-  #
-  # @param acc [B] the initial accumulator
-  # @param f [B -> A -> B] combines the accumulator with each element
-  # @return [B] the final accumulator
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).reduce(0) { |sum, x| sum + x }   # => 6
-  reduce :> B -> (B -> A -> B) -> B
-  let reduce(acc, f) = @slots.keys.reduce(acc, f)
-
-  # Returns the empty unordered set, the +Monoid+ identity for union.
-  #
-  # @return [UnorderedSet<A>] the empty set
-  identity :> UnorderedSet<A>
-  let identity = UnorderedSet { slots: {} }
-
-  # Returns the union of the two sets. This is the +Monoid+ operation.
-  #
-  # @param other [UnorderedSet<A>] the set to combine with
-  # @return [UnorderedSet<A>] every element of either set
-  combine :> UnorderedSet<A> -> UnorderedSet<A>
-  let combine(other) = this.union(other)
-
-  # Returns +true+ when +value+ is a member.
-  #
-  # This is a map lookup.
-  #
-  # @param value [A] the element to look for
-  # @return [Bool] +true+ when it is present
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).contains?(2)   # => true
-  #   UnorderedSet.from([1, 2, 3]).contains?(9)   # => false
-  contains? :> A -> Bool
-  let contains?(value) = @slots.has?(value)
-
-  # Returns the number of distinct elements.
-  #
-  # @return [Integer] the number of elements
-  #
-  # @example
-  #   UnorderedSet.from([1, 1, 2]).count   # => 2
-  count :> Integer
-  let count = @slots.count
-
-  # Returns +true+ when the set has no elements.
-  #
-  # @return [Bool] +true+ for the empty set
-  #
-  # @example
-  #   UnorderedSet.empty.empty?   # => true
-  empty? :> Bool
-  let empty? = @slots.empty?
-
-  # Returns the elements as a list, in unspecified order.
-  #
-  # Sort the result when you need a stable order, as in a test.
-  #
-  # @return [[A]] the elements
-  #
-  # @example
-  #   UnorderedSet.from([3, 1, 2]).items.sort   # => [1, 2, 3]
-  items :> [A]
-  let items = @slots.keys
-
-  # Returns a new set with +value+ added. Adding an existing member changes
-  # nothing.
-  #
-  # Use +add!+ to rebind the receiver variable.
-  #
-  # @param value [A] the element to add
-  # @return [UnorderedSet<A>] a set including +value+
-  #
-  # @example
-  #   UnorderedSet.from([1]).add(2).count   # => 2
-  #   UnorderedSet.from([1]).add(1).count   # => 1
-  add :> A -> UnorderedSet<A>
-  let add(value) = UnorderedSet { slots: @slots.put(value, true) }
-
-  # Returns a new set without +value+. Removing a non-member changes nothing.
-  #
-  # Use +delete!+ to rebind the receiver variable.
-  #
-  # @param value [A] the element to remove
-  # @return [UnorderedSet<A>] a set without +value+
-  #
-  # @example
-  #   UnorderedSet.from([1, 2]).delete(1).count   # => 1
-  delete :> A -> UnorderedSet<A>
-  let delete(value) = UnorderedSet { slots: @slots.delete(value) }
-
-  # Returns every element of either set.
-  #
-  # @param other [UnorderedSet<A>] the other set
-  # @return [UnorderedSet<A>] the union
-  #
-  # @example
-  #   UnorderedSet.from([1, 2]).union(UnorderedSet.from([2, 3])).count   # => 3
-  union :> UnorderedSet<A> -> UnorderedSet<A>
-  let union(other) = UnorderedSet { slots: @slots.merge(other.slots) }
-
-  # Returns the elements both sets have.
-  #
-  # @param other [UnorderedSet<A>] the other set
-  # @return [UnorderedSet<A>] the intersection
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).intersect(UnorderedSet.from([2, 3, 4])).items.sort
-  #   # => [2, 3]
-  intersect :> UnorderedSet<A> -> UnorderedSet<A>
-  let intersect(other) = UnorderedSet.from(@slots.keys.filter { |x| other.contains?(x) })
-
-  # Returns the elements of this set that +other+ does not have.
-  #
-  # @param other [UnorderedSet<A>] the set to subtract
-  # @return [UnorderedSet<A>] the elements only this set has
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).difference(UnorderedSet.from([2])).items.sort
-  #   # => [1, 3]
-  difference :> UnorderedSet<A> -> UnorderedSet<A>
-  let difference(other) = UnorderedSet.from(@slots.keys.reject { |x| other.contains?(x) })
-
-  # Returns the elements in exactly one of the two sets.
-  #
-  # @param other [UnorderedSet<A>] the other set
-  # @return [UnorderedSet<A>] the symmetric difference
-  #
-  # @example
-  #   UnorderedSet.from([1, 2]).symmetricDifference(UnorderedSet.from([2, 3])).items.sort
-  #   # => [1, 3]
-  symmetricDifference :> UnorderedSet<A> -> UnorderedSet<A>
-  let symmetricDifference(other) = this.difference(other).union(other.difference(this))
-
-  # Returns +true+ when every element of this set is also in +other+.
-  #
-  # @param other [UnorderedSet<A>] the candidate superset
-  # @return [Bool] +true+ when this set is contained in +other+
-  #
-  # @example
-  #   UnorderedSet.from([1, 2]).subset?(UnorderedSet.from([1, 2, 3]))   # => true
-  subset? :> UnorderedSet<A> -> Bool
-  let subset?(other) = @slots.keys.all? { |x| other.contains?(x) }
-
-  # Returns +true+ when this set has every element of +other+.
-  #
-  # @param other [UnorderedSet<A>] the candidate subset
-  # @return [Bool] +true+ when this set contains all of +other+
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).superset?(UnorderedSet.from([1, 2]))   # => true
-  superset? :> UnorderedSet<A> -> Bool
-  let superset?(other) = other.subset?(this)
-
-  # Returns +true+ when the two sets share no element.
-  #
-  # @param other [UnorderedSet<A>] the other set
-  # @return [Bool] +true+ when the intersection is empty
-  #
-  # @example
-  #   UnorderedSet.from([1, 2]).disjoint?(UnorderedSet.from([3]))   # => true
-  disjoint? :> UnorderedSet<A> -> Bool
-  let disjoint?(other) = !@slots.keys.any? { |x| other.contains?(x) }
-
-  # Returns the union with another unordered set or with a list.
-  #
-  # @param other [UnorderedSet<A> | [A]] the elements to add
-  # @return [UnorderedSet<A>] the union
-  #
-  # @example
-  #   (UnorderedSet.from([1, 2]) + [3]).count   # => 3
-  + :> UnorderedSet<A> -> UnorderedSet<A>
-  let +(other: UnorderedSet<A>) -> UnorderedSet<A> = this.union(other)
-  + :> [A] -> UnorderedSet<A>
-  let +(other: [A]) -> UnorderedSet<A> = this.union(UnorderedSet.from(other))
-
-  # Returns this set without the elements of another unordered set or of a
-  # list.
-  #
-  # @param other [UnorderedSet<A> | [A]] the elements to remove
-  # @return [UnorderedSet<A>] the difference
-  #
-  # @example
-  #   (UnorderedSet.from([1, 2, 3]) - [2]).count   # => 2
-  - :> UnorderedSet<A> -> UnorderedSet<A>
-  let -(other: UnorderedSet<A>) -> UnorderedSet<A> = this.difference(other)
-  - :> [A] -> UnorderedSet<A>
-  let -(other: [A]) -> UnorderedSet<A> = this.difference(UnorderedSet.from(other))
-
-  # Applies +f+ to every element and returns an unordered set of the results.
-  # Elements that map to the same value collapse into one.
-  #
-  # @param f [A -> B] applied to each element
-  # @return [UnorderedSet<B>] the distinct results
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).map { |x| x * 2 }.items.sort   # => [2, 4, 6]
-  map :> (A -> B) -> UnorderedSet<B>
-  let map(f) = UnorderedSet.from(@slots.keys.map(f))
-
-  # Returns a new unordered set with only the elements +pred+ accepts.
-  #
-  # @param pred [A -> Bool] the test applied to each element
-  # @return [UnorderedSet<A>] the matching elements
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).filter { |x| x > 1 }.items.sort   # => [2, 3]
-  filter :> (A -> Bool) -> UnorderedSet<A>
-  let filter(pred) = UnorderedSet.from(@slots.keys.filter(pred))
-
-  # Returns a new unordered set without the elements +pred+ accepts.
-  #
-  # @param pred [A -> Bool] the test applied to each element
-  # @return [UnorderedSet<A>] the elements that failed the predicate
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).reject { |x| x > 1 }.items   # => [1]
-  reject :> (A -> Bool) -> UnorderedSet<A>
-  let reject(pred) = UnorderedSet.from(@slots.keys.reject(pred))
-
-  # Renders the set as +UnorderedSet(...)+.
-  #
-  # The elements are printed sorted, so the same set always prints the same.
-  #
-  # @return [String] the rendered set
-  #
-  # @example
-  #   UnorderedSet.from([2, 1]).showValue    # => "UnorderedSet(1, 2)"
-  #   UnorderedSet.from([10, 2]).showValue   # => "UnorderedSet(2, 10)"
-  showValue :> String
-  let showValue -> String = "UnorderedSet(${@slots.keys.sort.map { |x| x.showValue }.join(", ")})"
-end
-
-make UnorderedSet<A>, implement: Blankable do
-  # Returns +true+ when the set has no elements, as +empty?+ does.
-  #
-  # @return [Bool] +true+ for the empty set
-  #
-  # @example
-  #   UnorderedSet.empty.blank?   # => true
-  blank? :> Bool
-  let blank? = @slots.empty?
 end
 
 # Ordering a +Set+: its elements are kept sorted, so these read the stored
@@ -709,45 +427,9 @@ make Set<Number> do
   let sum = @sorted.sum
 end
 
-# Ordering an +UnorderedSet+ by its elements' own order, for elements of a
-# +Comparable+ type.
-make A is Comparable => UnorderedSet<A> do
-  # Returns the elements in ascending order, as a list.
-  #
-  # @return [[A]] the elements, sorted
-  #
-  # @example
-  #   UnorderedSet.from([3, 1, 2]).sort   # => [1, 2, 3]
-  sort :> [A]
-  let sort = @slots.keys.sort
-
-  # Returns the smallest element, or +None+ for an empty set.
-  #
-  # @return [A?] the smallest element, or +None+
-  #
-  # @example
-  #   UnorderedSet.from([3, 1, 2]).min   # => Just(1)
-  min :> A?
-  let min = @slots.keys.min
-
-  # Returns the largest element, or +None+ for an empty set.
-  #
-  # @return [A?] the largest element, or +None+
-  #
-  # @example
-  #   UnorderedSet.from([3, 1, 2]).max   # => Just(3)
-  max :> A?
-  let max = @slots.keys.max
-end
-
-# Arithmetic over an unordered set of numbers.
-make UnorderedSet<Number> do
-  # Returns the sum of the elements, +0+ for an empty set.
-  #
-  # @return [Number] the sum
-  #
-  # @example
-  #   UnorderedSet.from([1, 2, 3]).sum   # => 6
-  sum :> Number
-  let sum = @slots.keys.sum
+private do
+  # Builds a +Set+ from a list that is already sorted and free of duplicates,
+  # such as a filtered +sorted+ list.
+  fromSorted :> [A] -> Set<A>
+  let fromSorted(sorted) = Set { sorted: sorted, members: Kex.Intrinsic.Map.fromEntries(sorted.map { |x| (x, true) }) }
 end

@@ -1,5 +1,5 @@
-spec/error_serving_within_type.kex:10:56: [KEXET-0437]: Error, `within:` expects a Duration, Integer milliseconds or :infinity, got String
-   |
-10 | foul bad(server: Server<Counter>) = server.get(within: "soon")
-   |                                                        ^^^^^^
+spec/error_serving_within_type.kex:9:56: [KEXET-0437]: Error, `within:` expects a Duration, Integer milliseconds or :infinity, got String
+  |
+9 | foul bad(server: Server<Counter>) = server.get(within: "soon")
+  |                                                        ^^^^^^
 Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

@@ -593,15 +593,19 @@ make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   zip :> [Y] -> [(X, Y)]
   let zip(other) = Kex.Intrinsic.List.zip(this, other)
 
-  # Returns the elements sorted by a comparator, which returns +true+ when its
-  # first argument belongs before its second.
+  # Returns the elements sorted by a comparator, which answers an +Ordering+
+  # the way +compare+ does: +Less+ when its first argument belongs before its
+  # second. The sort is stable: elements it calls +Equal+ keep their order.
   #
-  # @param comp [X -> X -> Bool]
-  # @return [[X]]
+  # @param comp [X -> X -> Ordering] how two elements order
+  # @return [[X]] the sorted elements
   #
   # @example
-  #   [3, 1, 2].sort { |a, b| a > b }   # => [3, 2, 1]
-  sort :> (X -> X -> Bool) -> [X]
+  #   [3, 1, 2].sort { |a, b| b.compare(a) }   # => [3, 2, 1]
+  #
+  # @example Oldest first, then by name
+  #   people.sort { |a, b| a.age.compare(b.age).thenBy { a.name.compare(b.name) } }
+  sort :> (X -> X -> Ordering) -> [X]
   let sort(comp) = Kex.Intrinsic.List.sort(this, comp)
 
   # Maps each element through +f+ and multiplies the results.
@@ -648,7 +652,12 @@ make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   # @example Newest first
   #   posts.sortBy { |p| p.published }.reverse
   sortBy :> (X -> Y) -> [X]
-  let sortBy(f) = this.sort { |a, b| f(a) < f(b) }
+  let sortBy(f) do
+    this.sort do |a, b|
+      let (x, y) = (f(a), f(b))
+      x < y then Less else (y < x then Greater else Equal)
+    end
+  end
 
   # Groups the elements by the key +f+ gives each one. Each group keeps its
   # elements in their original order.

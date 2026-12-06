@@ -124,6 +124,7 @@ constexpr unsigned InFunctions = 1U << 2;
 constexpr unsigned InStatements = 1U << 3;
 constexpr unsigned InExpression = 1U << 4;
 constexpr unsigned InBlockArgument = 1U << 5;
+constexpr unsigned InServing = 1U << 6;
 constexpr unsigned Declaration = TopLevelOnly | InDeclarations;
 
 struct Entry {
@@ -154,9 +155,9 @@ constexpr Entry Entries[] = {
      "receive do\n\t${1:pattern} => $2\nafter timeout: ${3:1000}\n\t$0\nend"},
     {InBlockArgument, "do", "do", "do … end", "do\n\t$0\nend"},
     {InBlockArgument, "do |x|", "do", "do |x| … end", "do |${1:x}|\n\t$0\nend"},
-    {Declaration | InFunctions, "let", "let", "let name(…) -> Type do … end",
+    {Declaration | InFunctions | InServing, "let", "let", "let name(…) -> Type do … end",
      "let ${1:name}(${2:x}: ${3:Integer}) -> ${4:Integer} do\n\t$0\nend"},
-    {Declaration | InFunctions, "foul", "foul", "foul name(…) do … end",
+    {Declaration | InFunctions | InServing, "foul", "foul", "foul name(…) do … end",
      "foul ${1:name}($2) do\n\t$0\nend"},
     {TopLevelOnly, "main", "main", "main do … end", "main do\n\t$0\nend"},
     {Declaration, "record", "record", "record Name do … end",
@@ -168,6 +169,17 @@ constexpr Entry Entries[] = {
     {Declaration, "make", "make", "make Type do … end", "make ${1:Type} do\n\t$0\nend"},
     {Declaration, "make implement", "make", "make Type, implement: Trait do … end",
      "make ${1:Type}, implement: ${2:Trait} do\n\t$0\nend"},
+    {Declaration, "serving", "serving", "serving Type do … end",
+     "serving ${1:Type} do\n\tslot ${2:name} -> ${3:Integer} do\n\t\t$0\n\tend\nend"},
+    {InServing, "slot", "slot", "slot name -> Type do … end: the sender waits",
+     "slot ${1:name} -> ${2:Integer} do\n\t$0\nend"},
+    {InServing, "async slot", "async", "async slot name do … end: the sender does not wait",
+     "async slot ${1:name} do\n\t$0\nend"},
+    {InServing, "starting", "starting", "foul starting do … end: once, before any message",
+     "foul starting do\n\t$0\nend"},
+    {InServing, "stopping", "stopping",
+     "foul stopping(cause: StopCause) do … end: once, when it stops",
+     "foul stopping(${1:cause}: StopCause) do\n\t$0\nend"},
     {Declaration, "module", "module", "module Name do … end", "module ${1:Name} do\n\t$0\nend"},
     {Declaration, "compiled", "compiled", "compiled do … end", "compiled do\n\t$0\nend"},
 };
@@ -192,6 +204,7 @@ auto contextBit(SnippetContext context) -> unsigned {
         case SnippetContext::TopLevel: return TopLevelOnly;
         case SnippetContext::Declarations: return InDeclarations;
         case SnippetContext::Functions: return InFunctions;
+        case SnippetContext::Serving: return InServing;
         case SnippetContext::Statements: return InStatements;
         case SnippetContext::Expression: return InExpression;
         case SnippetContext::BlockArgument: return InBlockArgument;
@@ -373,7 +386,11 @@ auto walk(
             switch (block) {
                 case Block::TopLevel: return {SnippetContext::TopLevel};
                 case Block::Declarations: return {SnippetContext::Declarations};
-                case Block::Functions: return {SnippetContext::Functions};
+                case Block::Functions:
+                    return {
+                        !stack.empty() && stack.back().opener == TokenType::Serving
+                            ? SnippetContext::Serving
+                            : SnippetContext::Functions};
                 default: return {SnippetContext::Statements};
             }
         }

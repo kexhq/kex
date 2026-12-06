@@ -38,8 +38,8 @@ main do
     Book { title: "B", year: 1900 },
   ]
   IO.printLine("${books.sort.map({ |b| b.title })}")
-  IO.printLine("${books.sort({ |a, b| a.compare(b) == Less }).map({ |b| b.title })}")
-  IO.printLine("${books.sort({ |a, b| a.title < b.title }).map({ |b| b.title })}")
+  IO.printLine("${books.sort({ |a, b| a.compare(b) }).map({ |b| b.title })}")
+  IO.printLine("${books.sort({ |a, b| a.title.compare(b.title) }).map({ |b| b.title })}")
   # A nullary ADT variant is a bare atom with no tuple to read a type off;
   # its ordering has to come from the ADT's own implementation, not from
   # alphabetical atom order.

@@ -1,0 +1,65 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# An IPv6 literal reaches the socket as an address: TCP, UDP and both HTTP
+# clients connect to "[::1]:port" instead of failing to resolve "::1" as a
+# name. A machine without IPv6 loopback skips the round trips.
+
+using Net.HTTP, except: [ClientOptions]
+using Net
+using Net.Socket
+
+foul pong(_request: Request<Binary>, _context: Context) -> Response<Binary> = Response.text(200, "pong")
+
+foul tcpRoundTrip -> Result<String, NetError> do
+  let listener = TCP.bind("[::1]:0").try
+  let port = listener.localAddress.try.port.string
+  let server = Task.start do
+    let peer = listener.accept.try
+    peer.printLine("over ${peer.peerAddress.try.host}")
+    peer.close
+  end
+  let client = TCP.connectTo("[::1]:${port}").try
+  let line = client.readLine.try.or("")
+  server.await
+  client.close
+  listener.close
+  Ok(line)
+end
+
+foul udpRoundTrip -> Result<String, NetError> do
+  let receiver = UDP.bindTo("[::1]:0").try
+  let port = receiver.localAddress.try.port.string
+  let sender = UDP.bindTo("[::1]:0").try
+  sender.sendTo(UDP.Endpoint.parse("[::1]:${port}").try, "datagram".to(Binary).try).try
+  let text = receiver.receiveFrom(1024).try.data.to(String).or("")
+  sender.close
+  receiver.close
+  Ok(text)
+end
+
+foul httpRoundTrip -> Result<String, NetError> do
+  let server = Server.start(TCP.Endpoint.parse("[::1]:0").try, Router.build.get("/", ~pong)).try
+  let port = server.localAddress.port.string
+  let response = HTTP.get("http://[::1]:${port}/").try
+  let client = Client.open.try
+  let pooled = client.get("http://[::1]:${port}/").try
+  client.close.try
+  server.stop.try
+  Ok("${response.status.code} ${response.body.to(String).or("")}, ${pooled.body.to(String).or("")}")
+end
+
+main do
+  match TCP.bind("[::1]:0") do
+    Ok(probe) => do
+      probe.close
+      IO.printLine(tcpRoundTrip.try)
+      IO.printLine(udpRoundTrip.try)
+      IO.printLine(httpRoundTrip.try)
+    end
+    Error(_) => do
+      IO.printLine("over ::1")
+      IO.printLine("datagram")
+      IO.printLine("200 pong, pong")
+    end
+  end
+end

@@ -1,0 +1,6 @@
+9000
+cache.internal
+127.0.0.1
+/tmp/app.sock
+example.test
+UDP refused to bind

@@ -474,6 +474,10 @@ private:
             into.declaration =
                 std::string(module.isCapability ? "capability " : "module ") + scope.module;
             into.doc = ast::docAt(m_docs, module.location.line);
+        } else if (into.doc.empty()) {
+            // A module whose files are split (net/socket/tcp.kex is `module
+            // Net.Socket` too) takes its doc from whichever file has one.
+            into.doc = ast::docAt(m_docs, module.location.line);
         }
         for (const auto& item : module.body) {
             std::visit([&](const auto& ptr) { collect(*ptr, scope); }, item);
@@ -787,8 +791,21 @@ auto ApiIndex::addSource(const std::string& path, std::string source, const std:
     // A source whose path names no module it declares is imported by the
     // module it does declare first; the path's spelling is never the answer.
     std::string spelled;
+    bool part = false;
+    // A part of a module split over a directory (net/socket/tcp.kex, whose
+    // header is `module Net.Socket`) comes in with that module's `using`.
+    for (const auto& item : program.items) {
+        if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+            module && *module) {
+            if (pathSpelling(usingName).starts_with(pathSpelling((*module)->name) + ".")) {
+                spelled = (*module)->name;
+                part = true;
+            }
+            break;
+        }
+    }
     for (const auto& name : collector.declared()) {
-        if (pathSpelling(name) == pathSpelling(usingName)) {
+        if (!part && pathSpelling(name) == pathSpelling(usingName)) {
             spelled = name;
         }
     }

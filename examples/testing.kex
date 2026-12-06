@@ -1,13 +1,8 @@
 # Testing — describe/it/assert, the stdlib's RSpec-style framework.
 #
-# Calls are parenthesized (`describe("name") do`, not `describe "name" do`)
-# — the grammar has no support for a bare positional argument without
-# parens. No `main do...end` wrapper is needed: a bare top-level expression
-# like `describe(...) do ... end` is already wrapped into one by the parser.
-#
-# `before`/`Mock.*`/`using Test` and a `kex test` subcommand are sketched in
-# docs/testing.md but not implemented yet — this example sticks to what's
-# real today.
+# `describe "name" do` is `describe("name") do` without its parentheses. No
+# `main do...end` wrapper is needed: a bare top-level expression like
+# `describe "name" do ... end` is already wrapped into one by the parser.
 
 record User do
   name : String

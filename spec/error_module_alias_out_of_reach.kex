@@ -1,0 +1,13 @@
+# A module's type alias written bare needs a `using` that brings it in
+# (kexhq/kex#840): `only:` leaving it out, or `as:`, which imports nothing,
+# does not. `Mock.Tick` itself is fine everywhere.
+using Mock, only: [Env]
+using Net.HTTP, as: Web
+
+let ticks(tick: Tick) -> Integer = 1
+let handles(handler: Handler) -> Integer = 1
+let qualified(tick: Mock.Tick) -> Integer = 1
+
+main do
+  IO.printLine(1)
+end

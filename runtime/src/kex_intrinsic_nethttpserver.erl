@@ -127,7 +127,7 @@ init(Parent, Ref, Address, Port, Router, MaximumHandlers, Backlog) ->
             manage(top_up(#{listener => Listener, service => Router,
                             maximum => MaximumHandlers,
                             pool => max(16, 2 * erlang:system_info(schedulers_online)),
-                            acceptors => #{}, active => #{}, http => 0,
+                            acceptors => #{}, active => #{}, idle => #{}, http => 0,
                             completed => 0, failed => 0}));
         {error, Reason} -> Parent ! {Ref, error, Reason}
     end.
@@ -154,6 +154,8 @@ init(Parent, Ref, Address, Port, Router, MaximumHandlers, Backlog) ->
 %% accept, and the pool is only topped up as slots free.
 manage(State) ->
     receive
+        {idle, Pid, Socket} -> manage(idle(Pid, Socket, State));
+        {busy, Pid} -> manage(busy(Pid, State));
         {accepted, Pid} -> manage(top_up(accepted(Pid, State)));
         {handler_upgraded, Pid} -> manage(top_up(upgraded(Pid, State)));
         {handler_done, Pid, Result} -> manage(top_up(done(Pid, Result, State)));
@@ -162,6 +164,9 @@ manage(State) ->
             %% Closing the listener answers every blocked accept with
             %% {error, closed} at once, and those acceptors end.
             gen_tcp:close(maps:get(listener, State)),
+            %% A connection waiting for its next request has none in flight, so
+            %% it is closed now rather than held until the grace period ends.
+            maps:foreach(fun(_, Socket) -> close_idle(Socket) end, maps:get(idle, State)),
             shutdown_loop(State, From, Ref, erlang:monotonic_time(millisecond), Grace)
     end.
 
@@ -207,7 +212,7 @@ done(Pid, Result, State = #{active := Active}) ->
     case maps:take(Pid, Active) of
         {{Kind, Monitor}, Active1} ->
             erlang:demonitor(Monitor, [flush]),
-            tally(Result, release(Kind, State#{active := Active1}));
+            tally(Result, release(Kind, busy(Pid, State#{active := Active1})));
         error -> State
     end.
 
@@ -220,10 +225,20 @@ down(Pid, Reason, State = #{acceptors := Acceptors, active := Active}) ->
         {_, Acceptors1} -> tally(error, State#{acceptors := Acceptors1});
         error ->
             case maps:take(Pid, Active) of
-                {{Kind, _}, Active1} -> tally(error, release(Kind, State#{active := Active1}));
+                {{Kind, _}, Active1} -> tally(error, release(Kind, busy(Pid, State#{active := Active1})));
                 error -> State
             end
     end.
+
+%% `idle`: pid => socket, for workers waiting for the next request on a
+%% connection (none read yet, or the last one answered and kept alive).
+idle(Pid, Socket, State = #{idle := Idle}) -> State#{idle := Idle#{Pid => Socket}}.
+busy(Pid, State = #{idle := Idle}) -> State#{idle := maps:remove(Pid, Idle)}.
+
+%% Ends the worker's wait: its recv answers {error, closed} and it closes the
+%% connection. Only reading is shut, so a worker whose request arrived just
+%% before can still send the response.
+close_idle(Socket) -> gen_tcp:shutdown(Socket, read).
 
 release(http, State = #{http := Http}) -> State#{http := Http - 1};
 release(websocket, State) -> State.
@@ -242,6 +257,8 @@ shutdown_loop(State = #{acceptors := Acceptors, active := Active}, From, Ref, St
             Remaining = max(0, Grace - Elapsed),
             receive
                 {accepted, Pid} -> shutdown_loop(accepted(Pid, State), From, Ref, Started, Grace);
+                {idle, _, Socket} -> close_idle(Socket), shutdown_loop(State, From, Ref, Started, Grace);
+                {busy, Pid} -> shutdown_loop(busy(Pid, State), From, Ref, Started, Grace);
                 {handler_upgraded, Pid} -> shutdown_loop(upgraded(Pid, State), From, Ref, Started, Grace);
                 {handler_done, Pid, Result} -> shutdown_loop(done(Pid, Result, State), From, Ref, Started, Grace);
                 {'DOWN', _, process, Pid, Reason} -> shutdown_loop(down(Pid, Reason, State), From, Ref, Started, Grace)
@@ -257,7 +274,7 @@ finish_shutdown(#{completed := Completed, failed := Failed}, Forced, From, Ref, 
     From ! {Ref, {'Ok', {'Net.HTTP.ShutdownReport', Completed, Failed, Forced, Elapsed}}}.
 
 handle_connection(Socket, Service, Buffered, Owner) ->
-    case read_request(Socket, Buffered, Service) of
+    case next_request(Socket, Buffered, Service, Owner) of
         {ok, Request, Method, Found, Rest, KeepAlive} ->
             case dispatch(Request, Method, Found) of
                 {'Net.HTTP.WebSocket.UpgradeResponse', Response, HandlerFun, Selected} ->
@@ -343,6 +360,18 @@ match_segments([Segment | Patterns], [Segment | Values], Parameters) ->
     match_segments(Patterns, Values, Parameters);
 match_segments(_, _, _) -> no.
 decode_segment(Value) -> try {ok, uri_string:percent_decode(Value)} catch _:_ -> error end.
+
+%% With nothing buffered the worker is idle until the client sends: the
+%% manager hears so, and a graceful stop closes the connection meanwhile.
+next_request(Socket, <<>>, Service, Owner) ->
+    Owner ! {idle, self(), Socket},
+    Received = gen_tcp:recv(Socket, 0, ?TIMEOUT),
+    Owner ! {busy, self()},
+    case Received of
+        {ok, Chunk} -> read_request(Socket, Chunk, Service);
+        {error, Reason} -> {error, Reason}
+    end;
+next_request(Socket, Buffered, Service, _) -> read_request(Socket, Buffered, Service).
 
 read_request(Socket, Buffered, Service) ->
     case recv_headers(Socket, Buffered) of
@@ -489,7 +518,10 @@ keep_alive(Version, Headers) ->
 send_response(Socket, {'Net.HTTP.Response', {'Net.HTTP.Status', Status},
                         {'Net.HTTP.Headers', Headers0}, {'Binary', Body}}, Method, KeepAlive) ->
     case valid_response(Status, Headers0, Body) of
-        false -> {error, invalid_response};
+        % A handler answered something HTTP cannot carry (a status outside
+        % 100..599, a bare 101, a malformed header): the client gets a 500,
+        % not a dropped connection.
+        false -> send_response(Socket, response(500, <<"Internal Server Error\n">>), Method, KeepAlive);
         true ->
             Headers = [{K, V} || {K, V} <- Headers0,
                                  string:lowercase(K) =/= <<"content-length">>,
@@ -543,7 +575,7 @@ reason(413) -> <<"Payload Too Large">>; reason(426) -> <<"Upgrade Required">>;
 reason(500) -> <<"Internal Server Error">>;
 reason(_) -> <<"Response">>.
 join_methods(Methods) -> iolist_to_binary(lists:join(<<", ">>, Methods)).
-parse_address(Host) -> case inet:parse_address(binary_to_list(Host)) of {ok, A} -> {ok, A}; _ -> {error, <<"server endpoint must contain an IP address">>} end.
+parse_address(Host) -> case inet:parse_address(kex_intrinsic_net:host_text(Host)) of {ok, A} -> {ok, A}; _ -> {error, <<"server endpoint must contain an IP address">>} end.
 address_text(Address) -> list_to_binary(inet:ntoa(Address)).
 diagnostic(Value) -> kex_intrinsic_net:failure_message(Value).
 net_error(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'HTTPServer', Message, 'None', 'None'}}.

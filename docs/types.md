@@ -398,7 +398,7 @@ Each type has a module of its own — `Date.of`, `Date.parse`, `Date.fromEpochDa
 `Time.of`, `Time.parse`, `Time.midnight`, `DateTime.of`, `DateTime.parse`,
 `DateTime.fromEpochSeconds` — and all three answer `now()` and `utcNow()`
 (`Date.today()` reads better where you want a day). Shared calendar helpers
-(`Time.daysInMonth`, `Time.leapYear?`, `Time.formatDate`)
+(`Time.daysInMonth`, `Time.leapYear?`, `Time.parseOffset`)
 live in `module Time`. Use UFCS to call functions with these record values as their first argument.
 
 Zones are fixed offsets only — UTC, an explicit `+02:00`, or the system zone's
