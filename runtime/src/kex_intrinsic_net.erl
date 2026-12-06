@@ -1,5 +1,26 @@
 -module(kex_intrinsic_net).
--export([port/1, unsupported/1, failure_kind/2, failure_message/1]).
+-export([port/1, unsupported/1, failure_kind/2, failure_message/1, host_text/1,
+         host_address/1]).
+
+%% An endpoint's host as the text OTP takes, without the brackets an IPv6
+%% literal may carry ("[::1]" is "::1").
+host_text(Host) ->
+    Size = byte_size(Host),
+    case Host of
+        <<"[", _/binary>> when Size > 2, binary_part(Host, Size - 1, 1) =:= <<"]">> ->
+            binary_to_list(binary:part(Host, 1, Size - 2));
+        _ -> binary_to_list(Host)
+    end.
+
+%% The host to connect to: an IP literal as an address tuple, since
+%% gen_tcp:connect/4 and gen_udp:send/4 resolve a string such as "::1" as an
+%% IPv4 name and fail with nxdomain, and any other host as its name.
+host_address(Host) ->
+    Text = host_text(Host),
+    case inet:parse_strict_address(Text) of
+        {ok, Address} -> Address;
+        _ -> Text
+    end.
 
 port(Value) when is_integer(Value), Value >= 0, Value =< 65535 -> {'Ok', {'Net.Port', Value}};
 port(_) -> net_error('Parse', 'IP', <<"port must be between 0 and 65535">>).

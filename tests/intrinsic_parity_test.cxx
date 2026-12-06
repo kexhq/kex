@@ -73,6 +73,8 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"module.usable", "a folded supports? that asks only the probes; the walker folds nothing"},
     {"net.failure_kind", "runtime helper: the NetErrorKind of an OTP failure reason"},
     {"net.failure_message", "runtime helper: an OTP failure reason as readable text"},
+    {"net.host_address", "runtime helper: a host as an OTP address, an IP literal as a tuple"},
+    {"net.host_text", "runtime helper: a host without the brackets of an IPv6 literal"},
     {"nethttpclient.request_limits", "runtime helper shared with kex_intrinsic_nethttp"},
     {"netwebsocket.accept", "the WebSocket server's handshake, run by the HTTP server"},
     {"number.add", "compiled arithmetic on a Number of unknown kind"},
