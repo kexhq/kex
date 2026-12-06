@@ -1240,6 +1240,15 @@ auto TypeChecker::reportUnknownMethods() -> void {
         const auto& unresolved = m_unresolvedMethods[i];
         callImports =
             i < m_unresolvedMethodImports.size() ? &m_unresolvedMethodImports[i] : nullptr;
+        // An opt-in module out of scope adds it: say which `using` it lacks.
+        if (!unresolved.optInModule.empty()) {
+            error(
+                diag::Code::ReceiverFunctionNotUsed, unresolved.location,
+                {{"name", unresolved.name},
+                 {"receiver", unresolved.receiver},
+                 {"module", unresolved.optInModule}});
+            continue;
+        }
         // Checked here, not at the call: the guess may come later in the file.
         if (knownSomewhere(
                 unresolved.name,
@@ -9029,6 +9038,31 @@ auto TypeChecker::importedFunctionVisible(
     if (m_importedInterfaces) {
         if (auto module = m_importedInterfaces->modules.find(function.sourceModule);
             module != m_importedInterfaces->modules.end() && module->second.automaticImport) {
+            return true;
+        }
+    }
+    // A `make` of a module for a type it does not declare (Blankable's `make
+    // String`): reached wherever a `using` brings that module in, as its
+    // provider is at run time.
+    if (function.isReceiverMethod && function.foreignTarget && throughReceiver &&
+        makeModuleVisible(function.sourceModule)) {
+        return true;
+    }
+    // A value of a type declared inside that module (`Date.Weekday.Weekday`
+    // for Date's `make Weekday`) carries those functions with it.
+    if (function.isReceiverMethod && throughReceiver && receiver &&
+        !function.sourceModule.empty() && !function.signature.params.empty()) {
+        const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
+        const auto* declared = std::get_if<NamedType>(&function.signature.params.front()->kind);
+        // Declared through an alias of a module's type of its own name
+        // (`make Weekday` for `type Weekday = Weekday.Weekday`), too.
+        const auto selfAliased = [&](const std::string& name) {
+            const auto last = name.substr(name.rfind('.') + 1);
+            return actual->name == name + "." + last ||
+                   actual->name.ends_with("." + last + "." + last);
+        };
+        if (actual && declared && actual->name.starts_with(function.sourceModule + ".") &&
+            (namedTypesMatch(actual->name, declared->name) || selfAliased(declared->name))) {
             return true;
         }
     }

@@ -8387,7 +8387,8 @@ auto TypeChecker::checkCallCore(
                    constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
                    fieldless(named->name)));
             m_unresolvedMethods.push_back(
-                {name, loc, typeToString(receiver), fieldMayExist, receiver});
+                {name, loc, typeToString(receiver), fieldMayExist, receiver,
+                 hiddenOptInModule(name, receiver)});
             auto& imports = m_unresolvedMethodImports.emplace_back(m_declarationImports);
             for (const auto& scope : m_importScopeStack) {
                 imports.insert(imports.end(), scope.begin(), scope.end());
@@ -8406,8 +8407,7 @@ auto TypeChecker::checkCallCore(
         }
         // A type with no home module to answer for it (`"-".repeat(3)`,
         // Monoid's default on String): the value picks the body at run time.
-        if (callExpr && isMethodCall && concreteReceiver &&
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name)) {
+        if (callExpr && isMethodCall && concreteReceiver && traitMethodInReach(argTypes[0], name)) {
             if (missesTraitArity(argTypes, name, loc)) {
                 return Type::unknown();
             }
@@ -8839,8 +8839,7 @@ auto TypeChecker::checkCallCore(
         // is legitimate even though no signature names that type: an
         // inherited default is registered under whichever type overrode it,
         // if any (`shout : Player -> String` while `Bot` inherits it).
-        const bool traitProvides =
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name);
+        const bool traitProvides = traitMethodInReach(argTypes[0], name);
         if (!anyFirstParamPlausible && traitProvides) {
             if (const auto [trait, required] = m_traits.requiredMethod(argTypes[0], name);
                 required && missesRequiredArity(*required, argTypes.size(), name, loc)) {
@@ -10203,9 +10202,17 @@ auto TypeChecker::checkCallCore(
                     return !signature.params.empty() &&
                            argMatchesParam(receiver, signature.params.front());
                 })) {
-                error(
-                    diag::Code::UndefinedMethodFor, loc,
-                    {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                if (const auto module = hiddenOptInModule(name, receiver); !module.empty()) {
+                    error(
+                        diag::Code::ReceiverFunctionNotUsed, loc,
+                        {{"name", sourceName(name)},
+                         {"receiver", typeToString(receiver)},
+                         {"module", module}});
+                } else {
+                    error(
+                        diag::Code::UndefinedMethodFor, loc,
+                        {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                }
                 return Type::unknown();
             }
         }
@@ -10817,10 +10824,67 @@ auto TypeChecker::claimedTraitAnswers(
     if (!trait || argTypes.size() != required->params.size() + 1) {
         return nullptr;
     }
+    if (!traitInReach(trait->name)) {
+        return nullptr;
+    }
     if (callExpr) {
         m_decidedCalls[callExpr] = {CallKind::TraitMethod, trait->name};
     }
     return required->result;
+}
+
+// A trait an opt-in module declares answers only where that module is in
+// scope: `"".blank?` needs `using Blankable`, though the claim that a String
+// is Blankable is on record everywhere.
+auto TypeChecker::traitInReach(const std::string& trait) const -> bool {
+    const auto dot = trait.rfind('.');
+    if (dot == std::string::npos || !m_importedInterfaces) {
+        return true;
+    }
+    const auto module = trait.substr(0, dot);
+    const auto imported = m_importedInterfaces->modules.find(module);
+    return imported == m_importedInterfaces->modules.end() || imported->second.automaticImport ||
+           makeModuleVisible(module);
+}
+
+auto TypeChecker::traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool {
+    const auto traits = m_traits.declaringTraits(m_traits.implementorKey(type), method);
+    return std::any_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+        return traitInReach(trait);
+    });
+}
+
+auto TypeChecker::hiddenOptInModule(const std::string& name, const TypePtr& receiver) const
+    -> std::string {
+    if (!m_importedInterfaces || !receiver || isUndetermined(resolve(receiver))) {
+        return {};
+    }
+    std::string hidden;
+    const auto offer = [&](const std::string& module) {
+        const auto imported = m_importedInterfaces->modules.find(module);
+        // A module a `using` already names, with `only:` or `except:`
+        // leaving the function out, is not missing a `using`.
+        if (imported != m_importedInterfaces->modules.end() && !imported->second.automaticImport &&
+            !makeModuleVisible(module) && (hidden.empty() || module < hidden)) {
+            hidden = module;
+        }
+    };
+    if (const auto functions = m_importedInterfaces->receiverFunctions.find(name);
+        functions != m_importedInterfaces->receiverFunctions.end()) {
+        for (const auto& function : functions->second) {
+            if (!function.signature.params.empty() &&
+                !importedFunctionVisible(function, /*throughReceiver=*/true, receiver) &&
+                argMatchesParam(receiver, function.signature.params.front())) {
+                offer(function.sourceModule);
+            }
+        }
+    }
+    for (const auto& trait : m_traits.declaringTraits(m_traits.implementorKey(receiver), name)) {
+        if (!traitInReach(trait)) {
+            offer(trait.substr(0, trait.rfind('.')));
+        }
+    }
+    return hidden;
 }
 
 // A requirement fixes how many values its call takes, whichever type answers

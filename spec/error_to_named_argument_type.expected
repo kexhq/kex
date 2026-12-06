@@ -34,15 +34,11 @@ to : Measure<A> -> Type<String> -> NumberFormat -> String?
 
 to : Measure<A> -> Type<String> -> TimeUnit -> String?
 
-to : Number -> Type<String> -> Culture.Culture -> String?
-
 to : Number -> Type<String> -> Integer -> String?
 
 to : Number -> Type<String> -> NumberFormat -> String?
 
 to : Measure<A> -> Type<String> -> TimeUnit -> NumberFormat -> String?
-
-to : Number -> Type<String> -> NumberFormat -> Culture.Culture -> String?
   |
 6 |   IO.printLine(90.minute.to(String, in: 5).or(""))
   |                                         ^ this has type Integer

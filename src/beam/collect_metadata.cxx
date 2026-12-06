@@ -1925,7 +1925,8 @@ void collectFlattenedProgram(
     const kex::ast::Program& program,
     KexiTypeInterface& iface,
     KexiStructuralMetadata& meta,
-    const kex::semantic::Analyzer* analysis) {
+    const kex::semantic::Analyzer* analysis,
+    const std::set<std::string>& optInModules) {
     collectFromTopLevel(program, iface, meta, analysis);
     // Each module's signatures name its types as it reads them, flattened
     // or not: `Regex.matches` returns `Regex.Match?`, never a bare `Match?`.
@@ -1933,9 +1934,16 @@ void collectFlattenedProgram(
         if (auto* module = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item);
             module && *module) {
             const auto marks = marksOf(iface, meta);
+            const auto firstReceiverFunction = iface.receiverFunctions.size();
             collectFlattenedModuleBody(
                 program, (*module)->body, (*module)->name, iface, meta, analysis);
             qualifyFrom(iface, meta, marks, moduleTypeQualifier(program, (*module)->name, {}));
+            // An opt-in module's functions are its own, not the prelude's.
+            if (optInModules.contains((*module)->name)) {
+                for (auto i = firstReceiverFunction; i < iface.receiverFunctions.size(); ++i) {
+                    iface.receiverFunctions[i].declaringModule = (*module)->name;
+                }
+            }
         }
     }
 }
@@ -2120,7 +2128,8 @@ auto collectMetadata(const kex::ast::Program& program, const CollectOptions& opt
 
     if (!opts.noCheck) {
         if (opts.flattenModules) {
-            collectFlattenedProgram(program, chunk.typeInterface, chunk.metadata, opts.analysis);
+            collectFlattenedProgram(
+                program, chunk.typeInterface, chunk.metadata, opts.analysis, opts.optInModules);
         } else if (!opts.collectTopLevel && !opts.moduleName.empty()) {
             findAndCollectModule(
                 program, opts.moduleName, chunk.typeInterface, chunk.metadata, opts.analysis);

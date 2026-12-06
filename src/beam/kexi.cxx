@@ -483,6 +483,7 @@ auto receiverFunctionToTerm(const KexiReceiverFunction& m) -> TermPtr {
     fields.push_back(stringsToTerm(m.requiredCapabilities));
     fields.push_back(boundsToTerm(m.receiverBounds));
     fields.push_back(stringsToTerm(m.reachedIntrinsics));
+    fields.push_back(Term::binary(m.declaringModule));
     return Term::tuple(std::move(fields));
 }
 
@@ -530,6 +531,9 @@ auto termToReceiverFunction(const TermPtr& term) -> KexiReceiverFunction {
     }
     if (t.size() > 17) {
         m.reachedIntrinsics = termToStrings(t[17]);
+    }
+    if (t.size() > 18) {
+        m.declaringModule = t[18]->asBinaryStr();
     }
     return m;
 }

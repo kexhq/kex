@@ -666,6 +666,9 @@ private:
         // The receiver's type, for what only a type can answer: whether it
         // implements the trait that declares a function of this name.
         TypePtr receiverType;
+        // The opt-in module out of scope here that adds a function of this
+        // name for the receiver (`Blankable` for `"".blank?`), or "".
+        std::string optInModule;
     };
     std::vector<UnresolvedMethod> m_unresolvedMethods;
     // Types an unknown receiver was bound to by a method's name alone.
@@ -1021,6 +1024,14 @@ private:
     auto checkRescue(
         const ast::RescueBlock& rescue, const std::function<void(const TypePtr&)>& onArm = {})
         -> void;
+    // Whether `trait`'s functions answer here: an opt-in module's trait
+    // (`Blankable.Blankable`) only where that module is in scope.
+    auto traitInReach(const std::string& trait) const -> bool;
+    // Whether a trait in reach that `type` implements declares `method`.
+    auto traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool;
+    // The opt-in module out of scope here whose function `name` would take
+    // `receiver` (`Blankable` for `"".blank?`), or "" when none would.
+    auto hiddenOptInModule(const std::string& name, const TypePtr& receiver) const -> std::string;
     // The result of `name` on a receiver whose type claims a trait requiring
     // it, recorded as dispatched through that trait; null when none does.
     auto claimedTraitAnswers(
