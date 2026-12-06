@@ -401,7 +401,9 @@ end
 
 # Starts, watches and stops HTTP servers.
 module Server do
-  # A handle to a server running in the background.
+  # A handle to a server running in the background. It is +Linkable+: its
+  # process belongs to the process that started it, and the server stops when
+  # that process ends.
   type Running
   # Starts a server with the default +ServerOptions+ and returns at once.
   #
@@ -452,6 +454,14 @@ module Server do
   #   let endpoint = Server.localAddress(server)
   #   IO.printLine("test server: http://${endpoint.host}:${endpoint.port.string}")
   foul localAddress(server: Running) -> Net.Socket.TCP.Endpoint = Kex.Intrinsic.NetHTTPServer.localAddress(server)
+end
+
+make Net.HTTP.Server.Running, implement: Linkable do
+  # The process running the server: it owns the listener and the handlers. It
+  # belongs to the process that started the server, and stops the server when
+  # that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
 end
 
 # Starts HTTP clients.
