@@ -4863,8 +4863,35 @@ auto TypeChecker::inferBinaryOp(
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).
-                if (!containsOpenType(lhs) && !containsOpenType(rhs) &&
-                    !argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
+                // Each member of a union is compared on its own: an element
+                // of `[1, 2, "kex"]` against `1` fitted, as one of its
+                // members is an Integer, and the String failed the
+                // comparison on both backends.
+                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
+                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
+                           argMatchesParam(right, left);
+                };
+                const auto membersOf = [](const TypePtr& type) {
+                    const auto* members = std::get_if<UnionType>(&type->kind);
+                    return members ? members->members : std::vector<TypePtr>{type};
+                };
+                const bool unrelated = [&] {
+                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
+                        return false;
+                    }
+                    if (!comparable(lhs, rhs)) {
+                        return true;
+                    }
+                    for (const auto& left : membersOf(lhs)) {
+                        for (const auto& right : membersOf(rhs)) {
+                            if (!comparable(left, right)) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }();
+                if (unrelated) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
