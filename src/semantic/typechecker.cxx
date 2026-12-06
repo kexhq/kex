@@ -12319,6 +12319,63 @@ auto TypeChecker::declaredWithoutConstructors(const std::string& name) const -> 
            (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
 }
 
+auto TypeChecker::checkPrivateSlot(
+    const std::string& name, const TypePtr& state, const ast::MethodCall* call) -> void {
+    const auto* named = std::get_if<NamedType>(&resolve(state)->kind);
+    if (!named) {
+        return;
+    }
+    const auto hidden = m_privateMakeMethods.find(named->name + "#" + name);
+    if (hidden == m_privateMakeMethods.end()) {
+        // A private slot of another unit's serving: only its own module sends it.
+        if (!m_importedInterfaces) {
+            return;
+        }
+        const auto functions = m_importedInterfaces->receiverFunctions.find(name);
+        if (functions == m_importedInterfaces->receiverFunctions.end()) {
+            return;
+        }
+        for (const auto& function : functions->second) {
+            if (!function.privateSlot || function.signature.params.empty()) {
+                continue;
+            }
+            const auto* receiver =
+                std::get_if<NamedType>(&resolve(function.signature.params.front())->kind);
+            if (receiver && receiver->name == kex::names::kServerType &&
+                receiver->typeArgs.size() == 1) {
+                receiver = std::get_if<NamedType>(&resolve(receiver->typeArgs.front())->kind);
+            }
+            if (receiver && receiver->name == named->name && !withinModule(function.sourceModule)) {
+                error(
+                    diag::Code::PrivateSlot,
+                    call && call->receiver ? call->receiver->location : SourceLocation{},
+                    {{"name", name}, {"type", named->name}});
+                return;
+            }
+        }
+        return;
+    }
+    // Inside a module, the module is the boundary, as for a private `make`
+    // function. At the top level, which every caller is "within", only the
+    // state type's own blocks: its `serving` and `make` blocks, and
+    // `make Server<X>`.
+    bool permitted = !hidden->second.empty() && withinModule(hidden->second);
+    if (!permitted && hidden->second.empty() && m_inMakeBlock && m_currentMakeType) {
+        auto current = resolve(m_currentMakeType);
+        const auto* inMake = std::get_if<NamedType>(&current->kind);
+        if (inMake && inMake->name == kex::names::kServerType && inMake->typeArgs.size() == 1) {
+            inMake = std::get_if<NamedType>(&resolve(inMake->typeArgs.front())->kind);
+        }
+        permitted = inMake && inMake->name == named->name;
+    }
+    if (!permitted) {
+        error(
+            diag::Code::PrivateSlot,
+            call && call->receiver ? call->receiver->location : SourceLocation{},
+            {{"name", name}, {"type", named->name}});
+    }
+}
+
 auto TypeChecker::servingSlotWaits(const TypePtr& receiver, const std::string& name) const
     -> std::optional<bool> {
     auto type = resolve(receiver);

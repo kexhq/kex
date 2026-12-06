@@ -30,9 +30,10 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // (6: an imported trait keeps every overload of a required name; 7: a
 // written `Any` is the atom `any`, UnknownType::written; 8: a module keeps
 // its unit; 9: a sized integer keeps whether it was written `Byte`; 10: a
-// signature keeps the intrinsics it reaches): old files must read as
+// signature keeps the intrinsics it reaches; 11: a function keeps whether it
+// is a private slot): old files must read as
 // bad-version, never misparse.
-constexpr int kVersion = 10;
+constexpr int kVersion = 11;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -48,7 +49,7 @@ constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
 constexpr size_t kSignature = 13;
-constexpr size_t kFn = 17;
+constexpr size_t kFn = 18;
 constexpr size_t kTrait = 6;
 constexpr size_t kAdt = 9;
 constexpr size_t kDistinct = 3;
@@ -476,7 +477,8 @@ auto functionToTerm(const kex::semantic::ImportedFunction& fn) -> TermPtr {
          Term::boolean(fn.isReceiverMethod), Term::boolean(fn.visibleByReceiver),
          Term::boolean(fn.isConstructor), Term::boolean(fn.remoteSlot),
          Term::binary(fn.constructorOwner), Term::binary(fn.implementationHead),
-         Term::boolean(fn.foreignTarget), Term::boolean(fn.aliasReceiver)},
+         Term::boolean(fn.foreignTarget), Term::boolean(fn.aliasReceiver),
+         Term::boolean(fn.privateSlot)},
         schema::kFn, "fn");
 }
 
@@ -515,6 +517,7 @@ auto functionFromSax(SaxReader& sax) -> kex::semantic::ImportedFunction {
     fn.implementationHead = sax.readBinary();
     fn.foreignTarget = sax.readBool();
     fn.aliasReceiver = sax.readBool();
+    fn.privateSlot = sax.readBool();
     return fn;
 }
 

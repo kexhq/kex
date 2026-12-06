@@ -1228,14 +1228,22 @@ void collectFromMakeDef(
             }
         } else if (auto* visibility =
                        std::get_if<std::unique_ptr<kex::ast::VisibilityBlock>>(&item);
-                   visibility && *visibility && (*visibility)->isPublic) {
+                   visibility && *visibility) {
+            // A private slot is exported too, marked: its server is started
+            // (`Supervisor.register(X)`) and reached from other units, which
+            // need every slot it answers; the checker keeps senders out.
+            const bool isPublic = (*visibility)->isPublic;
             for (const auto& visible : (*visibility)->items) {
                 if (auto* fd = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&visible);
-                    fd && *fd) {
+                    fd && *fd && (isPublic || (md.isServing && (*fd)->isSlot))) {
                     seenImpls.insert((*fd)->name);
                     for (const auto* declared : kex::ast::signatureClauses(**fd)) {
+                        const auto before = iface.receiverFunctions.size();
                         addWithSigPatch(
                             **fd, static_cast<size_t>(declared - (*fd)->clauses.data()));
+                        for (auto i = before; i < iface.receiverFunctions.size(); ++i) {
+                            iface.receiverFunctions[i].privateSlot = !isPublic;
+                        }
                     }
                 }
             }

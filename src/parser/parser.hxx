@@ -136,7 +136,8 @@ private:
         std::vector<std::string>& exceptNames) -> void;
     auto parseMainBlock() -> std::unique_ptr<ast::MainBlock>;
     auto parsePragma() -> std::unique_ptr<ast::Pragma>;
-    auto parseVisibilityBlock() -> std::unique_ptr<ast::VisibilityBlock>;
+    // `serving`: a block inside a `serving` declaration, which also holds slots.
+    auto parseVisibilityBlock(bool serving = false) -> std::unique_ptr<ast::VisibilityBlock>;
 
     // Disambiguates `let` at a declaration-list position (top level, module
     // body, make body, visibility block — anywhere a bare `let` could mean

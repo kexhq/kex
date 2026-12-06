@@ -268,6 +268,7 @@ auto importedReceiverFunction(
         result.implementationHead = receiver.implementation.substr(prefix.size());
     }
     result.foreignTarget = receiver.foreignTarget;
+    result.privateSlot = receiver.privateSlot;
     result.backendModule = backendModule;
     result.backendArity = receiver.beamArity;
     result.sourceModule = sourceModule;

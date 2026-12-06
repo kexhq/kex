@@ -1960,6 +1960,12 @@ end
 server stops: after `Conclude` or `Done`, a supervisor's shutdown, or a slot
 that crashed. Neither has a result type.
 
+A `make Server<X>` block declares functions of the running server, run in the
+caller's process; only `X`'s slots are messages. A slot in a `private do ...
+end` block of the `serving` is sent only by `X`'s own code: its `serving` and
+`make` blocks, `make Server<X>` included, and the module declaring `X`.
+Anywhere else it is a compile error.
+
 Slots, hooks, timeouts and BEAM interoperability are specified in
 [Typed Servers](serving.md).
 

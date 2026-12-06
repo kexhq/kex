@@ -62,6 +62,9 @@ struct ImportedFunction {
     // A `serving` slot as called on the running server (`Server<T>`), which
     // lowers to a call to that server rather than to this function.
     bool remoteSlot = false;
+    // A slot declared in a `private` block of its `serving`: only its own
+    // module (`sourceModule`) may send it.
+    bool privateSlot = false;
     // Owning ADT, retained when constructor spellings collide across modules.
     std::string constructorOwner;
 };

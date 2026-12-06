@@ -484,144 +484,148 @@ module Client do
 end
 
 serving Client do
-  # Lends a connection for a request to +origin+, at once or when one is free.
-  # +sent+ is when the request was made, in monotonic milliseconds, and
-  # +limits+ its own options, +None+ for the client's.
-  foul slot lend(origin: String, sent: Integer, limits: RequestOptions?) -> Reply<Lease> do
-    let options = limits.or(@options.request)
-    let deadline = sent + options.timeout.wholeMilliseconds
-    let borrower = Borrower { origin, deadline, options, sender }
-    let admitted = Client { ...this, waiting: @waiting.push(borrower) }.admit(self)
-    # Only a request that found no connection leaves the queue longer than
-    # before, and it is then the last one.
-    if admitted.waiting.count > @options.pool.queuedRequests
-      sender.answer(Overloaded)
-      new = Client { ...admitted, waiting: admitted.waiting.take(admitted.waiting.count - 1) }
-    else
-      new = admitted
-      if !admitted.waiting.empty?
-        let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
-        self.after(deadline - now).expire
-      end
-    end
-    Deferred
-  end
-
-  # Takes back the connection of +loan+: +Just+ the connection when it can
-  # serve another request, +None+ when it was closed or never opened.
-  foul async slot giveBack(loan: Integer, connection: PooledConnection?) do
-    match @loans.get(loan) do
-      Just(lent) => do
-        lent.watch.stop
-        let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
-        let idle = match connection do
-          Just(open) => [IdleConnection { origin: lent.origin, connection: open, since: now } | @idle]
-          None => @idle
-        end
-        new = Client { ...this, loans: @loans.delete(loan), idle }.admit(self)
-      end
-      None => match connection do
-        Just(open) => Kex.Intrinsic.NetHTTPClient.closeConnection(open)
-        None => Void
-      end
-    end
-  end
-
-  # Answers the requests that waited past their deadline.
-  foul async slot expire do
-    new = this.admit(self)
-  end
-
-  # The client's open connections and request counts.
-  slot poolStatistics -> ClientStatistics = ClientStatistics {
-    openConnections: @idle.count + @loans.count,
-    requests: @requests,
-    reusedConnections: @reused
-  }
-
-  # Closes the idle connections and stops the client.
-  foul slot closePool -> Reply<ClientCloseReport> do
-    @idle.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
-    new.idle = []
-    Conclude(ClientCloseReport { closedConnections: @idle.count })
-  end
-
   # A client stopping for any reason closes the connections it holds.
   foul stopping do
     @idle.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
   end
 
-  # Closes the idle connections past their lifetime, then lends what it can to
-  # the waiting requests, in order. A request past its deadline is answered
-  # +Late+.
-  foul admit(server: Server<Client>) -> Client do
-    let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
-    let (stale, fresh) = @idle.partition { |idle| now - idle.since > this.idleLifetime }
-    stale.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
-    @waiting.reduce(Client { ...this, idle: fresh, waiting: [] }) do |pool, borrower|
-      pool.serve(server, borrower, now)
-    end
-  end
-
-  # Lends +borrower+ an idle connection to its origin, or room to open one,
-  # or keeps it waiting.
-  foul serve(server: Server<Client>, borrower: Borrower, now: Integer) -> Client do
-    if borrower.deadline <= now
-      borrower.sender.answer(Late)
-      return this
-    end
-    match @idle.findIndex { |idle| idle.origin == borrower.origin } do
-      Just(index) => do
-        let rest = @idle.take(index) + @idle.drop(index + 1)
-        return Client { ...this, idle: rest }.lendTo(server, borrower, @idle.at(index).map(&.connection))
+  # The pool's protocol: the requests sent through the client and its
+  # +make Server<Client>+ functions are its only senders.
+  private do
+    # Lends a connection for a request to +origin+, at once or when one is free.
+    # +sent+ is when the request was made, in monotonic milliseconds, and
+    # +limits+ its own options, +None+ for the client's.
+    foul slot lend(origin: String, sent: Integer, limits: RequestOptions?) -> Reply<Lease> do
+      let options = limits.or(@options.request)
+      let deadline = sent + options.timeout.wholeMilliseconds
+      let borrower = Borrower { origin, deadline, options, sender }
+      let admitted = Client { ...this, waiting: @waiting.push(borrower) }.admit(self)
+      # Only a request that found no connection leaves the queue longer than
+      # before, and it is then the last one.
+      if admitted.waiting.count > @options.pool.queuedRequests
+        sender.answer(Overloaded)
+        new = Client { ...admitted, waiting: admitted.waiting.take(admitted.waiting.count - 1) }
+      else
+        new = admitted
+        if !admitted.waiting.empty?
+          let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+          self.after(deadline - now).expire
+        end
       end
-      None => Void
+      Deferred
     end
-    let toOrigin = @loans.count { |_, loan| loan.origin == borrower.origin }
-    if toOrigin >= @options.pool.perOrigin
-      return Client { ...this, waiting: @waiting.push(borrower) }
-    end
-    if @idle.count + @loans.count < @options.pool.total
-      return this.lendTo(server, borrower, None)
-    end
-    # Full: an idle connection to another origin makes room, the oldest first.
-    match @idle.last do
-      Just(oldest) => do
-        Kex.Intrinsic.NetHTTPClient.closeConnection(oldest.connection)
-        return Client { ...this, idle: @idle.take(@idle.count - 1) }.lendTo(server, borrower, None)
-      end
-      None => Client { ...this, waiting: @waiting.push(borrower) }
-    end
-  end
 
-  # Lends +connection+ (+None+: room to open one) to +borrower+, watching it
-  # so the loan comes back if the borrowing process ends first.
-  foul lendTo(server: Server<Client>, borrower: Borrower, connection: PooledConnection?) -> Client do
-    let handed = match connection do
-      Just(open) => Kex.Intrinsic.NetHTTPClient.handOver(open, borrower.sender)
-      None => true
+    # Takes back the connection of +loan+: +Just+ the connection when it can
+    # serve another request, +None+ when it was closed or never opened.
+    foul async slot giveBack(loan: Integer, connection: PooledConnection?) do
+      match @loans.get(loan) do
+        Just(lent) => do
+          lent.watch.stop
+          let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+          let idle = match connection do
+            Just(open) => [IdleConnection { origin: lent.origin, connection: open, since: now } | @idle]
+            None => @idle
+          end
+          new = Client { ...this, loans: @loans.delete(loan), idle }.admit(self)
+        end
+        None => match connection do
+          Just(open) => Kex.Intrinsic.NetHTTPClient.closeConnection(open)
+          None => Void
+        end
+      end
     end
-    # The borrower has ended already, and the connection with it.
-    if !handed
-      return this
+
+    # Answers the requests that waited past their deadline.
+    foul async slot expire do
+      new = this.admit(self)
     end
-    let loan = @lent
-    let watch = server.watch(borrower.sender, ~giveBack(loan, None))
-    borrower.sender.answer(Granted(Grant { loan, connection, options: borrower.options }))
-    Client {
-      ...this,
-      loans: @loans.put(loan, Loan { origin: borrower.origin, watch }),
-      lent: loan + 1,
-      requests: @requests + 1,
-      reused: @reused + (connection.set? then 1 else 0)
+
+    # The client's open connections and request counts.
+    slot poolStatistics -> ClientStatistics = ClientStatistics {
+      openConnections: @idle.count + @loans.count,
+      requests: @requests,
+      reusedConnections: @reused
     }
-  end
 
-  # How long a connection may stay idle, in milliseconds. +idleExpiry+ applies
-  # once it is changed from its default; +idleExpiryMilliseconds+ until then.
-  let idleLifetime -> Integer do
-    let byDuration = @options.pool.idleExpiry.wholeMilliseconds
-    byDuration == 30000 then @options.pool.idleExpiryMilliseconds else byDuration
+    # Closes the idle connections and stops the client.
+    foul slot closePool -> Reply<ClientCloseReport> do
+      @idle.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
+      new.idle = []
+      Conclude(ClientCloseReport { closedConnections: @idle.count })
+    end
+
+    # Closes the idle connections past their lifetime, then lends what it can to
+    # the waiting requests, in order. A request past its deadline is answered
+    # +Late+.
+    foul admit(server: Server<Client>) -> Client do
+      let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+      let (stale, fresh) = @idle.partition { |idle| now - idle.since > this.idleLifetime }
+      stale.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
+      @waiting.reduce(Client { ...this, idle: fresh, waiting: [] }) do |pool, borrower|
+        pool.serve(server, borrower, now)
+      end
+    end
+
+    # Lends +borrower+ an idle connection to its origin, or room to open one,
+    # or keeps it waiting.
+    foul serve(server: Server<Client>, borrower: Borrower, now: Integer) -> Client do
+      if borrower.deadline <= now
+        borrower.sender.answer(Late)
+        return this
+      end
+      match @idle.findIndex { |idle| idle.origin == borrower.origin } do
+        Just(index) => do
+          let rest = @idle.take(index) + @idle.drop(index + 1)
+          return Client { ...this, idle: rest }.lendTo(server, borrower, @idle.at(index).map(&.connection))
+        end
+        None => Void
+      end
+      let toOrigin = @loans.count { |_, loan| loan.origin == borrower.origin }
+      if toOrigin >= @options.pool.perOrigin
+        return Client { ...this, waiting: @waiting.push(borrower) }
+      end
+      if @idle.count + @loans.count < @options.pool.total
+        return this.lendTo(server, borrower, None)
+      end
+      # Full: an idle connection to another origin makes room, the oldest first.
+      match @idle.last do
+        Just(oldest) => do
+          Kex.Intrinsic.NetHTTPClient.closeConnection(oldest.connection)
+          return Client { ...this, idle: @idle.take(@idle.count - 1) }.lendTo(server, borrower, None)
+        end
+        None => Client { ...this, waiting: @waiting.push(borrower) }
+      end
+    end
+
+    # Lends +connection+ (+None+: room to open one) to +borrower+, watching it
+    # so the loan comes back if the borrowing process ends first.
+    foul lendTo(server: Server<Client>, borrower: Borrower, connection: PooledConnection?) -> Client do
+      let handed = match connection do
+        Just(open) => Kex.Intrinsic.NetHTTPClient.handOver(open, borrower.sender)
+        None => true
+      end
+      # The borrower has ended already, and the connection with it.
+      if !handed
+        return this
+      end
+      let loan = @lent
+      let watch = server.watch(borrower.sender, ~giveBack(loan, None))
+      borrower.sender.answer(Granted(Grant { loan, connection, options: borrower.options }))
+      Client {
+        ...this,
+        loans: @loans.put(loan, Loan { origin: borrower.origin, watch }),
+        lent: loan + 1,
+        requests: @requests + 1,
+        reused: @reused + (connection.set? then 1 else 0)
+      }
+    end
+
+    # How long a connection may stay idle, in milliseconds. +idleExpiry+ applies
+    # once it is changed from its default; +idleExpiryMilliseconds+ until then.
+    let idleLifetime -> Integer do
+      let byDuration = @options.pool.idleExpiry.wholeMilliseconds
+      byDuration == 30000 then @options.pool.idleExpiryMilliseconds else byDuration
+    end
   end
 end
 

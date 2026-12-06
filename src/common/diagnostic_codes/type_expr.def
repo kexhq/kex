@@ -79,6 +79,7 @@ KEX_DIAGNOSTIC(AmbiguousOverload, "KEXET-0486", "ambiguous overload for `{name}`
 KEX_DIAGNOSTIC(WithinOnCastSlot, "KEXET-0487", "`within:` is not valid on an `async slot`: its sender does not wait")
 KEX_DIAGNOSTIC(PrivateMakeMethod, "KEXET-0488", "`{name}` is private to `make {type}`. It is only callable inside that block")
 KEX_DIAGNOSTIC(PrivateMakeMethodInModule, "KEXET-0489", "`{name}` is private to `make {type}` in `{module}`. It is only callable inside that block")
+KEX_DIAGNOSTIC(PrivateSlot, "KEXET-0557", "`{name}` is a private slot of `serving {type}`. Only the code of `{type}` itself can send it: its `serving` block, its `make` blocks, and the module that declares it")
 KEX_DIAGNOSTIC(NoOverloadArgumentMismatch, "KEXET-0491", "`{name}` expects argument {index} to be {expected}, but got {actual}{signatures}")
 KEX_DIAGNOSTIC(NoOverloadDifferentArguments, "KEXET-0492", "`{name}` expects different arguments{signatures}")
 KEX_DIAGNOSTIC(SizedIntLiteralRange, "KEXET-0493", "{type} literal must be in {low}..{high}")

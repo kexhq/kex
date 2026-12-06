@@ -1,0 +1,12 @@
+spec/error_serving_private_slot.kex:38:47: [KEXET-0557]: Error, `reveal` is a private slot of `serving Vault`. Only the code of `Vault` itself can send it: its `serving` block, its `make` blocks, and the module that declares it
+   |
+38 | foul steal(vault: Server<Vault>) -> Integer = vault.reveal.or(0)
+   |                                               ^^^^^
+spec/error_serving_private_slot.kex:40:48: [KEXET-0557]: Error, `count` is a private slot of `serving Bank.Safe`. Only the code of `Bank.Safe` itself can send it: its `serving` block, its `make` blocks, and the module that declares it
+   |
+40 | foul rob(safe: Server<Bank.Safe>) -> Integer = safe.count.or(0)
+   |                                                ^^^^
+spec/error_serving_private_slot.kex:42:39: [KEXET-0557]: Error, `poolStatistics` is a private slot of `serving Net.HTTP.Client`. Only the code of `Net.HTTP.Client` itself can send it: its `serving` block, its `make` blocks, and the module that declares it
+   |
+42 | foul borrow(client: Server<Client>) = client.poolStatistics
+   |                                       ^^^^^^

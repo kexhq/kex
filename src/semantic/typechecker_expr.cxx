@@ -9597,6 +9597,22 @@ auto TypeChecker::checkCallCore(
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
                     target.servingSlot = true;
+                    // A private slot of another unit's serving: only its own
+                    // module sends it.
+                    if (resolved->privateSlot && !withinModule(resolved->sourceModule)) {
+                        const auto* server =
+                            matched.params.empty()
+                                ? nullptr
+                                : std::get_if<NamedType>(&resolve(matched.params.front())->kind);
+                        const auto* state =
+                            server && server->typeArgs.size() == 1
+                                ? std::get_if<NamedType>(&resolve(server->typeArgs.front())->kind)
+                                : nullptr;
+                        error(
+                            diag::Code::PrivateSlot, methodCall->receiver->location,
+                            {{"name", name},
+                             {"type", state ? state->name : resolved->sourceModule}});
+                    }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
                     target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
@@ -9752,7 +9768,13 @@ auto TypeChecker::checkCallCore(
                 // (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
                 if (!matched.params.empty()) {
                     if (auto* owner =
-                            std::get_if<NamedType>(&resolve(matched.params.front())->kind)) {
+                            std::get_if<NamedType>(&resolve(matched.params.front())->kind);
+                        owner) {
+                        // A slot of `X` sent to its `Server<X>`: private ones only
+                        // from `X`'s own code, whichever unit declares `X`.
+                        if (owner->name == kex::names::kServerType && owner->typeArgs.size() == 1) {
+                            checkPrivateSlot(name, owner->typeArgs.front(), methodCall);
+                        }
                         auto hidden = m_privateMakeMethods.find(owner->name + "#" + name);
                         // A top-level `make` belongs to no module, and every caller
                         // is "within" the empty one: `User { ... }.secret` from

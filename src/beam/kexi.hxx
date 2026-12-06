@@ -128,6 +128,9 @@ struct KexiReceiverFunction {
     bool isSlot = false;
     // An `async slot`: its sender does not wait, and calling it returns at once.
     bool asyncSlot = false;
+    // A slot of a `private` block: exported so its server can be started and
+    // reached from elsewhere, but sent only by its own module.
+    bool privateSlot = false;
     // A module function reached by UFCS (`"x".text` for `text(String)`),
     // visible only where its module is imported, unlike a `make` function.
     bool moduleFunction = false;

@@ -1968,6 +1968,13 @@ private:
     // sender waits; nullopt when it is no slot of it.
     auto servingSlotWaits(const TypePtr& receiver, const std::string& name) const
         -> std::optional<bool>;
+    // A slot declared in a `private do ... end` block of its `serving`
+    // declaration is sent only by the state type's own code: its serving
+    // and make blocks, and the module declaring it. Anywhere else is
+    // PrivateSlot.
+    auto
+    checkPrivateSlot(const std::string& name, const TypePtr& state, const ast::MethodCall* call)
+        -> void;
     // Whether a slot call answers `T or! SlotError<E>`: a slot that can refuse,
     // whose answer the call flattens.
     auto refusableSlotResult(const TypePtr& result) const -> bool;
