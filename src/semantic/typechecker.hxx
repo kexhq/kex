@@ -525,6 +525,10 @@ private:
     auto registerMakeSignatures(const ast::Program& program) -> void;
     auto noteOwnMethods(const ast::MakeDef& def, const std::string& modulePath) -> void;
     auto makeTargetKey(const TypePtr& receiver) const -> std::string;
+    // The key a `make` block's own functions are filed under: makeTargetKey,
+    // but one for every list, optional or map, whose key would name its type
+    // variables, different in every block (`make Optional<X>` twice).
+    auto ownTargetKey(const TypePtr& receiver) const -> std::string;
     static auto ownMethodKey(const ast::FunctionDef& method) -> std::string;
     // Collects every `export M[, as: Alias]` in the program into
     // m_moduleReexports, keyed by the re-namespaced path it creates

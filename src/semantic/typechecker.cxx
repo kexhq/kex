@@ -4082,7 +4082,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // `repeat`, because string.kex's `make String` defines one. Registered for
     // this receiver like the block's own, so a call checked before either body
     // finds it, and recorded for the backends (inheritedDefaultsOf).
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(receiver));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(receiver));
     const auto ownsKey = [&](const std::string& key) {
         return overridden.contains(key) ||
                (own != m_ownMethodsByTarget.end() && own->second.contains(key));
@@ -8744,7 +8744,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             std::unordered_map<std::string, TypePtr> vars;
             const bool reporting = m_reportUnknownTypes;
             m_reportUnknownTypes = false;
-            const auto key = makeTargetKey(resolveTypeExpr(*def.target, vars));
+            const auto key = ownTargetKey(resolveTypeExpr(*def.target, vars));
             m_reportUnknownTypes = reporting;
             if (const auto own = m_ownMethodsByTarget.find(key);
                 own != m_ownMethodsByTarget.end()) {
@@ -8777,7 +8777,8 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                     }
                     const auto* receiver =
                         std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
-                    return receiver && receiver->name == key;
+                    return (receiver && receiver->name == key) ||
+                           ownTargetKey(function.signature.params[0]) == key;
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
@@ -9750,7 +9751,7 @@ auto TypeChecker::ownFunctionOfMake(const std::string& name) const -> bool {
     if (!m_inMakeBlock || !m_currentMakeType) {
         return false;
     }
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(m_currentMakeType));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(m_currentMakeType));
     if (own == m_ownMethodsByTarget.end()) {
         return false;
     }
@@ -11054,6 +11055,26 @@ auto TypeChecker::makeTargetKey(const TypePtr& receiver) const -> std::string {
     return m_traits.implementorKey(resolve(receiver));
 }
 
+auto TypeChecker::ownTargetKey(const TypePtr& receiver) const -> std::string {
+    const auto resolved = resolve(receiver);
+    // A type variable is any type: `_` in every block alike.
+    const auto part = [&](const TypePtr& type) {
+        const auto inner = resolve(type);
+        return std::holds_alternative<TypeVar>(inner->kind) ? std::string("_")
+                                                            : ownTargetKey(inner);
+    };
+    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
+        return "[" + part(list->element) + "]";
+    }
+    if (const auto* optional = std::get_if<OptionalType>(&resolved->kind)) {
+        return part(optional->inner) + "?";
+    }
+    if (const auto* map = std::get_if<MapType>(&resolved->kind)) {
+        return "{" + part(map->key) + ": " + part(map->value) + "}";
+    }
+    return makeTargetKey(resolved);
+}
+
 // A method's key for overriding: its name and its parameters past the receiver.
 auto TypeChecker::ownMethodKey(const ast::FunctionDef& method) -> std::string {
     return method.name + "/" +
@@ -11076,7 +11097,7 @@ auto TypeChecker::noteOwnMethods(const ast::MakeDef& def, const std::string& mod
     std::unordered_map<std::string, TypePtr> targetVars;
     const bool reporting = m_reportUnknownTypes;
     m_reportUnknownTypes = false;
-    const auto key = makeTargetKey(resolveTypeExpr(*def.target, targetVars));
+    const auto key = ownTargetKey(resolveTypeExpr(*def.target, targetVars));
     m_reportUnknownTypes = reporting;
     m_currentModulePath = previousModulePath;
     m_declarationImports = std::move(previousImports);
