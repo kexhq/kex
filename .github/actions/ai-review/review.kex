@@ -485,13 +485,13 @@ let mergeByLocation(findings) do
           file: first.file,
           startLine: first.startLine,
           endLine: last > first.startLine then Just(last) else None,
-          severity: group.sort { |a, b| rank(a.severity) > rank(b.severity) }.first.map(&.severity).or(first.severity),
+          severity: group.sort { |a, b| rank(b.severity).compare(rank(a.severity)) }.first.map(&.severity).or(first.severity),
           comment: group.map(&.comment).join("\n\n---\n\n")
         }]
       end
     end
   end
-  merged.sort { |a, b| rank(a.severity) > rank(b.severity) }
+  merged.sort { |a, b| rank(b.severity).compare(rank(a.severity)) }
 end
 
 # A one-line squash of a text, stopping at the limit with an ellipsis.

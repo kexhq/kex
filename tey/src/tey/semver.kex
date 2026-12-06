@@ -170,7 +170,7 @@ end
 # not versions at the end.
 let newestFirst(versions: [String]) -> [String] do
   return versions.uniq.sort do |a, b|
-    Tey.Semver.newer?(a, b)
+    Tey.Semver.newer?(a, b) then Less else (Tey.Semver.newer?(b, a) then Greater else Equal)
   end
 end
 
