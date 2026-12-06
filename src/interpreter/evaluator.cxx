@@ -3833,8 +3833,30 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result
-                                  : Value::error(Value::variant("Timeout", "MessageError"));
+                    auto answer =
+                        result ? *result : Value::error(Value::variant("Timeout", "MessageError"));
+                    // A slot that can refuse answers its sender in one level:
+                    // `T or! SlotError<E>` (kex_intrinsic_process:flatten_slot).
+                    if (target && target->servingRefusable) {
+                        const auto* outer = std::get_if<VariantValue>(&answer->data);
+                        if (outer && !outer->args.empty()) {
+                            if (outer->tag == kex::names::kErrorConstructor) {
+                                return Value::error(
+                                    Value::variant("Failed", "SlotError", {outer->args.front()}));
+                            }
+                            const auto* inner =
+                                std::get_if<VariantValue>(&outer->args.front()->data);
+                            if (inner && inner->tag == kex::names::kErrorConstructor &&
+                                !inner->args.empty()) {
+                                return Value::error(
+                                    Value::variant("Refused", "SlotError", {inner->args.front()}));
+                            }
+                            if (inner && !inner->args.empty()) {
+                                return Value::ok(inner->args.front());
+                            }
+                        }
+                    }
+                    return answer;
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,

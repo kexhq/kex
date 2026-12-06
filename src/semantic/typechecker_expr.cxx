@@ -9560,6 +9560,7 @@ auto TypeChecker::checkCallCore(
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
                     // wait for, and lowering would drop the timeout.
                     if (target.isServingCast) {
@@ -9753,6 +9754,9 @@ auto TypeChecker::checkCallCore(
                     target.isServingCast = named && named->name == kex::names::kServerType &&
                                            m_slotMethodNames.count(name) &&
                                            typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = named && named->name == kex::names::kServerType &&
+                                              m_slotMethodNames.count(name) &&
+                                              refusableSlotResult(matched.result);
                     // A slot is a message to the running server, never a
                     // function of a state value; and through `self` a slot
                     // whose sender waits would wait on this very server.

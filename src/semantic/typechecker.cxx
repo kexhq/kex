@@ -3843,6 +3843,16 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
             answer = named->typeArgs.front();
         }
+        // A slot that can refuse, `T or! E`: one level for its sender, the
+        // refusal and a failed message both in SlotError<E>.
+        if (const auto* result = std::get_if<NamedType>(&resolve(answer)->kind);
+            result && result->name == kex::names::kResultType && result->typeArgs.size() == 2) {
+            remote.result = Type::named(
+                kex::names::kResultType,
+                {result->typeArgs[0],
+                 Type::named(kex::names::kSlotErrorType, {result->typeArgs[1]})});
+            return remote;
+        }
         remote.result = Type::named("Result", {answer, Type::named("MessageError")});
         return remote;
     };
@@ -12148,6 +12158,23 @@ auto TypeChecker::checkServingDeclarations(const ast::MakeDef& serving) -> void 
             }
         }
     }
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto TypeChecker::refusableSlotResult(const TypePtr& result) const -> bool {
+    const auto* named = std::get_if<NamedType>(&resolve(result)->kind);
+    if (!named || named->name != kex::names::kResultType || named->typeArgs.size() != 2) {
+        return false;
+    }
+    const auto* error = std::get_if<NamedType>(&resolve(named->typeArgs[1])->kind);
+    if (!error) {
+        return false;
+    }
+    const auto last = error->name.substr(error->name.rfind('.') + 1);
+    return last == kex::names::kSlotErrorType;
 }
 
 } // namespace kex::semantic

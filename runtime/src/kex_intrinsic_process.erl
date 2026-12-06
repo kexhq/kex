@@ -6,7 +6,7 @@
 -export(['send'/2, 'sendFrom'/2, 'link'/1, 'unlink'/1, 'monitor'/1, 'alive?'/1, 'await'/2,
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
-          spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, answer/2]).
+          spawn/1, 'spawnServing'/3, server_call/4, server_cast/3, answer/2, flatten_slot/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
 %% as `BEAM.kex_intrinsic_process.converse(...)`.
@@ -451,6 +451,12 @@ server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
 
 server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
     gen_server:cast(Pid, list_to_tuple([Method | Args])).
+
+%% A slot that can refuse (`T or! E`): its sender sees one level,
+%% `T or! SlotError<E>`, the refusal or a failed message.
+flatten_slot({'Ok', {'Ok', Value}}) -> {'Ok', Value};
+flatten_slot({'Ok', {'Error', Refusal}}) -> {'Error', {'Refused', Refusal}};
+flatten_slot({'Error', Failure}) -> {'Error', {'Failed', Failure}}.
 
 %% sender.answer(value): answers a sender a slot kept, after it returned
 %% Deferred.
