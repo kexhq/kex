@@ -1,4 +1,6 @@
 # kex: check-only
+# `sender` in a `-> Reply<Integer>` slot is a `Sender<Integer>`: it answers
+# an Integer.
 
 record Queue do
   depth : Integer = 0
@@ -6,7 +8,7 @@ end
 
 serving Queue do
   foul slot take -> Reply<Integer> do
-    from.reply("wrong")
-    return { new }
+    sender.answer("wrong")
+    Deferred
   end
 end

@@ -1,0 +1,8 @@
+spec/error_match_opaque_handle.kex:9:5: [KEXET-0113]: Error, `Error` is a constructor of `Result`, but the value being matched has type `Net.Socket.Unix.UnixConnection`. This pattern can never match
+  |
+9 |     Error(e) => IO.printLine("refused")
+  |     ^^^^^^^^
+spec/error_match_opaque_handle.kex:10:5: [KEXET-0113]: Error, `Ok` is a constructor of `Result`, but the value being matched has type `Net.Socket.Unix.UnixConnection`. This pattern can never match
+   |
+10 |     Ok(_) => IO.printLine("connected")
+   |     ^^^^^

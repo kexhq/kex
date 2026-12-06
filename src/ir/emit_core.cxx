@@ -999,6 +999,24 @@ auto emitCore(const Module& mod) -> EmitResult {
         }
         attribute("kex_serving_upgrade", value + "]");
     }
+    if (auto hooks = mod.servingHooks.find(mod.name); hooks != mod.servingHooks.end()) {
+        std::string value = "[";
+        bool firstType = true;
+        for (const auto& [type, names] : hooks->second) {
+            value += (firstType ? "{'" : ", {'") + type + "', [";
+            firstType = false;
+            bool firstName = true;
+            for (const auto& hook : names) {
+                // `stopping/1`: the hook and how many parameters it declares.
+                const auto slash = hook.find('/');
+                value += std::string(firstName ? "" : ", ") + "{'" + hook.substr(0, slash) + "', " +
+                         hook.substr(slash + 1) + "}";
+                firstName = false;
+            }
+            value += "]}";
+        }
+        attribute("kex_serving_hooks", value + "]");
+    }
     out << "]\n\n";
     for (const auto& f : fns) {
         out << f << "\n";

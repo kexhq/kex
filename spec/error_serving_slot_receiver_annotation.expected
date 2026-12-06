@@ -1,0 +1,4 @@
+spec/error_serving_slot_receiver_annotation.kex:9:3: [KEXET-0545]: Error, slot `bump` is declared with `::>`, not `:>`
+  |
+9 |   bump :> Integer -> Integer
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^

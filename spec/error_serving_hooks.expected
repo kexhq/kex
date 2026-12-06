@@ -1,0 +1,12 @@
+spec/error_serving_hooks.kex:10:3: [KEXET-0553]: Error, `starting` takes no parameters: it sees `this`, `new` and `self`
+   |
+10 |   starting(from: Integer) do
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_serving_hooks.kex:14:48: [KEXET-0552]: Error, `stopping` has no result type: it is not a message, so nothing receives its value
+   |
+14 |   stopping(cause: StopCause, code: Integer) -> Integer = code
+   |                                                ^^^^^^^
+spec/error_serving_hooks.kex:14:3: [KEXET-0554]: Error, `stopping` takes no parameter, or the cause of the stop: `stopping(cause: StopCause)`
+   |
+14 |   stopping(cause: StopCause, code: Integer) -> Integer = code
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -18,18 +18,16 @@ record Registry do
 end
 
 serving Registry do
-  foul slot join(socket: Connection) -> Void do
+  async slot join(socket: Connection) do
     new.sockets = [socket | @sockets]
-    return new
   end
 
   # Readout for the synchronization in `main` below: how many connections
   # have registered so far.
-  foul slot socketCount() -> Reply<Integer> = { reply: @sockets.length }
+  slot socketCount -> Integer = @sockets.length
 
-  foul slot pingAll() -> Void do
+  foul async slot pingAll do
     @sockets.each { |socket| socket.send(Text("ping")).try }
-    return this
   end
 end
 
@@ -64,12 +62,12 @@ main do
   # bounded so a genuine regression still fails fast instead of hanging
   # the suite (or detonating 30s later with the misleading timeout).
   var waited = 0
-  while registry.socketCount() != Ok(1) do
+  while registry.socketCount != Ok(1) do
     assert(waited < 200, "the handler should register its socket promptly")
     Task.sleep(50.millisecond)
     waited = waited + 1
   end
-  registry.pingAll()
+  registry.pingAll
 
   match socket.receiveMessage.try do
     Text(text) => assert(text == "ping", "the registry's push should reach the idle client")

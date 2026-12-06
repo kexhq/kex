@@ -204,6 +204,8 @@ auto runCompiledBeam(
         "catch _:Reason:_ -> case Reason of "
         "_R when is_binary(_R); is_list(_R) -> "
         "io:format(standard_error, \"Error: ~ts~n\", [_R]); "
+        "{kex_try_error, _E} -> io:format(standard_error, \"Error: .try failed with no rescue "
+        "handler: ~ts~n\", [kex_io:to_string(_E)]); "
         "_R -> io:format(standard_error, \"Internal error: runtime error: ~p~n\", [_R]) "
         "end, halt(1) end";
     // Erlang prepends each -pa directory, so add the toolchain first and the
@@ -434,10 +436,14 @@ auto runBuiltProgram(
     }
     // Kex runtime errors carry a String (binary/charlist) reason: the
     // program's own failure, said as `Error:` as the walker says it.
+    // So is a `.try` failure nothing rescued, which is thrown as
+    // `{kex_try_error, E}` and said with the walker's words.
     // Anything else (a raw BEAM error, a badarg tuple) is what the
     // checker or codegen should have stopped: an internal error.
     std::string reasonFmt = "case Reason of _R when is_binary(_R); is_list(_R) -> "
                             "io:format(standard_error, \"Error: ~ts~n\", [_R]); "
+                            "{kex_try_error, _E} -> io:format(standard_error, \"Error: .try failed "
+                            "with no rescue handler: ~ts~n\", [kex_io:to_string(_E)]); "
                             "_R -> io:format(standard_error, \"Internal error: ~p~n\", [_R]) "
                             "end";
     // Same UTF-8 pinning as the `.beam` runner above.
