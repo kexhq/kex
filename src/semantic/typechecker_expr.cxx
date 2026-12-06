@@ -11662,9 +11662,12 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once.
+    // this recurses at most once. The alias a module's type takes outside it,
+    // `type Retry<E> = Retry.Retry<E>`, is spelled `Retry<E>`: the name it
+    // renames is its own, so it is not followed.
     if (const auto alias = m_structuralAliases.find(written);
-        alias != m_structuralAliases.end() && alias->second != written) {
+        alias != m_structuralAliases.end() &&
+        alias->second.substr(0, alias->second.find('<')) != written) {
         return valueFormOf(scope, alias->second);
     }
     // A function type first: it is parenthesized too.
