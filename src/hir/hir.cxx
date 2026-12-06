@@ -508,6 +508,13 @@ auto ProgramSet::typeOf(const ast::Expr& expr) const -> semantic::TypePtr {
         [](const semantic::TypePtr& t) { return t != nullptr; });
 }
 
+auto ProgramSet::referencedConstantOf(const ast::Expr& name) const -> std::string {
+    return newestAnswer<std::string>(
+        m_owners, &name, m_base, std::string{},
+        [&](const Program& p) { return p.referencedConstantOf(name); },
+        [](const std::string& s) { return !s.empty(); });
+}
+
 auto ProgramSet::literalIsFloat(const ast::Expr& literal) const -> bool {
     return newestAnswer<bool>(
         m_owners, &literal, m_base, false,
