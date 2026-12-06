@@ -6214,8 +6214,9 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // Bool, a number, a list, a record — can't match an ADT's
         // constructor. `match FS.File.writeBytes(...)` (a Bool) with `Ok`
         // and `Error` arms compiled and died with "no matching clause".
-        // Anything still open (a type variable, a union, a trait, unknown)
-        // is left alone.
+        // So can an opaque type a library declares without a body
+        // (`type UnixConnection`): a handle, never a Result. Anything still
+        // open (a type variable, a union, a trait, unknown) is left alone.
         const auto owner = m_adtOfConstructor.find(ctorName);
         if (owner == m_adtOfConstructor.end() || !expected) {
             return;
@@ -6229,7 +6230,8 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             std::holds_alternative<FuncType>(kind) || std::holds_alternative<TupleType>(kind) ||
             std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
             std::holds_alternative<RecordType>(kind) ||
-            (named && named->typeArgs.empty() && m_recordFields.count(named->name));
+            (named && named->typeArgs.empty() && m_recordFields.count(named->name)) ||
+            (named && declaredWithoutConstructors(named->name));
         if (!closed) {
             return;
         }
@@ -12158,6 +12160,18 @@ auto TypeChecker::answerThroughTypeDispatcher(const ast::Expr& expr, const ast::
 } // namespace kex::semantic
 
 namespace kex::semantic {
+
+// A nominal type declared with no constructors of its own: an opaque library
+// handle (`type UnixConnection`), not an alias, a trait, a distinct type, a
+// record or an ADT, so no constructor pattern can match its values.
+auto TypeChecker::declaredWithoutConstructors(const std::string& name) const -> bool {
+    if (m_traits.lookup(name) || m_typeAliases.count(name) || m_distinctTypes.count(name) ||
+        m_adtVariants.count(name) || m_recordFields.count(name)) {
+        return false;
+    }
+    return m_declaredTypeNames.count(name) ||
+           (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
+}
 
 auto TypeChecker::servingSlotWaits(const TypePtr& receiver, const std::string& name) const
     -> std::optional<bool> {

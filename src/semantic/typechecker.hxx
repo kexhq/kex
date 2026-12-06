@@ -603,6 +603,7 @@ private:
     // function: a trait's required or default method, or a record field.
     auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
+    auto declaredWithoutConstructors(const std::string& name) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
     // Reports a bare type name that names only `unreached` (imported types
     // out of reach, unreachedImportedTypes); whether there were any.
