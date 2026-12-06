@@ -647,9 +647,9 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::process(pid, m_scheduler.get());
     });
 
-    // `sender.answer(value)`: answers a sender a slot kept after returning
+    // `sender.reply(value)`: answers a sender a slot kept after returning
     // `Deferred`.
-    defineIntrinsic("Process.answer", [](std::vector<ValuePtr> args) -> ValuePtr {
+    defineIntrinsic("Process.reply", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
             return Value::unit();
         }

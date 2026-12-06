@@ -1,0 +1,18 @@
+# kex: check-only
+# Each member of a union is compared on its own. An element of
+# `[1, 2, "kex"]` is an `Integer | String`, and `n > 1` was accepted because
+# one of its members is an Integer: the String failed the comparison on both
+# backends. A union of numbers still compares with a number.
+main do
+  var total = 0
+  [1, 2, "kex"].each do |n|
+    total = total + 1 if n > 1
+  end
+  [1, 2, Just(3)].each do |n|
+    total = total + 1 if n > 1
+  end
+  [1, 2.5].each do |n|
+    total = total + 1 if n > 1
+  end
+  IO.printLine(total)
+end

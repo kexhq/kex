@@ -1,0 +1,8 @@
+spec/plus_on_bool_refused.kex:6:24: [KEXET-0497]: Error, operator '+' requires numbers, got Bool and Bool
+  |
+6 |   IO.printLine(false + true)
+  |                ^^^^^^^^^^^^
+spec/plus_on_bool_refused.kex:7:21: [KEXET-0497]: Error, operator '+' requires numbers, got Atom and Atom
+  |
+7 |   IO.printLine(:a + :b)
+  |                ^^^^^^^

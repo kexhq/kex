@@ -1060,6 +1060,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (auto constant = constantDeclaration(node.name); !constant.empty()) {
                     m_referencedConstants[&expr] = std::move(constant);
                 }
+                if (auto imported = importedTypeOverPrelude(node.name)) {
+                    return Type::named(kex::names::kTypeRecord, {imported});
+                }
                 if (auto constructed = nullaryConstructorType(node.name)) {
                     // A module's constructor: which module's, so a backend binds
                     // it by that rather than by its own reading of the `using`s.
@@ -4743,6 +4746,21 @@ auto TypeChecker::inferBinaryOp(
                     {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
                 return Type::unknown();
             }
+            // Nor does a Bool, Atom or Void add: `false + true` was typed as
+            // a Bool, and both backends failed to add them.
+            if (const auto nonNumber =
+                    [&](const TypePtr& t) {
+                        return std::holds_alternative<PrimitiveType>(t->kind) &&
+                               !isNumericType(t) && !isChar(t);
+                    };
+                nonNumber(lhs) || nonNumber(rhs)) {
+                error(
+                    diag::Code::ArithmeticRequiresNumbers, loc,
+                    {{"op", std::string(tokenTypeName(op))},
+                     {"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (!argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
                 error(
                     diag::Code::PlusOperandsDiffer, loc,
@@ -4848,8 +4866,35 @@ auto TypeChecker::inferBinaryOp(
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).
-                if (!containsOpenType(lhs) && !containsOpenType(rhs) &&
-                    !argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
+                // Each member of a union is compared on its own: an element
+                // of `[1, 2, "kex"]` against `1` fitted, as one of its
+                // members is an Integer, and the String failed the
+                // comparison on both backends.
+                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
+                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
+                           argMatchesParam(right, left);
+                };
+                const auto membersOf = [](const TypePtr& type) {
+                    const auto* members = std::get_if<UnionType>(&type->kind);
+                    return members ? members->members : std::vector<TypePtr>{type};
+                };
+                const bool unrelated = [&] {
+                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
+                        return false;
+                    }
+                    if (!comparable(lhs, rhs)) {
+                        return true;
+                    }
+                    for (const auto& left : membersOf(lhs)) {
+                        for (const auto& right : membersOf(rhs)) {
+                            if (!comparable(left, right)) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }();
+                if (unrelated) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});

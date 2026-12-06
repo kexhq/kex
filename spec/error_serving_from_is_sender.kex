@@ -7,16 +7,16 @@ end
 
 serving Queue do
   foul slot take -> Reply<Integer> do
-    from.answer(@depth)
+    from.reply(@depth)
     Deferred
   end
 
   foul async slot enqueue(value: Integer) do
-    sender.answer(value)
+    sender.reply(value)
   end
 
   foul slot peek -> Integer do
-    sender.answer(@depth)
+    sender.reply(@depth)
     @depth
   end
 end
