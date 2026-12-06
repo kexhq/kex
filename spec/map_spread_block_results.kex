@@ -1,0 +1,12 @@
+# A block spreading a map's entries over `|k, v|` answers what the function
+# it is given to asks for, not the map's key: `groupBy`'s group key is its
+# own letter. The default inherited through `Enumerable<(K, V)>` read it as
+# the map's `K`, and grouping by a Bool was refused for not being a String.
+main do
+  let scores = { "ada": 3, "bob": 1, "cy": 2 }
+  IO.inspect(scores.groupBy { |k, v| v < 2 })
+  IO.inspect(scores.sortBy { |k, v| v })
+  IO.inspect(scores.partition { |k, v| v > 1 })
+  IO.inspect(scores.maxBy { |k, v| v })
+  IO.inspect(scores.filterMap { |k, v| v > 1 then Just(k) else None })
+end
