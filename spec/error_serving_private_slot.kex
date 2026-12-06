@@ -40,3 +40,5 @@ foul steal(vault: Server<Vault>) -> Integer = vault.reveal.or(0)
 foul rob(safe: Server<Bank.Safe>) -> Integer = safe.count.or(0)
 
 foul borrow(client: Server<Client>) = client.poolStatistics
+
+foul peek(resolver: Server<Net.DNS.Resolver>) = resolver.cacheStatistics

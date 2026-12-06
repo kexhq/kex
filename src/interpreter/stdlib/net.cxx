@@ -1280,9 +1280,9 @@ auto Evaluator::registerNetBuiltins() -> void {
             "DNS is available only through a mock on the tree-walking backend");
     });
     markUnavailable("NetDNS.addresses", kDnsMockOnly);
-    for (const char* name :
-         {"NetDNS.resolverDefault", "NetDNS.resolver", "NetDNS.resolverWith",
-          "NetDNS.resolverAddresses", "NetDNS.lookup"}) {
+    // A resolver is a `serving` server (net/dns.kex): `check` refuses to start
+    // one here, and `query` to send one.
+    for (const char* name : {"NetDNS.check", "NetDNS.query"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) -> ValuePtr {
             return netError(
                 "UnsupportedBackend", "DNS",
@@ -1290,15 +1290,14 @@ auto Evaluator::registerNetBuiltins() -> void {
         });
         markUnavailable(name, kDnsMockOnly);
     }
-    defineIntrinsic("NetDNS.clear", [](std::vector<ValuePtr>) { return Value::unit(); });
-    defineIntrinsic("NetDNS.close", [](std::vector<ValuePtr>) { return Value::unit(); });
-    defineIntrinsic("NetDNS.statistics", [](std::vector<ValuePtr>) {
-        return Value::record(
-            "Net.DNS.CacheStatistics", {{"entries", Value::integer(0)},
-                                        {"hits", Value::integer(0)},
-                                        {"misses", Value::integer(0)},
-                                        {"negativeHits", Value::integer(0)},
-                                        {"evictions", Value::integer(0)}});
+    defineIntrinsic("NetDNS.now", [](std::vector<ValuePtr>) { return Value::integer(0); });
+    defineIntrinsic("NetDNS.closed", [](std::vector<ValuePtr>) {
+        return netError("Closed", "DNS", "DNS resolver is closed");
+    });
+    defineIntrinsic("NetDNS.addressesOf", [](std::vector<ValuePtr>) -> ValuePtr {
+        return netError(
+            "UnsupportedBackend", "DNS",
+            "DNS is available only through a mock on the tree-walking backend");
     });
     for (const char* name :
          {"NetWebSocket.connect", "NetWebSocket.send", "NetWebSocket.receiveMessage",

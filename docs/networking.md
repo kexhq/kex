@@ -124,7 +124,12 @@ inspection remain design work tracked in [net-plan.md](net-plan.md).
 
 ## DNS
 
-An explicit resolver owns a bounded positive and negative cache:
+An explicit resolver is a process, a `Server<Resolver>`, holding a bounded
+positive and negative cache. A lookup runs in the process that asks: it reads
+the cache, and on a miss queries DNS itself and hands the answer back, so
+lookups from several processes run at once. The resolver is linked to the
+process that opened it and stops when that process ends; a supervisor keeps
+one running with `Supervisor.register(Resolver)` and `Server.of(Resolver)`:
 
 ```kex
 using Net.DNS
@@ -166,8 +171,7 @@ let result = resolver.addresses(Name.parse("service").try)
 resolver.close
 ```
 
-The timeout bounds a query attempt; retry behavior remains bounded by the
-resolver owner. Search domains apply in order to single-label names, followed
+The timeout bounds a query attempt, made by the process looking the name up. Search domains apply in order to single-label names, followed
 by the name as written.
 
 ## Buffered HTTP/1.1

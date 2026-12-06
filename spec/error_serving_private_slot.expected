@@ -10,3 +10,7 @@ spec/error_serving_private_slot.kex:42:39: [KEXET-0557]: Error, `poolStatistics`
    |
 42 | foul borrow(client: Server<Client>) = client.poolStatistics
    |                                       ^^^^^^
+spec/error_serving_private_slot.kex:44:49: [KEXET-0557]: Error, `cacheStatistics` is a private slot of `serving Net.DNS.Resolver`. Only the code of `Net.DNS.Resolver` itself can send it: its `serving` block, its `make` blocks, and the module that declares it
+   |
+44 | foul peek(resolver: Server<Net.DNS.Resolver>) = resolver.cacheStatistics
+   |                                                 ^^^^^^^^
