@@ -9560,6 +9560,7 @@ auto TypeChecker::checkCallCore(
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
                     // wait for, and lowering would drop the timeout.
                     if (target.isServingCast) {
@@ -9753,6 +9754,9 @@ auto TypeChecker::checkCallCore(
                     target.isServingCast = named && named->name == kex::names::kServerType &&
                                            m_slotMethodNames.count(name) &&
                                            typesEqual(resolve(matched.result), Type::voidType());
+                    target.servingRefusable = named && named->name == kex::names::kServerType &&
+                                              m_slotMethodNames.count(name) &&
+                                              refusableSlotResult(matched.result);
                     // A slot is a message to the running server, never a
                     // function of a state value; and through `self` a slot
                     // whose sender waits would wait on this very server.
@@ -11662,9 +11666,12 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so
-    // this recurses at most once.
+    // this recurses at most once. The alias a module's type takes outside it,
+    // `type Retry<E> = Retry.Retry<E>`, is spelled `Retry<E>`: the name it
+    // renames is its own, so it is not followed.
     if (const auto alias = m_structuralAliases.find(written);
-        alias != m_structuralAliases.end() && alias->second != written) {
+        alias != m_structuralAliases.end() &&
+        alias->second.substr(0, alias->second.find('<')) != written) {
         return valueFormOf(scope, alias->second);
     }
     // A function type first: it is parenthesized too.

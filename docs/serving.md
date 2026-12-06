@@ -42,6 +42,7 @@ the same process sent before it.
 | Declared | The sender | The slot ends with |
 |---|---|---|
 | `slot f -> T` | waits; gets `T or! MessageError` | its answer, a `T` |
+| `slot f -> T or! E` | waits; gets `T or! SlotError<E>`, one level | its answer, `Ok(v)` or `Error(e)` |
 | `slot f -> Void` | waits until the message is handled | anything |
 | `slot f -> Reply<T>` | waits; gets `T or! MessageError` | `Answer(value)`, `Deferred` or `Conclude(value)` |
 | `async slot f` | does not wait | anything; nothing comes back |
@@ -193,6 +194,11 @@ Timeouts return `Error(MessageError.Timeout)`, a server that is gone
 `Error(MessageError.NoProcess)`, and one that crashed while handling the
 message `Error(MessageError.ServerCrashed)`: the cases of `MessageError`,
 always written with their type. An `async slot` takes no `within:`.
+
+A slot that can refuse, one answering `T or! E`, gives its sender one level
+instead of two: `T or! SlotError<E>`, where `SlotError.Refused(e)` is the slot's
+own error and `SlotError.Failed(m)` a message that got no answer, `m` being
+the `MessageError`.
 
 ## Hot code reload
 

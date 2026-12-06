@@ -1928,6 +1928,9 @@ private:
     // sender waits; nullopt when it is no slot of it.
     auto servingSlotWaits(const TypePtr& receiver, const std::string& name) const
         -> std::optional<bool>;
+    // Whether a slot call answers `T or! SlotError<E>`: a slot that can refuse,
+    // whose answer the call flattens.
+    auto refusableSlotResult(const TypePtr& result) const -> bool;
     // Checked interface attached to its exact syntax declaration. Unlike the
     // call-resolution table above, this preserves ownership when separate
     // modules or overload declarations reuse the same unqualified name.

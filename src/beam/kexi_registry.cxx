@@ -957,12 +957,24 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                             reply && reply->name == "Reply" && reply->typeArgs.size() == 1
                                 ? reply->typeArgs.front()
                                 : signature.result;
-                        signature.result =
-                            receiver.asyncSlot
-                                ? kex::semantic::Type::voidType()
-                                : kex::semantic::Type::named(
-                                      "Result",
-                                      {answer, kex::semantic::Type::named("MessageError")});
+                        // A slot that can refuse: one level, `T or! SlotError<E>`.
+                        const auto* refusable =
+                            std::get_if<kex::semantic::NamedType>(&answer->kind);
+                        const bool refuses = refusable &&
+                                             refusable->name == kex::names::kResultType &&
+                                             refusable->typeArgs.size() == 2;
+                        if (receiver.asyncSlot) {
+                            signature.result = kex::semantic::Type::voidType();
+                        } else if (refuses) {
+                            signature.result = kex::semantic::Type::named(
+                                kex::names::kResultType,
+                                {refusable->typeArgs[0],
+                                 kex::semantic::Type::named(
+                                     kex::names::kSlotErrorType, {refusable->typeArgs[1]})});
+                        } else {
+                            signature.result = kex::semantic::Type::named(
+                                "Result", {answer, kex::semantic::Type::named("MessageError")});
+                        }
                         signature.isFoul = true;
                         remote.remoteSlot = true;
                         interfaces.receiverFunctions[receiver.name].push_back(std::move(remote));

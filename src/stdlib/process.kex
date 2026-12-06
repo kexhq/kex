@@ -80,6 +80,21 @@ module MessageError do
 end
 type MessageError = MessageError.MessageError
 
+# What a sender of a slot that can refuse (one answering +T or! E+) gets on
+# failure, in one level: the slot's own error (+Refused+), or no answer at
+# all (+Failed+, with why). Like +MessageError+'s, the constructors are
+# written with the type.
+#
+#   match account.withdraw(100) do
+#     Ok(left)                                  => IO.printLine(left)
+#     Error(SlotError.Refused(Overdrawn))       => IO.printLine("not enough")
+#     Error(SlotError.Failed(_))                => IO.printLine("no answer")
+#   end
+module SlotError do
+  type SlotError<E> = Refused(E) | Failed(MessageError)
+end
+type SlotError<E> = SlotError.SlotError<E>
+
 make MessageError do
   # Returns the failure as a sentence for a person to read. It is the
   # +Errorable+ message (+using Errorable+).
