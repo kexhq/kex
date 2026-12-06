@@ -1,0 +1,29 @@
+# A bare name calls its zero-arity overload, even when another overload of the
+# same name is defined first. `IO.printLine` has `printLine(msg)` before
+# `printLine`, so under `using IO` the walker kept a bare `printLine` as a
+# function value while BEAM called it and printed an empty line. Found by the
+# metamorphic fuzzer as `printLine printLine("hello ${name}")`: two statements
+# on one line, since a paren-less call takes arguments only before `do`.
+using IO
+
+module Greeting do
+  foul wave(name: String) = printLine("wave ${name}")
+  foul wave = printLine("wave")
+end
+
+foul ring(times: Int) = printLine("ring ${times}")
+foul ring = printLine("ring")
+
+foul greet(name: String) do
+  printLine printLine("hello ${name}")
+end
+
+main do
+  greet("ada")
+  ring
+  using Greeting do
+    wave
+  end
+  printLine
+  printLine("done")
+end
