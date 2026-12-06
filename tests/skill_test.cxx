@@ -10,11 +10,14 @@
 #include "../src/skill/skill.hxx"
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
+#include <unistd.h>
 
 using namespace test;
 
@@ -38,6 +41,40 @@ auto runKex(const std::string& args) -> Run {
         run.output.append(buf.data(), n);
     }
     run.status = pclose(pipe);
+    return run;
+}
+
+// Runs kex with stdout and stderr captured apart, so a backend that
+// interleaves the two streams differently still compares equal stream by
+// stream.
+struct SplitRun {
+    std::string out;
+    std::string err;
+    int status = -1;
+};
+
+auto runKexSplit(const std::string& args) -> SplitRun {
+    char errPath[] = "/tmp/kex_skill_stderr_XXXXXX";
+    const int fd = mkstemp(errPath);
+    if (fd < 0) {
+        return {};
+    }
+    close(fd);
+    const std::string cmd =
+        std::string(KEX_BINARY_PATH) + " --no-colors " + args + " 2>'" + errPath + "'";
+    SplitRun run;
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (pipe) {
+        std::array<char, 4096> buf;
+        size_t n;
+        while ((n = fread(buf.data(), 1, buf.size(), pipe)) > 0) {
+            run.out.append(buf.data(), n);
+        }
+        run.status = pclose(pipe);
+    }
+    std::ifstream errFile(errPath);
+    run.err.assign(std::istreambuf_iterator<char>(errFile), std::istreambuf_iterator<char>());
+    std::remove(errPath);
     return run;
 }
 
@@ -143,12 +180,13 @@ int main() {
                 // On both backends, printing the same thing: a program the
                 // guide teaches is one a model will run on either.
                 it(example.file + " runs", [path]() {
-                    const auto walker = runKex("--run-walker '" + path + "'");
+                    const auto walker = runKexSplit("--run-walker '" + path + "'");
                     assertEqual(walker.status, 0);
-                    assertFalse(has(walker.output, "error"), walker.output);
-                    const auto beam = runKex("--run '" + path + "'");
-                    assertEqual(beam.status, 0, beam.output);
-                    assertEqual(beam.output, walker.output);
+                    assertFalse(has(walker.out + walker.err, "error"), walker.out + walker.err);
+                    const auto beam = runKexSplit("--run '" + path + "'");
+                    assertEqual(beam.status, 0, beam.out + beam.err);
+                    assertEqual(beam.out, walker.out);
+                    assertEqual(beam.err, walker.err);
                 });
             }
         }
