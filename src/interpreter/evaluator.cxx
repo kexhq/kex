@@ -3354,7 +3354,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     throw RuntimeError("undefined variable: " + node.name, expr.location);
                 }
-                return autoCallZeroArgConstant(node.name, val);
+                return autoCallZeroArgConstant(node.name, val, &expr);
             } else if constexpr (std::is_same_v<T, ast::LetExpr>) {
                 auto value = node.value ? eval(*node.value) : Value::none();
                 // A local `let UPPER = ...` is a constant: call the zero-arg
@@ -4995,7 +4995,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     val = m_env->get(node.name);
                 }
                 if (val) {
-                    return autoCallZeroArgConstant(node.name, val);
+                    return autoCallZeroArgConstant(node.name, val, &expr);
                 }
                 throw RuntimeError("undefined identifier: " + node.name, expr.location);
             } else if constexpr (std::is_same_v<T, ast::TryExpr>) {
@@ -6632,7 +6632,8 @@ auto Evaluator::resolveMethodName(
     return method;
 }
 
-auto Evaluator::autoCallZeroArgConstant(const std::string& name, const ValuePtr& val) -> ValuePtr {
+auto Evaluator::autoCallZeroArgConstant(
+    const std::string& name, const ValuePtr& val, const ast::Expr* reference) -> ValuePtr {
     // Only acts on user-defined Kex functions (tracked in m_functionDefs);
     // native builtins, namespace placeholders (RecordValue), and ADT
     // constructors (registered directly via m_env->define, never through
@@ -6665,10 +6666,22 @@ auto Evaluator::autoCallZeroArgConstant(const std::string& name, const ValuePtr&
             }
         }
     }
-    if (defIt == m_functionDefs.end() || defIt->second.empty()) {
+    // A function the walker implements natively has no definition here
+    // (`IO.printLine` under `using IO`). The checker decided whether the bare
+    // name is a call of a zero-parameter overload, as BEAM reads it.
+    const bool checkerCalls =
+        reference && !m_programs.empty() && !m_programs.referencedConstantOf(*reference).empty();
+    if ((defIt == m_functionDefs.end() || defIt->second.empty()) && !checkerCalls) {
         return val;
     }
-    if (!defIt->second[0]->clauses[0].params.empty()) {
+    // Any zero-arity overload qualifies, not only the first definition: with
+    // `ring(times)` declared before `ring`, a bare `ring` stayed a function
+    // value here while BEAM called the zero-arity overload.
+    const auto zeroArity =
+        checkerCalls || std::ranges::any_of(defIt->second, [](const auto* def) {
+            return def && !def->clauses.empty() && def->clauses[0].params.empty();
+        });
+    if (!zeroArity) {
         return val;
     }
 
