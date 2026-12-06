@@ -1,0 +1,50 @@
+spec/early_return_joins_result.kex:23:52: [KEXET-0491]: Error, `filter` expects argument 2 to be A -> Bool, but got Integer -> Result<C, Bool> | Bool
+
+filter : A? -> (A -> Bool) -> A?
+
+filter : Feed<A> -> (A -> Bool) -> Feed<A>
+
+filter : Range<A> -> (A -> Bool) -> [A]
+
+filter : Stream.Stream<A> -> (A -> Bool) -> Stream.Stream<A>
+
+filter : String -> (Char -> Bool) -> String
+
+filter : [A] -> (A -> Bool) -> [A]
+
+filter : Enumerable -> (A -> Bool) -> [A]
+
+filter : {A: B} -> (A -> B -> Bool) -> {A: B}
+
+filter : Result<A, B> -> B -> (A -> Bool) -> Result<A, B>
+   |
+23 |   let primes = Stream.from(2) { |n| n + 1 }.filter(~isPrime?)
+   |                                                    ^^^^^^^^^ this has type Integer -> Result<T8, Bool> | Bool
+spec/early_return_joins_result.kex:25:24: [KEXET-0001]: Error, type mismatch: expected Integer, got String | Integer
+   |
+25 |   let small: Integer = half(3)
+   |              -------   ^^^^^^^ this has type String | Integer
+   |              |
+   |              expected because of this annotation
+spec/early_return_joins_result.kex:27:52: [KEXET-0491]: Error, `filter` expects argument 2 to be A -> Bool, but got Integer -> String
+
+filter : A? -> (A -> Bool) -> A?
+
+filter : Feed<A> -> (A -> Bool) -> Feed<A>
+
+filter : Range<A> -> (A -> Bool) -> [A]
+
+filter : Stream.Stream<A> -> (A -> Bool) -> Stream.Stream<A>
+
+filter : String -> (Char -> Bool) -> String
+
+filter : [A] -> (A -> Bool) -> [A]
+
+filter : Enumerable -> (A -> Bool) -> [A]
+
+filter : {A: B} -> (A -> B -> Bool) -> {A: B}
+
+filter : Result<A, B> -> B -> (A -> Bool) -> Result<A, B>
+   |
+27 |   IO.printLine(Stream.from(1) { |n| n + 1 }.filter(~label).take(2))
+   |                                                    ^^^^^^ this has type Integer -> String

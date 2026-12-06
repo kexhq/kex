@@ -43,20 +43,12 @@ taggable(X) -> is_tuple(X) orelse is_atom(X).
 %% sort/2 — custom comparator. Kex passes (list, fun), Erlang's lists:sort/2
 %% takes (fun, list), so swap the argument order.
 %%
-%% The comparator Kex hands over answers "does A come strictly BEFORE B",
-%% which is exactly the shape `lists:sort/2` must not be given: it wants an
-%% `=<`, and with a strict `<` it swaps every pair it considers equal. So
-%% `[{second, 2000}, {first, 2000}].sort { |a, b| a.year < b.year }` came back
-%% reversed on BEAM while the walker's stable_sort left it alone. Asking the
-%% comparator both ways recovers the `=<`: equal when neither side comes first.
+%% The comparator answers an Ordering, as `compare` does. `lists:sort/2`
+%% wants an `=<`, which keeps equal elements in their order: anything but
+%% 'Greater'. A strict `<` would swap every pair it considers equal.
 sort(L, Fun) ->
-    LessOrEqual = fun(A, B) ->
-        case Fun(A, B) of
-            true -> true;
-            _ -> Fun(B, A) =/= true
-        end
-    end,
-    lists:sort(LessOrEqual, as_list(L)).
+    lists:sort(fun(A, B) -> Fun(A, B) =/= 'Greater' end, as_list(L)).
+
 %% Order-preserving, keeping the FIRST occurrence — `uniq` is a filter, not a
 %% sort, so lists:usort/1 is the wrong primitive here.
 %% A number or measure is a duplicate by Kex `==`, as on the walker and in

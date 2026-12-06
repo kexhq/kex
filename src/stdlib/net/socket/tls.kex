@@ -1,0 +1,97 @@
+module Net.Socket
+
+capability TLS do
+  # TLS client connections. The server's certificate and host name are
+  # checked unless +verify?+ is set to +false+.
+  #
+  #   let endpoint = TCP.Endpoint.host("example.test", Port.from(443).try)
+  #   let tls = TLS.connect(endpoint, TLS.ClientConfig {
+  #     serverName: "example.test"
+  #   }).try
+  #   tls.close
+  #
+  # A TLS connection.
+  type TLSConnection
+  # Options for +TLS.connect+: the server name to check and to send (SNI),
+  # whether to verify the certificate, and the ALPN protocols to offer. TLS
+  # 1.2 and 1.3 are allowed.
+  record ClientConfig do
+    serverName : String
+    verify? : Bool = true
+    alpn : [String] = []
+  end
+  # Connects to +endpoint+ and performs the TLS handshake.
+  #
+  # The certificate is checked against +serverName+, which is also sent as
+  # SNI. Give the host name from the URL, not an address it resolved to.
+  #
+  # @return [Result<TLSConnection, NetError>] the connection, or why it
+  #   failed
+  #
+  # @example Opening a verified connection to an HTTPS origin
+  #   let endpoint = TCP.Endpoint.host("example.com", Port.from(443).try)
+  #   let connection = TLS.connect(endpoint, TLS.ClientConfig {
+  #     serverName: "example.com",
+  #     alpn: ["http/1.1"]
+  #   }).try
+  connect : Net.Socket.TCP.Endpoint -> ClientConfig -> Result<TLSConnection, NetError>
+  foul connect(endpoint, config) = Kex.Intrinsic.NetTLS.connect(endpoint, config)
+
+  # Encrypts and sends all of +data+, and returns the number of bytes sent.
+  foul sendAll(connection: TLSConnection, data: Binary) -> Result<Integer, NetError> = Kex.Intrinsic.NetTLS.sendAll(connection, data)
+  # Sends +content+ as it is, with nothing added.
+  #
+  # @example Echoing a received chunk verbatim
+  #   connection.put(chunk).try
+  foul put(connection: TLSConnection, content: Binary) -> Result<Void, NetError> do
+    return Kex.Intrinsic.NetTLS.sendAll(connection, content).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.write("name? ").try
+  foul write(connection: TLSConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = content.showValue.to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetTLS.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, followed by a newline.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.writeLine("hello").try
+  foul writeLine(connection: TLSConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = "${content.showValue}\n".to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetTLS.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline, and ignores a failure. Use
+  # +write+ to find out about one.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.print("name? ")
+  foul print(connection: TLSConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetTLS.sendAll(connection, content.showValue.to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Sends +content+ as text, followed by a newline, and ignores a failure.
+  # Use +writeLine+ to find out about one.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.printLine("hello")
+  foul printLine(connection: TLSConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetTLS.sendAll(connection, "${content.showValue}\n".to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Receives and decrypts whatever bytes are available, at most +limit+ of
+  # them.
+  foul receiveChunk(connection: TLSConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetTLS.receiveChunk(connection, limit)
+  # Returns +true+ once the connection is closed.
+  #
+  # @return [Bool] +true+ when the connection's owner process has stopped
+  foul closed?(connection: TLSConnection) -> Bool = Kex.Intrinsic.NetTLS.closed?(connection)
+
+end
+
+make Net.Socket.TLS.TLSConnection, implement: Closeable do
+  # Closes the TLS connection. Closing it again does nothing.
+  close :> Void
+  foul close = Kex.Intrinsic.NetTLS.close(this)
+end

@@ -7,7 +7,7 @@
 main do
   # sort/1 (natural) vs sort/2 (comparator).
   IO.printLine([3, 1, 2].sort)
-  IO.printLine([3, 1, 2].sort { |a, b| a > b })
+  IO.printLine([3, 1, 2].sort { |a, b| b.compare(a) })
 
   # count/1 (length) vs count/2 (predicate).
   IO.printLine([1, 2, 3, 4].count)

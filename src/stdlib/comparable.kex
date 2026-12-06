@@ -32,7 +32,7 @@ trait Comparable do
   #   3.compare(2)     # => Greater
   #
   # @example Sorting with an explicit comparison
-  #   people.sort { |a, b| a.age.compare(b.age) == Less }
+  #   people.sort { |a, b| a.age.compare(b.age) }
   compare :> This -> Ordering
 
   # Returns the larger of this value and +other+, or this value when they are

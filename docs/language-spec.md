@@ -558,8 +558,8 @@ takes a `match`.
 
 ### Sets
 
-Not part of the prelude, include via `using Data.Set` first — that one import
-brings in both flavours below.
+Not part of the prelude: `using Data.Set` brings in the sorted `Set`, and
+`using Data.UnorderedSet` the hash-based `UnorderedSet`.
 
 Collections of distinct elements, in two flavours. Both are built from a list
 and compare their elements structurally, the way map keys do.
@@ -1921,41 +1921,45 @@ when one mailbox mixes sender-bearing messages with OTP or foreign terms.
 
 ### Typed Servers
 
-A `serving State do ... end` block attaches typed request slots to record
-state. `Reply<T>` slots are synchronous calls; `Void` slots are asynchronous
-casts. `Process.spawn(state)` returns `Server<State>`, whose remote calls return
-`Result<T, MessageError>`. State/reply transitions, timeouts, deferred `From<T>`
-replies, and BEAM interoperability are specified in
-[Typed Servers](serving.md).
-
-The forms of the `serving` redesign (kexhq/kex#1023) parse, and the checker
-refuses them (`KEXET-0538`) until the steps that give them their meaning land:
+A `serving State do ... end` block describes a process: the state it holds and
+how it handles each message. `Process.spawn(state)` returns `Server<State>`.
 
 ```kex
 serving Counter do
-  slot add(by: Integer) -> Integer do   # the sender waits
-    ...
+  slot add(by: Integer) -> Integer do   # the sender waits for the answer
+    new.count = @count + by             # `new` is installed when the slot ends
+    new.count
   end
 
   async slot reset do                   # the sender does not wait
-    ...
+    new = New { count: 0 }
   end
 
-  foul starting do                      # once, before the first message
-    ...
-  end
-
-  foul stopping(cause: StopCause) do    # once, when the server stops
-    ...
-  end
+  slot close -> Reply<Integer> = Conclude(@count)   # answer, then stop
 end
 ```
 
-In the redesign, `name ::> Args -> T` declares a slot of several clauses: an
-implicit `This` receiver plus the slot's implicit `new`, `self` and, in a slot
-that answers later, `sender` (today it still means an implicit `This` and
-`from`). Whether the clauses are `slot` or `async slot`, `let` or
-`foul`, is written on the clauses, never on the declaration.
+- A `slot`'s sender waits and gets `T or! MessageError`; the slot declares
+  `-> T` (`-> Void` included) or `-> Reply<T>`, which may answer later
+  (`Deferred`, then `sender.answer(value)`) or stop the server
+  (`Conclude(value)`). An `async slot`'s sender does not wait; it declares no
+  result, or `-> Async` when it may stop the server (`Done`).
+- In every slot `this` is the state the message arrived with, `new` the next
+  state (installed on every exit), and `self : Server<This>` the server's own
+  handle; a `-> Reply<T>` slot also has `sender : Sender<T>`.
+- `name ::> Args -> T` declares a slot of several clauses: an implicit `This`
+  receiver plus the slot's implicit names. Whether the clauses are `slot` or
+  `async slot`, `let` or `foul`, is written on the clauses, never on the
+  declaration; an `async slot`'s declaration lists only its arguments.
+
+`starting` runs once in the new process before its first message, and may set
+`new`; `Process.spawn` returns once it has. `stopping`, optionally taking the
+`StopCause` (`Concluded`, `Shutdown` or `Crashed(Crash)`), runs once when the
+server stops: after `Conclude` or `Done`, a supervisor's shutdown, or a slot
+that crashed. Neither has a result type.
+
+Slots, hooks, timeouts and BEAM interoperability are specified in
+[Typed Servers](serving.md).
 
 ### Receive with Timeout
 
@@ -2036,6 +2040,20 @@ end
 > `restart: :only_crashed` supervisor. Nesting and the `:all` and
 > `:crashed_and_newer` strategies require the BEAM backend (the default
 > runner) and produce an `Error` on the interpreter.
+
+A `serving` server a supervisor restarts is named by its type.
+`Supervisor.register(X)` is a child that starts `X` from its field defaults
+and registers it after every start; `Server.of(X)` is a `Server<X>` on the
+name, reaching whichever server holds it, and answering
+`MessageError.NoProcess` while none does. `as: name` and `key: k` register
+more servers of one type. The registry is node-local (`docs/serving.md`).
+
+```kex
+Supervisor.start(restart: :only_crashed) do
+  Supervisor.register(RateLimiter)
+end
+Server.of(RateLimiter).allowed?
+```
 
 ---
 
@@ -2231,7 +2249,7 @@ List implements `Enumerable`, `Blankable`. Numeric lists (`[Number]`) have
 | `push(x)` | `X -> [X]` | Append |
 | `reverse` | `-> [X]` | |
 | `sort` | `-> [X]` | Natural order |
-| `sort(cmp)` | `(X -> X -> Bool) -> [X]` | Custom comparator |
+| `sort(cmp)` | `(X -> X -> Ordering) -> [X]` | Custom comparator answering `Less`, `Equal` or `Greater` |
 | `flatten` | `-> [X]` | One level |
 | `zip(other)` | `[Y] -> [(X, Y)]` | Pairwise |
 | `partition(pred)` | `(X -> Bool) -> ([X], [X])` | Split |
@@ -2612,6 +2630,7 @@ See §18 for the full process API. Summary:
 - `Reference.demonitor`
 - `Task.start { expr }`, `task.await(timeout)`, `Task.awaitAll([tasks])`
 - `Supervisor.start(restart: atom) do Supervisor.worker { spawnFn } end` — children one per line, or `Supervisor.start(restart: atom, [children])`; `Supervisor.supervisor` nests the same two ways
+- `Supervisor.register(X)`, `as: name`, `key: k` — a child starting a server of `X` from its defaults, registered by its type; `Server.of(X)` (same labels) finds it
 
 ### 23.18 AST (Introspection)
 

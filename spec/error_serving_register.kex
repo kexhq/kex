@@ -1,0 +1,29 @@
+# kex: check-only
+# `Supervisor.register(X)` starts X from its field defaults, on every start
+# and restart (kexhq/kex#1023, requirement 12): a field without a default is
+# refused where the server is registered, not when the supervisor starts it.
+
+record Account do
+  owner   : String
+  limit   : Integer
+  balance : Integer = 0
+end
+
+record Tally do
+  count : Integer = 0
+end
+
+serving Account do
+  slot balance -> Integer = @balance
+end
+
+serving Tally do
+  slot count -> Integer = @count
+end
+
+main do
+  Supervisor.start(restart: :only_crashed) do
+    Supervisor.register(Account, as: :main)
+    Supervisor.register(Tally)
+  end
+end

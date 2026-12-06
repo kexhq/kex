@@ -164,9 +164,9 @@ constexpr const char* kServingV1 = R"KEX(record Counter do
 end
 
 serving Counter do
-  slot bump -> Reply<Integer> do
+  slot bump -> Integer do
     new.n = @n + 1
-    return { new, reply: new.n }
+    new.n
   end
 end
 
@@ -180,12 +180,12 @@ constexpr const char* kServingV2 = R"KEX(record Counter do
 end
 
 serving Counter do
-  slot bump -> Reply<Integer> do
+  slot bump -> Integer do
     new.n = @n + @step
-    return { new, reply: new.n }
+    new.n
   end
 
-  slot peek -> Reply<Integer> = { reply: @n }
+  slot peek -> Integer = @n
 end
 
 foul start = Process.spawn(Counter { n: 0 })
@@ -198,12 +198,12 @@ constexpr const char* kServingV3 = R"KEX(record Counter do
 end
 
 serving Counter do
-  slot bump -> Reply<Integer> do
+  slot bump -> Integer do
     new.n = @n + @step
-    return { new, reply: new.n }
+    new.n
   end
 
-  slot peek -> Reply<Integer> = { reply: @n }
+  slot peek -> Integer = @n
 
   let upgrade -> Counter = Counter { n: @n, step: 100 }
 end

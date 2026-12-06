@@ -662,10 +662,24 @@ private:
     // `5+11i`. `index` counts the call's arguments as its signature does.
     auto showErasedArgument(
         const ast::Expr& call, size_t index, const ast::Expr* argument, ValuePtr value) -> ValuePtr;
-    // Current server caller/reference, saved per process by Scheduler.
+    // The waiting sender of the message being handled (a `Sender` record),
+    // saved per process by Scheduler; null for an `async slot`.
     ValuePtr m_servingFrom;
-    // Slots declared `-> Void`: casts. A call on a server whose type the
-    // checker could not pin down (read back from `Process.Shared`, say) is
+    // Set by the server loop for the slot it is about to call, and taken by
+    // that call: the slot then binds `sender` and `self` and leaves as
+    // (Tag, Value, New), as the BEAM's do (kex_intrinsic_process:slot_result).
+    bool m_slotCall = false;
+    // Each slot's exit tag: `kex_slot`, `kex_reply`, `kex_async` or
+    // `kex_async_stop` (ast::slotKind).
+    std::unordered_map<const ast::FunctionDef*, std::string> m_slotTags;
+    // Each serving type's `starting` and `stopping` hooks, by hook name.
+    std::unordered_map<std::string, std::unordered_map<std::string, const ast::FunctionDef*>>
+        m_servingHooks;
+    // The server a hook runs for when it runs outside that server's process:
+    // `starting` runs in `Process.spawn`, which returns once it has.
+    std::optional<uint64_t> m_servingSelf;
+    // `async slot`s: their senders do not wait. A call on a server whose type
+    // the checker could not pin down (read back from `Process.Shared`, say) is
     // told apart by the slot itself (kexhq/kex#402).
     std::unordered_set<std::string> m_castSlots;
     auto registerBitsBuiltins() -> void;
@@ -828,10 +842,10 @@ private:
     std::vector<std::unordered_map<std::string, ImportOrigin>> m_importScopes{{}};
     std::unordered_map<std::string, ImportOrigin> m_moduleImportOrigins;
     // Maps a sum-type variant name (e.g. "Just", "Ok", "Fizz") to the type
-    // that declared it (e.g. "Option", "Result", "FizzBuzz"). Populated in
+    // that declared it (e.g. "Optional", "Result", "FizzBuzz"). Populated in
     // execTopLevel's TypeDef handling. Lets method dispatch resolve
-    // `make Option<A> do let map(@Just(x), f) = ... end` (registered under
-    // "Option.map") when called on a `Just(...)` value (tagged "Just").
+    // `make Optional<A> do let map(@Just(x), f) = ... end` (registered under
+    // "Optional.map") when called on a `Just(...)` value (tagged "Just").
     std::unordered_map<std::string, std::string> m_variantParent;
     std::unordered_map<std::string, std::string> m_typeModules;
     // Each sum type's variants as declared, in order: what

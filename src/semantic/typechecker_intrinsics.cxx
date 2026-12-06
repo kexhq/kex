@@ -8,6 +8,7 @@
 #include "../common/source_name.hxx"
 #include "resolve_core.hxx"
 
+#include <algorithm>
 #include <functional>
 
 namespace kex::semantic {
@@ -18,6 +19,7 @@ auto findCompileTimeIntrinsic(std::string_view name, std::size_t arity)
         {"Type.returnedBy", 1, &TypeChecker::checkTypeReturnedBy, nullptr},
         {"Type.of", 1, &TypeChecker::checkTypeOf, &TypeChecker::foldTypeOf},
         {"Process.spawn", 1, &TypeChecker::checkProcessSpawn, &TypeChecker::foldProcessSpawn},
+        {"Supervisor.register", 1, nullptr, &TypeChecker::foldSupervisorRegister},
         {"as", 1, &TypeChecker::checkAs, nullptr},
         {names::kTypeTestCall, 1, &TypeChecker::checkIs, nullptr},
     };
@@ -210,6 +212,49 @@ auto TypeChecker::foldProcessSpawn(
     const auto state = resolve(argTypes.front());
     m_decidedCalls[&expr] = {
         CallKind::Builtin, isUndetermined(state) ? std::string{} : typeToString(state)};
+}
+
+// `Supervisor.register(X)`: its child starts a server of X, as `Process.spawn`
+// does, so lowering needs X there too. Decided only once X is known; a
+// generic one is the stdlib's own function, which says it cannot start one.
+auto TypeChecker::foldSupervisorRegister(
+    const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+    -> void {
+    // The type first; an `as:` or `key:` follows it.
+    if (argTypes.empty()) {
+        return;
+    }
+    const auto* kind = std::get_if<NamedType>(&resolve(argTypes.front())->kind);
+    if (!kind || kind->name != kex::names::kTypeRecord || kind->typeArgs.size() != 1) {
+        return;
+    }
+    const auto state = resolve(kind->typeArgs.front());
+    if (isUndetermined(state) || std::holds_alternative<TypeVar>(state->kind)) {
+        return;
+    }
+    // Each start builds the state from the defaults: a field without one
+    // would fail every start, so it is refused here.
+    const auto name = typeToString(state);
+    auto required = m_requiredRecordFields.find(name);
+    if (required == m_requiredRecordFields.end()) {
+        required = m_requiredRecordFields.find(resolveRecordName(name));
+    }
+    if (required != m_requiredRecordFields.end() && !required->second.empty()) {
+        std::vector<std::string> missing(required->second.begin(), required->second.end());
+        std::sort(missing.begin(), missing.end());
+        std::string fields;
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            fields += (i ? ", `" : "`") + missing[i] + "`";
+        }
+        const bool one = missing.size() == 1;
+        error(
+            diag::Code::RegisterNeedsDefaults, call.args.front()->location,
+            {{"type", name},
+             {"fields", fields},
+             {"have", one ? "has" : "have"},
+             {"them", one ? "it" : "them"}});
+    }
+    m_decidedCalls[&expr] = {CallKind::Builtin, typeToString(state)};
 }
 
 } // namespace kex::semantic
