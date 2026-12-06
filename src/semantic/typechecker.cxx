@@ -7503,6 +7503,12 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         const auto outerBodyTypeVars = std::exchange(m_bodyTypeVars, genericVars);
         auto bodyType = inferBody(clause.body, expectsResult ? effectiveReturnType : nullptr);
         m_bodyTypeVars = outerBodyTypeVars;
+        // With no declared result, an early `return` answers the call as the
+        // last value does: `return false` beside `return Error(…)` made the
+        // function a Result, and `filter(~isPrime?)` passed it as a Bool.
+        if (!effectiveReturnType) {
+            bodyType = joinedReturns(bodyType, clause.body, clauseReturns);
+        }
         // A body ending in one of them gives that variable, not the declared
         // result: `-> Integer = a` for `a: A`, `-> A = b` for `b: B`.
         if (const auto produced = typeVariableId(resolve(bodyType));
@@ -8948,6 +8954,19 @@ auto TypeChecker::importedCandidateSignatures(const std::string& name) const
     -> std::vector<Signature> {
     std::vector<Signature> result;
     for (const auto* function : importedCandidates(name)) {
+        result.push_back(function->signature);
+    }
+    return result;
+}
+
+auto TypeChecker::importedHintSignatures(const std::string& name, const TypePtr& receiver) const
+    -> std::vector<Signature> {
+    // Through a receiver, a function of a module no `using` brings in is
+    // reached by a value of that module's type (`s.filter` on a Stream).
+    // Left out, `s.filter(~isPrime?)` got no hint, the capture went untyped,
+    // and any function passed.
+    std::vector<Signature> result;
+    for (const auto* function : importedCandidates(name, receiver)) {
         result.push_back(function->signature);
     }
     return result;
@@ -11819,7 +11838,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
                              ? arguments[index]
                              : resolveTypeExpr(**param.type, genericVars));
     }
-    checked.type = resolvedThroughout(inferBody(clause.body));
+    checked.type = resolvedThroughout(joinedReturns(inferBody(clause.body), clause.body, returns));
     popScope();
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());

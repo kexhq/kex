@@ -58,7 +58,8 @@ auto TypeChecker::resolveBlockHints(
     if (skippedTo) {
         skippedTo->clear();
     }
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !nonBlockArgTypes.empty() ? nonBlockArgTypes.front() : nullptr);
     // A `using` brings a module's functions in for a bare call as well as a
     // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
     // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
@@ -351,7 +352,8 @@ auto TypeChecker::resolveArgHints(
     const std::vector<TypePtr>& argTypes,
     size_t slArgIdx,
     bool isMethodCall) -> std::vector<TypePtr> {
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {
@@ -11739,6 +11741,21 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
         return Type::voidType(); // a branch without a value: the conditional has none
     }
     return unionOf(a, b);
+}
+
+auto TypeChecker::joinedReturns(
+    const TypePtr& bodyType,
+    const std::vector<ast::ExprPtr>& body,
+    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr {
+    const ast::Expr* last = body.empty() ? nullptr : body.back().get();
+    auto joined = bodyType;
+    for (const auto& [returned, type] : returns) {
+        // A `return` ending the body is its last value already.
+        if (returned != last && type) {
+            joined = joinBranchType(joined, type);
+        }
+    }
+    return joined;
 }
 
 auto TypeChecker::branchCheckTarget(const TypePtr& expected) const -> TypePtr {

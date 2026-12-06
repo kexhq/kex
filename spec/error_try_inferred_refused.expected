@@ -6,7 +6,7 @@ spec/error_try_inferred_refused.kex:16:26: [KEXET-0142]: Error, `.try` can fail,
    |
 16 |   Integer.parse(text).try
    |   ^^^^^^^^^^^^^^^^^^^^^^^
-spec/error_try_inferred_refused.kex:22:42: [KEXET-0142]: Error, `.try` can fail, and `matched` declares no result and `return`s: declare it, as `T?` or `T or! E`, or handle the failure with `trying` or a `rescue`
+spec/error_try_inferred_refused.kex:22:42: [KEXET-0142]: Error, `.try` can fail, and `matched` declares no result and `return`s: declare it, as `Integer?` or `Integer or! E`, or handle the failure with `trying` or a `rescue`
    |
 22 |     None => return Integer.parse("4").try
    |                    ^^^^^^^^^^^^^^^^^^^^^^
