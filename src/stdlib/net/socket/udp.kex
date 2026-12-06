@@ -1,0 +1,199 @@
+module Net.Socket
+
+capability UDP do
+  # Datagram sockets. Each +sendTo+ sends one datagram, and each
+  # +receiveFrom+ receives one whole datagram or an error.
+  #
+  #   let socket = UDP.bind(UDP.Endpoint.loopback(Port.from(0).try)).try
+  #   let address = socket.localAddress.try
+  #   socket.sendTo(address, "hello".to(Binary).try).try
+  #   let packet = socket.receiveFrom(1024).try
+  #   socket.close
+  #
+  # A bound datagram socket.
+  type Socket
+  # A host name or numeric address, and a port.
+  record Endpoint do
+    host : String
+    port : Net.Port
+  end
+  # A received datagram and the endpoint it came from.
+  #
+  # UDP has no connections, so +source+ is the only record of who sent it.
+  # Send a reply there.
+  record Datagram do
+    source : Endpoint
+    data : Binary
+  end
+  # Options for +UDP.bind+.
+  #
+  # Broadcast is off unless +broadcast?+ is set. +receiveTimeout+ applies to
+  # each +receiveFrom+, and +multicastTtl+ must be a valid IP hop limit.
+  record BindOptions do
+    broadcast? : Bool = false
+    multicastTtl : Integer = 1
+    multicastLoopback? : Bool = true
+    receiveTimeout : Duration = 30.second
+  end
+  module Endpoint do
+    # Builds an endpoint from a host name or numeric address and a port.
+    #
+    # @return [Endpoint] the endpoint, with +name+ kept as given
+    #
+    # @example Addressing a local metrics collector
+    #   UDP.Endpoint.host("metrics.internal", Port.from(8125).try)
+    host : String -> Net.Port -> Endpoint
+    let host(name, port) = Endpoint { host: name, port: port }
+    # Builds an endpoint for receiving on every local IPv4 interface
+    # (+0.0.0.0+).
+    #
+    # @return [Endpoint] the IPv4 wildcard endpoint
+    #
+    # @example Receiving discovery packets on port 9999
+    #   UDP.Endpoint.any(Port.from(9999).try)
+    any : Net.Port -> Endpoint
+    let any(port) = Endpoint { host: "0.0.0.0", port: port }
+    # Builds an endpoint on the IPv4 loopback address, +127.0.0.1+, which only
+    # this machine can reach.
+    #
+    # @return [Endpoint] the loopback endpoint
+    #
+    # @example Allocating a free UDP port for a test
+    #   UDP.Endpoint.loopback(Port.from(0).try)
+    loopback : Net.Port -> Endpoint
+    let loopback(port) = Endpoint { host: "127.0.0.1", port: port }
+    # Parses a +"host:port"+ address into an endpoint.
+    #
+    # Only the port is checked here. An unknown host is reported when it is
+    # used, as a +Resolve+ error. The port is whatever follows the last colon,
+    # so an IPv6 address is written without brackets.
+    #
+    # @return [Result<Endpoint, NetError>] the endpoint, or a +Parse+ error
+    #
+    # @example Binding without a Port value in hand
+    #   UDP.bind(UDP.Endpoint.parse("127.0.0.1:9000").try).try
+    foul parse(address: String) -> Result<Endpoint, NetError> do
+      match splitHostPort(address) do
+        Ok(hostPort) => Ok(Endpoint { host: hostPort.host, port: hostPort.port })
+        Error(e) => Error(e)
+      end
+    end
+  end
+  # Opens a datagram socket bound to an endpoint.
+  #
+  # With port 0 the operating system picks a free port. Without options,
+  # each +receiveFrom+ waits up to 30 seconds.
+  #
+  # @example A local UDP echo test
+  #   let socket = UDP.bind(UDP.Endpoint.loopback(Port.from(0).try)).try
+  #   let endpoint = socket.localAddress.try
+  bind : Endpoint -> Result<Socket, NetError>
+  foul bind(endpoint) = Kex.Intrinsic.NetUDP.bind(endpoint)
+  # Opens a datagram socket bound to an endpoint, with broadcast, multicast
+  # and receive-timeout options.
+  bind : Endpoint -> BindOptions -> Result<Socket, NetError>
+  foul bind(endpoint, options) = Kex.Intrinsic.NetUDP.bindWith(endpoint, options)
+  # Opens a datagram socket bound to a +"host:port"+ address.
+  #
+  # It has its own name, not a +bind+ overload, because of kexhq/kex#619:
+  # mixing overloads by arity and by type breaks call resolution.
+  #
+  # @example Receiving on an ephemeral port
+  #   let socket = UDP.bindTo("127.0.0.1:0").try
+  bindTo : String -> Result<Socket, NetError>
+  foul bindTo(address) do
+    match Endpoint.parse(address) do
+      Ok(endpoint) => bind(endpoint)
+      Error(e) => Error(e)
+    end
+  end
+  # Opens a datagram socket bound to +address+, runs the block with it, and
+  # closes it.
+  #
+  # Returns the block's result in +Ok+. If the block raises, the socket is
+  # not closed, as with +FS.File.open+; use +trying+ inside the block to
+  # handle that.
+  #
+  # @param address [String] the "host:port" to bind
+  # @param block [Socket -> A] what to do with the open socket
+  # @return [Result<A, NetError>] the block's value, or the failure
+  #
+  # @example One exchange, closed afterwards
+  #   UDP.bindTo("127.0.0.1:0") do |socket|
+  #     socket.localAddress.try.port.string
+  #   end
+  bindTo : String -> (Socket -> A) -> Result<A, NetError>
+  foul bindTo(address, block) do
+    match bindTo(address) do
+      Error(e) => Error(e)
+      Ok(socket) => do
+        let result = block(socket)
+        socket.close
+        Ok(result)
+      end
+    end
+  end
+
+  # Sends +data+ as one datagram and returns the number of bytes sent.
+  #
+  # The receiver gets it as one datagram from one +receiveFrom+, if the
+  # network delivers it at all.
+  #
+  # @example Sending a StatsD-style counter
+  #   socket.sendTo(collector, "orders:1|c".to(Binary).try).try
+  foul sendTo(socket: Socket, endpoint: Endpoint, data: Binary) -> Result<Integer, NetError> = Kex.Intrinsic.NetUDP.sendTo(socket, endpoint, data)
+  # Receives one datagram of at most +limit+ bytes.
+  #
+  # A larger datagram is a +Limit+ error; it is never cut short.
+  #
+  # @example Receiving and replying to one packet
+  #   let packet = socket.receiveFrom(4096).try
+  #   socket.sendTo(packet.source, packet.data).try
+  foul receiveFrom(socket: Socket, limit: Integer) -> Result<Datagram, NetError> = Kex.Intrinsic.NetUDP.receiveFrom(socket, limit)
+  # Returns +true+ once the socket is closed.
+  #
+  # @return [Bool] +true+ when the socket's owner process has stopped
+  foul closed?(socket: Socket) -> Bool = Kex.Intrinsic.NetUDP.closed?(socket)
+  # Returns the local endpoint, including a port the operating system
+  # picked.
+  foul localAddress(socket: Socket) -> Result<Endpoint, NetError> = Kex.Intrinsic.NetUDP.localAddress(socket)
+  # Joins an IPv4 multicast group on a local interface.
+  #
+  # +group+ must be a multicast address, and +interface+ the IPv4 address of
+  # the local interface.
+  foul joinMulticast(socket: Socket, group: Net.IP.Address, interface: Net.IP.Address) -> Result<Void, NetError> = Kex.Intrinsic.NetUDP.joinMulticast(socket, group, interface)
+  # Leaves a multicast group joined earlier with the same +group+ and
+  # +interface+.
+  foul leaveMulticast(socket: Socket, group: Net.IP.Address, interface: Net.IP.Address) -> Result<Void, NetError> = Kex.Intrinsic.NetUDP.leaveMulticast(socket, group, interface)
+
+end
+
+make Net.Socket.UDP.Socket, implement: Closeable do
+  # Closes the socket. Closing it again does nothing.
+  close :> Void
+  foul close = Kex.Intrinsic.NetUDP.close(this)
+end
+
+private do
+  # A +"host:port"+ address split by +splitHostPort+.
+  record HostPort do
+    host : String
+    port : Net.Port
+  end
+
+  # Splits a +"host:port"+ address at its last colon and checks the port.
+  foul splitHostPort(address: String) -> Result<HostPort, NetError> do
+    let parts = address.split(":")
+    if parts.count < 2
+      return Error(NetError { kind: Net.Parse, operation: Net.UDP, message: "expected host:port, got \"${address}\"" })
+    end
+    let host = parts.take(parts.count - 1).join(":")
+    match Integer.parse(parts.last.or("")) do
+      Ok(n) => match Net.Port.from(n) do
+        Ok(port) => Ok(HostPort { host: host, port: port })
+        Error(e) => Error(e)
+      end
+      Error(_) => Error(NetError { kind: Net.Parse, operation: Net.UDP, message: "bad port in \"${address}\"" })
+    end
+  end
+end

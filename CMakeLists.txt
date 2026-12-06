@@ -271,6 +271,7 @@ add_library(kex_lib
     src/module/resolver.cxx
     src/module/discovery.cxx
     src/module/shadowing.cxx
+    src/module/parts.cxx
     src/module/package_metadata.cxx
     src/validation/tag_validator.cxx
     src/interpreter/value.cxx
