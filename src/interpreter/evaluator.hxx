@@ -522,7 +522,9 @@ private:
     // (constant) — auto-call it on lookup so `NAME` reads as its value, not
     // as the function itself. Shared by both Identifier (lowercase) and
     // UpperIdentifier (ALL_CAPS constants like `let MAX = 10`) lookup.
-    auto autoCallZeroArgConstant(const std::string& name, const ValuePtr& val) -> ValuePtr;
+    auto autoCallZeroArgConstant(
+        const std::string& name, const ValuePtr& val, const ast::Expr* reference = nullptr)
+        -> ValuePtr;
 
     // Built-in functions — orchestrator defined in evaluator.cxx, domains
     // implemented in src/interpreter/stdlib/*.cxx (same access as before,

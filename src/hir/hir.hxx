@@ -290,6 +290,9 @@ public:
     auto targetOf(const ast::BinaryOp& op) const -> const Target&;
     auto targetOf(const ast::UnaryOp& op) const -> const Target&;
     auto typeOf(const ast::Expr& expr) const -> semantic::TypePtr;
+    // The zero-parameter function a bare name is a call of (Program::
+    // referencedConstantOf), or "" when it is none.
+    auto referencedConstantOf(const ast::Expr& name) const -> std::string;
     auto typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType>;
     // The record a construction builds (Program::recordOf).
     auto recordOf(const ast::Expr& expr) const -> std::string;
