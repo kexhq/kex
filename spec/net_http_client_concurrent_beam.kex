@@ -1,0 +1,57 @@
+# kex: run-beam — the walker has no HTTP client (UnsupportedBackend)
+#
+# A client lends its connections to the processes sending requests, and each
+# request runs in its sender (kexhq/kex#1055). Four processes sharing one
+# client each wait on a route that takes 300 ms: they finish in about 300 ms,
+# not the 1200 ms of one request after another, and each opened its own
+# connection. A request with no connection free waits for one: with
+# `perOrigin: 1`, the same four take turns on a single connection.
+
+using Net.HTTP
+using Net.Socket
+
+foul slow(_request: Request<Binary>, _context: Context) -> Response<Binary> do
+  Task.sleep(300.millisecond)
+  Response.text(200, "done")
+end
+
+foul fetchAll(client: Server<Client>, url: String) -> [Integer] do
+  let tasks = (1..4).map { |_| Task.start do client.get(url) end }
+  Task.awaitAll(tasks).map do |result|
+    match result do
+      Ok(Ok(response)) => response.status.code
+      _ => 0
+    end
+  end
+end
+
+main do
+  let router = Router.build.get("/slow", ~slow)
+  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
+  let url = "http://127.0.0.1:${server.localAddress.port.value}/slow"
+
+  let client = Client.open.try
+  let started = DateTime.epochNanos()
+  let codes = fetchAll(client, url)
+  let elapsed = (DateTime.epochNanos() - started) / 1000000
+  IO.printLine("codes: ${codes}")
+  IO.printLine("concurrent: ${elapsed < 900}")
+  let statistics = client.statistics
+  IO.printLine("open: ${statistics.openConnections}, requests: ${statistics.requests}")
+  IO.printLine("closed: ${client.close.try.closedConnections}")
+
+  let single = Client.open(ClientOptions { pool: PoolOptions { perOrigin: 1 } }).try
+  let queuedFrom = DateTime.epochNanos()
+  let queued = fetchAll(single, url)
+  let queuedFor = (DateTime.epochNanos() - queuedFrom) / 1000000
+  IO.printLine("queued codes: ${queued}")
+  IO.printLine("took turns: ${queuedFor >= 1100}")
+  let shared = single.statistics
+  IO.printLine("open: ${shared.openConnections}, reused: ${shared.reusedConnections}")
+
+  let none = Client.open(ClientOptions { pool: PoolOptions { perOrigin: 1, queuedRequests: 0 } }).try
+  let refused = fetchAll(none, url)
+  IO.printLine("answered with no queue: ${refused.count { |code| code == 200 }}")
+
+  server.stop.try
+end

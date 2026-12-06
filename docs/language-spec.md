@@ -2588,9 +2588,11 @@ end
 
 HTTP 4xx and 5xx responses are `Ok` exchanges, rather than transport errors.
 Requests do not follow redirects or retry automatically. Use `Client.open`
-when several requests should share a connection pool, and close the client
-when finished. Real network I/O requires the BEAM backend; the interpreter
-returns `UnsupportedBackend`.
+when several requests should share a connection pool. It starts a process, a
+`Server<Client>` (§18), linked to the caller and stopping with it; requests
+sent through it from several processes run at the same time, each in its
+sender, on connections the client lends. Real network I/O requires the BEAM
+backend; the interpreter returns `UnsupportedBackend`.
 
 See [Networking](networking.md) for client options and error handling.
 

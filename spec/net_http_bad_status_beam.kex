@@ -27,7 +27,7 @@ foul pong(
   _context: Context
 ) -> Response<Binary> = Response.text(200, "pong")
 
-foul statusOf(client: Client, url: String) -> Result<Integer, Net.NetError> do
+foul statusOf(client: Server<Client>, url: String) -> Result<Integer, Net.NetError> do
   return Ok(client.request("GET", url, Headers.empty, Binary.empty).try.status.code)
 end
 

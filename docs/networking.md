@@ -185,7 +185,8 @@ error status, such as 404, still returns `Ok(response)`. Inspect
 `response.status.success?` to check for a 2xx response.
 
 Use an explicit `Client` to reuse connections across requests and inspect
-connection statistics:
+connection statistics. `Client.open` starts a process, a `Server<Client>`
+holding the connection pool:
 
 ```kex
 using Net.HTTP
@@ -204,8 +205,27 @@ client.close.try
 The client validates request methods and headers, verifies HTTPS by default,
 does not follow redirects, performs no hidden generic retry, bounds buffered
 bodies, validates HTTP framing, and reuses only clean HTTP/1.1 connections.
-Streaming bodies, cookies, redirects, compression, proxying, and concurrent
-pool wait queues are not part of the current API.
+Streaming bodies, cookies, redirects, compression and proxying are not part of
+the current API.
+
+A request runs in the process that sends it. The client lends that process
+an idle connection to the origin, or room to open one, and takes it back once
+the response is read, so requests from several processes run at once: up to
+`PoolOptions.perOrigin` connections to one origin and `PoolOptions.total` in
+all. A request that finds none free waits, counting the wait toward its
+`timeout`; past `PoolOptions.queuedRequests` waiting, it fails with `Limit`.
+
+The client is linked to the process that opened it and stops when that
+process ends, closing its idle connections, so it never outlives its owner.
+It is a server like any other: `link`, `monitor`, `alive?` and `watch` work on
+it, and a supervisor keeps one under the name of its type:
+
+```kex
+Supervisor.start(restart: :only_crashed) do
+  Supervisor.register(Client)          # a client with the default options
+end
+Server.of(Client).get("https://example.com/")
+```
 
 The server supports immutable ordered routes, exact paths, named `:segments`,
 terminal `*wildcards`, GET-to-HEAD fallback, generated OPTIONS/405 responses,

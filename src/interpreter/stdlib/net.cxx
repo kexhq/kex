@@ -1629,17 +1629,15 @@ auto Evaluator::registerNetBuiltins() -> void {
         });
         markUnavailable(name, kHttpClientMissing);
     }
-    defineIntrinsic("NetHTTPClient.statistics", [](std::vector<ValuePtr>) {
-        return Value::record(
-            "Net.HTTP.ClientStatistics", {{"openConnections", Value::integer(0)},
-                                          {"requests", Value::integer(0)},
-                                          {"reusedConnections", Value::integer(0)}});
-    });
-    defineIntrinsic("NetHTTPClient.close", [](std::vector<ValuePtr>) {
-        return Value::ok(
-            Value::record(
-                "Net.HTTP.ClientCloseReport", {{"closedConnections", Value::integer(0)}}));
-    });
+    // What a client's server (`serving Client`) uses for its pool. The walker
+    // never starts one, since `NetHTTPClient.open` refuses, so these only
+    // answer as if no connection were ever there.
+    defineIntrinsic("NetHTTPClient.now", [](std::vector<ValuePtr>) { return Value::integer(0); });
+    defineIntrinsic(
+        "NetHTTPClient.handOver", [](std::vector<ValuePtr>) { return Value::boolean(false); });
+    markUnavailable("NetHTTPClient.handOver", kHttpClientMissing);
+    defineIntrinsic(
+        "NetHTTPClient.closeConnection", [](std::vector<ValuePtr>) { return Value::unit(); });
 
     auto socketsMockOnly = [](const std::string& operation) {
         return operation + " is available only through a mock on the tree-walking backend";

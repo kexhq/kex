@@ -1,28 +1,30 @@
 -module(kex_intrinsic_nethttpclient).
--export([open/1, request/5, request/6, get/2, post/3, statistics/1, close/1,
-         request_limits/1]).
+-compile({no_auto_import, [now/0]}).
+-export([open/1, request/5, request/6, get/2, post/3, request_limits/1,
+         now/0, 'handOver'/2, 'closeConnection'/1]).
 
+%% A client is a Kex `serving` server (`serving Client` in net/http.kex): it
+%% holds the pool and lends connections, and a request runs in the process
+%% that sends it. The functions here are that process's side: ask the client
+%% for a connection (its `lend` slot), run the exchange, and give the
+%% connection back (its `giveBack` slot), handing the socket's ownership over
+%% each way so whoever holds it owns it. A borrower that dies takes its socket
+%% down with it, and the client's watch on it returns the loan.
+%%
 %% A request's limits travel as a map: `connect` and `timeout` in
 %% milliseconds, `body` and `header` in bytes, and `deadline`, the monotonic
 %% millisecond the whole exchange must end by. Every read is given what is
 %% left until then, so a server sending a byte at a time cannot hold a
 %% request open past `timeout` (kexhq/kex#484).
 
-open({'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued,
-                                  {'Measure', IdleNanos, _, _}, IdleMs}, Request})
+%% Client.open: the options, checked, for the server's state.
+open(Options = {'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued,
+                                            {'Measure', IdleNanos, _, _}, IdleMs}, Request})
   when is_integer(PerOrigin), PerOrigin > 0, is_integer(Total), Total > 0,
        is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0,
        is_integer(IdleMs), IdleMs >= 0 ->
-    %% idleExpiryMilliseconds is the Integer field kept from before Durations:
-    %% it applies when it alone was changed from its default.
-    Idle = case kex_intrinsic_time:nanos_ms(IdleNanos) of
-        30000 -> IdleMs;
-        FromDuration -> FromDuration
-    end,
     case request_limits(Request) of
-        {ok, Defaults} ->
-            Pid = spawn(fun() -> loop(#{}, Total, Idle, 0, 0, Defaults) end),
-            {'Ok', {'Net.HTTP.Client', Pid}};
+        {ok, _} -> {'Ok', Options};
         error -> error_value('Parse', <<"invalid HTTP request options">>)
     end;
 open(_) -> error_value('Parse', <<"invalid HTTP client options">>).
@@ -41,69 +43,99 @@ get(Client, URL) -> request(Client, <<"GET">>, URL, {'Net.HTTP.Headers', []}, {'
 post(Client, URL, Body) -> request(Client, <<"POST">>, URL, {'Net.HTTP.Headers', []}, Body).
 
 request(Client, Method, URL, Headers, Body) ->
-    send_request(Client, Method, URL, Headers, Body, default).
+    send_request(Client, Method, URL, Headers, Body, 'None').
 request(Client, Method, URL, Headers, Body, Options) ->
     case request_limits(Options) of
-        {ok, Limits} -> send_request(Client, Method, URL, Headers, Body, Limits);
+        {ok, _} -> send_request(Client, Method, URL, Headers, Body, {'Just', Options});
         error -> error_value('Parse', <<"invalid HTTP request options">>)
     end.
 
-%% The deadline counts from here, so time spent queued behind the client's
-%% other requests is part of it. The client process always answers by then,
-%% so the caller only has to notice it dying.
-send_request({'Net.HTTP.Client', Pid}, Method, URL, Headers, Body, Limits) ->
-    Sent = erlang:monotonic_time(millisecond),
-    call(Pid, {request, Method, URL, Headers, Body, Limits, Sent}, infinity).
-statistics({'Net.HTTP.Client', Pid}) ->
-    call(Pid, statistics, 1000).
-close({'Net.HTTP.Client', Pid}) ->
-    call(Pid, close, 2000).
+%% The deadline counts from here, so time spent waiting for a connection is
+%% part of it. The client answers every borrower by its deadline, `Late` if
+%% nothing was free, so the caller only has to notice it stopping.
+send_request(Client = {'Server', _, _}, Method, URL, {'Net.HTTP.Headers', Headers}, {'Binary', Body}, Options)
+  when is_binary(Method), is_binary(URL), is_list(Headers), is_binary(Body) ->
+    Sent = now(),
+    case valid_method(Method) andalso lists:all(fun valid_header/1, Headers) of
+        false -> error_value('Parse', <<"invalid HTTP method or headers">>);
+        true ->
+            case parse_url(URL) of
+                {ok, Origin, Target, Host} ->
+                    case lend(Client, origin_key(Origin), Sent, Options) of
+                        {'Granted', {'Net.HTTP.Grant', Loan, Pooled, Granted}} ->
+                            {ok, Limits} = request_limits(Granted),
+                            borrow(Client, Loan, Origin, Pooled,
+                                   {Method, Target, Host, Headers, Body},
+                                   Limits#{deadline => Sent + maps:get(timeout, Limits)});
+                        'Overloaded' ->
+                            error_value('Limit', <<"HTTP client has too many requests waiting">>);
+                        'Late' -> error_value('Timeout', <<"HTTP request timed out">>);
+                        closed -> error_value('Closed', <<"HTTP client is closed">>)
+                    end;
+                {error, Error} -> Error
+            end
+    end;
+send_request(_, _, _, _, _, _) -> error_value('Parse', <<"invalid HTTP request values">>).
 
-loop(Pool0, Total, Idle, Requests, Reused, Defaults) ->
-    Pool = expire(Pool0, Idle),
-    receive
-        {call, From, Ref, {request, Method, URL, Headers, Body, Limits0, Sent}} ->
-            Limits1 = case Limits0 of default -> Defaults; _ -> Limits0 end,
-            Limits = Limits1#{deadline => Sent + maps:get(timeout, Limits1)},
-            {Reply, NextPool, WasReused} = perform(Method, URL, Headers, Body, Pool, Total, Limits),
-            From ! {Ref, Reply},
-            loop(NextPool, Total, Idle, Requests + 1, Reused + bool_int(WasReused), Defaults);
-        {call, From, Ref, statistics} ->
-            From ! {Ref, {'Net.HTTP.ClientStatistics', maps:size(Pool), Requests, Reused}},
-            loop(Pool, Total, Idle, Requests, Reused, Defaults);
-        {call, From, Ref, close} ->
-            maps:foreach(fun(_, {Transport, _}) -> transport_close(Transport) end, Pool),
-            From ! {Ref, {'Ok', {'Net.HTTP.ClientCloseReport', maps:size(Pool)}}};
-        _ -> loop(Pool, Total, Idle, Requests, Reused, Defaults)
+%% The client's `lend` slot, called as any OTP process calls a Kex slot.
+lend({'Server', Server, _}, Origin, Sent, Options) ->
+    try gen_server:call(Server, {lend, Origin, Sent, Options}, infinity)
+    catch exit:_ -> closed
     end.
 
-perform(Method, URL, {'Net.HTTP.Headers', Headers}, {'Binary', Body}, Pool, Total, Limits)
-  when is_binary(Method), is_binary(URL), is_list(Headers), is_binary(Body) ->
-    case valid_method(Method) andalso lists:all(fun valid_header/1, Headers) of
-      false -> {error_value('Parse', <<"invalid HTTP method or headers">>), Pool, false};
-      true -> case parse_url(URL) of
-        {ok, Origin, Target, HostHeader} ->
-            case maps:take(Origin, Pool) of
-                {{Transport, _}, Rest} ->
-                    case exchange(Transport, Method, Target, HostHeader, Headers, Body, Limits) of
-                        {ok, Response, reusable} -> {Response, put_pool(Origin, Transport, Rest, Total), true};
-                        {ok, Response, close} -> transport_close(Transport), {Response, Rest, true};
-                        {error, Error} -> transport_close(Transport), {Error, Rest, true}
-                    end;
-                error ->
-                    case connect(Origin, Limits) of
-                        {ok, Transport} ->
-                            case exchange(Transport, Method, Target, HostHeader, Headers, Body, Limits) of
-                                {ok, Response, reusable} -> {Response, put_pool(Origin, Transport, Pool, Total), false};
-                                {ok, Response, close} -> transport_close(Transport), {Response, Pool, false};
-                                {error, Error} -> transport_close(Transport), {Error, Pool, false}
-                            end;
-                        {error, Error} -> {Error, Pool, false}
-                    end
-            end;
-        {error, Error} -> {Error, Pool, false}
-    end end;
-perform(_, _, _, _, Pool, _, _) -> {error_value('Parse', <<"invalid HTTP request values">>), Pool, false}.
+%% Runs the exchange on the lent connection, or on a new one, and gives the
+%% loan back however it ends; a crash in between still returns it.
+borrow(Client, Loan, Origin, Pooled, {Method, Target, Host, Headers, Body}, Limits) ->
+    Opened = case Pooled of
+        {'Just', Transport} -> {ok, Transport};
+        'None' -> connect(Origin, Limits)
+    end,
+    case Opened of
+        {error, Error} ->
+            give_back(Client, Loan, 'None'),
+            Error;
+        {ok, Open} ->
+            try exchange(Open, Method, Target, Host, Headers, Body, Limits) of
+                {ok, Response, reusable} -> give_back(Client, Loan, {'Just', Open}), Response;
+                {ok, Response, close} -> close_given(Client, Loan, Open), Response;
+                {error, Error} -> close_given(Client, Loan, Open), Error
+            catch Class:Reason:Stack ->
+                close_given(Client, Loan, Open),
+                erlang:raise(Class, Reason, Stack)
+            end
+    end.
+
+close_given(Client, Loan, Transport) ->
+    transport_close(Transport),
+    give_back(Client, Loan, 'None').
+
+%% The connection goes back to the client's ownership before the client
+%% hears of it; a client that has stopped gets nothing, and the connection
+%% is closed here.
+give_back(Client = {'Server', Server, _}, Loan, {'Just', Transport}) ->
+    case owner_to(Transport, kex_intrinsic_process:'serverProcess'(Client)) of
+        ok -> gen_server:cast(Server, {'giveBack', Loan, {'Just', Transport}});
+        error -> transport_close(Transport)
+    end;
+give_back({'Server', Server, _}, Loan, 'None') ->
+    gen_server:cast(Server, {'giveBack', Loan, 'None'}).
+
+%% The `lend` slot hands an idle connection to its borrower: false when the
+%% borrower has already ended.
+'handOver'(Transport, {'Sender', Pid, _}) -> owner_to(Transport, Pid) =:= ok.
+
+owner_to({tcp, Socket}, Pid) when is_pid(Pid) ->
+    case gen_tcp:controlling_process(Socket, Pid) of ok -> ok; _ -> error end;
+owner_to({tls, Socket}, Pid) when is_pid(Pid) ->
+    case ssl:controlling_process(Socket, Pid) of ok -> ok; _ -> error end;
+owner_to(_, _) -> error.
+
+'closeConnection'(Transport) -> transport_close(Transport), 'Kex.Unit'.
+
+now() -> erlang:monotonic_time(millisecond).
+
+origin_key({Scheme, Host, Port}) ->
+    <<Scheme/binary, "://", (authority_host(Host))/binary, ":", (integer_to_binary(Port))/binary>>.
 
 parse_url(URL) ->
     try
@@ -308,15 +340,6 @@ token_char(C) -> C > 32 andalso C < 127 andalso
                  not lists:member(C, "()<>@,;:\\\"/[]?={} ").
 authority_host(Host) ->
     case binary:match(Host, <<":">>) of nomatch -> Host; _ -> <<"[", Host/binary, "]">> end.
-put_pool(Origin, Transport, Pool, Total) ->
-    Trimmed = case maps:size(Pool) >= Total of true -> close_one(Pool); false -> Pool end,
-    maps:put(Origin, {Transport, erlang:monotonic_time(millisecond)}, Trimmed).
-close_one(Pool) ->
-    [{Key, {Transport, _}} | _] = maps:to_list(Pool), transport_close(Transport), maps:remove(Key, Pool).
-expire(Pool, 0) -> maps:foreach(fun(_, {T, _}) -> transport_close(T) end, Pool), #{};
-expire(Pool, Idle) ->
-    Now = erlang:monotonic_time(millisecond),
-    maps:filter(fun(_, {Transport, Used}) -> case Now - Used =< Idle of true -> true; false -> transport_close(Transport), false end end, Pool).
 transport_send({tcp, S}, Data) -> gen_tcp:send(S, Data); transport_send({tls, S}, Data) -> ssl:send(S, Data).
 %% Each read waits only for what is left of the request's deadline.
 transport_recv(Transport, Count, Limits) ->
@@ -331,22 +354,6 @@ remaining(#{deadline := Deadline}) ->
     max(0, Deadline - erlang:monotonic_time(millisecond)).
 %% A Duration's Integer nanoseconds as milliseconds, at least one.
 milliseconds(Nanos) -> max(1, kex_intrinsic_time:nanos_ms(Nanos)).
-bool_int(true) -> 1; bool_int(false) -> 0.
-call(Pid, Message, Timeout) ->
-    case is_process_alive(Pid) of
-        false -> error_value('Closed', <<"HTTP client is closed">>);
-        true ->
-            Monitor = erlang:monitor(process, Pid),
-            Ref = make_ref(),
-            Pid ! {call, self(), Ref, Message},
-            receive
-                {Ref, Value} -> erlang:demonitor(Monitor, [flush]), Value;
-                {'DOWN', Monitor, process, Pid, _} -> error_value('Closed', <<"HTTP client is closed">>)
-            after Timeout ->
-                erlang:demonitor(Monitor, [flush]),
-                error_value('Timeout', <<"HTTP client operation timed out">>)
-            end
-    end.
 %% Running out of time is a Timeout whichever step it happened in.
 native_error(_, timeout) -> error_value('Timeout', <<"HTTP request timed out">>);
 native_error(_, header_limit) -> error_value('Limit', <<"HTTP response headers exceed limit">>);
