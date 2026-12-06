@@ -1540,6 +1540,8 @@ written once for every implementor. That letter is whichever container the
 arguments are, so it must appear in a parameter's type:
 
 ```kex
+using Algebra
+
 let incremented(M is Monad => xs: M<Integer>) -> M<Integer> = xs.into { |x| M.wrap(x + 1) }
 
 incremented([1, 2])    # [2, 3]
@@ -1561,6 +1563,8 @@ name.checked.mapWith(email.checked) { |n, e| Signup { name: n, email: e } }
 or what the container makes of the failures.
 
 ```kex
+using Algebra
+
 Algebra.traverse(["1", "2"]) { |s| s.to(Integer) }   # Just([1, 2])
 Algebra.sequence([Ok(1), Error("no")])               # Error("no")
 ```
@@ -2769,6 +2773,9 @@ including across the two, since the ordering operators promote:
 - `Group` — requires `identity :> This`, `combine :> This -> This`, `inverse :> This`
 
 `Integer` implements `Monoid` + `Group`; `String` and `[A]` implement `Monoid`.
+The traits are not in the prelude: `using Algebra` names them and adds
+`combine`, `identity` and `inverse` to `Integer`, `String` and lists. A
+string's `repeat` is its own, and works without it.
 
 ### Errorable
 

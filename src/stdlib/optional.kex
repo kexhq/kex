@@ -20,7 +20,7 @@
 #   end
 type Optional<X> = Just(X) | None
 
-make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
+make Optional<X> do
   # Returns +true+ when a value is present.
   #
   # @return [Bool]

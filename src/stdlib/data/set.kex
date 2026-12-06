@@ -30,6 +30,7 @@
 # elements as a list, in no particular order for an +UnorderedSet+.
 module Data.Set
 
+using Algebra
 using Blankable
 
 # A set whose elements are kept sorted and free of duplicates.

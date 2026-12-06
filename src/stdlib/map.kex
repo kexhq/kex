@@ -29,7 +29,7 @@
 # The type of maps from +K+ to +V+, usually written +{K: V}+.
 type Map<K, V> = {K: V}
 
-make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
+make Map<K, V>, implement: Enumerable<(K, V)> do
   # Folds over the map's +(key, value)+ pairs in key order.
   #
   # +Enumerable+ builds +map+, +filter+, +find+, +any?+ and the rest on it.

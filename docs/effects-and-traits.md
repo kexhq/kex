@@ -187,6 +187,7 @@ The stdlib's `Functor`, `Bindable`, `Monad` and `Applicable`
 (`src/stdlib/algebra.kex`) are implemented by `List`, `Optional` and `Result`
 (and `Validation` for `Applicable`), and generic code takes any of them with
 a bound: `let incremented(M is Monad => xs: M<Integer>) -> M<Integer>`.
+They are not in the prelude: a file that names them says `using Algebra`.
 The other traits that work today are covered in `docs/types.md`
 (`Comparable`, `Equatable`, `Enumerable`).
 

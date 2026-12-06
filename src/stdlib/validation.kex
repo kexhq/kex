@@ -7,6 +7,8 @@
 #   Valid(1).mapWith(Invalid(["b"])) { |a, b| a + b }   # => Invalid(["b"])
 module Validation
 
+using Algebra
+
 # The outcome of several independent checks: +Valid+ with the value, or
 # +Invalid+ with every failure. Combining +Result+s stops at the first error;
 # combining +Validation+s with +mapWith+ collects all of them, so a form or a
