@@ -1943,7 +1943,7 @@ end
 
 - A `slot`'s sender waits and gets `T or! MessageError`; the slot declares
   `-> T` (`-> Void` included) or `-> Reply<T>`, which may answer later
-  (`Deferred`, then `sender.answer(value)`) or stop the server
+  (`Deferred`, then `sender.reply(value)`) or stop the server
   (`Conclude(value)`). An `async slot`'s sender does not wait; it declares no
   result, or `-> Async` when it may stop the server (`Done`).
 - In every slot `this` is the state the message arrived with, `new` the next

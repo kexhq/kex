@@ -4206,14 +4206,19 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
         // The trait's parameters as this claim fills them, read with the
         // target's letters: `make [X], implement: Enumerable<X>` makes the
-        // defaults' `T` this list's `X`.
-        auto letters = targetVars;
+        // defaults' `T` this list's `X`. Only those: a default's other letters
+        // are its own, whatever the target names its letters. Read with the
+        // target's, `groupBy(f: T -> K)` on `make Map<K, V>` took the map's
+        // key for the group key, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::unordered_map<std::string, TypePtr> letters;
         if (const auto* trait = m_traits.get(traitIdentity);
             trait && claim < def.implementArgs.size()) {
             const auto& args = def.implementArgs[claim];
+            auto written = targetVars;
             for (std::size_t i = 0; i < args.size() && i < trait->paramNames.size(); ++i) {
                 if (args[i]) {
-                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], letters);
+                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], written);
                 }
             }
         }
@@ -9675,6 +9680,52 @@ auto TypeChecker::constructorArityInScope(const std::string& name) -> std::optio
         }
     }
     return std::nullopt;
+}
+
+auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> TypePtr {
+    const bool preludeConstructor =
+        m_importedInterfaces &&
+        std::any_of(
+            m_importedInterfaces->adts.begin(), m_importedInterfaces->adts.end(),
+            [&](const ImportedADT& adt) {
+                return adt.module.empty() &&
+                       std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
+                           adt.constructors.end();
+            });
+    if (!preludeConstructor) {
+        return nullptr;
+    }
+    if (const auto declared = m_constructorResult.find(name);
+        declared != m_constructorResult.end() && declared->second.declaredHere) {
+        return nullptr;
+    }
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (constructors.contains(name) &&
+            (withinModule(module) || moduleMemberImported(module, name))) {
+            return nullptr;
+        }
+    }
+    const auto suffix = "." + name;
+    const auto inScope = [&](const std::string& qualified) {
+        if (!qualified.ends_with(suffix) || qualified.starts_with("<prelude>")) {
+            return false;
+        }
+        const auto module = qualified.substr(0, qualified.size() - suffix.size());
+        return withinModule(module) || moduleMemberImported(module, name);
+    };
+    for (const auto& [qualified, _] : m_recordFields) {
+        if (inScope(qualified)) {
+            return Type::named(qualified);
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [qualified, _] : m_importedInterfaces->recordFields) {
+            if (inScope(qualified)) {
+                return Type::named(qualified);
+            }
+        }
+    }
+    return nullptr;
 }
 
 auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {

@@ -3074,7 +3074,10 @@ auto Evaluator::evalTestBuiltin(
 }
 
 auto Evaluator::evalBody(const std::vector<ast::ExprPtr>& body) -> ValuePtr {
-    ValuePtr last = Value::none();
+    // An empty body answers nothing, the unit value BEAM gives it too: it was
+    // None here and `ok` there, so `IO.printLine(f(1))` for an `f` that does
+    // nothing printed an empty line on one and `:ok` on the other.
+    ValuePtr last = Value::unit();
     for (const auto& expr : body) {
         if (expr) {
             last = eval(*expr);

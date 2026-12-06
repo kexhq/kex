@@ -1,0 +1,10 @@
+# kex: check-only
+# `+` adds numbers and joins text, lists and the types that define it. A Bool
+# has none of that: `false + true` was typed as a Bool, and both backends
+# failed to add them. Text and numbers still add as before.
+main do
+  IO.printLine(false + true)
+  IO.printLine(:a + :b)
+  IO.printLine(1 + 2)
+  IO.printLine("a" + 'b')
+end

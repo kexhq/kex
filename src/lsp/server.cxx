@@ -5068,7 +5068,7 @@ private:
                                   ") | Deferred | Conclude(" + payload + ")";
             replyContractDocumentation =
                 "`Answer(value)` answers the sender now. `Deferred` answers later, through "
-                "`sender.answer(value)`. `Conclude(value)` answers and then stops the server. "
+                "`sender.reply(value)`. `Conclude(value)` answers and then stops the server. "
                 "The slot's `new` becomes the next state either way.";
         }
         // A local, as the checker bound it: a use names its binding, and a binding
