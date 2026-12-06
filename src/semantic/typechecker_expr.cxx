@@ -1060,6 +1060,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (auto constant = constantDeclaration(node.name); !constant.empty()) {
                     m_referencedConstants[&expr] = std::move(constant);
                 }
+                if (auto imported = importedTypeOverPrelude(node.name)) {
+                    return Type::named(kex::names::kTypeRecord, {imported});
+                }
                 if (auto constructed = nullaryConstructorType(node.name)) {
                     // A module's constructor: which module's, so a backend binds
                     // it by that rather than by its own reading of the `using`s.
