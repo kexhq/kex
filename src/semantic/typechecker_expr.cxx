@@ -6309,6 +6309,20 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
     };
     const auto [wantedParams, wanted] = flatten(expected);
     const auto [givenParams, produced] = flatten(given);
+    // A block spreading a tuple over its parameters (`{ |a, b| … }` for one
+    // `(A, B)`) takes one element as a whole, which is the shape it reaches
+    // here as: the whole tuple first, then the rest of its elements
+    // (argMatchesParam's destructuring block). It answers the element as
+    // any other block does: `Stream.from((0, 1)) { |a, b| (b, a + b, 0) }`
+    // went unchecked and failed at run time.
+    const bool spreads = [&] {
+        const auto* function = std::get_if<FuncType>(&resolve(given)->kind);
+        if (wantedParams != 1 || givenParams < 2 || !function || function->params.empty()) {
+            return false;
+        }
+        const auto* tuple = std::get_if<TupleType>(&resolve(function->params.front())->kind);
+        return tuple && tuple->elements.size() == givenParams;
+    }();
     // A result still open (a letter this call did not fix, an unknown, a
     // bound), or one nothing reads, says nothing yet.
     const auto open = [&](const TypePtr& type) {
@@ -6317,8 +6331,8 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
         }
         return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
     };
-    if (wantedParams != givenParams || !wanted || !produced || open(wanted) || open(produced) ||
-        isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
+    if ((wantedParams != givenParams && !spreads) || !wanted || !produced || open(wanted) ||
+        open(produced) || isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
         argMatchesParam(produced, wanted)) {
         return std::nullopt;
     }
