@@ -612,7 +612,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
 
     // Kex.Intrinsic.Process.serverProcess(server): the process behind a
     // handle, for link, monitor and watch.
-    defineIntrinsic("Process.serverProcess", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    defineIntrinsic("Process.serverProcess", [](std::vector<ValuePtr> args) -> ValuePtr {
         const auto* server = args.empty() ? nullptr : std::get_if<ServerValue>(&args[0]->data);
         if (!server) {
             return args.empty() ? Value::unit() : args[0];
