@@ -1,5 +1,8 @@
 # kex: no-check
 
+using Blankable
+using Algebra
+
 describe("Map — get") do
   it("get returns Just for existing keys") do
     let m = { name: "Alice", age: 32 }

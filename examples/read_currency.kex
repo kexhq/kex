@@ -1,3 +1,5 @@
+using Blankable
+
 type CurrencyCode = Eur | Usd | Gbp | Huf
 
 record Currency do

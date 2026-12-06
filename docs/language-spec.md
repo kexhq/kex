@@ -241,7 +241,7 @@ let query(parts: [String], values: [Any]) -> String =
   parts.first.or("")
 
 let validateQuery(source: String) -> [TaggedValidation.Issue] do
-  if source.blank? then
+  if source.trim.empty? then
     [TaggedValidation.fatal("query must not be empty")]
   else
     []
@@ -1542,6 +1542,8 @@ written once for every implementor. That letter is whichever container the
 arguments are, so it must appear in a parameter's type:
 
 ```kex
+using Algebra
+
 let incremented(M is Monad => xs: M<Integer>) -> M<Integer> = xs.into { |x| M.wrap(x + 1) }
 
 incremented([1, 2])    # [2, 3]
@@ -1563,6 +1565,8 @@ name.checked.mapWith(email.checked) { |n, e| Signup { name: n, email: e } }
 or what the container makes of the failures.
 
 ```kex
+using Algebra
+
 Algebra.traverse(["1", "2"]) { |s| s.to(Integer) }   # Just([1, 2])
 Algebra.sequence([Ok(1), Error("no")])               # Error("no")
 ```
@@ -1943,7 +1947,7 @@ end
 
 - A `slot`'s sender waits and gets `T or! MessageError`; the slot declares
   `-> T` (`-> Void` included) or `-> Reply<T>`, which may answer later
-  (`Deferred`, then `sender.answer(value)`) or stop the server
+  (`Deferred`, then `sender.reply(value)`) or stop the server
   (`Conclude(value)`). An `async slot`'s sender does not wait; it declares no
   result, or `-> Async` when it may stop the server (`Done`).
 - In every slot `this` is the state the message arrived with, `new` the next
@@ -2334,7 +2338,7 @@ Either<L, R> = Left(L) | Right(R)   # sugar: L or R
 |---|---|
 | `none?` | `True` iff `None` |
 | `set?` | `true` when the value is `Just` |
-| `present?` | Same presence test through `Blankable` |
+| `present?` | Same presence test through `Blankable` (`using Blankable`) |
 | `or(default)` | Unwrap or `default` |
 | `map(f)` | `Just(x).map(f) = Just(f(x))`; `None` passes through |
 | `into(f)` | Chain Optional-returning functions |
@@ -2790,7 +2794,8 @@ end
 ### Blankable
 
 Rails-style "blankness". Conformances: Bool, Integer, Float, String, Optional,
-List, Map.
+List, Map, and `Data.Set`, `Data.Queue`, `Data.Stack`. Not in the prelude:
+`blank?` and `present?` answer only in a file that says `using Blankable`.
 
 ```
 trait Blankable do
@@ -2825,6 +2830,9 @@ including across the two, since the ordering operators promote:
 - `Group` — requires `identity :> This`, `combine :> This -> This`, `inverse :> This`
 
 `Integer` implements `Monoid` + `Group`; `String` and `[A]` implement `Monoid`.
+The traits are not in the prelude: `using Algebra` names them and adds
+`combine`, `identity` and `inverse` to `Integer`, `String` and lists. A
+string's `repeat` is its own, and works without it.
 
 ### Errorable
 

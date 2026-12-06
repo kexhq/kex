@@ -121,3 +121,4 @@ KEX_DIAGNOSTIC(ValueCalledLikeFunction, "KEXET-0533", "{what} is {type}, not a f
 KEX_DIAGNOSTIC(UndefinedConstructorOrTypeNotUsed, "KEXET-0534", "undefined constructor or type: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")
 KEX_DIAGNOSTIC(UndefinedNameNotUsed, "KEXET-0535", "undefined name: `{name}`. Did you mean `{module}.{name}`? Write that, or add `using {module}` to name it bare")
 KEX_DIAGNOSTIC(ConstructorThroughType, "KEXET-0537", "`{name}` is a constructor of `{type}`, and a constructor is never written with its type: write `{written}`")
+KEX_DIAGNOSTIC(ReceiverFunctionNotUsed, "KEXET-0560", "undefined function `{name}` for `{receiver}`. `{module}` adds it: add `using {module}` to call it")

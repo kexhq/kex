@@ -92,7 +92,7 @@ A `-> Reply<T>` slot says on every path whether it answers now
 (`Answer(value)`), later (`Deferred`), or answers and stops the server
 (`Conclude(value)`). `sender` is an ordinary value: it can be kept in the
 state, handed to a `Task` or sent to another process, and answered with
-`sender.answer(value)`, which is `foul`.
+`sender.reply(value)`, which is `foul`.
 
 ```kex
 slot pop -> Reply<Job> do
@@ -111,7 +111,7 @@ end
 foul async slot push(job: Job) do
   match @waiting do
     [waiter | rest] => do
-      waiter.answer(job)
+      waiter.reply(job)
       new.waiting = rest
     end
     [] => new.jobs = @jobs.push(job)
@@ -366,7 +366,7 @@ Only slots are exposed; `let` helpers are not message handlers.
 | Kex | OTP |
 |---|---|
 | `slot` → its value | `handle_call` → `{reply, Value, New}` |
-| `Deferred`, `sender.answer(v)` | `{noreply, New}`, `gen_server:reply(From, V)` |
+| `Deferred`, `sender.reply(v)` | `{noreply, New}`, `gen_server:reply(From, V)` |
 | `Conclude(v)` | `{stop, normal, V, New}` |
 | `async slot` | `handle_cast` → `{noreply, New}` |
 | `Done` | `{stop, normal, New}` |

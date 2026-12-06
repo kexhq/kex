@@ -25,6 +25,9 @@
 # elements as a list, in ascending order.
 module Data.Set
 
+using Algebra
+using Blankable
+
 # A set whose elements are kept sorted and free of duplicates.
 #
 # Build one with +Set.from+ or +Set.empty+. The elements are stored twice: as

@@ -1060,6 +1060,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (auto constant = constantDeclaration(node.name); !constant.empty()) {
                     m_referencedConstants[&expr] = std::move(constant);
                 }
+                if (auto imported = importedTypeOverPrelude(node.name)) {
+                    return Type::named(kex::names::kTypeRecord, {imported});
+                }
                 if (auto constructed = nullaryConstructorType(node.name)) {
                     // A module's constructor: which module's, so a backend binds
                     // it by that rather than by its own reading of the `using`s.
@@ -4743,6 +4746,21 @@ auto TypeChecker::inferBinaryOp(
                     {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
                 return Type::unknown();
             }
+            // Nor does a Bool, Atom or Void add: `false + true` was typed as
+            // a Bool, and both backends failed to add them.
+            if (const auto nonNumber =
+                    [&](const TypePtr& t) {
+                        return std::holds_alternative<PrimitiveType>(t->kind) &&
+                               !isNumericType(t) && !isChar(t);
+                    };
+                nonNumber(lhs) || nonNumber(rhs)) {
+                error(
+                    diag::Code::ArithmeticRequiresNumbers, loc,
+                    {{"op", std::string(tokenTypeName(op))},
+                     {"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (!argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
                 error(
                     diag::Code::PlusOperandsDiffer, loc,
@@ -4848,8 +4866,35 @@ auto TypeChecker::inferBinaryOp(
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).
-                if (!containsOpenType(lhs) && !containsOpenType(rhs) &&
-                    !argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
+                // Each member of a union is compared on its own: an element
+                // of `[1, 2, "kex"]` against `1` fitted, as one of its
+                // members is an Integer, and the String failed the
+                // comparison on both backends.
+                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
+                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
+                           argMatchesParam(right, left);
+                };
+                const auto membersOf = [](const TypePtr& type) {
+                    const auto* members = std::get_if<UnionType>(&type->kind);
+                    return members ? members->members : std::vector<TypePtr>{type};
+                };
+                const bool unrelated = [&] {
+                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
+                        return false;
+                    }
+                    if (!comparable(lhs, rhs)) {
+                        return true;
+                    }
+                    for (const auto& left : membersOf(lhs)) {
+                        for (const auto& right : membersOf(rhs)) {
+                            if (!comparable(left, right)) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }();
+                if (unrelated) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
@@ -8476,7 +8521,8 @@ auto TypeChecker::checkCallCore(
                    constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
                    fieldless(named->name)));
             m_unresolvedMethods.push_back(
-                {name, loc, typeToString(receiver), fieldMayExist, receiver});
+                {name, loc, typeToString(receiver), fieldMayExist, receiver,
+                 hiddenOptInModule(name, receiver)});
             auto& imports = m_unresolvedMethodImports.emplace_back(m_declarationImports);
             for (const auto& scope : m_importScopeStack) {
                 imports.insert(imports.end(), scope.begin(), scope.end());
@@ -8495,8 +8541,7 @@ auto TypeChecker::checkCallCore(
         }
         // A type with no home module to answer for it (`"-".repeat(3)`,
         // Monoid's default on String): the value picks the body at run time.
-        if (callExpr && isMethodCall && concreteReceiver &&
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name)) {
+        if (callExpr && isMethodCall && concreteReceiver && traitMethodInReach(argTypes[0], name)) {
             if (missesTraitArity(argTypes, name, loc)) {
                 return Type::unknown();
             }
@@ -8928,8 +8973,7 @@ auto TypeChecker::checkCallCore(
         // is legitimate even though no signature names that type: an
         // inherited default is registered under whichever type overrode it,
         // if any (`shout : Player -> String` while `Bot` inherits it).
-        const bool traitProvides =
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name);
+        const bool traitProvides = traitMethodInReach(argTypes[0], name);
         if (!anyFirstParamPlausible && traitProvides) {
             if (const auto [trait, required] = m_traits.requiredMethod(argTypes[0], name);
                 required && missesRequiredArity(*required, argTypes.size(), name, loc)) {
@@ -10339,9 +10383,17 @@ auto TypeChecker::checkCallCore(
                     return !signature.params.empty() &&
                            argMatchesParam(receiver, signature.params.front());
                 })) {
-                error(
-                    diag::Code::UndefinedMethodFor, loc,
-                    {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                if (const auto module = hiddenOptInModule(name, receiver); !module.empty()) {
+                    error(
+                        diag::Code::ReceiverFunctionNotUsed, loc,
+                        {{"name", sourceName(name)},
+                         {"receiver", typeToString(receiver)},
+                         {"module", module}});
+                } else {
+                    error(
+                        diag::Code::UndefinedMethodFor, loc,
+                        {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                }
                 return Type::unknown();
             }
         }
@@ -10839,6 +10891,28 @@ auto TypeChecker::ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std
     const auto inherits =
         m_traits.implementsInHome(m_traits.implementorKey(argTypes.front()), method);
     if (!home->empty()) {
+        // A default of a trait an opt-in stdlib module declares and claims
+        // for the type (Algebra's Monoid for Rational) is that module's: the
+        // type's own unit never saw the claim, and emits no such function.
+        const auto traits =
+            m_traits.declaringTraits(m_traits.implementorKey(argTypes.front()), method);
+        const auto ownerModule = kex::mangle::scopeOf(owner);
+        const bool optInTraits =
+            m_importedInterfaces && !traits.empty() &&
+            std::all_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+                const auto dot = trait.rfind('.');
+                if (dot == std::string::npos) {
+                    return false;
+                }
+                const auto module = trait.substr(0, dot);
+                const auto imported = m_importedInterfaces->modules.find(module);
+                return module != ownerModule && imported != m_importedInterfaces->modules.end() &&
+                       !imported->second.automaticImport &&
+                       imported->second.backendModule.rfind("Kex.", 0) == 0;
+            });
+        if (optInTraits) {
+            return std::nullopt;
+        }
         return inherits ? std::optional<OwnAnswer>({owner, *home, {}}) : std::nullopt;
     }
     // Only a `make` the call's candidates include: in scope here, or of the
@@ -10953,10 +11027,67 @@ auto TypeChecker::claimedTraitAnswers(
     if (!trait || argTypes.size() != required->params.size() + 1) {
         return nullptr;
     }
+    if (!traitInReach(trait->name)) {
+        return nullptr;
+    }
     if (callExpr) {
         m_decidedCalls[callExpr] = {CallKind::TraitMethod, trait->name};
     }
     return required->result;
+}
+
+// A trait an opt-in module declares answers only where that module is in
+// scope: `"".blank?` needs `using Blankable`, though the claim that a String
+// is Blankable is on record everywhere.
+auto TypeChecker::traitInReach(const std::string& trait) const -> bool {
+    const auto dot = trait.rfind('.');
+    if (dot == std::string::npos || !m_importedInterfaces) {
+        return true;
+    }
+    const auto module = trait.substr(0, dot);
+    const auto imported = m_importedInterfaces->modules.find(module);
+    return imported == m_importedInterfaces->modules.end() || imported->second.automaticImport ||
+           makeModuleVisible(module);
+}
+
+auto TypeChecker::traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool {
+    const auto traits = m_traits.declaringTraits(m_traits.implementorKey(type), method);
+    return std::any_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+        return traitInReach(trait);
+    });
+}
+
+auto TypeChecker::hiddenOptInModule(const std::string& name, const TypePtr& receiver) const
+    -> std::string {
+    if (!m_importedInterfaces || !receiver || isUndetermined(resolve(receiver))) {
+        return {};
+    }
+    std::string hidden;
+    const auto offer = [&](const std::string& module) {
+        const auto imported = m_importedInterfaces->modules.find(module);
+        // A module a `using` already names, with `only:` or `except:`
+        // leaving the function out, is not missing a `using`.
+        if (imported != m_importedInterfaces->modules.end() && !imported->second.automaticImport &&
+            !makeModuleVisible(module) && (hidden.empty() || module < hidden)) {
+            hidden = module;
+        }
+    };
+    if (const auto functions = m_importedInterfaces->receiverFunctions.find(name);
+        functions != m_importedInterfaces->receiverFunctions.end()) {
+        for (const auto& function : functions->second) {
+            if (!function.signature.params.empty() &&
+                !importedFunctionVisible(function, /*throughReceiver=*/true, receiver) &&
+                argMatchesParam(receiver, function.signature.params.front())) {
+                offer(function.sourceModule);
+            }
+        }
+    }
+    for (const auto& trait : m_traits.declaringTraits(m_traits.implementorKey(receiver), name)) {
+        if (!traitInReach(trait)) {
+            offer(trait.substr(0, trait.rfind('.')));
+        }
+    }
+    return hidden;
 }
 
 // A requirement fixes how many values its call takes, whichever type answers

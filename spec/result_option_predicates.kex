@@ -1,6 +1,8 @@
 # ok?/error? (Result<T, E> = Ok(T) | Error(E)) and present?/none?
 # (T? = Just(T) | None) — predicates implemented by the source-owned
 # Optional and Result make blocks in optional.kex.
+using Blankable
+
 main do
   IO.printLine(Ok(1).ok?)
   IO.printLine(Ok(1).error?)

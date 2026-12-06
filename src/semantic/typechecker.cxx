@@ -1276,6 +1276,15 @@ auto TypeChecker::reportUnknownMethods() -> void {
         const auto& unresolved = m_unresolvedMethods[i];
         callImports =
             i < m_unresolvedMethodImports.size() ? &m_unresolvedMethodImports[i] : nullptr;
+        // An opt-in module out of scope adds it: say which `using` it lacks.
+        if (!unresolved.optInModule.empty()) {
+            error(
+                diag::Code::ReceiverFunctionNotUsed, unresolved.location,
+                {{"name", unresolved.name},
+                 {"receiver", unresolved.receiver},
+                 {"module", unresolved.optInModule}});
+            continue;
+        }
         // Checked here, not at the call: the guess may come later in the file.
         if (knownSomewhere(
                 unresolved.name,
@@ -4184,7 +4193,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // `repeat`, because string.kex's `make String` defines one. Registered for
     // this receiver like the block's own, so a call checked before either body
     // finds it, and recorded for the backends (inheritedDefaultsOf).
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(receiver));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(receiver));
     const auto ownsKey = [&](const std::string& key) {
         return overridden.contains(key) ||
                (own != m_ownMethodsByTarget.end() && own->second.contains(key));
@@ -4207,14 +4216,19 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
         // The trait's parameters as this claim fills them, read with the
         // target's letters: `make [X], implement: Enumerable<X>` makes the
-        // defaults' `T` this list's `X`.
-        auto letters = targetVars;
+        // defaults' `T` this list's `X`. Only those: a default's other letters
+        // are its own, whatever the target names its letters. Read with the
+        // target's, `groupBy(f: T -> K)` on `make Map<K, V>` took the map's
+        // key for the group key, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::unordered_map<std::string, TypePtr> letters;
         if (const auto* trait = m_traits.get(traitIdentity);
             trait && claim < def.implementArgs.size()) {
             const auto& args = def.implementArgs[claim];
+            auto written = targetVars;
             for (std::size_t i = 0; i < args.size() && i < trait->paramNames.size(); ++i) {
                 if (args[i]) {
-                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], letters);
+                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], written);
                 }
             }
         }
@@ -8811,7 +8825,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             std::unordered_map<std::string, TypePtr> vars;
             const bool reporting = m_reportUnknownTypes;
             m_reportUnknownTypes = false;
-            const auto key = makeTargetKey(resolveTypeExpr(*def.target, vars));
+            const auto key = ownTargetKey(resolveTypeExpr(*def.target, vars));
             m_reportUnknownTypes = reporting;
             if (const auto own = m_ownMethodsByTarget.find(key);
                 own != m_ownMethodsByTarget.end()) {
@@ -8850,7 +8864,8 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                     }
                     const auto* receiver =
                         std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
-                    return receiver && sameType(receiver->name);
+                    return (receiver && sameType(receiver->name)) ||
+                           ownTargetKey(function.signature.params[0]) == key;
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
@@ -9130,6 +9145,31 @@ auto TypeChecker::importedFunctionVisible(
     if (m_importedInterfaces) {
         if (auto module = m_importedInterfaces->modules.find(function.sourceModule);
             module != m_importedInterfaces->modules.end() && module->second.automaticImport) {
+            return true;
+        }
+    }
+    // A `make` of a module for a type it does not declare (Blankable's `make
+    // String`): reached wherever a `using` brings that module in, as its
+    // provider is at run time.
+    if (function.isReceiverMethod && function.foreignTarget && throughReceiver &&
+        makeModuleVisible(function.sourceModule)) {
+        return true;
+    }
+    // A value of a type declared inside that module (`Date.Weekday.Weekday`
+    // for Date's `make Weekday`) carries those functions with it.
+    if (function.isReceiverMethod && throughReceiver && receiver &&
+        !function.sourceModule.empty() && !function.signature.params.empty()) {
+        const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
+        const auto* declared = std::get_if<NamedType>(&function.signature.params.front()->kind);
+        // Declared through an alias of a module's type of its own name
+        // (`make Weekday` for `type Weekday = Weekday.Weekday`), too.
+        const auto selfAliased = [&](const std::string& name) {
+            const auto last = name.substr(name.rfind('.') + 1);
+            return actual->name == name + "." + last ||
+                   actual->name.ends_with("." + last + "." + last);
+        };
+        if (actual && declared && actual->name.starts_with(function.sourceModule + ".") &&
+            (namedTypesMatch(actual->name, declared->name) || selfAliased(declared->name))) {
             return true;
         }
     }
@@ -9693,6 +9733,52 @@ auto TypeChecker::constructorArityInScope(const std::string& name) -> std::optio
     return std::nullopt;
 }
 
+auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> TypePtr {
+    const bool preludeConstructor =
+        m_importedInterfaces &&
+        std::any_of(
+            m_importedInterfaces->adts.begin(), m_importedInterfaces->adts.end(),
+            [&](const ImportedADT& adt) {
+                return adt.module.empty() &&
+                       std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
+                           adt.constructors.end();
+            });
+    if (!preludeConstructor) {
+        return nullptr;
+    }
+    if (const auto declared = m_constructorResult.find(name);
+        declared != m_constructorResult.end() && declared->second.declaredHere) {
+        return nullptr;
+    }
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (constructors.contains(name) &&
+            (withinModule(module) || moduleMemberImported(module, name))) {
+            return nullptr;
+        }
+    }
+    const auto suffix = "." + name;
+    const auto inScope = [&](const std::string& qualified) {
+        if (!qualified.ends_with(suffix) || qualified.starts_with("<prelude>")) {
+            return false;
+        }
+        const auto module = qualified.substr(0, qualified.size() - suffix.size());
+        return withinModule(module) || moduleMemberImported(module, name);
+    };
+    for (const auto& [qualified, _] : m_recordFields) {
+        if (inScope(qualified)) {
+            return Type::named(qualified);
+        }
+    }
+    if (m_importedInterfaces) {
+        for (const auto& [qualified, _] : m_importedInterfaces->recordFields) {
+            if (inScope(qualified)) {
+                return Type::named(qualified);
+            }
+        }
+    }
+    return nullptr;
+}
+
 auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
     if (auto constructed = constructorResultType(name, {});
         constructed && m_nullaryConstructors.contains(name)) {
@@ -9832,7 +9918,7 @@ auto TypeChecker::ownFunctionOfMake(const std::string& name) const -> bool {
     if (!m_inMakeBlock || !m_currentMakeType) {
         return false;
     }
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(m_currentMakeType));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(m_currentMakeType));
     if (own == m_ownMethodsByTarget.end()) {
         return false;
     }
@@ -11165,6 +11251,26 @@ auto TypeChecker::makeTargetKey(const TypePtr& receiver) const -> std::string {
     return m_traits.implementorKey(resolve(receiver));
 }
 
+auto TypeChecker::ownTargetKey(const TypePtr& receiver) const -> std::string {
+    const auto resolved = resolve(receiver);
+    // A type variable is any type: `_` in every block alike.
+    const auto part = [&](const TypePtr& type) {
+        const auto inner = resolve(type);
+        return std::holds_alternative<TypeVar>(inner->kind) ? std::string("_")
+                                                            : ownTargetKey(inner);
+    };
+    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
+        return "[" + part(list->element) + "]";
+    }
+    if (const auto* optional = std::get_if<OptionalType>(&resolved->kind)) {
+        return part(optional->inner) + "?";
+    }
+    if (const auto* map = std::get_if<MapType>(&resolved->kind)) {
+        return "{" + part(map->key) + ": " + part(map->value) + "}";
+    }
+    return makeTargetKey(resolved);
+}
+
 // A method's key for overriding: its name and its parameters past the receiver.
 auto TypeChecker::ownMethodKey(const ast::FunctionDef& method) -> std::string {
     return method.name + "/" +
@@ -11187,7 +11293,7 @@ auto TypeChecker::noteOwnMethods(const ast::MakeDef& def, const std::string& mod
     std::unordered_map<std::string, TypePtr> targetVars;
     const bool reporting = m_reportUnknownTypes;
     m_reportUnknownTypes = false;
-    const auto key = makeTargetKey(resolveTypeExpr(*def.target, targetVars));
+    const auto key = ownTargetKey(resolveTypeExpr(*def.target, targetVars));
     m_reportUnknownTypes = reporting;
     m_currentModulePath = previousModulePath;
     m_declarationImports = std::move(previousImports);

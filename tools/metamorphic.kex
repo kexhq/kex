@@ -23,6 +23,7 @@
 
 using FS
 using Kex.AST
+using Blankable
 
 main(args) do
   let seedText = args.at(0).or("")

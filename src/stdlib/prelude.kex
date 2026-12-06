@@ -38,7 +38,6 @@
 # Document a type or function next to its declaration in its source, not here.
 
 # Tier 0: the traits and runtime services the rest is written against.
-using Algebra
 using Comparable
 using IO
 using Showable
@@ -59,7 +58,6 @@ using Test
 # Tier 1: the primitive types.
 using Atom
 using Binary
-using Blankable
 using Env
 using Integer
 using Float

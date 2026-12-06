@@ -525,6 +525,10 @@ private:
     auto registerMakeSignatures(const ast::Program& program) -> void;
     auto noteOwnMethods(const ast::MakeDef& def, const std::string& modulePath) -> void;
     auto makeTargetKey(const TypePtr& receiver) const -> std::string;
+    // The key a `make` block's own functions are filed under: makeTargetKey,
+    // but one for every list, optional or map, whose key would name its type
+    // variables, different in every block (`make Optional<X>` twice).
+    auto ownTargetKey(const TypePtr& receiver) const -> std::string;
     static auto ownMethodKey(const ast::FunctionDef& method) -> std::string;
     // Collects every `export M[, as: Alias]` in the program into
     // m_moduleReexports, keyed by the re-namespaced path it creates
@@ -548,6 +552,10 @@ private:
     auto constantDeclaration(const std::string& name) const -> std::string;
     // The type of the nullary constructor `name` names here, or null.
     auto nullaryConstructorType(const std::string& name) -> TypePtr;
+    // The type a `using` brings in as `name` when the only constructor of
+    // that spelling is the prelude's: `using App.Models.Answer, only:
+    // [Answer]` names the record, not `Reply`'s `Answer`. Null otherwise.
+    auto importedTypeOverPrelude(const std::string& name) const -> TypePtr;
     // How many payloads the constructor `name` in scope here takes, when one is.
     auto constructorArityInScope(const std::string& name) -> std::optional<size_t>;
     auto reportConstructorOutOfScope(const std::string& name, const SourceLocation& at) -> bool;
@@ -681,6 +689,9 @@ private:
         // The receiver's type, for what only a type can answer: whether it
         // implements the trait that declares a function of this name.
         TypePtr receiverType;
+        // The opt-in module out of scope here that adds a function of this
+        // name for the receiver (`Blankable` for `"".blank?`), or "".
+        std::string optInModule;
     };
     std::vector<UnresolvedMethod> m_unresolvedMethods;
     // Types an unknown receiver was bound to by a method's name alone.
@@ -1045,6 +1056,14 @@ private:
     auto checkRescue(
         const ast::RescueBlock& rescue, const std::function<void(const TypePtr&)>& onArm = {})
         -> void;
+    // Whether `trait`'s functions answer here: an opt-in module's trait
+    // (`Blankable.Blankable`) only where that module is in scope.
+    auto traitInReach(const std::string& trait) const -> bool;
+    // Whether a trait in reach that `type` implements declares `method`.
+    auto traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool;
+    // The opt-in module out of scope here whose function `name` would take
+    // `receiver` (`Blankable` for `"".blank?`), or "" when none would.
+    auto hiddenOptInModule(const std::string& name, const TypePtr& receiver) const -> std::string;
     // The result of `name` on a receiver whose type claims a trait requiring
     // it, recorded as dispatched through that trait; null when none does.
     auto claimedTraitAnswers(

@@ -101,7 +101,7 @@ describe("EvaluatorOptions") do
   end
 
   it("allows a built-in the allow list names") do
-    match Evaluator.runExpression("ENV.get(\"HOME\").present?", EvaluatorOptions { allow: [:ENV] }) do
+    match Evaluator.runExpression("ENV.get(\"HOME\").set?", EvaluatorOptions { allow: [:ENV] }) do
       Ok(_) => assert(true)
       Error(msg) => assert(false, msg)
     end

@@ -1,0 +1,4 @@
+spec/error_opt_in_receiver_needs_using.kex:5:30: [KEXET-0560]: Error, undefined function `scan` for `String`. `Regex` adds it: add `using Regex` to call it
+  |
+5 |   IO.printLine("a=1 b=2".scan(5).count)
+  |                ^^^^^^^^^^^^^^^^^

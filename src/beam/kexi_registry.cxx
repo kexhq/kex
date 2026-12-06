@@ -271,7 +271,10 @@ auto importedReceiverFunction(
     result.privateSlot = receiver.privateSlot;
     result.backendModule = backendModule;
     result.backendArity = receiver.beamArity;
-    result.sourceModule = sourceModule;
+    // Declared by an opt-in module the chunk was flattened over: that
+    // module's, behind its `using`, not the automatically imported chunk's.
+    result.sourceModule =
+        receiver.declaringModule.empty() ? sourceModule : receiver.declaringModule;
     result.paramNames = receiver.paramNames;
     result.defaultSources = receiver.defaultSources;
     result.isReceiverMethod = !receiver.moduleFunction;

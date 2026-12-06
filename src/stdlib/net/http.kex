@@ -513,7 +513,7 @@ serving Client do
       # Only a request that found no connection leaves the queue longer than
       # before, and it is then the last one.
       if admitted.waiting.count > @options.pool.queuedRequests
-        sender.answer(Overloaded)
+        sender.reply(Overloaded)
         new = Client { ...admitted, waiting: admitted.waiting.take(admitted.waiting.count - 1) }
       else
         new = admitted
@@ -580,7 +580,7 @@ serving Client do
     # or keeps it waiting.
     foul serve(server: Server<Client>, borrower: Borrower, now: Integer) -> Client do
       if borrower.deadline <= now
-        borrower.sender.answer(Late)
+        borrower.sender.reply(Late)
         return this
       end
       match @idle.findIndex { |idle| idle.origin == borrower.origin } do
@@ -620,7 +620,7 @@ serving Client do
       end
       let loan = @lent
       let watch = server.watch(borrower.sender, ~giveBack(loan, None))
-      borrower.sender.answer(Granted(Grant { loan, connection, options: borrower.options }))
+      borrower.sender.reply(Granted(Grant { loan, connection, options: borrower.options }))
       Client {
         ...this,
         loans: @loans.put(loan, Loan { origin: borrower.origin, watch }),

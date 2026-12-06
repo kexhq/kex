@@ -1,4 +1,5 @@
 using Data.Set
+using Blankable
 
 describe("Set — construction") do
   it("from discards duplicates") do
@@ -45,6 +46,7 @@ describe("Set — membership and size") do
   it("blank? follows empty?") do
     assert(Set.from([]).blank?)
     assert(!Set.from([1]).blank?)
+    assert(Set.from([1]).present?)
   end
 end
 

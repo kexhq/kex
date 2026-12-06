@@ -7,6 +7,7 @@
 #include "../semantic/resolve_core.hxx"
 #include <fstream>
 #include <functional>
+#include <set>
 #include <unordered_set>
 
 namespace kex::beam {
@@ -160,6 +161,22 @@ auto exportedTraitDef(const std::string& identity) -> const kex::ast::TraitDef* 
     }
     const auto found = tTraitExportScope->defs.find(identity);
     return found == tTraitExportScope->defs.end() ? nullptr : found->second;
+}
+
+// The single-letter generic names `type` writes (`K` in `{K: [T]}`), as the
+// interface reader takes them (kexi_registry's semanticType).
+auto collectLetters(const KexiTypePtr& type, std::set<std::string>& letters) -> void {
+    if (!type) {
+        return;
+    }
+    if (type->kind == KexiType::Named && type->typeArgs.empty() && type->variant.empty() &&
+        type->name.size() == 1 && type->name[0] >= 'A' && type->name[0] <= 'Z') {
+        letters.insert(type->name);
+    }
+    for (const auto& arg : type->typeArgs) {
+        collectLetters(arg, letters);
+    }
+    collectLetters(type->result, letters);
 }
 
 // `type` with each bare name in `filled` replaced: a trait's parameters as one
@@ -331,7 +348,11 @@ auto convertSemanticType(const kex::semantic::TypePtr& type, bool generics = fal
                         ? std::string(kex::names::kByteType)
                         : std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::SizedFloatType>) {
-                return kexiPrimitive("Float" + std::to_string(node.bits));
+                // A 64-bit float is a `Float` unless the program wrote `Float64`,
+                // as builtinType reads the two names back.
+                return kexiPrimitive(
+                    node.bits == 64 && !node.written ? std::string("Float")
+                                                     : "Float" + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::NamedType>) {
                 std::vector<KexiTypePtr> args;
                 for (const auto& arg : node.typeArgs) {
@@ -1279,6 +1300,39 @@ void collectFromMakeDef(
                 filled[trait->typeParams[i]] = convertTypeExpr(args[i]);
             }
         }
+        // The implementer's letters, which the filled parameters and the
+        // receiver write: a default's own letter of the same name is another
+        // type. Read as one, `groupBy(f: T -> K)` on `make Map<K, V>` grouped
+        // by the map's key type, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::set<std::string> targetLetters;
+        collectLetters(receiverType, targetLetters);
+        for (const auto& [_, type] : filled) {
+            collectLetters(type, targetLetters);
+        }
+        const auto ownLetters = [&](const KexiTypePtr& type, const std::set<std::string>& taken) {
+            std::set<std::string> written;
+            collectLetters(type, written);
+            std::unordered_map<std::string, KexiTypePtr> renamed;
+            auto used = taken;
+            for (const auto& [parameter, _] : filled) {
+                used.insert(parameter);
+            }
+            used.insert(written.begin(), written.end());
+            for (const auto& letter : written) {
+                if (filled.contains(letter) || !targetLetters.contains(letter)) {
+                    continue;
+                }
+                for (char fresh = 'A'; fresh <= 'Z'; ++fresh) {
+                    if (const std::string name(1, fresh); !used.contains(name)) {
+                        renamed[letter] = kexiNamed(name);
+                        used.insert(name);
+                        break;
+                    }
+                }
+            }
+            return renamed;
+        };
         for (const auto& item : trait->body) {
             const auto* fd = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&item);
             if (!fd || !*fd || seenImpls.count((*fd)->name) || standaloneSigs.count((*fd)->name)) {
@@ -1288,15 +1342,15 @@ void collectFromMakeDef(
                 if (!clause->returnAnnotation || !*clause->returnAnnotation) {
                     continue;
                 }
-                auto sig = std::make_shared<KexiType>();
-                sig->kind = KexiType::Func;
+                auto written = std::make_shared<KexiType>();
+                written->kind = KexiType::Func;
                 for (const auto& param : clause->params) {
-                    sig->typeArgs.push_back(
-                        param.type && *param.type
-                            ? substituteNamed(convertTypeExpr(*param.type), filled)
-                            : kexiUnknown());
+                    written->typeArgs.push_back(
+                        param.type && *param.type ? convertTypeExpr(*param.type) : kexiUnknown());
                 }
-                sig->result = substituteNamed(convertTypeExpr(*clause->returnAnnotation), filled);
+                written->result = convertTypeExpr(*clause->returnAnnotation);
+                auto sig = substituteNamed(
+                    substituteNamed(written, ownLetters(written, targetLetters)), filled);
                 iface.receiverFunctions.push_back(
                     receiverFunctionFromSig((*fd)->name, receiverType, sig));
             }
@@ -1943,7 +1997,8 @@ void collectFlattenedProgram(
     const kex::ast::Program& program,
     KexiTypeInterface& iface,
     KexiStructuralMetadata& meta,
-    const kex::semantic::Analyzer* analysis) {
+    const kex::semantic::Analyzer* analysis,
+    const std::set<std::string>& optInModules) {
     collectFromTopLevel(program, iface, meta, analysis);
     // Each module's signatures name its types as it reads them, flattened
     // or not: `Regex.matches` returns `Regex.Match?`, never a bare `Match?`.
@@ -1951,9 +2006,16 @@ void collectFlattenedProgram(
         if (auto* module = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item);
             module && *module) {
             const auto marks = marksOf(iface, meta);
+            const auto firstReceiverFunction = iface.receiverFunctions.size();
             collectFlattenedModuleBody(
                 program, (*module)->body, (*module)->name, iface, meta, analysis);
             qualifyFrom(iface, meta, marks, moduleTypeQualifier(program, (*module)->name, {}));
+            // An opt-in module's functions are its own, not the prelude's.
+            if (optInModules.contains((*module)->name)) {
+                for (auto i = firstReceiverFunction; i < iface.receiverFunctions.size(); ++i) {
+                    iface.receiverFunctions[i].declaringModule = (*module)->name;
+                }
+            }
         }
     }
 }
@@ -2138,7 +2200,8 @@ auto collectMetadata(const kex::ast::Program& program, const CollectOptions& opt
 
     if (!opts.noCheck) {
         if (opts.flattenModules) {
-            collectFlattenedProgram(program, chunk.typeInterface, chunk.metadata, opts.analysis);
+            collectFlattenedProgram(
+                program, chunk.typeInterface, chunk.metadata, opts.analysis, opts.optInModules);
         } else if (!opts.collectTopLevel && !opts.moduleName.empty()) {
             findAndCollectModule(
                 program, opts.moduleName, chunk.typeInterface, chunk.metadata, opts.analysis);

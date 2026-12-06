@@ -23,6 +23,9 @@
 # elements as a list, in no particular order.
 module Data.UnorderedSet
 
+using Algebra
+using Blankable
+
 # A set stored as a map from each element to +true+.
 #
 # Build one with +UnorderedSet.from+. Iteration follows the map's internal

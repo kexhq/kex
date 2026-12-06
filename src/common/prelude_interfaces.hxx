@@ -396,13 +396,18 @@ inline auto backfillExternalTraitDefaults(
                 if (!trait || !*trait) {
                     continue;
                 }
-                const auto found =
-                    std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                auto found = std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                // Or by the bare name a `using` of its module lets the claim
+                // write (`implement: Blankable` under `using Blankable`): named
+                // by its identity still, as the checker resolves the claim.
+                if (found == missing.end()) {
+                    found = std::find(missing.begin(), missing.end(), (*trait)->name);
+                }
                 if (found == missing.end()) {
                     continue;
                 }
                 auto copy = ast::clone(**trait);
-                copy->name = *found;
+                copy->name = path + "." + (*trait)->name;
                 program.items.push_back(std::move(copy));
                 missing.erase(found);
             }
@@ -995,12 +1000,17 @@ inline auto sourceSemanticInterfaces(
                 if (args.empty() || trait == declaredTraits.end()) {
                     continue;
                 }
-                auto letters = tvars;
+                // Only the trait's parameters, filled with the target's letters:
+                // a default's other letters are its own. `groupBy(f: T -> K)`
+                // read with `make Map<K, V>`'s took the map's key for the
+                // group key.
+                std::unordered_map<std::string, kex::semantic::TypePtr> letters;
+                auto written = tvars;
                 for (std::size_t i = 0; i < args.size() && i < trait->second->typeParams.size();
                      ++i) {
                     if (args[i]) {
                         letters[trait->second->typeParams[i]] =
-                            resolveSourceType(*args[i], letters, &typeAliases, &traitNames);
+                            resolveSourceType(*args[i], written, &typeAliases, &traitNames);
                     }
                 }
                 for (const auto& item : trait->second->body) {

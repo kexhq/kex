@@ -1,5 +1,7 @@
 # kex: no-check
 
+using Algebra
+
 describe("Comparable — Number") do
   it("orders integers and floats across the tower") do
     assert(1.compare(2) == Less)

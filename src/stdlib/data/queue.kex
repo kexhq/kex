@@ -24,6 +24,9 @@
 # +dequeue+ answers an optional pair, so it has no +!+ form.
 module Data.Queue
 
+using Algebra
+using Blankable
+
 # A first-in-first-out queue: +front+ holds the elements next in line,
 # +back+ the newest ones in reverse.
 #

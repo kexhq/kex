@@ -796,7 +796,7 @@ int main() {
                 "main do\n"
                 "  let x = true + 1\n"
                 "end\n",
-                "matching types"));
+                "requires numbers"));
         });
 
         it("rejects arithmetic on String", []() {
@@ -1986,6 +1986,7 @@ int main() {
 
         it("types Monoid repeat for strings, lists, and integers", []() {
             assertTrue(noErrors(
+                "using Algebra\n"
                 "main do\n"
                 "  let text: String = \"ha\".repeat(3)\n"
                 "  let items: [Integer] = [1, 2].repeat(2)\n"
@@ -2006,6 +2007,7 @@ int main() {
 
         it("loads algebraic conformances", []() {
             assertTrue(noErrors(
+                "using Algebra\n"
                 "let acceptMonoid(value: Monoid) = value\n"
                 "let acceptGroup(value: Group) = value\n"
                 "main do\n"
