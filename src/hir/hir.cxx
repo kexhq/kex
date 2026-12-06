@@ -97,6 +97,7 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
         target.arity = resolved.backendArity;
         target.servingCast = resolved.isServingCast;
         target.servingRefusable = resolved.servingRefusable;
+        target.servingSlot = resolved.servingSlot;
     }
     collectSites();
 }

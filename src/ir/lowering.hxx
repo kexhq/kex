@@ -518,6 +518,7 @@ struct Lowering {
         const std::string& capabilityTarget) -> ExprPtr;
     auto lowerServerSlotCall(const ast::MethodCall& n, const semantic::ResolvedCallTarget& target)
         -> ExprPtr;
+    auto serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const -> bool;
     auto lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr;
     auto lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr;
     auto lowerConversion(const ast::MethodCall& n, const std::string& target) -> ExprPtr;

@@ -2683,6 +2683,7 @@ auto Evaluator::execMakeDefFor(
             if (!fd || !fd->isSlot) {
                 return;
             }
+            m_slotNames.insert(fd->name);
             if (fd->isAsync) {
                 m_castSlots.insert(fd->name);
             }
@@ -3821,11 +3822,19 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // Serving calls cross the scheduler boundary.  The state is owned
                 // by the server fiber; the handle only contributes its default
                 // timeout, with `within:` overriding this one call.
-                // A function of `make Server<X>` the walker does not handle here
-                // (`watch`, `after`) is an ordinary call; anything else on a server
-                // is a slot.
+                // The handle functions below are answered here; a slot is a message;
+                // any other name (`watch`, `after`, or a function a module wrote in
+                // `make Server<X>` for its own servers) is an ordinary call.
                 const auto* server = std::get_if<ServerValue>(&receiver->data);
-                if (server && (node.method == "watch" || node.method == "after")) {
+                static const std::unordered_set<std::string> handleFunctions{
+                    "within", "process", "timeout", "link", "unlink", "monitor", "alive?"};
+                // Whether it is a slot, the checker said; a call it did not resolve
+                // (a server read back as `Any`) is told by the slot names.
+                const auto& checked = m_programs.targetOf(node);
+                const bool slot = !checked.function.empty() ? checked.servingSlot
+                                                            : m_slotNames.contains(node.method);
+                if (server && (node.method == "watch" || node.method == "after" ||
+                               (!slot && !handleFunctions.contains(node.method)))) {
                     server = nullptr;
                 }
                 if (server) {

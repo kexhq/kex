@@ -140,6 +140,10 @@ struct ResolvedCallTarget {
     // A slot answering `T or! E`: its sender gets `T or! SlotError<E>`, one
     // level, and the call flattens the answer (kex_intrinsic_process:flatten_slot).
     bool servingRefusable = false;
+    // A `serving` slot called on its running server: a message to it. A
+    // function of `make Server<X>` is an ordinary call, though its receiver
+    // is a `Server` too.
+    bool servingSlot = false;
 };
 
 struct ImportedTraitConformance {

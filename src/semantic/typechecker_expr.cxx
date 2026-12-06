@@ -9596,6 +9596,7 @@ auto TypeChecker::checkCallCore(
                     for (const auto& param : matched.params) {
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
+                    target.servingSlot = true;
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
                     target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
@@ -9799,6 +9800,7 @@ auto TypeChecker::checkCallCore(
                     // whose sender waits would wait on this very server.
                     if (const auto waits = servingSlotWaits(receiver, name)) {
                         const bool onServer = named && named->name == kex::names::kServerType;
+                        target.servingSlot = onServer;
                         const auto* selfReceiver =
                             methodCall->receiver
                                 ? std::get_if<ast::Identifier>(&methodCall->receiver->kind)

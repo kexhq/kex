@@ -601,12 +601,13 @@ auto TypeChecker::check(
 
     // A slot of a `serving` block compiled on its own is called on its
     // server as one declared here is: `within:` is the call's, not an
-    // argument. Only a unit of this program's (`visibleByReceiver`): the
-    // prelude's own `make Server<X>` functions (`link`) are no slots.
+    // argument. Only a slot (`remoteSlot`): a module's own `make Server<X>`
+    // functions (`client.get` of Net.HTTP, the prelude's `link`) are no slots.
     if (m_importedInterfaces) {
         for (const auto& [name, functions] : m_importedInterfaces->receiverFunctions) {
             for (const auto& function : functions) {
-                if (function.visibleByReceiver && !function.signature.params.empty()) {
+                if (function.remoteSlot && function.visibleByReceiver &&
+                    !function.signature.params.empty()) {
                     if (const auto* server =
                             std::get_if<NamedType>(&function.signature.params.front()->kind);
                         server && server->name == kex::names::kServerType &&
