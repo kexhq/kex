@@ -241,7 +241,7 @@ let query(parts: [String], values: [Any]) -> String =
   parts.first.or("")
 
 let validateQuery(source: String) -> [TaggedValidation.Issue] do
-  if source.blank? then
+  if source.trim.empty? then
     [TaggedValidation.fatal("query must not be empty")]
   else
     []
@@ -2281,7 +2281,7 @@ Either<L, R> = Left(L) | Right(R)   # sugar: L or R
 |---|---|
 | `none?` | `True` iff `None` |
 | `set?` | `true` when the value is `Just` |
-| `present?` | Same presence test through `Blankable` |
+| `present?` | Same presence test through `Blankable` (`using Blankable`) |
 | `or(default)` | Unwrap or `default` |
 | `map(f)` | `Just(x).map(f) = Just(f(x))`; `None` passes through |
 | `into(f)` | Chain Optional-returning functions |
@@ -2733,7 +2733,8 @@ end
 ### Blankable
 
 Rails-style "blankness". Conformances: Bool, Integer, Float, String, Optional,
-List, Map.
+List, Map, and `Data.Set`, `Data.Queue`, `Data.Stack`. Not in the prelude:
+`blank?` and `present?` answer only in a file that says `using Blankable`.
 
 ```
 trait Blankable do

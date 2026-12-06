@@ -59,7 +59,6 @@ using Test
 # Tier 1: the primitive types.
 using Atom
 using Binary
-using Blankable
 using Env
 using Integer
 using Float

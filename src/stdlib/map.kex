@@ -459,20 +459,6 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   end
 end
 
-make Map<K,V>, implement: Blankable do
-  # Returns +true+ when the map has no entries. It is +empty?+ under the
-  # +Blankable+ name, so generic code can test maps as it tests strings and
-  # lists.
-  #
-  # @return [Bool] +true+ for the empty map
-  #
-  # @example
-  #   {}.blank?         # => true
-  #   { a: 1 }.blank?   # => false
-  blank? :> Bool
-  let blank? = this.entries.empty?
-end
-
 module Map do
   # Builds a map from +(key, value)+ pairs. A key that appears more than once
   # keeps its last value. Ruby calls this +to_h+.
