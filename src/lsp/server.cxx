@@ -2085,7 +2085,8 @@ auto standardLibraryParameterNames()
 auto functionDetail(
     const ast::FunctionDef& function,
     const std::vector<semantic::Signature>& signatures,
-    const semantic::Analyzer& analyzer) -> std::string {
+    const semantic::Analyzer& analyzer,
+    const std::string& servingTarget = {}) -> std::string {
     std::string result;
     for (const auto& signature : signatures) {
         if (!result.empty()) {
@@ -2098,6 +2099,20 @@ auto functionDetail(
             result += "slot ";
         }
         result += analyzer.displaySignature(function.name, signature);
+    }
+    // A slot is called by its sender, through the server: what it answers
+    // there (requirement 14 of kexhq/kex#1023).
+    if (function.isSlot && !servingTarget.empty()) {
+        const auto receiver = semantic::Type::named(servingTarget);
+        for (const auto& signature : signatures) {
+            // A make function's signature leaves its receiver out.
+            auto handler = signature;
+            handler.params.insert(handler.params.begin(), receiver);
+            const auto sent = semantic::senderSignature(
+                handler, receiver, !function.isAsync,
+                [](const semantic::TypePtr& type) { return type; });
+            result += "\n# its sender: foul " + analyzer.displaySignature(function.name, sent);
+        }
     }
     // The parameters it runs: calling it is as foul as what they are handed,
     // which no signature writes either (#142).
@@ -2680,7 +2695,7 @@ void enrichFunctionSymbols(FileState& state, const semantic::Analyzer& analyzer)
                 symbol.definition.column != declared.column) {
                 continue;
             }
-            symbol.detail = functionDetail(function, *signatures, analyzer);
+            symbol.detail = functionDetail(function, *signatures, analyzer, symbol.makeTarget);
             symbol.type =
                 semantic::Type::func(signatures->front().params, signatures->front().result);
             for (size_t i = 0; i < symbol.params.size() && i < signatures->front().params.size();
@@ -4429,59 +4444,6 @@ private:
             }
             if (brace != std::string::npos && keyPosition) {
                 const auto written = text.substr(brace + 1, cursor - brace - 1);
-                size_t first = 0;
-                while (first < written.size() &&
-                       std::isspace(static_cast<unsigned char>(written[first]))) {
-                    ++first;
-                }
-                size_t beforeBrace = brace;
-                while (beforeBrace &&
-                       std::isspace(static_cast<unsigned char>(text[beforeBrace - 1]))) {
-                    --beforeBrace;
-                }
-                const auto currentLine = text.rfind('\n', brace);
-                const auto returnStart = text.rfind("return", brace);
-                const bool emptyServingReturn =
-                    first == written.size() && returnStart != std::string::npos &&
-                    (currentLine == std::string::npos || returnStart > currentLine) &&
-                    text.rfind("serving ", brace) != std::string::npos;
-                const bool servingTransition =
-                    emptyServingReturn ||
-                    (written.compare(first, 3, "new") == 0 &&
-                     (first + 3 == written.size() ||
-                      std::isspace(static_cast<unsigned char>(written[first + 3])) ||
-                      written[first + 3] == ','));
-                if (servingTransition) {
-                    ::lsp::Array<::lsp::CompletionItem> fields;
-                    if (written.find("new") == std::string::npos) {
-                        fields.push_back({
-                            .label = "new",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "new : updated serving state",
-                            .filterText = "new",
-                            .insertText = "new, ",
-                        });
-                    }
-                    if (written.find("reply:") == std::string::npos) {
-                        fields.push_back({
-                            .label = "reply",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "reply : slot reply value",
-                            .filterText = "reply",
-                            .insertText = "reply: ",
-                        });
-                    }
-                    if (written.find("stop:") == std::string::npos) {
-                        fields.push_back({
-                            .label = "stop",
-                            .kind = ::lsp::CompletionItemKind::Field,
-                            .detail = "stop : ProcessExitReason",
-                            .filterText = "stop",
-                            .insertText = "stop: ",
-                        });
-                    }
-                    return fields;
-                }
                 size_t end = brace;
                 while (end && std::isspace(static_cast<unsigned char>(text[end - 1]))) {
                     --end;
@@ -5101,14 +5063,13 @@ private:
         }
         if (replyContract) {
             const auto& [payload, state] = *replyContract;
-            replyContractDetail = "record Reply<" + payload + "> do\n" + "  reply : " + payload +
-                                  "\n" + "  new : " + state + "?\n" +
-                                  "  stop : ProcessExitReason?\n" + "end";
-            replyContractDocumentation = "`reply` is required for an immediate call response. "
-                                         "It may be omitted only when the slot sends a deferred "
-                                         "response with `from.reply(...)`. `new` installs the "
-                                         "updated serving state; `stop` terminates the server "
-                                         "after the transition.";
+            (void)state;
+            replyContractDetail = "type Reply<" + payload + "> = Answer(" + payload +
+                                  ") | Deferred | Conclude(" + payload + ")";
+            replyContractDocumentation =
+                "`Answer(value)` answers the sender now. `Deferred` answers later, through "
+                "`sender.answer(value)`. `Conclude(value)` answers and then stops the server. "
+                "The slot's `new` becomes the next state either way.";
         }
         // A local, as the checker bound it: a use names its binding, and a binding
         // is its own. By name, a text search for the nearest definition before
@@ -5672,7 +5633,11 @@ private:
         }
 
         std::string markdown;
-        if (!selectedCallDetail.empty()) {
+        if (!selectedCallDetail.empty() && symbol && symbol->isServingSlot) {
+            // A slot called on its server: the call is what its sender sees, and
+            // the handler's own signature is no other overload of it.
+            markdown = "```kex\n" + selectedCallDetail + "\n```";
+        } else if (!selectedCallDetail.empty()) {
             markdown = "**Selected overload**\n\n```kex\n" + selectedCallDetail + "\n```";
             if (!detail.empty()) {
                 markdown += "\n\n**Other overloads**\n\n```kex\n" + detail + "\n```";

@@ -87,6 +87,10 @@ struct Call {
     int arity = 0;
     std::vector<ExprPtr> args; // atomic
     bool tail = false;         // eligible for TailCall (musttail-style)
+    // `file:line:col` of the call the program wrote that this one is, when it
+    // leads into library code: a fault from there that names no place is
+    // given this one (kex_intrinsic_fun:locate). "" for none.
+    std::string faultSite;
 };
 
 // Apply a first-class function value (a Var holding a fun) to args.
@@ -94,6 +98,8 @@ struct CallIndirect {
     ExprPtr callee;            // atomic (Var)
     std::vector<ExprPtr> args; // atomic
     bool tail = false;
+    // As Call::faultSite.
+    std::string faultSite;
 };
 
 // ---- Binding / sequencing -------------------------------------------------
@@ -369,6 +375,9 @@ struct Module {
     // Serving types, by implementing module, whose block declares an
     // `upgrade` method (the `kex_serving_upgrade` attribute).
     std::map<std::string, std::set<std::string>> servingUpgrades;
+    // Serving types, by implementing module, and the `starting` and `stopping`
+    // hooks their block declares (the `kex_serving_hooks` attribute).
+    std::map<std::string, std::map<std::string, std::set<std::string>>> servingHooks;
 };
 
 // Small constructor helpers (keep lowering code readable).

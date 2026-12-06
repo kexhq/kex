@@ -159,6 +159,21 @@ struct Emitter {
                ")\n"
                "  end";
     }
+    // A call the program wrote into library code (Call::faultSite): a fault
+    // from there that names no place, an `error` whose reason is a String, is
+    // raised again naming `site` (kex_intrinsic_fun:located), with its stack
+    // trace. Every other exception passes on untouched. A call that does not
+    // fail pays for the try and nothing more.
+    auto locatedCall(const std::string& call, const std::string& site) -> std::string {
+        const auto value = uniq("_Val"), cls = uniq("_Cls"), rsn = uniq("_Rsn"), trc = uniq("_Trc"),
+                   fault = uniq("_F"), c = uniq("_C"), r = uniq("_R");
+        return "try\n    " + call + "\nof <" + value + "> -> " + value + "\ncatch <" + cls + ", " +
+               rsn + ", " + trc + "> ->\n  case <" + cls + ", " + rsn + "> of\n    <'error', " +
+               fault + "> when call 'erlang':'is_binary'(" + fault + ") ->\n      primop 'raise'(" +
+               trc + ", call 'kex_intrinsic_fun':'located'(" + fault + ", " + erlBinary(site) +
+               "))\n    <" + c + ", " + r + "> when 'true' -> primop 'raise'(" + trc + ", " + rsn +
+               ")\n  end";
+    }
     // Emit a clause body, wrapping it in the return try/catch iff it contains
     // an early return.
     auto emitClauseBody(const ExprPtr& body) -> std::string {
@@ -594,7 +609,8 @@ struct Emitter {
                 } else if constexpr (std::is_same_v<T, Intrinsic>) {
                     return emitIntrinsic(n);
                 } else if constexpr (std::is_same_v<T, Call>) {
-                    return emitCall(n);
+                    return n.faultSite.empty() ? emitCall(n)
+                                               : locatedCall(emitCall(n), n.faultSite);
                 } else if constexpr (std::is_same_v<T, Let>) {
                     return "let <" + erlVar(n.name) + "> =\n    " + emit(n.value) + "\nin\n" +
                            emit(n.body);
@@ -687,20 +703,21 @@ struct Emitter {
                     // context) got `badarity` (kexhq/kex#408).
                     const auto callee = uniq("_Callee");
                     const auto count = std::to_string(n.args.size());
-                    return "let <" + callee + "> = " + emit(n.callee) +
-                           "\n"
-                           "in case call 'erlang':'is_function'(" +
-                           callee + ", " + count +
-                           ") of\n"
-                           "  <'true'> when 'true' -> apply " +
-                           callee + "(" + args +
-                           ")\n"
-                           "  <" +
-                           uniq("_NotArity") +
-                           "> when 'true' -> call 'kex_intrinsic_fun':'applyFlexible'(" + callee +
-                           ", [" + args +
-                           "])\n"
-                           "end";
+                    auto applied = "let <" + callee + "> = " + emit(n.callee) +
+                                   "\n"
+                                   "in case call 'erlang':'is_function'(" +
+                                   callee + ", " + count +
+                                   ") of\n"
+                                   "  <'true'> when 'true' -> apply " +
+                                   callee + "(" + args +
+                                   ")\n"
+                                   "  <" +
+                                   uniq("_NotArity") +
+                                   "> when 'true' -> call 'kex_intrinsic_fun':'applyFlexible'(" +
+                                   callee + ", [" + args +
+                                   "])\n"
+                                   "end";
+                    return n.faultSite.empty() ? applied : locatedCall(applied, n.faultSite);
                 } else if constexpr (std::is_same_v<T, LetRec>) {
                     std::string head = "(";
                     for (size_t i = 0; i < n.params.size(); i++) {
@@ -981,6 +998,24 @@ auto emitCore(const Module& mod) -> EmitResult {
             value += (value.size() > 1 ? ", '" : "'") + type + "'";
         }
         attribute("kex_serving_upgrade", value + "]");
+    }
+    if (auto hooks = mod.servingHooks.find(mod.name); hooks != mod.servingHooks.end()) {
+        std::string value = "[";
+        bool firstType = true;
+        for (const auto& [type, names] : hooks->second) {
+            value += (firstType ? "{'" : ", {'") + type + "', [";
+            firstType = false;
+            bool firstName = true;
+            for (const auto& hook : names) {
+                // `stopping/1`: the hook and how many parameters it declares.
+                const auto slash = hook.find('/');
+                value += std::string(firstName ? "" : ", ") + "{'" + hook.substr(0, slash) + "', " +
+                         hook.substr(slash + 1) + "}";
+                firstName = false;
+            }
+            value += "]}";
+        }
+        attribute("kex_serving_hooks", value + "]");
     }
     out << "]\n\n";
     for (const auto& f : fns) {

@@ -2245,9 +2245,31 @@ auto Evaluator::execFunctionDef(
                     for (const auto& [name, value] : dictionaries) {
                         m_env->define(name, value);
                     }
-                    if (funcDef->isSlot && m_servingFrom) {
-                        m_env->define("from", m_servingFrom);
+                    // A slot called by its server loop: `sender` and `self` are
+                    // bound, and it leaves as (Tag, Value, New). The flag holds
+                    // for every clause tried; the loop clears it after the call.
+                    const std::string* slotTag = nullptr;
+                    if ((funcDef->isSlot || funcDef->hook != ast::ServingHook::None) &&
+                        m_slotCall) {
+                        if (auto tag = m_slotTags.find(funcDef); tag != m_slotTags.end()) {
+                            slotTag = &tag->second;
+                        }
+                        if (m_servingFrom) {
+                            m_env->define("sender", m_servingFrom);
+                        }
+                        m_env->define(
+                            "self", Value::server(
+                                        m_servingSelf.value_or(m_scheduler->currentProcessId()),
+                                        m_scheduler.get()));
                     }
+                    const auto slotExit = [&](ValuePtr value) -> ValuePtr {
+                        if (!slotTag) {
+                            return value;
+                        }
+                        auto next = m_env->get("new");
+                        return Value::tuple(
+                            {Value::atom(*slotTag), std::move(value), next ? next : Value::unit()});
+                    };
                     bool matched = true;
 
                     // UFCS: if this function is a type-scoped method (its name carries a scope),
@@ -2423,13 +2445,14 @@ auto Evaluator::execFunctionDef(
                         };
                         try {
                             auto result = evalBody(clause.body);
-                            popEnv();
                             // A failing `.try` made this clause's result `T?` or
                             // `T or! E`: its success is `Just(v)` or `Ok(v)`.
                             if (const auto wrapper = m_programs.successWrapperOf(clause);
                                 !wrapper.empty()) {
-                                return wrappedSuccess(wrapper, std::move(result));
+                                result = wrappedSuccess(wrapper, std::move(result));
                             }
+                            result = slotExit(std::move(result));
+                            popEnv();
                             return result;
                         } catch (const ProgramError& fault) {
                             // A runtime fault: rescued by the function's own
@@ -2452,13 +2475,15 @@ auto Evaluator::execFunctionDef(
                             // `.try` failure propagated out of a nested call.
                             return tryFailureResult(e.error());
                         } catch (ReturnException& ret) {
-                            popEnv();
                             // A block's `return` for some other call — the one it
                             // was written in — passes through this one.
                             if (!ret.targets(returnFrame)) {
+                                popEnv();
                                 throw;
                             }
-                            return ret.value();
+                            auto result = slotExit(ret.value());
+                            popEnv();
+                            return result;
                         } catch (const BreakException&) {
                             popEnv();
                             throw RuntimeError("'break' used outside a loop", funcDef->location);
@@ -2631,23 +2656,35 @@ auto Evaluator::execMakeDefFor(
     }
 
     if (def.isServing) {
-        auto noteCast = [&](const ast::FunctionDef* fd) {
+        auto noteSlot = [&](const ast::FunctionDef* fd) {
+            if (fd && fd->hook != ast::ServingHook::None) {
+                m_slotTags[fd] = "kex_hook";
+                m_servingHooks[typeName][fd->name] = fd;
+                return;
+            }
             if (!fd || !fd->isSlot) {
                 return;
             }
-            for (const auto& clause : fd->clauses) {
-                if (clause.returnAnnotation && *clause.returnAnnotation) {
-                    if (const auto* named =
-                            std::get_if<ast::TypeName>(&(*clause.returnAnnotation)->kind);
-                        named && named->parts == std::vector<std::string>{"Void"}) {
-                        m_castSlots.insert(fd->name);
-                    }
-                }
+            if (fd->isAsync) {
+                m_castSlots.insert(fd->name);
+            }
+            switch (ast::slotKind(*fd, ast::slotDeclaration(def, fd->name))) {
+                case ast::SlotKind::Answer: m_slotTags[fd] = "kex_slot"; break;
+                case ast::SlotKind::Reply: m_slotTags[fd] = "kex_reply"; break;
+                case ast::SlotKind::Async: m_slotTags[fd] = "kex_async"; break;
+                case ast::SlotKind::AsyncStop: m_slotTags[fd] = "kex_async_stop"; break;
             }
         };
         for (const auto& item : def.body) {
             if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
-                noteCast(fn->get());
+                noteSlot(fn->get());
+            } else if (auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                       block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                        noteSlot(fn->get());
+                    }
+                }
             }
         }
     }
@@ -3098,6 +3135,19 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
             typeFrame.frames = &m_typeFrames;
         }
     }
+    // A fault that names no place yet takes this expression's, when it is a
+    // call the program wrote (locatedFault).
+    try {
+        return evalNode(expr);
+    } catch (const ProgramError& fault) {
+        if (auto located = locatedFault(fault, expr)) {
+            throw *located;
+        }
+        throw;
+    }
+}
+
+auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
     return std::visit(
         [this, &expr](const auto& node) -> ValuePtr {
             using T = std::decay_t<decltype(node)>;
@@ -3733,10 +3783,39 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                     : ((!isNamespaceCall && node.receiver) ? eval(*node.receiver)
                                                                            : Value::none());
 
+                // `self.after(d).slot(args)`: the slot's message, scheduled through
+                // `Delayed.deliver` (Process.Timers).
+                if (const auto* delayed = std::get_if<RecordValue>(&receiver->data);
+                    delayed && delayed->typeName == kex::names::kDelayedType &&
+                    m_castSlots.contains(node.method)) {
+                    std::vector<ValuePtr> slotArgs;
+                    for (const auto& arg : node.args) {
+                        slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                    }
+                    std::vector<ValuePtr> deliverArgs{
+                        receiver, Value::record(
+                                      "SlotMessage", {{"method", Value::string(node.method)},
+                                                      {"args", Value::list(std::move(slotArgs))}})};
+                    return callFunction(
+                        resolveMethodName(receiver, "deliver", &deliverArgs),
+                        std::move(deliverArgs), {}, expr.location);
+                }
                 // Serving calls cross the scheduler boundary.  The state is owned
                 // by the server fiber; the handle only contributes its default
                 // timeout, with `within:` overriding this one call.
-                if (auto* server = std::get_if<ServerValue>(&receiver->data)) {
+                // A function of `make Server<X>` the walker does not handle here
+                // (`watch`, `after`) is an ordinary call; anything else on a server
+                // is a slot.
+                const auto* server = std::get_if<ServerValue>(&receiver->data);
+                if (server && (node.method == "watch" || node.method == "after")) {
+                    server = nullptr;
+                }
+                if (server) {
+                    // A handle Server.of gave reaches the server registered now.
+                    const auto* handle = server;
+                    ServerValue resolved = *handle;
+                    resolved.pid = handle->scheduler->serverPid(*handle);
+                    server = &resolved;
                     if (node.method == "within") {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
@@ -3747,7 +3826,9 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                 "Server.within expects a Duration or Integer milliseconds",
                                 expr.location);
                         }
-                        return Value::server(server->pid, server->scheduler, *milliseconds);
+                        ServerValue timed = *handle;
+                        timed.timeoutMs = *milliseconds;
+                        return Value::server(std::move(timed));
                     }
                     if (node.method == "process") {
                         return Value::process(server->pid, server->scheduler);
@@ -3803,8 +3884,30 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     }
                     auto result = server->scheduler->callServer(
                         server->pid, node.method, std::move(slotArgs), timeout);
-                    return result ? *result
-                                  : Value::error(Value::variant("Timeout", "MessageError"));
+                    auto answer =
+                        result ? *result : Value::error(Value::variant("Timeout", "MessageError"));
+                    // A slot that can refuse answers its sender in one level:
+                    // `T or! SlotError<E>` (kex_intrinsic_process:flatten_slot).
+                    if (target && target->servingRefusable) {
+                        const auto* outer = std::get_if<VariantValue>(&answer->data);
+                        if (outer && !outer->args.empty()) {
+                            if (outer->tag == kex::names::kErrorConstructor) {
+                                return Value::error(
+                                    Value::variant("Failed", "SlotError", {outer->args.front()}));
+                            }
+                            const auto* inner =
+                                std::get_if<VariantValue>(&outer->args.front()->data);
+                            if (inner && inner->tag == kex::names::kErrorConstructor &&
+                                !inner->args.empty()) {
+                                return Value::error(
+                                    Value::variant("Refused", "SlotError", {inner->args.front()}));
+                            }
+                            if (inner && !inner->args.empty()) {
+                                return Value::ok(inner->args.front());
+                            }
+                        }
+                    }
+                    return answer;
                 }
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,
@@ -4589,6 +4692,20 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                 throw RuntimeError(
                     "CurryPlaceholder evaluated outside curry context", expr.location);
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot`, in a slot or hook: the
+                // slot's message, as data.
+                if (!node.isOperator && node.module.empty() && node.argGroups.size() <= 1 &&
+                    m_castSlots.contains(node.name) && m_env->get("self")) {
+                    std::vector<ValuePtr> slotArgs;
+                    if (!node.argGroups.empty()) {
+                        for (const auto& arg : node.argGroups.front()) {
+                            slotArgs.push_back(arg ? eval(*arg) : Value::none());
+                        }
+                    }
+                    return Value::record(
+                        "SlotMessage", {{"method", Value::string(node.name)},
+                                        {"args", Value::list(std::move(slotArgs))}});
+                }
                 struct Slot {
                     bool isOpen;
                     ValuePtr value;
@@ -7275,6 +7392,55 @@ auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
     return !dynamic_cast<const SandboxViolation*>(&fault) &&
            !dynamic_cast<const EvaluationTimeout*>(&fault) &&
            !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+RuntimeError::RuntimeError(const std::string& msg, SourceLocation loc)
+    : RuntimeError(msg, loc, !isStandardLibrarySource(loc.file)) {}
+
+RuntimeError::RuntimeError(const std::string& msg, SourceLocation loc, bool located)
+    : ProgramError(
+          located ? std::string(loc.file) + ":" + std::to_string(loc.line) + ":" +
+                        std::to_string(loc.column) + ": runtime error: " + msg
+                  : "runtime error: " + msg),
+      m_located(located) {}
+
+// The innermost call the program wrote (in its own source, not the stdlib's)
+// that a fault passes through gives it that call's place, as BEAM does at the
+// same calls (kex_intrinsic_fun:locate):
+// `app.kex:3:5: runtime error: Math.sqrt: undefined result (NaN)`. Only a
+// fault that names no place yet is located; a failed `assert` and what is no
+// fault (a sandbox limit, a process exit) never are. Asked only on the way
+// out of a fault, so a call that does not fail pays nothing.
+auto Evaluator::locatedFault(const ProgramError& fault, const ast::Expr& expr) const
+    -> std::optional<RuntimeError> {
+    if (!rescuableFault(fault) || dynamic_cast<const AssertionFailure*>(&fault)) {
+        return std::nullopt;
+    }
+    if (const auto* runtime = dynamic_cast<const RuntimeError*>(&fault);
+        runtime && runtime->located()) {
+        return std::nullopt;
+    }
+    const bool call = std::visit(
+        [this](const auto& node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, ast::FunctionCall>) {
+                return !testBuiltinCalled(node).has_value();
+            } else {
+                return std::is_same_v<T, ast::MethodCall> ||
+                       std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
+                       std::is_same_v<T, ast::UnaryOp>;
+            }
+        },
+        expr.kind);
+    if (!call || expr.location.line <= 0 || isStandardLibrarySource(expr.location.file)) {
+        return std::nullopt;
+    }
+    std::string_view message = fault.what();
+    constexpr std::string_view unplaced = "runtime error: ";
+    if (message.starts_with(unplaced)) {
+        message.remove_prefix(unplaced.size());
+    }
+    return RuntimeError(std::string(message), expr.location);
 }
 
 auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {

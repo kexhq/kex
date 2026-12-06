@@ -137,6 +137,9 @@ struct ResolvedCallTarget {
     // value none of them does: several modules answer the call, and only the
     // receiver at run time says whose it is (`"${value}"` on a Showable).
     std::vector<RuntimeAlternative> alternatives;
+    // A slot answering `T or! E`: its sender gets `T or! SlotError<E>`, one
+    // level, and the call flattens the answer (kex_intrinsic_process:flatten_slot).
+    bool servingRefusable = false;
 };
 
 struct ImportedTraitConformance {

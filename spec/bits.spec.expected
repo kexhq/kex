@@ -13,9 +13,9 @@ Bits — counting
   ✓ counts set bits
   ✓ measures the bits needed to represent a value
 Bits — rejected input
-  ✗ rejects a negative shift distance: Bits.shiftLeft: bit position cannot be negative
-  ✗ rejects a negative bit index: Bits.test?: bit position cannot be negative
-  ✗ has no bit count for a negative value: Bits.count is undefined for a negative Integer
-  ✗ has no width for a negative value: Bits.width is undefined for a negative Integer
+  ✗ rejects a negative shift distance: spec/bits.spec.kex:91:26: runtime error: Bits.shiftLeft: bit position cannot be negative
+  ✗ rejects a negative bit index: spec/bits.spec.kex:95:22: runtime error: Bits.test?: bit position cannot be negative
+  ✗ has no bit count for a negative value: spec/bits.spec.kex:99:22: runtime error: Bits.count is undefined for a negative Integer
+  ✗ has no width for a negative value: spec/bits.spec.kex:103:22: runtime error: Bits.width is undefined for a negative Integer
 
 10 passed, 4 failed

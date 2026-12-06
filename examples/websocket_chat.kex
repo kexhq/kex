@@ -16,10 +16,10 @@ record ChatSession do
 end
 
 serving ChatSession do
-  slot handle(text: String) -> Reply<String> do
+  slot handle(text: String) -> String do
     new.messageCount = @messageCount + 1
     new.history = [text | @history]
-    return { new, reply: "echo #${new.messageCount}: ${text}" }
+    "echo #${new.messageCount}: ${text}"
   end
 end
 

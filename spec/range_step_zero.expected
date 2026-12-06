@@ -1,2 +1,2 @@
 before
-Error: a range's step cannot be 0
+Error: spec/range_step_zero.kex:4:25: runtime error: a range's step cannot be 0
