@@ -24,7 +24,7 @@ serving Counter do
 
   foul slot later(value: Integer) -> Reply<Integer> do
     let waiting = sender
-    Task.start { waiting.answer(value) }
+    Task.start { waiting.reply(value) }
     Deferred
   end
 
@@ -35,7 +35,7 @@ serving Counter do
   end
 
   foul async slot release do
-    @waiting.each { |waiting| waiting.answer(@count) }
+    @waiting.each { |waiting| waiting.reply(@count) }
     new.waiting = []
   end
 end

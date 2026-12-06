@@ -479,7 +479,7 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                         answer(Value::ok(reply->args.front()));
                         stop = true;
                     }
-                    // `Deferred`: answered later through `sender.answer`.
+                    // `Deferred`: answered later through `sender.reply`.
                 } else if (kind == "kex_async_stop") {
                     const auto* step = constructor(value);
                     stop = step && step->tag == kex::names::kDoneConstructor;
