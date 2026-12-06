@@ -466,6 +466,59 @@ record ProcessResult do
 end
 
 # Messaging, linking and monitoring a process.
+# A value a process stands behind: a socket, a listener, a running HTTP
+# server, a server, a process itself. +process+ is that process, and the
+# trait gives every such value what a process has: +link+, +unlink+,
+# +monitor+ and +alive?+.
+#
+# The standard library's handles that are processes implement it. Each one's
+# process belongs to the process that opened it: it is linked to its owner,
+# and ends when the owner ends, closing what it holds, as an Erlang port does.
+# A connection that +accept+ returns belongs to the caller of +accept+.
+#
+#   let listener = TCP.listen(endpoint).try
+#   listener.alive?                        # => true
+#   Supervisor.worker { TCP.listen(endpoint).try.process }
+trait Linkable do
+  # The process behind this value.
+  #
+  # @return [Process<Any>] the process
+  process :> Process<Any>
+
+  # Links the calling process to this value's process: if either exits
+  # abnormally, the other exits too.
+  #
+  # @return [Void]
+  let link -> Void = Kex.Intrinsic.Process.link(this.process)
+
+  # Removes the link between the calling process and this value's process.
+  #
+  # @return [Void]
+  let unlink -> Void = Kex.Intrinsic.Process.unlink(this.process)
+
+  # Starts monitoring this value's process; the caller is told when it exits.
+  #
+  # @return [Reference] the monitor reference
+  let monitor -> Reference = Kex.Intrinsic.Process.monitor(this.process)
+
+  # Returns +true+ while this value's process is running.
+  #
+  # @return [Bool] whether the process is alive
+  let alive? -> Bool = Kex.Intrinsic.Process.alive?(this.process)
+end
+
+# A process is +Linkable+: it is its own +process+.
+make Process<X>, implement: Linkable do
+  process :> Process<Any>
+  let process = this
+end
+
+# A server is +Linkable+ through the process it names.
+make Server<X>, implement: Linkable do
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.serverProcess(this)
+end
+
 make Process<X> do
   # Sends +msg+ to the process. +msg+ must be of the type the process accepts.
   #

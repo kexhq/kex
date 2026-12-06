@@ -168,10 +168,15 @@ capability UDP do
 
 end
 
-make Net.Socket.UDP.Socket, implement: Closeable do
+make Net.Socket.UDP.Socket, implement: Closeable, Linkable do
   # Closes the socket. Closing it again does nothing.
   close :> Void
   foul close = Kex.Intrinsic.NetUDP.close(this)
+
+  # The process holding the socket. It belongs to the process that bound it,
+  # and closes the socket when that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
 end
 
 private do

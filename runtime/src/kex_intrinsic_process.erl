@@ -7,7 +7,7 @@
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
           spawn/1, 'spawnServing'/3, 'spawnServing'/4, server_call/4, server_cast/3, answer/2, flatten_slot/1,
-          'serverOf'/2, 'serverProcess'/1,
+          'serverOf'/2, 'serverProcess'/1, 'handleProcess'/1,
           delivery/2, deliver/1, 'sendAfter'/2, 'cancelTimer'/1, 'mockTimer'/1, 'timerId'/1, watch/3, 'watchSender'/3, unwatch/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3, terminate/2]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
@@ -463,6 +463,13 @@ server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
 %% Supervisor.register gave (kex_intrinsic_supervisor:register/3), which
 %% gen_server reaches through kex_registry at each call.
 'serverOf'(Name, Variant) -> {'Server', {via, kex_registry, {Name, Variant}}, 5000}.
+
+%% The process behind a standard-library handle that is one (a socket, a
+%% listener, a running HTTP server: `Linkable`), which every such handle
+%% carries second: {Tag, Pid, ...}.
+'handleProcess'(Handle) when is_tuple(Handle), tuple_size(Handle) >= 2,
+                             is_pid(element(2, Handle)) ->
+    element(2, Handle).
 
 %% The process behind a server handle, for what needs a pid (link, monitor,
 %% watch). A registered name with no server behind it is a process that has

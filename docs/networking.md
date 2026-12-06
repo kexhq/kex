@@ -53,6 +53,14 @@ TCP and Unix streams are byte-oriented. Bounded chunk reads retain unread bytes
 for the next operation; exact and line reads return typed limit, timeout, EOF,
 or closed-handle errors.
 
+Every connection, listener and socket is held by a process of its own,
+owned by the process that opened it: linked to it, and closed when it ends,
+as an Erlang port is. A connection `accept` returns belongs to the caller of
+`accept`. The handles are `Linkable`: `connection.link`, `.monitor`,
+`.alive?`, and `.process` for the process itself, to put under a supervisor.
+The WebSocket client's connection and a running HTTP server are owned the same
+way.
+
 ```kex
 using Net.Socket
 

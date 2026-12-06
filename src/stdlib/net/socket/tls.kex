@@ -90,8 +90,13 @@ capability TLS do
 
 end
 
-make Net.Socket.TLS.TLSConnection, implement: Closeable do
+make Net.Socket.TLS.TLSConnection, implement: Closeable, Linkable do
   # Closes the TLS connection. Closing it again does nothing.
   close :> Void
   foul close = Kex.Intrinsic.NetTLS.close(this)
+
+  # The process holding the connection. It belongs to the process that
+  # connected, and closes the connection when that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
 end

@@ -251,15 +251,26 @@ capability Unix do
 
 end
 
-make Net.Socket.Unix.UnixConnection, implement: Closeable do
+make Net.Socket.Unix.UnixConnection, implement: Closeable, Linkable do
   # Closes the connection. Closing it again does nothing.
   close :> Void
   foul close = Kex.Intrinsic.NetUnix.close(this)
+
+  # The process holding the connection. It belongs to the process that
+  # connected, or that accepted it, and closes the connection when that
+  # process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
 end
 
-make Net.Socket.Unix.UnixListener, implement: Closeable do
+make Net.Socket.Unix.UnixListener, implement: Closeable, Linkable do
   # Closes the listener and removes its socket file, if this listener created
   # it.
   close :> Void
   foul close = Kex.Intrinsic.NetUnix.close(this)
+
+  # The process holding the listener. It belongs to the process that
+  # listened, and closes the listener when that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
 end
