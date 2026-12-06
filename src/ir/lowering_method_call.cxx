@@ -1069,7 +1069,12 @@ auto Lowering::lowerServerSlotCall(
     callArgs.push_back(lit(LitKind::Atom, n.method));
     callArgs.push_back(std::move(argsList));
     callArgs.push_back(std::move(timeout));
-    return wrapLets(binds, callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs)));
+    auto call = callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs));
+    // A slot that can refuse answers its sender in one level.
+    if (target.servingRefusable) {
+        call = callE("kex_intrinsic_process", "flatten_slot", 1, one(std::move(call)));
+    }
+    return wrapLets(binds, std::move(call));
 }
 
 // A call the checker resolved to one target: its module and function, the

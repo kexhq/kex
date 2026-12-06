@@ -99,9 +99,9 @@ end
 
 ## A slot that can refuse
 
-A server that validates answers a result, so its sender sees two layers: the
-message itself may fail (`MessageError`), and the request may be refused.
-Keep the decision in a `make` function that answers the next state or the
+A server that validates answers a result, and its sender sees one: the value,
+or a `SlotError` saying the request was refused (`Refused(reason)`) or the
+message got no answer (`Failed(MessageError)`). Keep the decision in a `make` function that answers the next state or the
 reason, and let the slot act on it:
 
 ```kex
@@ -158,16 +158,15 @@ foul transfer(
   to: Server<Account>,
   amount: Integer
 ) -> String do
-  # The sender sees two layers: the message may fail, and so may the
-  # withdrawal.
+  # One level: the withdrawal answered, was refused, or got no answer.
   match from.withdraw(amount) do
-    Ok(Ok(left))                => do
+    Ok(left)                                    => do
       to.deposit(amount)
       "moved ${amount}, ${left} left"
     end
-    Ok(Error(Insufficient(has))) => "only ${has} available"
-    Ok(Error(Frozen))            => "account frozen"
-    Error(_)                     => "account unreachable"
+    Error(SlotError.Refused(Insufficient(has))) => "only ${has} available"
+    Error(SlotError.Refused(Frozen))            => "account frozen"
+    Error(SlotError.Failed(_))                  => "account unreachable"
   end
 end
 
@@ -399,9 +398,9 @@ end
   with `Answer(value)`, `Deferred` or `Conclude(value)`, and `sender` to
   answer later. An `async slot` that may stop it declares `-> Async` and
   ends with `Doing` or `Done`. A slot without these never stops it.
-- A slot that can refuse answers `T or! E`, and its sender gets
-  `(T or! E) or! MessageError`: match `Ok(Ok(value))`, `Ok(Error(reason))`
-  and `Error(_)`.
+- A slot that can refuse answers `T or! E`, and its sender gets one level,
+  `T or! SlotError<E>`: match `Ok(value)`, `Error(SlotError.Refused(reason))`
+  and `Error(SlotError.Failed(_))`.
 - Match a failed message as `Error(_)` unless the reason matters.
 - `self` is the server's own handle, `Server<This>`: the process, not the
   state. Read a field as `@count`, never `self.count`. Through `self` a slot

@@ -1,6 +1,7 @@
 # Test server 3.3 of kexhq/kex#1023: `make` functions, a `let` helper, and an
 # answer that can fail, with an early `return` that leaves the state as it
-# was.
+# was. A refusal reaches the sender as `SlotError.Refused`, one level of
+# `Result` with a failed message (`SlotError.Failed`).
 
 type Overdrawn = | Overdrawn
 
@@ -46,6 +47,11 @@ main do
   IO.printLine(account.deposit(150))
   IO.printLine(account.withdraw(100))
   IO.printLine(account.withdraw(100))
+  match account.withdraw(100) do
+    Ok(left)                            => IO.printLine(left)
+    Error(SlotError.Refused(Overdrawn)) => IO.printLine("not enough")
+    Error(SlotError.Failed(_))          => IO.printLine("no answer")
+  end
   IO.printLine(account.balance)
   account.rename("bakery")
   IO.printLine(account.owner)

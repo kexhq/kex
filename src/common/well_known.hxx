@@ -162,6 +162,7 @@ inline const std::string kConcludeConstructor = "Conclude";
 inline const std::string kDoneConstructor = "Done";
 inline const std::string kStopCauseType = "StopCause";
 inline const std::string kDelayedType = "Delayed";
+inline const std::string kSlotErrorType = "SlotError";
 inline const std::string kNewType = "New";
 // Module names the checker treats specially.
 inline const std::string kPreludeModuleName = "Prelude";
