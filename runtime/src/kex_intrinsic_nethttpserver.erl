@@ -489,7 +489,10 @@ keep_alive(Version, Headers) ->
 send_response(Socket, {'Net.HTTP.Response', {'Net.HTTP.Status', Status},
                         {'Net.HTTP.Headers', Headers0}, {'Binary', Body}}, Method, KeepAlive) ->
     case valid_response(Status, Headers0, Body) of
-        false -> {error, invalid_response};
+        % A handler answered something HTTP cannot carry (a status outside
+        % 100..599, a bare 101, a malformed header): the client gets a 500,
+        % not a dropped connection.
+        false -> send_response(Socket, response(500, <<"Internal Server Error\n">>), Method, KeepAlive);
         true ->
             Headers = [{K, V} || {K, V} <- Headers0,
                                  string:lowercase(K) =/= <<"content-length">>,
