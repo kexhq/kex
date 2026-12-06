@@ -3827,34 +3827,10 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     }
     m_slotMethodNames.insert(slotNames.begin(), slotNames.end());
 
-    // A slot as its sender sees it, a foul function on the running server: a
-    // slot whose sender waits answers `T or! MessageError`, `T` being what it
-    // answers (the `T` of `Reply<T>`), and an `async slot` returns at once.
+    // A slot as its sender sees it (senderSignature).
     auto remoteSlotSignature = [&](const Signature& handler, bool waits) -> Signature {
-        Signature remote = handler;
-        remote.params.front() = Type::named("Server", {receiver});
-        remote.isFoul = true;
-        if (!waits) {
-            remote.result = Type::voidType();
-            return remote;
-        }
-        TypePtr answer = handler.result;
-        if (auto* named = std::get_if<NamedType>(&resolve(handler.result)->kind);
-            named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
-            answer = named->typeArgs.front();
-        }
-        // A slot that can refuse, `T or! E`: one level for its sender, the
-        // refusal and a failed message both in SlotError<E>.
-        if (const auto* result = std::get_if<NamedType>(&resolve(answer)->kind);
-            result && result->name == kex::names::kResultType && result->typeArgs.size() == 2) {
-            remote.result = Type::named(
-                kex::names::kResultType,
-                {result->typeArgs[0],
-                 Type::named(kex::names::kSlotErrorType, {result->typeArgs[1]})});
-            return remote;
-        }
-        remote.result = Type::named("Result", {answer, Type::named("MessageError")});
-        return remote;
+        return senderSignature(
+            handler, receiver, waits, [&](const TypePtr& type) { return resolve(type); });
     };
     // An `async slot` on `self.after(d)`: its message is scheduled, and the
     // call returns the Timer.
@@ -12214,6 +12190,42 @@ auto TypeChecker::refusableSlotResult(const TypePtr& result) const -> bool {
     }
     const auto last = error->name.substr(error->name.rfind('.') + 1);
     return last == kex::names::kSlotErrorType;
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto senderSignature(
+    const Signature& handler,
+    const TypePtr& receiver,
+    bool waits,
+    const std::function<TypePtr(const TypePtr&)>& resolve) -> Signature {
+    Signature remote = handler;
+    if (!remote.params.empty()) {
+        remote.params.front() = Type::named(kex::names::kServerType, {receiver});
+    }
+    remote.isFoul = true;
+    if (!waits) {
+        remote.result = Type::voidType();
+        return remote;
+    }
+    TypePtr answer = handler.result;
+    if (const auto* named = std::get_if<NamedType>(&resolve(handler.result)->kind);
+        named && named->name == kex::names::kReplyType && named->typeArgs.size() == 1) {
+        answer = named->typeArgs.front();
+    }
+    // A slot that can refuse, `T or! E`: one level for its sender, the
+    // refusal and a failed message both in SlotError<E>.
+    if (const auto* result = std::get_if<NamedType>(&resolve(answer)->kind);
+        result && result->name == kex::names::kResultType && result->typeArgs.size() == 2) {
+        remote.result = Type::named(
+            kex::names::kResultType,
+            {result->typeArgs[0], Type::named(kex::names::kSlotErrorType, {result->typeArgs[1]})});
+        return remote;
+    }
+    remote.result = Type::named(kex::names::kResultType, {answer, Type::named("MessageError")});
+    return remote;
 }
 
 } // namespace kex::semantic

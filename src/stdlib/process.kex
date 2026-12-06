@@ -159,7 +159,7 @@ type Timer
 # be removed.
 type Watch
 
-# A message to a server whose state is +X+: one of its +async slot+s with its
+# A message to a server whose state is +X+: one of its async slots with its
 # arguments, written +~slotName(args)+ inside its +serving+ block. It is data,
 # not a function, so a server can keep it, and it survives a code reload.
 #
@@ -172,7 +172,7 @@ type Delivery
 
 # A view of a server that sends it its +async slot+ messages after a delay:
 # +self.after(1.second).refill+ sends +refill+ in a second and returns the
-# +Timer+. Only +async slot+s are offered, since nobody can wait for a timer.
+# +Timer+. Only async slots are offered, since nobody can wait for a timer.
 record Delayed<X> do
   # The server the messages go to.
   server : Server<X>
@@ -619,7 +619,7 @@ make Server<X> do
   end
 
   # Watches +target+: when it ends, this server receives +message+, one of its
-  # own +async slot+s, +~senderGone(sender)+. A target that has already ended
+  # own async slots, as +~senderGone(sender)+ is. A target that has already ended
   # sends it at once. A server watches through +self+.
   #
   # @param target [Process<A>] the process to watch
@@ -660,6 +660,9 @@ module Server do
   # The handle names the registration, not one process: after the supervisor
   # restarts the server, the handle reaches the new one. While none is
   # running, its slots answer +MessageError.NoProcess+.
+  #
+  # +as: name+ and +key: k+ find the servers +Supervisor.register+ registered
+  # with the same label.
   #
   # @param kind [Type<X>] the server's state type
   # @return [Server<X>] a handle on the registered server

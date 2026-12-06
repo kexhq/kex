@@ -2085,7 +2085,8 @@ auto standardLibraryParameterNames()
 auto functionDetail(
     const ast::FunctionDef& function,
     const std::vector<semantic::Signature>& signatures,
-    const semantic::Analyzer& analyzer) -> std::string {
+    const semantic::Analyzer& analyzer,
+    const std::string& servingTarget = {}) -> std::string {
     std::string result;
     for (const auto& signature : signatures) {
         if (!result.empty()) {
@@ -2098,6 +2099,20 @@ auto functionDetail(
             result += "slot ";
         }
         result += analyzer.displaySignature(function.name, signature);
+    }
+    // A slot is called by its sender, through the server: what it answers
+    // there (requirement 14 of kexhq/kex#1023).
+    if (function.isSlot && !servingTarget.empty()) {
+        const auto receiver = semantic::Type::named(servingTarget);
+        for (const auto& signature : signatures) {
+            // A make function's signature leaves its receiver out.
+            auto handler = signature;
+            handler.params.insert(handler.params.begin(), receiver);
+            const auto sent = semantic::senderSignature(
+                handler, receiver, !function.isAsync,
+                [](const semantic::TypePtr& type) { return type; });
+            result += "\n# its sender: foul " + analyzer.displaySignature(function.name, sent);
+        }
     }
     // The parameters it runs: calling it is as foul as what they are handed,
     // which no signature writes either (#142).
@@ -2680,7 +2695,7 @@ void enrichFunctionSymbols(FileState& state, const semantic::Analyzer& analyzer)
                 symbol.definition.column != declared.column) {
                 continue;
             }
-            symbol.detail = functionDetail(function, *signatures, analyzer);
+            symbol.detail = functionDetail(function, *signatures, analyzer, symbol.makeTarget);
             symbol.type =
                 semantic::Type::func(signatures->front().params, signatures->front().result);
             for (size_t i = 0; i < symbol.params.size() && i < signatures->front().params.size();
@@ -5618,7 +5633,11 @@ private:
         }
 
         std::string markdown;
-        if (!selectedCallDetail.empty()) {
+        if (!selectedCallDetail.empty() && symbol && symbol->isServingSlot) {
+            // A slot called on its server: the call is what its sender sees, and
+            // the handler's own signature is no other overload of it.
+            markdown = "```kex\n" + selectedCallDetail + "\n```";
+        } else if (!selectedCallDetail.empty()) {
             markdown = "**Selected overload**\n\n```kex\n" + selectedCallDetail + "\n```";
             if (!detail.empty()) {
                 markdown += "\n\n**Other overloads**\n\n```kex\n" + detail + "\n```";

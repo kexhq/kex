@@ -90,6 +90,9 @@ module Supervisor do
   # Every field of the type needs a default; give the server its starting work
   # in a +starting+ hook. The registry is the node's own.
   #
+  # +as: name+ registers a second server of the type, and +key: k+ one of many;
+  # +Server.of+ takes the same label.
+  #
   # @param kind [Type<X>] the server's state type
   # @return [(Atom, Block<Process<Any>>)] the child spec
   #

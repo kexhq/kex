@@ -2075,4 +2075,15 @@ private:
     auto generalizeTargetVariables(Signature& signature, const TypePtr& receiver) -> void;
 };
 
+// A slot as its sender sees it, a foul function on the running server
+// (`Server<receiver>`): a slot whose sender waits answers `T or! MessageError`,
+// `T` being what it answers (the `T` of `Reply<T>`), a slot answering
+// `T or! E` answers `T or! SlotError<E>`, and an `async slot` returns at once.
+// `resolve` follows the checker's substitution; outside it, the identity.
+auto senderSignature(
+    const Signature& handler,
+    const TypePtr& receiver,
+    bool waits,
+    const std::function<TypePtr(const TypePtr&)>& resolve) -> Signature;
+
 } // namespace kex::semantic

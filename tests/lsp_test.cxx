@@ -1918,6 +1918,48 @@ int main() {
                         std::string::npos,
                 "Process<Message> produced no message-method completions: " + result);
         });
+        it("hovers a slot as its sender sees it", []() {
+            // Requirement 14 of kexhq/kex#1023: the declaration shows what its
+            // sender gets, and a call shows only that.
+            const std::string uri = "file:///tmp/kex-lsp-slot-hover.kex";
+            const std::string text = "record Account do\n  balance : Integer = 0\nend\n"
+                                     "type Overdrawn = | Overdrawn\n"
+                                     "serving Account do\n"
+                                     "  slot withdraw(n: Integer) -> Integer or! Overdrawn do\n"
+                                     "    return Error(Overdrawn) if n > @balance\n"
+                                     "    new.balance = @balance - n\n"
+                                     "    Ok(new.balance)\n"
+                                     "  end\n"
+                                     "  async slot reset do\n"
+                                     "    new.balance = 0\n"
+                                     "  end\n"
+                                     "end\n"
+                                     "main do\n"
+                                     "  let account = Process.spawn(Account {})\n"
+                                     "  IO.printLine(account.withdraw(2))\n"
+                                     "  account.reset\n"
+                                     "end\n";
+            const auto declared = askAt(uri, text, "hover", 5, 8);
+            assertTrue(
+                declared.find(
+                    "its sender: foul withdraw : Server<Account> -> Integer -> "
+                    "Result<Integer, SlotError<Overdrawn>>") != std::string::npos,
+                "slot declaration hover lacks the sender's view: " + declared);
+            const auto async = askAt(uri, text, "hover", 10, 14);
+            assertTrue(
+                async.find("its sender: foul reset : Server<Account> -> Void") != std::string::npos,
+                "async slot declaration hover lacks the sender's view: " + async);
+            const auto called = askAt(uri, text, "hover", 16, 24);
+            assertTrue(
+                called.find(
+                    "Server<Account> -> Integer -> Result<Integer, SlotError<Overdrawn>>") !=
+                    std::string::npos,
+                "slot call hover lacks the sender's signature: " + called);
+            assertTrue(
+                called.find("Other overloads") == std::string::npos,
+                "slot call hover lists the handler as another overload: " + called);
+        });
+
         it("provides signature help for methods and serving slots", []() {
             std::string messages;
             messages += frame(
@@ -2908,6 +2950,23 @@ int main() {
             const auto reply = askAt(uri, text, "completion", 5, 3, snippets);
             assertTrue(offers(reply, "let"), "no `let` snippet inside make: " + reply);
             assertTrue(!offers(reply, "loop"), "`loop` offered inside make: " + reply);
+        });
+
+        it("offers slots and hooks inside serving, not inside make", [=]() {
+            const std::string text = "record Box do\n  size: Integer = 0\nend\n\n"
+                                     "serving Box do\n  s\nend\n\nmake Box do\n  s\nend\n";
+            const auto serving = askAt(uri, text, "completion", 5, 3, snippets);
+            for (const auto* label : {"slot", "starting", "stopping"}) {
+                assertTrue(
+                    offers(serving, label),
+                    std::string("no `") + label + "` inside serving: " + snippetItems(serving));
+            }
+            const std::string typed = "record Box do\n  size: Integer = 0\nend\n\n"
+                                      "serving Box do\n  a\nend\n\nmake Box do\n  a\nend\n";
+            const auto async = askAt(uri, typed, "completion", 5, 3, snippets);
+            assertTrue(offers(async, "async slot"), "no `async slot`: " + snippetItems(async));
+            const auto make = askAt(uri, typed, "completion", 9, 3, snippets);
+            assertTrue(!offers(make, "async slot"), "`async slot` offered inside make: " + make);
         });
 
         it("offers main, not match, once a function with a trailing if has ended", [=]() {

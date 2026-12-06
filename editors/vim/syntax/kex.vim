@@ -62,7 +62,12 @@ syn match kexMethodDecl /^\s*\zs[a-z_][A-Za-z0-9_?!]*\ze\s*::\=>/
 " than \zs: a match that starts at the `let` keyword loses to the keyword
 " item, and the lookbehind starts the match at the name itself.
 syn match kexFuncDecl /\%(^\s*\<\%(let\|foul\)\s\+\)\@<=[a-z_][A-Za-z0-9_?!]*\ze\s*(/
-syn match kexSlotDecl /\%(^\s*\<\%(foul\s\+\)\=slot\s\+\)\@<=[a-z_][A-Za-z0-9_?!]*/
+syn match kexSlotDecl /\%(^\s*\<\%(foul\s\+\)\=\%(async\s\+\)\=slot\s\+\)\@<=[a-z_][A-Za-z0-9_?!]*/
+" In a `serving` body, `async` before `slot` and the `starting` and `stopping`
+" hooks; anywhere else the three are ordinary names. After kexFuncDecl, so a
+" `foul stopping(cause: StopCause)` is the hook.
+syn match kexAsync /\%(^\s*\%(foul\s\+\)\=\)\@<=\<async\>\ze\s\+slot\>/
+syn match kexServingHook /\%(^\s*\%(foul\s\+\)\=\)\@<=\<\%(starting\|stopping\)\>\ze\s*\%(\<do\>\|(\|=\)/
 " A record field declaration starting a line (`size : Integer`); not `::`,
 " `:>`, or `:=`.
 syn match kexMemberDecl /^\s*\zs[a-z_][A-Za-z0-9_?!]*\ze\s*:\%([:>=]\)\@!/
@@ -84,7 +89,7 @@ syn keyword kexConstant true false None
 syn keyword kexThis this new
 syn keyword kexModifier distinct
 syn keyword kexStorage module record type trait make serving capability
-syn keyword kexBuiltinType Any Atom Bool Byte Char Float Float32 Float64 Int Integer Int8 Int16 Int32 Int64 List Map MessageError Optional Pid Process Reference Reply Result Sender Server Stream String UInt8 UInt16 UInt32 UInt64 Void
+syn keyword kexBuiltinType Any Async Atom Bool Byte Char Float Float32 Float64 Int Integer Int8 Int16 Int32 Int64 List Map MessageError Optional Pid Process Reference Reply Result Sender Server SlotError SlotMessage StopCause Stream String Timer UInt8 UInt16 UInt32 UInt64 Void Watch
 syn match kexType /\<[A-Z][A-Za-z0-9_]*\>/
 " Contextual make-block constructors; neither spelling is globally reserved.
 " Keep this after kexType so the more specific match wins.
@@ -118,6 +123,8 @@ hi def link kexImplement Label
 hi def link kexBound Keyword
 hi def link kexFuncDecl Function
 hi def link kexSlotDecl Function
+hi def link kexAsync Statement
+hi def link kexServingHook Statement
 hi def link kexMethodDecl Function
 hi def link kexMemberDecl Identifier
 hi def link kexHashKey Constant
