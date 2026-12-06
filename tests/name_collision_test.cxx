@@ -151,7 +151,7 @@ end
         });
 
         it("an imported record outranks the prelude's of the same name", []() {
-            // `Reply` is also the prelude's serving record.
+            // `Reply` is also the prelude's, a slot's answer type.
             expectOnBothBackends(
                 {{"app/reply.kex", kReply}, {"main.kex", R"KEX(using App.Reply, only: [Reply]
 

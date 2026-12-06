@@ -1,0 +1,6 @@
+status: 200
+pooled: 1
+forced: 0
+completed: 1
+within a second: true
+running: false

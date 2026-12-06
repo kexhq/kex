@@ -979,15 +979,27 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (const auto* ti = std::get_if<ast::TrailingIf>(&n.value->kind)) {
                         auto c = lower(ti->condition);
                         auto retX = std::make_unique<Expr>();
-                        retX->node =
-                            Return{ti->expr ? lower(ti->expr) : lit(LitKind::None, "none")};
+                        retX->node = Return{
+                            slotReturn(ti->expr ? lower(ti->expr) : lit(LitKind::None, "none"))};
                         return matchBool(std::move(c), std::move(retX), lit(LitKind::None, "none"));
                     }
                 }
                 auto ex = std::make_unique<Expr>();
-                ex->node = Return{lower(n.value)};
+                ex->node = Return{slotReturn(lower(n.value))};
                 return ex;
             } else if constexpr (std::is_same_v<T, ast::CurryExpr>) {
+                // `~slot(args)` naming an `async slot` of this `serving` block:
+                // its message, the request the slot takes.
+                if (!n.isOperator && n.module.empty() && n.argGroups.size() <= 1 &&
+                    servingAsyncSlot(n.name)) {
+                    std::vector<ExprPtr> args;
+                    if (!n.argGroups.empty()) {
+                        for (const auto& arg : n.argGroups.front()) {
+                            args.push_back(lower(arg));
+                        }
+                    }
+                    return slotMessage(n.name, std::move(args));
+                }
                 return lowerCurry(*e, n);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 // A `do ... end` block as an expression (e.g. a match arm) is

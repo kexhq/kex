@@ -1,0 +1,49 @@
+# Decision 9 of kexhq/kex#1023: `self.watch(target, ~slot(args))` sends the
+# server its own `async slot` message when the target ends; a target that has
+# already ended sends it at once. `~slot(args)` is that message, as data.
+
+type Signal = | Stop
+
+record Guard do
+  gone    : [String] = []
+  watches : Integer  = 0
+end
+
+serving Guard do
+  foul async slot follow(name: String, worker: Process<Signal>) do
+    self.watch(worker, ~ended(name))
+    new.watches = @watches + 1
+  end
+
+  async slot ended(name: String) do
+    new.gone = @gone.push(name)
+  end
+
+  slot gone -> [String] = @gone
+end
+
+foul worker -> Process<Signal> do
+  spawn do
+    receive do
+      Stop => Void
+    end
+  end
+end
+
+main do
+  let guard = Process.spawn(Guard {})
+  let first = worker()
+  let second = worker()
+  guard.follow("first", first)
+  guard.follow("second", second)
+  first.send(Stop)
+  Task.sleep(50)
+  IO.printLine(guard.gone)
+  second.send(Stop)
+  Task.sleep(50)
+  IO.printLine(guard.gone)
+  # Already ended: the message comes at once.
+  guard.follow("late", first)
+  Task.sleep(50)
+  IO.printLine(guard.gone)
+end

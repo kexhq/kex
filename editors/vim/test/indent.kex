@@ -33,10 +33,19 @@ module Demo do
 
   serving Point do
     position ::> Reply<Point>
-    slot position = Kex.Intrinsic.Process.reply(this)
-    slot move(dx: Integer) -> Reply<Point> do
+    slot position = Answer(this)
+    slot move(dx: Integer) -> Point do
       new.x = @x + dx
-      return { new, reply: new }
+      new
+    end
+    async slot reset do
+      new.x = 0
+    end
+    foul starting do
+      self.after(1.second).reset
+    end
+    foul stopping(cause: StopCause) do
+      IO.printLine(cause)
     end
   end
 

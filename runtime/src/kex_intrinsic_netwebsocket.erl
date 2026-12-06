@@ -727,7 +727,7 @@ parse_url(URL) ->
 default_port(<<"ws">>) -> 80; default_port(<<"wss">>) -> 443.
 
 open_transport({<<"ws">>, Host, Port}) ->
-    case gen_tcp:connect(binary_to_list(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], 10000) of
+    case gen_tcp:connect(kex_intrinsic_net:host_address(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], 10000) of
         {ok, Socket} -> {ok, {tcp, Socket}};
         {error, Reason} -> {error, native_error('Connect', Reason)}
     end;
@@ -738,7 +738,7 @@ open_transport({<<"wss">>, Host, Port}) ->
                {customize_hostname_check,
                 [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]},
                {versions, ['tlsv1.2', 'tlsv1.3']}],
-    case ssl:connect(binary_to_list(Host), Port, Options, 10000) of
+    case ssl:connect(kex_intrinsic_net:host_address(Host), Port, Options, 10000) of
         {ok, Socket} -> {ok, {tls, Socket}};
         {error, Reason} -> {error, native_error('Connect', Reason)}
     end.

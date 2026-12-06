@@ -1,0 +1,4 @@
+spec/error_serving_register.kex:26:25: [KEXET-0556]: Error, `Supervisor.register` starts `Account` from its field defaults, and `limit`, `owner` have none: give them a default, and do the rest of the setting up in `starting`
+   |
+26 |     Supervisor.register(Account, as: :main)
+   |                         ^^^^^^^

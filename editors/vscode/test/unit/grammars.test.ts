@@ -143,6 +143,30 @@ describe('Kex bounds', () => {
   });
 });
 
+// The serving forms (kexhq/kex#1023): `async` before `slot`, and the `starting` and
+// `stopping` hooks, are keywords there and ordinary names anywhere else.
+describe('Kex serving forms', () => {
+  const KEYWORD = 'keyword.control.kex';
+
+  test('async before slot is a keyword, and the slot is named', async () => {
+    expect(await scopesOf('source.kex', '  foul async slot refill do', 'async')).toContain(KEYWORD);
+    expect(await scopesOf('source.kex', '  async slot refill do', 'refill')).toContain('entity.name.function.kex');
+  });
+
+  test('the hooks are keywords before their body or parameter', async () => {
+    expect(await scopesOf('source.kex', '  foul starting do', 'starting')).toContain(KEYWORD);
+    expect(await scopesOf('source.kex', '  foul stopping(cause: StopCause) do', 'stopping')).toContain(KEYWORD);
+    expect(await scopesOf('source.kex', '  foul stopping(cause: StopCause) do', 'StopCause')).toContain(
+      'support.type.builtin.kex',
+    );
+  });
+
+  test('elsewhere the three are ordinary names', async () => {
+    expect(await scopesOf('source.kex', 'let async = starting + stopping', 'async')).not.toContain(KEYWORD);
+    expect(await scopesOf('source.kex', 'let async = starting + stopping', 'starting')).not.toContain(KEYWORD);
+  });
+});
+
 describe('package.json', () => {
   const manifest = JSON.parse(readFileSync(repoFile('package.json'), 'utf8'));
   const languages: { id: string; extensions?: string[]; configuration?: string }[] = manifest.contributes.languages;

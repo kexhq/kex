@@ -10,7 +10,7 @@ bindWith({'Net.Socket.UDP.Endpoint', Host, {'Net.Port', Port}},
           {'Measure', Timeout, _, _}})
   when is_boolean(Broadcast), is_integer(Ttl), Ttl >= 0, Ttl =< 255,
        is_boolean(Loopback), is_number(Timeout), Timeout >= 0 ->
-    case inet:parse_address(binary_to_list(Host)) of
+    case inet:parse_address(kex_intrinsic_net:host_text(Host)) of
         {ok, IP} ->
             Options = [binary, {active,false}, {reuseaddr,true}, {ip,IP},
                        {broadcast,Broadcast}, {multicast_ttl,Ttl},
@@ -34,7 +34,7 @@ start(Open, Timeout) -> Parent=self(), Ref=make_ref(), Pid=spawn(fun()->case Ope
     receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) after 10000->exit(Pid,kill),net_error('Timeout',<<"UDP bind timed out">>) end.
 loop(Socket, Timeout) -> receive
     {call,From,Ref,{send,Host,Port,Data}} ->
-        Reply=case gen_udp:send(Socket,binary_to_list(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end,
+        Reply=case gen_udp:send(Socket,kex_intrinsic_net:host_address(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,{'receive',Limit}} ->
         Reply=case is_integer(Limit) andalso Limit>0 andalso Limit=<65535 of

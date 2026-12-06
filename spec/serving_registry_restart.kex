@@ -1,0 +1,33 @@
+# kex: run-beam — silences OTP's crash reports through BEAM.*
+# A registered server's name outlives its process (kexhq/kex#1023,
+# requirement 12): after a crash the supervisor's restart, started from the
+# type's defaults again, is the server the same `Server.of` handle reaches.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot increment -> Integer do
+    new.count = @count + 1
+    new.count
+  end
+
+  slot crash -> Integer = 10 / (@count - @count)
+end
+
+main do
+  BEAM.logger.set_primary_config(:level, :critical)
+  let started = Supervisor.start(restart: :only_crashed) do
+    Supervisor.register(Counter)
+  end
+  IO.printLine(started.ok?)
+
+  let counter = Server.of(Counter)
+  IO.printLine(counter.increment)
+  IO.printLine(counter.increment)
+  IO.printLine(counter.within(100).crash)
+  Task.sleep(100.millisecond)
+  IO.printLine(counter.alive?)
+  IO.printLine(counter.increment)
+end
