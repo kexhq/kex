@@ -57,7 +57,7 @@ each `slot` is both the callback and the function a sender uses.
 | `GenServer.cast(pid, :reset)` | `counter.reset` |
 | `{:reply, value, new_state}` | the slot's value, with `new` as the next state |
 | `{:noreply, new_state}` in `handle_cast` | an `async slot` assigning `new` |
-| `{:noreply, new_state}` in `handle_call`, then `GenServer.reply(from, value)` | `-> Reply<T>`: `Deferred`, then `sender.answer(value)` |
+| `{:noreply, new_state}` in `handle_call`, then `GenServer.reply(from, value)` | `-> Reply<T>`: `Deferred`, then `sender.reply(value)` |
 | `{:stop, :normal, value, state}` | `-> Reply<T>`: `Conclude(value)` |
 | `{:stop, :normal, state}` in `handle_cast` | `async slot … -> Async`: `Done` |
 | a call's timeout argument | `counter.add(2, within: 1000)` or `within: 1.second` |
@@ -187,7 +187,7 @@ A slot that cannot always answer at once declares `-> Reply<T>` and says on
 every path which it does: `Answer(value)` now, `Deferred` for later, or
 `Conclude(value)` to answer and then stop. In such a slot `sender` is the
 sender waiting for the answer: an ordinary value it may keep in its state,
-and answer with `sender.answer(value)` when it can. Answering is an effect, so
+and answer with `sender.reply(value)` when it can. Answering is an effect, so
 the slot that does it is `foul`; keeping the sender is not.
 
 ```kex
@@ -210,7 +210,7 @@ serving Fork do
     match @waiting do
       [] => new.taken? = false
       [waiter | rest] => do
-        waiter.answer(true)
+        waiter.reply(true)
         new.waiting = rest
       end
     end

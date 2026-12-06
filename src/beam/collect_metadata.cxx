@@ -7,6 +7,7 @@
 #include "../semantic/resolve_core.hxx"
 #include <fstream>
 #include <functional>
+#include <set>
 #include <unordered_set>
 
 namespace kex::beam {
@@ -160,6 +161,22 @@ auto exportedTraitDef(const std::string& identity) -> const kex::ast::TraitDef* 
     }
     const auto found = tTraitExportScope->defs.find(identity);
     return found == tTraitExportScope->defs.end() ? nullptr : found->second;
+}
+
+// The single-letter generic names `type` writes (`K` in `{K: [T]}`), as the
+// interface reader takes them (kexi_registry's semanticType).
+auto collectLetters(const KexiTypePtr& type, std::set<std::string>& letters) -> void {
+    if (!type) {
+        return;
+    }
+    if (type->kind == KexiType::Named && type->typeArgs.empty() && type->variant.empty() &&
+        type->name.size() == 1 && type->name[0] >= 'A' && type->name[0] <= 'Z') {
+        letters.insert(type->name);
+    }
+    for (const auto& arg : type->typeArgs) {
+        collectLetters(arg, letters);
+    }
+    collectLetters(type->result, letters);
 }
 
 // `type` with each bare name in `filled` replaced: a trait's parameters as one
@@ -1258,6 +1275,39 @@ void collectFromMakeDef(
                 filled[trait->typeParams[i]] = convertTypeExpr(args[i]);
             }
         }
+        // The implementer's letters, which the filled parameters and the
+        // receiver write: a default's own letter of the same name is another
+        // type. Read as one, `groupBy(f: T -> K)` on `make Map<K, V>` grouped
+        // by the map's key type, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::set<std::string> targetLetters;
+        collectLetters(receiverType, targetLetters);
+        for (const auto& [_, type] : filled) {
+            collectLetters(type, targetLetters);
+        }
+        const auto ownLetters = [&](const KexiTypePtr& type, const std::set<std::string>& taken) {
+            std::set<std::string> written;
+            collectLetters(type, written);
+            std::unordered_map<std::string, KexiTypePtr> renamed;
+            auto used = taken;
+            for (const auto& [parameter, _] : filled) {
+                used.insert(parameter);
+            }
+            used.insert(written.begin(), written.end());
+            for (const auto& letter : written) {
+                if (filled.contains(letter) || !targetLetters.contains(letter)) {
+                    continue;
+                }
+                for (char fresh = 'A'; fresh <= 'Z'; ++fresh) {
+                    if (const std::string name(1, fresh); !used.contains(name)) {
+                        renamed[letter] = kexiNamed(name);
+                        used.insert(name);
+                        break;
+                    }
+                }
+            }
+            return renamed;
+        };
         for (const auto& item : trait->body) {
             const auto* fd = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&item);
             if (!fd || !*fd || seenImpls.count((*fd)->name) || standaloneSigs.count((*fd)->name)) {
@@ -1267,15 +1317,15 @@ void collectFromMakeDef(
                 if (!clause->returnAnnotation || !*clause->returnAnnotation) {
                     continue;
                 }
-                auto sig = std::make_shared<KexiType>();
-                sig->kind = KexiType::Func;
+                auto written = std::make_shared<KexiType>();
+                written->kind = KexiType::Func;
                 for (const auto& param : clause->params) {
-                    sig->typeArgs.push_back(
-                        param.type && *param.type
-                            ? substituteNamed(convertTypeExpr(*param.type), filled)
-                            : kexiUnknown());
+                    written->typeArgs.push_back(
+                        param.type && *param.type ? convertTypeExpr(*param.type) : kexiUnknown());
                 }
-                sig->result = substituteNamed(convertTypeExpr(*clause->returnAnnotation), filled);
+                written->result = convertTypeExpr(*clause->returnAnnotation);
+                auto sig = substituteNamed(
+                    substituteNamed(written, ownLetters(written, targetLetters)), filled);
                 iface.receiverFunctions.push_back(
                     receiverFunctionFromSig((*fd)->name, receiverType, sig));
             }
