@@ -58,7 +58,8 @@ auto TypeChecker::resolveBlockHints(
     if (skippedTo) {
         skippedTo->clear();
     }
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !nonBlockArgTypes.empty() ? nonBlockArgTypes.front() : nullptr);
     // A `using` brings a module's functions in for a bare call as well as a
     // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
     // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
@@ -351,7 +352,8 @@ auto TypeChecker::resolveArgHints(
     const std::vector<TypePtr>& argTypes,
     size_t slArgIdx,
     bool isMethodCall) -> std::vector<TypePtr> {
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {
@@ -6384,6 +6386,20 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
     };
     const auto [wantedParams, wanted] = flatten(expected);
     const auto [givenParams, produced] = flatten(given);
+    // A block spreading a tuple over its parameters (`{ |a, b| … }` for one
+    // `(A, B)`) takes one element as a whole, which is the shape it reaches
+    // here as: the whole tuple first, then the rest of its elements
+    // (argMatchesParam's destructuring block). It answers the element as
+    // any other block does: `Stream.from((0, 1)) { |a, b| (b, a + b, 0) }`
+    // went unchecked and failed at run time.
+    const bool spreads = [&] {
+        const auto* function = std::get_if<FuncType>(&resolve(given)->kind);
+        if (wantedParams != 1 || givenParams < 2 || !function || function->params.empty()) {
+            return false;
+        }
+        const auto* tuple = std::get_if<TupleType>(&resolve(function->params.front())->kind);
+        return tuple && tuple->elements.size() == givenParams;
+    }();
     // A result still open (a letter this call did not fix, an unknown, a
     // bound), or one nothing reads, says nothing yet.
     const auto open = [&](const TypePtr& type) {
@@ -6392,8 +6408,8 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
         }
         return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
     };
-    if (wantedParams != givenParams || !wanted || !produced || open(wanted) || open(produced) ||
-        isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
+    if ((wantedParams != givenParams && !spreads) || !wanted || !produced || open(wanted) ||
+        open(produced) || isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
         argMatchesParam(produced, wanted)) {
         return std::nullopt;
     }
@@ -11826,6 +11842,21 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
         return Type::voidType(); // a branch without a value: the conditional has none
     }
     return unionOf(a, b);
+}
+
+auto TypeChecker::joinedReturns(
+    const TypePtr& bodyType,
+    const std::vector<ast::ExprPtr>& body,
+    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr {
+    const ast::Expr* last = body.empty() ? nullptr : body.back().get();
+    auto joined = bodyType;
+    for (const auto& [returned, type] : returns) {
+        // A `return` ending the body is its last value already.
+        if (returned != last && type) {
+            joined = joinBranchType(joined, type);
+        }
+    }
+    return joined;
 }
 
 auto TypeChecker::branchCheckTarget(const TypePtr& expected) const -> TypePtr {
