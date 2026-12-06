@@ -9,9 +9,9 @@ record Slow do
 end
 
 serving Slow do
-  foul slot nap -> Reply<Integer> do
+  foul slot nap -> Integer do
     Task.sleep(200)
-    return { reply: @answer }
+    @answer
   end
 end
 

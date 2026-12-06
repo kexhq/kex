@@ -12,15 +12,15 @@
 #   end
 #
 #   serving RateLimiter do
-#     slot allowed? -> Reply<Bool> do
+#     slot allowed? -> Bool do
 #       let allowed = @remaining > 0
 #       new.remaining = allowed then @remaining - 1 else @remaining
-#       return { new, reply: allowed }
+#       allowed
 #     end
 #   end
 #
 #   let api = Process.spawn(RateLimiter { remaining: 2 })
-#   api.allowed?()   # => Ok(true)
+#   api.allowed?   # => Ok(true)
 #
 # +Process.run+ and +Process.stream+ run an external program:
 #
@@ -41,36 +41,24 @@ type Process<A>
 # values.
 type ProcessExitReason = Any
 
-# What a synchronous +slot+ returns: the reply for the caller, and optionally a
-# new state and a reason to stop.
+# What a +slot+ that may answer later returns: +Answer(value)+ answers its
+# sender now, +Deferred+ answers later through +sender.answer+, and
+# +Conclude(value)+ answers and then stops the server.
 #
-# `reply` goes back to the caller at once. A slot may leave it out only when it
-# answers later with `from.reply(...)`. `new` is the next state; leave it out
-# to keep the current one. `stop` ends the server after the transition. Inside
-# a `serving X` block the checker narrows `new` from `Any?` to `X?`.
+# A slot declared +-> T+ always answers at once with its value, and cannot
+# defer or stop. Either way its sender sees +T or! MessageError+.
 #
-#   slot allowed? -> Reply<Bool> do
-#     let allowed = @remaining > 0
-#     new.remaining = allowed then @remaining - 1 else @remaining
-#     return { new, reply: allowed }
+#   slot pickUp -> Reply<Bool> do
+#     if @taken?
+#       new.waiting = @waiting.push(sender)
+#       return Deferred
+#     end
+#     new.taken? = true
+#     Answer(true)
 #   end
 #
-#   slot stop -> Reply<Integer> = { stop: :normal, reply: @remaining }
-record Reply<A> do
-  # The value sent back to the caller.
-  reply : A
-
-  # The state the server continues with. Omitted, the current state is kept.
-  new : Any? = None
-
-  # A reason to stop the server after this transition. Omitted, it keeps
-  # running.
-  stop : ProcessExitReason? = None
-end
-
-# A caller still waiting for its reply, for a slot that answers later. Call
-# +reply+ on it when the answer is ready.
-type From<A>
+#   slot close -> Reply<Integer> = Conclude(@remaining)
+type Reply<T> = Answer(T) | Deferred | Conclude(T)
 
 # Why a sender waiting on a server's answer got none: it waited longer than
 # the handle's timeout, no server was there, or the server crashed while
@@ -91,6 +79,21 @@ module MessageError do
   type MessageError = Timeout | NoProcess | ServerCrashed
 end
 type MessageError = MessageError.MessageError
+
+# What a sender of a slot that can refuse (one answering +T or! E+) gets on
+# failure, in one level: the slot's own error (+Refused+), or no answer at
+# all (+Failed+, with why). Like +MessageError+'s, the constructors are
+# written with the type.
+#
+#   match account.withdraw(100) do
+#     Ok(left)                                  => IO.printLine(left)
+#     Error(SlotError.Refused(Overdrawn))       => IO.printLine("not enough")
+#     Error(SlotError.Failed(_))                => IO.printLine("no answer")
+#   end
+module SlotError do
+  type SlotError<E> = Refused(E) | Failed(MessageError)
+end
+type SlotError<E> = SlotError.SlotError<E>
 
 make MessageError do
   # Returns the failure as a sentence for a person to read. It is the
@@ -155,6 +158,28 @@ type Timer
 # A server watching another process, to be told when it dies. The watch can
 # be removed.
 type Watch
+
+# A message to a server whose state is +X+: one of its async slots with its
+# arguments, written +~slotName(args)+ inside its +serving+ block. It is data,
+# not a function, so a server can keep it, and it survives a code reload.
+#
+#   let watch = self.watch(sender, ~senderGone(sender))
+type SlotMessage<X>
+
+# A message on its way to a server, as a timer holds it: which server, and
+# what it will receive. +Process.Timers+ schedules one.
+type Delivery
+
+# A view of a server that sends it its +async slot+ messages after a delay:
+# +self.after(1.second).refill+ sends +refill+ in a second and returns the
+# +Timer+. Only async slots are offered, since nobody can wait for a timer.
+record Delayed<X> do
+  # The server the messages go to.
+  server : Server<X>
+
+  # How long each message waits, in milliseconds.
+  delay : Integer
+end
 
 # A running server and the default timeout for calls into it.
 #
@@ -364,6 +389,28 @@ module Process do
   #   let current = site.get.or(emptySite)
   type Shared<X>
 
+  # Where a server's timers wait. +self.after(d).slot+ schedules its message
+  # here, so a test can replace it, +with Process.Timers = Mock.Timers { ... }
+  # do ... end+, and fire timers on demand instead of sleeping.
+  capability Timers do
+    # Delivers +delivery+ after +after+ milliseconds, and returns its timer.
+    #
+    # @param after [Integer] milliseconds to wait
+    # @param delivery [Delivery] the server and the message it will receive
+    # @return [Timer] the timer, which +cancel+ stops
+    foul schedule(after: Integer, delivery: Delivery) -> Timer do
+      return Kex.Intrinsic.Process.sendAfter(after, delivery)
+    end
+
+    # Stops +timer+ if its message has not been delivered yet.
+    #
+    # @param timer [Timer] the timer to stop
+    # @return [Void]
+    foul cancel(timer: Timer) -> Void do
+      Kex.Intrinsic.Process.cancelTimer(timer)
+    end
+  end
+
   module Shared do
     # Returns the handle on the slot called +name+. Nothing is stored or read
     # until +put+ or +get+.
@@ -526,19 +573,19 @@ make Server<X> do
   # @example
   #   api.link
   link :> Void
-  let link = @process.link
+  let link = Kex.Intrinsic.Process.link(Kex.Intrinsic.Process.serverProcess(this))
 
   # Removes the link between the calling process and the server.
   #
   # @return [Void]
   unlink :> Void
-  let unlink = @process.unlink
+  let unlink = Kex.Intrinsic.Process.unlink(Kex.Intrinsic.Process.serverProcess(this))
 
   # Starts monitoring the server. See +Process.monitor+.
   #
   # @return [Reference] the monitor reference
   monitor :> Reference
-  let monitor = @process.monitor
+  let monitor = Kex.Intrinsic.Process.monitor(Kex.Intrinsic.Process.serverProcess(this))
 
   # Returns +true+ when the server is still running.
   #
@@ -547,30 +594,159 @@ make Server<X> do
   # @example
   #   api.alive?   # => true
   alive? :> Bool
-  let alive? = @process.alive?
+  let alive? = Kex.Intrinsic.Process.alive?(Kex.Intrinsic.Process.serverProcess(this))
+
+  # Returns a view of the server that sends its +async slot+ messages after
+  # +delay+: +self.after(1.second).refill+ sends +refill+ in a second, and
+  # returns the +Timer+. Building the view sends nothing.
+  #
+  # @param delay [Duration | Integer] how long each message waits, a Duration
+  #   or Integer milliseconds
+  # @return [Delayed<X>] the delayed view
+  #
+  # @example A server that refills itself every second
+  #   foul async slot refill do
+  #     new.remaining = @limit
+  #     self.after(1.second).refill
+  #   end
+  after :> (Duration | Integer) -> Delayed<X>
+  let after(delay) do
+    let milliseconds = match delay do
+      given: Integer => given
+      span: Duration => (span.wholeNanoseconds + 999999) / 1000000
+    end
+    return Delayed { server: this, delay: milliseconds.max(0) }
+  end
+
+  # Watches +target+: when it ends, this server receives +message+, one of its
+  # own async slots, as +~senderGone(sender)+ is. A target that has already ended
+  # sends it at once. A server watches through +self+.
+  #
+  # @param target [Process<A>] the process to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch, which +stop+ removes
+  #
+  # @example Forgetting a waiting sender that died
+  #   let watch = self.watch(sender, ~senderGone(sender))
+  foul watch(target: Process<A>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watch(this, target, message)
+  end
+
+  # Watches another server. See +watch+ on a +Process+.
+  #
+  # @param target [Server<Y>] the server to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch
+  foul watch(target: Server<Y>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watch(this, Kex.Intrinsic.Process.serverProcess(target), message)
+  end
+
+  # Watches a waiting sender, for a slot that answers later. See +watch+ on a
+  # +Process+.
+  #
+  # @param target [Sender<Y>] the sender to watch
+  # @param message [SlotMessage<X>] what this server receives when it ends
+  # @return [Watch] the watch
+  foul watch(target: Sender<Y>, message: SlotMessage<X>) -> Watch do
+    Kex.Intrinsic.Process.watchSender(this, target, message)
+  end
 end
 
-make From<X> do
-  # Sends +value+ as the reply to the waiting caller.
+# Finding the servers +Supervisor.register+ started.
+module Server do
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered.
   #
-  # A slot that cannot reply at once, because it is waiting on something
-  # else, leaves +reply+ out of its +Reply+ and calls this later.
+  # The handle names the registration, not one process: after the supervisor
+  # restarts the server, the handle reaches the new one. While none is
+  # running, its slots answer +MessageError.NoProcess+.
   #
-  # @param value [X] the answer to send
+  # +as: name+ and +key: k+ find the servers +Supervisor.register+ registered
+  # with the same label.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   let limiter = Server.of(RateLimiter)
+  #   limiter.allowed?   # => Ok(true)
+  let of(kind: Type<X>) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, :default)
+
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered under +as+.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param as [Atom] the server's name among those of its type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   Server.of(Queue, as: :urgent)
+  let of(kind: Type<X>, as: Atom) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, (:as, as))
+
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered under +key+.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param key [K] the server's key among those of its type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   Server.of(Room, key: "north")
+  let of(kind: Type<X>, key: K) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, (:key, key))
+end
+
+make Delayed<X> do
+  # Schedules +message+ for the server after the view's delay, through
+  # +Process.Timers+. +self.after(d).slot(args)+ calls it.
+  #
+  # @param message [SlotMessage<X>] the message to send
+  # @return [Timer] the timer, which +cancel+ stops
+  foul deliver(message: SlotMessage<X>) -> Timer do
+    Process.Timers.schedule(@delay, Kex.Intrinsic.Process.delivery(@server, message))
+  end
+end
+
+make Timer do
+  # Stops the timer if its message has not been delivered yet.
+  #
   # @return [Void]
   #
-  # @example Answering after the work is done
-  #   Task.start do
-  #     from.reply(expensiveThing())
-  #   end
-  reply :> X -> Void
-  foul reply(value) = Kex.Intrinsic.Process.replyFrom(this, value)
+  # @example
+  #   @idle.cancel
+  cancel :> Void
+  foul cancel = Process.Timers.cancel(this)
+end
 
-  # Returns the waiting caller.
+make Watch do
+  # Removes the watch: the watched process ending sends nothing any more.
   #
-  # @return [Process<A>] the caller
-  pid :> Process<A>
-  let pid = Kex.Intrinsic.Process.fromPid(this)
+  # @return [Void]
+  stop :> Void
+  foul stop = Kex.Intrinsic.Process.unwatch(this)
+end
+
+make Sender<A> do
+  # Sends +value+ to the waiting sender as its answer.
+  #
+  # A slot declared +-> Reply<T>+ that returned +Deferred+ answers later
+  # through the +sender+ it kept. Answering is an effect, so the slot or
+  # function that does it is +foul+.
+  #
+  # @param value [A] the answer
+  # @return [Void]
+  #
+  # @example Answering a sender kept in the state
+  #   foul async slot putDown do
+  #     match @waiting do
+  #       [] => new.taken? = false
+  #       [waiter | rest] => do
+  #         waiter.answer(true)
+  #         new.waiting = rest
+  #       end
+  #     end
+  #   end
+  answer :> A -> Void
+  foul answer(value) = Kex.Intrinsic.Process.answer(this, value)
 end
 
 make Reference do

@@ -948,14 +948,33 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                         auto& signature = remote.signature;
                         signature.params.front() =
                             kex::semantic::Type::named("Server", {signature.params.front()});
+                        // A slot whose sender waits answers `T or! MessageError`,
+                        // `T` being what it answers (`Reply<T>`'s `T`); an
+                        // `async slot` returns at once.
                         const auto* reply =
                             std::get_if<kex::semantic::NamedType>(&signature.result->kind);
-                        signature.result =
+                        const auto answer =
                             reply && reply->name == "Reply" && reply->typeArgs.size() == 1
-                                ? kex::semantic::Type::named(
-                                      "Result", {reply->typeArgs.front(),
-                                                 kex::semantic::Type::named("MessageError")})
-                                : kex::semantic::Type::voidType();
+                                ? reply->typeArgs.front()
+                                : signature.result;
+                        // A slot that can refuse: one level, `T or! SlotError<E>`.
+                        const auto* refusable =
+                            std::get_if<kex::semantic::NamedType>(&answer->kind);
+                        const bool refuses = refusable &&
+                                             refusable->name == kex::names::kResultType &&
+                                             refusable->typeArgs.size() == 2;
+                        if (receiver.asyncSlot) {
+                            signature.result = kex::semantic::Type::voidType();
+                        } else if (refuses) {
+                            signature.result = kex::semantic::Type::named(
+                                kex::names::kResultType,
+                                {refusable->typeArgs[0],
+                                 kex::semantic::Type::named(
+                                     kex::names::kSlotErrorType, {refusable->typeArgs[1]})});
+                        } else {
+                            signature.result = kex::semantic::Type::named(
+                                "Result", {answer, kex::semantic::Type::named("MessageError")});
+                        }
                         signature.isFoul = true;
                         remote.remoteSlot = true;
                         interfaces.receiverFunctions[receiver.name].push_back(std::move(remote));

@@ -1,2 +1,2 @@
 762
-Error: Math.sqrt: the Integer is too large for a Float
+Error: spec/error_math_integer_too_large.kex:5:25: runtime error: Math.sqrt: the Integer is too large for a Float

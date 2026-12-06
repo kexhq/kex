@@ -48,6 +48,9 @@ struct Lowering {
     // Serving types whose block declares an `upgrade` method — the hook the
     // serving runtime runs on a live state after a hot reload.
     std::set<std::string> servingUpgradeTypes;
+    // Serving types whose block declares a `starting` or `stopping` hook, by
+    // hook name (the `kex_serving_hooks` attribute).
+    std::map<std::string, std::set<std::string>> servingHookTypes;
     const SourceLocation* currentLoc = nullptr;
     // Names bound with `let` (immutable) — a mutating `!` call on one is a
     // runtime error matching the walker's behaviour.
@@ -280,6 +283,17 @@ struct Lowering {
     // names are not globally unique, so `this.field` must select the layout
     // owned by this type rather than the first same-named field in the file.
     std::string currentMakeType;
+    // The `serving` block whose functions are being lowered, for a slot's `::>`
+    // declaration; null elsewhere.
+    const ast::MakeDef* currentServing = nullptr;
+    // While a slot's body is lowered: its exit tag (`kex_slot`, `kex_reply`,
+    // `kex_async`, `kex_async_stop`), the statement list whose last statement
+    // leaves the slot, and what that statement's value becomes there. Every
+    // exit leaves as {Tag, Value, New}, New being `new` as it is at that exit
+    // (kex_intrinsic_process:slot_result).
+    std::string slotExitTag;
+    const std::vector<ast::ExprPtr>* slotTailBody = nullptr;
+    std::function<ExprPtr(ExprPtr)> slotTail;
     // Loaded external modules from KexI registry (/load).
     const ExternalModules* externalModules = nullptr;
     // Lowering the prelude itself: its `to` conversions are what other
@@ -329,6 +343,17 @@ struct Lowering {
     auto structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr;
 
     auto runtimeError(const std::string& msg) -> ExprPtr;
+    // `file:line:col: ` for the expression being lowered, which a fault raised
+    // there starts with; "" in the stdlib's own source, whose faults name the
+    // place of the program's call that led there instead (locateLibraryCall).
+    auto faultPrefix() const -> std::string;
+    // Whether the expression at `at` is the program's, not the stdlib's.
+    auto lowersProgramSource(const SourceLocation* at) const -> bool;
+    // `lowered`, the lowering of a call the program wrote at `at` (a function
+    // call, a tagged literal, a type's operator), with the call it ends in
+    // marked with that place when it leads into library code
+    // (Call::faultSite).
+    auto locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> ExprPtr;
 
     // `overloadKey` spells the parameter types of the overload the checker
     // selected (`String`), so a stand-in's same-arity overloads each have a
@@ -495,6 +520,8 @@ struct Lowering {
     // pattern tests it.
     auto lowerTypeTest(const ast::MethodCall& n, const std::string& tested) -> ExprPtr;
     auto lowerProcessSpawn(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
+    auto lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
+    auto spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context) -> ExprPtr;
     auto lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeAnswer& answer) -> ExprPtr;
     auto lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr;
     auto thisFieldRead(const ast::MethodCall& n) -> ExprPtr;
@@ -706,8 +733,10 @@ struct Lowering {
         -> std::vector<std::pair<std::string, std::string>>;
     // A statement with its nested assignments hoisted, followed by `rest`
     // (null when it is the last statement, whose value it then is).
-    auto lowerStatementThen(const ast::ExprPtr& statement, const std::function<ExprPtr()>& rest)
-        -> ExprPtr;
+    auto lowerStatementThen(
+        const ast::ExprPtr& statement,
+        const std::function<ExprPtr()>& rest,
+        const std::function<ExprPtr(ExprPtr)>& finish = {}) -> ExprPtr;
     std::unordered_map<const ast::AssignExpr*, std::string> hoistedAssignments;
     // A statement passing a block that reassigns variables of the code around
     // it, threaded through `kex_intrinsic_fun:threadState` (lowering_body).
@@ -782,6 +811,26 @@ struct Lowering {
     // body's result `T?` or `T or! E` from a failing `.try` (`last` is the
     // body's last expression); `body` itself anywhere else.
     auto wrapSuccess(ExprPtr body, const ast::Expr* last) -> ExprPtr;
+    // A slot's exit: {Tag, Value, New}. And a `return`'s value, which is one
+    // when a slot is being lowered.
+    auto slotExit(ExprPtr value) -> ExprPtr;
+    auto lowerSlotClause(const ast::FunctionDef& slot, const ast::FunctionClause& clause)
+        -> ExprPtr;
+    // An `async slot`'s message, `{Name, Args...}`, the request it takes.
+    auto slotMessage(const std::string& slot, std::vector<ExprPtr> args) -> ExprPtr;
+    // Whether `name` is an `async slot` of the `serving` block being lowered:
+    // `~name(args)` there is its message.
+    auto servingAsyncSlot(const std::string& name) const -> bool;
+    // `self.after(d).slot(args)`: the message, scheduled through the prelude's
+    // `Delayed.deliver`, which goes through `Process.Timers`.
+    auto lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr;
+    auto slotReturn(ExprPtr value) -> ExprPtr;
+    // The last statement of a slot's body, `if` or `match`: each branch leaves
+    // the slot itself, so `new` needs no merging after it. Null for any other.
+    auto lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr;
+    // A statement list, or one arm expression, ending the slot.
+    auto lowerSlotTailBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr;
+    auto lowerSlotTailArm(const ast::ExprPtr& arm) -> ExprPtr;
 
     // ---- Function / program ----------------------------------------------
     auto lowerParam(const ast::Param& p) -> PatternPtr;

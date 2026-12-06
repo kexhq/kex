@@ -1,0 +1,29 @@
+spec/error_constructor_pattern_through_type.kex:12:10: [KEXET-0537]: Error, `Box` is a constructor of `Shape`, and a constructor is never written with its type: write `Box`
+   |
+12 | let side(Shape.Box(x)) = x
+   |          ^^^^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:22:5: [KEXET-0537]: Error, `Box` is a constructor of `Shape`, and a constructor is never written with its type: write `Box`
+   |
+22 |     Shape.Box(x) => return "box ${x}"
+   |     ^^^^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:23:5: [KEXET-0537]: Error, `Dot` is a constructor of `Shape`, and a constructor is never written with its type: write `Dot`
+   |
+23 |     Shape.Dot => return "dot"
+   |     ^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:29:5: [KEXET-0537]: Error, `Square` is a constructor of `Geo.Area`, and a constructor is never written with its type: write `Geo.Square`
+   |
+29 |     Geo.Area.Square(x) => return x * x
+   |     ^^^^^^^^^^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:36:5: [KEXET-0537]: Error, `Beam` is a constructor of `Kex.Backend`, and a constructor is never written with its type: write `Kex.Beam`
+   |
+36 |     Kex.Backend.Beam => return "beam"
+   |     ^^^^^^^^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:16:16: [KEXET-0537]: Error, `Box` is a constructor of `Shape`, and a constructor is never written with its type: write `Box`
+   |
+16 |   let doubled(@Shape.Box(x)) = x * 2
+   |                ^^^^^^^^^^^^
+spec/error_constructor_pattern_through_type.kex:42:7: [KEXET-0537]: Error, `Box` is a constructor of `Shape`, and a constructor is never written with its type: write `Box`
+   |
+42 |   let Shape.Box(n) = Box(3)
+   |       ^^^^^^^^^^^^
+Aborted: 7 type errors. Fix them before running, or skip the check with --no-check.

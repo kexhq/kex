@@ -8,6 +8,7 @@
 #include <deque>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -141,6 +142,10 @@ public:
     // until the process finishes, as on the BEAM.
     auto registerName(const std::string& name, ProcessId id) -> void;
     auto whereIs(const std::string& name) const -> std::optional<ProcessId>;
+    // The process a server handle reaches: its own, or for a handle Server.of
+    // gave, the one registered under its name now; kNoProcess when none is.
+    auto serverPid(const ServerValue& server) const -> ProcessId;
+    static constexpr ProcessId kNoProcess = std::numeric_limits<ProcessId>::max();
 
     // Passive bookkeeping only — records/removes a bidirectional edge
     // between the currently-running process and `other`. Deliberately NOT
@@ -183,6 +188,21 @@ public:
         -> std::optional<ValuePtr>;
 
     auto startServer(ValuePtr state) -> ProcessId;
+    // An `async slot`'s message (a `SlotMessage` record) sent to `server`.
+    auto castMessage(ProcessId server, const ValuePtr& message) -> bool;
+    // Process.Timers in the walker: `message` reaches `server` after `ms`.
+    auto sendAfter(ProcessId server, int64_t ms, ValuePtr message) -> uint64_t;
+    auto cancelTimer(uint64_t id) -> void;
+    // `self.watch`: `message` reaches `watcher` once `target` has ended, at
+    // once when it already has.
+    auto watch(ProcessId watcher, ProcessId target, ValuePtr message) -> uint64_t;
+    auto unwatch(uint64_t id) -> void;
+    // Runs a `serving` state's `starting` or `stopping` hook, when its type
+    // declares one, for the server `id`; answers the state the hook leaves in
+    // `new`. `extra` is the cause, passed when the hook takes it.
+    auto runServingHook(
+        ProcessId id, ValuePtr state, const std::string& hook, std::vector<ValuePtr> extra)
+        -> ValuePtr;
     auto callServer(
         ProcessId server,
         std::string method,
@@ -224,6 +244,9 @@ private:
     auto driveUntilFinished(ProcessId target) -> ValuePtr;
     auto firstProcessError() const -> std::exception_ptr;
     auto fireExpiredTimeouts() -> void;
+    // Timers that are due, and watches whose process has ended, send their
+    // messages.
+    auto fireTimersAndWatches() -> void;
 
     Evaluator& m_evaluator;
     ProcessId m_nextId = 0;
@@ -241,6 +264,22 @@ private:
     // is plenty at the process counts this is meant for; a real binary
     // heap is a drop-in upgrade later if that ever stops being true.
     std::multimap<std::chrono::steady_clock::time_point, TimeoutEntry> m_timeouts;
+
+    // `self.after(d).slot`: a message for a server, sent when its time comes.
+    struct TimerEntry {
+        uint64_t id;
+        ProcessId server;
+        ValuePtr message;
+    };
+    std::multimap<std::chrono::steady_clock::time_point, TimerEntry> m_timers;
+    // `self.watch(target, message)`: sent to the watcher once the target ends.
+    struct WatchEntry {
+        ProcessId watcher;
+        ProcessId target;
+        ValuePtr message;
+    };
+    std::map<uint64_t, WatchEntry> m_watches;
+    uint64_t m_nextTimer = 1;
 
     static constexpr int kReductionBudget = 2000;
 };

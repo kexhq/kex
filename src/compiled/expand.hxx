@@ -28,6 +28,14 @@
 // stable interface.
 namespace kex::compiled {
 
+#ifdef KEX_SANITIZED
+// Under the sanitizers the interpreter runs several times slower: the same
+// scan gets the same headroom, and a runaway one still stops, only later.
+inline constexpr int kSandboxSlowdown = 5;
+#else
+inline constexpr int kSandboxSlowdown = 1;
+#endif
+
 // What became of one expression chain collapse tried to fold away.
 //
 // The feature's entire value is invisible at runtime — a program that fails to
@@ -55,7 +63,7 @@ struct ExpandOptions {
     // `Char` at a time via `push!`, each of which copies the whole backing
     // list). Fixing those made the scan linear in input size rather than
     // quadratic, but linear-and-slow still needs a budget that fits it.
-    std::chrono::milliseconds timeout{10000};
+    std::chrono::milliseconds timeout{10000 * kSandboxSlowdown};
     std::size_t stepLimit = 5'000'000;
     // Report errors inside a template's own body as well as at the use site.
     bool verbose = false;

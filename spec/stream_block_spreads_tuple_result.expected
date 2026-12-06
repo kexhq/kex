@@ -1,0 +1,4 @@
+spec/stream_block_spreads_tuple_result.kex:6:30: [KEXET-0519]: Error, the block given to `Stream.from` must return (Integer, Integer), but it returns (Integer, Integer, Integer)
+  |
+6 |   let fibonacci = Stream.from((0, 1)) { |a, b| (b, a + b, 0) }
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

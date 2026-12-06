@@ -1,0 +1,15 @@
+# kex: check-only
+# `starting` and `stopping` are not messages: they have no result type,
+# `starting` takes no parameters, and `stopping` takes none or the cause.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  starting(from: Integer) do
+    new.count = from
+  end
+
+  stopping(cause: StopCause, code: Integer) -> Integer = code
+end

@@ -4,6 +4,11 @@
 # on both backends: the text an unhandled fault prints after `Error:`
 # (kexhq/kex#704). The walker used to rescue only `.try` failures and ended
 # the program here.
+#
+# Every reason names a place in this file: an operator's or a pattern's own, and
+# for a library function's fault (`Math.sqrt: undefined result (NaN)`) or one
+# raised inside the stdlib, that of the innermost call written here that led
+# to it.
 let zero() -> Integer = 0
 
 let ratio(a: Integer, b: Integer) -> Integer = a / b
@@ -21,6 +26,8 @@ let root(x: Float) -> Float do
   Math.sqrt(x)
 rescue return 0.0
 end
+
+let distance(x: Float) -> Float = Math.sqrt(x)
 
 main do
   trying do
@@ -53,6 +60,27 @@ main do
     IO.printLine("overflow: ${1e308 * (zero() + 10)}")
   rescue
     reason => IO.printLine("rescued overflow: ${reason}")
+  end
+  trying do
+    IO.printLine(distance(-4.0))
+  rescue
+    reason => IO.printLine("rescued inner call: ${reason}")
+  end
+  trying do
+    IO.printLine([4.0, -1.0].map { |x| Math.sqrt(x) })
+  rescue
+    reason => IO.printLine("rescued in a block: ${reason}")
+  end
+  trying do
+    IO.printLine(Rational.from(1, 0))
+  rescue
+    reason => IO.printLine("rescued in the stdlib: ${reason}")
+  end
+  let sqrt = ~Math.sqrt
+  trying do
+    IO.printLine(sqrt(-9.0))
+  rescue
+    reason => IO.printLine("rescued function value: ${reason}")
   end
 
   IO.printLine(safeRatio(10, 2))
