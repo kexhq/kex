@@ -4743,6 +4743,21 @@ auto TypeChecker::inferBinaryOp(
                     {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
                 return Type::unknown();
             }
+            // Nor does a Bool, Atom or Void add: `false + true` was typed as
+            // a Bool, and both backends failed to add them.
+            if (const auto nonNumber =
+                    [&](const TypePtr& t) {
+                        return std::holds_alternative<PrimitiveType>(t->kind) &&
+                               !isNumericType(t) && !isChar(t);
+                    };
+                nonNumber(lhs) || nonNumber(rhs)) {
+                error(
+                    diag::Code::ArithmeticRequiresNumbers, loc,
+                    {{"op", std::string(tokenTypeName(op))},
+                     {"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (!argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
                 error(
                     diag::Code::PlusOperandsDiffer, loc,
