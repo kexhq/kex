@@ -22,7 +22,7 @@ serving Fork do
     match @waiting do
       [] => new.taken? = false
       [waiter | rest] => do
-        waiter.answer(true)
+        waiter.reply(true)
         new.waiting = rest
       end
     end
