@@ -796,7 +796,7 @@ int main() {
                 "main do\n"
                 "  let x = true + 1\n"
                 "end\n",
-                "matching types"));
+                "requires numbers"));
         });
 
         it("rejects arithmetic on String", []() {
