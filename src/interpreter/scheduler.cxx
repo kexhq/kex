@@ -658,40 +658,42 @@ auto Scheduler::startSupervisor(std::vector<ValuePtr> childBlocks) -> ProcessId 
     Process* procPtr = proc.get();
     Scheduler* self = this;
 
-    proc->fiber = std::make_unique<Fiber>([self, procPtr, childBlocks]() mutable {
-        auto callBlock = [](const ValuePtr& fn) -> ValuePtr {
-            auto* f = std::get_if<FunctionValue>(&fn->data);
-            return (f && f->native) ? f->native({}) : Value::none();
-        };
-        auto pidOf = [](const ValuePtr& v) -> ProcessId {
-            auto* p = std::get_if<ProcessValue>(&v->data);
-            return p ? p->pid : 0;
-        };
+    auto callBlock = [](const ValuePtr& fn) -> ValuePtr {
+        auto* f = std::get_if<FunctionValue>(&fn->data);
+        return (f && f->native) ? f->native({}) : Value::none();
+    };
+    auto pidOf = [](const ValuePtr& v) -> ProcessId {
+        auto* p = std::get_if<ProcessValue>(&v->data);
+        return p ? p->pid : 0;
+    };
+    // The children start before Supervisor.start returns, as OTP's start_link
+    // has them: a server it registered is there for the next line to find.
+    std::vector<ProcessId> childPids;
+    childPids.reserve(childBlocks.size());
+    for (const auto& block : childBlocks) {
+        childPids.push_back(pidOf(callBlock(block)));
+    }
 
-        std::vector<ProcessId> childPids;
-        childPids.reserve(childBlocks.size());
-        for (const auto& block : childBlocks) {
-            childPids.push_back(pidOf(callBlock(block)));
-        }
-
-        try {
-            // Runs forever, same as a real BEAM supervisor — nothing ever
-            // explicitly stops it; it's cooperatively abandoned (see
-            // link's doc comment on why that's safe here) when the program
-            // or REPL session ends.
-            while (true) {
-                self->sleepFor(50);
-                for (size_t i = 0; i < childBlocks.size(); i++) {
-                    if (childPids[i] != 0 && !self->isAlive(childPids[i])) {
-                        childPids[i] = pidOf(callBlock(childBlocks[i]));
+    proc->fiber = std::make_unique<Fiber>(
+        [self, procPtr, childBlocks, childPids, callBlock, pidOf]() mutable {
+            try {
+                // Runs forever, same as a real BEAM supervisor — nothing ever
+                // explicitly stops it; it's cooperatively abandoned (see
+                // link's doc comment on why that's safe here) when the program
+                // or REPL session ends.
+                while (true) {
+                    self->sleepFor(50);
+                    for (size_t i = 0; i < childBlocks.size(); i++) {
+                        if (childPids[i] != 0 && !self->isAlive(childPids[i])) {
+                            childPids[i] = pidOf(callBlock(childBlocks[i]));
+                        }
                     }
                 }
+            } catch (...) {
+                rethrowIfForcedUnwind();
             }
-        } catch (...) {
-            rethrowIfForcedUnwind();
-        }
-        procPtr->finished = true;
-    });
+            procPtr->finished = true;
+        });
 
     m_processes.emplace(id, std::move(proc));
     m_ready.push_back(id);
@@ -824,6 +826,13 @@ auto Scheduler::whereIs(const std::string& name) const -> std::optional<ProcessI
         return std::nullopt;
     }
     return it->second;
+}
+
+auto Scheduler::serverPid(const ServerValue& server) const -> ProcessId {
+    if (server.name.empty()) {
+        return server.pid;
+    }
+    return whereIs(server.name).value_or(kNoProcess);
 }
 
 auto Scheduler::terminate(ProcessId id) -> bool {

@@ -2040,6 +2040,20 @@ end
 > `:crashed_and_newer` strategies require the BEAM backend (the default
 > runner) and produce an `Error` on the interpreter.
 
+A `serving` server a supervisor restarts is named by its type.
+`Supervisor.register(X)` is a child that starts `X` from its field defaults
+and registers it after every start; `Server.of(X)` is a `Server<X>` on the
+name, reaching whichever server holds it, and answering
+`MessageError.NoProcess` while none does. `as: name` and `key: k` register
+more servers of one type. The registry is node-local (`docs/serving.md`).
+
+```kex
+Supervisor.start(restart: :only_crashed) do
+  Supervisor.register(RateLimiter)
+end
+Server.of(RateLimiter).allowed?
+```
+
 ---
 
 ## 19. Streams
@@ -2615,6 +2629,7 @@ See §18 for the full process API. Summary:
 - `Reference.demonitor`
 - `Task.start { expr }`, `task.await(timeout)`, `Task.awaitAll([tasks])`
 - `Supervisor.start(restart: atom) do Supervisor.worker { spawnFn } end` — children one per line, or `Supervisor.start(restart: atom, [children])`; `Supervisor.supervisor` nests the same two ways
+- `Supervisor.register(X)`, `as: name`, `key: k` — a child starting a server of `X` from its defaults, registered by its type; `Server.of(X)` (same labels) finds it
 
 ### 23.18 AST (Introspection)
 

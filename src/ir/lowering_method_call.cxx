@@ -163,6 +163,7 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
         case hir::TargetKind::Foreign: return lowerRuntimeCall(n, target.owner);
         case hir::TargetKind::Builtin:
             return names::isIntrinsicPath(target.owner) ? lowerRuntimeCall(n, target.owner)
+                   : n.method == "register"             ? lowerSupervisorRegister(n, target.owner)
                                                         : lowerProcessSpawn(n, target.owner);
         case hir::TargetKind::Conversion: return lowerConversion(n, target.owner);
         case hir::TargetKind::TypeTest: return lowerTypeTest(n, target.owner);
@@ -989,6 +990,44 @@ auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& st
     -> ExprPtr {
     std::vector<Binding> binds;
     auto state = atomize(n.args[0], binds);
+    return wrapLets(binds, spawnServingCall(std::move(state), stateType, currentContext()));
+}
+
+// `Supervisor.register(X)`, `as: name` or `key: k`: a child spec whose start
+// builds X from its field defaults and spawns it as `Process.spawn` would,
+// which only the call site can (lowerProcessSpawn), then registers it under
+// the type and the variant (kex_intrinsic_supervisor:register/3).
+auto Lowering::lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType)
+    -> ExprPtr {
+    std::vector<Binding> binds;
+    auto kind = atomize(n.args[0], binds);
+    ExprPtr variant = lit(LitKind::Atom, "default");
+    for (const auto& [label, value] : n.namedArgs) {
+        if (value && (label == "as" || label == "key")) {
+            auto tagged = std::make_unique<Expr>();
+            tagged->node = MakeTuple{two(lit(LitKind::Atom, label), atomize(value, binds))};
+            variant = std::move(tagged);
+        }
+    }
+    // The capability bindings where it is registered, not the supervisor's.
+    auto context = atomize_ir(currentContext(), binds);
+    const auto state = fresh("State");
+    Lambda spawner;
+    spawner.params.push_back(state);
+    spawner.body = spawnServingCall(var(state), stateType, std::move(context));
+    auto fun = std::make_unique<Expr>();
+    fun->node = std::move(spawner);
+    std::vector<ExprPtr> args;
+    args.push_back(std::move(kind));
+    args.push_back(std::move(variant));
+    args.push_back(std::move(fun));
+    return wrapLets(binds, callE("kex_intrinsic_supervisor", "register", 3, std::move(args)));
+}
+
+// `kex_intrinsic_process:spawnServing(State, Module, Slots, Ctx)` for a state
+// of `stateType`.
+auto Lowering::spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context)
+    -> ExprPtr {
     std::vector<ExprPtr> slotAtoms;
     // The module holding the slot dispatchers. A serving block at the top
     // level compiles into the entry module; one inside `module Store`
@@ -1021,16 +1060,14 @@ auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& st
     }
     auto allowedSlots = std::make_unique<Expr>();
     allowedSlots->node = MakeList{std::move(slotAtoms), std::nullopt};
-    return wrapLets(binds, callE("kex_intrinsic_process", "spawnServing", 4, [&] {
-                        // The spawner's capability bindings go with the server, as they
-                        // do with any process started inside a `with` block.
-                        std::vector<ExprPtr> args;
-                        args.push_back(std::move(state));
-                        args.push_back(lit(LitKind::Atom, servingModule));
-                        args.push_back(std::move(allowedSlots));
-                        args.push_back(currentContext());
-                        return args;
-                    }()));
+    // The spawner's capability bindings go with the server, as they do with
+    // any process started inside a `with` block.
+    std::vector<ExprPtr> args;
+    args.push_back(std::move(state));
+    args.push_back(lit(LitKind::Atom, servingModule));
+    args.push_back(std::move(allowedSlots));
+    args.push_back(std::move(context));
+    return callE("kex_intrinsic_process", "spawnServing", 4, std::move(args));
 }
 
 // A `serving` slot called on its running server (`Server<T>`): a cast, or a

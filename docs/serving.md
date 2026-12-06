@@ -203,6 +203,40 @@ Setting or cancelling a timer and setting or removing a watch are effects:
 the slot doing it is `foul`. Every other message reaching the server is
 ignored.
 
+## Named servers
+
+A handle `Process.spawn` returns names one process: when that process ends,
+the handle reaches nothing. A server a supervisor restarts needs a name that
+outlives it, and the type is the name:
+
+```kex
+Supervisor.start(restart: :only_crashed) do
+  Supervisor.register(RateLimiter)            # named by its type
+end
+
+let limiter = Server.of(RateLimiter)           # Server<RateLimiter>
+limiter.allowed?                               # Bool or! MessageError
+```
+
+`Supervisor.register(X)` is a child spec. Each time the supervisor starts the
+child, the first time and after every crash, it builds `X` from its field
+defaults, starts its server and registers it, so every field of `X` needs a
+default (the `starting` hook does the rest of the setting up). `Server.of(X)`
+is a handle on the name, not on one process: after a restart it reaches the
+new server, and while none is registered its slots answer
+`MessageError.NoProcess`.
+
+Next to the one named by its type, `as: name` registers another server of the
+same type, and `key: k` one of many:
+
+```kex
+Supervisor.register(Queue, as: :urgent)        # Server.of(Queue, as: :urgent)
+Supervisor.register(Room, key: "north")        # Server.of(Room, key: "north")
+```
+
+The names live in the node's own registry: a server on another node is not
+found by them.
+
 ## Declarations
 
 A slot with one body carries its types in its `slot` line. A slot written as
@@ -307,5 +341,7 @@ Only slots are exposed; `let` helpers are not message handlers.
 | `stopping(cause)` | `terminate/2`, with `trap_exit` set when the hook exists |
 | `self.after(d).slot` | `erlang:send_after`, delivered as a cast |
 | `self.watch(t, ~slot)` | `erlang:monitor`; its `DOWN` delivered as a cast |
+| `Supervisor.register(X)` | a child spec starting `X` from its defaults |
+| `Server.of(X)`, `as:`, `key:` | `{via, kex_registry, {X, Variant}}`, a node-local registry |
 
 The design and its decisions are in kexhq/kex#1023.

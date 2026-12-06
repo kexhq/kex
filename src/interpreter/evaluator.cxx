@@ -3798,6 +3798,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                     server = nullptr;
                 }
                 if (server) {
+                    // A handle Server.of gave reaches the server registered now.
+                    const auto* handle = server;
+                    ServerValue resolved = *handle;
+                    resolved.pid = handle->scheduler->serverPid(*handle);
+                    server = &resolved;
                     if (node.method == "within") {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
@@ -3808,7 +3813,9 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
                                 "Server.within expects a Duration or Integer milliseconds",
                                 expr.location);
                         }
-                        return Value::server(server->pid, server->scheduler, *milliseconds);
+                        ServerValue timed = *handle;
+                        timed.timeoutMs = *milliseconds;
+                        return Value::server(std::move(timed));
                     }
                     if (node.method == "process") {
                         return Value::process(server->pid, server->scheduler);

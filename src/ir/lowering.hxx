@@ -509,6 +509,8 @@ struct Lowering {
     // pattern tests it.
     auto lowerTypeTest(const ast::MethodCall& n, const std::string& tested) -> ExprPtr;
     auto lowerProcessSpawn(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
+    auto lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
+    auto spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context) -> ExprPtr;
     auto lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeAnswer& answer) -> ExprPtr;
     auto lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr;
     auto thisFieldRead(const ast::MethodCall& n) -> ExprPtr;

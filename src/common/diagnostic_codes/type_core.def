@@ -119,3 +119,4 @@ KEX_DIAGNOSTIC(ServingHookResult, "KEXET-0552", "`{name}` has no result type: it
 KEX_DIAGNOSTIC(StartingHookParameters, "KEXET-0553", "`starting` takes no parameters: it sees `this`, `new` and `self`")
 KEX_DIAGNOSTIC(StoppingHookParameters, "KEXET-0554", "`stopping` takes no parameter, or the cause of the stop: `stopping(cause: StopCause)`")
 KEX_DIAGNOSTIC(SlotMessageArity, "KEXET-0555", "`~{name}` is a message to this server, and `{name}` does not take {given} arguments: give the slot's own, `~{name}(...)`")
+KEX_DIAGNOSTIC(RegisterNeedsDefaults, "KEXET-0556", "`Supervisor.register` starts `{type}` from its field defaults, and {fields} {have} none: give {them} a default, and do the rest of the setting up in `starting`")

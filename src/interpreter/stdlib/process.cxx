@@ -590,6 +590,63 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::server(m_scheduler->startServer(args[0]), m_scheduler.get());
     });
 
+    // Registered servers (Supervisor.register, Server.of): by the type's name
+    // and the variant, `:default`, `(:as, name)` or `(:key, k)`, in the
+    // scheduler's name table under a prefix Process.register's atoms never
+    // have. The BEAM keeps them in kex_registry.
+    const auto servedName = [](const ValuePtr& name, const ValuePtr& variant) {
+        const auto* text = std::get_if<StringValue>(&name->data);
+        return "kex_server " + (text ? text->value : name->toString()) + " " + variant->toRepr();
+    };
+
+    // Kex.Intrinsic.Process.serverOf(name, variant): Server.of's handle, on
+    // whichever server holds the registration when it is used.
+    defineIntrinsic("Process.serverOf", [this, servedName](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        ServerValue handle{Scheduler::kNoProcess, m_scheduler.get()};
+        handle.name = servedName(args[0], args[1]);
+        return Value::server(std::move(handle));
+    });
+
+    // Kex.Intrinsic.Process.serverProcess(server): the process behind a
+    // handle, for link, monitor and watch.
+    defineIntrinsic("Process.serverProcess", [this](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto* server = args.empty() ? nullptr : std::get_if<ServerValue>(&args[0]->data);
+        if (!server) {
+            return args.empty() ? Value::unit() : args[0];
+        }
+        return Value::process(server->scheduler->serverPid(*server), server->scheduler);
+    });
+
+    // Kex.Intrinsic.Supervisor.serve(name, variant): Supervisor.register's
+    // child. Each start, the first and every restart, builds the type's state
+    // from its field defaults, starts its server and registers it.
+    defineIntrinsic("Supervisor.serve", [this, servedName](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::unit();
+        }
+        const auto construct = m_intrinsicEnv->get("Type.construct");
+        const auto* build = construct ? std::get_if<FunctionValue>(&construct->data) : nullptr;
+        if (!build || !build->native) {
+            throw RuntimeError("Supervisor.register: Type.construct is missing", {});
+        }
+        auto empty = std::make_shared<Value>();
+        empty->data = MapValue{};
+        const auto built = build->native({args[0], empty});
+        const auto* result = std::get_if<VariantValue>(&built->data);
+        if (!result || result->tag != kex::names::kOkConstructor || result->args.empty()) {
+            const auto why =
+                result && !result->args.empty() ? result->args.front()->toString() : "";
+            throw RuntimeError(
+                "Supervisor.register cannot start " + args[0]->toString() + ": " + why, {});
+        }
+        const auto pid = m_scheduler->startServer(result->args.front());
+        m_scheduler->registerName(servedName(args[0], args[1]), pid);
+        return Value::process(pid, m_scheduler.get());
+    });
+
     // `sender.answer(value)`: answers a sender a slot kept after returning
     // `Deferred`.
     defineIntrinsic("Process.answer", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -629,7 +686,8 @@ auto Evaluator::registerProcessBuiltins() -> void {
         }
         return Value::record(
             "Delivery",
-            {{"server", Value::process(server->pid, server->scheduler)}, {"message", args[1]}});
+            {{"server", Value::process(server->scheduler->serverPid(*server), server->scheduler)},
+             {"message", args[1]}});
     });
     const auto deliveryParts =
         [](const ValuePtr& delivery) -> std::pair<const ProcessValue*, ValuePtr> {
@@ -802,7 +860,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         auto* p = std::get_if<ProcessValue>(&args[0]->data);
         if (!p) {
             if (auto* server = std::get_if<ServerValue>(&args[0]->data)) {
-                server->scheduler->terminate(server->pid);
+                server->scheduler->terminate(server->scheduler->serverPid(*server));
             }
             return Value::unit();
         }

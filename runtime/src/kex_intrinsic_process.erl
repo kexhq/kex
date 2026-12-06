@@ -7,6 +7,7 @@
           'demonitor'/1,
           self/0, exit/2, register/2, 'whereIs'/1, run/2, run/3, stream/2,
           spawn/1, 'spawnServing'/3, 'spawnServing'/4, server_call/4, server_cast/3, answer/2, flatten_slot/1,
+          'serverOf'/2, 'serverProcess'/1,
           delivery/2, deliver/1, 'sendAfter'/2, 'cancelTimer'/1, 'mockTimer'/1, 'timerId'/1, watch/3, 'watchSender'/3, unwatch/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3, terminate/2]).
 %% Not behind a `Process.*` stdlib function yet: Tey's plugin host reaches it
@@ -457,6 +458,25 @@ server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
 
 server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
     gen_server:cast(Pid, list_to_tuple([Method | Args])).
+
+%% Server.of(X), `as: name` or `key: k`: a handle on the name
+%% Supervisor.register gave (kex_intrinsic_supervisor:register/3), which
+%% gen_server reaches through kex_registry at each call.
+'serverOf'(Name, Variant) -> {'Server', {via, kex_registry, {Name, Variant}}, 5000}.
+
+%% The process behind a server handle, for what needs a pid (link, monitor,
+%% watch). A registered name with no server behind it is a process that has
+%% already ended: a monitor on it reports it gone at once.
+'serverProcess'({'Server', Pid, _Timeout}) when is_pid(Pid) -> Pid;
+'serverProcess'({'Server', {via, Registry, Name}, _Timeout}) ->
+    case Registry:whereis_name(Name) of
+        Pid when is_pid(Pid) -> Pid;
+        undefined -> ended()
+    end.
+
+ended() ->
+    {Pid, Ref} = spawn_monitor(fun() -> ok end),
+    receive {'DOWN', Ref, process, Pid, _} -> Pid end.
 
 %% A slot that can refuse (`T or! E`): its sender sees one level,
 %% `T or! SlotError<E>`, the refusal or a failed message.

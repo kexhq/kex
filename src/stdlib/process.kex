@@ -573,19 +573,19 @@ make Server<X> do
   # @example
   #   api.link
   link :> Void
-  let link = @process.link
+  let link = Kex.Intrinsic.Process.link(Kex.Intrinsic.Process.serverProcess(this))
 
   # Removes the link between the calling process and the server.
   #
   # @return [Void]
   unlink :> Void
-  let unlink = @process.unlink
+  let unlink = Kex.Intrinsic.Process.unlink(Kex.Intrinsic.Process.serverProcess(this))
 
   # Starts monitoring the server. See +Process.monitor+.
   #
   # @return [Reference] the monitor reference
   monitor :> Reference
-  let monitor = @process.monitor
+  let monitor = Kex.Intrinsic.Process.monitor(Kex.Intrinsic.Process.serverProcess(this))
 
   # Returns +true+ when the server is still running.
   #
@@ -594,7 +594,7 @@ make Server<X> do
   # @example
   #   api.alive?   # => true
   alive? :> Bool
-  let alive? = @process.alive?
+  let alive? = Kex.Intrinsic.Process.alive?(Kex.Intrinsic.Process.serverProcess(this))
 
   # Returns a view of the server that sends its +async slot+ messages after
   # +delay+: +self.after(1.second).refill+ sends +refill+ in a second, and
@@ -638,7 +638,7 @@ make Server<X> do
   # @param message [SlotMessage<X>] what this server receives when it ends
   # @return [Watch] the watch
   foul watch(target: Server<Y>, message: SlotMessage<X>) -> Watch do
-    Kex.Intrinsic.Process.watch(this, target.process, message)
+    Kex.Intrinsic.Process.watch(this, Kex.Intrinsic.Process.serverProcess(target), message)
   end
 
   # Watches a waiting sender, for a slot that answers later. See +watch+ on a
@@ -650,6 +650,46 @@ make Server<X> do
   foul watch(target: Sender<Y>, message: SlotMessage<X>) -> Watch do
     Kex.Intrinsic.Process.watchSender(this, target, message)
   end
+end
+
+# Finding the servers +Supervisor.register+ started.
+module Server do
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered.
+  #
+  # The handle names the registration, not one process: after the supervisor
+  # restarts the server, the handle reaches the new one. While none is
+  # running, its slots answer +MessageError.NoProcess+.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   let limiter = Server.of(RateLimiter)
+  #   limiter.allowed?   # => Ok(true)
+  let of(kind: Type<X>) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, :default)
+
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered under +as+.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param as [Atom] the server's name among those of its type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   Server.of(Queue, as: :urgent)
+  let of(kind: Type<X>, as: Atom) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, (:as, as))
+
+  # Returns a handle on the server of the type +kind+ names that
+  # +Supervisor.register+ registered under +key+.
+  #
+  # @param kind [Type<X>] the server's state type
+  # @param key [K] the server's key among those of its type
+  # @return [Server<X>] a handle on the registered server
+  #
+  # @example
+  #   Server.of(Room, key: "north")
+  let of(kind: Type<X>, key: K) -> Server<X> = Kex.Intrinsic.Process.serverOf(kind.name, (:key, key))
 end
 
 make Delayed<X> do

@@ -8,6 +8,7 @@
 #include <deque>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -141,6 +142,10 @@ public:
     // until the process finishes, as on the BEAM.
     auto registerName(const std::string& name, ProcessId id) -> void;
     auto whereIs(const std::string& name) const -> std::optional<ProcessId>;
+    // The process a server handle reaches: its own, or for a handle Server.of
+    // gave, the one registered under its name now; kNoProcess when none is.
+    auto serverPid(const ServerValue& server) const -> ProcessId;
+    static constexpr ProcessId kNoProcess = std::numeric_limits<ProcessId>::max();
 
     // Passive bookkeeping only — records/removes a bidirectional edge
     // between the currently-running process and `other`. Deliberately NOT

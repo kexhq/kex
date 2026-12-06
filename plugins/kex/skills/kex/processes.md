@@ -273,6 +273,42 @@ end
 `stopping` does not run when the process is killed or its node goes down: it
 is for tidying up (closing, logging), never for saving data.
 
+## Named servers: `Supervisor.register` and `Server.of`
+
+A handle from `Process.spawn` names one process. A server a supervisor
+restarts is found by its type instead: `Supervisor.register(X)` starts it from
+`X`'s field defaults (every field needs one) and registers it, again after each
+restart, and `Server.of(X)` is a handle that reaches whichever server holds the
+name. `as: name` registers a second server of a type, `key: k` one of many.
+
+```kex
+record Tally do
+  count : Integer = 0
+end
+
+serving Tally do
+  slot add(n: Integer) -> Integer do
+    new.count = @count + n
+    new.count
+  end
+end
+
+main do
+  let started = Supervisor.start(restart: :only_crashed) do
+    Supervisor.register(Tally)
+    Supervisor.register(Tally, as: :spare)
+  end
+  IO.printLine(started.ok?)
+  IO.printLine(Server.of(Tally).add(2))
+  IO.printLine(Server.of(Tally).add(3))
+  IO.printLine(Server.of(Tally, as: :spare).add(1))
+  IO.printLine(Server.of(Tally, as: :none).add(1))
+end
+```
+
+That prints `true`, `2`, `5`, `1` and `Error(NoProcess)`: nothing
+is registered under `:none`. The registry is the node's own.
+
 ## Slots with several clauses, and `::>`
 
 A slot with one body carries its types in the `slot` line, as a function does
@@ -413,6 +449,9 @@ end
   deliver one of its own `async slot`s; `~slot(args)` is that message. In a
   spec, `with Process.Timers = Mock.Timers {} do` and `Mock.Timers {}.fireAll`
   fire timers without sleeping.
+- A server a supervisor restarts is registered with `Supervisor.register(X)`
+  (`as: name`, `key: k`) and found with `Server.of(X)`, a handle that
+  survives restarts. `X` starts from its field defaults.
 - `foul` marks a slot that acts on the world: answering a stored sender,
   writing, printing. Keeping a sender in the state is not an effect.
 - A slot and a function in a `make` for the same record cannot share a name.

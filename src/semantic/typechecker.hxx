@@ -1096,6 +1096,9 @@ private:
     auto foldProcessSpawn(
         const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
         -> void;
+    auto foldSupervisorRegister(
+        const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+        -> void;
     // Backing store for the pointer namedFunctionSignature returns when the
     // match came from imported interfaces.
     std::vector<Signature> m_importedSignatureCache;
