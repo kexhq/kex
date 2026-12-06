@@ -331,7 +331,11 @@ auto convertSemanticType(const kex::semantic::TypePtr& type, bool generics = fal
                         ? std::string(kex::names::kByteType)
                         : std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::SizedFloatType>) {
-                return kexiPrimitive("Float" + std::to_string(node.bits));
+                // A 64-bit float is a `Float` unless the program wrote `Float64`,
+                // as builtinType reads the two names back.
+                return kexiPrimitive(
+                    node.bits == 64 && !node.written ? std::string("Float")
+                                                     : "Float" + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::NamedType>) {
                 std::vector<KexiTypePtr> args;
                 for (const auto& arg : node.typeArgs) {
