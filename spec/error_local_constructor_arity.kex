@@ -1,0 +1,10 @@
+# kex: check-only
+# A constructor this program declares is held to its own values, also when
+# the prelude has a nullary one of the same spelling (Process's `Done`):
+# `Done()` was given to the prelude's and built a `Done` with no text.
+type Parcel = Done(String) | Working
+
+main do
+  let parcel: Parcel = Done()
+  IO.inspect(parcel)
+end
