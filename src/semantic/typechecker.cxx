@@ -2704,9 +2704,12 @@ auto TypeChecker::constructorResultType(
     // `WriteFailed(reason)` and FS's `WriteFailed(path, reason)`): the one
     // found by name alone, but taking another number of values, is not the
     // one meant. Left to the imported-constructor lookup, which matches the
-    // count.
+    // count. One this program declares is always the one meant: a local
+    // `Done(String)` called as `Done()` went to the prelude's nullary
+    // `Done` and was never held to its one value.
     if (found && scope.empty() && found->payloadTypes.size() != argTypes.size() &&
-        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name)) {
+        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name) &&
+        !found->declaredHere) {
         return nullptr;
     }
     if (!found) {

@@ -1,0 +1,4 @@
+spec/error_local_constructor_arity.kex:8:24: [KEXET-0102]: Error, `Done` takes 1 value, but got 0
+  |
+8 |   let parcel: Parcel = Done()
+  |                        ^^^^^^

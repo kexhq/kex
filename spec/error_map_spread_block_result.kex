@@ -1,0 +1,10 @@
+# kex: check-only
+# A block spreading a map's entries over `|k, v|` through a function Map
+# inherits (`filterMap` from Enumerable) gets the key and value types: `k`
+# stayed a bare letter, so a block answering `k` where an Optional was due
+# passed the checker and failed at run time.
+main do
+  let scores = { "ada": 3, "bob": 1 }
+  IO.inspect(scores.filterMap { |k, v| v > 1 then k else None })
+  IO.inspect(scores.groupBy { |k, v| k.zork })
+end
