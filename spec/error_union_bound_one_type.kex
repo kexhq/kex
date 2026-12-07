@@ -1,0 +1,23 @@
+# kex: check-only
+# A bound whose trait takes its type more than once (`combine`) or answers
+# one (`identity`) is not met by a union of its implementers: there is no one
+# type for `A.identity` to dispatch on. A trait that takes one value, as
+# Showable does, still is.
+record Purse do
+  coins : Integer
+end
+
+make Purse, implement: Monoid do
+  let identity -> Purse = Purse { coins: 0 }
+  let combine(other: Purse) -> Purse = Purse { coins: @coins + other.coins }
+end
+
+let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
+
+let shown(A is Showable => xs: [A]) -> String = xs.map { |x| "${x}" }.join(",")
+
+main do
+  IO.printLine(total([Purse { coins: 1 }, { coins: 2 }]).coins)
+  IO.printLine(total([1, "a"]))
+  IO.printLine(shown([1, "a"]))
+end
