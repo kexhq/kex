@@ -1265,6 +1265,54 @@ inline auto sourceSemanticInterfaces(
                     }
                 }
             };
+        // A trait read from its source, at top level or in a module body.
+        auto importTrait = [&](const ast::TraitDef& trait) {
+            auto imported = importedTraitFromSource(trait);
+            // A trait over constructors (`Monad<F>`): its requirements
+            // typed, `F<A>` the parameter applied, as the KexI reader
+            // gives them, so a block over an `M<Integer>` is hinted
+            // without a prebuilt prelude too.
+            if (!imported.paramKinds.empty() && imported.paramKinds.front() > 0) {
+                const auto& params = trait.typeParams;
+                imported.requiredMethods.clear();
+                for (const auto& member : trait.body) {
+                    const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
+                    if (!ann || !*ann) {
+                        continue;
+                    }
+                    auto sig = annotationToSignature(**ann, nullptr);
+                    std::unordered_map<std::string, kex::semantic::TypePtr> heads;
+                    int next = -1000;
+                    std::function<kex::semantic::TypePtr(const kex::semantic::TypePtr&)> applied =
+                        [&](const kex::semantic::TypePtr& type) {
+                            auto rebuilt = kex::semantic::mapTypeChildren(type, applied);
+                            const auto* named =
+                                rebuilt ? std::get_if<kex::semantic::NamedType>(&rebuilt->kind)
+                                        : nullptr;
+                            if (!named || named->typeArgs.empty() ||
+                                std::find(params.begin(), params.end(), named->name) ==
+                                    params.end()) {
+                                return rebuilt;
+                            }
+                            auto head = heads.find(named->name);
+                            if (head == heads.end()) {
+                                head =
+                                    heads
+                                        .emplace(
+                                            named->name, kex::semantic::Type::genericLetter(next--))
+                                        .first;
+                            }
+                            return kex::semantic::Type::app(head->second, named->typeArgs);
+                        };
+                    for (auto& param : sig.params) {
+                        param = applied(param);
+                    }
+                    sig.result = applied(sig.result);
+                    imported.requiredMethods.push_back(std::move(sig));
+                }
+            }
+            return imported;
+        };
         std::function<void(const ast::ModuleDef&, const std::string&)> collectModule =
             [&](const ast::ModuleDef& mod, const std::string& parent) {
                 const auto moduleName = ast::nestedModulePath(parent, mod.name);
@@ -1454,6 +1502,15 @@ inline auto sourceSemanticInterfaces(
                             collectModule(**nested, moduleName);
                         }
                     }
+                    // Named as the KexI reader names it, by the module declaring it
+                    // (`Algebra.Monad`).
+                    if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item)) {
+                        if (*trait) {
+                            auto imported = importTrait(**trait);
+                            imported.name = kex::mangle::qualify(moduleName, imported.name);
+                            ifaces.traits.push_back(std::move(imported));
+                        }
+                    }
                     if (const auto* td = std::get_if<std::unique_ptr<ast::TypeDef>>(&item)) {
                         if (*td) {
                             collectTypeAlias(**td, moduleName);
@@ -1594,53 +1651,7 @@ inline auto sourceSemanticInterfaces(
                 }
             } else if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item)) {
                 if (*trait) {
-                    auto imported = importedTraitFromSource(**trait);
-                    // A trait over constructors (`Monad<F>`): its requirements
-                    // typed, `F<A>` the parameter applied, as the KexI reader
-                    // gives them, so a block over an `M<Integer>` is hinted
-                    // without a prebuilt prelude too.
-                    if (!imported.paramKinds.empty() && imported.paramKinds.front() > 0) {
-                        const auto& params = (*trait)->typeParams;
-                        imported.requiredMethods.clear();
-                        for (const auto& member : (*trait)->body) {
-                            const auto* ann =
-                                std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
-                            if (!ann || !*ann) {
-                                continue;
-                            }
-                            auto sig = annotationToSignature(**ann, nullptr);
-                            std::unordered_map<std::string, kex::semantic::TypePtr> heads;
-                            int next = -1000;
-                            std::function<kex::semantic::TypePtr(const kex::semantic::TypePtr&)>
-                                applied = [&](const kex::semantic::TypePtr& type) {
-                                    auto rebuilt = kex::semantic::mapTypeChildren(type, applied);
-                                    const auto* named =
-                                        rebuilt
-                                            ? std::get_if<kex::semantic::NamedType>(&rebuilt->kind)
-                                            : nullptr;
-                                    if (!named || named->typeArgs.empty() ||
-                                        std::find(params.begin(), params.end(), named->name) ==
-                                            params.end()) {
-                                        return rebuilt;
-                                    }
-                                    auto head = heads.find(named->name);
-                                    if (head == heads.end()) {
-                                        head = heads
-                                                   .emplace(
-                                                       named->name,
-                                                       kex::semantic::Type::genericLetter(next--))
-                                                   .first;
-                                    }
-                                    return kex::semantic::Type::app(head->second, named->typeArgs);
-                                };
-                            for (auto& param : sig.params) {
-                                param = applied(param);
-                            }
-                            sig.result = applied(sig.result);
-                            imported.requiredMethods.push_back(std::move(sig));
-                        }
-                    }
-                    ifaces.traits.push_back(std::move(imported));
+                    ifaces.traits.push_back(importTrait(**trait));
                 }
             } else if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                 if (*fn) {

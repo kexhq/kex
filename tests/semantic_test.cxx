@@ -3529,7 +3529,7 @@ int main() {
                 "main do\n"
                 "  let server = Nameserver { address: "
                 "Address.parse(\"127.0.0.1\").try, port: Net.Port.from(53).try }\n"
-                "  let resolver: Resolver = Resolver.custom(ResolverOptions { "
+                "  let resolver: Server<Resolver> = Resolver.custom(ResolverOptions { "
                 "nameservers: [server], timeout: 100.millisecond }).try\n"
                 "  resolver.close\n"
                 "end\n"));
