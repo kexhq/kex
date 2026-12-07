@@ -153,18 +153,6 @@ module Number do
     return NumberFormat { pattern: parts.first.or("") + rest.join("") }
   end
 
-  # Checks a +Number.format+ pattern during compilation and reports the
-  # first character that does not fit.
-  #
-  # @param source [String] the pattern
-  # @return [[TaggedValidation.Issue]] the problem found, if any
-  let validateFormat(source: String) -> [TaggedValidation.Issue] do
-    match NumberFormat.parse(source) do
-      Ok(_) => return []
-      Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
-    end
-  end
-
   private do
     # Reads the number +text+ starts with: an optional sign, digits in
     # +radix+, grouped by +groups+ once a separator appears and, when

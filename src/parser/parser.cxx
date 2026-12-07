@@ -2228,8 +2228,9 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
 
             // Module-qualified tagged literal: `Number.format`#.00`` is the call
             // `Number.format(parts, values)`, so the tag resolves in that module
-            // like any other `Number.x`, and its validator is
-            // `Number.validateFormat`. Requires adjacency (no space before the
+            // like any other `Number.x`, and its validator is that module's
+            // `validateFormat` (`Number`'s lives in TaggedValidation; see
+            // tag_validator.cxx). Requires adjacency (no space before the
             // backtick) and a module-path receiver, so ordinary `mod.method`
             // access is untouched.
             if (methodTok.type == TokenType::LowerIdent &&
