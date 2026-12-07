@@ -496,6 +496,19 @@ auto Evaluator::ensureModuleLoaded(
     if (loaded(canonicalName)) {
         return canonicalName;
     }
+    // A part of a module split over a directory (`Time.Clock` in
+    // time/clock.kex, headed `module Time`) loads with that module, as
+    // `using Time` would: on its own, its calls into the rest of `Time` find
+    // nothing.
+    if (!throughEnclosing) {
+        const auto owner = module::partOwner(canonicalName, resolved->path);
+        if (!owner.empty() && !m_loadingModules.contains(owner) && !loaded(owner)) {
+            ensureModuleLoaded(owner, loc, "");
+            if (loaded(canonicalName)) {
+                return canonicalName;
+            }
+        }
+    }
     if (!m_loadingModules.insert(canonicalName).second) {
         // Already being loaded. For a genuine cycle the name is right and the
         // half-built module is what the caller gets. But a RELATIVE candidate

@@ -84,10 +84,10 @@ describe("Time") do
   end
 
   it("identifies leap years") do
-    assert(Time.leapYear?(2028))
-    assert(Time.leapYear?(2026) == false)
-    assert(Time.leapYear?(2100) == false)
-    assert(Time.leapYear?(2000))
+    assert(Date.leapYear?(2028))
+    assert(Date.leapYear?(2026) == false)
+    assert(Date.leapYear?(2100) == false)
+    assert(Date.leapYear?(2000))
   end
 
   it("renders instants with their offset") do
@@ -135,9 +135,9 @@ describe("Time") do
     assert(DateTime.parse("2026-07-30T14:03:00Z").try.iso == "2026-07-30T14:03:00Z")
     # A bare civil datetime reads as UTC.
     assert(DateTime.parse("2026-07-30T14:03:00").try.iso == "2026-07-30T14:03:00Z")
-    assert(Time.parseOffset("Z").try.wholeSeconds == 0)
-    assert(Time.parseOffset("+02:00").try.wholeSeconds == 7200)
-    assert(Time.parseOffset("-05:30").try.wholeSeconds == -19800)
+    assert(DateTime.parse("2026-07-30T14:03:00Z").try.offset.wholeSeconds == 0)
+    assert(DateTime.parse("2026-07-30T14:03:00+02:00").try.offset.wholeSeconds == 7200)
+    assert(DateTime.parse("2026-07-30T14:03:00-05:30").try.offset.wholeSeconds == -19800)
   end
 
   it("reports a parse failure against the whole input") do
@@ -166,7 +166,7 @@ describe("Time") do
     assert(Date.parse("2026-07").ok? == false)
     assert(Time.parse("14").ok? == false)
     assert(DateTime.parse("2026-07-30 14:03:00").ok? == false)
-    assert(Time.parseOffset("+2").ok? == false)
+    assert(DateTime.parse("2026-07-30T14:03:00+2").ok? == false)
   end
 
   it("describes what went wrong") do
@@ -395,11 +395,11 @@ end
 
 describe("Strict ISO 8601 parsing") do
   it("rejects malformed offsets") do
-    assert(Time.parseOffset("+-02:00").error?)
-    assert(Time.parseOffset("+02:-30").error?)
-    assert(Time.parseOffset("   ").error?)
-    assert(Time.parseOffset("+2:00").error?)
-    assert(Time.parseOffset("-05:30").map { |d| d.wholeSeconds } == Ok(-19800))
+    assert(DateTime.parse("2026-07-30T14:03:00+-02:00").error?)
+    assert(DateTime.parse("2026-07-30T14:03:00+02:-30").error?)
+    assert(DateTime.parse("2026-07-30T14:03:00   ").error?)
+    assert(DateTime.parse("2026-07-30T14:03:00+2:00").error?)
+    assert(DateTime.parse("2026-07-30T14:03:00-05:30").map { |m| m.offset.wholeSeconds } == Ok(-19800))
   end
 
   it("rejects malformed times and dates") do

@@ -388,7 +388,7 @@ make Measure<Quantity.Time> do
     let hours = span / 3600000000000
     let minutes = span.modulo(3600000000000) / 60000000000
     let nanos = span.modulo(60000000000)
-    let fraction = Time.formatFraction(nanos.modulo(1000000000))
+    let fraction = isoFraction(nanos.modulo(1000000000))
     let secondsPart = (nanos == 0) then "" else "${nanos / 1000000000}${fraction}S"
     let hoursPart = hours == 0 then "" else "${hours}H"
     let minutesPart = minutes == 0 then "" else "${minutes}M"
@@ -405,6 +405,16 @@ make Measure<Quantity.Time> do
     # one, and a Float (from a fractional factor, or a Measure built by hand)
     # is rounded to the nearest.
     let nearestNanosecond(total: Number) -> Integer = Kex.Intrinsic.Number.round(total)
+
+    # A fraction of a second as ISO 8601 writes it: 3, 6 or 9 digits,
+    # whichever is the shortest that loses nothing, after a +.+. A fraction
+    # of 0 gives +""+.
+    let isoFraction(nanosecond: Integer) -> String do
+      return "" if nanosecond == 0
+      return "." + "${nanosecond / 1000000}".padLeft(3, "0") if nanosecond.dividesBy?(1000000)
+      return "." + "${nanosecond / 1000}".padLeft(6, "0") if nanosecond.dividesBy?(1000)
+      return "." + "${nanosecond}".padLeft(9, "0")
+    end
   end
 end
 

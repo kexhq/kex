@@ -98,7 +98,7 @@ let parse(text: String) -> Result<DateTime, TimeError> do
   let halves = splitOffset(parts.at(1).or(""))
   let timeResult = Time.parse(halves.at(0).or(""))
   return Error(InvalidFormat(text)) if timeResult.ok? == false
-  let offsetResult = Time.parseOffset(halves.at(1).or(""))
+  let offsetResult = parseOffset(halves.at(1).or(""))
   return Error(InvalidFormat(text)) if offsetResult.ok? == false
   let date = dateResult.try
   let time = timeResult.try
@@ -417,7 +417,7 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   # @example
   #   DateTime.parse("2026-07-30T14:03:00+02:00").try.iso
   #   # => "2026-07-30T14:03:00+02:00"
-  let iso -> String = "${this.date.iso}T${this.time.iso}${Time.formatOffset(this.offset)}"
+  let iso -> String = "${this.date.iso}T${this.time.iso}${formatOffset(this.offset)}"
 
   # Compares two instants by when they happen, so 12:00Z and 14:00+02:00
   # compare +Equal+.
@@ -481,5 +481,36 @@ private do
     let minus = text.split("-")
     return [minus.at(0).or(""), "-${minus.at(1).or("")}"] if minus.count == 2
     return [text, "Z"]
+  end
+
+  # Parses an ISO 8601 zone designator, such as +Z+, +02:00+ or -05:30, into
+  # an offset from UTC. +Z+ and the empty string both mean UTC; otherwise it
+  # is a sign and two-digit hours and minutes, separated by a colon.
+  let parseOffset(text: String) -> Result<Duration, TimeError> do
+    return Ok(Duration.zero()) if text.empty? || text == "Z"
+    # Exactly ±HH:MM: one sign, then the two fields, which +Time.parse+
+    # reads and range-checks as a time of day. Not +text.rest+: on BEAM the
+    # result of +rest+ is not a binary string.
+    let sign = text.at(0).or('+')
+    return Error(InvalidFormat(text)) if sign != '+' && sign != '-'
+    return Error(InvalidFormat(text)) if text.count != 6
+    match Time.parse(text.slice(1, 5)) do
+      Ok(clock) => do
+        return Ok(Duration.utcOffset(0 - clock.hour, 0 - clock.minute)) if sign == '-'
+        return Ok(Duration.utcOffset(clock.hour, clock.minute))
+      end
+      Error(_) => return Error(InvalidFormat(text))
+    end
+  end
+
+  # Formats an offset from UTC as ISO 8601 +±HH:MM+, or +Z+ for UTC.
+  let formatOffset(offset: Duration) -> String do
+    let total = offset.wholeSeconds
+    return "Z" if total == 0
+    let sign = total < 0 then "-" else "+"
+    let magnitude = total < 0 then 0 - total else total
+    let hours = "${magnitude / 3600}".padLeft(2, "0")
+    let minutes = "${magnitude.modulo(3600) / 60}".padLeft(2, "0")
+    return "${sign}${hours}:${minutes}"
   end
 end

@@ -116,6 +116,41 @@ let of(year: Integer, month: Integer, day: Integer) -> Result<Date, TimeError> d
   return Ok(Date { year: year, month: month, day: day })
 end
 
+# Returns +true+ when +year+ is a leap year in the proleptic Gregorian
+# calendar.
+#
+# @param year [Integer] the calendar year
+# @return [Bool] +true+ for a leap year
+#
+# @example
+#   Date.leapYear?(2024)   # => true
+#   Date.leapYear?(1900)   # => false
+#   Date.leapYear?(2000)   # => true
+let leapYear?(year: Integer) -> Bool do
+  return false if !year.dividesBy?(4)
+  return true if !year.dividesBy?(100)
+  return year.dividesBy?(400)
+end
+
+# Returns the number of days in a month of a given year.
+#
+# The year comes first, as in +Date.of(year, month, day)+. A month outside
+# 1 through 12 gives +Error(InvalidDate(year, month, 1))+.
+#
+# @param year [Integer] the calendar year, which decides February's length
+# @param month [Integer] the month, 1 through 12
+# @return [Result<Integer, TimeError>] the number of days, or an
+#   +InvalidDate+ error
+#
+# @example
+#   Date.daysInMonth(2024, 2)   # => Ok(29)
+#   Date.daysInMonth(2023, 2)   # => Ok(28)
+#   Date.daysInMonth(2026, 13)  # => Error(InvalidDate(2026, 13, 1))
+let daysInMonth(year: Integer, month: Integer) -> Result<Integer, TimeError> do
+  return Error(InvalidDate(year, month, 1)) if month < 1 || month > 12
+  return Ok(daysInValidMonth(year, month))
+end
+
 # Returns the date a number of days after 1970-01-01. A negative count
 # gives a date before it.
 #
@@ -150,9 +185,9 @@ let parse(text: String) -> Result<Date, TimeError> do
   # back); exactly two for the month and the day.
   let yearText = parts.at(0).or("")
   return Error(InvalidFormat(text)) if yearText.count < 4
-  let digits = Time.digitsIn(yearText, text).try
-  let month = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
-  let day = Time.fixedDigitsIn(parts.at(2).or(""), 2, text).try
+  let digits = digitsIn(yearText, text).try
+  let month = fixedDigitsIn(parts.at(1).or(""), 2, text).try
+  let day = fixedDigitsIn(parts.at(2).or(""), 2, text).try
   return Date.of(negative then 0 - digits else digits, month, day)
 end
 
@@ -282,12 +317,12 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(2024, 1, 1).try.leapYear?   # => true
   #   Date.of(2026, 1, 1).try.leapYear?   # => false
-  let leapYear? -> Bool = Time.leapYear?(this.year)
+  let leapYear? -> Bool = Date.leapYear?(this.year)
 
   # Returns the number of days in this date's month.
   #
-  # Unlike +Time.daysInMonth+, which takes any two integers, it needs no
-  # +Result+.
+  # Unlike +Date.daysInMonth(year, month)+, which takes any two integers,
+  # it needs no +Result+.
   #
   # @return [Integer] the length of this month
   #
@@ -635,12 +670,12 @@ end
 private do
   # Returns the number of days in a month that is known to be 1 through 12.
   #
-  # Use +Time.daysInMonth+ for a month from outside the program.
+  # Use +Date.daysInMonth+ for a month from outside the program.
   let daysInValidMonth(year: Integer, month: Integer) -> Integer do
     return 31 if month == 1 || month == 3 || month == 5 || month == 7
     return 31 if month == 8 || month == 10 || month == 12
     return 30 if month == 4 || month == 6 || month == 9 || month == 11
-    return 29 if Time.leapYear?(year)
+    return 29 if Date.leapYear?(year)
     return 28
   end
 
@@ -721,5 +756,23 @@ private do
     let month = "${value.month}".padLeft(2, "0")
     let day = "${value.day}".padLeft(2, "0")
     return "${year}-${month}-${day}"
+  end
+
+  # Reads +fragment+ as ASCII digits, with no sign. On failure, the error
+  # names +whole+, the full input: +Date.parse("2026-7-30")+ reports
+  # "2026-7-30", not "7".
+  let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if fragment.empty? || fragment.chars.any? { |c| !c.in?('0'..'9') }
+    match Integer.parse(fragment) do
+      Ok(value) => return Ok(value)
+      Error(_) => return Error(InvalidFormat(whole))
+    end
+  end
+
+  # Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.
+  # ISO 8601 fields have a fixed width: "07", never "7".
+  let fixedDigitsIn(fragment: String, width: Integer, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if fragment.count != width
+    return digitsIn(fragment, whole)
   end
 end

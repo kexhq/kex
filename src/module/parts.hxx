@@ -18,4 +18,9 @@ auto moduleParts(const std::string& moduleName, const std::string& path)
 auto partModuleNames(const std::string& moduleName, const std::string& path)
     -> std::vector<std::string>;
 
+// The module whose part `path` is, when `moduleName` was found in a part
+// rather than a file of its own: `Time` for `Time.Clock` in time/clock.kex,
+// which is headed `module Time`. Empty otherwise.
+auto partOwner(const std::string& moduleName, const std::string& path) -> std::string;
+
 } // namespace kex::module

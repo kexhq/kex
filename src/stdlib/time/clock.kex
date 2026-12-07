@@ -1,0 +1,49 @@
+module Time
+
+using DateTime, only: [DateTime]
+
+# The clock, which every function that needs the current instant reads.
+#
+# +Time.now+, +Date.today+ and +DateTime.utcNow+ all read it, so replacing
+# it changes what all of them see. The replacement applies to a block: it
+# reaches every call made inside the block and every process started there,
+# it can be nested, and it ends with the block. That makes code that calls
+# +Date.today()+ testable:
+#
+#   with Time.Clock = Mock.Clock { at: DateTime.parse("2026-07-30T14:03:00Z").try } do
+#     Date.today().iso   # always "2026-07-30"
+#   end
+#
+# +now+ is its only function. The instant it returns carries the local
+# offset, so it also says which zone the machine is in. +Mock.Clock+ is a
+# ready-made replacement, and any record that implements +now+ can be one.
+capability Clock do
+  # Returns the current instant, with this machine's current UTC offset.
+  #
+  # @return [DateTime] the current instant
+  foul now() -> DateTime do
+    return momentAt(Kex.Intrinsic.Time.nowNanos())
+  end
+end
+
+private do
+  # Returns the instant +nanos+ nanoseconds after the Unix epoch, with the
+  # offset this machine's zone has at that instant.
+  #
+  # It is +foul+ because the machine's zone is outside the program.
+  #
+  # An offset with seconds, such as a zone's local mean time before it
+  # adopted standard time (-04:56:02), is cut to whole minutes: ISO 8601
+  # cannot write the seconds, and an instant rendered at one offset but
+  # written with another would name a different moment.
+  foul momentAt(nanos: Integer) -> DateTime do
+    let epochSeconds = nanos.div(1000000000)
+    let zone = Kex.Intrinsic.Time.localOffset(epochSeconds)
+    let minutes = zone < 0 then 0 - (0 - zone) / 60 else zone / 60
+    let offset = (minutes * 60).second
+    let moment = DateTime.fromEpochSeconds(epochSeconds, offset)
+    let clock = moment.time
+    let time = Time { hour: clock.hour, minute: clock.minute, second: clock.second, nanosecond: nanos - epochSeconds * 1000000000 }
+    return DateTime { date: moment.date, time: time, offset: offset }
+  end
+end

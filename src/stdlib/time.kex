@@ -39,8 +39,8 @@ using Errorable
 #
 # +Date+ and +Weekday+ are in date.kex, +DateTime+ in date_time.kex, +Period+
 # in period.kex, +Duration+'s functions in duration.kex and pattern
-# formatting in date_format.kex. This file has +Time+, the clock and
-# +TimeError+, with the ISO 8601 offset and field readers the others use.
+# formatting in date_format.kex. This file has +Time+ and +TimeError+; the
+# clock, +Time.Clock+, is in time/clock.kex.
 
 # The error for a date or time field out of range, or for text that is not
 # a date or time.
@@ -153,11 +153,11 @@ end
 let parse(text: String) -> Result<Time, TimeError> do
   let parts = text.split(":")
   return Error(InvalidFormat(text)) if parts.count < 2 || parts.count > 3
-  let hour = Time.fixedDigitsIn(parts.at(0).or(""), 2, text).try
-  let minute = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
+  let hour = fixedDigitsIn(parts.at(0).or(""), 2, text).try
+  let minute = fixedDigitsIn(parts.at(1).or(""), 2, text).try
   let secondParts = parts.at(2).or("00").split(".")
   return Error(InvalidFormat(text)) if secondParts.count > 2
-  let second = Time.fixedDigitsIn(secondParts.at(0).or(""), 2, text).try
+  let second = fixedDigitsIn(secondParts.at(0).or(""), 2, text).try
   let fraction = secondParts.at(1)
   let nanosecond = fraction.set? then parseFraction(fraction.or(""), text).try else 0
   return Time.of(hour, minute, second, nanosecond)
@@ -185,151 +185,6 @@ end
 foul utcNow() -> Time do
   let moment = DateTime.utcNow()
   return moment.time
-end
-
-# Parses an ISO 8601 zone designator, such as +Z+, +02:00+ or -05:30, into
-# an offset from UTC.
-#
-# +Z+ and the empty string both mean UTC. Otherwise the text must be a sign
-# and two-digit hours and minutes, separated by a colon.
-#
-# @param text [String] the zone designator
-# @return [Result<Duration, TimeError>] the offset, or an +InvalidFormat+
-#   error
-#
-# @example
-#   Time.parseOffset("+02:00").map { |d| d.wholeSeconds }   # => Ok(7200)
-#   Time.parseOffset("-05:30").map { |d| d.wholeSeconds }   # => Ok(-19800)
-#   Time.parseOffset("Z").map { |d| d.wholeSeconds }        # => Ok(0)
-let parseOffset(text: String) -> Result<Duration, TimeError> do
-  return Ok(Duration.zero()) if text.empty? || text == "Z"
-  # Exactly ±HH:MM: one sign, then the two fields. Not `text.rest`: on BEAM
-  # the result of `rest` is not a binary string.
-  let sign = text.at(0).or('+')
-  return Error(InvalidFormat(text)) if sign != '+' && sign != '-'
-  return Error(InvalidFormat(text)) if text.count != 6 || text.at(3) != Just(':')
-  let hours = Time.fixedDigitsIn(text.slice(1, 2), 2, text).try
-  let minutes = Time.fixedDigitsIn(text.slice(4, 2), 2, text).try
-  return Error(InvalidFormat(text)) if hours > 23 || minutes > 59
-  return Ok(Duration.utcOffset(0 - hours, 0 - minutes)) if sign == '-'
-  return Ok(Duration.utcOffset(hours, minutes))
-end
-
-# The clock, which every function that needs the current instant reads.
-#
-# +Time.now+, +Date.today+ and +DateTime.utcNow+ all read it, so replacing
-# it changes what all of them see. The replacement applies to a block: it
-# reaches every call made inside the block and every process started there,
-# it can be nested, and it ends with the block. That makes code that calls
-# +Date.today()+ testable:
-#
-#   with Time.Clock = Mock.Clock { at: DateTime.parse("2026-07-30T14:03:00Z").try } do
-#     Date.today().iso   # always "2026-07-30"
-#   end
-#
-# +now+ is its only function. The instant it returns carries the local
-# offset, so it also says which zone the machine is in. +Mock.Clock+ is a
-# ready-made replacement, and any record that implements +now+ can be one.
-capability Clock do
-  # Returns the current instant, with this machine's current UTC offset.
-  #
-  # @return [DateTime] the current instant
-  foul now() -> DateTime do
-    return Time.momentAt(Kex.Intrinsic.Time.nowNanos())
-  end
-end
-
-# Returns the instant +nanos+ nanoseconds after the Unix epoch, with the
-# offset this machine's zone has at that instant.
-#
-# It is +foul+ because the machine's zone is outside the program.
-#
-# An offset with seconds, such as a zone's local mean time before it
-# adopted standard time (-04:56:02), is cut to whole minutes: ISO 8601
-# cannot write the seconds, and an instant rendered at one offset but
-# written with another would name a different moment.
-#
-# @param nanos [Integer] nanoseconds since the Unix epoch
-# @return [DateTime] that instant, in the local zone
-foul momentAt(nanos: Integer) -> DateTime do
-  let epochSeconds = nanos.div(1000000000)
-  let zone = Kex.Intrinsic.Time.localOffset(epochSeconds)
-  let minutes = zone < 0 then 0 - (0 - zone) / 60 else zone / 60
-  let offset = (minutes * 60).second
-  let moment = DateTime.fromEpochSeconds(epochSeconds, offset)
-  let time = Time.fromSecondsSinceMidnight(moment.time.secondsSinceMidnight, nanos - epochSeconds * 1000000000)
-  return DateTime { date: moment.date, time: time, offset: offset }
-end
-
-# Returns +true+ when +year+ is a leap year in the proleptic Gregorian
-# calendar.
-#
-# @param year [Integer] the calendar year
-# @return [Bool] +true+ for a leap year
-#
-# @example
-#   Time.leapYear?(2024)   # => true
-#   Time.leapYear?(1900)   # => false
-#   Time.leapYear?(2000)   # => true
-let leapYear?(year: Integer) -> Bool do
-  return false if !year.dividesBy?(4)
-  return true if !year.dividesBy?(100)
-  return year.dividesBy?(400)
-end
-
-# Returns the number of days in a month of a given year.
-#
-# The year comes first, as in +Date.of(year, month, day)+. A month outside
-# 1 through 12 gives +Error(InvalidDate(year, month, 1))+.
-#
-# @param year [Integer] the calendar year, which decides February's length
-# @param month [Integer] the month, 1 through 12
-# @return [Result<Integer, TimeError>] the number of days, or an
-#   +InvalidDate+ error
-#
-# @example
-#   Time.daysInMonth(2024, 2)   # => Ok(29)
-#   Time.daysInMonth(2023, 2)   # => Ok(28)
-#   Time.daysInMonth(2026, 13)  # => Error(InvalidDate(2026, 13, 1))
-let daysInMonth(year: Integer, month: Integer) -> Result<Integer, TimeError> do
-  return Error(InvalidDate(year, month, 1)) if month < 1 || month > 12
-  return Ok(Date { year: year, month: month, day: 1 }.daysInMonth)
-end
-
-# Formats a fraction of a second for ISO 8601 output: 3, 6 or 9 digits,
-# whichever is the shortest that loses nothing, with a leading +.+. A
-# fraction of 0 gives +""+, so +14:03:00+ has no fraction.
-let formatFraction(nanosecond: Integer) -> String do
-  return "" if nanosecond == 0
-  return ".${padTo(nanosecond / 1000000, 3)}" if nanosecond.dividesBy?(1000000)
-  return ".${padTo(nanosecond / 1000, 6)}" if nanosecond.dividesBy?(1000)
-  return ".${padTo(nanosecond, 9)}"
-end
-
-# Formats an offset from UTC as ISO 8601 +±HH:MM+, or +Z+ for UTC.
-let formatOffset(offset: Duration) -> String do
-  let total = offset.wholeSeconds
-  return "Z" if total == 0
-  let sign = total < 0 then "-" else "+"
-  let magnitude = total < 0 then 0 - total else total
-  return "${sign}${pad2(magnitude / 3600)}:${pad2(magnitude.modulo(3600) / 60)}"
-end
-
-# Reads +fragment+ as ASCII digits. On failure, the error names +whole+,
-# the full input: +Time.parse("2:03 pm")+ should report "2:03 pm", not
-# "03 pm".
-let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
-  match digitsToInteger(fragment) do
-    Ok(value) => return Ok(value)
-    Error(_) => return Error(InvalidFormat(whole))
-  end
-end
-
-# Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.
-# ISO 8601 fields have a fixed width: "14", never "2".
-let fixedDigitsIn(fragment: String, width: Integer, whole: String) -> Result<Integer, TimeError> do
-  return Error(InvalidFormat(whole)) if fragment.count != width
-  return Time.digitsIn(fragment, whole)
 end
 
 make Time, implement: Inspectable, Showable, Comparable do
@@ -477,9 +332,7 @@ make Time, implement: Inspectable, Showable, Comparable do
     return Greater if this.nanosecond > other.nanosecond
     return Equal
   end
-
 end
-
 
 make TimeError, implement: Showable, Errorable do
   # Returns the error as a sentence for a person to read. It is the
@@ -532,13 +385,40 @@ make Time do
 end
 
 private do
-  let formatTime(value: Time) -> String = "${pad2(value.hour)}:${pad2(value.minute)}:${pad2(value.second)}${Time.formatFraction(value.nanosecond)}"
+  let formatTime(value: Time) -> String = "${pad2(value.hour)}:${pad2(value.minute)}:${pad2(value.second)}${formatFraction(value.nanosecond)}"
 
   let pad2(value: Integer) -> String = padTo(value, 2)
+
+  # Formats a fraction of a second for ISO 8601 output: 3, 6 or 9 digits,
+  # whichever is the shortest that loses nothing, with a leading +.+. A
+  # fraction of 0 gives +""+, so +14:03:00+ has no fraction.
+  let formatFraction(nanosecond: Integer) -> String do
+    return "" if nanosecond == 0
+    return ".${padTo(nanosecond / 1000000, 3)}" if nanosecond.dividesBy?(1000000)
+    return ".${padTo(nanosecond / 1000, 6)}" if nanosecond.dividesBy?(1000)
+    return ".${padTo(nanosecond, 9)}"
+  end
 
   # Pads +value+ with leading zeros to +width+ digits. A wider value is left
   # as it is, not cut.
   let padTo(value: Integer, width: Integer) -> String = "${value}".padLeft(width, "0")
+
+  # Reads +fragment+ as ASCII digits. On failure, the error names +whole+,
+  # the full input: +Time.parse("2:03 pm")+ should report "2:03 pm", not
+  # "03 pm".
+  let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
+    match digitsToInteger(fragment) do
+      Ok(value) => return Ok(value)
+      Error(_) => return Error(InvalidFormat(whole))
+    end
+  end
+
+  # Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.
+  # ISO 8601 fields have a fixed width: "14", never "2".
+  let fixedDigitsIn(fragment: String, width: Integer, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if fragment.count != width
+    return digitsIn(fragment, whole)
+  end
 
   # Reads text of ASCII digits only. Unlike +Integer.parse+, it rejects a
   # sign, which has no place inside an ISO 8601 field.
@@ -554,6 +434,6 @@ private do
   # Empty text, or more than nine digits, is an +InvalidFormat+ error.
   let parseFraction(text: String, whole: String) -> Result<Integer, TimeError> do
     return Error(InvalidFormat(whole)) if text.empty? || text.count > 9
-    return Time.digitsIn(text.padRight(9, "0"), whole)
+    return digitsIn(text.padRight(9, "0"), whole)
   end
 end

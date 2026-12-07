@@ -185,26 +185,26 @@ line "#"
 line "# seed: #{SEED}, cases per section: #{CASES}"
 line
 
-describe "Time.leapYear? (vs Ruby)" do
+describe "Date.leapYear? (vs Ruby)" do
   it "agrees on century and ordinary years" do
     [1600, 1700, 1800, 1900, 2000, 2024, 2025, 2026, 2028, 2100, 2400].each do |year|
-      assert_eq("Time.leapYear?(#{year})", CalendarRef.leap_year?(year))
+      assert_eq("Date.leapYear?(#{year})", CalendarRef.leap_year?(year))
     end
   end
 
   it "agrees on random years" do
     CASES.times do
       year = RNG.rand(YEAR_RANGE)
-      assert_eq("Time.leapYear?(#{year})", CalendarRef.leap_year?(year))
+      assert_eq("Date.leapYear?(#{year})", CalendarRef.leap_year?(year))
     end
   end
 end
 
-describe "Time.daysInMonth (vs Ruby)" do
+describe "Date.daysInMonth (vs Ruby)" do
   it "agrees on every month of a leap and a common year" do
     [2026, 2028].each do |year|
       (1..12).each do |month|
-        assert_eq("Time.daysInMonth(#{year}, #{month}).try",
+        assert_eq("Date.daysInMonth(#{year}, #{month}).try",
                   CalendarRef.days_in_month(year, month))
       end
     end
@@ -214,7 +214,7 @@ describe "Time.daysInMonth (vs Ruby)" do
     # The trap this replaced: month-first arguments used to fall through to a
     # plausible-looking 28.
     [[1, 2026], [2026, 0], [2026, 13], [2026, -1], [0, 0]].each do |year, month|
-      assert_eq("Time.daysInMonth(#{year}, #{month}).ok?", (1..12).cover?(month))
+      assert_eq("Date.daysInMonth(#{year}, #{month}).ok?", (1..12).cover?(month))
     end
   end
 
@@ -222,7 +222,7 @@ describe "Time.daysInMonth (vs Ruby)" do
     CASES.times do
       year = RNG.rand(YEAR_RANGE)
       month = RNG.rand(1..12)
-      assert_eq("Time.daysInMonth(#{year}, #{month}).try",
+      assert_eq("Date.daysInMonth(#{year}, #{month}).try",
                 CalendarRef.days_in_month(year, month))
     end
   end

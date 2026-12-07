@@ -54,6 +54,14 @@ auto moduleParts(const std::string& moduleName, const std::string& path)
     return parts;
 }
 
+auto partOwner(const std::string& moduleName, const std::string& path) -> std::string {
+    auto owner = headerModuleOf(path);
+    if (owner.empty() || !moduleName.starts_with(owner + ".")) {
+        return {};
+    }
+    return owner;
+}
+
 auto partModuleNames(const std::string& moduleName, const std::string& path)
     -> std::vector<std::string> {
     std::vector<std::string> names;
