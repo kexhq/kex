@@ -279,14 +279,25 @@ bool g_memoizeDependencyExpansion = false;
 static std::unordered_map<std::string, ExpandedDependency> g_expandedDependencies;
 
 // Whether the prelude imports `module` into every program: its interface is
-// already known, so its source is never merged in.
+// already known, so its source is never merged in. So is a declaration of
+// one (`NumberFormat.PatternError`), which is no module of its own: the
+// resolver would otherwise fall back to its first segment and merge in
+// whatever `number_format.kex` a source root holds.
 auto isAutomaticImport(
     const kex::semantic::ImportedInterfaces* interfaces, const std::string& module) -> bool {
     if (!interfaces) {
         return false;
     }
     const auto imported = interfaces->modules.find(module);
-    return imported != interfaces->modules.end() && imported->second.automaticImport;
+    if (imported != interfaces->modules.end()) {
+        return imported->second.automaticImport;
+    }
+    const auto dot = module.rfind('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    const auto owner = interfaces->modules.find(module.substr(0, dot));
+    return owner != interfaces->modules.end() && owner->second.automaticImport;
 }
 
 // The modules `program` names — through `using` or a qualified reference —
