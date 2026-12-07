@@ -1,0 +1,12 @@
+spec/error_loop_with_break_is_void.kex:7:24: [KEXET-0001]: Error, type mismatch: expected Integer, got Void
+  |
+7 |   let count: Integer = loop do |i|
+  |              -------   ^^^^^^^^^^^ this has type Void
+  |              |
+  |              expected because of this annotation
+spec/error_loop_with_break_is_void.kex:10:3: [KEXET-0491]: Error, `printLine` expects argument 1 to be FileHandle<A, CanWrite>, but got Void
+
+printLine : FileHandle<A, CanWrite> -> Showable -> Void
+   |
+10 |   loop do |i|
+   |   ^^^^ this has type Void
