@@ -1,0 +1,28 @@
+# kex: check-only
+# With no declared result, an early `return` answers the call as the last
+# value does, so the two join. `return false` beside `return Error(…)` typed
+# the function as a Result alone. Passed to a Stream's `filter`, a function
+# is checked against the Bool test it must be, as it is for a list's: the
+# capture got no type from the Stream's `filter`, so `--check` and the walker
+# let it through while BEAM refused it.
+let isPrime?(n: Int) do
+  if n < 2
+    return false
+  end
+  return Error((2..n - 1).all? { |d| !n.dividesBy?(d) })
+end
+
+let half(n: Int) do
+  return 0 if n < 2
+  "big"
+end
+
+let label(n: Int) = "n${n}"
+
+main do
+  let primes = Stream.from(2) { |n| n + 1 }.filter(~isPrime?)
+  IO.printLine(primes.take(10))
+  let small: Integer = half(3)
+  IO.printLine(small)
+  IO.printLine(Stream.from(1) { |n| n + 1 }.filter(~label).take(2))
+end

@@ -574,6 +574,13 @@ private:
         -> void;
     // Whether a free function of the program named `name` is in reach here.
     auto bareFunctionReachable(const std::string& name) const -> bool;
+    // The result of a body with no declared result: its last value joined
+    // with what each early `return` of it (`returns`) leaves with, as the
+    // branches of an `if` are joined.
+    auto joinedReturns(
+        const TypePtr& bodyType,
+        const std::vector<ast::ExprPtr>& body,
+        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr;
     // The result a body with no declared result gets from its failing
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
     // a refusal. A function's (`isFunction`) refuses its `return`s and a mix
@@ -603,6 +610,7 @@ private:
     // function: a trait's required or default method, or a record field.
     auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
+    auto declaredWithoutConstructors(const std::string& name) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
     // Reports a bare type name that names only `unreached` (imported types
     // out of reach, unreachedImportedTypes); whether there were any.
@@ -889,6 +897,11 @@ private:
     // receiver functions for bare names, qualified module exports for
     // `Module.name`, and automatic-import module exports otherwise.
     auto importedCandidateSignatures(const std::string& name) const -> std::vector<Signature>;
+    // The ones a block or a function passed to the call is typed from: those
+    // of the type the dot call goes through (`receiver`) too, as the call
+    // itself is matched against them.
+    auto importedHintSignatures(const std::string& name, const TypePtr& receiver) const
+        -> std::vector<Signature>;
     // The same, as the imported functions that carry them; `receiver`, the
     // checked type of the value a dot call or an operator goes through.
     auto importedCandidates(const std::string& name, const TypePtr& receiver = nullptr) const

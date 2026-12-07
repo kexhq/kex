@@ -58,7 +58,8 @@ auto TypeChecker::resolveBlockHints(
     if (skippedTo) {
         skippedTo->clear();
     }
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !nonBlockArgTypes.empty() ? nonBlockArgTypes.front() : nullptr);
     // A `using` brings a module's functions in for a bare call as well as a
     // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
     // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
@@ -151,14 +152,18 @@ auto TypeChecker::resolveBlockHints(
             });
         }
 
-        auto applySubst = [&](const TypePtr& t) -> TypePtr {
+        // Inside the parameter too: Map's `filterMap` takes `(A, B) -> C?`,
+        // and its block's `|k, v|` stayed `A` and `B`, so anything it
+        // answered fitted (`k else None` passed for an Optional).
+        std::function<TypePtr(const TypePtr&)> applySubst = [&](const TypePtr& t) -> TypePtr {
             if (auto* tv = std::get_if<TypeVar>(&t->kind)) {
                 auto it2 = sub.find(tv->id);
                 if (it2 != sub.end()) {
                     return it2->second;
                 }
+                return t;
             }
-            return t;
+            return mapTypeChildren(t, applySubst);
         };
 
         std::vector<TypePtr> hints;
@@ -351,7 +356,8 @@ auto TypeChecker::resolveArgHints(
     const std::vector<TypePtr>& argTypes,
     size_t slArgIdx,
     bool isMethodCall) -> std::vector<TypePtr> {
-    auto imported = importedCandidateSignatures(name);
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {
@@ -397,14 +403,18 @@ auto TypeChecker::resolveArgHints(
             }
         }
 
-        auto applySubst = [&](const TypePtr& t) -> TypePtr {
+        // Inside the parameter too: Map's `filterMap` takes `(A, B) -> C?`,
+        // and its block's `|k, v|` stayed `A` and `B`, so anything it
+        // answered fitted (`k else None` passed for an Optional).
+        std::function<TypePtr(const TypePtr&)> applySubst = [&](const TypePtr& t) -> TypePtr {
             if (auto* tv = std::get_if<TypeVar>(&t->kind)) {
                 auto it2 = sub.find(tv->id);
                 if (it2 != sub.end()) {
                     return it2->second;
                 }
+                return t;
             }
-            return t;
+            return mapTypeChildren(t, applySubst);
         };
 
         std::vector<TypePtr> hints;
@@ -4744,6 +4754,21 @@ auto TypeChecker::inferBinaryOp(
                     {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
                 return Type::unknown();
             }
+            // Nor does a Bool, Atom or Void add: `false + true` was typed as
+            // a Bool, and both backends failed to add them.
+            if (const auto nonNumber =
+                    [&](const TypePtr& t) {
+                        return std::holds_alternative<PrimitiveType>(t->kind) &&
+                               !isNumericType(t) && !isChar(t);
+                    };
+                nonNumber(lhs) || nonNumber(rhs)) {
+                error(
+                    diag::Code::ArithmeticRequiresNumbers, loc,
+                    {{"op", std::string(tokenTypeName(op))},
+                     {"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)}});
+                return Type::unknown();
+            }
             if (!argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
                 error(
                     diag::Code::PlusOperandsDiffer, loc,
@@ -4849,8 +4874,35 @@ auto TypeChecker::inferBinaryOp(
                 // Two values of unrelated types have no order: `i > "kex"` was
                 // accepted and failed on both backends with the message
                 // reported here (found by `make fuzz-metamorphic`).
-                if (!containsOpenType(lhs) && !containsOpenType(rhs) &&
-                    !argMatchesParam(lhs, rhs) && !argMatchesParam(rhs, lhs)) {
+                // Each member of a union is compared on its own: an element
+                // of `[1, 2, "kex"]` against `1` fitted, as one of its
+                // members is an Integer, and the String failed the
+                // comparison on both backends.
+                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
+                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
+                           argMatchesParam(right, left);
+                };
+                const auto membersOf = [](const TypePtr& type) {
+                    const auto* members = std::get_if<UnionType>(&type->kind);
+                    return members ? members->members : std::vector<TypePtr>{type};
+                };
+                const bool unrelated = [&] {
+                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
+                        return false;
+                    }
+                    if (!comparable(lhs, rhs)) {
+                        return true;
+                    }
+                    for (const auto& left : membersOf(lhs)) {
+                        for (const auto& right : membersOf(rhs)) {
+                            if (!comparable(left, right)) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }();
+                if (unrelated) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
@@ -5631,6 +5683,30 @@ auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitNa
 
 namespace {
 
+// Whether a trait's requirements use its type anywhere but as the receiver:
+// Monoid's `combine :> This -> This` takes two values of it and `identity`
+// answers one, so a union whose members each implement the trait does not
+// (`[1, "a"]` combined an Integer with a String). Showable's `showValue`
+// takes one value only, and a union of Showables shows each one.
+auto needsOneType(const TraitDef& trait) -> bool {
+    std::function<bool(const TypePtr&)> mentions = [&](const TypePtr& type) {
+        if (!type) {
+            return false;
+        }
+        if (isThisPlaceholder(type)) {
+            return true;
+        }
+        bool found = false;
+        forEachTypeChild(type, [&](const TypePtr& child) { found = found || mentions(child); });
+        return found;
+    };
+    return std::any_of(
+        trait.requiredMethods.begin(), trait.requiredMethods.end(), [&](const Signature& sig) {
+            return mentions(sig.result) ||
+                   std::any_of(sig.params.begin(), sig.params.end(), mentions);
+        });
+}
+
 // An integer literal, or one negated: what a float target takes as a float.
 auto integerLiteralOf(const ast::Expr& value) -> const ast::Expr* {
     if (std::holds_alternative<ast::IntLiteral>(value.kind)) {
@@ -5728,6 +5804,14 @@ auto TypeChecker::literalCoercesTo(const ast::Expr& value, const TypePtr& target
         const auto* written = std::get_if<ast::ListExpr>(&value.kind);
         if (!written || written->rest || written->elements.empty()) {
             return false;
+        }
+        // Not one element at a time into a bound that needs one type: `[1,
+        // "a"]` as an `A is Monoid` list has an Integer and a String, each a
+        // Monoid, and no one `A` to combine them as.
+        if (const auto* bound = std::get_if<ConstrainedType>(&resolve(list->element)->kind)) {
+            if (const auto* trait = m_traits.get(bound->traitName); trait && needsOneType(*trait)) {
+                return false;
+            }
         }
         // Every element coerces, or already is the element type: `[1, 2.5]`
         // as a `[Float]` has one of each.
@@ -5935,6 +6019,15 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     }
     // A union can flow to an expected type only when every possible member
     // can. This is the directional dual of the expected-union rule below.
+    // A bound whose trait needs one type (`A is Monoid`) is not met by a
+    // union of its implementers: `A.identity` and `combine` have no one type
+    // to dispatch on.
+    if (const auto* bound = std::get_if<ConstrainedType>(&paramType->kind);
+        bound && std::holds_alternative<UnionType>(argType->kind)) {
+        if (const auto* trait = m_traits.get(bound->traitName); trait && needsOneType(*trait)) {
+            return false;
+        }
+    }
     if (auto* unionType = std::get_if<UnionType>(&argType->kind)) {
         for (const auto& member : unionType->members) {
             if (!argMatchesParam(member, paramType)) {
@@ -6384,6 +6477,20 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
     };
     const auto [wantedParams, wanted] = flatten(expected);
     const auto [givenParams, produced] = flatten(given);
+    // A block spreading a tuple over its parameters (`{ |a, b| … }` for one
+    // `(A, B)`) takes one element as a whole, which is the shape it reaches
+    // here as: the whole tuple first, then the rest of its elements
+    // (argMatchesParam's destructuring block). It answers the element as
+    // any other block does: `Stream.from((0, 1)) { |a, b| (b, a + b, 0) }`
+    // went unchecked and failed at run time.
+    const bool spreads = [&] {
+        const auto* function = std::get_if<FuncType>(&resolve(given)->kind);
+        if (wantedParams != 1 || givenParams < 2 || !function || function->params.empty()) {
+            return false;
+        }
+        const auto* tuple = std::get_if<TupleType>(&resolve(function->params.front())->kind);
+        return tuple && tuple->elements.size() == givenParams;
+    }();
     // A result still open (a letter this call did not fix, an unknown, a
     // bound), or one nothing reads, says nothing yet.
     const auto open = [&](const TypePtr& type) {
@@ -6392,8 +6499,8 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
         }
         return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
     };
-    if (wantedParams != givenParams || !wanted || !produced || open(wanted) || open(produced) ||
-        isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
+    if ((wantedParams != givenParams && !spreads) || !wanted || !produced || open(wanted) ||
+        open(produced) || isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
         argMatchesParam(produced, wanted)) {
         return std::nullopt;
     }
@@ -11826,6 +11933,21 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
         return Type::voidType(); // a branch without a value: the conditional has none
     }
     return unionOf(a, b);
+}
+
+auto TypeChecker::joinedReturns(
+    const TypePtr& bodyType,
+    const std::vector<ast::ExprPtr>& body,
+    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr {
+    const ast::Expr* last = body.empty() ? nullptr : body.back().get();
+    auto joined = bodyType;
+    for (const auto& [returned, type] : returns) {
+        // A `return` ending the body is its last value already.
+        if (returned != last && type) {
+            joined = joinBranchType(joined, type);
+        }
+    }
+    return joined;
 }
 
 auto TypeChecker::branchCheckTarget(const TypePtr& expected) const -> TypePtr {

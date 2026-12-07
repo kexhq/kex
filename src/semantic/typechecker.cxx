@@ -2654,9 +2654,12 @@ auto TypeChecker::constructorResultType(
     // `WriteFailed(reason)` and FS's `WriteFailed(path, reason)`): the one
     // found by name alone, but taking another number of values, is not the
     // one meant. Left to the imported-constructor lookup, which matches the
-    // count.
+    // count. One this program declares is always the one meant: a local
+    // `Done(String)` called as `Done()` went to the prelude's nullary
+    // `Done` and was never held to its one value.
     if (found && scope.empty() && found->payloadTypes.size() != argTypes.size() &&
-        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name)) {
+        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name) &&
+        !found->declaredHere) {
         return nullptr;
     }
     if (!found) {
@@ -4130,14 +4133,19 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
         // The trait's parameters as this claim fills them, read with the
         // target's letters: `make [X], implement: Enumerable<X>` makes the
-        // defaults' `T` this list's `X`.
-        auto letters = targetVars;
+        // defaults' `T` this list's `X`. Only those: a default's other letters
+        // are its own, whatever the target names its letters. Read with the
+        // target's, `groupBy(f: T -> K)` on `make Map<K, V>` took the map's
+        // key for the group key, and `scores.groupBy { |k, v| v < 2 }` was
+        // refused for not answering a String.
+        std::unordered_map<std::string, TypePtr> letters;
         if (const auto* trait = m_traits.get(traitIdentity);
             trait && claim < def.implementArgs.size()) {
             const auto& args = def.implementArgs[claim];
+            auto written = targetVars;
             for (std::size_t i = 0; i < args.size() && i < trait->paramNames.size(); ++i) {
                 if (args[i]) {
-                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], letters);
+                    letters[trait->paramNames[i]] = resolveTypeExpr(*args[i], written);
                 }
             }
         }
@@ -6214,8 +6222,9 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // Bool, a number, a list, a record — can't match an ADT's
         // constructor. `match FS.File.writeBytes(...)` (a Bool) with `Ok`
         // and `Error` arms compiled and died with "no matching clause".
-        // Anything still open (a type variable, a union, a trait, unknown)
-        // is left alone.
+        // So can an opaque type a library declares without a body
+        // (`type UnixConnection`): a handle, never a Result. Anything still
+        // open (a type variable, a union, a trait, unknown) is left alone.
         const auto owner = m_adtOfConstructor.find(ctorName);
         if (owner == m_adtOfConstructor.end() || !expected) {
             return;
@@ -6229,7 +6238,8 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             std::holds_alternative<FuncType>(kind) || std::holds_alternative<TupleType>(kind) ||
             std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
             std::holds_alternative<RecordType>(kind) ||
-            (named && named->typeArgs.empty() && m_recordFields.count(named->name));
+            (named && named->typeArgs.empty() && m_recordFields.count(named->name)) ||
+            (named && declaredWithoutConstructors(named->name));
         if (!closed) {
             return;
         }
@@ -7562,6 +7572,12 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         const auto outerBodyTypeVars = std::exchange(m_bodyTypeVars, genericVars);
         auto bodyType = inferBody(clause.body, expectsResult ? effectiveReturnType : nullptr);
         m_bodyTypeVars = outerBodyTypeVars;
+        // With no declared result, an early `return` answers the call as the
+        // last value does: `return false` beside `return Error(…)` made the
+        // function a Result, and `filter(~isPrime?)` passed it as a Bool.
+        if (!effectiveReturnType) {
+            bodyType = joinedReturns(bodyType, clause.body, clauseReturns);
+        }
         // A body ending in one of them gives that variable, not the declared
         // result: `-> Integer = a` for `a: A`, `-> A = b` for `b: B`.
         if (const auto produced = typeVariableId(resolve(bodyType));
@@ -8899,6 +8915,19 @@ auto TypeChecker::importedCandidateSignatures(const std::string& name) const
     -> std::vector<Signature> {
     std::vector<Signature> result;
     for (const auto* function : importedCandidates(name)) {
+        result.push_back(function->signature);
+    }
+    return result;
+}
+
+auto TypeChecker::importedHintSignatures(const std::string& name, const TypePtr& receiver) const
+    -> std::vector<Signature> {
+    // Through a receiver, a function of a module no `using` brings in is
+    // reached by a value of that module's type (`s.filter` on a Stream).
+    // Left out, `s.filter(~isPrime?)` got no hint, the capture went untyped,
+    // and any function passed.
+    std::vector<Signature> result;
+    for (const auto* function : importedCandidates(name, receiver)) {
         result.push_back(function->signature);
     }
     return result;
@@ -11816,7 +11845,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
                              ? arguments[index]
                              : resolveTypeExpr(**param.type, genericVars));
     }
-    checked.type = resolvedThroughout(inferBody(clause.body));
+    checked.type = resolvedThroughout(joinedReturns(inferBody(clause.body), clause.body, returns));
     popScope();
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());
@@ -12158,6 +12187,18 @@ auto TypeChecker::answerThroughTypeDispatcher(const ast::Expr& expr, const ast::
 } // namespace kex::semantic
 
 namespace kex::semantic {
+
+// A nominal type declared with no constructors of its own: an opaque library
+// handle (`type UnixConnection`), not an alias, a trait, a distinct type, a
+// record or an ADT, so no constructor pattern can match its values.
+auto TypeChecker::declaredWithoutConstructors(const std::string& name) const -> bool {
+    if (m_traits.lookup(name) || m_typeAliases.count(name) || m_distinctTypes.count(name) ||
+        m_adtVariants.count(name) || m_recordFields.count(name)) {
+        return false;
+    }
+    return m_declaredTypeNames.count(name) ||
+           (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
+}
 
 auto TypeChecker::servingSlotWaits(const TypePtr& receiver, const std::string& name) const
     -> std::optional<bool> {

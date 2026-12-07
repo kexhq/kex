@@ -29,6 +29,11 @@ main(Arguments) ->
     of
         _ -> halt(0)
     catch
+        %% A `.try` failure nothing rescued, said as the walker says it.
+        throw:{kex_try_error, E} ->
+            io:format(standard_error, "Error: .try failed with no rescue handler: ~ts~n",
+                      [kex_io:to_string(E)]),
+            halt(1);
         _:Reason when is_binary(Reason); is_list(Reason) ->
             io:format(standard_error, "Internal error: ~ts~n", [Reason]),
             halt(1);
