@@ -75,8 +75,8 @@ IO.printLine(Type.of(42).name)
 IO.printLine(opaque(Type.of("x")).name)
 
 # The same collision on a prelude record reached through a Result: a
-# PatternError's `message` field shares its name with ParseError's `message`
-# function.
+# NumberFormat.PatternError's `message` field shares its name with
+# ParseError's `message` function.
 match DateFormat.parse("yyyy-QQ") do
   Ok(_) => IO.printLine("unexpected ok")
   Error(e) => do

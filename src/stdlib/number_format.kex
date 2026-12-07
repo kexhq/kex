@@ -8,20 +8,36 @@ record NumberFormat do
 end
 
 module NumberFormat do
+  # The error +NumberFormat.parse+ and +DateFormat.parse+ return for a
+  # pattern they cannot read. It says where the pattern goes wrong and why,
+  # for the pattern's author to fix.
+  #
+  #   match NumberFormat.parse(pattern) do
+  #     Ok(format) => 1.5.to(String, format)
+  #     Error(e) => die("bad pattern at ${e.position}: ${e.message}")
+  #   end
+  record PatternError do
+    # The character index of the first problem.
+    position : Integer
+
+    # What is wrong there.
+    message  : String
+  end
+
   # Checks a digit pattern known only at run time and returns it as a
   # +NumberFormat+. +Number.format+ describes the patterns.
   #
   # @param pattern [String] the pattern
-  # @return [Result<NumberFormat, PatternError>] the format, or where the
-  #   pattern goes wrong
+  # @return [Result<NumberFormat, NumberFormat.PatternError>] the format, or
+  #   where the pattern goes wrong
   #
   # @example
   #   NumberFormat.parse("#.00")   # => Ok(NumberFormat { pattern: "#.00" })
-  #   NumberFormat.parse("#.#0")   # => Error(PatternError { message: "...", position: 3 })
-  let parse(pattern: String) -> Result<NumberFormat, PatternError> do
+  #   NumberFormat.parse("#.#0")   # => Error(NumberFormat.PatternError { message: "...", position: 3 })
+  let parse(pattern: String) -> Result<NumberFormat, NumberFormat.PatternError> do
     match layout(pattern) do
       Ok(_) => return Ok(NumberFormat { pattern: pattern })
-      Error((index, message)) => return Error(PatternError { position: index, message: message })
+      Error((index, message)) => return Error(NumberFormat.PatternError { position: index, message: message })
     end
   end
 
@@ -128,15 +144,4 @@ make Number do
       return text
     end
   end
-end
-
-# The error +NumberFormat.parse+ and +DateFormat.parse+ return for a pattern
-# they cannot read. It says where the pattern goes wrong and why, for the
-# pattern's author to fix.
-record PatternError do
-  # The character index of the first problem.
-  position : Integer
-
-  # What is wrong there.
-  message  : String
 end
