@@ -17,9 +17,6 @@
 # result, as +add!+ does for +Data.Set+.
 module Data.Stack
 
-using Algebra
-using Blankable
-
 # A stack of elements.
 #
 # Build one with +Stack.from+. The record literal takes its elements top

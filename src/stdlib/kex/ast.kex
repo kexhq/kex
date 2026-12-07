@@ -734,7 +734,7 @@ module Kex.AST do
   # @example Listing documented functions in a parsed file
   #   program.items.each do |node|
   #     match node do
-  #       FunctionDef(info) when info.doc.set? => IO.printLine(info.name)
+  #       FunctionDef(info) when info.doc.present? => IO.printLine(info.name)
   #       _ => ()
   #     end
   #   end

@@ -3,8 +3,6 @@
 # context (`Clock.now()`), in one order for a definition and a call alike, so
 # a `with` substitution still reaches it.
 
-using Algebra
-
 capability Clock do
   foul now() -> Integer = 5
 end

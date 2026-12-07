@@ -1,7 +1,0 @@
-# kex: check-only
-# `blank?` and `present?` are Blankable's, an opt-in module: without
-# `using Blankable` the call is rejected, and the error names the `using`.
-main do
-  IO.printLine("".blank?)
-  IO.printLine([1].present?)
-end

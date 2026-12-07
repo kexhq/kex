@@ -1,8 +1,6 @@
 # kex: skip-wasm
 # A `@_` receiver pattern matches every value of the type: the stdlib's
 # `blank?` on Integer and Float is `let blank?(@_) = false`, zero included.
-using Blankable
-
 main do
   (0..8).each do |n|
     assert(!n.blank?, "no Integer is blank")

@@ -1,7 +1,5 @@
 # kex: no-check
 
-using Algebra
-
 describe("Monoid — Integer") do
   it("identity is 0") do
     let x = 42

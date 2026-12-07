@@ -142,7 +142,7 @@ make Rational, implement: Comparable do
 end
 
 # Makes +Rational+ a +Monoid+ and a +Group+ under addition, as +Integer+ is.
-make Rational do
+make Rational, implement: Monoid, Group do
   # Returns zero, the neutral element for addition.
   #
   # @return [Rational] +0/1+

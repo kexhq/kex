@@ -1,0 +1,18 @@
+spec/error_map_spread_block_result.kex:8:31: [KEXET-0491]: Error, `filterMap` expects argument 2 to be B -> C?, but got (String, Integer) -> Integer -> String | D?
+
+filterMap : Range<A> -> (A -> B?) -> [B]
+
+filterMap : String -> (Char -> A?) -> [A]
+
+filterMap : [A] -> (A -> B?) -> [B]
+
+filterMap : Enumerable -> (A -> B?) -> [B]
+
+filterMap : {A: B} -> ((A, B) -> C?) -> [C]
+  |
+8 |   IO.inspect(scores.filterMap { |k, v| v > 1 then k else None })
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_map_spread_block_result.kex:9:45: [KEXET-0101]: Error, undefined function `zork` for `String`
+  |
+9 |   IO.inspect(scores.groupBy { |k, v| k.zork })
+  |                                      ^^^^^^

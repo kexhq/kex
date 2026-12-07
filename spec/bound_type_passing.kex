@@ -4,8 +4,6 @@
 # dispatches on that. A generic caller hands its own on (`twice`). A type
 # named directly (`Integer.identity`) is the same call.
 
-using Algebra
-
 record Purse do
   coins : Integer
 end

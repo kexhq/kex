@@ -1,5 +1,4 @@
 using Data.Queue
-using Blankable
 
 describe("Queue — construction") do
   it("from stores items front-to-back") do
