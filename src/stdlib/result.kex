@@ -211,7 +211,7 @@ end
 # Makes +Result+ a +Functor+, +Bindable+, +Monad+ and +Applicable+ over its
 # success value, with the error type +E+ fixed. The +map+ and +into+ above
 # are the ones these traits use.
-make Result<_, E> do
+make Result<_, E>, implement: Functor, Bindable, Monad, Applicable do
   # Returns +Ok(value)+. This is +Monad+'s +wrap+.
   #
   # @param value [Y] the success value

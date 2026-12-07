@@ -3,8 +3,6 @@
 # Math functions, and cast floor/ceil/round/truncation through int64_t, which
 # is undefined past 2^63 and gave -9223372036854775808.
 
-using Blankable
-
 main do
   # A big Integer is its value as a Float, not 0.0.
   IO.printLine(2.pow(100).sqrt)

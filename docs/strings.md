@@ -152,7 +152,7 @@ time on the raw literal body; fatal issues fail the build, warnings continue it:
 let query(parts: [String], values: [Any]) -> String = parts.first.or("")
 
 let validateQuery(source: String) -> [TaggedValidation.Issue] do
-  if source.trim.empty? then
+  if source.blank? then
     [TaggedValidation.fatal("query must not be empty")]
   else
     []

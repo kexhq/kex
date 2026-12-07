@@ -5,8 +5,6 @@
 # The raising itself is asserted in spec/error_math_*.kex, one failure per
 # program, and in tests/interpreter_test.cxx.
 
-using Blankable
-
 # Text spelling NaN or Infinity is not a number: there are no digits in it.
 ["nan", "NaN", "-nan", "inf", "-inf", "Infinity", "infinity"].each do |t|
   match Float.parse(t) do

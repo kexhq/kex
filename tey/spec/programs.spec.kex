@@ -1,5 +1,4 @@
 using Tey.Programs, only: [Adopt, Claim, Foreign, Free, GitSource, InstalledName, Mine, OwnedBy, PathSource, ProgramSource, Receipt, Reserved, claim, classify, decode, encode, refusal, pinText, pinnedReason, InstallOptions]
-using Blankable
 
 describe("Tey.Programs receipts") do
   it("round-trips a receipt through JSON") do

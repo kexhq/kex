@@ -879,29 +879,6 @@ make String, implement: Enumerable<Char> do
   removeSuffix :> String -> String
   let removeSuffix(suffix) = this.endsWith?(suffix) then this.take(this.count - suffix.count) else this
 
-  # Returns the string written +n+ times in a row. Zero or a negative +n+
-  # gives +""+. Ruby spells this +*+.
-  #
-  # @param n [Integer] how many copies
-  # @return [String] the copies, joined
-  #
-  # @example
-  #   "ab".repeat(3)   # => "ababab"
-  #   "x".repeat(0)    # => ""
-  #
-  # @example Drawing a separator line
-  #   IO.printLine("-".repeat(40))
-  repeat :> Integer -> String
-  let repeat(n) do
-    return "" if n <= 0
-
-    # Half the copies doubled: logarithmic depth, never one copy at a time.
-    let half = this.repeat(n.div(2))
-    let doubled = half + half
-
-    return n.dividesBy?(2) then doubled else doubled + this
-  end
-
   # Pads the string on the left with spaces until it is +width+ characters
   # long. A string already that long is returned unchanged. Ruby calls this
   # +rjust+.

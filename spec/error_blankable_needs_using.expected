@@ -1,8 +1,0 @@
-spec/error_blankable_needs_using.kex:5:25: [KEXET-0560]: Error, undefined function `blank?` for `String`. `Blankable` adds it: add `using Blankable` to call it
-  |
-5 |   IO.printLine("".blank?)
-  |                ^^^^^^^^^
-spec/error_blankable_needs_using.kex:6:28: [KEXET-0560]: Error, undefined function `present?` for `[Integer]`. `Blankable` adds it: add `using Blankable` to call it
-  |
-6 |   IO.printLine([1].present?)
-  |                ^^^^^^^^^^^^

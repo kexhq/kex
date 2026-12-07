@@ -1,5 +1,4 @@
 using Rational
-using Algebra
 
 describe("Rational construction") do
   it("keeps fractions in lowest terms with a positive denominator") do

@@ -6,8 +6,6 @@
 # every release, and the revision differs between a checkout and a source
 # archive — tests/repl_cli_test.cxx is where the exact values are pinned
 # against the CLI, which is the coupling that actually matters.
-using Blankable
-
 main do
   let version = Kex.VERSION
 

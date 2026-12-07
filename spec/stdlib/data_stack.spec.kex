@@ -1,5 +1,4 @@
 using Data.Stack
-using Blankable
 
 describe("Stack — construction") do
   it("from stores items bottom-to-top, last on top") do

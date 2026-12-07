@@ -7,7 +7,6 @@
 # Local and standard-library constructors both have to work — the standard
 # library's tags are not in the compiled module's own tag set.
 using Date
-using Blankable
 
 type Shade = Light | Dark(Integer)
 

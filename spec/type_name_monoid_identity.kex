@@ -5,8 +5,6 @@
 # argument(s), got 0"): `List` and `Map` name structural aliases, and the
 # call was checked as `identity` with no receiver at all.
 
-using Algebra
-
 main do
   IO.printLine(Integer.identity)
   IO.printLine(String.identity.length)
