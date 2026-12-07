@@ -1,0 +1,18 @@
+spec/error_union_bound_one_type.kex:20:22: [KEXET-0491]: Error, `total` expects argument 1 to be [A], but got [Purse | {Atom: Integer}]
+
+total : [A] -> Monoid
+   |
+15 | let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
+   |                              --- expected because of this parameter
+  ...
+20 |   IO.printLine(total([Purse { coins: 1 }, { coins: 2 }]).coins)
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type [Purse | {Atom: Integer}]
+spec/error_union_bound_one_type.kex:21:22: [KEXET-0491]: Error, `total` expects argument 1 to be [A], but got [Integer | String]
+
+total : [A] -> Monoid
+   |
+15 | let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
+   |                              --- expected because of this parameter
+  ...
+21 |   IO.printLine(total([1, "a"]))
+   |                      ^^^^^^^^ this has type [Integer | String]

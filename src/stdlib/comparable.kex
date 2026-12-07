@@ -204,7 +204,7 @@ end
 #
 # +combine+ evaluates its argument even when the first comparison already
 # decided; +thenBy+ does not.
-make Ordering do
+make Ordering, implement: Monoid do
   # Returns +Equal+, the identity: an undecided comparison lets the next one
   # decide.
   #

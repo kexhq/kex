@@ -1,5 +1,4 @@
 using Data.UnorderedSet
-using Blankable
 
 describe("UnorderedSet — construction and membership") do
   it("from discards duplicates") do

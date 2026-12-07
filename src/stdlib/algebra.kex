@@ -11,17 +11,6 @@
 #   5.repeat(3)      # => 15
 #
 # +Ordering+ and +Comparable+ are in +comparable.kex+.
-#
-# It is not in the prelude. +using Algebra+ names the traits, so a function
-# can be written over any +Monoid+ or +Applicable+, and adds +combine+,
-# +identity+ and +inverse+ to +Integer+, +String+ and lists. The containers
-# keep +map+, +into+, +wrap+ and +mapWith+ without it, and a string its own
-# +repeat+.
-#
-#   using Algebra
-#
-#   let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
-module Algebra
 
 # Types whose values combine associatively and have a neutral element.
 #
@@ -277,54 +266,36 @@ end
 
 # Functions written once over +Applicable+, for any container that implements
 # it: a +List+, +Optional+, +Result+ or +Validation+.
-# Applies +f+ to every element and gathers the results into one container.
-# If any step fails, the result is a failure: the first one for an
-# +Optional+ or +Result+, all of them for a +Validation+.
-#
-# @param xs [[A]] the elements
-# @param f [A -> F<B>] the step for one element
-# @return [F<[B]>] the results, gathered
-#
-# @example
-#   Algebra.traverse(["1", "2"]) { |s| s.to(Integer) }   # => Just([1, 2])
-#   Algebra.traverse(["1", "x"]) { |s| s.to(Integer) }   # => None
-let traverse(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> do
-  # Gathered from the last step back, so each step puts its item in front
-  # instead of copying the list to append it. With the step as the left
-  # operand of +mapWith+, the first failure still wins and a +Validation+'s
-  # failures stay in list order; +f+ still runs in list order.
-  return xs.map(f).reverse.reduce(F.wrap([])) do |gathered, step|
-    step.mapWith(gathered) { |item, done| [item, ...done] }
+module Algebra do
+  # Applies +f+ to every element and gathers the results into one container.
+  # If any step fails, the result is a failure: the first one for an
+  # +Optional+ or +Result+, all of them for a +Validation+.
+  #
+  # @param xs [[A]] the elements
+  # @param f [A -> F<B>] the step for one element
+  # @return [F<[B]>] the results, gathered
+  #
+  # @example
+  #   Algebra.traverse(["1", "2"]) { |s| s.to(Integer) }   # => Just([1, 2])
+  #   Algebra.traverse(["1", "x"]) { |s| s.to(Integer) }   # => None
+  let traverse(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> do
+    # Gathered from the last step back, so each step puts its item in front
+    # instead of copying the list to append it. With the step as the left
+    # operand of +mapWith+, the first failure still wins and a +Validation+'s
+    # failures stay in list order; +f+ still runs in list order.
+    return xs.map(f).reverse.reduce(F.wrap([])) do |gathered, step|
+      step.mapWith(gathered) { |item, done| [item, ...done] }
+    end
   end
-end
 
-# Turns a list of containers into one container of a list; +traverse+ with
-# nothing to apply.
-#
-# @param xs [[F<A>]] the containers
-# @return [F<[A]>] their values, gathered
-#
-# @example
-#   Algebra.sequence([Ok(1), Ok(2)])           # => Ok([1, 2])
-#   Algebra.sequence([Ok(1), Error("no")])     # => Error("no")
-let sequence(F is Applicable => xs: [F<A>]) -> F<[A]> = traverse(xs) { |x| x }
-
-# The prelude's containers, whose functions are declared beside them: these
-# blocks say which of the traits above they are.
-make [X], implement: Functor, Bindable, Monad, Applicable do
-end
-
-make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
-end
-
-make Result<_, E>, implement: Functor, Bindable, Monad, Applicable do
-end
-
-make Map<K, V>, implement: Monoid do
-end
-
-make Ordering, implement: Monoid do
-end
-
-make Rational.Rational, implement: Monoid, Group do
+  # Turns a list of containers into one container of a list; +traverse+ with
+  # nothing to apply.
+  #
+  # @param xs [[F<A>]] the containers
+  # @return [F<[A]>] their values, gathered
+  #
+  # @example
+  #   Algebra.sequence([Ok(1), Ok(2)])           # => Ok([1, 2])
+  #   Algebra.sequence([Ok(1), Error("no")])     # => Error("no")
+  let sequence(F is Applicable => xs: [F<A>]) -> F<[A]> = traverse(xs) { |x| x }
 end

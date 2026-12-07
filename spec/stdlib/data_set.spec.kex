@@ -1,5 +1,4 @@
 using Data.Set
-using Blankable
 
 describe("Set — construction") do
   it("from discards duplicates") do

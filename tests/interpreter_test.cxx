@@ -2355,7 +2355,7 @@ int main() {
             auto text = run("main do \"ha\".repeat(3) end\n");
             assertEqual(std::get<StringValue>(text->data).value, std::string("hahaha"));
 
-            auto items = run("using Algebra\nmain do [1, 2].repeat(2) end\n");
+            auto items = run("main do [1, 2].repeat(2) end\n");
             const auto& list = std::get<ListValue>(items->data);
             assertEqual(list.elements.size(), size_t(4));
             assertEqual(std::get<IntValue>(list.elements[0]->data).value, int64_t(1));
@@ -2363,7 +2363,7 @@ int main() {
             assertEqual(std::get<IntValue>(list.elements[2]->data).value, int64_t(1));
             assertEqual(std::get<IntValue>(list.elements[3]->data).value, int64_t(2));
 
-            auto number = run("using Algebra\nmain do 3.repeat(4) end\n");
+            auto number = run("main do 3.repeat(4) end\n");
             assertEqual(std::get<IntValue>(number->data).value, int64_t(12));
         });
 
@@ -2371,10 +2371,10 @@ int main() {
             auto text = run("main do \"ha\".repeat(0) end\n");
             assertEqual(std::get<StringValue>(text->data).value, std::string(""));
 
-            auto items = run("using Algebra\nmain do [1, 2].repeat(0) end\n");
+            auto items = run("main do [1, 2].repeat(0) end\n");
             assertTrue(std::get<ListValue>(items->data).elements.empty());
 
-            auto number = run("using Algebra\nmain do 3.repeat(0) end\n");
+            auto number = run("main do 3.repeat(0) end\n");
             assertEqual(std::get<IntValue>(number->data).value, int64_t(0));
         });
 

@@ -1,7 +1,5 @@
 # kex: no-check
 
-using Blankable
-
 describe("Blankable — Integer") do
   it("integers are never blank") do
     assert(!0.blank?)

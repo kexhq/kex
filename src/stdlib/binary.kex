@@ -62,7 +62,7 @@ module Binary do
   #
   # @example Reading an identifier from the environment
   #   let key = ENV.get("CACHE_KEY").into { |text| Binary.fromHex(text) }
-  #   let cacheEnabled? = key.set?
+  #   let cacheEnabled? = key.present?
   fromHex : String -> Binary?
   let fromHex(text) = Kex.Intrinsic.Binary.fromHex(text)
 
