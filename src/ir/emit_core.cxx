@@ -7,6 +7,7 @@
 #include "../common/utf8.hxx"
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -79,6 +80,28 @@ auto erlBinary(const std::string& s) -> std::string {
         out += "#<" + std::to_string(static_cast<int>(c)) + ">(8,1,'integer',['unsigned'|['big']])";
     }
     return out + "}#";
+}
+
+// `s`'s bytes as a Core Erlang string literal: a list of those bytes, written
+// in a few characters each where erlBinary spends some fifty per byte. For a
+// constant only the runtime reads, which turns it back into the bytes with
+// list_to_binary/1 — not for a Kex String, which is a binary.
+auto erlByteString(const std::string& s) -> std::string {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += static_cast<char>(c);
+        } else if (c >= 0x20 && c < 0x7f) {
+            out += static_cast<char>(c);
+        } else {
+            out += '\\';
+            out += static_cast<char>('0' + ((c >> 6) & 7));
+            out += static_cast<char>('0' + ((c >> 3) & 7));
+            out += static_cast<char>('0' + (c & 7));
+        }
+    }
+    return out + "\"";
 }
 
 // The codepoint of a Char literal's text.
@@ -164,15 +187,76 @@ struct Emitter {
     // raised again naming `site` (kex_intrinsic_fun:located), with its stack
     // trace. Every other exception passes on untouched. A call that does not
     // fail pays for the try and nothing more.
-    auto locatedCall(const std::string& call, const std::string& site) -> std::string {
+    //
+    // There is one such call for nearly every call a program makes, so the
+    // try lives out of line: a remote or function-value call goes through
+    // one of the module's located helpers (locatedHelpers), one per arity,
+    // and only a local call, which a helper cannot reach, has it inline.
+    // Hundreds of inline trys in a module doubled erlc's time on it.
+    // The site is a string literal, not a binary: as erlBinary segments it
+    // cost kilobytes of Core text at every call.
+    // `call` in that try, `site` the Core expression naming its place.
+    auto locatedTry(const std::string& call, const std::string& site) -> std::string {
         const auto value = uniq("_Val"), cls = uniq("_Cls"), rsn = uniq("_Rsn"), trc = uniq("_Trc"),
                    fault = uniq("_F"), c = uniq("_C"), r = uniq("_R");
         return "try\n    " + call + "\nof <" + value + "> -> " + value + "\ncatch <" + cls + ", " +
                rsn + ", " + trc + "> ->\n  case <" + cls + ", " + rsn + "> of\n    <'error', " +
                fault + "> when call 'erlang':'is_binary'(" + fault + ") ->\n      primop 'raise'(" +
-               trc + ", call 'kex_intrinsic_fun':'located'(" + fault + ", " + erlBinary(site) +
-               "))\n    <" + c + ", " + r + "> when 'true' -> primop 'raise'(" + trc + ", " + rsn +
-               ")\n  end";
+               trc + ", call 'kex_intrinsic_fun':'located'(" + fault + ", " + site + "))\n    <" +
+               c + ", " + r + "> when 'true' -> primop 'raise'(" + trc + ", " + rsn + ")\n  end";
+    }
+    auto locatedCall(const std::string& call, const std::string& site) -> std::string {
+        return locatedTry(call, erlByteString(site));
+    }
+    // The arities of the remote calls and of the function-value calls this
+    // module makes through its located helpers.
+    std::set<size_t> m_locatedRemote;
+    std::set<size_t> m_locatedApply;
+    static auto locatedRemoteName(size_t arity) -> std::string {
+        return "'__kexLocated'/" + std::to_string(arity + 3);
+    }
+    static auto locatedApplyName(size_t arity) -> std::string {
+        return "'__kexLocatedApply'/" + std::to_string(arity + 2);
+    }
+    static auto helperParams(size_t arity) -> std::string {
+        std::string params;
+        for (size_t i = 0; i < arity; i++) {
+            params += (i ? ", _A" : "_A") + std::to_string(i);
+        }
+        return params;
+    }
+    // `'__kexLocated'(Module, Name, Args..., Site)` calls Module:Name(Args...)
+    // and `'__kexLocatedApply'(Fun, Args..., Site)` the function value, as
+    // CallIndirect does, each placing a fault at Site (locatedCall).
+    auto locatedHelpers() -> std::string {
+        std::string out;
+        for (const auto arity : m_locatedRemote) {
+            const auto params = helperParams(arity);
+            out += locatedRemoteName(arity) + " =\n  fun (_M, _N" +
+                   (params.empty() ? "" : ", " + params) + ", _Site) ->\n    " +
+                   locatedTry("call _M:_N(" + params + ")", "_Site") + "\n";
+        }
+        for (const auto arity : m_locatedApply) {
+            const auto params = helperParams(arity);
+            const auto applied = "case call 'erlang':'is_function'(_G, " + std::to_string(arity) +
+                                 ") of\n  <'true'> when 'true' -> apply _G(" + params +
+                                 ")\n  <_NotArity> when 'true' -> "
+                                 "call 'kex_intrinsic_fun':'applyFlexible'(_G, [" +
+                                 params + "])\nend";
+            out += locatedApplyName(arity) + " =\n  fun (_G" +
+                   (params.empty() ? "" : ", " + params) + ", _Site) ->\n    " +
+                   locatedTry(applied, "_Site") + "\n";
+        }
+        return out;
+    }
+    auto locatedRemoteCall(const Call& c) -> std::string {
+        m_locatedRemote.insert(c.args.size());
+        std::string out =
+            "apply " + locatedRemoteName(c.args.size()) + "('" + c.module + "', '" + c.name + "'";
+        for (const auto& arg : c.args) {
+            out += ", " + emit(arg);
+        }
+        return out + ", " + erlByteString(c.faultSite) + ")";
     }
     // Emit a clause body, wrapping it in the return try/catch iff it contains
     // an early return.
@@ -609,8 +693,11 @@ struct Emitter {
                 } else if constexpr (std::is_same_v<T, Intrinsic>) {
                     return emitIntrinsic(n);
                 } else if constexpr (std::is_same_v<T, Call>) {
-                    return n.faultSite.empty() ? emitCall(n)
-                                               : locatedCall(emitCall(n), n.faultSite);
+                    if (n.faultSite.empty()) {
+                        return emitCall(n);
+                    }
+                    return n.module.empty() ? locatedCall(emitCall(n), n.faultSite)
+                                            : locatedRemoteCall(n);
                 } else if constexpr (std::is_same_v<T, Let>) {
                     return "let <" + erlVar(n.name) + "> =\n    " + emit(n.value) + "\nin\n" +
                            emit(n.body);
@@ -694,6 +781,12 @@ struct Emitter {
                         }
                         args += emit(n.args[i]);
                     }
+                    if (!n.faultSite.empty()) {
+                        m_locatedApply.insert(n.args.size());
+                        return "apply " + locatedApplyName(n.args.size()) + "(" + emit(n.callee) +
+                               (args.empty() ? "" : ", " + args) + ", " +
+                               erlByteString(n.faultSite) + ")";
+                    }
                     // A function value is called with the arity it has when that
                     // matches (the fast path, a plain apply); otherwise through
                     // applyFlexible, which fills a partial application in over
@@ -717,7 +810,7 @@ struct Emitter {
                                    callee + ", [" + args +
                                    "])\n"
                                    "end";
-                    return n.faultSite.empty() ? applied : locatedCall(applied, n.faultSite);
+                    return applied;
                 } else if constexpr (std::is_same_v<T, LetRec>) {
                     std::string head = "(";
                     for (size_t i = 0; i < n.params.size(); i++) {
@@ -1021,6 +1114,7 @@ auto emitCore(const Module& mod) -> EmitResult {
     for (const auto& f : fns) {
         out << f << "\n";
     }
+    out << em.locatedHelpers();
     out << "'module_info'/0 =\n  fun () ->\n    call 'erlang':'get_module_info'('" << mod.name
         << "')\n";
     out << "'module_info'/1 =\n  fun (_Key) ->\n    call 'erlang':'get_module_info'('" << mod.name

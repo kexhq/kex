@@ -234,9 +234,13 @@ patternMismatch(Where, Value) ->
 %% `app.kex:3:5: runtime error: Math.sqrt: undefined result (NaN)`, as the
 %% walker's Evaluator::locatedFault does. One that names a place already, from
 %% a call further in, and a failed `assert`, which the testing DSL reports with
-%% its case, are left as they are. Only ever called on a fault.
+%% its case, are left as they are. Only ever called on a fault. The site comes
+%% as the list of its UTF-8 bytes, which is far less code to emit at every
+%% call than a binary literal.
 located(<<"assertion failed", _/binary>> = Reason, _Site) ->
     Reason;
+located(Reason, Site) when is_list(Site) ->
+    located(Reason, list_to_binary(Site));
 located(Reason, Site) ->
     case re:run(Reason, "^.*?:[0-9]+:[0-9]+: runtime error: ", [{capture, none}]) of
         match -> Reason;
