@@ -450,12 +450,12 @@ take_buffered(_, _) -> need_more.
 
 start(URL, Protocols, Maximum) ->
     Parent = self(), Ref = make_ref(),
-    Pid = spawn(fun() -> init(Parent, Ref, URL, Protocols, Maximum) end),
+    Pid = kex_owned:spawn(fun() -> init(Parent, Ref, URL, Protocols, Maximum) end),
     receive
         {Ref, ok} -> {'Ok', {'Net.HTTP.WebSocket.Connection', Pid}};
         {Ref, error, Error} -> Error
     after 11000 ->
-        exit(Pid, kill), error_value('Timeout', <<"WebSocket handshake timed out">>)
+        kex_owned:kill(Pid), error_value('Timeout', <<"WebSocket handshake timed out">>)
     end.
 
 init(Parent, Ref, URL, Protocols, Maximum) ->
@@ -512,7 +512,11 @@ loop(Transport, Buffer, Fragment, Maximum, Selected) ->
         {call, From, Ref, close} ->
             _ = send_frame(Transport, client, 8, <<1000:16/big>>),
             transport_close(Transport), From ! {Ref, 'Kex.Unit'};
-        _ -> loop(Transport, Buffer, Fragment, Maximum, Selected)
+        Other ->
+            case kex_owned:ended(Other) of
+                true -> _ = send_frame(Transport, client, 8, <<1001:16/big>>), transport_close(Transport);
+                false -> loop(Transport, Buffer, Fragment, Maximum, Selected)
+            end
     end.
 
 % Buffered bytes, or up to `Wait` for the first new ones. Unbounded (and

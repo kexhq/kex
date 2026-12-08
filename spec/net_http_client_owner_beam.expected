@@ -1,0 +1,11 @@
+after its task: false
+request: Closed
+before the crash: true
+after the crash: false
+request: hello
+closed: false
+closed again: 0
+supervisor: true
+request: hello
+restarted: true
+request: hello

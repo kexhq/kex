@@ -83,6 +83,9 @@ auto Lowering::discriminatingType(const std::string& written) const -> bool {
     if (auto tags = typeVariantTags.find(test.identity); tags != typeVariantTags.end()) {
         return !tags->second.empty();
     }
+    if (auto tags = externalTypeVariants.find(test.identity); tags != externalTypeVariants.end()) {
+        return !tags->second.empty();
+    }
     // A type a module declares is tagged with its identity.
     return localTypeModules.count(test.name) > 0 || test.identity != test.name;
 }
@@ -302,7 +305,7 @@ auto Lowering::lowerFunctionGroup(
                 }
                 auto lowered = lowerParam(p);
                 // `@B(n)` binds `this` beside its parts. Only the first
-                // parameter is the receiver; a later `@Hour` is an
+                // parameter is the receiver; a later `@TimeUnit.Hour` is an
                 // argument's shape.
                 if (bindsReceiver(p) && p.pattern && *p.pattern &&
                     std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {

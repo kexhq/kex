@@ -66,5 +66,5 @@ main do
   # unlike two separate clock reads, which differ by however long they took.
   IO.printLine("local and its UTC view agree: ${now.compare(now.utc) == Equal}")
   IO.printLine("this year is ${now.date.year}")
-  IO.printLine("offset here: ${Time.formatOffset(now.offset)}")
+  IO.printLine("offset here: ${now.to(String, Date.format`XXX`).or("")}")
 end

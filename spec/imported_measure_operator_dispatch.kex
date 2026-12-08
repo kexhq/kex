@@ -11,5 +11,5 @@ main do
   IO.printLine(3.meter.squared.unit.notation)
 
   let energy = 31544.watt * 1.hour
-  IO.printLine(energy.to(String, in: Kilo(Watt * Hour)).or("missing"))
+  IO.printLine(energy.to(String, in: Kilo(Watt * TimeUnit.Hour)).or("missing"))
 end

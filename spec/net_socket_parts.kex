@@ -1,0 +1,21 @@
+# Net.Socket's capabilities live in files of their own under
+# src/stdlib/net/socket/, each headed `module Net.Socket`. `using Net.Socket`
+# brings every one of them in on both backends, and loading `Net` first (here
+# through `Net.Port`) must not drop the parts the walker already loaded: it
+# answered `undefined identifier: TCP` once `Net` had loaded.
+using Net.Socket
+
+main do
+  let port = Net.Port.from(9000).try
+  IO.printLine(port.value)
+  IO.printLine(TCP.Endpoint.host("cache.internal", port).host)
+  IO.printLine(UDP.Endpoint.loopback(port).host)
+  IO.printLine(Unix.Address.path("/tmp/app.sock").try.path)
+  IO.printLine(TLS.ClientConfig { serverName: "example.test" }.serverName)
+  with Net.Socket.UDP = Mock.UDP {} do
+    match UDP.bindTo("127.0.0.1:0") do
+      Error(e) => IO.printLine(e.message)
+      Ok(_) => IO.printLine("mock must refuse")
+    end
+  end
+end

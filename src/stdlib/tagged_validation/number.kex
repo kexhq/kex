@@ -1,0 +1,20 @@
+# The compile-time validators of the prelude's +Number+ tags.
+#
+# +Number+ is in the prelude, and a prelude file that named +Issue+ would
+# make every program depend on +TaggedValidation+. So a qualified tag whose
+# module has no +validate+ companion of its own is checked by the one here:
+# +Number.format`#.00`+ by +TaggedValidation.Number.validateFormat+. Nothing
+# calls these at run time.
+module TaggedValidation.Number
+
+# Checks a +Number.format+ pattern during compilation and reports the first
+# character that does not fit.
+#
+# @param source [String] the pattern
+# @return [[TaggedValidation.Issue]] the problem found, if any
+let validateFormat(source: String) -> [TaggedValidation.Issue] do
+  match NumberFormat.parse(source) do
+    Ok(_) => return []
+    Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
+  end
+end

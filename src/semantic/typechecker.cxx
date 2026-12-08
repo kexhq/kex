@@ -599,12 +599,13 @@ auto TypeChecker::check(
 
     // A slot of a `serving` block compiled on its own is called on its
     // server as one declared here is: `within:` is the call's, not an
-    // argument. Only a unit of this program's (`visibleByReceiver`): the
-    // prelude's own `make Server<X>` functions (`link`) are no slots.
+    // argument. Only a slot (`remoteSlot`): a module's own `make Server<X>`
+    // functions (`client.get` of Net.HTTP, the prelude's `link`) are no slots.
     if (m_importedInterfaces) {
         for (const auto& [name, functions] : m_importedInterfaces->receiverFunctions) {
             for (const auto& function : functions) {
-                if (function.visibleByReceiver && !function.signature.params.empty()) {
+                if (function.remoteSlot && function.visibleByReceiver &&
+                    !function.signature.params.empty()) {
                     if (const auto* server =
                             std::get_if<NamedType>(&function.signature.params.front()->kind);
                         server && server->name == kex::names::kServerType &&
@@ -1273,6 +1274,15 @@ auto TypeChecker::reportUnknownMethods() -> void {
         const auto& unresolved = m_unresolvedMethods[i];
         callImports =
             i < m_unresolvedMethodImports.size() ? &m_unresolvedMethodImports[i] : nullptr;
+        // An opt-in module out of scope adds it: say which `using` it lacks.
+        if (!unresolved.optInModule.empty()) {
+            error(
+                diag::Code::ReceiverFunctionNotUsed, unresolved.location,
+                {{"name", unresolved.name},
+                 {"receiver", unresolved.receiver},
+                 {"module", unresolved.optInModule}});
+            continue;
+        }
         // Checked here, not at the call: the guess may come later in the file.
         if (knownSomewhere(
                 unresolved.name,
@@ -3275,6 +3285,11 @@ auto TypeChecker::registerLocalConformances(const ast::Program& program) -> void
             name && name->parts.size() == 1) {
             typeName = name->parts[0];
         }
+        // A type declared in a module of its own name and aliased beside it
+        // (`type TimeUnit = TimeUnit.TimeUnit`): its values are typed by the
+        // module's name, so `make TimeUnit, implement: Unit` claims for that
+        // one too, or a TimeUnit is no Unit until the block is checked.
+        const auto aliased = aliasedModuleType(typeName);
         static const std::vector<ImportSelection> kNoImports;
         const auto imports = m_makeImports.find(&def);
         for (const auto& written : def.implements) {
@@ -3286,6 +3301,9 @@ auto TypeChecker::registerLocalConformances(const ast::Program& program) -> void
                 if (!modulePath.empty()) {
                     registerConformance(def, modulePath + "." + key, traitName);
                 }
+            }
+            if (!aliased.empty()) {
+                registerConformance(def, aliased, traitName);
             }
         }
     };
@@ -4248,7 +4266,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // `repeat`, because string.kex's `make String` defines one. Registered for
     // this receiver like the block's own, so a call checked before either body
     // finds it, and recorded for the backends (inheritedDefaultsOf).
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(receiver));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(receiver));
     const auto ownsKey = [&](const std::string& key) {
         return overridden.contains(key) ||
                (own != m_ownMethodsByTarget.end() && own->second.contains(key));
@@ -5531,7 +5549,11 @@ auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> Typ
         const auto last = dot == std::string::npos ? named->name : named->name.substr(dot + 1);
         // Distinct types are nominal: `distinct type Meters = Integer` must
         // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
-        if (!m_distinctTypes.count(resolveDistinctName(last)) &&
+        // The program's own type of a prelude alias's name (`type
+        // NumberParseError = Bad(String)` beside the prelude's `type
+        // NumberParseError<T> = NumberParseError.NumberParseError<T>`) is
+        // not that alias: expanding it made the two one type.
+        if (!named->shadowsPrelude && !m_distinctTypes.count(resolveDistinctName(last)) &&
             !m_recordFields.count(named->name)) {
             // The type holds the alias by its identity.
             if (const auto alias = m_typeAliases.find(named->name); alias != m_typeAliases.end()) {
@@ -7569,19 +7591,14 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 // `respond(JSON { status, body }, route)` a JSON beside a
                 // `respond(reply: String, route)`.
                 paramType = siblingParamContracts[pi];
-            } else if (!param.type && pi > 0 && param.pattern && [&] {
-                           // `@Hour` after the receiver (`let *(@Watt, @Hour)`): a value
-                           // of the type its constructor builds, TimeUnit's Hour here.
-                           const auto* at = std::get_if<ast::ThisPattern>(&(*param.pattern)->kind);
-                           const auto* ctor =
-                               at && at->inner
-                                   ? std::get_if<ast::ConstructorPattern>(&at->inner->kind)
-                                   : nullptr;
-                           return ctor && m_adtOfConstructor.contains(ctor->name);
-                       }()) {
-                const auto& at = std::get<ast::ThisPattern>((*param.pattern)->kind);
-                paramType = Type::named(
-                    m_adtOfConstructor.at(std::get<ast::ConstructorPattern>(at.inner->kind).name));
+            } else if (const auto patternAdt = !param.type && pi > 0 && param.pattern
+                                                   ? receiverPatternAdt(**param.pattern)
+                                                   : std::string{};
+                       !patternAdt.empty()) {
+                // `@TimeUnit.Hour` after the receiver (`let *(@Watt,
+                // @TimeUnit.Hour)`): a value of the type its constructor
+                // builds, TimeUnit here.
+                paramType = Type::named(patternAdt);
             } else if (
                 !param.type && param.pattern && !(pi == 0 && receiverIsFirstParam) &&
                 !constructorPatternType(**param.pattern).empty()) {
@@ -8879,7 +8896,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             std::unordered_map<std::string, TypePtr> vars;
             const bool reporting = m_reportUnknownTypes;
             m_reportUnknownTypes = false;
-            const auto key = makeTargetKey(resolveTypeExpr(*def.target, vars));
+            const auto key = ownTargetKey(resolveTypeExpr(*def.target, vars));
             m_reportUnknownTypes = reporting;
             if (const auto own = m_ownMethodsByTarget.find(key);
                 own != m_ownMethodsByTarget.end()) {
@@ -8901,10 +8918,16 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             if (imported == m_importedInterfaces->receiverFunctions.end()) {
                 return false;
             }
+            // A block written for a module's type through its alias (`make
+            // NumberParseError<T>` for `NumberParseError.NumberParseError<T>`)
+            // is that type's.
+            const auto sameType = [&](const std::string& name) {
+                return name == key || (!name.empty() && aliasedModuleType(name) == key);
+            };
             return std::any_of(
                 imported->second.begin(), imported->second.end(),
                 [&](const ImportedFunction& function) {
-                    if (function.implementationHead == key) {
+                    if (sameType(function.implementationHead)) {
                         return true;
                     }
                     if (function.signature.params.empty() || !function.signature.params[0]) {
@@ -8912,7 +8935,8 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                     }
                     const auto* receiver =
                         std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
-                    return receiver && receiver->name == key;
+                    return (receiver && sameType(receiver->name)) ||
+                           ownTargetKey(function.signature.params[0]) == key;
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
@@ -9003,12 +9027,18 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             }
         }
         // Register so satisfies() / argMatchesParam can verify trait usage.
-        for (const auto& key : conformanceKeys(def, typeName)) {
+        auto keys = conformanceKeys(def, typeName);
+        // `make TimeUnit` for `type TimeUnit = TimeUnit.TimeUnit` claims for
+        // the module's type, whose values those are.
+        if (const auto aliased = aliasedModuleType(typeName); !aliased.empty()) {
+            keys.push_back(aliased);
+        }
+        for (const auto& key : keys) {
             registerConformance(def, key, traitName);
         }
         // What an interface exports for it: the keys, and the bounds.
         auto& exported = m_makeConformances[&def];
-        exported.keys = conformanceKeys(def, typeName);
+        exported.keys = std::move(keys);
         exported.bounds = makeReceiverBounds(def);
     }
 }
@@ -9189,6 +9219,31 @@ auto TypeChecker::importedFunctionVisible(
             return true;
         }
     }
+    // A `make` of a module for a type it does not declare (Blankable's `make
+    // String`): reached wherever a `using` brings that module in, as its
+    // provider is at run time.
+    if (function.isReceiverMethod && function.foreignTarget && throughReceiver &&
+        makeModuleVisible(function.sourceModule)) {
+        return true;
+    }
+    // A value of a type declared inside that module (`Date.Weekday.Weekday`
+    // for Date's `make Weekday`) carries those functions with it.
+    if (function.isReceiverMethod && throughReceiver && receiver &&
+        !function.sourceModule.empty() && !function.signature.params.empty()) {
+        const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
+        const auto* declared = std::get_if<NamedType>(&function.signature.params.front()->kind);
+        // Declared through an alias of a module's type of its own name
+        // (`make Weekday` for `type Weekday = Weekday.Weekday`), too.
+        const auto selfAliased = [&](const std::string& name) {
+            const auto last = name.substr(name.rfind('.') + 1);
+            return actual->name == name + "." + last ||
+                   actual->name.ends_with("." + last + "." + last);
+        };
+        if (actual && declared && actual->name.starts_with(function.sourceModule + ".") &&
+            (namedTypesMatch(actual->name, declared->name) || selfAliased(declared->name))) {
+            return true;
+        }
+    }
     // `sourceName` on a receiver method is the METHOD's own name (`close`,
     // set by `addReceiverSig` in prelude_interfaces.hxx) — but `only:`/
     // `except:` on a `using` name the DECLARING TYPE (`using
@@ -9202,7 +9257,17 @@ auto TypeChecker::importedFunctionVisible(
     // which is still right for a bare `only: [someFunction]` import of an
     // ordinary module-level export.
     if (function.isReceiverMethod && !function.signature.params.empty()) {
-        if (auto* named = std::get_if<NamedType>(&function.signature.params.front()->kind)) {
+        auto* named = std::get_if<NamedType>(&function.signature.params.front()->kind);
+        const auto* declared = named;
+        // A function of `make Server<X>` belongs to `X` as much as one of
+        // `make X` does: `using Net.HTTP, only: [Client]` brings in
+        // `client.get` on its `Server<Client>`.
+        if (named && named->name == kex::names::kServerType && named->typeArgs.size() == 1) {
+            if (auto* state = std::get_if<NamedType>(&named->typeArgs.front()->kind)) {
+                named = state;
+            }
+        }
+        if (named) {
             // A qualified receiver carries access to its own companion's
             // methods, even when obtained without a using declaration.
             if (throughReceiver && named->name == function.sourceModule) {
@@ -9213,8 +9278,13 @@ auto TypeChecker::importedFunctionVisible(
             // is the one the function was declared for (`URI.URI`).
             if (throughReceiver && receiver && function.isReceiverMethod &&
                 !function.foreignTarget) {
-                if (const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
-                    actual && actual->name == named->name) {
+                const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
+                // A `Server<X>` reaches `make Server<X>` by its `X`.
+                if (actual && declared != named && actual->name == declared->name &&
+                    actual->typeArgs.size() == 1) {
+                    actual = std::get_if<NamedType>(&resolve(actual->typeArgs.front())->kind);
+                }
+                if (actual && actual->name == named->name) {
                     return true;
                 }
             }
@@ -9919,7 +9989,7 @@ auto TypeChecker::ownFunctionOfMake(const std::string& name) const -> bool {
     if (!m_inMakeBlock || !m_currentMakeType) {
         return false;
     }
-    const auto own = m_ownMethodsByTarget.find(makeTargetKey(m_currentMakeType));
+    const auto own = m_ownMethodsByTarget.find(ownTargetKey(m_currentMakeType));
     if (own == m_ownMethodsByTarget.end()) {
         return false;
     }
@@ -10280,6 +10350,35 @@ auto TypeChecker::topLevelTypeScoped(const std::string& module, const std::strin
         return false;
     }
     return adt == module + "." + module;
+}
+
+auto TypeChecker::receiverPatternAdt(const ast::Pattern& pattern) const -> std::string {
+    const auto* at = std::get_if<ast::ThisPattern>(&pattern.kind);
+    const auto* ctor =
+        at && at->inner ? std::get_if<ast::ConstructorPattern>(&at->inner->kind) : nullptr;
+    if (!ctor) {
+        return {};
+    }
+    // Written with its module (`@TimeUnit.Hour`): the module's constructor.
+    if (!ctor->module.empty()) {
+        const auto module = m_moduleConstructors.find(ctor->module);
+        if (module == m_moduleConstructors.end()) {
+            return {};
+        }
+        const auto found = module->second.find(ctor->name);
+        return found == module->second.end() ? std::string{} : found->second.typeName;
+    }
+    const auto owner = m_adtOfConstructor.find(ctor->name);
+    return owner == m_adtOfConstructor.end() ? std::string{} : owner->second;
+}
+
+auto TypeChecker::aliasedModuleType(const std::string& name) const -> std::string {
+    const auto alias = name.empty() ? m_typeAliases.end() : m_typeAliases.find(name);
+    if (alias == m_typeAliases.end() || !alias->second) {
+        return {};
+    }
+    const auto* named = std::get_if<NamedType>(&alias->second->kind);
+    return named && named->name == name + "." + name ? named->name : std::string{};
 }
 
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {
@@ -11223,6 +11322,26 @@ auto TypeChecker::makeTargetKey(const TypePtr& receiver) const -> std::string {
     return m_traits.implementorKey(resolve(receiver));
 }
 
+auto TypeChecker::ownTargetKey(const TypePtr& receiver) const -> std::string {
+    const auto resolved = resolve(receiver);
+    // A type variable is any type: `_` in every block alike.
+    const auto part = [&](const TypePtr& type) {
+        const auto inner = resolve(type);
+        return std::holds_alternative<TypeVar>(inner->kind) ? std::string("_")
+                                                            : ownTargetKey(inner);
+    };
+    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
+        return "[" + part(list->element) + "]";
+    }
+    if (const auto* optional = std::get_if<OptionalType>(&resolved->kind)) {
+        return part(optional->inner) + "?";
+    }
+    if (const auto* map = std::get_if<MapType>(&resolved->kind)) {
+        return "{" + part(map->key) + ": " + part(map->value) + "}";
+    }
+    return makeTargetKey(resolved);
+}
+
 // A method's key for overriding: its name and its parameters past the receiver.
 auto TypeChecker::ownMethodKey(const ast::FunctionDef& method) -> std::string {
     return method.name + "/" +
@@ -11245,7 +11364,7 @@ auto TypeChecker::noteOwnMethods(const ast::MakeDef& def, const std::string& mod
     std::unordered_map<std::string, TypePtr> targetVars;
     const bool reporting = m_reportUnknownTypes;
     m_reportUnknownTypes = false;
-    const auto key = makeTargetKey(resolveTypeExpr(*def.target, targetVars));
+    const auto key = ownTargetKey(resolveTypeExpr(*def.target, targetVars));
     m_reportUnknownTypes = reporting;
     m_currentModulePath = previousModulePath;
     m_declarationImports = std::move(previousImports);
@@ -12375,6 +12494,63 @@ auto TypeChecker::declaredWithoutConstructors(const std::string& name) const -> 
     }
     return m_declaredTypeNames.count(name) ||
            (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
+}
+
+auto TypeChecker::checkPrivateSlot(
+    const std::string& name, const TypePtr& state, const ast::MethodCall* call) -> void {
+    const auto* named = std::get_if<NamedType>(&resolve(state)->kind);
+    if (!named) {
+        return;
+    }
+    const auto hidden = m_privateMakeMethods.find(named->name + "#" + name);
+    if (hidden == m_privateMakeMethods.end()) {
+        // A private slot of another unit's serving: only its own module sends it.
+        if (!m_importedInterfaces) {
+            return;
+        }
+        const auto functions = m_importedInterfaces->receiverFunctions.find(name);
+        if (functions == m_importedInterfaces->receiverFunctions.end()) {
+            return;
+        }
+        for (const auto& function : functions->second) {
+            if (!function.privateSlot || function.signature.params.empty()) {
+                continue;
+            }
+            const auto* receiver =
+                std::get_if<NamedType>(&resolve(function.signature.params.front())->kind);
+            if (receiver && receiver->name == kex::names::kServerType &&
+                receiver->typeArgs.size() == 1) {
+                receiver = std::get_if<NamedType>(&resolve(receiver->typeArgs.front())->kind);
+            }
+            if (receiver && receiver->name == named->name && !withinModule(function.sourceModule)) {
+                error(
+                    diag::Code::PrivateSlot,
+                    call && call->receiver ? call->receiver->location : SourceLocation{},
+                    {{"name", name}, {"type", named->name}});
+                return;
+            }
+        }
+        return;
+    }
+    // Inside a module, the module is the boundary, as for a private `make`
+    // function. At the top level, which every caller is "within", only the
+    // state type's own blocks: its `serving` and `make` blocks, and
+    // `make Server<X>`.
+    bool permitted = !hidden->second.empty() && withinModule(hidden->second);
+    if (!permitted && hidden->second.empty() && m_inMakeBlock && m_currentMakeType) {
+        auto current = resolve(m_currentMakeType);
+        const auto* inMake = std::get_if<NamedType>(&current->kind);
+        if (inMake && inMake->name == kex::names::kServerType && inMake->typeArgs.size() == 1) {
+            inMake = std::get_if<NamedType>(&resolve(inMake->typeArgs.front())->kind);
+        }
+        permitted = inMake && inMake->name == named->name;
+    }
+    if (!permitted) {
+        error(
+            diag::Code::PrivateSlot,
+            call && call->receiver ? call->receiver->location : SourceLocation{},
+            {{"name", name}, {"type", named->name}});
+    }
 }
 
 auto TypeChecker::servingSlotWaits(const TypePtr& receiver, const std::string& name) const

@@ -7,9 +7,11 @@
 #   let response = HTTP.get("https://example.test/").try
 #   response.status.success?   # => true
 #
-# To reuse connections and read statistics, open a client:
+# To reuse connections and read statistics, open a client. It is a process,
+# a +Server<Client>+, that lends its connections to the processes sending
+# requests through it, and stops with the process that opened it:
 #
-#   let client = Client.open.try
+#   let client = Client.open.try          # Server<Client>
 #   let response = client.get("https://example.test/").try
 #   client.close.try
 module Net.HTTP
@@ -31,6 +33,12 @@ record Status do
 end
 
 # An HTTP response: status, headers and a body of type +B+.
+#
+# The +Response+ builders take any Integer status, but HTTP carries only
+# +100..599+. When a handler returns a response whose status is outside that
+# range, the server sends +500 Internal Server Error+ in its place. It does
+# the same for a response it cannot send as it is: a bare +101+, a malformed
+# header, or a body on a status that must not have one.
 record Response<B> do
   status : Status
   headers : Headers
@@ -121,8 +129,11 @@ end
 
 # HTTP connection-pool bounds and idle lifetime.
 record PoolOptions do
+  # The most connections open to one origin (scheme, host and port) at once.
   perOrigin : Integer = 8
+  # The most connections open at once, to every origin together.
   total : Integer = 128
+  # The most requests waiting for a connection. One more fails with +Limit+.
   queuedRequests : Integer = 256
   # How long an idle pooled connection is kept before it is closed.
   idleExpiry : Duration = 30.second
@@ -151,10 +162,87 @@ end
 record ClientCloseReport do
   closedConnections : Integer
 end
+# An HTTP client: a process holding a pool of open connections, which it
+# lends to the requests sent through it. +Client.open+ starts one and returns
+# its +Server<Client>+.
+#
+# A request runs in the process that sends it. The client lends that process
+# an idle connection to the request's origin, or room to open a new one, and
+# takes the connection back once the response has been read. Requests from
+# several processes therefore run at the same time, up to
+# +PoolOptions.perOrigin+ connections to one origin and +PoolOptions.total+ in
+# all; past that a request waits for a connection, and past
+# +PoolOptions.queuedRequests+ waiting it fails with +Limit+.
+#
+# The client is a +serving+ server, started as +Process.spawn+ starts one:
+# linked to the process that opened it, and stopping when that process ends,
+# so a client is never left running with nobody to use it. +link+, +monitor+,
+# +alive?+ and +watch+ work on it as on any server, and a supervisor keeps
+# one running under the name of its type:
+#
+#   Supervisor.start(restart: :only_crashed) do
+#     Supervisor.register(Client)   # a client with the default options
+#   end
+#   Server.of(Client).get("https://example.test/")
+#
+# The fields are the pool's own bookkeeping: open a client with
+# +Client.open+, and read it through +statistics+.
+record Client do
+  # The limits the client was opened with.
+  options : ClientOptions = ClientOptions {}
+  # The connections no request is using, newest first.
+  idle : [IdleConnection] = []
+  # The connections lent to requests, by loan number.
+  loans : Map<Integer, Loan> = {}
+  # The requests waiting for a connection, oldest first.
+  waiting : [Borrower] = []
+  # The number the next loan gets.
+  lent : Integer = 0
+  # How many requests got a connection, and how many of those reused one.
+  requests : Integer = 0
+  reused : Integer = 0
+end
 
-# An HTTP client with its own connection pool. +Client.open+ makes one and
-# +close+ releases it.
-type Client
+# An open connection of a client's pool. The client and the request it is
+# lent to are the only ones that use it.
+type PooledConnection
+
+# A pooled connection no request is using: its origin, and since when, in
+# monotonic milliseconds.
+record IdleConnection do
+  origin : String
+  connection : PooledConnection
+  since : Integer
+end
+
+# A connection lent to a request: its origin, and the watch that gives it back
+# when the borrowing process ends without returning it.
+record Loan do
+  origin : String
+  watch : Watch
+end
+
+# A request waiting for a connection to +origin+ until +deadline+, in
+# monotonic milliseconds.
+record Borrower do
+  origin : String
+  deadline : Integer
+  options : RequestOptions
+  sender : Sender<Lease>
+end
+
+# What a client lends a request: the loan to give back, the idle connection
+# to use (+None+: open one), and the limits the request runs under.
+record Grant do
+  loan : Integer
+  connection : PooledConnection?
+  options : RequestOptions
+end
+
+# A client's answer to a request asking for a connection: one (+Granted+),
+# none because too many requests are waiting already (+Overloaded+), or none
+# before the request's deadline (+Late+).
+type Lease = Granted(Grant) | Overloaded | Late
 
 # Builds and parses validated +Headers+.
 module Headers do
@@ -313,7 +401,9 @@ end
 
 # Starts, watches and stops HTTP servers.
 module Server do
-  # A handle to a server running in the background.
+  # A handle to a server running in the background. It is +Linkable+: its
+  # process belongs to the process that started it, and the server stops when
+  # that process ends.
   type Running
   # Starts a server with the default +ServerOptions+ and returns at once.
   #
@@ -366,30 +456,196 @@ module Server do
   foul localAddress(server: Running) -> Net.Socket.TCP.Endpoint = Kex.Intrinsic.NetHTTPServer.localAddress(server)
 end
 
-# Opens HTTP clients.
+make Net.HTTP.Server.Running, implement: Linkable do
+  # The process running the server: it owns the listener and the handlers. It
+  # belongs to the process that started the server, and stops the server when
+  # that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+end
+
+# Starts HTTP clients.
 module Client do
-  # Opens a client with the default +ClientOptions+.
+  # Starts a client with the default +ClientOptions+.
   #
-  # Send related requests through one client so they reuse its connections,
-  # and close it when the service shuts down.
+  # The client is a process linked to the caller, and it stops when the caller
+  # ends. Send related requests through one client so they reuse its
+  # connections, from as many processes as need it.
   #
   # @example Fetching several pages through one connection pool
   #   let client = Client.open.try
   #   let first = client.get("https://api.example.com/items?page=1").try
   #   let second = client.get("https://api.example.com/items?page=2").try
   #   client.close.try
-  open : Result<Client, NetError>
-  foul open() = Kex.Intrinsic.NetHTTPClient.open(ClientOptions {})
-  # Opens a client with the given pool and request options.
-  open : ClientOptions -> Result<Client, NetError>
-  foul open(options) = Kex.Intrinsic.NetHTTPClient.open(options)
+  open : Result<Server<Client>, NetError>
+  foul open() = start(ClientOptions {})
+  # Starts a client with the given pool and request options.
+  open : ClientOptions -> Result<Server<Client>, NetError>
+  foul open(options) = start(options)
+
+  private do
+    foul start(options: ClientOptions) -> Result<Server<Client>, NetError> do
+      match Kex.Intrinsic.NetHTTPClient.open(options) do
+        Ok(checked) => Ok(Process.spawn(Client { options: checked }))
+        Error(e) => Error(e)
+      end
+    end
+  end
 end
 
-make Client do
+serving Client do
+  # A client stopping for any reason closes the connections it holds.
+  foul stopping do
+    @idle.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
+  end
+
+  # The pool's protocol: the requests sent through the client and its
+  # +make Server<Client>+ functions are its only senders.
+  private do
+    # Lends a connection for a request to +origin+, at once or when one is free.
+    # +sent+ is when the request was made, in monotonic milliseconds, and
+    # +limits+ its own options, +None+ for the client's.
+    foul slot lend(origin: String, sent: Integer, limits: RequestOptions?) -> Reply<Lease> do
+      let options = limits.or(@options.request)
+      let deadline = sent + options.timeout.wholeMilliseconds
+      let borrower = Borrower { origin, deadline, options, sender }
+      let admitted = Client { ...this, waiting: @waiting.push(borrower) }.admit(self)
+      # Only a request that found no connection leaves the queue longer than
+      # before, and it is then the last one.
+      if admitted.waiting.count > @options.pool.queuedRequests
+        sender.reply(Overloaded)
+        new = Client { ...admitted, waiting: admitted.waiting.take(admitted.waiting.count - 1) }
+      else
+        new = admitted
+        if !admitted.waiting.empty?
+          let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+          self.after(deadline - now).expire
+        end
+      end
+      Deferred
+    end
+
+    # Takes back the connection of +loan+: +Just+ the connection when it can
+    # serve another request, +None+ when it was closed or never opened.
+    foul async slot giveBack(loan: Integer, connection: PooledConnection?) do
+      match @loans.get(loan) do
+        Just(lent) => do
+          lent.watch.stop
+          let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+          let idle = match connection do
+            Just(open) => [IdleConnection { origin: lent.origin, connection: open, since: now } | @idle]
+            None => @idle
+          end
+          new = Client { ...this, loans: @loans.delete(loan), idle }.admit(self)
+        end
+        None => match connection do
+          Just(open) => Kex.Intrinsic.NetHTTPClient.closeConnection(open)
+          None => Void
+        end
+      end
+    end
+
+    # Answers the requests that waited past their deadline.
+    foul async slot expire do
+      new = this.admit(self)
+    end
+
+    # The client's open connections and request counts.
+    slot poolStatistics -> ClientStatistics = ClientStatistics {
+      openConnections: @idle.count + @loans.count,
+      requests: @requests,
+      reusedConnections: @reused
+    }
+
+    # Closes the idle connections and stops the client.
+    foul slot closePool -> Reply<ClientCloseReport> do
+      @idle.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
+      new.idle = []
+      Conclude(ClientCloseReport { closedConnections: @idle.count })
+    end
+
+    # Closes the idle connections past their lifetime, then lends what it can to
+    # the waiting requests, in order. A request past its deadline is answered
+    # +Late+.
+    foul admit(server: Server<Client>) -> Client do
+      let now : Integer = Kex.Intrinsic.NetHTTPClient.now()
+      let (stale, fresh) = @idle.partition { |idle| now - idle.since > this.idleLifetime }
+      stale.each { |idle| Kex.Intrinsic.NetHTTPClient.closeConnection(idle.connection) }
+      @waiting.reduce(Client { ...this, idle: fresh, waiting: [] }) do |pool, borrower|
+        pool.serve(server, borrower, now)
+      end
+    end
+
+    # Lends +borrower+ an idle connection to its origin, or room to open one,
+    # or keeps it waiting.
+    foul serve(server: Server<Client>, borrower: Borrower, now: Integer) -> Client do
+      if borrower.deadline <= now
+        borrower.sender.reply(Late)
+        return this
+      end
+      match @idle.findIndex { |idle| idle.origin == borrower.origin } do
+        Just(index) => do
+          let rest = @idle.take(index) + @idle.drop(index + 1)
+          return Client { ...this, idle: rest }.lendTo(server, borrower, @idle.at(index).map(&.connection))
+        end
+        None => Void
+      end
+      let toOrigin = @loans.count { |_, loan| loan.origin == borrower.origin }
+      if toOrigin >= @options.pool.perOrigin
+        return Client { ...this, waiting: @waiting.push(borrower) }
+      end
+      if @idle.count + @loans.count < @options.pool.total
+        return this.lendTo(server, borrower, None)
+      end
+      # Full: an idle connection to another origin makes room, the oldest first.
+      match @idle.last do
+        Just(oldest) => do
+          Kex.Intrinsic.NetHTTPClient.closeConnection(oldest.connection)
+          return Client { ...this, idle: @idle.take(@idle.count - 1) }.lendTo(server, borrower, None)
+        end
+        None => Client { ...this, waiting: @waiting.push(borrower) }
+      end
+    end
+
+    # Lends +connection+ (+None+: room to open one) to +borrower+, watching it
+    # so the loan comes back if the borrowing process ends first.
+    foul lendTo(server: Server<Client>, borrower: Borrower, connection: PooledConnection?) -> Client do
+      let handed = match connection do
+        Just(open) => Kex.Intrinsic.NetHTTPClient.handOver(open, borrower.sender)
+        None => true
+      end
+      # The borrower has ended already, and the connection with it.
+      if !handed
+        return this
+      end
+      let loan = @lent
+      let watch = server.watch(borrower.sender, ~giveBack(loan, None))
+      borrower.sender.reply(Granted(Grant { loan, connection, options: borrower.options }))
+      Client {
+        ...this,
+        loans: @loans.put(loan, Loan { origin: borrower.origin, watch }),
+        lent: loan + 1,
+        requests: @requests + 1,
+        reused: @reused + (connection.set? then 1 else 0)
+      }
+    end
+
+    # How long a connection may stay idle, in milliseconds. +idleExpiry+ applies
+    # once it is changed from its default; +idleExpiryMilliseconds+ until then.
+    let idleLifetime -> Integer do
+      let byDuration = @options.pool.idleExpiry.wholeMilliseconds
+      byDuration == 30000 then @options.pool.idleExpiryMilliseconds else byDuration
+    end
+  end
+end
+
+make Server<Client> do
   # Sends a request and reads the whole response.
   #
-  # Redirects are not followed and failures are not retried; a redirect comes
-  # back as a +3xx+ response for you to act on.
+  # The request runs in the calling process, on a connection the client lends
+  # it, so requests from several processes run at the same time. Redirects are
+  # not followed and failures are not retried; a redirect comes back as a
+  # +3xx+ response for you to act on.
   #
   # @example Sending JSON with an idempotency key
   #   let headers = Headers.empty
@@ -398,6 +654,8 @@ make Client do
   #   client.request("POST", url, headers, JSON.stringify(order).to(Binary).try)
   foul request(method: String, url: String, headers: Headers, body: Binary) -> Result<Response<Binary>, NetError> = Kex.Intrinsic.NetHTTPClient.request(this, method, url, headers, body)
   # Sends a request with its own limits in place of the client's.
+  #
+  # Time spent waiting for a connection counts toward its +timeout+.
   #
   # @example A link preview that gives up after two seconds
   #   let quick = RequestOptions { timeout: 2.second, maximumBodyBytes: 262144 }
@@ -417,18 +675,26 @@ make Client do
   foul head(url: String) -> Result<Response<Binary>, NetError> = Kex.Intrinsic.NetHTTPClient.request(this, "HEAD", url, Headers.empty, Binary.empty)
   # Sends an OPTIONS request.
   foul options(url: String) -> Result<Response<Binary>, NetError> = Kex.Intrinsic.NetHTTPClient.request(this, "OPTIONS", url, Headers.empty, Binary.empty)
-  # Returns the client's open connections and request counts.
+  # Returns the client's open connections, idle and lent, and its request
+  # counts. A client that has stopped answers zeros.
   #
   # @return [ClientStatistics] current pool and lifetime request counters
   #
   # @example Emitting client-pool diagnostics
   #   let stats = client.statistics
   #   IO.printLine("HTTP reuse: ${stats.reusedConnections}/${stats.requests}")
-  foul statistics -> ClientStatistics = Kex.Intrinsic.NetHTTPClient.statistics(this)
-  # Closes the client and its idle pooled connections.
+  foul statistics -> ClientStatistics = match this.poolStatistics do
+    Ok(statistics) => statistics
+    Error(_) => ClientStatistics { openConnections: 0, requests: 0, reusedConnections: 0 }
+  end
+  # Closes the client's idle connections and stops it.
   #
+  # Requests still running finish, and their connections close after them.
   # Later requests fail with +Closed+. Closing twice is not an error.
-  foul close -> Result<ClientCloseReport, NetError> = Kex.Intrinsic.NetHTTPClient.close(this)
+  foul close -> Result<ClientCloseReport, NetError> = match this.closePool do
+    Ok(report) => Ok(report)
+    Error(_) => Ok(ClientCloseReport { closedConnections: 0 })
+  end
 end
 
 make Headers, implement: Showable, Inspectable do

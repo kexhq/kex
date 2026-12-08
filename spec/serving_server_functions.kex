@@ -1,0 +1,35 @@
+# A function written in `make Server<X>` runs in its caller, as any function
+# does; only `X`'s slots are messages to the server (kexhq/kex#1055). Before,
+# both backends sent every call on a server as a slot message, and the server
+# crashed with no such slot.
+
+record Tally do
+  count : Integer = 0
+end
+
+serving Tally do
+  slot add(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+
+  slot count -> Integer = @count
+end
+
+make Server<Tally> do
+  # Adds twice through the slot, from the caller's process.
+  foul addTwice(by: Integer) -> Integer do
+    this.add(by)
+    this.add(by).or(-1)
+  end
+
+  # Whether the caller is the server: it never is.
+  foul runsInServer? -> Bool = Process.self == this.process
+end
+
+main do
+  let tally = Process.spawn(Tally {})
+  IO.printLine(tally.addTwice(3))
+  IO.printLine(tally.count)
+  IO.printLine(tally.runsInServer?)
+end

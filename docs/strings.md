@@ -137,7 +137,10 @@ let text = myTag`raw body`
 - The tag identifier may be **bare** (`` regex`…` ``) or **module-qualified**
   (`` Number.format`…` ``). A qualified tag is that module's function, called
   like any other `Number.x`, and its validator is that module's
-  (`Number.validateFormat`); a bare one resolves where the literal is written.
+  (`Date.validateFormat`). A prelude module's validators live in
+  TaggedValidation instead (`TaggedValidation.Number.validateFormat`), so the
+  prelude does not depend on it. A bare tag resolves where the literal is
+  written.
   A qualifier must be a module path (a capitalised name or dotted chain), so
   ordinary `value.function` access is never mistaken for a tag.
 

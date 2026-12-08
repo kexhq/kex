@@ -1,0 +1,8 @@
+codes: [200, 200, 200, 200]
+concurrent: true
+open: 4, requests: 4
+closed: 4
+queued codes: [200, 200, 200, 200]
+took turns: true
+open: 1, reused: 3
+answered with no queue: 1

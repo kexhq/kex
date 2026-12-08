@@ -268,9 +268,13 @@ auto importedReceiverFunction(
         result.implementationHead = receiver.implementation.substr(prefix.size());
     }
     result.foreignTarget = receiver.foreignTarget;
+    result.privateSlot = receiver.privateSlot;
     result.backendModule = backendModule;
     result.backendArity = receiver.beamArity;
-    result.sourceModule = sourceModule;
+    // Declared by an opt-in module the chunk was flattened over: that
+    // module's, behind its `using`, not the automatically imported chunk's.
+    result.sourceModule =
+        receiver.declaringModule.empty() ? sourceModule : receiver.declaringModule;
     result.paramNames = receiver.paramNames;
     result.defaultSources = receiver.defaultSources;
     result.isReceiverMethod = !receiver.moduleFunction;
@@ -1017,7 +1021,7 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     }
 
     // A module can export a constructor of an ADT declared in another
-    // module (Units.Hour belongs to the prelude's TimeUnit). Resolve against
+    // module (a `let Hour = TimeUnit.Hour` re-export). Resolve against
     // all loaded ADTs, preserving the singleton refinement source interfaces
     // provide, rather than widening Hour to TimeUnit before overload lookup.
     for (auto& [_, module] : interfaces.modules) {

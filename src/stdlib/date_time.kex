@@ -67,7 +67,7 @@ let fromEpochSeconds(count: Integer, offset: Duration) -> DateTime do
   let local = count + offset.wholeSeconds
   let day = local.div(86400)
   return DateTime {
-    date: Time.civilFromDays(day),
+    date: Date.fromEpochDay(day),
     time: Time.fromSecondsSinceMidnight(local - day * 86400),
     offset: offset
   }
@@ -95,10 +95,10 @@ let parse(text: String) -> Result<DateTime, TimeError> do
   # it was handed.
   let dateResult = Date.parse(parts.at(0).or(""))
   return Error(InvalidFormat(text)) if dateResult.ok? == false
-  let halves = Time.splitOffset(parts.at(1).or(""))
+  let halves = splitOffset(parts.at(1).or(""))
   let timeResult = Time.parse(halves.at(0).or(""))
   return Error(InvalidFormat(text)) if timeResult.ok? == false
-  let offsetResult = Time.parseOffset(halves.at(1).or(""))
+  let offsetResult = parseOffset(halves.at(1).or(""))
   return Error(InvalidFormat(text)) if offsetResult.ok? == false
   let date = dateResult.try
   let time = timeResult.try
@@ -130,7 +130,7 @@ end
 foul utcNow() -> DateTime do
   let nanos = Time.Clock.now().epochNanos
   let epochSeconds = nanos.div(1000000000)
-  return Time.withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
+  return withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
 end
 
 # Returns the clock's reading in nanoseconds since the Unix epoch. It is
@@ -258,7 +258,7 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   #   DateTime.parse("2026-07-30T14:03:00+02:00").try
   #     .at(Duration.utcOffset(-5, 0)).iso
   #   # => "2026-07-30T07:03:00-05:00"
-  let at(offset: Duration) -> DateTime = Time.withNanosecond(DateTime.fromEpochSeconds(this.epochSeconds, offset), this.time.nanosecond)
+  let at(offset: Duration) -> DateTime = withNanosecond(DateTime.fromEpochSeconds(this.epochSeconds, offset), this.time.nanosecond)
 
   # Returns the same instant at UTC.
   #
@@ -281,7 +281,7 @@ make DateTime, implement: Inspectable, Showable, Comparable do
     let nanos = this.time.nanosecond + span.wholeNanoseconds
     let carry = nanos.div(1000000000)
     let moved = DateTime.fromEpochSeconds(this.epochSeconds + carry, this.offset)
-    return Time.withNanosecond(moved, nanos - carry * 1000000000)
+    return withNanosecond(moved, nanos - carry * 1000000000)
   end
 
   # Subtracts an elapsed span from the instant, keeping its offset.
@@ -417,7 +417,7 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   # @example
   #   DateTime.parse("2026-07-30T14:03:00+02:00").try.iso
   #   # => "2026-07-30T14:03:00+02:00"
-  let iso -> String = Time.formatDateTime(this)
+  let iso -> String = "${this.date.iso}T${this.time.iso}${formatOffset(this.offset)}"
 
   # Compares two instants by when they happen, so 12:00Z and 14:00+02:00
   # compare +Equal+.
@@ -454,5 +454,63 @@ make DateTime do
   #   # => Just("2026-07-30 14:03 +02:00")
   let to(String, format: DateFormat) -> String? do
     return DateFormat.renderParts(format, Just(this.date), Just(this.time), Just(this.offset), DateFormat.ENGLISH_NAMES)
+  end
+end
+
+private do
+  # Returns +moment+ with its fraction of a second replaced by +nanosecond+.
+  let withNanosecond(moment: DateTime, nanosecond: Integer) -> DateTime do
+    let time = Time {
+      hour: moment.time.hour,
+      minute: moment.time.minute,
+      second: moment.time.second,
+      nanosecond: nanosecond
+    }
+    return DateTime { date: moment.date, time: time, offset: moment.offset }
+  end
+
+  # Splits text such as "14:03:00+02:00" into the time and the offset. With
+  # no offset, the offset part is "Z", for UTC.
+  let splitOffset(text: String) -> [String] do
+    # Only the final "Z" is the designator: "...00ZZ" leaves "...00Z" to fail
+    # as a time rather than quietly dropping the extra one.
+    return [text.take(text.count - 1), "Z"] if text.endsWith?("Z")
+    let plus = text.split("+")
+    return [plus.at(0).or(""), "+${plus.at(1).or("")}"] if plus.count == 2
+    # The date half is already gone, so any "-" left here starts the offset.
+    let minus = text.split("-")
+    return [minus.at(0).or(""), "-${minus.at(1).or("")}"] if minus.count == 2
+    return [text, "Z"]
+  end
+
+  # Parses an ISO 8601 zone designator, such as +Z+, +02:00+ or -05:30, into
+  # an offset from UTC. +Z+ and the empty string both mean UTC; otherwise it
+  # is a sign and two-digit hours and minutes, separated by a colon.
+  let parseOffset(text: String) -> Result<Duration, TimeError> do
+    return Ok(Duration.zero()) if text.empty? || text == "Z"
+    # Exactly ±HH:MM: one sign, then the two fields, which +Time.parse+
+    # reads and range-checks as a time of day. Not +text.rest+: on BEAM the
+    # result of +rest+ is not a binary string.
+    let sign = text.at(0).or('+')
+    return Error(InvalidFormat(text)) if sign != '+' && sign != '-'
+    return Error(InvalidFormat(text)) if text.count != 6
+    match Time.parse(text.slice(1, 5)) do
+      Ok(clock) => do
+        return Ok(Duration.utcOffset(0 - clock.hour, 0 - clock.minute)) if sign == '-'
+        return Ok(Duration.utcOffset(clock.hour, clock.minute))
+      end
+      Error(_) => return Error(InvalidFormat(text))
+    end
+  end
+
+  # Formats an offset from UTC as ISO 8601 +±HH:MM+, or +Z+ for UTC.
+  let formatOffset(offset: Duration) -> String do
+    let total = offset.wholeSeconds
+    return "Z" if total == 0
+    let sign = total < 0 then "-" else "+"
+    let magnitude = total < 0 then 0 - total else total
+    let hours = "${magnitude / 3600}".padLeft(2, "0")
+    let minutes = "${magnitude.modulo(3600) / 60}".padLeft(2, "0")
+    return "${sign}${hours}:${minutes}"
   end
 end

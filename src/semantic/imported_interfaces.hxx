@@ -63,6 +63,9 @@ struct ImportedFunction {
     // A `serving` slot as called on the running server (`Server<T>`), which
     // lowers to a call to that server rather than to this function.
     bool remoteSlot = false;
+    // A slot declared in a `private` block of its `serving`: only its own
+    // module (`sourceModule`) may send it.
+    bool privateSlot = false;
     // Owning ADT, retained when constructor spellings collide across modules.
     std::string constructorOwner;
 };
@@ -141,6 +144,10 @@ struct ResolvedCallTarget {
     // A slot answering `T or! E`: its sender gets `T or! SlotError<E>`, one
     // level, and the call flattens the answer (kex_intrinsic_process:flatten_slot).
     bool servingRefusable = false;
+    // A `serving` slot called on its running server: a message to it. A
+    // function of `make Server<X>` is an ordinary call, though its receiver
+    // is a `Server` too.
+    bool servingSlot = false;
 };
 
 struct ImportedTraitConformance {

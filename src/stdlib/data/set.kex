@@ -18,19 +18,24 @@
 #   tags.contains?("beam")         # => true
 #   tags.add("erlang").items       # => ["beam", "erlang", "kex"]
 #
+# A map beside the sorted list makes +contains?+ a lookup; +add+ and
+# +delete+ cost a pass over the list.
+#
 # Two sets are equal when they have the same elements. +items+ returns the
 # elements as a list, in ascending order.
 module Data.Set
 
 # A set whose elements are kept sorted and free of duplicates.
 #
-# Build one with +Set.from+. A +Set { sorted: ... }+ literal neither sorts nor
-# removes duplicates, and every function here assumes both. +items+ answers
-# the stored list, so reading it costs nothing.
+# Build one with +Set.from+ or +Set.empty+. The elements are stored twice: as
+# a sorted list, which +items+ answers without copying, and as a map beside it,
+# which makes +contains?+ a lookup. The two must agree, so build a set
+# through these functions, never with a +Set { ... }+ literal.
 #
 #   Set.from([3, 1, 2]).items   # => [1, 2, 3]
 record Set<A> do
   sorted : [A] = []
+  members : {A: Bool} = {}
 end
 
 # Constructors for the sorted +Set+.
@@ -48,8 +53,8 @@ module Set do
   # @example Removing duplicates from a list
   #   Set.from(["b", "a", "b"]).items   # => ["a", "b"]
   let from(A is Comparable => items: [A]) -> Set<A> do
-    let unique = Kex.Intrinsic.Map.fromEntries(items.map { |x| (x, true) })
-    return Set { sorted: unique.keys.sort }
+    let members = Kex.Intrinsic.Map.fromEntries(items.map { |x| (x, true) })
+    return Set { sorted: members.keys.sort, members: members }
   end
 
   # Returns the empty set, the +Monoid+ identity: +s.combine(Set.empty)+ is
@@ -60,7 +65,7 @@ module Set do
   # @example
   #   Set.empty.empty?   # => true
   #   Set.empty.add(1)   # => Set(1)
-  let empty -> Set<A> = Set { sorted: [] }
+  let empty -> Set<A> = Set { sorted: [], members: {} }
 end
 
 make Set<A>, implement: Enumerable<A>, Monoid, Showable do
@@ -93,7 +98,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #
   # @return [Set<A>] the empty set
   identity :> Set<A>
-  let identity = Set { sorted: [] }
+  let identity = Set { sorted: [], members: {} }
 
   # Returns the union of the two sets. This is the +Monoid+ operation.
   #
@@ -120,7 +125,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   let allowed = Set.from(["get", "post"])
   #   verbs.filter { |v| allowed.contains?(v.lowerCase) }
   contains? :> A -> Bool
-  let contains?(value) = @sorted.contains?(value)
+  let contains?(value) = @members.has?(value)
 
   # Returns the number of elements. Duplicates in the list the set was built
   # from are not counted.
@@ -145,6 +150,17 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   empty? :> Bool
   let empty? = @sorted.empty?
 
+  # Returns +true+ when both sets have the same elements, whatever order they
+  # were added in.
+  #
+  # @param other [Set<A>] the set to compare against
+  # @return [Bool] +true+ when both have the same elements
+  #
+  # @example
+  #   Set.from([1, 2]) == Set.from([2]).add(1)   # => true
+  == :> Set<A> -> Bool
+  let ==(other) = @sorted == other.items
+
   # Returns a new set with +value+ added. Adding an existing member changes
   # nothing.
   #
@@ -161,7 +177,11 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   var seen = Set.empty
   #   ids.each { |id| seen.add!(id) }
   add :> A -> Set<A>
-  let add(value) = this.contains?(value) then this else Set { sorted: (@sorted + [value]).sort }
+  let add(value) do
+    return this if @members.has?(value)
+    let (lower, upper) = @sorted.partition { |x| x < value }
+    return Set { sorted: lower + [value] + upper, members: @members.put(value, true) }
+  end
 
   # Returns a new set without +value+. Removing a non-member changes nothing.
   #
@@ -174,7 +194,10 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   Set.from([1, 2, 3]).delete(2)   # => Set(1, 3)
   #   Set.from([1, 2, 3]).delete(9)   # => Set(1, 2, 3)
   delete :> A -> Set<A>
-  let delete(value) = Set { sorted: @sorted.reject { |x| x == value } }
+  let delete(value) do
+    return this if !@members.has?(value)
+    return Set { sorted: @sorted.reject { |x| x == value }, members: @members.delete(value) }
+  end
 
   # Returns every element of either set.
   #
@@ -201,10 +224,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Which requested permissions the user actually has
   #   requested.intersect(granted)
   intersect :> Set<A> -> Set<A>
-  let intersect(other) do
-    let lookup = other.membership
-    return Set { sorted: @sorted.filter { |x| lookup.has?(x) } }
-  end
+  let intersect(other) = this.filter { |x| other.contains?(x) }
 
   # Returns the elements of this set that +other+ does not have.
   #
@@ -220,10 +240,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Which required fields are still missing
   #   required.difference(Set.from(form.keys))
   difference :> Set<A> -> Set<A>
-  let difference(other) do
-    let lookup = other.membership
-    return Set { sorted: @sorted.reject { |x| lookup.has?(x) } }
-  end
+  let difference(other) = this.reject { |x| other.contains?(x) }
 
   # Returns the elements that are in exactly one of the two sets.
   #
@@ -251,10 +268,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example An authorisation check
   #   required.subset?(granted)
   subset? :> Set<A> -> Bool
-  let subset?(other) do
-    let lookup = other.membership
-    return @sorted.all? { |x| lookup.has?(x) }
-  end
+  let subset?(other) = @sorted.all? { |x| other.contains?(x) }
 
   # Returns +true+ when this set has every element of +other+; the reverse of
   # +subset?+.
@@ -280,10 +294,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example Checking that two rulesets cannot both apply
   #   allowList.disjoint?(denyList)
   disjoint? :> Set<A> -> Bool
-  let disjoint?(other) do
-    let lookup = other.membership
-    return !@sorted.any? { |x| lookup.has?(x) }
-  end
+  let disjoint?(other) = !@sorted.any? { |x| other.contains?(x) }
 
   # Returns the union with another set or with a list.
   #
@@ -338,7 +349,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example
   #   Set.from([1, 2, 3]).filter { |x| x > 1 }   # => Set(2, 3)
   filter :> (A -> Bool) -> Set<A>
-  let filter(pred) = Set { sorted: @sorted.filter(pred) }
+  let filter(pred) = fromSorted(@sorted.filter(pred))
 
   # Returns a new set without the elements +pred+ accepts.
   #
@@ -348,7 +359,7 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   # @example
   #   Set.from([1, 2, 3]).reject { |x| x > 1 }   # => Set(1)
   reject :> (A -> Bool) -> Set<A>
-  let reject(pred) = Set { sorted: @sorted.reject(pred) }
+  let reject(pred) = fromSorted(@sorted.reject(pred))
 
   # Renders the set as +Set(...)+, with the elements in order.
   #
@@ -358,12 +369,6 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   #   Set.from([2, 1]).showValue   # => "Set(1, 2)"
   showValue :> String
   let showValue -> String = "Set(${@sorted.map { |x| x.showValue }.join(", ")})"
-
-  private do
-    # The elements as map keys, for the set algebra to look each one up
-    # rather than scan the list.
-    let membership -> {A: Bool} = Kex.Intrinsic.Map.fromEntries(@sorted.map { |x| (x, true) })
-  end
 end
 
 make Set<A>, implement: Blankable do
@@ -422,3 +427,9 @@ make Set<Number> do
   let sum = @sorted.sum
 end
 
+private do
+  # Builds a +Set+ from a list that is already sorted and free of duplicates,
+  # such as a filtered +sorted+ list.
+  fromSorted :> [A] -> Set<A>
+  let fromSorted(sorted) = Set { sorted: sorted, members: Kex.Intrinsic.Map.fromEntries(sorted.map { |x| (x, true) }) }
+end

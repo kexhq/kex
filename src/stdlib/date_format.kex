@@ -49,16 +49,16 @@ let ENGLISH_NAMES = TimeNames {
 # +DateFormat+. +Date.format+ describes the patterns.
 #
 # @param pattern [String] the pattern
-# @return [Result<DateFormat, PatternError>] the format, or where the
-#   pattern goes wrong
+# @return [Result<DateFormat, NumberFormat.PatternError>] the format, or
+#   where the pattern goes wrong
 #
 # @example
 #   DateFormat.parse("yyyy-MM-dd")   # => Ok(DateFormat { pattern: "yyyy-MM-dd" })
-#   DateFormat.parse("yyyy-QQ")      # => Error(PatternError { message: "...", position: 5 })
-let parse(pattern: String) -> Result<DateFormat, PatternError> do
+#   DateFormat.parse("yyyy-QQ")      # => Error(NumberFormat.PatternError { message: "...", position: 5 })
+let parse(pattern: String) -> Result<DateFormat, NumberFormat.PatternError> do
   match pieces(pattern) do
     Ok(_) => return Ok(DateFormat { pattern: pattern })
-    Error((index, message)) => return Error(PatternError { position: index, message: message })
+    Error((index, message)) => return Error(NumberFormat.PatternError { position: index, message: message })
   end
 end
 

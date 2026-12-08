@@ -76,7 +76,7 @@ peerAddress(_) -> net_error('Parse', 'TCP', <<"peer address requires a connectio
 
 start_owner(Open, Tag, Operation) ->
     Parent = self(), Ref = make_ref(),
-    Pid = spawn(fun() ->
+    Pid = kex_owned:spawn(fun() ->
         case Open() of
             {ok, Socket} -> Parent ! {Ref, ok, self()}, owner(Socket, Tag, <<>>);
             {error, Reason} -> Parent ! {Ref, error, Reason}
@@ -85,19 +85,19 @@ start_owner(Open, Tag, Operation) ->
     receive
         {Ref, ok, Pid} -> {'Ok', {Tag, Pid}};
         {Ref, error, Reason} -> net_error(classify(Reason), Operation, diagnostic(Reason))
-    after 11000 -> exit(Pid, kill), net_error('Timeout', Operation, <<"socket initialization timed out">>) end.
+    after 11000 -> kex_owned:kill(Pid), net_error('Timeout', Operation, <<"socket initialization timed out">>) end.
 
 owner(Socket, Tag, Buffer) ->
     receive
         {call, From, Ref, accept} when Tag == 'Net.Socket.TCP.TCPListener' ->
             Reply = case gen_tcp:accept(Socket, 30000) of
-                {ok, Accepted} -> handoff(Accepted);
+                {ok, Accepted} -> handoff(Accepted, From);
                 {error, R} -> net_error(classify(R),'TCP',diagnostic(R))
             end,
             From ! {Ref, Reply}, owner(Socket, Tag, Buffer);
         {call,From,Ref,{accept,Timeout}} when Tag == 'Net.Socket.TCP.TCPListener' ->
             Reply=case gen_tcp:accept(Socket,Timeout) of
-                {ok,Accepted}->handoff(Accepted);
+                {ok,Accepted}->handoff(Accepted,From);
                 {error,R}->net_error(classify(R),'TCP',diagnostic(R))
             end,
             From!{Ref,Reply},owner(Socket,Tag,Buffer);
@@ -131,15 +131,26 @@ owner(Socket, Tag, Buffer) ->
         {call, From, Ref, peer_address} ->
             From ! {Ref, endpoint_result(inet:peername(Socket))}, owner(Socket, Tag, Buffer);
         close -> gen_tcp:close(Socket), ok;
-        _ -> owner(Socket, Tag, Buffer)
+        Other ->
+            case kex_owned:ended(Other) of
+                true -> gen_tcp:close(Socket), ok;
+                false -> owner(Socket, Tag, Buffer)
+            end
     end.
 
-handoff(Socket) ->
+%% An accepted connection belongs to the caller of `accept`, not to the
+%% listener's process that accepted it.
+handoff(Socket, Caller) ->
     Ref = make_ref(),
-    Pid = spawn(fun() -> receive {Ref, Socket} -> owner(Socket, 'Net.Socket.TCP.TCPConnection', <<>>) end end),
+    Pid = kex_owned:spawn_for(Caller, fun() ->
+        receive
+            {Ref, Socket} -> owner(Socket, 'Net.Socket.TCP.TCPConnection', <<>>);
+            {Ref, stop} -> ok
+        end
+    end),
     case gen_tcp:controlling_process(Socket, Pid) of
         ok -> Pid ! {Ref, Socket}, {'Ok', {'Net.Socket.TCP.TCPConnection', Pid}};
-        {error, R} -> exit(Pid, kill), gen_tcp:close(Socket), net_error(classify(R),'TCP',diagnostic(R))
+        {error, R} -> Pid ! {Ref, stop}, gen_tcp:close(Socket), net_error(classify(R),'TCP',diagnostic(R))
     end.
 
 recv_chunk(_, Limit, Buffer) when not is_integer(Limit); Limit =< 0 ->

@@ -348,7 +348,11 @@ auto convertSemanticType(const kex::semantic::TypePtr& type, bool generics = fal
                         ? std::string(kex::names::kByteType)
                         : std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::SizedFloatType>) {
-                return kexiPrimitive("Float" + std::to_string(node.bits));
+                // A 64-bit float is a `Float` unless the program wrote `Float64`,
+                // as builtinType reads the two names back.
+                return kexiPrimitive(
+                    node.bits == 64 && !node.written ? std::string("Float")
+                                                     : "Float" + std::to_string(node.bits));
             } else if constexpr (std::is_same_v<T, kex::semantic::NamedType>) {
                 std::vector<KexiTypePtr> args;
                 for (const auto& arg : node.typeArgs) {
@@ -1132,7 +1136,20 @@ void collectFromMakeDef(
     }
     // A `make` inside a module for a type declared elsewhere: its functions stay
     // behind a `using` of the module (KexiReceiverFunction::foreignTarget).
-    const bool foreignTarget = !modulePath.empty() && !owned &&
+    // `make Server<X>` for an `X` the module declares is the module's own: its
+    // functions come with `X` (`client.get` on a `Server<Net.HTTP.Client>`).
+    const auto ownServer = [&] {
+        if (!receiverType || receiverType->kind != KexiType::Named ||
+            receiverType->name != kex::names::kServerType || receiverType->typeArgs.size() != 1) {
+            return false;
+        }
+        const auto& state = receiverType->typeArgs.front();
+        return state && state->kind == KexiType::Named &&
+               (state->name.starts_with(modulePath + ".") ||
+                (state->name.find('.') == std::string::npos &&
+                 ownedByModule(state->name, modulePath, iface, meta)));
+    };
+    const bool foreignTarget = !modulePath.empty() && !owned && !ownServer() &&
                                !(receiverType && receiverType->kind == KexiType::Named &&
                                  receiverType->name.starts_with(modulePath + "."));
     const auto firstReceiverFunction = iface.receiverFunctions.size();
@@ -1232,14 +1249,22 @@ void collectFromMakeDef(
             }
         } else if (auto* visibility =
                        std::get_if<std::unique_ptr<kex::ast::VisibilityBlock>>(&item);
-                   visibility && *visibility && (*visibility)->isPublic) {
+                   visibility && *visibility) {
+            // A private slot is exported too, marked: its server is started
+            // (`Supervisor.register(X)`) and reached from other units, which
+            // need every slot it answers; the checker keeps senders out.
+            const bool isPublic = (*visibility)->isPublic;
             for (const auto& visible : (*visibility)->items) {
                 if (auto* fd = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&visible);
-                    fd && *fd) {
+                    fd && *fd && (isPublic || (md.isServing && (*fd)->isSlot))) {
                     seenImpls.insert((*fd)->name);
                     for (const auto* declared : kex::ast::signatureClauses(**fd)) {
+                        const auto before = iface.receiverFunctions.size();
                         addWithSigPatch(
                             **fd, static_cast<size_t>(declared - (*fd)->clauses.data()));
+                        for (auto i = before; i < iface.receiverFunctions.size(); ++i) {
+                            iface.receiverFunctions[i].privateSlot = !isPublic;
+                        }
                     }
                 }
             }
@@ -1972,7 +1997,8 @@ void collectFlattenedProgram(
     const kex::ast::Program& program,
     KexiTypeInterface& iface,
     KexiStructuralMetadata& meta,
-    const kex::semantic::Analyzer* analysis) {
+    const kex::semantic::Analyzer* analysis,
+    const std::set<std::string>& optInModules) {
     collectFromTopLevel(program, iface, meta, analysis);
     // Each module's signatures name its types as it reads them, flattened
     // or not: `Regex.matches` returns `Regex.Match?`, never a bare `Match?`.
@@ -1980,9 +2006,16 @@ void collectFlattenedProgram(
         if (auto* module = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item);
             module && *module) {
             const auto marks = marksOf(iface, meta);
+            const auto firstReceiverFunction = iface.receiverFunctions.size();
             collectFlattenedModuleBody(
                 program, (*module)->body, (*module)->name, iface, meta, analysis);
             qualifyFrom(iface, meta, marks, moduleTypeQualifier(program, (*module)->name, {}));
+            // An opt-in module's functions are its own, not the prelude's.
+            if (optInModules.contains((*module)->name)) {
+                for (auto i = firstReceiverFunction; i < iface.receiverFunctions.size(); ++i) {
+                    iface.receiverFunctions[i].declaringModule = (*module)->name;
+                }
+            }
         }
     }
 }
@@ -2167,7 +2200,8 @@ auto collectMetadata(const kex::ast::Program& program, const CollectOptions& opt
 
     if (!opts.noCheck) {
         if (opts.flattenModules) {
-            collectFlattenedProgram(program, chunk.typeInterface, chunk.metadata, opts.analysis);
+            collectFlattenedProgram(
+                program, chunk.typeInterface, chunk.metadata, opts.analysis, opts.optInModules);
         } else if (!opts.collectTopLevel && !opts.moduleName.empty()) {
             findAndCollectModule(
                 program, opts.moduleName, chunk.typeInterface, chunk.metadata, opts.analysis);

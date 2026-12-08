@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "traits.hxx"
 #include "../common/well_known.hxx"
 #include <cassert>
@@ -369,27 +370,31 @@ auto TraitRegistry::implementsInHome(const std::string& type, const std::string&
 
 auto TraitRegistry::declaresMethod(const std::string& type, const std::string& method) const
     -> bool {
+    return !declaringTraits(type, method).empty();
+}
+
+auto TraitRegistry::declaringTraits(const std::string& type, const std::string& method) const
+    -> std::vector<std::string> {
+    std::vector<std::string> declaring;
     auto implemented = m_implementations.find(type);
     if (implemented == m_implementations.end()) {
-        return false;
+        return declaring;
     }
     for (const auto& traitName : implemented->second) {
         auto trait = m_traits.find(traitName);
         if (trait == m_traits.end()) {
             continue;
         }
-        for (const auto& required : trait->second.requiredMethods) {
-            if (required.name == method) {
-                return true;
-            }
-        }
-        for (const auto& defaulted : trait->second.defaultMethods) {
-            if (defaulted == method) {
-                return true;
-            }
+        const auto& body = trait->second;
+        if (std::any_of(
+                body.requiredMethods.begin(), body.requiredMethods.end(),
+                [&](const auto& required) { return required.name == method; }) ||
+            std::find(body.defaultMethods.begin(), body.defaultMethods.end(), method) !=
+                body.defaultMethods.end()) {
+            declaring.push_back(traitName);
         }
     }
-    return false;
+    return declaring;
 }
 
 auto TraitRegistry::requiredMethod(const TypePtr& type, const std::string& method) const

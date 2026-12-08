@@ -62,7 +62,7 @@ main do
   let second = client.request("GET", url, Headers.empty, Binary.empty).try
   assert(second.status.code == 200, "a pooled connection should serve again")
   let stats = client.statistics
-  assert(stats.requests == 3, "rejected and completed request attempts should be counted")
+  assert(stats.requests == 2, "every request that got a connection should be counted")
   assert(stats.reusedConnections == 1, "the second request should reuse the first connection")
 
   let head = client.request("HEAD", url, Headers.empty, Binary.empty).try

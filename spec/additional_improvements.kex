@@ -8,7 +8,7 @@ assert(n == 42, "parse full match")
 
 # trailing: the number read, and what follows it as written
 match Integer.parse("12ab") do
-  Error(Trailing(value, rest)) => do
+  Error(NumberParseError.Trailing(value, rest)) => do
     assert(value == 12, "parse trailing value")
     assert(rest == "ab", "parse trailing rest")
   end
@@ -17,7 +17,7 @@ end
 
 # a number off the front of the text
 match Integer.parse("6 USD") do
-  Error(Trailing(value, unit)) => do
+  Error(NumberParseError.Trailing(value, unit)) => do
     assert(value == 6, "Trailing value")
     assert(unit.trim == "USD", "Trailing rest")
   end
@@ -25,13 +25,13 @@ match Integer.parse("6 USD") do
 end
 
 # invalid: where a digit was expected
-assert(Integer.parse("abc") == Error(NoDigits(0)), "parse invalid")
-assert(Integer.parse("-x") == Error(NoDigits(1)), "parse invalid after a sign")
+assert(Integer.parse("abc") == Error(NumberParseError.NoDigits(0)), "parse invalid")
+assert(Integer.parse("-x") == Error(NumberParseError.NoDigits(1)), "parse invalid after a sign")
 
 # Float
 let Ok(f) = Float.parse("3.14")
 assert(f > 3.13, "Float.parse Ok")
-assert(Float.parse("xyz") == Error(NoDigits(0)), "Float.parse invalid")
+assert(Float.parse("xyz") == Error(NumberParseError.NoDigits(0)), "Float.parse invalid")
 
 # Number.parse — int-first, float fallback
 let Ok(ni) = Number.parse("42")

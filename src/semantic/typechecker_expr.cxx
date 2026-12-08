@@ -5913,7 +5913,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
         const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named) {
+        if (!named || named->shadowsPrelude) {
             return nullptr;
         }
         const auto last = named->name.substr(named->name.rfind('.') + 1);
@@ -7184,7 +7184,7 @@ auto TypeChecker::checkCallCore(
         argExprs.clear();
     }
     // A type named as the argument of a `Type<X>` parameter is that type as
-    // a value (`m.to(String, in: Hour)`).
+    // a value (`m.to(String, in: TimeUnit.Hour)`).
     const auto selectedType = [&](std::size_t i, const TypePtr& param) -> TypePtr {
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
@@ -8596,7 +8596,8 @@ auto TypeChecker::checkCallCore(
                    fieldless(named->name)));
             m_unresolvedMethods.push_back(
                 {name, loc, typeToString(receiver), fieldMayExist, receiver,
-                 methodCall && methodCall->receiver ? methodCall->receiver->location : loc});
+                 methodCall && methodCall->receiver ? methodCall->receiver->location : loc,
+                 hiddenOptInModule(name, receiver)});
             auto& imports = m_unresolvedMethodImports.emplace_back(m_declarationImports);
             for (const auto& scope : m_importScopeStack) {
                 imports.insert(imports.end(), scope.begin(), scope.end());
@@ -8615,8 +8616,7 @@ auto TypeChecker::checkCallCore(
         }
         // A type with no home module to answer for it (`"-".repeat(3)`,
         // Monoid's default on String): the value picks the body at run time.
-        if (callExpr && isMethodCall && concreteReceiver &&
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name)) {
+        if (callExpr && isMethodCall && concreteReceiver && traitMethodInReach(argTypes[0], name)) {
             if (missesTraitArity(argTypes, name, loc)) {
                 return Type::unknown();
             }
@@ -9048,8 +9048,7 @@ auto TypeChecker::checkCallCore(
         // is legitimate even though no signature names that type: an
         // inherited default is registered under whichever type overrode it,
         // if any (`shout : Player -> String` while `Bot` inherits it).
-        const bool traitProvides =
-            m_traits.declaresMethod(m_traits.implementorKey(argTypes[0]), name);
+        const bool traitProvides = traitMethodInReach(argTypes[0], name);
         if (!anyFirstParamPlausible && traitProvides) {
             if (const auto [trait, required] = m_traits.requiredMethod(argTypes[0], name);
                 required && missesRequiredArity(*required, argTypes.size(), name, loc)) {
@@ -9716,6 +9715,23 @@ auto TypeChecker::checkCallCore(
                     for (const auto& param : matched.params) {
                         target.localDispatchTypes.push_back(typeToString(resolve(param)));
                     }
+                    target.servingSlot = true;
+                    // A private slot of another unit's serving: only its own
+                    // module sends it.
+                    if (resolved->privateSlot && !withinModule(resolved->sourceModule)) {
+                        const auto* server =
+                            matched.params.empty()
+                                ? nullptr
+                                : std::get_if<NamedType>(&resolve(matched.params.front())->kind);
+                        const auto* state =
+                            server && server->typeArgs.size() == 1
+                                ? std::get_if<NamedType>(&resolve(server->typeArgs.front())->kind)
+                                : nullptr;
+                        error(
+                            diag::Code::PrivateSlot, methodCall->receiver->location,
+                            {{"name", name},
+                             {"type", state ? state->name : resolved->sourceModule}});
+                    }
                     target.isServingCast = typesEqual(resolve(matched.result), Type::voidType());
                     target.servingRefusable = refusableSlotResult(matched.result);
                     // As for a slot of this unit's: a cast has no reply to
@@ -9871,7 +9887,13 @@ auto TypeChecker::checkCallCore(
                 // (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
                 if (!matched.params.empty()) {
                     if (auto* owner =
-                            std::get_if<NamedType>(&resolve(matched.params.front())->kind)) {
+                            std::get_if<NamedType>(&resolve(matched.params.front())->kind);
+                        owner) {
+                        // A slot of `X` sent to its `Server<X>`: private ones only
+                        // from `X`'s own code, whichever unit declares `X`.
+                        if (owner->name == kex::names::kServerType && owner->typeArgs.size() == 1) {
+                            checkPrivateSlot(name, owner->typeArgs.front(), methodCall);
+                        }
                         auto hidden = m_privateMakeMethods.find(owner->name + "#" + name);
                         // A top-level `make` belongs to no module, and every caller
                         // is "within" the empty one: `User { ... }.secret` from
@@ -9919,6 +9941,7 @@ auto TypeChecker::checkCallCore(
                     // whose sender waits would wait on this very server.
                     if (const auto waits = servingSlotWaits(receiver, name)) {
                         const bool onServer = named && named->name == kex::names::kServerType;
+                        target.servingSlot = onServer;
                         const auto* selfReceiver =
                             methodCall->receiver
                                 ? std::get_if<ast::Identifier>(&methodCall->receiver->kind)
@@ -10435,9 +10458,17 @@ auto TypeChecker::checkCallCore(
                     return !signature.params.empty() &&
                            argMatchesParam(receiver, signature.params.front());
                 })) {
-                error(
-                    diag::Code::UndefinedMethodFor, loc,
-                    {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                if (const auto module = hiddenOptInModule(name, receiver); !module.empty()) {
+                    error(
+                        diag::Code::ReceiverFunctionNotUsed, loc,
+                        {{"name", sourceName(name)},
+                         {"receiver", typeToString(receiver)},
+                         {"module", module}});
+                } else {
+                    error(
+                        diag::Code::UndefinedMethodFor, loc,
+                        {{"name", sourceName(name)}, {"receiver", typeToString(receiver)}});
+                }
                 return Type::unknown();
             }
         }
@@ -10935,6 +10966,28 @@ auto TypeChecker::ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std
     const auto inherits =
         m_traits.implementsInHome(m_traits.implementorKey(argTypes.front()), method);
     if (!home->empty()) {
+        // A default of a trait an opt-in stdlib module declares and claims
+        // for the type (Algebra's Monoid for Rational) is that module's: the
+        // type's own unit never saw the claim, and emits no such function.
+        const auto traits =
+            m_traits.declaringTraits(m_traits.implementorKey(argTypes.front()), method);
+        const auto ownerModule = kex::mangle::scopeOf(owner);
+        const bool optInTraits =
+            m_importedInterfaces && !traits.empty() &&
+            std::all_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+                const auto dot = trait.rfind('.');
+                if (dot == std::string::npos) {
+                    return false;
+                }
+                const auto module = trait.substr(0, dot);
+                const auto imported = m_importedInterfaces->modules.find(module);
+                return module != ownerModule && imported != m_importedInterfaces->modules.end() &&
+                       !imported->second.automaticImport &&
+                       imported->second.backendModule.rfind("Kex.", 0) == 0;
+            });
+        if (optInTraits) {
+            return std::nullopt;
+        }
         return inherits ? std::optional<OwnAnswer>({owner, *home, {}}) : std::nullopt;
     }
     // Only a `make` the call's candidates include: in scope here, or of the
@@ -11049,10 +11102,67 @@ auto TypeChecker::claimedTraitAnswers(
     if (!trait || argTypes.size() != required->params.size() + 1) {
         return nullptr;
     }
+    if (!traitInReach(trait->name)) {
+        return nullptr;
+    }
     if (callExpr) {
         m_decidedCalls[callExpr] = {CallKind::TraitMethod, trait->name};
     }
     return required->result;
+}
+
+// A trait an opt-in module declares answers only where that module is in
+// scope: `"".blank?` needs `using Blankable`, though the claim that a String
+// is Blankable is on record everywhere.
+auto TypeChecker::traitInReach(const std::string& trait) const -> bool {
+    const auto dot = trait.rfind('.');
+    if (dot == std::string::npos || !m_importedInterfaces) {
+        return true;
+    }
+    const auto module = trait.substr(0, dot);
+    const auto imported = m_importedInterfaces->modules.find(module);
+    return imported == m_importedInterfaces->modules.end() || imported->second.automaticImport ||
+           makeModuleVisible(module);
+}
+
+auto TypeChecker::traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool {
+    const auto traits = m_traits.declaringTraits(m_traits.implementorKey(type), method);
+    return std::any_of(traits.begin(), traits.end(), [&](const std::string& trait) {
+        return traitInReach(trait);
+    });
+}
+
+auto TypeChecker::hiddenOptInModule(const std::string& name, const TypePtr& receiver) const
+    -> std::string {
+    if (!m_importedInterfaces || !receiver || isUndetermined(resolve(receiver))) {
+        return {};
+    }
+    std::string hidden;
+    const auto offer = [&](const std::string& module) {
+        const auto imported = m_importedInterfaces->modules.find(module);
+        // A module a `using` already names, with `only:` or `except:`
+        // leaving the function out, is not missing a `using`.
+        if (imported != m_importedInterfaces->modules.end() && !imported->second.automaticImport &&
+            !makeModuleVisible(module) && (hidden.empty() || module < hidden)) {
+            hidden = module;
+        }
+    };
+    if (const auto functions = m_importedInterfaces->receiverFunctions.find(name);
+        functions != m_importedInterfaces->receiverFunctions.end()) {
+        for (const auto& function : functions->second) {
+            if (!function.signature.params.empty() &&
+                !importedFunctionVisible(function, /*throughReceiver=*/true, receiver) &&
+                argMatchesParam(receiver, function.signature.params.front())) {
+                offer(function.sourceModule);
+            }
+        }
+    }
+    for (const auto& trait : m_traits.declaringTraits(m_traits.implementorKey(receiver), name)) {
+        if (!traitInReach(trait)) {
+            offer(trait.substr(0, trait.rfind('.')));
+        }
+    }
+    return hidden;
 }
 
 // A requirement fixes how many values its call takes, whichever type answers
@@ -11821,6 +11931,16 @@ auto TypeChecker::valueFormOf(const std::string& scope, const std::string& writt
     if (written.empty() || written == kex::names::kAnyType ||
         !traitWrittenAs(scope, written).empty()) {
         return {};
+    }
+    // An alias of a type of its own name in a module (`type TimeUnit =
+    // TimeUnit.TimeUnit`): its values are the module's type and carry its
+    // tags, so `TimeUnit` tests as `TimeUnit.TimeUnit`. Tested as the bare
+    // name, an overload on it took every value. The program's own type of
+    // that name is not the alias.
+    if (const auto base = written.substr(0, written.find('<')); !m_preludeShadows.contains(base)) {
+        if (const auto own = aliasedModuleType(base); !own.empty()) {
+            return {.form = TypeForm::Named, .name = base, .identity = own};
+        }
     }
     // `type Handler = Env -> String` names a SHAPE: no value carries the
     // alias's name. A structural right-hand side is never a bare name, so

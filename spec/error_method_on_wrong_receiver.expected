@@ -1,7 +1,7 @@
-spec/error_method_on_wrong_receiver.kex:9:16: [KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError<Integer>>
+spec/error_method_on_wrong_receiver.kex:9:16: [KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError.NumberParseError<Integer>>
 
 even? : Integer -> Bool
   |
 9 |   IO.printLine(count.even?)
-  |                ^^^^^ this has type Result<Integer, NumberParseError<Integer>>
+  |                ^^^^^ this has type Result<Integer, NumberParseError.NumberParseError<Integer>>
 Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

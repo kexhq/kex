@@ -396,13 +396,18 @@ inline auto backfillExternalTraitDefaults(
                 if (!trait || !*trait) {
                     continue;
                 }
-                const auto found =
-                    std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                auto found = std::find(missing.begin(), missing.end(), path + "." + (*trait)->name);
+                // Or by the bare name a `using` of its module lets the claim
+                // write (`implement: Blankable` under `using Blankable`): named
+                // by its identity still, as the checker resolves the claim.
+                if (found == missing.end()) {
+                    found = std::find(missing.begin(), missing.end(), (*trait)->name);
+                }
                 if (found == missing.end()) {
                     continue;
                 }
                 auto copy = ast::clone(**trait);
-                copy->name = *found;
+                copy->name = path + "." + (*trait)->name;
                 program.items.push_back(std::move(copy));
                 missing.erase(found);
             }
@@ -704,9 +709,9 @@ inline auto sourceSemanticInterfaces(
         if (selfType) {
             sig.params.push_back(selfType);
         }
-        // `let *(@Watt, @Hour)`: a first parameter written `@Pattern` is the
+        // `let *(@Watt, @TimeUnit.Hour)`: a first parameter written `@Pattern` is the
         // receiver matched against a pattern, which selfType already is. As
-        // a parameter of its own, `Watt * Hour` met a three-argument `*` and
+        // a parameter of its own, `Watt * TimeUnit.Hour` met a three-argument `*` and
         // was "not defined" wherever Units.SI was known by its interface.
         const bool receiverPattern =
             selfType && !clause.params.empty() && clause.params.front().pattern &&
@@ -1261,6 +1266,54 @@ inline auto sourceSemanticInterfaces(
                     }
                 }
             };
+        // A trait read from its source, at top level or in a module body.
+        auto importTrait = [&](const ast::TraitDef& trait) {
+            auto imported = importedTraitFromSource(trait);
+            // A trait over constructors (`Monad<F>`): its requirements
+            // typed, `F<A>` the parameter applied, as the KexI reader
+            // gives them, so a block over an `M<Integer>` is hinted
+            // without a prebuilt prelude too.
+            if (!imported.paramKinds.empty() && imported.paramKinds.front() > 0) {
+                const auto& params = trait.typeParams;
+                imported.requiredMethods.clear();
+                for (const auto& member : trait.body) {
+                    const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
+                    if (!ann || !*ann) {
+                        continue;
+                    }
+                    auto sig = annotationToSignature(**ann, nullptr);
+                    std::unordered_map<std::string, kex::semantic::TypePtr> heads;
+                    int next = -1000;
+                    std::function<kex::semantic::TypePtr(const kex::semantic::TypePtr&)> applied =
+                        [&](const kex::semantic::TypePtr& type) {
+                            auto rebuilt = kex::semantic::mapTypeChildren(type, applied);
+                            const auto* named =
+                                rebuilt ? std::get_if<kex::semantic::NamedType>(&rebuilt->kind)
+                                        : nullptr;
+                            if (!named || named->typeArgs.empty() ||
+                                std::find(params.begin(), params.end(), named->name) ==
+                                    params.end()) {
+                                return rebuilt;
+                            }
+                            auto head = heads.find(named->name);
+                            if (head == heads.end()) {
+                                head =
+                                    heads
+                                        .emplace(
+                                            named->name, kex::semantic::Type::genericLetter(next--))
+                                        .first;
+                            }
+                            return kex::semantic::Type::app(head->second, named->typeArgs);
+                        };
+                    for (auto& param : sig.params) {
+                        param = applied(param);
+                    }
+                    sig.result = applied(sig.result);
+                    imported.requiredMethods.push_back(std::move(sig));
+                }
+            }
+            return imported;
+        };
         std::function<void(const ast::ModuleDef&, const std::string&)> collectModule =
             [&](const ast::ModuleDef& mod, const std::string& parent) {
                 const auto moduleName = ast::nestedModulePath(parent, mod.name);
@@ -1450,6 +1503,15 @@ inline auto sourceSemanticInterfaces(
                             collectModule(**nested, moduleName);
                         }
                     }
+                    // Named as the KexI reader names it, by the module declaring it
+                    // (`Algebra.Monad`).
+                    if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item)) {
+                        if (*trait) {
+                            auto imported = importTrait(**trait);
+                            imported.name = kex::mangle::qualify(moduleName, imported.name);
+                            ifaces.traits.push_back(std::move(imported));
+                        }
+                    }
                     if (const auto* td = std::get_if<std::unique_ptr<ast::TypeDef>>(&item)) {
                         if (*td) {
                             collectTypeAlias(**td, moduleName);
@@ -1590,53 +1652,7 @@ inline auto sourceSemanticInterfaces(
                 }
             } else if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item)) {
                 if (*trait) {
-                    auto imported = importedTraitFromSource(**trait);
-                    // A trait over constructors (`Monad<F>`): its requirements
-                    // typed, `F<A>` the parameter applied, as the KexI reader
-                    // gives them, so a block over an `M<Integer>` is hinted
-                    // without a prebuilt prelude too.
-                    if (!imported.paramKinds.empty() && imported.paramKinds.front() > 0) {
-                        const auto& params = (*trait)->typeParams;
-                        imported.requiredMethods.clear();
-                        for (const auto& member : (*trait)->body) {
-                            const auto* ann =
-                                std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
-                            if (!ann || !*ann) {
-                                continue;
-                            }
-                            auto sig = annotationToSignature(**ann, nullptr);
-                            std::unordered_map<std::string, kex::semantic::TypePtr> heads;
-                            int next = -1000;
-                            std::function<kex::semantic::TypePtr(const kex::semantic::TypePtr&)>
-                                applied = [&](const kex::semantic::TypePtr& type) {
-                                    auto rebuilt = kex::semantic::mapTypeChildren(type, applied);
-                                    const auto* named =
-                                        rebuilt
-                                            ? std::get_if<kex::semantic::NamedType>(&rebuilt->kind)
-                                            : nullptr;
-                                    if (!named || named->typeArgs.empty() ||
-                                        std::find(params.begin(), params.end(), named->name) ==
-                                            params.end()) {
-                                        return rebuilt;
-                                    }
-                                    auto head = heads.find(named->name);
-                                    if (head == heads.end()) {
-                                        head = heads
-                                                   .emplace(
-                                                       named->name,
-                                                       kex::semantic::Type::genericLetter(next--))
-                                                   .first;
-                                    }
-                                    return kex::semantic::Type::app(head->second, named->typeArgs);
-                                };
-                            for (auto& param : sig.params) {
-                                param = applied(param);
-                            }
-                            sig.result = applied(sig.result);
-                            imported.requiredMethods.push_back(std::move(sig));
-                        }
-                    }
-                    ifaces.traits.push_back(std::move(imported));
+                    ifaces.traits.push_back(importTrait(**trait));
                 }
             } else if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                 if (*fn) {
@@ -1674,6 +1690,24 @@ inline auto sourceSemanticInterfaces(
         const auto owned = absolute ? full : moduleAdtIn(owner, spelled);
         const std::string typeName = owned.empty() ? spelled : owned;
         ifaces.traitConformances.push_back({typeName, traitName, bounds, holes});
+        // A type declared in a module of its own name and aliased beside it
+        // (`type TimeUnit = TimeUnit.TimeUnit`, `make TimeUnit, implement:
+        // Unit`): its values are the module's type, so the claim is that
+        // type's and its constructors' too.
+        if (const auto alias = typeAliases.find(spelled);
+            !absolute && alias != typeAliases.end() && alias->second) {
+            const auto* named = std::get_if<kex::semantic::NamedType>(&alias->second->kind);
+            if (named && named->name != typeName && named->name == spelled + "." + spelled &&
+                moduleAdts.count(named->name)) {
+                ifaces.traitConformances.push_back({named->name, traitName, bounds, holes});
+                if (auto constructors = adtConstructors.find(named->name);
+                    constructors != adtConstructors.end()) {
+                    for (const auto& constructor : constructors->second) {
+                        ifaces.traitConformances.push_back({constructor, traitName, bounds, holes});
+                    }
+                }
+            }
+        }
         if (!absolute && owned.empty() && !owner.empty()) {
             ifaces.traitConformances.push_back({owner + "." + spelled, traitName, bounds, holes});
         }

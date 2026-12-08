@@ -1,0 +1,44 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# Every socket-like handle's process belongs to the process that opened it
+# and ends with it (kexhq/kex#1055): a UDP socket, a Unix listener and
+# connection, a running HTTP server and a WebSocket client connection, each
+# opened by a task, are closed once the task has ended.
+
+using Net.HTTP
+using Net.HTTP.WebSocket, except: [ClientOptions]
+using Net.Socket
+
+foul echo(request: Request<Binary>, _context: Context) -> Response<Binary> = WebSocket.upgrade(request) do |_handshake|
+  let handler : Connection -> Void = { |socket| socket.receiveMessage }
+  Accept(handler, Headers.empty, None)
+end
+
+# Whether `probe` still answers true after waiting up to a second for it to
+# turn false: a process ends asynchronously.
+foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
+  if !probe() || tries == 0
+    return probe()
+  end
+  Task.sleep(25.millisecond)
+  stillTrue(tries - 1, probe)
+end
+
+main do
+  let udp : UDP.Socket = Task.start { UDP.bindTo("127.0.0.1:0") }.await.try.try
+  let path = "/tmp/kex-net-owner-spec.sock"
+  let unix : Unix.UnixListener = Task.start { Unix.listen(Unix.Address.path(path).try, Unix.ListenOptions { removeStale?: true }) }.await.try.try
+  let server : Server.Running = Task.start do
+    Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), Router.build.get("/", ~echo))
+  end.await.try.try
+  IO.printLine("udp: ${!stillTrue(40) { !udp.closed? }}")
+  IO.printLine("unix: ${!stillTrue(40) { !unix.closed? }} ${FS.File.exists?(path)}")
+  IO.printLine("http server: ${stillTrue(40) { server.running? }} ${server.alive?}")
+
+  let live = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), Router.build.get("/", ~echo)).try
+  let url = "ws://127.0.0.1:${live.localAddress.port.value}/"
+  let socket : Connection = Task.start { WebSocket.connect(url) }.await.try.try
+  IO.printLine("websocket: ${!stillTrue(40) { !socket.closed? }} ${socket.alive?}")
+  IO.printLine("live server: ${live.running?}")
+  live.stop.try
+end

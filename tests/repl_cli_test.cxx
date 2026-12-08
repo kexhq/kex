@@ -1904,7 +1904,9 @@ int main() {
             // alone cannot know (it only ever holds one side).
             auto out = runBeamRepl("Integer.parse(\"12x\")\n");
             assertTrue(
-                out.find("Result<Integer, NumberParseError<Integer>>") != std::string::npos, out);
+                out.find("Result<Integer, NumberParseError.NumberParseError<Integer>>") !=
+                    std::string::npos,
+                out);
             assertTrue(out.find("Tuple") == std::string::npos, out);
         });
 

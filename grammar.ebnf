@@ -170,7 +170,11 @@ make_item
 (* ===== Serving Blocks ===== *)
 
 serving_def = SERVING make_target DO serving_body END ;
-serving_body = ( slot_def | hook_def | function_def | type_annotation )* ;
+serving_body = ( slot_def | hook_def | function_def | type_annotation | serving_visibility )* ;
+
+(* A slot in a `private` block is sent only by its own type's code: its
+   serving and make blocks, and the module declaring the type. *)
+serving_visibility = ( PUBLIC | PRIVATE ) DO ( slot_def | function_def | type_annotation )* END ;
 
 (* A `slot` makes its sender wait for the answer; an `async slot` does not,
    and answers nothing. *)

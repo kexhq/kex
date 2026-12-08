@@ -11,7 +11,7 @@ record Request do
 end
 
 # Same, for a record whose prelude namesake puts the field at a DIFFERENT
-# position (local `message` is element 2; the prelude PatternError's is element 3).
+# position (local `message` is element 2; NumberFormat.PatternError's is element 3).
 record PatternError do
   message : String
 end

@@ -41,7 +41,7 @@ module CalendarRef
     false
   end
 
-  # ── Time.leapYear? / Time.daysInMonth ───────────────────────────────────
+  # ── Date.leapYear? / Date.daysInMonth ───────────────────────────────────
 
   def leap_year?(year)
     Date.gregorian_leap?(year)

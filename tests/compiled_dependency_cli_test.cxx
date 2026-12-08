@@ -294,5 +294,42 @@ end
                 "optional default still calls compiled builder at runtime");
         });
     });
+
+    // A prelude module's declaration named qualified (`NumberFormat.PatternError`)
+    // is no module of its own. The resolver fell back to its first segment and
+    // merged in a `number_format.kex` from the source root, a program with its
+    // own `main`, so CI's fuzzer, which runs with `--source-root spec`, could
+    // not build any program on BEAM.
+    describe("a prelude module's declaration named qualified", []() {
+        const auto check = [](const std::string& mode) {
+            char path[] = "/tmp/kex_prelude_member_XXXXXX";
+            const std::filesystem::path root = mkdtemp(path);
+            std::ofstream(root / "number_format.kex")
+                << "main do\n  IO.printLine(\"wrong\")\nend\n";
+            std::ofstream(root / "app.kex")
+                << "let position(p: NumberFormat.PatternError) -> Integer = p.position\n"
+                   "main do\n"
+                   "  match NumberFormat.parse(\"#,##0\") do\n"
+                   "    Ok(_) => IO.printLine(0)\n"
+                   "    Error(problem) => IO.printLine(position(problem))\n"
+                   "  end\n"
+                   "end\n";
+            const auto output = root / "output";
+            const auto command = std::string(KEX_BINARY_PATH) + " " + mode +
+                                 " --no-colors --source-root " + root.string() + " " +
+                                 (root / "app.kex").string() + " > " + output.string() + " 2>&1";
+            const int status = std::system(command.c_str());
+            std::stringstream report;
+            report << std::ifstream(output).rdbuf();
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+            assertTrue(WIFEXITED(status) && WEXITSTATUS(status) == 0, report.str());
+            assertEqual(report.str(), std::string("1\n"));
+        };
+        it("does not merge in a source root's file of the module's name on BEAM",
+           [check]() { check("--run"); });
+        it("does not merge in a source root's file of the module's name in the walker",
+           [check]() { check("--run-walker"); });
+    });
     return runAll();
 }

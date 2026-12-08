@@ -628,26 +628,21 @@ make String, implement: Enumerable<Char> do
   split :> [String]
   let split = Kex.Intrinsic.String.split(this)
 
-  # Splits the string on every occurrence of +sep+, which may be a literal
-  # string or a +Regex+.
+  # Splits the string on every occurrence of +sep+.
   #
-  # Every field is kept, the empty ones included, for both kinds of
-  # separator: +n+ separators always give +n + 1+ fields, so +"a,b,,"+ gives
-  # four and the empty string gives one empty field, as Elixir's
-  # +String.split+ does. +split(sep, trim: true)+ drops every empty field
-  # instead, and +split(sep, limit)+ gives at most +limit+ fields. An empty
-  # +sep+ splits into characters, and the text of a +Regex+'s capture groups
-  # is included between the fields.
+  # Every field is kept, the empty ones included: +n+ separators always give
+  # +n + 1+ fields, so +"a,b,,"+ gives four and the empty string gives one
+  # empty field, as Elixir's +String.split+ does. +split(sep, trim: true)+
+  # drops every empty field instead, and +split(sep, limit)+ gives at most
+  # +limit+ fields. An empty +sep+ splits into characters. +using Regex+ adds
+  # the same four forms with a +Regex+ separator.
   #
-  # @param sep [String | Regex] the separator to split on
+  # @param sep [String] the separator to split on
   # @return [[String]] the fields, in order
   #
   # @example Splitting a delimited line
   #   "a,b,c".split(",")     # => ["a", "b", "c"]
   #   "a, b, c".split(", ")  # => ["a", "b", "c"]
-  #
-  # @example Splitting on a pattern (needs +using Regex+)
-  #   "a1b22c".split(re`[0-9]+`)   # => ["a", "b", "c"]
   #
   # @example Every field is kept, unless +trim+ drops the empty ones
   #   ",a,,".split(",")               # => ["", "a", "", ""]
@@ -658,44 +653,44 @@ make String, implement: Enumerable<Char> do
   # @example Splitting off the first field only
   #   "a,b,c".split(",", 2)       # => ["a", "b,c"]
   #   "--name=".split("=", 2)     # => ["--name", ""]
-  split :> (String | Regex) -> [String]
+  split :> String -> [String]
   let split(sep) = Kex.Intrinsic.String.split(this, sep, 0, false)
 
   # Splits the string on +sep+ into at most +limit+ fields, the last one
   # holding the rest of the string unsplit. Every field is kept, as
   # +split(sep)+ keeps them; a +limit+ of zero or less means no limit.
   #
-  # @param sep [String | Regex] the separator to split on
+  # @param sep [String] the separator to split on
   # @param limit [Integer] the most fields to return
   # @return [[String]] the fields, in order
   #
   # @example
   #   "a,b,c".split(",", 2)   # => ["a", "b,c"]
-  let split(sep: String | Regex, limit: Integer) -> [String] = Kex.Intrinsic.String.split(this, sep, limit, false)
+  let split(sep: String, limit: Integer) -> [String] = Kex.Intrinsic.String.split(this, sep, limit, false)
 
   # Splits the string on +sep+, dropping every empty field when +trim+ is
   # +true+. Name the argument: +s.split(",", trim: true)+.
   #
-  # @param sep [String | Regex] the separator to split on
+  # @param sep [String] the separator to split on
   # @param trim [Bool] drop the empty fields
   # @return [[String]] the fields, in order
   #
   # @example
   #   ",a,,b,".split(",", trim: true)   # => ["a", "b"]
-  let split(sep: String | Regex, trim: Bool) -> [String] = Kex.Intrinsic.String.split(this, sep, 0, trim)
+  let split(sep: String, trim: Bool) -> [String] = Kex.Intrinsic.String.split(this, sep, 0, trim)
 
   # Splits the string on +sep+ into at most +limit+ fields, dropping every
   # empty field when +trim+ is +true+; a dropped field does not count toward
   # +limit+.
   #
-  # @param sep [String | Regex] the separator to split on
+  # @param sep [String] the separator to split on
   # @param limit [Integer] the most fields to return, or zero for no limit
   # @param trim [Bool] drop the empty fields
   # @return [[String]] the fields, in order
   #
   # @example
   #   ",,a,b".split(",", 2, trim: true)   # => ["a", "b"]
-  let split(sep: String | Regex, limit: Integer, trim: Bool) -> [String] do
+  let split(sep: String, limit: Integer, trim: Bool) -> [String] do
     Kex.Intrinsic.String.split(this, sep, limit, trim)
   end
 

@@ -123,6 +123,21 @@ module WebSocket do
   foul upgrade(request: Request<Binary>, decide: Handshake -> Upgrade) -> Response<Binary> = Kex.Intrinsic.NetWebSocket.upgrade(request, decide)
 end
 
+make Net.HTTP.WebSocket.Connection, implement: Linkable do
+  # The process holding the connection. A client connection belongs to the
+  # process that connected, and closes the connection when that process ends;
+  # a server connection belongs to the HTTP server that accepted it.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+
+  # Written out rather than inherited from +Linkable+: the trait's defaults
+  # did not reach this module's type from another module's code.
+  let link -> Void = this.process.link
+  let unlink -> Void = this.process.unlink
+  let monitor -> Reference = this.process.monitor
+  let alive? -> Bool = this.process.alive?
+end
+
 make Connection do
   # Sends one text, binary or close message.
   #

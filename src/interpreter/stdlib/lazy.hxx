@@ -95,7 +95,11 @@ inline auto streamValue(StreamCellPtr cell) -> ValuePtr {
 
 inline auto feedValue(std::function<ValuePtr()> pull) -> ValuePtr {
     auto value = std::make_shared<Value>();
-    value->data = FeedValue{std::make_shared<FeedState>(FeedState{std::move(pull), false})};
+    auto state = std::make_shared<FeedState>(FeedState{std::move(pull), false, {}});
+    if (const auto& owner = feedOwnerHook()) {
+        state->ownerAlive = owner();
+    }
+    value->data = FeedValue{std::move(state)};
     return value;
 }
 

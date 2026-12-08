@@ -782,17 +782,15 @@ auto CompanionForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::Prese
     auto& modules = unit.modules;
     const auto& fileModule = unit.fileModule;
     std::set<std::string> traitDefaults;
-    for (const auto& item : unit.ast.items) {
-        if (const auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item);
-            trait && *trait) {
-            for (const auto& member : (*trait)->body) {
-                if (const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member);
-                    function && *function) {
-                    traitDefaults.insert((*function)->name);
-                }
+    // A trait inside a module too (`module Blankable` declares `Blankable`).
+    kex::forEachTraitDef(unit.ast.items, [&](const ast::TraitDef& trait, const std::string&) {
+        for (const auto& member : trait.body) {
+            if (const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member);
+                function && *function) {
+                traitDefaults.insert((*function)->name);
             }
         }
-    }
+    });
     std::map<std::string, std::set<std::string>> outsideMakes;
     for (const auto& item : unit.ast.items) {
         const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&item);

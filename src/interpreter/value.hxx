@@ -232,7 +232,18 @@ auto forceStream(const StreamCellPtr& cell) -> StreamCell*;
 struct FeedState {
     std::function<std::shared_ptr<struct Value>()> pull; // null == spent
     bool spent = false;
+    // Whether the process that made the feed is still running: a feed belongs
+    // to its maker and is spent once the maker ends, as the BEAM's cursor
+    // process ends with it (kexhq/kex#1055). Empty: no owner to outlive.
+    std::function<bool()> ownerAlive;
 };
+
+// How a new feed learns its owner: set by the evaluator, which knows the
+// running process. Answers an empty function when none is set.
+auto feedOwnerHook() -> std::function<std::function<bool()>()>&;
+
+// Whether the feed has nothing more to give: run out, or its owner ended.
+auto feedSpent(const std::shared_ptr<FeedState>& state) -> bool;
 struct FeedValue {
     std::shared_ptr<FeedState> state;
 };

@@ -368,8 +368,9 @@ module Integer do
   # For text written with a culture's digit grouping, see +Culture+'s
   # +parse(Integer, text)+.
   #
-  # A number followed by other text is a +Trailing+ error carrying the number
-  # and the rest, so matching on it reads a number off the front of +"10 USD"+.
+  # A number followed by other text is a +NumberParseError.Trailing+ error
+  # carrying the number and the rest, so matching on it reads a number off the
+  # front of +"10 USD"+.
   #
   # @param text [String] the text to read
   # @param radix [Integer] the base, 2 to 36; digits above 9 in either case
@@ -378,8 +379,8 @@ module Integer do
   # @example
   #   Integer.parse("42")                 # => Ok(42)
   #   Integer.parse("ff", radix: 16)      # => Ok(255)
-  #   Integer.parse("10 USD")             # => Error(Trailing(10, " USD"))
-  #   Integer.parse("abc")                # => Error(NoDigits(0))
+  #   Integer.parse("10 USD")             # => Error(NumberParseError.Trailing(10, " USD"))
+  #   Integer.parse("abc")                # => Error(NumberParseError.NoDigits(0))
   # @example Reading a setting with a fallback
   #   let port = Integer.parse(raw).or(8080)
   let parse(text: String, radix: Integer = 10) -> Result<Integer, NumberParseError<Integer>> do

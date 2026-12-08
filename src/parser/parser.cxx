@@ -1086,7 +1086,7 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
     while (!check(TokenType::End) && !atEnd()) {
         try {
             if (check(TokenType::Public) || check(TokenType::Private)) {
-                def->body.push_back(parseVisibilityBlock());
+                def->body.push_back(parseVisibilityBlock(def->isServing));
             } else if (check(TokenType::Foul)) {
                 m_makeMemberName = true;
                 m_servingMember = def->isServing;
@@ -2228,8 +2228,9 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
 
             // Module-qualified tagged literal: `Number.format`#.00`` is the call
             // `Number.format(parts, values)`, so the tag resolves in that module
-            // like any other `Number.x`, and its validator is
-            // `Number.validateFormat`. Requires adjacency (no space before the
+            // like any other `Number.x`, and its validator is that module's
+            // `validateFormat` (`Number`'s lives in TaggedValidation; see
+            // tag_validator.cxx). Requires adjacency (no space before the
             // backtick) and a module-path receiver, so ordinary `mod.method`
             // access is untouched.
             if (methodTok.type == TokenType::LowerIdent &&
@@ -4928,7 +4929,7 @@ auto Parser::parsePragma() -> std::unique_ptr<ast::Pragma> {
     return complete(std::move(pragma));
 }
 
-auto Parser::parseVisibilityBlock() -> std::unique_ptr<ast::VisibilityBlock> {
+auto Parser::parseVisibilityBlock(bool serving) -> std::unique_ptr<ast::VisibilityBlock> {
     auto block = std::make_unique<ast::VisibilityBlock>();
     block->location = currentLocation();
     block->isPublic = check(TokenType::Public);
@@ -4938,7 +4939,13 @@ auto Parser::parseVisibilityBlock() -> std::unique_ptr<ast::VisibilityBlock> {
     skipNewlines();
 
     while (!check(TokenType::End) && !atEnd()) {
-        if (check(TokenType::Foul)) {
+        if (serving && (check(TokenType::Foul) || check(TokenType::Slot) || asyncSlotAhead())) {
+            // A private slot: sent only by its own type's code (the checker's
+            // PrivateSlot).
+            m_makeMemberName = true;
+            m_servingMember = true;
+            block->items.push_back(parseFunctionDef(check(TokenType::Foul)));
+        } else if (check(TokenType::Foul)) {
             block->items.push_back(parseFunctionDef(true));
         } else if (check(TokenType::Let)) {
             block->items.push_back(parseFunctionDef());

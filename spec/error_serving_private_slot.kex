@@ -1,0 +1,44 @@
+# kex: check-only
+# A slot in a `private` block of its `serving` is sent only by the state
+# type's own code: its `serving` and `make` blocks (`make Server<X>`
+# included), and the module that declares it (kexhq/kex#1055). The HTTP
+# client's pool protocol is such a slot, so a program cannot borrow its
+# connections behind its back.
+
+using Net.HTTP
+
+record Vault do
+  secret : Integer = 0
+end
+
+serving Vault do
+  private do
+    slot reveal -> Integer = @secret
+  end
+end
+
+make Server<Vault> do
+  foul twice -> Integer = this.reveal.or(0) * 2
+end
+
+module Bank do
+  record Safe do
+    gold : Integer = 0
+  end
+
+  serving Safe do
+    private do
+      slot count -> Integer = @gold
+    end
+  end
+
+  foul total(safe: Server<Safe>) -> Integer = safe.count.or(0)
+end
+
+foul steal(vault: Server<Vault>) -> Integer = vault.reveal.or(0)
+
+foul rob(safe: Server<Bank.Safe>) -> Integer = safe.count.or(0)
+
+foul borrow(client: Server<Client>) = client.poolStatistics
+
+foul peek(resolver: Server<Net.DNS.Resolver>) = resolver.cacheStatistics

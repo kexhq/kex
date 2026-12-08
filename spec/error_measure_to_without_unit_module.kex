@@ -14,6 +14,6 @@ main do
   # is about, one operator earlier.
   let power: Measure<Quantity.Power> = Units.SI.watt(11_111)
   # The prelude's own `in:` still works next to the unimported module.
-  IO.printLine(90.minute.to(String, in: Hour).or("none"))
+  IO.printLine(90.minute.to(String, in: TimeUnit.Hour).or("none"))
   IO.printLine(power.to(String, in: Units.SI.Kilo(Units.SI.Watt)))
 end

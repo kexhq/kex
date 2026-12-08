@@ -422,11 +422,20 @@ auto Lowering::recordGuard(const FieldSlot& slot, ExprPtr v) -> ExprPtr {
 // parameter used to contribute no dispatch guard
 // (docs/issue-free-function-overloads.md).
 auto Lowering::adtGuard(const std::vector<std::string>& tags, ExprPtr v) -> ExprPtr {
+    std::vector<std::pair<std::string, bool>> shaped;
+    for (const auto& tag : tags) {
+        shaped.emplace_back(tag, nullaryVariantTags.count(tag) > 0);
+    }
+    return adtGuard(shaped, std::move(v));
+}
+
+auto Lowering::adtGuard(const std::vector<std::pair<std::string, bool>>& tags, ExprPtr v)
+    -> ExprPtr {
     auto vRef = snap(v);
     ExprPtr guard;
-    for (const auto& tag : tags) {
+    for (const auto& [tag, nullary] : tags) {
         ExprPtr test;
-        if (nullaryVariantTags.count(tag)) {
+        if (nullary) {
             test = intrin(Op::Eq, two(vRef.get(), lit(LitKind::Atom, tag)));
         } else {
             // `element/2` is strict, so it may only run once the value is
@@ -481,6 +490,10 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
     }
     if (auto tags = typeVariantTags.find(test.identity);
         tags != typeVariantTags.end() && !tags->second.empty()) {
+        return adtGuard(tags->second, std::move(v));
+    }
+    if (auto tags = externalTypeVariants.find(test.identity);
+        tags != externalTypeVariants.end() && !tags->second.empty()) {
         return adtGuard(tags->second, std::move(v));
     }
     // Tagged record. Core Erlang exposes the guard-safe is_record/3 BIF

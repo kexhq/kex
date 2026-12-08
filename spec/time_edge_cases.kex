@@ -39,10 +39,10 @@ main do
   IO.printLine("borrowed ${Time.fromSecondsSinceMidnight(10, -500_000_000)}")
   IO.printLine("wrapped ${Time.fromSecondsSinceMidnight(86399, 1_500_000_000)}")
 
-  # The local zone's offset is whole minutes, so an instant long before 1901
-  # written in ISO form parses back to the same instant.
-  let old = Time.momentAt(-3_000_000_000 * 1_000_000_000)
-  IO.printLine("round trip ${DateTime.parse(old.iso).try.epochSeconds == old.epochSeconds}")
+  # The clock cuts the local zone's offset to whole minutes, so the instant
+  # it reads, written in ISO form, parses back to the same instant.
+  let current = Time.Clock.now()
+  IO.printLine("round trip ${DateTime.parse(current.iso).try.epochSeconds == current.epochSeconds}")
 
   # ZH_SG writes day/month/year with slashes, not 年.
   let sg = Culture.of("ZH_SG").or(Culture.DEFAULT)

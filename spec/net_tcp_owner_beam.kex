@@ -1,0 +1,65 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A socket's process belongs to the process that opened it (kexhq/kex#1055):
+# it is linked to its owner, closes when the owner ends, and is `Linkable`.
+# A connection `accept` returns belongs to the caller of `accept`, not to the
+# listener.
+
+using Net.Socket
+
+type Signal = Crash | Hold
+
+# Whether `probe` still answers true after waiting up to a second for it to
+# turn false: a process ends asynchronously.
+foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
+  if !probe() || tries == 0
+    return probe()
+  end
+  Task.sleep(25.millisecond)
+  stillTrue(tries - 1, probe)
+end
+
+main do
+  BEAM.logger.set_primary_config(:level, :critical)
+  let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let port = listener.localAddress.try.port
+  let address = TCP.Endpoint.loopback(port)
+  IO.printLine("listener: ${listener.alive?} ${listener.process.alive?}")
+
+  # A connection opened by a task closes when the task ends: the accepted
+  # end reads the end of the stream.
+  let client : TCP.TCPConnection = Task.start { TCP.connect(address) }.await.try.try
+  let accepted = listener.accept.try
+  IO.printLine("after its task: ${!stillTrue(40) { !client.closed? }}")
+  IO.printLine("peer: ${accepted.receiveChunk(16).error?}")
+
+  # A connection accepted by a task is the task's, and closes with it.
+  let mine = TCP.connect(address).try
+  let theirs : TCP.TCPConnection = Task.start { listener.accept }.await.try.try
+  IO.printLine("accepted by a task: ${!stillTrue(40) { !theirs.closed? }}")
+  mine.close
+
+  # An owner that crashes takes its socket down with it.
+  let me : Process<(Atom, Result<TCP.TCPConnection, Net.NetError>)> = Process.self
+  let owner = spawn do
+    me.send((:connected, TCP.connect(address)))
+    receive do
+      Crash => Process.exit(Process.self, :crashed)
+      Hold => Void
+    end
+  end
+  let connected = receive do
+    (:connected, result) => result
+  end
+  let doomed = connected.try
+  listener.accept.try
+  IO.printLine("before the crash: ${doomed.alive?}")
+  owner.send(Crash)
+  IO.printLine("after the crash: ${stillTrue(40) { doomed.alive? }}")
+
+  # Monitored like any process.
+  let reference : Reference = listener.monitor
+  reference.demonitor
+  listener.close
+  IO.printLine("closed: ${stillTrue(40) { listener.alive? }}")
+end

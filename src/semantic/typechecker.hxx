@@ -525,6 +525,10 @@ private:
     auto registerMakeSignatures(const ast::Program& program) -> void;
     auto noteOwnMethods(const ast::MakeDef& def, const std::string& modulePath) -> void;
     auto makeTargetKey(const TypePtr& receiver) const -> std::string;
+    // The key a `make` block's own functions are filed under: makeTargetKey,
+    // but one for every list, optional or map, whose key would name its type
+    // variables, different in every block (`make Optional<X>` twice).
+    auto ownTargetKey(const TypePtr& receiver) const -> std::string;
     static auto ownMethodKey(const ast::FunctionDef& method) -> std::string;
     // Collects every `export M[, as: Alias]` in the program into
     // m_moduleReexports, keyed by the re-namespaced path it creates
@@ -565,6 +569,13 @@ private:
     // module, its type's constructors are written with the type,
     // `MessageError.Timeout`, never bare.
     auto topLevelTypeScoped(const std::string& module, const std::string& adt) const -> bool;
+    // The type of a module of its own name that `name` aliases (`TimeUnit.TimeUnit`
+    // for `type TimeUnit = TimeUnit.TimeUnit`), whose values a `make TimeUnit`
+    // block describes; "" for any other name.
+    auto aliasedModuleType(const std::string& name) const -> std::string;
+    // The type a `@Constructor` parameter pattern (`@Hour`, `@TimeUnit.Hour`)
+    // builds; "" for any other pattern.
+    auto receiverPatternAdt(const ast::Pattern& pattern) const -> std::string;
     // Refuses `name`, a constructor of `declaring` named bare out of scope.
     auto reportUnreachableConstructor(
         const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;
@@ -680,6 +691,9 @@ private:
         TypePtr receiverType;
         // Where the receiver is written, for a field it lacks.
         SourceLocation receiverLocation;
+        // The opt-in module out of scope here that adds a function of this
+        // name for the receiver (`Blankable` for `"".blank?`), or "".
+        std::string optInModule;
     };
     std::vector<UnresolvedMethod> m_unresolvedMethods;
     // Types an unknown receiver was bound to by a method's name alone.
@@ -1044,6 +1058,14 @@ private:
     auto checkRescue(
         const ast::RescueBlock& rescue, const std::function<void(const TypePtr&)>& onArm = {})
         -> void;
+    // Whether `trait`'s functions answer here: an opt-in module's trait
+    // (`Blankable.Blankable`) only where that module is in scope.
+    auto traitInReach(const std::string& trait) const -> bool;
+    // Whether a trait in reach that `type` implements declares `method`.
+    auto traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool;
+    // The opt-in module out of scope here whose function `name` would take
+    // `receiver` (`Blankable` for `"".blank?`), or "" when none would.
+    auto hiddenOptInModule(const std::string& name, const TypePtr& receiver) const -> std::string;
     // The result of `name` on a receiver whose type claims a trait requiring
     // it, recorded as dispatched through that trait; null when none does.
     auto claimedTraitAnswers(
@@ -1980,6 +2002,13 @@ private:
     // sender waits; nullopt when it is no slot of it.
     auto servingSlotWaits(const TypePtr& receiver, const std::string& name) const
         -> std::optional<bool>;
+    // A slot declared in a `private do ... end` block of its `serving`
+    // declaration is sent only by the state type's own code: its serving
+    // and make blocks, and the module declaring it. Anywhere else is
+    // PrivateSlot.
+    auto
+    checkPrivateSlot(const std::string& name, const TypePtr& state, const ast::MethodCall* call)
+        -> void;
     // Whether a slot call answers `T or! SlotError<E>`: a slot that can refuse,
     // whose answer the call flattens.
     auto refusableSlotResult(const TypePtr& result) const -> bool;
