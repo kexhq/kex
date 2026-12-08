@@ -844,10 +844,10 @@ private:
     std::vector<std::unordered_map<std::string, ImportOrigin>> m_importScopes{{}};
     std::unordered_map<std::string, ImportOrigin> m_moduleImportOrigins;
     // Maps a sum-type variant name (e.g. "Just", "Ok", "Fizz") to the type
-    // that declared it (e.g. "Option", "Result", "FizzBuzz"). Populated in
+    // that declared it (e.g. "Optional", "Result", "FizzBuzz"). Populated in
     // execTopLevel's TypeDef handling. Lets method dispatch resolve
-    // `make Option<A> do let map(@Just(x), f) = ... end` (registered under
-    // "Option.map") when called on a `Just(...)` value (tagged "Just").
+    // `make Optional<A> do let map(@Just(x), f) = ... end` (registered under
+    // "Optional.map") when called on a `Just(...)` value (tagged "Just").
     std::unordered_map<std::string, std::string> m_variantParent;
     std::unordered_map<std::string, std::string> m_typeModules;
     // Each sum type's variants as declared, in order: what
