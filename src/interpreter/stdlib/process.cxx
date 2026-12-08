@@ -898,6 +898,16 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::boolean(p->scheduler->isAlive(p->pid));
     });
 
+    // The process behind a standard-library handle (`Linkable`). The walker
+    // opens no socket, listener or HTTP server, so no handle reaches here
+    // but one that already is a process.
+    defineIntrinsic("Process.handleProcess", [](std::vector<ValuePtr> args) -> ValuePtr {
+        if (!args.empty() && std::holds_alternative<ProcessValue>(args[0]->data)) {
+            return args[0];
+        }
+        return Value::unit();
+    });
+
     defineModule("Task");
 
     // Task.start { block } — `block` arrives here as an already-evaluated

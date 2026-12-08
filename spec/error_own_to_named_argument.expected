@@ -34,17 +34,13 @@ to : Integer -> Type<String> -> Fmt -> String?
 
 to : Measure<A> -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit -> String?
-
-to : Number -> Type<String> -> Culture.Culture -> String?
+to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> String?
 
 to : Number -> Type<String> -> Integer -> String?
 
 to : Number -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit -> NumberFormat -> String?
-
-to : Number -> Type<String> -> NumberFormat -> Culture.Culture -> String?
+to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
    |
 15 |   IO.inspect(255.to(String, radix: "kex"))
    |                                    ^^^^^ this has type String

@@ -9,7 +9,7 @@
 #   5.second.to(String)                       # => Just("5.0 s")
 #   1.5.hour.to(String)                       # => Just("1.5 h")
 #   (1.hour + 30.minute).to(String)           # => Just("1.5 h")
-#   90.minute.to(String, in: Hour)            # => Just("1.5 h")
+#   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
 #
 # The time units, +nanosecond+ through +week+, are in the prelude (see
 # duration.kex). Units for other dimensions are in opt-in modules under
@@ -29,7 +29,7 @@ trait Unit do
   # @return [Float] the conversion factor
   #
   # @example
-  #   Minute.factor   # => 60000000000.0
+  #   TimeUnit.Minute.factor   # => 60000000000.0
   factor :> Float
 
   # Returns the dimension this unit measures, as an atom. Only measures of the
@@ -38,7 +38,7 @@ trait Unit do
   # @return [Atom] the dimension tag
   #
   # @example
-  #   Second.kind   # => :time
+  #   TimeUnit.Second.kind   # => :time
   kind :> Atom
 
   # Returns the symbol a measure in this unit is shown with.
@@ -46,7 +46,7 @@ trait Unit do
   # @return [String] the unit's symbol
   #
   # @example
-  #   Minute.symbol   # => "min"
+  #   TimeUnit.Minute.symbol   # => "min"
   symbol :> String
 end
 
@@ -209,8 +209,8 @@ make Measure<D>, implement: Showable do
   # @return [String?] the rendered measure, or +None+
   #
   # @example
-  #   90.minute.to(String, in: Hour)   # => Just("1.5 h")
-  #   1.5.hour.to(String, in: Minute)  # => Just("90.0 min")
+  #   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
+  #   1.5.hour.to(String, in: TimeUnit.Minute)  # => Just("90.0 min")
   let to(String, in: TimeUnit) -> String? do
     match this.convertTo(in) do
       Ok(converted) => return converted.to(String)
@@ -224,8 +224,8 @@ make Measure<D>, implement: Showable do
   # Returns +None+ when the measure is not a time.
   #
   # @example
-  #   100.minute.to(String, in: Hour, format: Number.format`#.00`)   # => Just("1.67 h")
-  #   90.minute.to(String, in: Hour, format: Number.format`#.###`)   # => Just("1.5 h")
+  #   100.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.00`)   # => Just("1.67 h")
+  #   90.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.###`)   # => Just("1.5 h")
   let to(String, in: TimeUnit, format: NumberFormat) -> String? do
     match this.convertTo(in) do
       Ok(converted) => return converted.to(String, format)
@@ -314,8 +314,8 @@ make Measure<D>, implement: Showable do
   # @return [Result<Measure, String>] the converted measure, or why it could not be
   #
   # @example
-  #   1.day.convertTo(Hour).map { |m| m.showValue }     # => Ok("24.0 h")
-  #   90.minute.convertTo(Hour).map { |m| m.showValue } # => Ok("1.5 h")
+  #   1.day.convertTo(TimeUnit.Hour).map { |m| m.showValue }     # => Ok("24.0 h")
+  #   90.minute.convertTo(TimeUnit.Hour).map { |m| m.showValue } # => Ok("1.5 h")
   let convertTo(unit: Unit) -> Result<This, String> do
     let target = UnitDefinition {
       conversionFactor: unit.factor,
@@ -542,29 +542,4 @@ make Measure<D>, implement: Comparable do
   let <=(other) = this.compare(other) != Greater
   >= :> Measure<D> -> Bool
   let >=(other) = this.compare(other) != Less
-end
-
-# The units of time, from nanoseconds to weeks. The base unit is the
-# nanosecond: a time measure holds a whole number of them. Their factors and
-# symbols are in duration.kex; the type is declared here, ahead of the
-# +Units+ names below, so that +let Hour = Hour+ names the constructor.
-type TimeUnit = Nanosecond | Microsecond | Millisecond
-              | Second | Minute | Hour | Day | Week
-
-# The time units under the +Units+ name. They are also in the prelude.
-#
-# +Units.Hour+ and +Hour+ are the same constructor: they match the same
-# patterns and compare equal. The qualified name makes the unit family
-# explicit.
-#
-#   90.minute.to(String, in: Units.Hour)   # => Just("1.5 h")
-module Units do
-  let Nanosecond = Nanosecond
-  let Microsecond = Microsecond
-  let Millisecond = Millisecond
-  let Second = Second
-  let Minute = Minute
-  let Hour = Hour
-  let Day = Day
-  let Week = Week
 end

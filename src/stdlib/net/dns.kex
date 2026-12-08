@@ -83,8 +83,52 @@ record CacheStatistics do
   evictions : Integer
 end
 
-# A resolver and its cache. Any process may use it.
-type Resolver
+# A resolver: a process holding a cache of DNS answers, shared by every
+# process that looks names up through it. +Resolver.system+ and
+# +Resolver.custom+ start one and return its +Server<Resolver>+.
+#
+# A lookup runs in the process that asks. It asks the resolver for a cached
+# answer, and on a miss queries DNS itself and hands the answer back to the
+# cache, so lookups from several processes run at the same time.
+#
+# The resolver is a +serving+ server, started as +Process.spawn+ starts one:
+# linked to the process that opened it, and stopping when that process ends.
+# +link+, +monitor+, +alive?+ and +watch+ work on it, and a supervisor keeps
+# one running under the name of its type:
+#
+#   Supervisor.start(restart: :only_crashed) do
+#     Supervisor.register(Resolver)   # the system's configuration
+#   end
+#   Server.of(Resolver).addresses(Name.parse("example.com").try)
+#
+# The fields are the cache's own bookkeeping: open a resolver with
+# +Resolver.system+ or +Resolver.custom+, and read it through +statistics+.
+record Resolver do
+  # The cache's limits.
+  cache : CacheOptions = CacheOptions {}
+  # Where lookups go: +None+ for the system's configuration, or the
+  # nameservers and search domains given to +Resolver.custom+.
+  servers : ResolverOptions? = None
+  # The cached answers, by record type and ASCII name.
+  answers : Map<String, CachedAnswer> = {}
+  # The cache's counters since the resolver started.
+  hits : Integer = 0
+  misses : Integer = 0
+  negativeHits : Integer = 0
+  evictions : Integer = 0
+end
+
+# An answer in a resolver's cache: until when it may be used, and when it was
+# stored, both in monotonic milliseconds.
+record CachedAnswer do
+  answer : Result<LookupResponse, NetError>
+  expires : Integer
+  stored : Integer
+end
+
+# A resolver's answer to a lookup asking its cache: the cached answer
+# (+Cached+), or none, with where to send the query (+Missing+).
+type Recall = Cached(Result<LookupResponse, NetError>) | Missing(ResolverOptions?)
 
 # Parsing DNS names.
 module Name do
@@ -101,40 +145,43 @@ module Name do
   let parse(text) = Kex.Intrinsic.NetDNS.name(text)
 end
 
-# Opening resolvers.
+# Starting resolvers.
 module Resolver do
-  # Opens a resolver that uses the system's DNS configuration and the default
+  # Starts a resolver that uses the system's DNS configuration and the default
   # +CacheOptions+.
   #
-  # Keep it for the life of a service so repeated names are answered from its
-  # cache, and close it at shutdown.
+  # The resolver is a process linked to the caller, and it stops when the
+  # caller ends. Keep it for the life of a service so repeated names are
+  # answered from its cache, from as many processes as need it.
   #
-  # @return [Result<Resolver, NetError>] a resolver handle
+  # @return [Result<Server<Resolver>, NetError>] a resolver
   #
   # @example A service-owned resolver
   #   let resolver = Resolver.system.try
   #   let upstream = resolver.addresses(Name.parse("api.example.com").try).try
   #   resolver.close
-  foul system() -> Result<Resolver, NetError> = Kex.Intrinsic.NetDNS.resolverDefault()
+  foul system() -> Result<Server<Resolver>, NetError> = launch(CacheOptions {}, None)
 
-  # Opens a resolver that uses the system's DNS configuration and the given
+  # Starts a resolver that uses the system's DNS configuration and the given
   # cache limits.
   #
   # @param cache [CacheOptions] entry and TTL limits
-  # @return [Result<Resolver, NetError>] a resolver, or a +Parse+ error
+  # @return [Result<Server<Resolver>, NetError>] a resolver, or a +Parse+
+  #   error
   #
   # @example Bounding DNS memory in a small worker
   #   Resolver.system(CacheOptions { entries: 128 }).try
-  foul system(cache: CacheOptions) -> Result<Resolver, NetError> = Kex.Intrinsic.NetDNS.resolver(cache)
+  foul system(cache: CacheOptions) -> Result<Server<Resolver>, NetError> = launch(cache, None)
 
-  # Opens a resolver that queries the given nameservers.
+  # Starts a resolver that queries the given nameservers.
   #
   # It ignores the machine's nameservers and search domains. Use it for tests,
   # service discovery, or an application with its own DNS settings.
   #
   # @param options [ResolverOptions] nameservers, search domains, retry count,
   #   per-query timeout, and cache bounds
-  # @return [Result<Resolver, NetError>] a resolver, or a +Parse+ error
+  # @return [Result<Server<Resolver>, NetError>] a resolver, or a +Parse+
+  #   error
   #
   # @example Querying a DNS server used by a local integration test
   #   let nameserver = Nameserver {
@@ -145,14 +192,95 @@ module Resolver do
   #     nameservers: [nameserver],
   #     timeout: 100.millisecond
   #   }).try
-  foul custom(options: ResolverOptions) -> Result<Resolver, NetError> = Kex.Intrinsic.NetDNS.resolverWith(options)
+  foul custom(options: ResolverOptions) -> Result<Server<Resolver>, NetError> = launch(options.cache, Just(options))
+
+  private do
+    foul launch(cache: CacheOptions, servers: ResolverOptions?) -> Result<Server<Resolver>, NetError> do
+      match Kex.Intrinsic.NetDNS.check(cache, servers) do
+        Ok(_) => Ok(Process.spawn(Resolver { cache, servers }))
+        Error(e) => Error(e)
+      end
+    end
+  end
 end
 
-make Resolver do
+serving Resolver do
+  # A resolver stopping drops its cache. Having this hook, it also stops when
+  # the process that opened it ends, normally or not.
+  stopping do
+    new.answers = {}
+  end
+
+  # The cache's protocol: the lookups of +make Server<Resolver>+ are its only
+  # senders.
+  private do
+    # The cached answer for +key+, a record type and an ASCII name, or where
+    # to send the query when there is none.
+    slot recall(key: String) -> Recall do
+      let now : Integer = Kex.Intrinsic.NetDNS.now()
+      let fresh = @answers.filter { |_, cached| cached.expires >= now }
+      match fresh.get(key) do
+        Just(cached) => do
+          new = Resolver {
+            ...this,
+            answers: fresh,
+            hits: @hits + 1,
+            negativeHits: @negativeHits + (cached.answer.error? then 1 else 0)
+          }
+          Cached(cached.answer)
+        end
+        None => do
+          new = Resolver { ...this, answers: fresh, misses: @misses + 1 }
+          Missing(@servers)
+        end
+      end
+    end
+
+    # Keeps +answer+ for +key+: a failure for +CacheOptions.negativeTtl+, an
+    # answer for +CacheOptions.maximumTtl+. A full cache drops its oldest
+    # answer first.
+    foul async slot remember(key: String, answer: Result<LookupResponse, NetError>) do
+      let now : Integer = Kex.Intrinsic.NetDNS.now()
+      let lifetime = answer.error? then @cache.negativeTtl else @cache.maximumTtl
+      let cached = CachedAnswer { answer, expires: now + lifetime.wholeMilliseconds, stored: now }
+      let full = !@answers.has?(key) && @answers.count >= @cache.entries
+      let oldest = @answers.entries.minBy { |(_, kept)| kept.stored }
+      let room = match oldest do
+        Just((dropped, _)) => full then @answers.delete(dropped) else @answers
+        None => @answers
+      end
+      new = Resolver {
+        ...this,
+        answers: room.put(key, cached),
+        evictions: @evictions + (full then 1 else 0)
+      }
+    end
+
+    # Empties the cache, keeping the counters.
+    async slot forget do
+      new.answers = {}
+    end
+
+    # The cache's size and counters.
+    slot cacheStatistics -> CacheStatistics = CacheStatistics {
+      entries: @answers.count,
+      hits: @hits,
+      misses: @misses,
+      negativeHits: @negativeHits,
+      evictions: @evictions
+    }
+
+    # Stops the resolver.
+    slot stopResolver -> Reply<Void> = Conclude(Void)
+  end
+end
+
+make Server<Resolver> do
   # Resolves AAAA and A records, returning IPv6 addresses first.
   #
   # Use it to find a host to connect to. Use +lookup+ for other record types
-  # or the DNSSEC state.
+  # or the DNSSEC state. The query, when the cache has no answer, runs in the
+  # calling process.
   #
   # @param name [Name] the validated hostname
   # @return [Result<[Net.IP.Address], NetError>] the addresses, or a
@@ -161,8 +289,12 @@ make Resolver do
   # @example Resolving an application upstream
   #   let host = Name.parse("api.example.com").try
   #   let addresses = resolver.addresses(host).try
-  foul addresses(name: Name) -> Result<[Net.IP.Address], NetError> = Kex.Intrinsic.NetDNS.resolverAddresses(this, name)
-  # Looks up the records of one type for +name+.
+  foul addresses(name: Name) -> Result<[Net.IP.Address], NetError> do
+    Kex.Intrinsic.NetDNS.addressesOf(this.lookup(AAAA, name), this.lookup(A, name))
+  end
+
+  # Looks up the records of one type for +name+, from the cache when it holds
+  # an answer and from DNS, in the calling process, when it does not.
   #
   # @param kind [RecordType] the record type to ask for
   # @param name [Name] the validated name
@@ -172,7 +304,19 @@ make Resolver do
   # @example Discovering a domain's mail exchangers
   #   let response = resolver.lookup(MX, Name.parse("example.com").try).try
   #   response.records.each { |record| IO.inspect(record) }
-  foul lookup(kind: RecordType, name: Name) -> Result<LookupResponse, NetError> = Kex.Intrinsic.NetDNS.lookup(this, kind, name)
+  foul lookup(kind: RecordType, name: Name) -> Result<LookupResponse, NetError> do
+    let key = "${kind} ${name.ascii}"
+    match this.recall(key) do
+      Ok(Cached(answer)) => answer
+      Ok(Missing(servers)) => do
+        let answer = Kex.Intrinsic.NetDNS.query(kind, name, servers)
+        this.remember(key, answer)
+        answer
+      end
+      Error(_) => Kex.Intrinsic.NetDNS.closed()
+    end
+  end
+
   # Empties the cache, so the next lookup of each name goes to DNS. The
   # +statistics+ counters are kept.
   #
@@ -180,22 +324,31 @@ make Resolver do
   #
   # @example Refreshing service discovery after configuration changes
   #   resolver.clear
-  foul clear() -> Void = Kex.Intrinsic.NetDNS.clear(this)
-  # Returns the number of cached names and the cache counters.
+  foul clear() -> Void = this.forget
+
+  # Returns the number of cached names and the cache counters. A resolver
+  # that has stopped answers zeros.
   #
   # @return [CacheStatistics] the cache's size and counters
   #
   # @example Reporting whether the cache is doing useful work
   #   let stats = resolver.statistics
   #   IO.printLine("DNS cache: ${stats.hits} hits, ${stats.misses} misses")
-  foul statistics() -> CacheStatistics = Kex.Intrinsic.NetDNS.statistics(this)
-  # Closes the resolver and frees its cache.
+  foul statistics() -> CacheStatistics = match this.cacheStatistics do
+    Ok(statistics) => statistics
+    Error(_) => CacheStatistics { entries: 0, hits: 0, misses: 0, negativeHits: 0, evictions: 0 }
+  end
+
+  # Stops the resolver and frees its cache.
   #
   # Lookups after closing fail with a +Closed+ error. Closing twice is
   # harmless.
   #
   # @return [Void]
-  foul close() -> Void = Kex.Intrinsic.NetDNS.close(this)
+  foul close() -> Void do
+    this.stopResolver
+    Void
+  end
 end
 
 # One-off lookups, for callers that do not need a +Resolver+ of their own.

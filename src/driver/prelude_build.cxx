@@ -143,6 +143,7 @@ auto compilePreludeCore(
     // Measure) otherwise answered with no `using`. Each nested module is
     // described by its own companion, as every opt-in module is.
     size_t rootLevelEnd = merged.items.size();
+    const size_t preludeEnd = rootLevelEnd;
     for (const auto& f : optInFiles) {
         const auto first = merged.items.size();
         mergeFile(f);
@@ -245,6 +246,13 @@ auto compilePreludeCore(
                 options.moduleName = std::string(kex::semantic::kFileLevelPreludeModule);
                 options.collectTopLevel = true;
                 options.flattenModules = true;
+                for (size_t item = preludeEnd; item < rootLevelEnd; ++item) {
+                    if (const auto* module =
+                            std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&merged.items[item]);
+                        module && *module) {
+                        options.optInModules.insert((*module)->name);
+                    }
+                }
                 options.role = kex::beam::KexiModuleRole::Entry;
                 options.analysis = &analyzer;
                 {

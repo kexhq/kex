@@ -126,8 +126,8 @@ module Float do
   # @example
   #   Float.parse("3.5")       # => Ok(3.5)
   #   Float.parse("1e3")       # => Ok(1000.0)
-  #   Float.parse("12.5kg")    # => Error(Trailing(12.5, "kg"))
-  #   Float.parse("1e999")     # => Error(OutOfRange)
+  #   Float.parse("12.5kg")    # => Error(NumberParseError.Trailing(12.5, "kg"))
+  #   Float.parse("1e999")     # => Error(NumberParseError.OutOfRange)
   let parse(text: String) -> Result<Float, NumberParseError<Float>> do
     # Canonical text converts directly: only the rest is scanned.
     match Kex.Intrinsic.Float.fromDigits(text) do

@@ -1,0 +1,276 @@
+module Net.Socket
+
+capability Unix do
+  # Unix-domain stream sockets, for talking to another process on the same
+  # machine. A listener removes its socket file when closed, and only a file
+  # it created.
+  #
+  #   let address = Unix.Address.path("/tmp/my-service.sock").try
+  #   let listener = Unix.listen(address).try
+  #   let client = Unix.connect(address).try
+  #   listener.close
+  #
+  # A connected Unix-domain stream.
+  type UnixConnection
+  # A Unix-domain socket listening for connections.
+  type UnixListener
+  # The absolute path of a Unix-domain socket. Make one with
+  # +Unix.Address.path+.
+  record Address do
+    path : String
+  end
+
+  # Options for +Unix.connect+: the connect and receive timeouts.
+  record ConnectOptions do
+    connectTimeout : Duration = 10.second
+    receiveTimeout : Duration = 30.second
+  end
+
+  # Options for +Unix.listen+: the queue size, whether to remove a leftover
+  # socket file, and the accept and receive timeouts.
+  #
+  # +removeStale?+ removes only a socket file at the path, never a regular
+  # file or a directory.
+  record ListenOptions do
+    backlog : Integer = 128
+    removeStale? : Bool = false
+    acceptTimeout : Duration = 30.second
+    receiveTimeout : Duration = 30.second
+  end
+  module Address do
+    # Checks that +value+ is an absolute path and makes it a socket address.
+    #
+    # A relative path is a +Parse+ error, so a listener always knows exactly
+    # which file to remove.
+    #
+    # @return [Result<Address, NetError>] the address, or a +Parse+ error
+    #
+    # @example Addressing a per-user background service
+    #   Unix.Address.path("/tmp/my-app.sock").try
+    path : String -> Result<Address, NetError>
+    let path(value) = Kex.Intrinsic.NetUnix.address(value)
+  end
+  # Connects to a Unix-domain listener.
+  #
+  # A Unix socket needs no network port, which suits two processes on one
+  # machine, such as a command-line tool and its background daemon. Without
+  # options, connecting times out after 10 seconds and each receive after 30.
+  #
+  # @example
+  #   let daemon = Unix.connect(Unix.Address.path("/tmp/my-app.sock").try).try
+  connect : Address -> Result<UnixConnection, NetError>
+  foul connect(address) = Kex.Intrinsic.NetUnix.connect(address)
+  connect : Address -> ConnectOptions -> Result<UnixConnection, NetError>
+  foul connect(address, options) = Kex.Intrinsic.NetUnix.connectWith(address, options)
+  # Starts listening at a path where nothing exists yet.
+  #
+  # Anything already at the path stays, and listening fails. That protects
+  # regular files and avoids taking over a socket a running service may still
+  # be using.
+  listen : Address -> Result<UnixListener, NetError>
+  foul listen(address) = Kex.Intrinsic.NetUnix.listen(address)
+  # Starts listening at a path, with options.
+  #
+  # With +removeStale?+, a socket file already at the path is removed first.
+  # Regular files, directories and anything else are left alone.
+  listen : Address -> ListenOptions -> Result<UnixListener, NetError>
+  foul listen(address, options) = Kex.Intrinsic.NetUnix.listenWith(address, options)
+  # Connects to the listener at +path+ with the default options.
+  #
+  # @example Talking to a per-user background service
+  #   let daemon = Unix.connectTo("/tmp/my-app.sock").try
+  connectTo : String -> Result<UnixConnection, NetError>
+  foul connectTo(path) do
+    match Address.path(path) do
+      Ok(address) => connect(address)
+      Error(e) => Error(e)
+    end
+  end
+  # Connects to the socket at +path+, runs the block with the connection, and
+  # closes it.
+  #
+  # Returns the block's result in +Ok+. If the block raises, the socket is
+  # not closed, as with +FS.File.open+; use +trying+ inside the block to
+  # handle that.
+  #
+  # @param path [String] the socket path to connect to
+  # @param block [UnixConnection -> A] what to do with the open connection
+  # @return [Result<A, NetError>] the block's value, or the failure
+  #
+  # @example One exchange, closed afterwards
+  #   Unix.connectTo("/tmp/my-app.sock") do |conn|
+  #     conn.printLine("hello")
+  #   end
+  connectTo : String -> (UnixConnection -> A) -> Result<A, NetError>
+  foul connectTo(path, block) do
+    match connectTo(path) do
+      Error(e) => Error(e)
+      Ok(conn) => do
+        let result = block(conn)
+        conn.close
+        Ok(result)
+      end
+    end
+  end
+  # Starts listening at +path+.
+  #
+  # @example A listener for local clients
+  #   let listener = Unix.bind("/tmp/my-app.sock").try
+  bind : String -> Result<UnixListener, NetError>
+  foul bind(path) do
+    match Address.path(path) do
+      Ok(address) => listen(address)
+      Error(e) => Error(e)
+    end
+  end
+  # Starts listening at +path+, runs the block with the listener, and closes
+  # it.
+  #
+  # Returns the block's result in +Ok+. If the block raises, the socket is
+  # not closed, as with +FS.File.open+; use +trying+ inside the block to
+  # handle that.
+  #
+  # @param path [String] the socket path to listen on
+  # @param block [UnixListener -> A] what to do with the open listener
+  # @return [Result<A, NetError>] the block's value, or the failure
+  #
+  # @example Accepting one connection, closed afterwards
+  #   Unix.bind("/tmp/my-app.sock") do |listener|
+  #     listener.accept.try
+  #   end
+  bind : String -> (UnixListener -> A) -> Result<A, NetError>
+  foul bind(path, block) do
+    match bind(path) do
+      Error(e) => Error(e)
+      Ok(listener) => do
+        let result = block(listener)
+        listener.close
+        Ok(result)
+      end
+    end
+  end
+
+  # Sends all of +data+ and returns the number of bytes sent.
+  foul sendAll(connection: UnixConnection, data: Binary) -> Result<Integer, NetError> = Kex.Intrinsic.NetUnix.sendAll(connection, data)
+  # Sends +content+ as it is, with nothing added.
+  #
+  # @example Echoing a received chunk verbatim
+  #   connection.put(chunk).try
+  foul put(connection: UnixConnection, content: Binary) -> Result<Void, NetError> do
+    return Kex.Intrinsic.NetUnix.sendAll(connection, content).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.write("name? ").try
+  foul write(connection: UnixConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = content.showValue.to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetUnix.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, followed by a newline.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.writeLine("hello").try
+  foul writeLine(connection: UnixConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = "${content.showValue}\n".to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetUnix.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline, and ignores a failure. Use
+  # +write+ to find out about one.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.print("name? ")
+  foul print(connection: UnixConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetUnix.sendAll(connection, content.showValue.to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Sends +content+ as text, followed by a newline, and ignores a failure.
+  # Use +writeLine+ to find out about one.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.printLine("hello")
+  foul printLine(connection: UnixConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetUnix.sendAll(connection, "${content.showValue}\n".to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Reads the next line as text, without its line ending.
+  #
+  # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
+  # does. A last line without a newline is still returned, and the end of
+  # the input comes on the next call. A line longer than 64 KiB is a
+  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
+  #
+  # @example Echoing one line back to its sender
+  #   match connection.readLine.try do
+  #     Just(line) => connection.printLine(line)
+  #     None => connection.close
+  #   end
+  foul readLine(connection: UnixConnection) -> Result<String?, NetError> do
+    match Kex.Intrinsic.NetUnix.receiveLine(connection, 65536) do
+      Ok(bytes) => match bytes.to(String) do
+        Just(text) => do
+          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
+          return Ok(Just(t.endsWith?("\r") then t.take(t.count - 1) else t))
+        end
+        None => return Error(NetError { kind: Net.Parse, operation: Net.Unix, message: "received line is not valid UTF-8" })
+      end
+      Error(e) => return e.kind == Net.Closed then Ok(None) else Error(e)
+    end
+  end
+  # Receives whatever bytes are available, at most +limit+ of them. The end
+  # of the stream is a +Closed+ error.
+  foul receiveChunk(connection: UnixConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveChunk(connection, limit)
+  # Receives exactly +count+ bytes. The stream ending first is a +Closed+
+  # error, and running out of time a +Timeout+ error.
+  foul receiveExactly(connection: UnixConnection, count: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveExactly(connection, count)
+  # Receives bytes up to and including the first +delimiter+, reading at most
+  # +limit+ bytes.
+  #
+  # @example Reading to the next newline
+  #   connection.receiveUntil("\n".to(Binary).try, 4096).try
+  foul receiveUntil(connection: UnixConnection, delimiter: Binary, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveUntil(connection, delimiter, limit)
+  # Receives bytes up to and including a newline, reading at most +limit+
+  # bytes.
+  #
+  # When the stream ends after a last line without a newline, that line is
+  # returned without one, and the next call is a +Closed+ error.
+  foul receiveLine(connection: UnixConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetUnix.receiveLine(connection, limit)
+  # Closes the sending side of the connection, so the peer sees the end of
+  # the stream, while receiving still works.
+  foul shutdownWrite(connection: UnixConnection) -> Result<Void, NetError> = Kex.Intrinsic.NetUnix.shutdownWrite(connection)
+  # Waits for the next incoming connection and returns it.
+  foul accept(listener: UnixListener) -> Result<UnixConnection, NetError> = Kex.Intrinsic.NetUnix.accept(listener)
+  # Returns +true+ once the connection is closed.
+  #
+  # @return [Bool] +true+ when the connection's owner process has stopped
+  foul closed?(connection: UnixConnection) -> Bool = Kex.Intrinsic.NetUnix.closed?(connection)
+  # Returns +true+ once the listener is closed.
+  #
+  # @return [Bool] +true+ when the listener's owner process has stopped
+  foul closed?(listener: UnixListener) -> Bool = Kex.Intrinsic.NetUnix.closed?(listener)
+
+end
+
+make Net.Socket.Unix.UnixConnection, implement: Closeable, Linkable do
+  # Closes the connection. Closing it again does nothing.
+  close :> Void
+  foul close = Kex.Intrinsic.NetUnix.close(this)
+
+  # The process holding the connection. It belongs to the process that
+  # connected, or that accepted it, and closes the connection when that
+  # process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+end
+
+make Net.Socket.Unix.UnixListener, implement: Closeable, Linkable do
+  # Closes the listener and removes its socket file, if this listener created
+  # it.
+  close :> Void
+  foul close = Kex.Intrinsic.NetUnix.close(this)
+
+  # The process holding the listener. It belongs to the process that
+  # listened, and closes the listener when that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+end

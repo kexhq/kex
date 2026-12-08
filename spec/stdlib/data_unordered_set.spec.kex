@@ -23,6 +23,7 @@ describe("UnorderedSet — construction and membership") do
   it("blank? follows empty?") do
     assert(UnorderedSet.from([]).blank?)
     assert(!UnorderedSet.from([1]).blank?)
+    assert(UnorderedSet.from([1]).present?)
   end
 end
 

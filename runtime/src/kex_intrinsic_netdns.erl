@@ -1,7 +1,11 @@
 -module(kex_intrinsic_netdns).
--export([name/1, addresses/1, resolverDefault/0, resolver/1,
-         resolverWith/1, resolverAddresses/2, lookup/3, clear/1,
-         statistics/1, close/1]).
+-compile({no_auto_import, [now/0]}).
+-export([name/1, addresses/1, check/2, query/3, 'addressesOf'/2, closed/0, now/0]).
+
+%% A resolver is a Kex `serving` server (`serving Resolver` in net/dns.kex)
+%% holding the cache. A lookup runs in the process that asks: it consults the
+%% cache, and on a miss queries DNS here, with `query/3`, and hands the answer
+%% back to the cache (kexhq/kex#1055).
 
 name(Text) when is_binary(Text), byte_size(Text) > 0, byte_size(Text) =< 253 ->
     Display = strip_dot(Text),
@@ -14,99 +18,62 @@ name(Text) when is_binary(Text), byte_size(Text) > 0, byte_size(Text) =< 253 ->
     end;
 name(_) -> error_value('Parse', <<"invalid DNS name">>).
 
+%% DNS.addresses: one lookup with the system's configuration, and no cache.
 addresses(Name = {'Net.DNS.Name', _, _}) ->
-    case resolverDefault() of
-        {'Ok', Resolver} ->
-            Result = resolverAddresses(Resolver, Name), close(Resolver), Result;
-        Error -> Error
+    'addressesOf'(query('AAAA', Name, 'None'), query('A', Name, 'None')).
+
+%% A resolver's addresses: the AAAA answer's, then the A answer's.
+'addressesOf'(V6, V4) ->
+    case [Failure || {'Error', Failure = {'Net.NetError', 'Closed', _, _, _, _}} <- [V6, V4]] of
+        [Closed | _] -> {'Error', Closed};
+        [] ->
+            case address_values(V6) ++ address_values(V4) of
+                [] -> error_value('Resolve', <<"DNS name did not resolve">>);
+                Addresses -> {'Ok', Addresses}
+            end
     end.
 
-resolverDefault() ->
-    resolver({'Net.DNS.CacheOptions', 1024, kex_intrinsic_time:seconds(3600.0),
-              kex_intrinsic_time:seconds(30.0)}).
+closed() -> error_value('Closed', <<"DNS resolver is closed">>).
 
-resolver({'Net.DNS.CacheOptions', Entries, {'Measure', MaximumTtl, _, _},
-          {'Measure', NegativeTtl, _, _}})
+now() -> erlang:monotonic_time(millisecond).
+
+%% Resolver.system and Resolver.custom: whether a resolver can be started
+%% with these cache limits and, for a custom one, these servers.
+check({'Net.DNS.CacheOptions', Entries, {'Measure', MaximumTtl, _, _},
+       {'Measure', NegativeTtl, _, _}}, Servers)
   when is_integer(Entries), Entries > 0, is_number(MaximumTtl), MaximumTtl >= 0,
        is_number(NegativeTtl), NegativeTtl >= 0 ->
-    start_resolver(Entries, MaximumTtl, NegativeTtl, [], [], 2, 5000);
-resolver(_) -> error_value('Parse', <<"invalid DNS cache options">>).
+    case Servers of
+        'None' -> {'Ok', 'Kex.Unit'};
+        {'Just', Options} ->
+            case query_of(Options) of
+                {ok, _} -> {'Ok', 'Kex.Unit'};
+                error -> error_value('Parse', <<"invalid DNS resolver options">>)
+            end
+    end;
+check(_, _) -> error_value('Parse', <<"invalid DNS cache options">>).
 
-resolverWith({'Net.DNS.ResolverOptions',
-              {'Net.DNS.CacheOptions', Entries, {'Measure', MaximumTtl, _, _},
-               {'Measure', NegativeTtl, _, _}}, Nameservers, Search, Retries,
-              {'Measure', Timeout, _, _}})
-  when is_integer(Entries), Entries > 0, is_number(MaximumTtl), MaximumTtl >= 0,
-       is_number(NegativeTtl), NegativeTtl >= 0, is_list(Nameservers),
-       Nameservers =/= [], is_list(Search), is_integer(Retries), Retries > 0,
-       is_number(Timeout), Timeout > 0 ->
+%% One query, in the calling process: the system's configuration for `None`,
+%% or the nameservers and search domains of a custom resolver.
+query(Kind, Name, 'None') ->
+    resolve(Kind, Name, #{nameservers => [], search => [], retries => 2, timeout => 5000});
+query(Kind, Name, {'Just', Options}) ->
+    case query_of(Options) of
+        {ok, Query} -> resolve(Kind, Name, Query);
+        error -> error_value('Parse', <<"invalid DNS resolver options">>)
+    end.
+
+query_of({'Net.DNS.ResolverOptions', _Cache, Nameservers, Search, Retries,
+          {'Measure', Timeout, _, _}})
+  when is_list(Nameservers), Nameservers =/= [], is_list(Search), is_integer(Retries),
+       Retries > 0, is_number(Timeout), Timeout > 0 ->
     case {nameserver_values(Nameservers), search_values(Search)} of
         {{ok, Servers}, {ok, Domains}} ->
-            start_resolver(Entries, MaximumTtl, NegativeTtl, Servers, Domains,
-                           Retries, seconds_ms(Timeout));
-        _ -> error_value('Parse', <<"invalid DNS resolver options">>)
+            {ok, #{nameservers => Servers, search => Domains, retries => Retries,
+                   timeout => seconds_ms(Timeout)}};
+        _ -> error
     end;
-resolverWith(_) -> error_value('Parse', <<"invalid DNS resolver options">>).
-
-start_resolver(Entries, MaximumTtl, NegativeTtl, Nameservers, Search, Retries, Timeout) ->
-    Query = #{nameservers => Nameservers, search => Search, retries => Retries,
-              timeout => Timeout},
-    Pid = spawn(fun() -> loop(#{}, Entries, seconds_ms(MaximumTtl),
-                              seconds_ms(NegativeTtl), Query, 0, 0, 0, 0) end),
-    {'Ok', {'Net.DNS.Resolver', Pid, call_timeout(Query)}}.
-
-resolverAddresses({'Net.DNS.Resolver', Pid, Timeout}, Name) -> call(Pid, {addresses, Name}, Timeout);
-resolverAddresses(_, _) -> error_value('Parse', <<"invalid DNS resolver">>).
-lookup({'Net.DNS.Resolver', Pid, Timeout}, Kind, Name) -> call(Pid, {lookup, Kind, Name}, Timeout);
-lookup(_, _, _) -> error_value('Parse', <<"invalid DNS lookup">>).
-clear({'Net.DNS.Resolver', Pid, _}) ->
-    case is_process_alive(Pid) of true -> Pid ! clear; false -> ok end, 'Kex.Unit'.
-statistics({'Net.DNS.Resolver', Pid, Timeout}) ->
-    case call(Pid, statistics, Timeout) of
-        {'Error', _} -> {'Net.DNS.CacheStatistics', 0, 0, 0, 0, 0};
-        Value -> Value
-    end.
-close({'Net.DNS.Resolver', Pid, _}) ->
-    case is_process_alive(Pid) of true -> Pid ! close; false -> ok end, 'Kex.Unit'.
-
-loop(Cache, Limit, MaxTtl, NegativeTtl, Query, Hits, Misses, NegativeHits, Evictions) ->
-    receive
-        {call, From, Ref, {lookup, Kind, Name}} ->
-            {Result, NextCache, Hit, NegativeHit, Evicted} =
-                cached_lookup(Kind, Name, Cache, Limit, MaxTtl, NegativeTtl, Query),
-            From ! {Ref, Result},
-            loop(NextCache, Limit, MaxTtl, NegativeTtl, Query,
-                 Hits + bool(Hit), Misses + bool(not Hit),
-                 NegativeHits + bool(NegativeHit), Evictions + Evicted);
-        {call, From, Ref, {addresses, Name}} ->
-            {V6, Cache1, Hit6, Negative6, Evicted6} =
-                cached_lookup('AAAA', Name, Cache, Limit, MaxTtl, NegativeTtl, Query),
-            {V4, Cache2, Hit4, Negative4, Evicted4} =
-                cached_lookup('A', Name, Cache1, Limit, MaxTtl, NegativeTtl, Query),
-            Addresses = address_values(V6) ++ address_values(V4),
-            Reply = case Addresses of [] -> error_value('Resolve', <<"DNS name did not resolve">>); _ -> {'Ok', Addresses} end,
-            From ! {Ref, Reply},
-            loop(Cache2, Limit, MaxTtl, NegativeTtl, Query,
-                 Hits + bool(Hit6) + bool(Hit4), Misses + bool(not Hit6) + bool(not Hit4),
-                 NegativeHits + bool(Negative6) + bool(Negative4), Evictions + Evicted6 + Evicted4);
-        {call, From, Ref, statistics} ->
-            From ! {Ref, {'Net.DNS.CacheStatistics', maps:size(Cache), Hits, Misses, NegativeHits, Evictions}},
-            loop(Cache, Limit, MaxTtl, NegativeTtl, Query, Hits, Misses, NegativeHits, Evictions);
-        clear -> loop(#{}, Limit, MaxTtl, NegativeTtl, Query, Hits, Misses, NegativeHits, Evictions);
-        close -> ok;
-        _ -> loop(Cache, Limit, MaxTtl, NegativeTtl, Query, Hits, Misses, NegativeHits, Evictions)
-    end.
-
-cached_lookup(Kind, Name = {'Net.DNS.Name', _, ASCII}, Cache0, Limit, MaxTtl, NegativeTtl, Query) ->
-    Now = erlang:monotonic_time(millisecond), Key = {Kind, ASCII}, Cache = expire(Cache0, Now),
-    case maps:find(Key, Cache) of
-        {ok, {_, Result, Negative, _}} -> {Result, Cache, true, Negative, 0};
-        error ->
-            Result = resolve(Kind, Name, Query), Negative = is_error(Result),
-            Ttl = case Negative of true -> NegativeTtl; false -> MaxTtl end,
-            {Trimmed, Evicted} = make_room(Cache, Limit),
-            {Result, maps:put(Key, {Now + Ttl, Result, Negative, Now}, Trimmed), false, false, Evicted}
-    end.
+query_of(_) -> error.
 
 resolve(Kind, {'Net.DNS.Name', _, ASCII}, Query) ->
     case kind_atom(Kind) of
@@ -198,22 +165,8 @@ valid_label(Label) when byte_size(Label) > 0, byte_size(Label) =< 63 ->
     First =/= $- andalso Last =/= $- andalso
     lists:all(fun(C) -> (C >= $a andalso C =< $z) orelse (C >= $0 andalso C =< $9) orelse C =:= $- end, binary:bin_to_list(Label));
 valid_label(_) -> false.
-expire(Cache, Now) -> maps:filter(fun(_, {Expiry, _, _, _}) -> Expiry >= Now end, Cache).
-make_room(Cache, Limit) when map_size(Cache) < Limit -> {Cache, 0};
-make_room(Cache, _) ->
-    [{Key, _} | _] = lists:sort(fun({_, {_, _, _, A}}, {_, {_, _, _, B}}) -> A =< B end, maps:to_list(Cache)),
-    {maps:remove(Key, Cache), 1}.
 strip_dot(<<>>) -> <<>>;
 strip_dot(Text) -> case binary:last(Text) of $. -> binary:part(Text, 0, byte_size(Text)-1); _ -> Text end.
 %% A Duration's Integer nanoseconds as milliseconds.
 seconds_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
-bool(true) -> 1; bool(false) -> 0.
-is_error({'Error', _}) -> true; is_error(_) -> false.
-call_timeout(Query) -> maps:get(timeout, Query) * (1 bsl maps:get(retries, Query)) + 1000.
-call(Pid, Message, Timeout) ->
-    case is_process_alive(Pid) of
-        false -> error_value('Closed', <<"DNS resolver is closed">>);
-        true -> Ref = make_ref(), Pid ! {call, self(), Ref, Message},
-                receive {Ref, Value} -> Value after Timeout -> error_value('Timeout', <<"DNS lookup timed out">>) end
-    end.
 error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'DNS', Message, 'None', 'None'}}.

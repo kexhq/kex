@@ -134,7 +134,7 @@ describe("Integer.parse and Float.parse") do
 
   it("Integer.parse fails on non-numeric input") do
     assert(Integer.parse("abc").error?)
-    assert(Integer.parse("abc") == Error(NoDigits(0)))
+    assert(Integer.parse("abc") == Error(NumberParseError.NoDigits(0)))
     # `none?` is Optional's; a Result crosses over with optional.
     assert(Integer.parse("abc").to(Optional).none?)
   end
@@ -187,7 +187,7 @@ describe("Integer.parse and Float.parse") do
     # Still a Result, so the failure is still matchable and still carries its
     # reason. This is why `parse` exists next to `to`.
     match Float.parse("xyz") do
-      Error(NoDigits(at)) => assert(at == 0)
+      Error(NumberParseError.NoDigits(at)) => assert(at == 0)
       other => assert(false, "expected NoDigits, got ${other}")
     end
   end
@@ -199,17 +199,17 @@ describe("Integer.parse and Float.parse") do
   end
 
   it("answers the number and what follows it as Trailing") do
-    assert(Integer.parse("42abc") == Error(Trailing(42, "abc")))
-    assert(Integer.parse("4.5") == Error(Trailing(4, ".5")))
-    assert(Float.parse("3.14abc") == Error(Trailing(3.14, "abc")))
-    assert(Float.parse("1.") == Error(Trailing(1.0, ".")))
+    assert(Integer.parse("42abc") == Error(NumberParseError.Trailing(42, "abc")))
+    assert(Integer.parse("4.5") == Error(NumberParseError.Trailing(4, ".5")))
+    assert(Float.parse("3.14abc") == Error(NumberParseError.Trailing(3.14, "abc")))
+    assert(Float.parse("1.") == Error(NumberParseError.Trailing(1.0, ".")))
   end
 
   it("answers NoDigits where a digit was expected") do
-    assert(Integer.parse("") == Error(NoDigits(0)))
-    assert(Integer.parse(" 42") == Error(NoDigits(0)))
-    assert(Integer.parse("-") == Error(NoDigits(1)))
-    assert(Float.parse("e10") == Error(NoDigits(0)))
+    assert(Integer.parse("") == Error(NumberParseError.NoDigits(0)))
+    assert(Integer.parse(" 42") == Error(NumberParseError.NoDigits(0)))
+    assert(Integer.parse("-") == Error(NumberParseError.NoDigits(1)))
+    assert(Float.parse("e10") == Error(NumberParseError.NoDigits(0)))
   end
 
   it("reads a sign") do
@@ -222,12 +222,12 @@ describe("Integer.parse and Float.parse") do
     assert(Float.parse("1e3") == Ok(1000.0))
     assert(Float.parse("1.5E-2") == Ok(0.015))
     assert(Float.parse("2e+1") == Ok(20.0))
-    assert(Float.parse("1e") == Error(Trailing(1.0, "e")))
+    assert(Float.parse("1e") == Error(NumberParseError.Trailing(1.0, "e")))
   end
 
   it("answers OutOfRange for a Float too large to hold") do
-    assert(Float.parse("1e999") == Error(OutOfRange))
-    assert(Number.parse("1e999") == Error(OutOfRange))
+    assert(Float.parse("1e999") == Error(NumberParseError.OutOfRange))
+    assert(Number.parse("1e999") == Error(NumberParseError.OutOfRange))
   end
 
   it("reads integers of any size") do
@@ -238,9 +238,9 @@ describe("Integer.parse and Float.parse") do
     assert(Integer.parse("ff", radix: 16) == Ok(255))
     assert(Integer.parse("FF", radix: 16) == Ok(255))
     assert(Integer.parse("-1010", radix: 2) == Ok(-10))
-    assert(Integer.parse("12z", radix: 16) == Error(Trailing(18, "z")))
-    assert(Integer.parse("1", radix: 1) == Error(BadRadix(1)))
-    assert(Integer.parse("1", radix: 37) == Error(BadRadix(37)))
+    assert(Integer.parse("12z", radix: 16) == Error(NumberParseError.Trailing(18, "z")))
+    assert(Integer.parse("1", radix: 1) == Error(NumberParseError.BadRadix(1)))
+    assert(Integer.parse("1", radix: 37) == Error(NumberParseError.BadRadix(37)))
   end
 
   it("says why as a message") do
@@ -253,11 +253,11 @@ describe("Float.parse — decimal separator") do
   it("Float.parse stops at a comma, like the dot-only float syntax") do
     # `1,44` is not a Kex float literal, so it does not parse as one: the
     # comma ends the number exactly where the dot-only parser stops.
-    assert(Float.parse("1,44") == Error(Trailing(1.0, ",44")))
+    assert(Float.parse("1,44") == Error(NumberParseError.Trailing(1.0, ",44")))
   end
 
   it("Number.parse stops at a comma decimal separator") do
-    assert(Number.parse("1,44") == Error(Trailing(1, ",44")))
+    assert(Number.parse("1,44") == Error(NumberParseError.Trailing(1, ",44")))
   end
 
   it("to(Float) answers None for a comma decimal separator") do

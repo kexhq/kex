@@ -417,6 +417,40 @@ main do
 end
 ```
 
+## Functions of the server, and private slots
+
+A `make Server<X>` block holds functions of the running server: they run in
+the caller's process, like any function, and send `X`'s slots as messages.
+Slots in a `private` block of the `serving` are part of how the server works,
+not of what it offers: only `X`'s own code sends them, its `serving` and
+`make` blocks and the module that declares it. From anywhere else, sending
+one is an error.
+
+```kex
+record Ticket do
+  issued : Integer = 0
+end
+
+serving Ticket do
+  private do
+    slot take -> Integer do
+      new.issued = @issued + 1
+      new.issued
+    end
+  end
+end
+
+make Server<Ticket> do
+  # Two tickets, taken by the caller, one message each.
+  foul takeTwo -> [Integer] = [this.take.or(0), this.take.or(0)]
+end
+
+main do
+  let counter = Process.spawn(Ticket {})
+  IO.printLine(counter.takeTwo)        # [1, 2]
+end
+```
+
 ## Rules
 
 - A `slot`'s sender waits: declare what it answers, `-> T`, and `-> Void`
@@ -455,6 +489,8 @@ end
 - `foul` marks a slot that acts on the world: answering a stored sender,
   writing, printing. Keeping a sender in the state is not an effect.
 - A slot and a function in a `make` for the same record cannot share a name.
+- A slot in a `private` block of the `serving` is sent only by the record's
+  own code: its `serving` and `make` blocks, `make Server<X>`, and its module.
 - Do not put a declaration above a slot that has one body. A slot with
   several clauses is declared once with `::>`, and its clauses agree.
 - A message to a `slot` answers `T or! MessageError`, because the process

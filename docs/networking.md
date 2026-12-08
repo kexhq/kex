@@ -53,6 +53,14 @@ TCP and Unix streams are byte-oriented. Bounded chunk reads retain unread bytes
 for the next operation; exact and line reads return typed limit, timeout, EOF,
 or closed-handle errors.
 
+Every connection, listener and socket is held by a process of its own,
+owned by the process that opened it: linked to it, and closed when it ends,
+as an Erlang port is. A connection `accept` returns belongs to the caller of
+`accept`. The handles are `Linkable`: `connection.link`, `.monitor`,
+`.alive?`, and `.process` for the process itself, to put under a supervisor.
+The WebSocket client's connection and a running HTTP server are owned the same
+way.
+
 ```kex
 using Net.Socket
 
@@ -116,7 +124,12 @@ inspection remain design work tracked in [net-plan.md](net-plan.md).
 
 ## DNS
 
-An explicit resolver owns a bounded positive and negative cache:
+An explicit resolver is a process, a `Server<Resolver>`, holding a bounded
+positive and negative cache. A lookup runs in the process that asks: it reads
+the cache, and on a miss queries DNS itself and hands the answer back, so
+lookups from several processes run at once. The resolver is linked to the
+process that opened it and stops when that process ends; a supervisor keeps
+one running with `Supervisor.register(Resolver)` and `Server.of(Resolver)`:
 
 ```kex
 using Net.DNS
@@ -158,8 +171,7 @@ let result = resolver.addresses(Name.parse("service").try)
 resolver.close
 ```
 
-The timeout bounds a query attempt; retry behavior remains bounded by the
-resolver owner. Search domains apply in order to single-label names, followed
+The timeout bounds a query attempt, made by the process looking the name up. Search domains apply in order to single-label names, followed
 by the name as written.
 
 ## Buffered HTTP/1.1
@@ -185,7 +197,8 @@ error status, such as 404, still returns `Ok(response)`. Inspect
 `response.status.success?` to check for a 2xx response.
 
 Use an explicit `Client` to reuse connections across requests and inspect
-connection statistics:
+connection statistics. `Client.open` starts a process, a `Server<Client>`
+holding the connection pool:
 
 ```kex
 using Net.HTTP
@@ -204,8 +217,27 @@ client.close.try
 The client validates request methods and headers, verifies HTTPS by default,
 does not follow redirects, performs no hidden generic retry, bounds buffered
 bodies, validates HTTP framing, and reuses only clean HTTP/1.1 connections.
-Streaming bodies, cookies, redirects, compression, proxying, and concurrent
-pool wait queues are not part of the current API.
+Streaming bodies, cookies, redirects, compression and proxying are not part of
+the current API.
+
+A request runs in the process that sends it. The client lends that process
+an idle connection to the origin, or room to open one, and takes it back once
+the response is read, so requests from several processes run at once: up to
+`PoolOptions.perOrigin` connections to one origin and `PoolOptions.total` in
+all. A request that finds none free waits, counting the wait toward its
+`timeout`; past `PoolOptions.queuedRequests` waiting, it fails with `Limit`.
+
+The client is linked to the process that opened it and stops when that
+process ends, closing its idle connections, so it never outlives its owner.
+It is a server like any other: `link`, `monitor`, `alive?` and `watch` work on
+it, and a supervisor keeps one under the name of its type:
+
+```kex
+Supervisor.start(restart: :only_crashed) do
+  Supervisor.register(Client)          # a client with the default options
+end
+Server.of(Client).get("https://example.com/")
+```
 
 The server supports immutable ordered routes, exact paths, named `:segments`,
 terminal `*wildcards`, GET-to-HEAD fallback, generated OPTIONS/405 responses,

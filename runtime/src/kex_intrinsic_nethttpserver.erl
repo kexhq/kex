@@ -85,7 +85,7 @@ await_exit(Monitor, Pid, Report) ->
     receive
         {'DOWN', Monitor, process, Pid, _} -> Report
     after 1000 ->
-        exit(Pid, kill),
+        kex_owned:kill(Pid),
         receive {'DOWN', Monitor, process, Pid, _} -> Report end
     end.
 
@@ -106,13 +106,13 @@ localAddress({'Net.HTTP.Server.Running', _, Endpoint}) -> Endpoint.
 
 open(Address, Port, Router, MaximumHandlers, Backlog, Grace) ->
     Parent = self(), Ref = make_ref(),
-    Pid = spawn(fun() -> init(Parent, Ref, Address, Port, Router,
+    Pid = kex_owned:spawn(fun() -> init(Parent, Ref, Address, Port, Router,
                               MaximumHandlers, Backlog) end),
     receive
         {Ref, ok, Endpoint} -> {'Ok', {'Net.HTTP.Server.Running', Pid, Endpoint, Grace}};
         {Ref, error, Reason} -> net_error(kex_intrinsic_net:failure_kind('Connect', Reason), diagnostic(Reason))
     after 11000 ->
-        exit(Pid, kill), net_error('Timeout', <<"HTTP server bind timed out">>)
+        kex_owned:kill(Pid), net_error('Timeout', <<"HTTP server bind timed out">>)
     end.
 
 init(Parent, Ref, Address, Port, Router, MaximumHandlers, Backlog) ->
@@ -159,7 +159,11 @@ manage(State) ->
         {accepted, Pid} -> manage(top_up(accepted(Pid, State)));
         {handler_upgraded, Pid} -> manage(top_up(upgraded(Pid, State)));
         {handler_done, Pid, Result} -> manage(top_up(done(Pid, Result, State)));
-        {'DOWN', _, process, Pid, Reason} -> manage(top_up(down(Pid, Reason, State)));
+        Down = {'DOWN', _, process, Pid, Reason} ->
+            case kex_owned:ended(Down) of
+                true -> owner_ended(State);
+                false -> manage(top_up(down(Pid, Reason, State)))
+            end;
         {call, From, Ref, {stop, Grace}} ->
             %% Closing the listener answers every blocked accept with
             %% {error, closed} at once, and those acceptors end.
@@ -239,6 +243,17 @@ busy(Pid, State = #{idle := Idle}) -> State#{idle := maps:remove(Pid, Idle)}.
 %% connection. Only reading is shut, so a worker whose request arrived just
 %% before can still send the response.
 close_idle(Socket) -> gen_tcp:shutdown(Socket, read).
+
+%% The process that started the server has ended, and the server ends with
+%% it (kexhq/kex#1055): nobody is left to stop it, and nobody to wait for a
+%% graceful one. Its listener closes, which ends the acceptors, and the
+%% handlers still running are stopped.
+owner_ended(#{listener := Listener, acceptors := Acceptors, active := Active, idle := Idle}) ->
+    gen_tcp:close(Listener),
+    maps:foreach(fun(_, Socket) -> close_idle(Socket) end, Idle),
+    maps:foreach(fun(Pid, _) -> exit(Pid, kill) end, Acceptors),
+    maps:foreach(fun(Pid, _) -> exit(Pid, kill) end, Active),
+    ok.
 
 release(http, State = #{http := Http}) -> State#{http := Http - 1};
 release(websocket, State) -> State.
@@ -518,7 +533,10 @@ keep_alive(Version, Headers) ->
 send_response(Socket, {'Net.HTTP.Response', {'Net.HTTP.Status', Status},
                         {'Net.HTTP.Headers', Headers0}, {'Binary', Body}}, Method, KeepAlive) ->
     case valid_response(Status, Headers0, Body) of
-        false -> {error, invalid_response};
+        % A handler answered something HTTP cannot carry (a status outside
+        % 100..599, a bare 101, a malformed header): the client gets a 500,
+        % not a dropped connection.
+        false -> send_response(Socket, response(500, <<"Internal Server Error\n">>), Method, KeepAlive);
         true ->
             Headers = [{K, V} || {K, V} <- Headers0,
                                  string:lowercase(K) =/= <<"content-length">>,

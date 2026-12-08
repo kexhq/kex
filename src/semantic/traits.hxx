@@ -165,6 +165,10 @@ public:
     // claims requires, or a default from that trait's body.
     auto implementsInHome(const std::string& type, const std::string& method) const -> bool;
     auto declaresMethod(const std::string& type, const std::string& method) const -> bool;
+    // The traits `type` implements that declare `method`, as declaresMethod
+    // finds them.
+    auto declaringTraits(const std::string& type, const std::string& method) const
+        -> std::vector<std::string>;
     // Whether `type` implements `trait` in a `make` of its own, not through
     // what backs it or a trait it gets structurally.
     auto implementsDirectly(const std::string& type, const std::string& trait) const -> bool {

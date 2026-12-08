@@ -51,6 +51,9 @@ struct Target {
     // A `serving` slot answering `T or! E`, whose answer is flattened into
     // `T or! SlotError<E>`.
     bool servingRefusable = false;
+    // A `serving` slot called on its running server: a message, where a
+    // function of `make Server<X>` is an ordinary call.
+    bool servingSlot = false;
 };
 
 // The checker's answers a Program reads besides its call targets: borrowed

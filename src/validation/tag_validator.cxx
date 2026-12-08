@@ -59,6 +59,14 @@ auto companionName(const std::string& tag) -> std::string {
     return result;
 }
 
+// The module holding the validators of a module that cannot name
+// `TaggedValidation.Issue` itself: a prelude file would make every program
+// depend on TaggedValidation by doing so. `Number.format`'s validator is
+// `TaggedValidation.Number.validateFormat`, in tagged_validation/number.kex.
+auto delegatedValidatorScope(const std::string& qualifier) -> std::string {
+    return kex::mangle::qualify("TaggedValidation", qualifier);
+}
+
 auto walkExpr(const ast::Expr& expression, const std::string& scope, std::vector<TagUse>& uses)
     -> void {
     if (const auto* tagged = std::get_if<ast::TaggedLiteral>(&expression.kind)) {
@@ -189,9 +197,16 @@ auto loadUsingModules(
     // (`Number` is reached through the prelude).
     auto names = module::collectUsingModules(program);
     for (const auto& use : uses) {
-        if (!use.qualifier.empty() &&
-            std::find(names.begin(), names.end(), use.qualifier) == names.end()) {
+        if (use.qualifier.empty()) {
+            continue;
+        }
+        if (std::find(names.begin(), names.end(), use.qualifier) == names.end()) {
             names.push_back(use.qualifier);
+        }
+        // Where a prelude module's validators live (delegatedValidatorScope).
+        const auto delegated = delegatedValidatorScope(use.qualifier);
+        if (std::find(names.begin(), names.end(), delegated) == names.end()) {
+            names.push_back(delegated);
         }
     }
     // Once each: a build's program is every module it uses merged into one,
@@ -584,24 +599,43 @@ auto validateTaggedLiterals(
         const Functions* scope = &functions;
         std::string moduleCompanionKey;
         const ImportedModule* matchedModule = nullptr;
+        const auto tagKey = kex::mangle::qualify(owner, use.literal->tag);
         if (!use.qualifier.empty() &&
-            !functions.contains(kex::mangle::qualify(owner, use.literal->tag))) {
+            !(functions.contains(tagKey) && functions.contains(companionKey))) {
             // A qualified tag is that module's own function: no trailing-
             // segment matching, which could find another module's tag.
+            bool tagFound = functions.contains(tagKey);
             for (const auto& module : importedModules()) {
-                if (module.functions.contains(kex::mangle::qualify(owner, use.literal->tag)) &&
-                    module.functions.contains(companionKey)) {
+                if (module.functions.contains(tagKey)) {
+                    tagFound = true;
+                    if (module.functions.contains(companionKey)) {
+                        scope = &module.functions;
+                        home = module.program.get();
+                        moduleCompanionKey = companionKey;
+                        matchedModule = &module;
+                        break;
+                    }
+                }
+            }
+            // The tag's module has no companion: a prelude module's lives in
+            // TaggedValidation (delegatedValidatorScope).
+            const auto delegatedKey =
+                kex::mangle::qualify(delegatedValidatorScope(owner), companion);
+            for (const auto& module : importedModules()) {
+                if (!tagFound || matchedModule) {
+                    break;
+                }
+                if (module.functions.contains(delegatedKey)) {
                     scope = &module.functions;
                     home = module.program.get();
-                    moduleCompanionKey = companionKey;
+                    moduleCompanionKey = delegatedKey;
                     matchedModule = &module;
-                    break;
                 }
             }
             if (!matchedModule) {
                 continue;
             }
-        } else if (!functions.contains(kex::mangle::qualify(owner, use.literal->tag))) {
+        } else if (!functions.contains(tagKey)) {
             // A module file collects its functions under its own scope
             // ("Regex.regex"), while the tag at the use site is unqualified
             // ("regex") — `using` brought it into scope. Match on the trailing

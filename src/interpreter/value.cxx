@@ -129,8 +129,21 @@ auto forceStream(const StreamCellPtr& cell) -> StreamCell* {
     return cell->head ? cell.get() : nullptr;
 }
 
+auto feedOwnerHook() -> std::function<std::function<bool()>()>& {
+    static std::function<std::function<bool()>()> hook;
+    return hook;
+}
+
+auto feedSpent(const std::shared_ptr<FeedState>& state) -> bool {
+    if (state && !state->spent && state->ownerAlive && !state->ownerAlive()) {
+        state->spent = true;
+        state->pull = nullptr;
+    }
+    return !state || state->spent;
+}
+
 auto pullFeed(const std::shared_ptr<FeedState>& state) -> ValuePtr {
-    if (!state || state->spent) {
+    if (feedSpent(state)) {
         return nullptr;
     }
     auto value = state->pull ? state->pull() : nullptr;

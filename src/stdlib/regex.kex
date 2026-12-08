@@ -321,7 +321,9 @@ let matches?(s, re) = Kex.Intrinsic.Regex.matches?(s, re)
 
 # +scan+ belongs to the +String+ it searches instead of being a bare function,
 # so +using Regex+ goes together with +using Template+: +Template.scan+ is
-# bare, and each call reaches its own +scan+ by its arguments.
+# bare, and each call reaches its own +scan+ by its arguments. The +split+
+# overloads that take a +Regex+ join String's own, which take a +String+
+# separator, so the prelude does not depend on +Regex+.
 make String do
   # Returns every match of +re+ in the string, left to right.
   #
@@ -342,6 +344,58 @@ make String do
   #   )
   scan :> Regex -> [Match]
   let scan(re) = Kex.Intrinsic.Regex.scan(this, re)
+
+  # Splits the string on every match of +re+.
+  #
+  # It keeps every field as the +String+ separator's +split+ does, empty ones
+  # at the ends included, and the text of +re+'s capture groups is included
+  # between the fields.
+  #
+  # @param re [Regex] the separator pattern
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   "a1b22c".split(re`[0-9]+`)        # => ["a", "b", "c"]
+  #   "a, b ,c".split(re`\s*,\s*`)     # => ["a", "b", "c"]
+  let split(re: Regex) -> [String] = Kex.Intrinsic.String.split(this, re, 0, false)
+
+  # Splits the string on +re+ into at most +limit+ fields, the last one
+  # holding the rest of the string unsplit; a +limit+ of zero or less means
+  # no limit.
+  #
+  # @param re [Regex] the separator pattern
+  # @param limit [Integer] the most fields to return
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   "a,b,c".split(re`,`, 2)   # => ["a", "b,c"]
+  let split(re: Regex, limit: Integer) -> [String] = Kex.Intrinsic.String.split(this, re, limit, false)
+
+  # Splits the string on +re+, dropping every empty field when +trim+ is
+  # +true+. Name the argument: +s.split(re`,`, trim: true)+.
+  #
+  # @param re [Regex] the separator pattern
+  # @param trim [Bool] drop the empty fields
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   ",a,,b,".split(re`,`, trim: true)   # => ["a", "b"]
+  let split(re: Regex, trim: Bool) -> [String] = Kex.Intrinsic.String.split(this, re, 0, trim)
+
+  # Splits the string on +re+ into at most +limit+ fields, dropping every
+  # empty field when +trim+ is +true+; a dropped field does not count toward
+  # +limit+.
+  #
+  # @param re [Regex] the separator pattern
+  # @param limit [Integer] the most fields to return, or zero for no limit
+  # @param trim [Bool] drop the empty fields
+  # @return [[String]] the fields, in order
+  #
+  # @example
+  #   ",,a,b".split(re`,`, 2, trim: true)   # => ["a", "b"]
+  let split(re: Regex, limit: Integer, trim: Bool) -> [String] do
+    Kex.Intrinsic.String.split(this, re, limit, trim)
+  end
 end
 
 # Returns +s+ with every match of +re+ replaced, like Ruby's +gsub+.

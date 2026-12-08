@@ -16,7 +16,10 @@
          'spent?'/1, take/2, drop/2, map/2, filter/2, each/2, collect/1,
          toStream/1]).
 
-start(Source) -> {'Feed', spawn(fun() -> loop(Source, false) end)}.
+%% The cursor belongs to the process that made the feed, and ends with it
+%% (kex_owned), as a file's io server ends with the process that opened it:
+%% a feed nobody can read any more holds nothing open (kexhq/kex#1055).
+start(Source) -> {'Feed', kex_owned:spawn(fun() -> loop(Source, false) end)}.
 
 %% Spent is latched separately from the source: once a source has answered
 %% `done` it is never asked again, so a spent feed holds no file device open
@@ -38,7 +41,12 @@ loop(Source, Spent) ->
         {spent, From, Ref} ->
             From ! {Ref, Spent},
             loop(Source, Spent);
-        stop -> ok
+        stop -> ok;
+        Other ->
+            case kex_owned:ended(Other) of
+                true -> ok;
+                false -> loop(Source, Spent)
+            end
     end.
 
 %% Monitored, so a feed whose process has died (or never started) reports the

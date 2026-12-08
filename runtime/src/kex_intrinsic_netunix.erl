@@ -47,10 +47,10 @@ shutdownWrite({'Net.Socket.Unix.UnixConnection',P})->call(P,shutdown_write).
 close({_,P})->case is_process_alive(P) of true->P!close;false->ok end,ok.
 'closed?'({_,P})->not is_process_alive(P).
 
-start(Open,Kind,Path,ReceiveTimeout,AcceptTimeout,Wait)->Parent=self(),Ref=make_ref(),Pid=spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Kind,Path,<<>>,ReceiveTimeout,AcceptTimeout);{error,R}->Parent!{Ref,error,R} end end),receive{Ref,ok,Pid}->{'Ok',{tag(Kind),Pid}};{Ref,error,R}->error_value(kind(R),diag(R))after Wait->exit(Pid,kill),error_value('Timeout',<<"Unix socket initialization timed out">>)end.
+start(Open,Kind,Path,ReceiveTimeout,AcceptTimeout,Wait)->Parent=self(),Ref=make_ref(),Pid=kex_owned:spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Kind,Path,<<>>,ReceiveTimeout,AcceptTimeout);{error,R}->Parent!{Ref,error,R} end end),receive{Ref,ok,Pid}->{'Ok',{tag(Kind),Pid}};{Ref,error,R}->error_value(kind(R),diag(R))after Wait->kex_owned:kill(Pid),error_value('Timeout',<<"Unix socket initialization timed out">>)end.
 tag(connection)->'Net.Socket.Unix.UnixConnection';tag(listener)->'Net.Socket.Unix.UnixListener'.
 loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)->receive
- {call,F,R,accept}when Kind==listener->Reply=case gen_tcp:accept(S,AcceptTimeout)of{ok,A}->handoff(A,Path,ReceiveTimeout);{error,E}->error_value(kind(E),diag(E))end,F!{R,Reply},loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout);
+ {call,F,R,accept}when Kind==listener->Reply=case gen_tcp:accept(S,AcceptTimeout)of{ok,A}->handoff(A,Path,ReceiveTimeout,F);{error,E}->error_value(kind(E),diag(E))end,F!{R,Reply},loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout);
  {call,F,R,{send,D}}->Reply=case gen_tcp:send(S,D)of ok->{'Ok',byte_size(D)};{error,E}->error_value(kind(E),diag(E))end,F!{R,Reply},loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout);
  {call,F,R,{recv,L}}->{Reply,Next}=recv_chunk(S,L,Buffer,ReceiveTimeout),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
  {call,F,R,{recv_exact,N}}->{Reply,Next}=recv_exact(S,N,Buffer,ReceiveTimeout),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
@@ -58,7 +58,7 @@ loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)->receive
  {call,F,R,{recv_line,L}}->{Reply,Next}=line_at_eof(recv_until(S,<<"\n">>,L,Buffer,ReceiveTimeout)),F!{R,Reply},loop(S,Kind,Path,Next,ReceiveTimeout,AcceptTimeout);
  {call,F,R,shutdown_write}->Reply=case gen_tcp:shutdown(S,write)of ok->{'Ok',ok};{error,E}->error_value(kind(E),diag(E))end,F!{R,Reply},loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout);
  close->gen_tcp:close(S),case Kind of listener->file:delete(Path);_->ok end,ok;
- _->loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)
+ Other->case kex_owned:ended(Other)of true->gen_tcp:close(S),case Kind of listener->file:delete(Path);_->ok end,ok;false->loop(S,Kind,Path,Buffer,ReceiveTimeout,AcceptTimeout)end
 end.
 recv_chunk(_,L,Buffer,_)when not is_integer(L);L=<0->{error_value('Limit',<<"Unix receive limit must be positive">>),Buffer};
 recv_chunk(_,L,Buffer,_)when byte_size(Buffer)>0->N=min(L,byte_size(Buffer)),{{'Ok',{'Binary',binary:part(Buffer,0,N)}},binary:part(Buffer,N,byte_size(Buffer)-N)};
@@ -81,7 +81,8 @@ line_at_eof(Result)->Result.
 %% gen_tcp:recv, except that once the peer has closed, every later read is
 %% the end of the stream again.
 recv(S,N,Timeout)->case get(kex_end_of_stream)of true->{error,closed};_->case gen_tcp:recv(S,N,Timeout)of{error,closed}->put(kex_end_of_stream,true),{error,closed};Result->Result end end.
-handoff(S,Path,ReceiveTimeout)->Ref=make_ref(),P=spawn(fun()->receive{Ref,S}->loop(S,connection,Path,<<>>,ReceiveTimeout,30000)end end),case gen_tcp:controlling_process(S,P)of ok->P!{Ref,S},{'Ok',{'Net.Socket.Unix.UnixConnection',P}};{error,E}->exit(P,kill),gen_tcp:close(S),error_value(kind(E),diag(E))end.
+%% An accepted connection belongs to the caller of `accept`.
+handoff(S,Path,ReceiveTimeout,Caller)->Ref=make_ref(),P=kex_owned:spawn_for(Caller,fun()->receive{Ref,S}->loop(S,connection,Path,<<>>,ReceiveTimeout,30000);{Ref,stop}->ok end end),case gen_tcp:controlling_process(S,P)of ok->P!{Ref,S},{'Ok',{'Net.Socket.Unix.UnixConnection',P}};{error,E}->P!{Ref,stop},gen_tcp:close(S),error_value(kind(E),diag(E))end.
 call(P,Q)->case is_process_alive(P)of false->error_value('Closed',<<"Unix socket is closed">>);true->R=make_ref(),P!{call,self(),R,Q},receive{R,V}->V after 31000->error_value('Timeout',<<"Unix socket operation timed out">>)end end.
 kind(E)->kex_intrinsic_net:failure_kind('Backend',E).
 diag(E)->kex_intrinsic_net:failure_message(E).

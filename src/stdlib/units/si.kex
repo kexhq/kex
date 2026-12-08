@@ -28,9 +28,9 @@ type SIUnit = Meter | Gram | Kelvin | Liter | Newton | Joule | Watt
 
 # A decimal prefix applied to a unit, which makes another unit.
 #
-# +Kilo(Meter)+ is the kilometre and +Kilo(Watt * Hour)+ the kilowatt-hour.
-# Use one as the target of +convertTo+ or +to(String, in:)+. To write a
-# measure in a prefixed unit, use the prefixed name: +5.kilometer+.
+# +Kilo(Meter)+ is the kilometre and +Kilo(Watt * TimeUnit.Hour)+ the
+# kilowatt-hour. Use one as the target of +convertTo+ or +to(String, in:)+.
+# To write a measure in a prefixed unit, use the prefixed name: +5.kilometer+.
 #
 #   5000.meter.convertTo(Kilo(Meter)).map(&.showValue)   # => Ok("5.0 km")
 #   1500.watt.to(String, in: Kilo(Watt))    # => Just("1.5 kW")
@@ -217,7 +217,7 @@ compiled do
 end
 
 make SIUnit do
-  let *(@Watt, @Hour) -> UnitDefinition = UnitDefinition {
+  let *(@Watt, @TimeUnit.Hour) -> UnitDefinition = UnitDefinition {
     conversionFactor: 3600.0,
     dimension: :energy,
     notation: "Wh"

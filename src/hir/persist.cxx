@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 10;
+constexpr int kVersion = 11;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -49,7 +49,7 @@ auto targetToTerm(const Target& target) -> TermPtr {
          Term::binary(target.function), Term::integer(target.arity), Term::binary(target.owner),
          Term::boolean(target.servingCast), Term::integer(static_cast<int64_t>(target.operands)),
          Term::boolean(target.negated), Term::boolean(target.onThis),
-         Term::boolean(target.servingRefusable)});
+         Term::boolean(target.servingRefusable), Term::boolean(target.servingSlot)});
 }
 
 auto targetFromSax(SaxReader& sax) -> Target {
@@ -65,6 +65,7 @@ auto targetFromSax(SaxReader& sax) -> Target {
     target.negated = sax.readBool();
     target.onThis = sax.readBool();
     target.servingRefusable = sax.readBool();
+    target.servingSlot = sax.readBool();
     return target;
 }
 

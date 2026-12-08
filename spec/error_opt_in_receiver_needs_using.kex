@@ -1,0 +1,6 @@
+# kex: check-only
+# A function an opt-in module adds to a prelude type, Regex's `scan` on a
+# String, is reached only under that module's `using`.
+main do
+  IO.printLine("a=1 b=2".scan(5).count)
+end

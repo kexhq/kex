@@ -10,8 +10,8 @@ let describe(e: Errorable) -> String = "error: ${e.message}"
 main do
   # The prelude's error types, and Time's.
   IO.printLine(Integer.parse("12x").mapError { |e| e.message })
-  IO.printLine(describe(NoDigits(2)))
-  IO.printLine(describe(OutOfRange))
+  IO.printLine(describe(NumberParseError.NoDigits(2)))
+  IO.printLine(describe(NumberParseError.OutOfRange))
   IO.printLine(Date.parse("2026-02-30").mapError { |e| e.message })
   IO.printLine(describe(Time.InvalidFormat("nope")))
   IO.printLine(describe(InvalidUtf8(3)))

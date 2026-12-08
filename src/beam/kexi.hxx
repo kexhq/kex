@@ -128,6 +128,9 @@ struct KexiReceiverFunction {
     bool isSlot = false;
     // An `async slot`: its sender does not wait, and calling it returns at once.
     bool asyncSlot = false;
+    // A slot of a `private` block: exported so its server can be started and
+    // reached from elsewhere, but sent only by its own module.
+    bool privateSlot = false;
     // A module function reached by UFCS (`"x".text` for `text(String)`),
     // visible only where its module is imported, unlike a `make` function.
     bool moduleFunction = false;
@@ -149,6 +152,11 @@ struct KexiReceiverFunction {
     // `to` on `Measure`): reached only where that module is `using`-imported.
     // A `make` for one of the module's own types travels with its values.
     bool foreignTarget = false;
+    // The opt-in module that declared it, when the chunk is the prelude's,
+    // flattened over the opt-in modules beside it: `Blankable` for `make
+    // String, implement: Blankable`. Its importers reach it only through a
+    // `using` of that module. "" when the chunk's own module declared it.
+    std::string declaringModule;
 };
 
 struct KexiTypeInterface {

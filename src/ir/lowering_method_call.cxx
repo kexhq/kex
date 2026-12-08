@@ -195,7 +195,9 @@ auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
                                   : std::string{};
     if (const auto* resolved = hir->resolvedTargetOf(n)) {
         if (!resolved->localDispatchTypes.empty() &&
-            resolved->localDispatchTypes.front().starts_with("Server<")) {
+            resolved->localDispatchTypes.front().starts_with("Server<") &&
+            (resolved->servingSlot ||
+             !serverFunctionCall(n, resolved->localDispatchTypes.front()))) {
             return lowerServerSlotCall(n, *resolved);
         }
         if (!resolved->localDispatchTypes.empty() &&
@@ -1064,6 +1066,25 @@ auto Lowering::spawnServingCall(ExprPtr state, const std::string& stateType, Exp
     args.push_back(std::move(allowedSlots));
     args.push_back(std::move(context));
     return callE("kex_intrinsic_process", "spawnServing", 4, std::move(args));
+}
+
+// Whether a call on a `Server<T>` reaches a function of `make Server<T>`
+// rather than one of `T`'s slots: a server whose slots this unit declares,
+// called by a name none of them has. A function a module writes for its own
+// servers (`client.get(url)` on `Server<Net.HTTP.Client>`) is an ordinary
+// call in the caller's process, never a message.
+auto Lowering::serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const
+    -> bool {
+    if (!serverType.starts_with("Server<") || !serverType.ends_with(">")) {
+        return false;
+    }
+    const auto state = serverType.substr(7, serverType.size() - 8);
+    auto slots = servingSlotsByType.find(ownerNameOf(state));
+    if (slots == servingSlotsByType.end()) {
+        slots = servingSlotsByType.find(state);
+    }
+    return slots != servingSlotsByType.end() &&
+           std::find(slots->second.begin(), slots->second.end(), n.method) == slots->second.end();
 }
 
 // A `serving` slot called on its running server (`Server<T>`): a cast, or a

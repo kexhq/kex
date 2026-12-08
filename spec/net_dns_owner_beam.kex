@@ -1,0 +1,42 @@
+# kex: run-beam — the walker has no DNS (UnsupportedBackend)
+#
+# A resolver is a `serving` server (kexhq/kex#1055): its cache is the
+# server's state, a lookup runs in the process that asks, and the resolver
+# stops with the process that opened it. Under a supervisor it is named by
+# its type. Uses the operating system's localhost entry, not the public DNS.
+
+using Net.DNS
+
+# Whether `probe` still answers true after waiting up to a second for it to
+# turn false: a process ends asynchronously.
+foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
+  if !probe() || tries == 0
+    return probe()
+  end
+  Task.sleep(25.millisecond)
+  stillTrue(tries - 1, probe)
+end
+
+main do
+  let localhost = Name.parse("localhost").try
+
+  # Lookups from several processes share one cache.
+  let resolver = Resolver.system.try
+  let tasks = (1..4).map { |_| Task.start { resolver.addresses(localhost) } }
+  let found = Task.awaitAll(tasks).count { |result| result.map { |answer| answer.ok? }.or(false) }
+  IO.printLine("answered: ${found}")
+  let statistics = resolver.statistics
+  IO.printLine("cached: ${statistics.entries}, asked: ${statistics.hits + statistics.misses}")
+  resolver.close
+  IO.printLine("closed: ${resolver.alive?} ${resolver.addresses(localhost).error?}")
+
+  # It stops with the task that opened it.
+  let orphan = Task.start { Resolver.system }.await.try.try
+  IO.printLine("after its task: ${stillTrue(40) { orphan.alive? }}")
+
+  # Supervised, by its type.
+  Supervisor.start(restart: :only_crashed) do
+    Supervisor.register(Resolver)
+  end
+  IO.printLine("supervised: ${Server.of(Resolver).addresses(localhost).ok?}")
+end

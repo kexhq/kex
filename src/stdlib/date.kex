@@ -112,8 +112,43 @@ end
 let of(year: Integer, month: Integer, day: Integer) -> Result<Date, TimeError> do
   return Error(InvalidDate(year, month, day)) if month < 1 || month > 12
   return Error(InvalidDate(year, month, day)) if day < 1
-  return Error(InvalidDate(year, month, day)) if day > Time.daysInValidMonth(year, month)
+  return Error(InvalidDate(year, month, day)) if day > daysInValidMonth(year, month)
   return Ok(Date { year: year, month: month, day: day })
+end
+
+# Returns +true+ when +year+ is a leap year in the proleptic Gregorian
+# calendar.
+#
+# @param year [Integer] the calendar year
+# @return [Bool] +true+ for a leap year
+#
+# @example
+#   Date.leapYear?(2024)   # => true
+#   Date.leapYear?(1900)   # => false
+#   Date.leapYear?(2000)   # => true
+let leapYear?(year: Integer) -> Bool do
+  return false if !year.dividesBy?(4)
+  return true if !year.dividesBy?(100)
+  return year.dividesBy?(400)
+end
+
+# Returns the number of days in a month of a given year.
+#
+# The year comes first, as in +Date.of(year, month, day)+. A month outside
+# 1 through 12 gives +Error(InvalidDate(year, month, 1))+.
+#
+# @param year [Integer] the calendar year, which decides February's length
+# @param month [Integer] the month, 1 through 12
+# @return [Result<Integer, TimeError>] the number of days, or an
+#   +InvalidDate+ error
+#
+# @example
+#   Date.daysInMonth(2024, 2)   # => Ok(29)
+#   Date.daysInMonth(2023, 2)   # => Ok(28)
+#   Date.daysInMonth(2026, 13)  # => Error(InvalidDate(2026, 13, 1))
+let daysInMonth(year: Integer, month: Integer) -> Result<Integer, TimeError> do
+  return Error(InvalidDate(year, month, 1)) if month < 1 || month > 12
+  return Ok(daysInValidMonth(year, month))
 end
 
 # Returns the date a number of days after 1970-01-01. A negative count
@@ -125,7 +160,7 @@ end
 # @example
 #   Date.fromEpochDay(0).iso       # => "1970-01-01"
 #   Date.fromEpochDay(20664).iso   # => "2026-07-30"
-let fromEpochDay(day: Integer) -> Date = Time.civilFromDays(day)
+let fromEpochDay(day: Integer) -> Date = civilFromDays(day)
 
 # Parses an ISO 8601 calendar date such as +2026-07-30+.
 #
@@ -150,9 +185,9 @@ let parse(text: String) -> Result<Date, TimeError> do
   # back); exactly two for the month and the day.
   let yearText = parts.at(0).or("")
   return Error(InvalidFormat(text)) if yearText.count < 4
-  let digits = Time.digitsIn(yearText, text).try
-  let month = Time.fixedDigitsIn(parts.at(1).or(""), 2, text).try
-  let day = Time.fixedDigitsIn(parts.at(2).or(""), 2, text).try
+  let digits = digitsIn(yearText, text).try
+  let month = fixedDigitsIn(parts.at(1).or(""), 2, text).try
+  let day = fixedDigitsIn(parts.at(2).or(""), 2, text).try
   return Date.of(negative then 0 - digits else digits, month, day)
 end
 
@@ -255,7 +290,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(1970, 1, 1).try.epochDay    # => 0
   #   Date.of(2026, 7, 30).try.epochDay   # => 20664
-  let epochDay -> Integer = Time.daysFromCivil(this.year, this.month, this.day)
+  let epochDay -> Integer = daysFromCivil(this.year, this.month, this.day)
 
   # Returns the day of the week this date falls on.
   #
@@ -264,7 +299,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(2026, 7, 30).try.weekday        # => Thursday
   #   Date.of(2026, 7, 30).try.weekday.name   # => "Thursday"
-  let weekday -> Weekday = Time.weekdayFromEpochDay(this.epochDay)
+  let weekday -> Weekday = weekdayFromEpochDay(this.epochDay)
 
   # Returns the day's position in its year, counting January 1st as 1.
   #
@@ -273,7 +308,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(2026, 1, 1).try.dayOfYear    # => 1
   #   Date.of(2026, 7, 30).try.dayOfYear   # => 211
-  let dayOfYear -> Integer = this.epochDay - Time.daysFromCivil(this.year, 1, 1) + 1
+  let dayOfYear -> Integer = this.epochDay - daysFromCivil(this.year, 1, 1) + 1
 
   # Returns +true+ when this date falls in a leap year.
   #
@@ -282,19 +317,19 @@ make Date, implement: Inspectable, Showable, Comparable do
   # @example
   #   Date.of(2024, 1, 1).try.leapYear?   # => true
   #   Date.of(2026, 1, 1).try.leapYear?   # => false
-  let leapYear? -> Bool = Time.leapYear?(this.year)
+  let leapYear? -> Bool = Date.leapYear?(this.year)
 
   # Returns the number of days in this date's month.
   #
-  # Unlike +Time.daysInMonth+, which takes any two integers, it needs no
-  # +Result+.
+  # Unlike +Date.daysInMonth(year, month)+, which takes any two integers,
+  # it needs no +Result+.
   #
   # @return [Integer] the length of this month
   #
   # @example
   #   Date.of(2024, 2, 1).try.daysInMonth   # => 29
   #   Date.of(2026, 7, 1).try.daysInMonth   # => 31
-  let daysInMonth -> Integer = Time.daysInValidMonth(this.year, this.month)
+  let daysInMonth -> Integer = daysInValidMonth(this.year, this.month)
 
   # Adds the whole days of a +Duration+ to the date.
   #
@@ -389,7 +424,7 @@ make Date, implement: Inspectable, Showable, Comparable do
     let total = this.year * 12 + (this.month - 1) + count
     let month = total.modulo(12) + 1
     let year = (total - total.modulo(12)) / 12
-    let last = Time.daysInValidMonth(year, month)
+    let last = daysInValidMonth(year, month)
     let day = this.day > last then last else this.day
     return Date { year: year, month: month, day: day }
   end
@@ -444,7 +479,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   #
   # @example
   #   Date.of(2026, 7, 30).try.startOfWeek.iso   # => "2026-07-27"
-  let startOfWeek -> Date = this.addDays(1 - Time.weekdayNumber(this.weekday))
+  let startOfWeek -> Date = this.addDays(1 - weekdayNumber(this.weekday))
 
   # Returns the Sunday of this date's week.
   #
@@ -452,7 +487,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   #
   # @example
   #   Date.of(2026, 7, 30).try.endOfWeek.iso   # => "2026-08-02"
-  let endOfWeek -> Date = this.addDays(7 - Time.weekdayNumber(this.weekday))
+  let endOfWeek -> Date = this.addDays(7 - weekdayNumber(this.weekday))
 
   # Returns the number of days from this date to +other+, negative when
   # +other+ is earlier.
@@ -553,7 +588,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   #
   # @example
   #   Date.of(2026, 7, 30).try.iso   # => "2026-07-30"
-  let iso -> String = Time.formatDate(this)
+  let iso -> String = formatDate(this)
 
   # Returns the +DateTime+ for this date at a time of day and UTC offset.
   #
@@ -591,7 +626,7 @@ make Weekday do
   # @example
   #   Weekday.Monday.number   # => 1
   #   Weekday.Sunday.number   # => 7
-  let number -> Integer = Time.weekdayNumber(this)
+  let number -> Integer = weekdayNumber(this)
 
   # Returns the weekday's English name.
   #
@@ -599,7 +634,7 @@ make Weekday do
   #
   # @example
   #   Date.of(2026, 7, 30).try.weekday.name   # => "Thursday"
-  let name -> String = Time.weekdayName(this)
+  let name -> String = weekdayName(this)
 
   # Returns +true+ for Saturday and Sunday.
   #
@@ -611,7 +646,7 @@ make Weekday do
   #
   # @example Counting working days in a range
   #   days.count { |d| !d.weekday.weekend? }
-  let weekend? -> Bool = Time.weekdayNumber(this) > 5
+  let weekend? -> Bool = weekdayNumber(this) > 5
 end
 
 make Date do
@@ -629,5 +664,115 @@ make Date do
   #   # => Just("Saturday, 7 November 2026")
   let to(String, format: DateFormat) -> String? do
     return DateFormat.renderParts(format, Just(this), None, None, DateFormat.ENGLISH_NAMES)
+  end
+end
+
+private do
+  # Returns the number of days in a month that is known to be 1 through 12.
+  #
+  # Use +Date.daysInMonth+ for a month from outside the program.
+  let daysInValidMonth(year: Integer, month: Integer) -> Integer do
+    return 31 if month == 1 || month == 3 || month == 5 || month == 7
+    return 31 if month == 8 || month == 10 || month == 12
+    return 30 if month == 4 || month == 6 || month == 9 || month == 11
+    return 29 if Date.leapYear?(year)
+    return 28
+  end
+
+  # Returns the number of days from 1970-01-01 to a calendar date, negative
+  # for earlier dates.
+  #
+  # It uses Howard Hinnant's algorithms, which are exact across the whole
+  # proleptic Gregorian calendar.
+  let daysFromCivil(year: Integer, month: Integer, day: Integer) -> Integer do
+    let y = month <= 2 then year - 1 else year
+    let era = y < 0 then (y - 399) / 400 else y / 400
+    let yoe = y - era * 400
+    let mp = month > 2 then month - 3 else month + 9
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+  end
+
+  # Returns the date a number of days after 1970-01-01; the inverse of
+  # +daysFromCivil+.
+  let civilFromDays(epochDay: Integer) -> Date do
+    let z = epochDay + 719468
+    let era = z < 0 then (z - 146096) / 146097 else z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = mp < 10 then mp + 3 else mp - 9
+    let year = month <= 2 then y + 1 else y
+    return Date { year: year, month: month, day: day }
+  end
+
+  # Returns the weekday of the date a number of days after 1970-01-01.
+  let weekdayFromEpochDay(epochDay: Integer) -> Weekday do
+    let index = (epochDay + 3).modulo(7)
+    return Weekday.Monday if index == 0
+    return Weekday.Tuesday if index == 1
+    return Weekday.Wednesday if index == 2
+    return Weekday.Thursday if index == 3
+    return Weekday.Friday if index == 4
+    return Weekday.Saturday if index == 5
+    return Weekday.Sunday
+  end
+
+  # Returns the ISO number of a weekday: 1 for Monday through 7 for Sunday.
+  let weekdayNumber(weekday: Weekday) -> Integer do
+    match weekday do
+      Date.Weekday.Monday => return 1
+      Date.Weekday.Tuesday => return 2
+      Date.Weekday.Wednesday => return 3
+      Date.Weekday.Thursday => return 4
+      Date.Weekday.Friday => return 5
+      Date.Weekday.Saturday => return 6
+      Date.Weekday.Sunday => return 7
+    end
+  end
+
+  # Returns the English name of a weekday.
+  let weekdayName(weekday: Weekday) -> String do
+    match weekday do
+      Date.Weekday.Monday => return "Monday"
+      Date.Weekday.Tuesday => return "Tuesday"
+      Date.Weekday.Wednesday => return "Wednesday"
+      Date.Weekday.Thursday => return "Thursday"
+      Date.Weekday.Friday => return "Friday"
+      Date.Weekday.Saturday => return "Saturday"
+      Date.Weekday.Sunday => return "Sunday"
+    end
+  end
+
+  # Writes the date as ISO 8601: at least four year digits, so year -5 is
+  # +-0005+, and two for the month and the day.
+  let formatDate(value: Date) -> String do
+    let digits = "${value.year.abs}".padLeft(4, "0")
+    let year = value.year < 0 then "-${digits}" else digits
+    let month = "${value.month}".padLeft(2, "0")
+    let day = "${value.day}".padLeft(2, "0")
+    return "${year}-${month}-${day}"
+  end
+
+  # Reads +fragment+ as ASCII digits, with no sign. On failure, the error
+  # names +whole+, the full input: +Date.parse("2026-7-30")+ reports
+  # "2026-7-30", not "7".
+  let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if fragment.empty? || fragment.chars.any? { |c| !c.in?('0'..'9') }
+    match Integer.parse(fragment) do
+      Ok(value) => return Ok(value)
+      Error(_) => return Error(InvalidFormat(whole))
+    end
+  end
+
+  # Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.
+  # ISO 8601 fields have a fixed width: "07", never "7".
+  let fixedDigitsIn(fragment: String, width: Integer, whole: String) -> Result<Integer, TimeError> do
+    return Error(InvalidFormat(whole)) if fragment.count != width
+    return digitsIn(fragment, whole)
   end
 end

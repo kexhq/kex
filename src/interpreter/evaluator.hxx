@@ -684,6 +684,12 @@ private:
     // the checker could not pin down (read back from `Process.Shared`, say) is
     // told apart by the slot itself (kexhq/kex#402).
     std::unordered_set<std::string> m_castSlots;
+    // Every slot name, of either kind: a call on a server by any other name
+    // is a function of `make Server<X>`, run in the caller.
+    std::unordered_set<std::string> m_slotNames;
+    // Alive while this evaluator is: the feed owner hook (feedOwnerHook) holds
+    // it weakly, so a feed never asks a scheduler that is gone.
+    std::shared_ptr<int> m_feedOwnerToken = std::make_shared<int>(0);
     auto registerBitsBuiltins() -> void;
     auto registerConsoleBuiltins() -> void;
     auto registerTestBuiltins() -> void;

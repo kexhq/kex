@@ -1,0 +1,7 @@
+listener: true true
+after its task: true
+peer: true
+accepted by a task: true
+before the crash: true
+after the crash: false
+closed: false

@@ -1,0 +1,411 @@
+module Net.Socket
+
+capability TCP do
+  # Marks a stream as unencrypted.
+  type Plain
+  # A connected TCP stream.
+  type TCPConnection
+  # A TCP socket listening for connections.
+  type TCPListener
+
+  # A host name or numeric address, and a port.
+  record Endpoint do
+    host : String
+    port : Net.Port
+  end
+
+  # Options for +TCP.connect+: the connect timeout and socket settings.
+  #
+  # A buffer size of 0 leaves the size to the operating system. +noDelay?+
+  # turns off Nagle's algorithm, which suits request and response traffic;
+  # bulk transfers may do better with it on, sending fewer, larger packets.
+  record ConnectOptions do
+    connectTimeout : Duration = 10.second
+    noDelay? : Bool = true
+    keepAlive? : Bool = true
+    sendBuffer : Integer = 0
+    receiveBuffer : Integer = 0
+  end
+
+  # Options for +TCP.listen+: the size of the queue of waiting connections,
+  # and socket settings that accepted connections inherit.
+  #
+  # +backlog+ limits how many connections can wait for +accept+. A buffer size
+  # of 0 keeps the operating system's default.
+  record ListenOptions do
+    backlog : Integer = 128
+    reuseAddress? : Bool = true
+    noDelay? : Bool = true
+    keepAlive? : Bool = true
+    sendBuffer : Integer = 0
+    receiveBuffer : Integer = 0
+  end
+
+  module Endpoint do
+    # Builds an endpoint from a host name or numeric address and a port.
+    #
+    # The name is kept as given and looked up only when connecting. To listen,
+    # give a numeric address.
+    #
+    # @return [Endpoint] the endpoint
+    #
+    # @example Connecting by hostname
+    #   TCP.Endpoint.host("cache.internal", Port.from(6379).try)
+    host : String -> Net.Port -> Endpoint
+    let host(name, port) = Endpoint { host: name, port: port }
+    # Builds an endpoint for listening on every local IPv4 interface
+    # (+0.0.0.0+).
+    #
+    # Unlike +loopback+, it can make the service reachable from other machines
+    # on the network.
+    #
+    # @return [Endpoint] the IPv4 wildcard endpoint
+    #
+    # @example Serving on port 8080
+    #   TCP.Endpoint.any(Port.from(8080).try)
+    any : Net.Port -> Endpoint
+    let any(port) = Endpoint { host: "0.0.0.0", port: port }
+    # Builds an endpoint on the IPv4 loopback address, +127.0.0.1+, which only
+    # this machine can reach.
+    #
+    # With port 0 the operating system picks a free port, which suits tests;
+    # +localAddress+ tells you which one it picked.
+    #
+    # @return [Endpoint] the loopback endpoint
+    #
+    # @example Starting an isolated test listener
+    #   TCP.Endpoint.loopback(Port.from(0).try)
+    loopback : Net.Port -> Endpoint
+    let loopback(port) = Endpoint { host: "127.0.0.1", port: port }
+    # Parses a +"host:port"+ address into an endpoint.
+    #
+    # An unknown host is reported when it is used, as a +Resolve+ error. Write
+    # an IPv6 address in brackets, +"[::1]:8080"+; the endpoint's host is
+    # then +::1+. Without them, the port is whatever follows the last colon.
+    #
+    # @return [Result<Endpoint, NetError>] the endpoint, or a +Parse+ error
+    #
+    # @example Connecting without a Port value in hand
+    #   TCP.connect(TCP.Endpoint.parse("127.0.0.1:9000").try).try
+    foul parse(address: String) -> Result<Endpoint, NetError> do
+      match splitHostPort(address) do
+        Ok(hostPort) => Ok(Endpoint { host: hostPort.host, port: hostPort.port })
+        Error(e) => Error(e)
+      end
+    end
+  end
+
+  # Connects to a TCP endpoint.
+  #
+  # Without options, the connect timeout is 10 seconds; +ConnectOptions+ sets
+  # it and the socket settings.
+  #
+  # @return [Result<TCPConnection, NetError>] the connection, or a +Connect+
+  #   or +Timeout+ error
+  #
+  # @example Connecting to a line-oriented local service
+  #   let endpoint = TCP.Endpoint.host("127.0.0.1", Port.from(9000).try)
+  #   let connection = TCP.connect(endpoint).try
+  connect : Endpoint -> Result<TCPConnection, NetError>
+  foul connect(endpoint) = Kex.Intrinsic.NetTCP.connect(endpoint)
+  connect : Endpoint -> ConnectOptions -> Result<TCPConnection, NetError>
+  foul connect(endpoint, options) = Kex.Intrinsic.NetTCP.connectWith(endpoint, options)
+  # Connects to a +"host:port"+ address with the default options.
+  #
+  # It has its own name, not a +connect+ overload, because of kexhq/kex#619:
+  # mixing overloads by arity and by type breaks call resolution.
+  #
+  # @example Talking to a local echo server
+  #   let connection = TCP.connectTo("127.0.0.1:12321").try
+  connectTo : String -> Result<TCPConnection, NetError>
+  foul connectTo(address) do
+    match Endpoint.parse(address) do
+      Ok(endpoint) => connect(endpoint)
+      Error(e) => Error(e)
+    end
+  end
+  # Connects to +address+, runs the block with the connection, and closes
+  # it.
+  #
+  # Returns the block's result in +Ok+. If the block raises, the socket is
+  # not closed, as with +FS.File.open+; use +trying+ inside the block to
+  # handle that.
+  #
+  # @param address [String] the "host:port" to connect to
+  # @param block [TCPConnection -> A] what to do with the open connection
+  # @return [Result<A, NetError>] the block's value, or the failure
+  #
+  # @example One exchange, closed afterwards
+  #   TCP.connectTo("127.0.0.1:9000") do |conn|
+  #     conn.printLine("hello")
+  #   end
+  connectTo : String -> (TCPConnection -> A) -> Result<A, NetError>
+  foul connectTo(address, block) do
+    match connectTo(address) do
+      Error(e) => Error(e)
+      Ok(conn) => do
+        let result = block(conn)
+        conn.close
+        Ok(result)
+      end
+    end
+  end
+  # Starts listening on an endpoint, which must have a numeric address.
+  #
+  # With port 0 the operating system picks a free port.
+  #
+  # @return [Result<TCPListener, NetError>] the listener, or a +Connect+ error
+  #
+  # @example Giving each integration test its own free port
+  #   let listener = TCP.listen(TCP.Endpoint.loopback(Port.from(0).try)).try
+  #   let port = listener.localAddress.try.port
+  listen : Endpoint -> Result<TCPListener, NetError>
+  foul listen(endpoint) = Kex.Intrinsic.NetTCP.listen(endpoint)
+  listen : Endpoint -> ListenOptions -> Result<TCPListener, NetError>
+  foul listen(endpoint, options) = Kex.Intrinsic.NetTCP.listenWith(endpoint, options)
+  # Starts listening on a +"host:port"+ address.
+  #
+  # @example The socket for an echo server
+  #   let listener = TCP.bind("127.0.0.1:12321").try
+  bind : String -> Result<TCPListener, NetError>
+  foul bind(address) do
+    match Endpoint.parse(address) do
+      Ok(endpoint) => listen(endpoint)
+      Error(e) => Error(e)
+    end
+  end
+  # Starts listening on +address+, runs the block with the listener, and
+  # closes it.
+  #
+  # Returns the block's result in +Ok+. If the block raises, the socket is
+  # not closed, as with +FS.File.open+; use +trying+ inside the block to
+  # handle that.
+  #
+  # @param address [String] the "host:port" to listen on
+  # @param block [TCPListener -> A] what to do with the open listener
+  # @return [Result<A, NetError>] the block's value, or the failure
+  #
+  # @example Accepting one connection, closed afterwards
+  #   TCP.bind("127.0.0.1:9000") do |listener|
+  #     listener.accept(5.second).try
+  #   end
+  bind : String -> (TCPListener -> A) -> Result<A, NetError>
+  foul bind(address, block) do
+    match bind(address) do
+      Error(e) => Error(e)
+      Ok(listener) => do
+        let result = block(listener)
+        listener.close
+        Ok(result)
+      end
+    end
+  end
+
+  # Sends all of +data+ and returns the number of bytes sent.
+  #
+  # On failure, +NetError.progress+ says how many bytes were sent before the
+  # error, so retrying the whole payload could send part of it twice.
+  #
+  # @example Sending one newline-delimited request
+  #   connection.sendAll("status\n".to(Binary).try).try
+  foul sendAll(connection: TCPConnection, data: Binary) -> Result<Integer, NetError> = Kex.Intrinsic.NetTCP.sendAll(connection, data)
+  # Sends +content+ as it is, with nothing added.
+  #
+  # @example Echoing a received chunk verbatim
+  #   connection.put(chunk).try
+  foul put(connection: TCPConnection, content: Binary) -> Result<Void, NetError> do
+    return Kex.Intrinsic.NetTCP.sendAll(connection, content).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.write("name? ").try
+  foul write(connection: TCPConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = content.showValue.to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetTCP.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, followed by a newline.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.writeLine("hello").try
+  foul writeLine(connection: TCPConnection, content: Showable) -> Result<Void, NetError> do
+    let bytes = "${content.showValue}\n".to(Binary).or(Binary.empty)
+    return Kex.Intrinsic.NetTCP.sendAll(connection, bytes).map { |_| () }
+  end
+  # Sends +content+ as text, without a newline, and ignores a failure. Use
+  # +write+ to find out about one.
+  #
+  # @example Sending a prompt without a newline
+  #   connection.print("name? ")
+  foul print(connection: TCPConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetTCP.sendAll(connection, content.showValue.to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Sends +content+ as text, followed by a newline, and ignores a failure.
+  # Use +writeLine+ to find out about one.
+  #
+  # @example Answering a line-oriented peer
+  #   connection.printLine("hello")
+  foul printLine(connection: TCPConnection, content: Showable) -> Void do
+    Kex.Intrinsic.NetTCP.sendAll(connection, "${content.showValue}\n".to(Binary).or(Binary.empty))
+    return ()
+  end
+  # Reads the next line as text, without its line ending.
+  #
+  # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
+  # does. A last line without a newline is still returned, and the end of
+  # the input comes on the next call. A line longer than 64 KiB is a
+  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
+  #
+  # @example Echoing one line back to its sender
+  #   match connection.readLine.try do
+  #     Just(line) => connection.printLine(line)
+  #     None => connection.close
+  #   end
+  foul readLine(connection: TCPConnection) -> Result<String?, NetError> do
+    match Kex.Intrinsic.NetTCP.receiveLine(connection, 65536) do
+      Ok(bytes) => match bytes.to(String) do
+        Just(text) => do
+          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
+          return Ok(Just(t.endsWith?("\r") then t.take(t.count - 1) else t))
+        end
+        None => return Error(NetError { kind: Net.Parse, operation: Net.TCP, message: "received line is not valid UTF-8" })
+      end
+      Error(e) => return e.kind == Net.Closed then Ok(None) else Error(e)
+    end
+  end
+
+  # Receives whatever bytes are available, at most +limit+ of them.
+  #
+  # The chunk need not be a whole message. When the protocol marks where a
+  # message ends, use +receiveExactly+, +receiveUntil+ or +receiveLine+. The
+  # end of the stream is a +Closed+ error.
+  #
+  # @example Reading up to 16 KiB from a streaming response
+  #   let chunk = connection.receiveChunk(16 * 1024).try
+  foul receiveChunk(connection: TCPConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveChunk(connection, limit)
+  foul receiveChunk(connection: TCPConnection, limit: Integer, timeout: Duration) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveChunkWithin(connection, limit, timeout)
+  # Receives exactly +count+ bytes.
+  #
+  # Use it once a header has said how long the payload is. The stream ending
+  # first is a +Closed+ error, and running out of time a +Timeout+ error.
+  #
+  # @example Reading a four-byte frame header
+  #   let header = connection.receiveExactly(4).try
+  foul receiveExactly(connection: TCPConnection, count: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveExactly(connection, count)
+  foul receiveExactly(connection: TCPConnection, count: Integer, timeout: Duration) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveExactlyWithin(connection, count, timeout)
+  # Receives bytes up to and including the first +delimiter+, reading at most
+  # +limit+ bytes.
+  #
+  # An empty delimiter is a +Parse+ error, and reaching +limit+ first is a
+  # +Limit+ error.
+  #
+  # @example Reading to the end of an HTTP header section
+  #   connection.receiveUntil("\r\n\r\n".to(Binary).try, 65536).try
+  foul receiveUntil(connection: TCPConnection, delimiter: Binary, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveUntil(connection, delimiter, limit)
+  foul receiveUntil(connection: TCPConnection, delimiter: Binary, limit: Integer, timeout: Duration) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveUntilWithin(connection, delimiter, limit, timeout)
+  # Receives bytes up to and including a newline, reading at most +limit+
+  # bytes.
+  #
+  # The newline is kept. +readLine+ returns the line as text instead. When
+  # the stream ends after a last line without a newline, that line is
+  # returned without one, and the next call is a +Closed+ error.
+  #
+  # @example Reading a response line of at most 8 KiB
+  #   let line = connection.receiveLine(8192).try.to(String).try.trim
+  foul receiveLine(connection: TCPConnection, limit: Integer) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveLine(connection, limit)
+  foul receiveLine(connection: TCPConnection, limit: Integer, timeout: Duration) -> Result<Binary, NetError> = Kex.Intrinsic.NetTCP.receiveLineWithin(connection, limit, timeout)
+  # Closes the sending side of the connection, so the peer sees the end of
+  # the stream, while receiving still works.
+  foul shutdownWrite(connection: TCPConnection) -> Result<Void, NetError> = Kex.Intrinsic.NetTCP.shutdownWrite(connection)
+  # Waits for the next incoming connection and returns it.
+  #
+  # The timeout covers only this wait. It does not carry over to reads on
+  # the connection.
+  #
+  # @example Accepting one client in a small test server
+  #   let client = listener.accept(5.second).try
+  foul accept(listener: TCPListener) -> Result<TCPConnection, NetError> = Kex.Intrinsic.NetTCP.accept(listener)
+  foul accept(listener: TCPListener, timeout: Duration) -> Result<TCPConnection, NetError> = Kex.Intrinsic.NetTCP.acceptWithin(listener, timeout)
+  # Returns +true+ once the connection is closed.
+  #
+  # @return [Bool] +true+ when the connection's owner process has stopped
+  foul closed?(connection: TCPConnection) -> Bool = Kex.Intrinsic.NetTCP.closed?(connection)
+  # Returns +true+ once the listener is closed.
+  #
+  # @return [Bool] +true+ when the listener's owner process has stopped
+  foul closed?(listener: TCPListener) -> Bool = Kex.Intrinsic.NetTCP.closed?(listener)
+  # Returns the local endpoint, including a port the operating system
+  # picked.
+  foul localAddress(connection: TCPConnection) -> Result<Endpoint, NetError> = Kex.Intrinsic.NetTCP.localAddress(connection)
+  # Returns the local endpoint, including a port the operating system
+  # picked.
+  foul localAddress(listener: TCPListener) -> Result<Endpoint, NetError> = Kex.Intrinsic.NetTCP.localAddress(listener)
+  # Returns the remote endpoint of a connected stream.
+  #
+  # @example Recording the peer in an access log
+  #   let peer = connection.peerAddress.try
+  #   IO.printLine("accepted ${peer.host}:${peer.port.string}")
+  foul peerAddress(connection: TCPConnection) -> Result<Endpoint, NetError> = Kex.Intrinsic.NetTCP.peerAddress(connection)
+
+end
+
+make Net.Socket.TCP.TCPConnection, implement: Closeable, Linkable do
+  # Closes the connection. Closing it again does nothing.
+  close :> Void
+  foul close = Kex.Intrinsic.NetTCP.close(this)
+
+  # The process holding the connection. It belongs to the process that
+  # connected, or that accepted it, and closes the connection when that
+  # process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+end
+
+make Net.Socket.TCP.TCPListener, implement: Closeable, Linkable do
+  # Closes the listener and frees its port. Closing it again does nothing.
+  close :> Void
+  foul close = Kex.Intrinsic.NetTCP.close(this)
+
+  # The process holding the listener. It belongs to the process that
+  # listened, and closes the listener when that process ends.
+  process :> Process<Any>
+  let process = Kex.Intrinsic.Process.handleProcess(this)
+end
+
+private do
+  # A +"host:port"+ address split by +splitHostPort+.
+  record HostPort do
+    host : String
+    port : Net.Port
+  end
+
+  # Splits a +"host:port"+ address and checks both parts.
+  #
+  # An IPv6 literal is written in brackets, as in a URL (+"[::1]:8080"+), and
+  # the brackets are dropped from the host. Without brackets the port is
+  # whatever follows the last colon, so +"::1:8080"+ still means +::1+.
+  foul splitHostPort(address: String) -> Result<HostPort, NetError> do
+    let malformed = NetError { kind: Net.Parse, operation: Net.TCP, message: "expected host:port, got \"${address}\"" }
+    let (host, portText) = if address.startsWith?("[")
+      match address.indexOf("]:") do
+        Just(close) => (address.take(close).drop(1), address.drop(close + 2))
+        None => return Error(malformed)
+      end
+    else
+      let parts = address.split(":")
+      return Error(malformed) if parts.count < 2
+      (parts.take(parts.count - 1).join(":"), parts.last.or(""))
+    end
+    return Error(malformed) if host.empty?
+    let badPort = NetError { kind: Net.Parse, operation: Net.TCP, message: "bad port in \"${address}\"" }
+    return Error(badPort) if portText.empty? || !portText.all?(~digit?)
+    match Integer.parse(portText) do
+      Ok(n) => match Net.Port.from(n) do
+        Ok(port) => Ok(HostPort { host: host, port: port })
+        Error(e) => Error(e)
+      end
+      Error(_) => Error(badPort)
+    end
+  end
+end

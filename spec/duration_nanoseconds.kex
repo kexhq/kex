@@ -23,7 +23,7 @@ main do
   IO.printLine("${(1.hour + 30.minute).showValue} ${(90.minute * 2).wholeHours} ${(90.minute / 2).wholeMinutes}")
   IO.printLine("${(1.day * 0.5).showValue} ${(1.second / 3).wholeNanoseconds}")
   IO.printLine("${1.second.seconds} ${500.millisecond.seconds} ${(0 - 2).second.iso}")
-  IO.printLine("${90.minute.convertTo(Hour).map { |m| m.showValue }}")
+  IO.printLine("${90.minute.convertTo(TimeUnit.Hour).map { |m| m.showValue }}")
   IO.printLine("${90.second.scaled.to(String, Number.format`#.#`)} ${0.000000002.second.scaled.symbol}")
   IO.printLine("${30.minute < 1.hour} ${1.minute == 60.second} ${[2.hour, 30.minute, 1.hour].sort.map { |d| d.showValue }}")
 end

@@ -30,8 +30,8 @@ joinMulticast({'Net.Socket.UDP.Socket', Owner}, Group, Interface) ->
 leaveMulticast({'Net.Socket.UDP.Socket', Owner}, Group, Interface) ->
     membership(Owner, drop_membership, Group, Interface).
 
-start(Open, Timeout) -> Parent=self(), Ref=make_ref(), Pid=spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Timeout);{error,R}->Parent!{Ref,error,R} end end),
-    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) after 10000->exit(Pid,kill),net_error('Timeout',<<"UDP bind timed out">>) end.
+start(Open, Timeout) -> Parent=self(), Ref=make_ref(), Pid=kex_owned:spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Timeout);{error,R}->Parent!{Ref,error,R} end end),
+    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) after 10000->kex_owned:kill(Pid),net_error('Timeout',<<"UDP bind timed out">>) end.
 loop(Socket, Timeout) -> receive
     {call,From,Ref,{send,Host,Port,Data}} ->
         Reply=case gen_udp:send(Socket,kex_intrinsic_net:host_address(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end,
@@ -57,7 +57,7 @@ loop(Socket, Timeout) -> receive
         end,
         From!{Ref,Reply},loop(Socket,Timeout);
     close -> gen_udp:close(Socket),ok;
-    _ -> loop(Socket,Timeout)
+    Other -> case kex_owned:ended(Other) of true -> gen_udp:close(Socket),ok; false -> loop(Socket,Timeout) end
 end.
 membership(Owner, Action, {'Net.IP.Address', GroupText},
            {'Net.IP.Address', InterfaceText}) ->

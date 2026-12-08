@@ -23,7 +23,7 @@ main do
 
   # Measures: the value by the pattern, then the unit.
   IO.inspect(1.125.second.to(String, Number.format`#.00`))
-  IO.inspect(90.minute.to(String, in: Hour, format: Number.format`#.###`))
+  IO.inspect(90.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.###`))
   IO.inspect(1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.00`))
   IO.inspect(1000.byte.to(String, in: KB, format: Number.format`#.##`))
   IO.inspect(1.second.to(String, in: MB, format: Number.format`#`))

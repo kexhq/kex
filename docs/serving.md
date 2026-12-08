@@ -262,6 +262,39 @@ A `let` in a `serving` block is a pure function of `this`, as in a `make`: it
 runs in the caller's process and is never sent to the server. A slot is never
 called on a state value, only on the `Server`.
 
+## Functions of the server, and private slots
+
+A `make Server<X>` block declares functions of the running server. They run in
+the caller's process like any function, and send `X`'s slots as messages; only
+a slot's name is a message, so a function there may be named anything a slot
+is not.
+
+A slot declared in a `private` block of the `serving` belongs to how the server
+works rather than to what it offers. Only `X`'s own code sends it: its
+`serving` block, its `make` blocks (`make Server<X>` included), and, for a
+record declared in a module, that module. Sending it from anywhere else is an
+error (`KEXET-0557`). It is still a slot of the server: a supervisor starts
+`X` with it, and an OTP process may send it.
+
+```kex
+serving Ticket do
+  private do
+    slot take -> Integer do
+      new.issued = @issued + 1
+      new.issued
+    end
+  end
+end
+
+make Server<Ticket> do
+  foul takeTwo -> [Integer] = [this.take.or(0), this.take.or(0)]
+end
+```
+
+`Net.HTTP.Client` is built this way: its pool lends connections through
+private slots, and `get`, `post` and the rest are functions of
+`Server<Client>`, run by each request's sender.
+
 ## Timeouts
 
 A message a sender waits on uses the first applicable timeout:

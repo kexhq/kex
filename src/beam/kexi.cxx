@@ -484,6 +484,8 @@ auto receiverFunctionToTerm(const KexiReceiverFunction& m) -> TermPtr {
     fields.push_back(boundsToTerm(m.receiverBounds));
     fields.push_back(stringsToTerm(m.reachedIntrinsics));
     fields.push_back(Term::boolean(m.asyncSlot));
+    fields.push_back(Term::binary(m.declaringModule));
+    fields.push_back(Term::boolean(m.privateSlot));
     return Term::tuple(std::move(fields));
 }
 
@@ -534,6 +536,12 @@ auto termToReceiverFunction(const TermPtr& term) -> KexiReceiverFunction {
     }
     if (t.size() > 18) {
         m.asyncSlot = t[18]->isAtom("true");
+    }
+    if (t.size() > 19) {
+        m.declaringModule = t[19]->asBinaryStr();
+    }
+    if (t.size() > 20) {
+        m.privateSlot = t[20]->isAtom("true");
     }
     return m;
 }

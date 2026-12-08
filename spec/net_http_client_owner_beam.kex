@@ -1,0 +1,86 @@
+# kex: run-beam — the walker has no HTTP client (UnsupportedBackend)
+#
+# A client is a process, linked to the one that opened it and stopping with
+# it, like any server `Process.spawn` starts (kexhq/kex#1055):
+#
+# - one opened by a task stops when the task ends, and a request through it
+#   then fails with Closed;
+# - one whose owner crashes goes down with it;
+# - it can be monitored, and watched, like any server;
+# - under a supervisor it is named by its type, and a restart after a crash
+#   is the client `Server.of(Client)` reaches.
+
+using Net.HTTP
+using Net.Socket
+
+type Signal = Crash | Hold
+
+foul hello(_request: Request<Binary>, _context: Context) -> Response<Binary> = Response.text(200, "hello")
+
+foul body(result: Result<Response<Binary>, Net.NetError>) -> String = match result do
+  Ok(response) => response.body.to(String).or("?")
+  Error(e) => "${e.kind}"
+end
+
+# Whether `probe` still answers true after waiting up to a second for it to
+# turn false: a process ends asynchronously.
+foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
+  if !probe() || tries == 0
+    return probe()
+  end
+  Task.sleep(25.millisecond)
+  stillTrue(tries - 1, probe)
+end
+
+main do
+  BEAM.logger.set_primary_config(:level, :critical)
+  let router = Router.build.get("/", ~hello)
+  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
+  let url = "http://127.0.0.1:${server.localAddress.port.value}/"
+
+  # Its owner ends normally.
+  let fromTask = Task.start { Client.open }.await.try.try
+  IO.printLine("after its task: ${stillTrue(40) { fromTask.alive? }}")
+  IO.printLine("request: ${body(fromTask.get(url))}")
+
+  # Its owner crashes.
+  let me : Process<(Atom, Result<Server<Client>, Net.NetError>)> = Process.self
+  let owner = spawn do
+    me.send((:opened, Client.open))
+    receive do
+      Crash => Process.exit(Process.self, :crashed)
+      Hold => Void
+    end
+  end
+  let opened = receive do
+    (:opened, result) => result
+  end
+  let orphan = opened.try
+  IO.printLine("before the crash: ${orphan.alive?}")
+  owner.send(Crash)
+  IO.printLine("after the crash: ${stillTrue(40) { orphan.alive? }}")
+
+  # Monitored like any server.
+  let watched = Client.open.try
+  IO.printLine("request: ${body(watched.get(url))}")
+  let reference : Reference = watched.monitor
+  watched.close.try
+  IO.printLine("closed: ${stillTrue(40) { watched.alive? }}")
+  IO.printLine("closed again: ${watched.close.try.closedConnections}")
+  reference.demonitor
+
+  # Supervised, by its type.
+  let supervised = Supervisor.start(restart: :only_crashed) do
+    Supervisor.register(Client)
+  end
+  IO.printLine("supervisor: ${supervised.ok?}")
+  let named = Server.of(Client)
+  IO.printLine("request: ${body(named.get(url))}")
+  let current : Process<Any> = BEAM.kex_intrinsic_process.serverProcess(named)
+  Process.exit(current, :kill)
+  Task.sleep(100.millisecond)
+  IO.printLine("restarted: ${!stillTrue(40) { !named.alive? }}")
+  IO.printLine("request: ${body(named.get(url))}")
+
+  server.stop.try
+end
