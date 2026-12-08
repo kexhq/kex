@@ -26,6 +26,28 @@ using namespace kex::semantic::detail;
 
 namespace {
 
+// Whether `body` can leave the loop it is the body of: a `break` of its own,
+// not one of a loop nested in it, nor one in a block it passes on (`each do
+// … break … end` leaves the `each`).
+auto breaksOut(const std::vector<ast::ExprPtr>& body) -> bool {
+    std::function<bool(const ast::Expr&)> breaks = [&](const ast::Expr& expr) {
+        if (std::holds_alternative<ast::BreakExpr>(expr.kind)) {
+            return true;
+        }
+        if (std::holds_alternative<ast::LoopExpr>(expr.kind) ||
+            std::holds_alternative<ast::WhileExpr>(expr.kind) ||
+            std::holds_alternative<ast::Lambda>(expr.kind)) {
+            return false;
+        }
+        bool found = false;
+        ast::forEachChild(
+            expr, [&](const ast::ExprPtr& child) { found = found || breaks(*child); });
+        return found;
+    };
+    return std::any_of(
+        body.begin(), body.end(), [&](const ast::ExprPtr& e) { return e && breaks(*e); });
+}
+
 // The type of field `name` of a structural record type, through an
 // intersection (`{ name: String } & R`), or null.
 auto structuralField(const TypePtr& type, const std::string& name) -> TypePtr {
@@ -3569,7 +3591,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 inferBody(node.body);
                 popScope();
-                return Type::never(); // infinite loop never returns
+                // A loop a `break` leaves answers nothing; only one without
+                // never returns. As `Never` it fitted everywhere, and `end
+                // .printLine(…)` on the next line was let through.
+                return breaksOut(node.body) ? Type::voidType() : Type::never();
             } else if constexpr (std::is_same_v<T, ast::WhileExpr>) {
                 if (node.condition) {
                     checkCondition(*node.condition, diag::Code::WhileConditionNotBool);
