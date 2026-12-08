@@ -574,29 +574,27 @@ auto TypeChecker::check(
 
     // Imported aliases first; a locally declared name of the same spelling
     // then overwrites it, which is the precedence the rest of the checker uses.
+    // Each is held by its identity, and a module's is listed under the module
+    // that declares it: a name written bare or qualified reaches it through
+    // that module (reachImportedAlias), never by its spelling alone.
+    m_moduleAliasMembers.clear();
+    m_automaticAliasModules.clear();
     if (m_importedInterfaces) {
-        m_typeAliases = m_importedInterfaces->typeAliases;
-        // A module's alias comes keyed by its identity (`Mock.Tick`). One of a
-        // module every program has (the prelude's) is written bare as its
-        // types are (shortNameReaches); any other only where a `using` or an
-        // enclosing module reaches it.
-        m_moduleAliases.clear();
-        for (const auto& [identity, body] : m_importedInterfaces->typeAliases) {
-            const auto dot = identity.rfind('.');
-            if (dot == std::string::npos) {
-                continue;
+        for (const auto& [identity, alias] : m_importedInterfaces->typeAliases) {
+            m_typeAliases.insert_or_assign(identity, alias.body);
+            if (!alias.module.empty()) {
+                m_moduleAliasMembers[alias.module].emplace(alias.name, identity);
             }
-            const auto bare = identity.substr(dot + 1);
-            const auto owner = m_importedInterfaces->modules.find(identity.substr(0, dot));
+        }
+        // A module every program has (the prelude's) is reached bare, as its
+        // types are (shortNameReaches); so is one no interface describes.
+        for (const auto& [module, _] : m_moduleAliasMembers) {
+            const auto owner = m_importedInterfaces->modules.find(module);
             if (owner == m_importedInterfaces->modules.end() || owner->second.automaticImport) {
-                m_typeAliases.try_emplace(bare, body);
-            } else {
-                m_moduleAliases[bare].push_back(identity);
+                m_automaticAliasModules.push_back(module);
             }
         }
-        for (auto& [_, identities] : m_moduleAliases) {
-            std::sort(identities.begin(), identities.end());
-        }
+        std::sort(m_automaticAliasModules.begin(), m_automaticAliasModules.end());
     }
 
     // A slot of a `serving` block compiled on its own is called on its
@@ -1282,6 +1280,37 @@ auto TypeChecker::reportUnknownMethods() -> void {
                 unresolved.receiverType)) {
             continue;
         }
+        // A record that lacks the field, where a function of that name
+        // exists for other types only (`person.name`, `name` being
+        // Weekday's): what is wrong is the field, not that function.
+        if (const auto* named =
+                unresolved.receiverType && m_importedInterfaces &&
+                        m_importedInterfaces->receiverFunctions.contains(unresolved.name)
+                    ? std::get_if<NamedType>(&resolve(unresolved.receiverType)->kind)
+                    : nullptr) {
+            if (const auto record = findRecordFields(*named);
+                record != m_recordFields.end() && !record->second.contains(unresolved.name)) {
+                std::vector<std::string> available;
+                for (const auto& [field, _] : record->second) {
+                    available.push_back(field);
+                }
+                std::sort(available.begin(), available.end());
+                std::string fields;
+                for (const auto& field : available) {
+                    fields += (fields.empty() ? "" : ", ") + field;
+                }
+                if (fields.empty()) {
+                    error(
+                        diag::Code::RecordHasNoFieldsAtAll, unresolved.receiverLocation,
+                        {{"record", named->name}, {"field", unresolved.name}});
+                } else {
+                    error(
+                        diag::Code::RecordHasNoFieldListed, unresolved.receiverLocation,
+                        {{"record", named->name}, {"field", unresolved.name}, {"fields", fields}});
+                }
+                continue;
+            }
+        }
         if (unresolved.receiver.empty() || unresolved.receiver == kex::names::kUnknownType) {
             error(diag::Code::UndefinedMethod, unresolved.location, {{"name", unresolved.name}});
         } else {
@@ -1401,36 +1430,76 @@ auto TypeChecker::registerRecordFields(const ast::Program& program, bool namesOn
     }
 }
 
-auto TypeChecker::aliasReachedAs(const std::string& written) const -> std::optional<TypePtr> {
-    std::set<std::string> found;
-    for (auto scope = m_currentModulePath; !scope.empty();) {
-        if (const auto candidate = scope + "." + written; m_typeAliases.contains(candidate)) {
-            found.insert(candidate);
-            break;
-        }
-        const auto dot = scope.rfind('.');
-        if (dot == std::string::npos) {
-            break;
-        }
-        scope.resize(dot);
+auto TypeChecker::reachImportedAlias(const std::vector<std::string>& written) const -> AliasReach {
+    AliasReach reach;
+    if (written.empty() || m_moduleAliasMembers.empty()) {
+        return reach;
     }
-    const auto through = [&](const ImportSelection& import) {
-        if (import.alias) {
-            if (written.starts_with(*import.alias + ".")) {
-                if (const auto candidate = import.module + written.substr(import.alias->size());
-                    m_typeAliases.contains(candidate)) {
-                    found.insert(candidate);
-                }
+    const auto& name = written.back();
+    const bool bare = written.size() == 1;
+    // The alias `module` declares under the written name.
+    const auto declaredBy = [&](const std::string& module) -> const std::string* {
+        const auto members = m_moduleAliasMembers.find(module);
+        if (members == m_moduleAliasMembers.end()) {
+            return nullptr;
+        }
+        const auto alias = members->second.find(name);
+        return alias == members->second.end() ? nullptr : &alias->second;
+    };
+    // The module the written qualifier names below `base`: `Inner.Tick`
+    // below `Outer` is `Outer.Inner`'s, `M.Tick` under `using Mock, as: M`
+    // is `Mock`'s (the alias segment skipped).
+    const auto qualifierBelow = [&](std::string base, std::size_t from) {
+        for (auto segment = written.begin() + static_cast<std::ptrdiff_t>(from);
+             segment + 1 != written.end(); ++segment) {
+            base = kex::mangle::qualify(base, *segment);
+        }
+        return base;
+    };
+    // An enclosing module's own, innermost first; qualified, the module the
+    // qualifier names from there, or from the top as written.
+    for (auto scope = m_currentModulePath;; scope = kex::mangle::scopeOf(scope)) {
+        if (const auto* identity = declaredBy(bare ? scope : qualifierBelow(scope, 0))) {
+            reach.identity = *identity;
+            return reach;
+        }
+        if (scope.empty()) {
+            break;
+        }
+    }
+    if (bare) {
+        // A module every program has.
+        std::vector<std::string> automatic;
+        for (const auto& module : m_automaticAliasModules) {
+            if (const auto* identity = declaredBy(module)) {
+                automatic.push_back(*identity);
             }
-            return;
         }
-        if (!resolve_core::usingSelectsName(
-                written.substr(0, written.find('.')), import.onlyNames, import.exceptNames)) {
-            return;
+        if (automatic.size() == 1) {
+            reach.identity = automatic.front();
+            return reach;
         }
-        if (const auto candidate = import.module + "." + written;
-            m_typeAliases.contains(candidate)) {
-            found.insert(candidate);
+    }
+    // The `using`s in reach: bare as one imports the name, qualified
+    // through its `as:` name or below the module it names.
+    std::set<std::string> found;
+    const auto through = [&](const ImportSelection& import) {
+        const std::string* identity = nullptr;
+        if (bare) {
+            if (resolve_core::usingImportsNames(import.alias, import.onlyNames) &&
+                resolve_core::usingSelectsName(name, import.onlyNames, import.exceptNames)) {
+                identity = declaredBy(import.module);
+            }
+        } else if (import.alias) {
+            if (written.front() == *import.alias) {
+                identity = declaredBy(qualifierBelow(import.module, 1));
+            }
+        } else if (resolve_core::usingSelectsName(
+                       written.front(), import.onlyNames, import.exceptNames)) {
+            identity = declaredBy(qualifierBelow(import.module, 0));
+        }
+        if (identity) {
+            found.insert(*identity);
         }
     };
     for (const auto& import : m_declarationImports) {
@@ -1441,24 +1510,25 @@ auto TypeChecker::aliasReachedAs(const std::string& written) const -> std::optio
             through(import);
         }
     }
-    if (found.size() != 1) {
-        return std::nullopt;
+    if (found.size() == 1) {
+        reach.identity = *found.begin();
+        return reach;
     }
-    return m_typeAliases.at(*found.begin());
+    // Written bare and reached nowhere: the modules that declare it.
+    if (bare) {
+        for (const auto& [module, members] : m_moduleAliasMembers) {
+            if (const auto alias = members.find(name); alias != members.end()) {
+                reach.unreached.push_back(alias->second);
+            }
+        }
+        std::sort(reach.unreached.begin(), reach.unreached.end());
+    }
+    return reach;
 }
 
-auto TypeChecker::aliasBody(const std::string& name) const -> TypePtr {
-    if (const auto alias = m_typeAliases.find(name); alias != m_typeAliases.end()) {
-        return alias->second;
-    }
-    const auto last = name.substr(name.rfind('.') + 1);
-    if (const auto alias = m_typeAliases.find(last); alias != m_typeAliases.end()) {
-        return alias->second;
-    }
-    // A signature read from a module spells the module's own alias bare.
-    if (const auto owned = m_moduleAliases.find(last);
-        owned != m_moduleAliases.end() && owned->second.size() == 1) {
-        return m_typeAliases.at(owned->second.front());
+auto TypeChecker::importedAliasReached(const std::vector<std::string>& written) const -> TypePtr {
+    if (const auto reach = reachImportedAlias(written); reach.identity) {
+        return m_typeAliases.at(*reach.identity);
     }
     return nullptr;
 }
@@ -1749,8 +1819,8 @@ auto TypeChecker::recordThroughAlias(const std::string& written) const -> TypePt
     // nominal identity.
     TypePtr target = declaredTypeAlias(written);
     if (!target) {
-        if (const auto reached = aliasReachedAs(written)) {
-            target = *reached;
+        if (const auto reached = importedAliasReached(kex::mangle::segmentsOf(written))) {
+            target = reached;
         } else if (written.find('.') != std::string::npos) {
             if (const auto nominal = qualifiedNominalType(written)) {
                 target = Type::named(*nominal);
@@ -5463,9 +5533,11 @@ auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> Typ
         // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
         if (!m_distinctTypes.count(resolveDistinctName(last)) &&
             !m_recordFields.count(named->name)) {
-            if (const auto alias = aliasBody(named->name)) {
+            // The type holds the alias by its identity.
+            if (const auto alias = m_typeAliases.find(named->name); alias != m_typeAliases.end()) {
                 return expandTypeAliases(
-                    args.empty() ? alias : substituteInterfaceGenerics(alias, args), depth + 1);
+                    args.empty() ? alias->second : substituteInterfaceGenerics(alias->second, args),
+                    depth + 1);
             }
         }
         if (args.empty()) {
@@ -5871,12 +5943,13 @@ auto TypeChecker::resolveTypeExprNode(
                         return Type::variantOf(adt->name, last);
                     }
                     recordWithOwner(m_referencedModules, qualified);
+                    // An imported module's alias, through the module the
+                    // qualifier names (`Mock.Tick`, `M.Tick` under `using
+                    // Mock, as: M`).
+                    if (const auto alias = importedAliasReached(node.parts)) {
+                        return alias;
+                    }
                     if (auto nominal = qualifiedNominalType(qualified)) {
-                        // A module's alias through `using M, as: Alias`.
-                        if (const auto alias = m_typeAliases.find(*nominal);
-                            alias != m_typeAliases.end()) {
-                            return alias->second;
-                        }
                         return Type::named(*nominal);
                     }
                 }
@@ -5901,40 +5974,37 @@ auto TypeChecker::resolveTypeExprNode(
                 if (auto distinct = resolveDistinctName(last); m_distinctTypes.count(distinct)) {
                     return Type::named(distinct);
                 }
-                // A module's alias by its identity (`Mock.Tick`).
-                if (node.parts.size() > 1) {
-                    if (const auto alias = m_typeAliases.find(qualified);
-                        alias != m_typeAliases.end()) {
-                        return alias->second;
-                    }
-                }
                 // User type alias (e.g. `type Level = :debug | :info | ...`)
                 auto aliasIt = m_typeAliases.find(last);
                 if (aliasIt != m_typeAliases.end()) {
                     return aliasIt->second;
                 }
-                // An imported alias is keyed by its identity (`Net.HTTP.Handler`):
-                // written as a `using` or an enclosing module reaches it
-                // (`Handler` under `using Net.HTTP`).
-                if (const auto alias = aliasReachedAs(qualified)) {
-                    return *alias;
-                }
-                // A module's alias nothing here reaches: `Tick` with no `using
-                // Mock` is out of reach, as a module's record would be.
-                if (const auto unreached = m_moduleAliases.find(last);
-                    node.parts.size() == 1 && unreached != m_moduleAliases.end()) {
-                    if (m_reportUnknownTypes && m_reportedUnknownTypes.insert(&node).second) {
-                        if (unreached->second.size() == 1) {
-                            error(
-                                diag::Code::UndefinedConstructorOrTypeNotUsed, typeExpr.location,
-                                {{"name", last},
-                                 {"module", kex::mangle::scopeOf(unreached->second.front())}});
-                        } else {
-                            reportUnreachedName(
-                                "constructor or type", last, unreached->second, typeExpr.location);
-                        }
+                // An imported module's alias written bare: the one the scope
+                // reaches (`Handler` under `using Net.HTTP`), or out of reach,
+                // as a module's record would be (`Tick` with no `using Mock`).
+                if (node.parts.size() == 1) {
+                    const auto reach = reachImportedAlias(node.parts);
+                    if (reach.identity) {
+                        return m_typeAliases.at(*reach.identity);
                     }
-                    return Type::unknown();
+                    if (!reach.unreached.empty()) {
+                        if (m_reportUnknownTypes && m_reportedUnknownTypes.insert(&node).second) {
+                            if (reach.unreached.size() == 1) {
+                                error(
+                                    diag::Code::UndefinedConstructorOrTypeNotUsed,
+                                    typeExpr.location,
+                                    {{"name", last},
+                                     {"module",
+                                      m_importedInterfaces->typeAliases.at(reach.unreached.front())
+                                          .module}});
+                            } else {
+                                reportUnreachedName(
+                                    "constructor or type", last, reach.unreached,
+                                    typeExpr.location);
+                            }
+                        }
+                        return Type::unknown();
+                    }
                 }
                 // Bare `List` is the erased form of `[X]`, the way `type
                 // List<X> = [X]` declares it. Left nominal, a `to(List)` result
@@ -6066,12 +6136,13 @@ auto TypeChecker::resolveTypeExprNode(
                 // its own `Request` resolved to that local record by its last
                 // segment alone (kexhq/kex#476).
                 if (node.name.parts.size() > 1) {
+                    // An imported module's alias, through the module the
+                    // qualifier names.
+                    if (const auto alias = importedAliasReached(node.name.parts)) {
+                        return substituteInterfaceGenerics(alias, args);
+                    }
                     std::string qualified = node.name.dotted();
                     if (auto nominal = qualifiedNominalType(qualified)) {
-                        if (const auto alias = m_typeAliases.find(*nominal);
-                            alias != m_typeAliases.end()) {
-                            return substituteInterfaceGenerics(alias->second, args);
-                        }
                         return Type::named(*nominal, std::move(args));
                     }
                 }
@@ -6097,14 +6168,11 @@ auto TypeChecker::resolveTypeExprNode(
                     !m_recordFields.count(resolveRecordName(name))) {
                     return substituteInterfaceGenerics(alias->second, args);
                 }
-                // A module's, by its identity or as a `using` reaches it.
-                if (auto alias = m_typeAliases.find(node.name.dotted());
-                    node.name.parts.size() > 1 && alias != m_typeAliases.end()) {
-                    return substituteInterfaceGenerics(alias->second, args);
-                }
-                if (const auto alias = aliasReachedAs(node.name.dotted());
-                    alias && !m_recordFields.count(resolveRecordName(name))) {
-                    return substituteInterfaceGenerics(*alias, args);
+                // An imported module's, as the scope reaches it.
+                if (node.name.parts.size() == 1 && !m_recordFields.count(resolveRecordName(name))) {
+                    if (const auto alias = importedAliasReached(node.name.parts)) {
+                        return substituteInterfaceGenerics(alias, args);
+                    }
                 }
                 if (node.name.parts.size() > 1) {
                     std::string qualified = node.name.dotted();

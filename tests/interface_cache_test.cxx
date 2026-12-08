@@ -348,12 +348,13 @@ auto interfacesEqual(const ImportedInterfaces& a, const ImportedInterfaces& b) -
     if (a.typeAliases.size() != b.typeAliases.size()) {
         return false;
     }
-    for (const auto& [name, type] : a.typeAliases) {
-        const auto found = b.typeAliases.find(name);
+    for (const auto& [identity, alias] : a.typeAliases) {
+        const auto found = b.typeAliases.find(identity);
         if (found == b.typeAliases.end()) {
             return false;
         }
-        if (!typesExactlyEqual(type, found->second)) {
+        if (alias.module != found->second.module || alias.name != found->second.name ||
+            !typesExactlyEqual(alias.body, found->second.body)) {
             return false;
         }
     }
@@ -479,7 +480,9 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     ifaces.recordArities = {{"Point", 2}};
     ifaces.recordFieldNames = {{"Point", {"x", "y"}}};
     ifaces.recordFields = {{"Point", {{"x", Type::integer()}, {"y", Type::integer()}}}};
-    ifaces.typeAliases = {{"FilePath", Type::named("String")}};
+    ifaces.typeAliases = {
+        {"FilePath", {"", "FilePath", Type::named("String")}},
+        {"Mock.Tick", {"Mock", "Tick", Type::named("DateTime")}}};
     ifaces.typeNames = {"Optional", "Point", "List"};
 
     ImportedDistinctType distinct;

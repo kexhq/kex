@@ -678,6 +678,8 @@ private:
         // The receiver's type, for what only a type can answer: whether it
         // implements the trait that declares a function of this name.
         TypePtr receiverType;
+        // Where the receiver is written, for a field it lacks.
+        SourceLocation receiverLocation;
     };
     std::vector<UnresolvedMethod> m_unresolvedMethods;
     // Types an unknown receiver was bound to by a method's name alone.
@@ -1743,12 +1745,19 @@ private:
     // The type a function declared `name` has by its written annotations,
     // where the name is written; null when it is not fully annotated.
     auto declaredFunctionType(const std::string& name) -> TypePtr;
-    // The imported alias `written` names through a `using` or an enclosing
-    // module, when exactly one.
-    auto aliasReachedAs(const std::string& written) const -> std::optional<TypePtr>;
-    // The body of the alias a type the checker already holds names: by its
-    // identity, its bare name, or the one module alias of that bare name.
-    auto aliasBody(const std::string& name) const -> TypePtr;
+    // What an imported module's alias written here as `written` (its
+    // segments) resolves to, through scope: the enclosing modules, the
+    // prelude's automatic imports, the `using`s in reach (`only:`,
+    // `except:`, `as:`), or a qualifier naming the module. `identity` is the
+    // one alias reached, a key of m_typeAliases; with none, `unreached` holds
+    // the aliases of that bare name declared by modules nothing here reaches.
+    struct AliasReach {
+        std::optional<std::string> identity;
+        std::vector<std::string> unreached;
+    };
+    auto reachImportedAlias(const std::vector<std::string>& written) const -> AliasReach;
+    // The body of the imported alias `written` reaches, or null.
+    auto importedAliasReached(const std::vector<std::string>& written) const -> TypePtr;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
     // The record a construction's written name reaches through a type alias
@@ -1862,12 +1871,18 @@ private:
         const std::vector<std::string>& candidates,
         const SourceLocation& at) -> void;
 
-    // Type alias map — populated before function bodies are checked.
+    // Type alias map — populated before function bodies are checked. Keyed
+    // by identity: an imported alias by the one its interface carries
+    // (`Mock.Tick`), this program's by the name it declares.
     std::unordered_map<std::string, TypePtr> m_typeAliases;
-    // The imported aliases a module declares that a bare spelling does not
-    // reach by itself, by that spelling: `Tick` -> `Mock.Tick`. Written bare,
-    // one needs a `using` or an enclosing module (aliasReachedAs).
-    std::unordered_map<std::string, std::vector<std::string>> m_moduleAliases;
+    // The imported aliases each module declares, by the name it declares
+    // them under (`Mock` -> `Tick` -> `Mock.Tick`): the scope a written name
+    // is resolved through (reachImportedAlias).
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>>
+        m_moduleAliasMembers;
+    // Those of them every program reaches bare: the modules the prelude
+    // imports automatically.
+    std::vector<std::string> m_automaticAliasModules;
     std::unordered_map<std::string, ImportedDistinctType> m_distinctTypes;
 
     // Functions whose signatures came from a standalone TypeAnnotation

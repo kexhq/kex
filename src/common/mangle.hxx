@@ -11,6 +11,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace kex::mangle {
 
@@ -44,6 +45,21 @@ inline auto memberOf(const std::string& name) -> std::string {
 // Whether `name` carries a scope.
 inline auto hasScope(const std::string& name) -> bool {
     return name.find(kSeparator) != std::string::npos;
+}
+
+// The segments of a path kept as one string (`Net.HTTP.Handler`: `Net`,
+// `HTTP`, `Handler`), as the parser read them: for an AST field that holds a
+// written path whole, so it can be resolved segment by segment.
+inline auto segmentsOf(const std::string& path) -> std::vector<std::string> {
+    std::vector<std::string> segments;
+    std::string::size_type start = 0;
+    for (auto end = path.find(kSeparator); end != std::string::npos;
+         end = path.find(kSeparator, start)) {
+        segments.push_back(path.substr(start, end - start));
+        start = end + kSeparator.size();
+    }
+    segments.push_back(path.substr(start));
+    return segments;
 }
 
 } // namespace kex::mangle

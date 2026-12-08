@@ -30,9 +30,9 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // (6: an imported trait keeps every overload of a required name; 7: a
 // written `Any` is the atom `any`, UnknownType::written; 8: a module keeps
 // its unit; 9: a sized integer keeps whether it was written `Byte`; 10: a
-// signature keeps the intrinsics it reaches): old files must read as
-// bad-version, never misparse.
-constexpr int kVersion = 10;
+// signature keeps the intrinsics it reaches; 11: an alias keeps its module
+// and declared name): old files must read as bad-version, never misparse.
+constexpr int kVersion = 11;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -801,8 +801,11 @@ auto serializeImportedInterfaces(const kex::semantic::ImportedInterfaces& ifaces
     }
 
     std::vector<TermPtr> typeAliases;
-    for (const auto& [name, type] : ifaces.typeAliases) {
-        typeAliases.push_back(Term::tuple({Term::binary(name), typeToTerm(type)}));
+    for (const auto& [identity, alias] : ifaces.typeAliases) {
+        typeAliases.push_back(
+            Term::tuple(
+                {Term::binary(identity), Term::binary(alias.module), Term::binary(alias.name),
+                 typeToTerm(alias.body)}));
     }
 
     std::vector<TermPtr> typeNames;
@@ -1007,8 +1010,12 @@ auto deserializeImportedInterfaces(const std::vector<uint8_t>& bytes, CacheMissR
         ifaces.typeAliases.reserve(aliasCount);
         for (size_t i = 0; i < aliasCount; ++i) {
             sax.beginTuple();
-            auto name = sax.readBinary();
-            ifaces.typeAliases[std::move(name)] = typeFromSax(sax);
+            auto identity = sax.readBinary();
+            ImportedTypeAlias alias;
+            alias.module = sax.readBinary();
+            alias.name = sax.readBinary();
+            alias.body = typeFromSax(sax);
+            ifaces.typeAliases[std::move(identity)] = std::move(alias);
         }
         sax.endList();
 
