@@ -7,6 +7,8 @@ KEX_DIAGNOSTIC(ConstructorArityOne, "KEXET-0102", "`{name}` takes 1 value, but g
 KEX_DIAGNOSTIC(ConstructorArity, "KEXET-0103", "`{name}` takes {count} values, but got {given}")
 KEX_DIAGNOSTIC(ConstructorValueType, "KEXET-0104", "`{name}` expects a value of type {expected}, but got {actual}")
 KEX_DIAGNOSTIC(ConstructorValueTypeAt, "KEXET-0105", "`{name}` expects value {index} of type {expected}, but got {actual}")
+// Casts are `async slot`s now, and slots have no `::>` form of their own (kexhq/kex#1023).
+KEX_RETIRED_DIAGNOSTIC("KEXET-0106")
 KEX_DIAGNOSTIC(NonExhaustiveMatchOn, "KEXET-0107", "non-exhaustive match on {type}: missing case(s) {cases}")
 KEX_DIAGNOSTIC(NonExhaustiveMatch, "KEXET-0108", "non-exhaustive match: missing case(s) {cases}")
 KEX_DIAGNOSTIC(TypeArgumentCountOne, "KEXET-0109", "`{name}` takes 1 type argument, but {given} are given")
@@ -28,6 +30,8 @@ KEX_DIAGNOSTIC(AnnotationTupleForParameters, "KEXET-0189", "`{name}` is declared
 KEX_DIAGNOSTIC(RequiredParamType, "KEXET-0122", "`{name}` is required to take {expected} for `{param}`, but takes {actual}")
 KEX_DIAGNOSTIC(ReturnsRigidTypeVariable, "KEXET-0123", "`{name}` declared to return {expected} but body returns `{variable}`, which stands for any type")
 KEX_DIAGNOSTIC(ReturnsOtherTypeHere, "KEXET-0124", "`{name}` declared to return {expected} but returns {actual} here")
+// A slot's value is its answer now, so a call slot can no longer return without one (kexhq/kex#1023).
+KEX_RETIRED_DIAGNOSTIC("KEXET-0125")
 KEX_DIAGNOSTIC(RequiredReturnTypeMismatch, "KEXET-0126", "`{name}` is required to return {expected} but body returns {actual}")
 KEX_DIAGNOSTIC(DeclaredReturnTypeMismatch, "KEXET-0127", "`{name}` declared to return {expected} but body returns {actual}")
 KEX_DIAGNOSTIC(RedefinesPreludeMethod, "KEXET-0128", "`{name}` is defined twice for receiver `{receiver}`: here and in the prelude")
