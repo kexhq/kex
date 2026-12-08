@@ -2,6 +2,7 @@
 
 #include "traits.hxx"
 #include "../common/cow.hxx"
+#include "../common/mangle.hxx"
 #include <functional>
 #include <memory>
 #include <string>
@@ -183,6 +184,23 @@ struct ImportedDistinctType {
     TypePtr backingType;
 };
 
+// A transparent alias another unit declares: `type Tick = Block<DateTime>`
+// inside `module Mock`.
+struct ImportedTypeAlias {
+    // The module that declares it, "" at the top level of a file.
+    std::string module;
+    // The name it declares (`Tick`).
+    std::string name;
+    TypePtr body;
+};
+
+// The identity of the alias `module` declares as `name`: what an imported
+// alias is keyed by, and what a type naming it holds (`Mock.Tick`; `Tick` at
+// the top level of a file). Made only where the declaration is read.
+inline auto aliasIdentity(const std::string& module, const std::string& name) -> std::string {
+    return kex::mangle::qualify(module, name);
+}
+
 // Backend-neutral checked interface snapshot. Ordinary module exports retain
 // their owner; receiver functions are populated separately and only after
 // package policy has approved their provider module.
@@ -208,12 +226,13 @@ struct ImportedInterfaces {
     // bare aliases are retained only where the existing record registry can
     // resolve them unambiguously.
     std::unordered_map<std::string, std::unordered_map<std::string, TypePtr>> recordFields;
-    // Bodies of transparent aliases (`type FilePath = String`), keyed by
-    // identity: bare at the top level of a file, qualified inside a module
-    // (`Mock.Tick`), which the checker reaches bare only as its types are.
+    // Transparent aliases (`type FilePath = String`), keyed by identity
+    // (aliasIdentity). The module that declares each, and the name it
+    // declares, are carried beside it, so an importer resolves a written name
+    // through the modules in its scope rather than by taking a key apart.
     // Distinct types are NOT here — those stay nominal and live in
     // `distinctTypes`.
-    std::unordered_map<std::string, TypePtr> typeAliases;
+    std::unordered_map<std::string, ImportedTypeAlias> typeAliases;
     // Every type NAME the imported sources declare: ADTs, records, and
     // constructor-less aliases such as `type List<X> = [X]`. `adts` only
     // carries types that have constructors, and it is indexed by those
@@ -261,7 +280,9 @@ isExportFoul(const ImportedInterfaces& ifaces, const std::string& module, const 
 // constructors it owns, are `Kex.Backend`. Left bare, that name could only be
 // matched by spelling, and NetErrorKind has a constructor spelled `Backend`
 // too. The same holds for records: `TCP.Endpoint.parse` spells its result
-// `Endpoint`, which UDP declares as well. A bare name means the type declared
+// `Endpoint`, which UDP declares as well. So does a module's alias: `Tick`
+// in a signature of `module Mock` is `Mock.Tick`, the identity the alias is
+// imported under. A bare name means the type declared
 // by the innermost enclosing module of the signature's own module that
 // declares one; anything else is left as written.
 inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
@@ -281,7 +302,15 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
             moduleRecords.insert(record);
         }
     }
-    if (moduleAdts.empty() && moduleRecords.empty()) {
+    // A module's aliases by the name it declares them under: the alias a
+    // signature of the module, or of a module inside it, spells bare.
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> moduleAliases;
+    for (const auto& [identity, alias] : ifaces.typeAliases) {
+        if (!alias.module.empty()) {
+            moduleAliases[alias.module].emplace(alias.name, identity);
+        }
+    }
+    if (moduleAdts.empty() && moduleRecords.empty() && moduleAliases.empty()) {
         return;
     }
     bool withRecords = false;
@@ -291,11 +320,31 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
                 moduleAdts.count(candidate) || (withRecords && moduleRecords.count(candidate))) {
                 return candidate;
             }
+            if (const auto members = moduleAliases.find(scope); members != moduleAliases.end()) {
+                if (const auto alias = members->second.find(name); alias != members->second.end()) {
+                    return alias->second;
+                }
+            }
             const auto dot = scope.rfind('.');
             if (dot == std::string::npos) {
                 break;
             }
             scope.resize(dot);
+        }
+        return "";
+    };
+    // A path written in an alias body (`Permission.Permission` in `type
+    // Permission = Permission.Permission` inside `module FS`) is read from
+    // the alias's module outward, as the checker reads one: the innermost
+    // enclosing module under which it names a declared type, else as written.
+    bool withPaths = false;
+    const auto declaredBelow = [&](std::string scope, const std::string& path) -> std::string {
+        for (; !scope.empty(); scope = kex::mangle::scopeOf(scope)) {
+            if (auto candidate = kex::mangle::qualify(scope, path);
+                moduleAdts.count(candidate) || moduleRecords.count(candidate) ||
+                ifaces.typeAliases.count(candidate)) {
+                return candidate;
+            }
         }
         return "";
     };
@@ -310,6 +359,12 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
         if (const auto* named = std::get_if<NamedType>(&rebuilt->kind);
             named && named->name.find('.') == std::string::npos) {
             if (auto owned = adtIn(scope, named->name); !owned.empty()) {
+                return Type::named(owned, named->typeArgs);
+            }
+        }
+        if (const auto* named = std::get_if<NamedType>(&rebuilt->kind);
+            withPaths && named && named->name.find('.') != std::string::npos) {
+            if (auto owned = declaredBelow(scope, named->name); !owned.empty()) {
                 return Type::named(owned, named->typeArgs);
             }
         }
@@ -351,6 +406,15 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
             qualify(fieldType, scope);
         }
     }
+    // An alias body is spelled in its own module too: `type Plug = Handler
+    // -> Handler` inside `Web` names `Web.Handler`.
+    withPaths = true;
+    for (auto& [_, alias] : ifaces.typeAliases) {
+        if (!alias.module.empty()) {
+            qualify(alias.body, alias.module);
+        }
+    }
+    withPaths = false;
 }
 
 } // namespace kex::semantic

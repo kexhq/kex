@@ -1062,11 +1062,6 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     // only (risk #1). The signature expander below must not splice these:
     // a bare name carries no arguments to substitute.
     std::unordered_set<std::string> genericAliasNames;
-    // Both spellings expand the signatures below; importers get each alias
-    // by its identity only (`Mock.Tick`, bare at a file's top level), so a
-    // module's alias is written bare only where a `using` reaches it.
-    std::unordered_map<std::string, semantic::TypePtr> aliasBodies;
-    std::unordered_set<std::string> aliasIdentities;
     for (const auto& [_, unit] : m_units) {
         for (const auto& module : unit.modules) {
             for (const auto& te : module.chunk.typeInterface.types) {
@@ -1083,23 +1078,27 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                         TypeVarMap vars;
                         interfaces.distinctTypes[name] = {
                             te.genericParams, semanticType(te.backingType, vars)};
-                    } else if (!te.isDistinct && te.backingType && te.constructors.empty()) {
-                        TypeVarMap vars;
-                        for (size_t i = 0; i < te.genericParams.size(); ++i) {
-                            vars.try_emplace(te.genericParams[i], -static_cast<int>(i + 1));
-                        }
-                        auto body = semanticType(te.backingType, vars);
-                        // Artifacts written before alias bodies were recorded
-                        // store an Unknown placeholder; that is not an alias.
-                        if (body && !std::holds_alternative<semantic::UnknownType>(body->kind)) {
-                            aliasBodies.try_emplace(name, body);
-                            if (name == names.back()) {
-                                aliasIdentities.insert(name);
-                            }
-                            if (!te.genericParams.empty()) {
-                                genericAliasNames.insert(name);
-                            }
-                        }
+                    }
+                }
+                if (te.isDistinct || !te.backingType || !te.constructors.empty()) {
+                    continue;
+                }
+                TypeVarMap vars;
+                for (size_t i = 0; i < te.genericParams.size(); ++i) {
+                    vars.try_emplace(te.genericParams[i], -static_cast<int>(i + 1));
+                }
+                auto body = semanticType(te.backingType, vars);
+                // Artifacts written before alias bodies were recorded store an
+                // Unknown placeholder; that is not an alias. An alias is
+                // carried by its identity only, with the module that declares
+                // it, so a module's alias is written bare only where a `using`
+                // reaches it.
+                if (body && !std::holds_alternative<semantic::UnknownType>(body->kind)) {
+                    const auto identity = semantic::aliasIdentity(te.module, te.name);
+                    interfaces.typeAliases.try_emplace(
+                        identity, semantic::ImportedTypeAlias{te.module, te.name, body});
+                    if (!te.genericParams.empty()) {
+                        genericAliasNames.insert(identity);
                     }
                 }
             }
@@ -1151,7 +1150,9 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
 
     // A signature spells an alias by name (`plug : Plug -> Plug`); the
     // source-derived interfaces give its body, so these do too. Left a name,
-    // a block handed to `plug` was never read as a `Plug`.
+    // a block handed to `plug` was never read as a `Plug`. A module's own
+    // alias spelled bare in its signatures is given its identity first.
+    kex::semantic::qualifyModuleTypeIdentities(interfaces);
     std::function<semantic::TypePtr(const semantic::TypePtr&, int)> expand =
         [&](const semantic::TypePtr& type, int depth) -> semantic::TypePtr {
         if (!type || depth > 8) {
@@ -1159,8 +1160,9 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
         }
         if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);
             named && named->typeArgs.empty() && !genericAliasNames.count(named->name)) {
-            if (auto alias = aliasBodies.find(named->name); alias != aliasBodies.end()) {
-                return expand(alias->second, depth + 1);
+            if (auto alias = interfaces.typeAliases.find(named->name);
+                alias != interfaces.typeAliases.end()) {
+                return expand(alias->second.body, depth + 1);
             }
         }
         return semantic::mapTypeChildren(
@@ -1172,15 +1174,15 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
         }
         signature.result = expand(signature.result, 0);
     };
-    if (!aliasBodies.empty()) {
+    if (!interfaces.typeAliases.empty()) {
         // An alias body names other aliases too (`type Plug = Handler ->
         // Handler`, `type Handler = Context -> Reply`). Left names, a
         // signature written against the alias in an importing unit
         // (`marked : String -> Lib.Plug`) held `Lib.Handler` where every
         // imported signature, expanded below, holds its body, and the two
         // never matched.
-        for (auto& [_, body] : aliasBodies) {
-            body = expand(body, 0);
+        for (auto& [_, alias] : interfaces.typeAliases) {
+            alias.body = expand(alias.body, 0);
         }
         for (auto& [_, module] : interfaces.modules) {
             for (auto& [__, functions] : module.exports) {
@@ -1195,10 +1197,8 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
             }
         }
     }
-    for (const auto& identity : aliasIdentities) {
-        interfaces.typeAliases.try_emplace(identity, aliasBodies.at(identity));
-    }
 
+    // And the types the spliced bodies spell.
     kex::semantic::qualifyModuleTypeIdentities(interfaces);
     return interfaces;
 }

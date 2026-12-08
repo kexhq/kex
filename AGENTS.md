@@ -72,6 +72,25 @@ make test-wasm    # + runs the interpreter test suite via Node
 - `auto foo() -> ReturnType` trailing return style
 - Namespace: `kex`
 
+## Type checking: resolve names, never match text
+
+The checker, the backends and the tooling decide what a name means by
+resolving it, never by its spelling:
+
+- A written name is resolved once, through scope (`using` with `only:`/`except:`/`as:`,
+  enclosing modules, the prelude's automatic imports), to an identity: what it
+  declares and where. Everything after that works on the identity.
+- Never take a name apart or glue one together to decide something: no
+  `rfind('.')`/`substr` to get a "bare" or "owner" part, no `module + "." + name` to
+  build a key to look up, no "try the full name, then its last segment" fallback,
+  no "the only declaration with this bare name" guess. Two declarations with the
+  same spelling are different things, and text cannot tell them apart.
+- Tables are keyed by identity, not by whatever spellings happen to reach them.
+  "Does a string like this exist in some table?" is not a type check.
+- Tooling (LSP, help) takes the checker's answers (what a name resolved to,
+  which overload a call selected), rather than looking names up again with
+  exclusions.
+
 ## Commit style
 Make the commits brief, always do modifications via PRs. Always make the PR descriptions detailed.
 

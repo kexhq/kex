@@ -621,9 +621,9 @@ inline auto sourceSemanticInterfaces(
     }
 
     std::unordered_map<std::string, kex::semantic::TypePtr> typeAliases;
-    // The same bodies keyed by identity: bare at the top level of a file,
-    // qualified inside a module (collectTypeAlias).
-    std::unordered_map<std::string, kex::semantic::TypePtr> exportedAliases;
+    // What importers get: each alias by its identity, with the module that
+    // declares it (collectTypeAlias).
+    std::unordered_map<std::string, kex::semantic::ImportedTypeAlias> exportedAliases;
     // `make T, implement: Trait` claims, plus the constructors of every ADT
     // seen, so the claims can be expanded to constructors once all files are
     // read (a `make` block may precede the type it targets). Without this a
@@ -1086,14 +1086,15 @@ inline auto sourceSemanticInterfaces(
         };
 
         // `moduleName` is the module the alias is declared in, empty at the
-        // top level of a file. The bare name serves the signatures read
-        // here; importers get its identity (`Mock.Tick`), which a bare
-        // spelling reaches only through a `using`.
+        // top level of a file. The name as declared serves the signatures
+        // read here; importers get the alias by its identity, with its
+        // module, and reach it as written only through their scope.
         auto collectTypeAlias = [&](const ast::TypeDef& td, const std::string& moduleName) {
             const auto declareAlias = [&](const std::string& name,
                                           const kex::semantic::TypePtr& body) {
                 typeAliases[name] = body;
-                exportedAliases[moduleName.empty() ? name : moduleName + "." + name] = body;
+                exportedAliases[kex::semantic::aliasIdentity(moduleName, name)] = {
+                    moduleName, name, body};
             };
             if (td.isDistinct && td.variants && td.variants->size() == 1) {
                 std::unordered_map<std::string, kex::semantic::TypePtr> vars;
@@ -1730,8 +1731,8 @@ inline auto sourceSemanticInterfaces(
     // Importers need these to expand a field or signature spelled against a
     // defining module's alias, the same way the KexI path carries them: by
     // identity, so a module's alias is not a bare global.
-    for (auto& [name, body] : exportedAliases) {
-        ifaces.typeAliases.try_emplace(name, body);
+    for (auto& [identity, alias] : exportedAliases) {
+        ifaces.typeAliases.try_emplace(identity, std::move(alias));
     }
     kex::semantic::qualifyModuleTypeIdentities(ifaces);
     resolveSharedNullaryConstructors(ifaces);
