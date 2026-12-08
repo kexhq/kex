@@ -283,11 +283,43 @@ auto contains(const std::string& haystack, const std::string& needle) -> bool {
     return haystack.find(needle) != std::string::npos;
 }
 
+// Whether `out` makes the remote call `needle` names: `call 'M':'f'`,
+// optionally followed by `(` or by its whole argument list, or ending inside
+// the function's name to match any function it begins. A call that can fault
+// is not written that way but through the module's located helper,
+// `apply '__kexLocated'/N('M', 'f', Args..., "site")`, so that form counts too.
+auto callsRemote(const std::string& out, const std::string& needle) -> bool {
+    if (contains(out, needle)) {
+        return true;
+    }
+    const auto target = needle.rfind("call ", 0) == 0 ? needle.substr(5) : needle;
+    const auto sep = target.find("':'");
+    if (target.empty() || target[0] != '\'' || sep == std::string::npos) {
+        return false;
+    }
+    const auto located = "(" + target.substr(0, sep + 1) + ", ";
+    const auto rest = target.substr(sep + 2);
+    const auto close = rest.find('\'', 1);
+    if (close == std::string::npos) {
+        return contains(out, located + rest);
+    }
+    const auto name = located + rest.substr(0, close + 1);
+    const auto args = rest.substr(close + 1);
+    if (args.empty() || args == "(") {
+        return contains(out, name + ",");
+    }
+    if (args.size() >= 2 && args.front() == '(' && args.back() == ')') {
+        const auto inner = args.substr(1, args.size() - 2);
+        return contains(out, inner.empty() ? name + "," : name + ", " + inner + ", ");
+    }
+    return false;
+}
+
 // A call of the prelude's `name`: its dispatcher, or the per-type
 // implementation (`'map/List'`) a checked call goes to.
 auto callsPrelude(const std::string& out, const std::string& name) -> bool {
     const auto call = "call 'kex_prelude':'" + name;
-    return contains(out, call + "'") || contains(out, call + "/");
+    return callsRemote(out, call + "'") || callsRemote(out, call + "/");
 }
 
 // ---------------------------------------------------------------------------
@@ -445,69 +477,69 @@ int main() {
                // + dispatches through kex_intrinsic_number:add/2 which handles both number
                // addition (erlang:'+') and string concatenation (erlang:'++')
                // at runtime based on the operand types.
-               assertTrue(contains(out, "call 'kex_intrinsic_number':'add'"), out);
+               assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'add'"), out);
            });
 
         it("emits integer addition via erlang:'+'", []() {
             auto out = emit("main do\n  1 + 2\nend\n");
-            assertTrue(contains(out, "call 'erlang':'+'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'+'"), out);
         });
 
         it("emits subtraction via erlang:'-'", []() {
             auto out = emit("main do\n  5 - 3\nend\n");
-            assertTrue(contains(out, "call 'erlang':'-'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'-'"), out);
         });
 
         it("emits multiplication via erlang:'*'", []() {
             auto out = emit("main do\n  2 * 3\nend\n");
-            assertTrue(contains(out, "call 'erlang':'*'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'*'"), out);
         });
 
         it("emits division via kex_intrinsic_number:divide", []() {
             auto out = emit("main do\n  4 / 2\nend\n");
-            assertTrue(contains(out, "call 'kex_intrinsic_number':'divide'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'divide'"), out);
         });
 
         it("emits polymorphic equality through the number intrinsic", []() {
             auto out = emit("main do\n  1 == 1.0\nend\n");
-            assertTrue(contains(out, "call 'kex_intrinsic_number':'eq'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'eq'"), out);
         });
 
         it("emits integer equality as the raw BIF", []() {
             auto out = emit("main do\n  1 == 1\nend\n");
-            assertTrue(contains(out, "call 'erlang':'=:='"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'=:='"), out);
         });
 
         it("emits less-than via erlang:'<'", []() {
             auto out = emit("main do\n  1 < 2\nend\n");
-            assertTrue(contains(out, "call 'erlang':'<'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'<'"), out);
         });
 
         it("emits greater-than via erlang:'>'", []() {
             auto out = emit("main do\n  2 > 1\nend\n");
-            assertTrue(contains(out, "call 'erlang':'>'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'>'"), out);
         });
 
         it("emits less-eq via erlang:'=<'", []() {
             auto out = emit("main do\n  1 <= 2\nend\n");
-            assertTrue(contains(out, "call 'erlang':'=<'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'=<'"), out);
         });
     });
 
     describe("IR Core Erlang emitter — stdlib dispatch", []() {
         it("IO.printLine dispatches through companion module", []() {
             auto out = emit("main do\n  IO.printLine(\"hi\")\nend\n");
-            assertTrue(contains(out, "call 'Kex.IO':'printLine'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.IO':'printLine'"), out);
         });
 
         it("IO.print dispatches through companion module", []() {
             auto out = emit("main do\n  IO.print(\"hi\")\nend\n");
-            assertTrue(contains(out, "call 'Kex.IO':'print'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.IO':'print'"), out);
         });
 
         it("IO.printError dispatches through companion module", []() {
             auto out = emit("main do\n  IO.printError(\"bad\")\nend\n");
-            assertTrue(contains(out, "call 'Kex.IO':'printError'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.IO':'printError'"), out);
         });
 
         it("Mock.FS dispatches through its companion module", []() {
@@ -517,10 +549,10 @@ int main() {
                 "  Mock.FS.Directory(\"cache\")\n"
                 "  Mock.FS.clear()\n"
                 "end\n");
-            assertTrue(contains(out, "call 'Kex.Mock.FS':'File'"), out);
-            assertTrue(contains(out, "call 'Kex.Mock.FS':'Directory'"), out);
-            assertTrue(contains(out, "call 'Kex.Mock.FS':'clear'"), out);
-            assertFalse(contains(out, "call 'kex_file':'mock_"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Mock.FS':'File'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Mock.FS':'Directory'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Mock.FS':'clear'"), out);
+            assertFalse(callsRemote(out, "call 'kex_file':'mock_"), out);
         });
 
         it("FS primitives use the generic intrinsic module", []() {
@@ -530,9 +562,9 @@ int main() {
                 "  Kex.Intrinsic.FS.directory(\"cache\")\n"
                 "  Kex.Intrinsic.FS.clear()\n"
                 "end\n");
-            assertTrue(contains(out, "call 'kex_intrinsic_fs':'file'"), out);
-            assertTrue(contains(out, "call 'kex_intrinsic_fs':'directory'"), out);
-            assertTrue(contains(out, "call 'kex_intrinsic_fs':'clear'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_fs':'file'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_fs':'directory'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_fs':'clear'"), out);
         });
 
         it("Binary primitives call their intrinsic module", []() {
@@ -540,8 +572,8 @@ int main() {
                 "main do\n"
                 "  Kex.Intrinsic.Binary.take(Kex.Intrinsic.Binary.fromBytes([0, 1]), 1)\n"
                 "end\n");
-            assertTrue(contains(out, "call 'kex_intrinsic_binary':'fromBytes'"), out);
-            assertTrue(contains(out, "call 'kex_intrinsic_binary':'take'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_binary':'fromBytes'"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_binary':'take'"), out);
             assertFalse(contains(out, "binary_to_list"), out);
         });
     });
@@ -1094,7 +1126,7 @@ int main() {
                 "make Box do\n"
                 "  let unwrap = this.value\n"
                 "end\n");
-            assertTrue(contains(out, "call 'erlang':'is_record'("), out);
+            assertTrue(callsRemote(out, "call 'erlang':'is_record'("), out);
             assertTrue(contains(out, "'Box', 2"), out);
         });
 
@@ -1110,7 +1142,7 @@ int main() {
                 records);
             assertTrue(contains(output, "'Response'"), "external record tag should be lowered");
             assertTrue(
-                contains(output, "call 'erlang':'element'("),
+                callsRemote(output, "call 'erlang':'element'("),
                 "external record field should use its compiled layout");
         });
 
@@ -1174,7 +1206,7 @@ int main() {
                 "foul stop(code) = System.exit(code)\n"
                 "main do 42 end\n",
                 "system_exit");
-            assertTrue(contains(core, "call 'Kex.System':'exit'"), core);
+            assertTrue(callsRemote(core, "call 'Kex.System':'exit'"), core);
         });
 
         it("defers an unknown namespace call until it is executed", []() {
@@ -1242,7 +1274,7 @@ int main() {
             assertEqual(modules[1].functions[1].name, std::string("hidden"));
             assertFalse(modules[1].functions[1].exported);
             auto globalCore = emitted(std::move(modules[0])).source;
-            assertTrue(contains(globalCore, "call 'Kex.Util':'double'"), globalCore);
+            assertTrue(callsRemote(globalCore, "call 'Kex.Util':'double'"), globalCore);
         });
 
         it("passes compiled interfaces through split-module lowering", []() {
@@ -1272,7 +1304,7 @@ int main() {
                 program, "external_split", {.externals = &external}, &interfaces);
             auto globalCore = emitted(std::move(modules[0])).source;
 
-            assertTrue(contains(globalCore, "call 'Kex.Web.Response':'text'"), globalCore);
+            assertTrue(callsRemote(globalCore, "call 'Kex.Web.Response':'text'"), globalCore);
         });
 
         it("routes companion calls to file-global functions through the entry", []() {
@@ -1287,7 +1319,7 @@ int main() {
             assertEqual(modules.size(), size_t{2});
             auto companionCore = emitted(std::move(modules[1])).source;
             assertTrue(
-                contains(companionCore, "call 'kex_global_helper':'normalize'"), companionCore);
+                callsRemote(companionCore, "call 'kex_global_helper':'normalize'"), companionCore);
         });
 
         it("top-level using resolves to cross-module call", []() {
@@ -1301,7 +1333,7 @@ int main() {
             auto program = parser.parseProgram();
             auto modules = lowerModulesChecked(program, "top_using");
             auto globalCore = emitted(std::move(modules[0])).source;
-            assertTrue(contains(globalCore, "call 'Kex.Utils':'double'"), globalCore);
+            assertTrue(callsRemote(globalCore, "call 'Kex.Utils':'double'"), globalCore);
         });
 
         it("top-level using enables UFCS for imported functions", []() {
@@ -1430,7 +1462,7 @@ int main() {
         it("function body uses its normalized parameter directly", []() {
             auto out =
                 emit("let double(n: Integer) -> Integer = n * 2\nmain do\n  double(3)\nend\n");
-            assertTrue(contains(out, "call 'erlang':'*'(N, 2)"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'*'(N, 2)"), out);
         });
 
         it("zero-arity function emits fun ()", []() {
@@ -1586,7 +1618,7 @@ int main() {
             external.exportArity["Numbers.doubled"] = 1;
 
             auto out = emitWithExternal("main do\n  let x = 21\n  x.doubled\nend\n", external);
-            assertTrue(!contains(out, "call 'kex_numbers':'doubled'"), out);
+            assertTrue(!callsRemote(out, "call 'kex_numbers':'doubled'"), out);
         });
 
         it("routes only declared external receiver functions", []() {
@@ -1594,7 +1626,7 @@ int main() {
             external.receiverFunctions["doubled"].push_back({"kex_numbers", "doubled", 1});
 
             auto out = emitWithExternal("main do\n  let x = 21\n  x.doubled\nend\n", external);
-            assertTrue(contains(out, "call 'kex_numbers':'doubled'"), out);
+            assertTrue(callsRemote(out, "call 'kex_numbers':'doubled'"), out);
         });
 
         it("routes overloaded operators from external receiver interfaces", []() {
@@ -1602,7 +1634,7 @@ int main() {
             external.receiverFunctions["/"].push_back({"kex_units", "divide_measure", 2});
 
             auto out = emitWithExternal("main do\n  left / right\nend\n", external);
-            assertTrue(contains(out, "call 'kex_units':'divide_measure'"), out);
+            assertTrue(callsRemote(out, "call 'kex_units':'divide_measure'"), out);
         });
 
         it("resolves bare named-arg calls through external module fallback", []() {
@@ -1613,7 +1645,7 @@ int main() {
             external.exportParamNames["Stream.Sequence"] = {"from", "step"};
 
             auto out = emitWithExternal("main do Sequence(from: 0) { |n| n + 1 } end\n", external);
-            assertTrue(contains(out, "call 'Kex.Stream':'Sequence'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Stream':'Sequence'"), out);
         });
 
         it("lowers the exact receiver target selected by semantic type", []() {
@@ -1638,8 +1670,8 @@ int main() {
 
             auto out = emitWithResolvedCalls("main do 42.describe end\n", interfaces);
 
-            assertTrue(contains(out, "call 'Kex.Numbers':'describe_integer'(42)"), out);
-            assertFalse(contains(out, "call 'Kex.Strings':'describe_string'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Numbers':'describe_integer'(42)"), out);
+            assertFalse(callsRemote(out, "call 'Kex.Strings':'describe_string'"), out);
         });
 
         it("mangles local argument overloads with slash signatures", []() {
@@ -1699,7 +1731,7 @@ int main() {
 
             auto out = emitWithResolvedCalls("main do 7.scaled(factor: 6) end\n", interfaces);
 
-            assertTrue(contains(out, "call 'Kex.Numbers':'scaled'(7, 6)"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Numbers':'scaled'(7, 6)"), out);
         });
 
         it("lowers an imported namespace target without a receiver argument", []() {
@@ -1719,7 +1751,7 @@ int main() {
 
             auto out = emitWithResolvedCalls("main do Web.Response.text(\"ok\") end\n", interfaces);
 
-            assertTrue(contains(out, "call 'Kex.Web.Response':'make_text'("), out);
+            assertTrue(callsRemote(out, "call 'Kex.Web.Response':'make_text'("), out);
             assertFalse(contains(out, "'make_text'('Web.Response'"), out);
         });
 
@@ -1844,7 +1876,7 @@ int main() {
                 "  spawn do IO.printLine(\"child\") end\n"
                 "end\n"
                 "main do go() end\n");
-            assertTrue(contains(out, "call 'erlang':'spawn'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'spawn'"), out);
         });
 
         it("receive emits native Core Erlang receive with after infinity", []() {
@@ -1897,7 +1929,7 @@ int main() {
                 "main do go(self()) end\n",
                 {"send"});
             assertTrue(callsPrelude(out, "send"), out);
-            assertTrue(!contains(out, "call 'erlang':'send'"), out);
+            assertTrue(!callsRemote(out, "call 'erlang':'send'"), out);
         });
 
         it("pid link operations route through source receiver methods", []() {
@@ -1929,7 +1961,7 @@ int main() {
                 "  Task.start { IO.printLine(\"async\") }\n"
                 "end\n"
                 "main do go() end\n");
-            assertTrue(contains(out, "call 'Kex.Task':'start'"), out);
+            assertTrue(callsRemote(out, "call 'Kex.Task':'start'"), out);
         });
 
         it("emits source-owned Task.await receiver overloads", []() {
@@ -1957,8 +1989,8 @@ int main() {
                 "end\n"
                 "main do go() end\n",
                 ext);
-            assertTrue(contains(out, "call 'kex_prelude':'await'(T)"), out);
-            assertTrue(!contains(out, "call 'kex_task':'await'"), out);
+            assertTrue(callsRemote(out, "call 'kex_prelude':'await'(T)"), out);
+            assertTrue(!callsRemote(out, "call 'kex_task':'await'"), out);
         });
 
         it("Process.self without parens emits call through companion module", []() {
@@ -1974,7 +2006,7 @@ int main() {
                 "end\n"
                 "main do go() end\n",
                 ext);
-            assertTrue(contains(out, "call 'Kex.Process':'self'("), out);
+            assertTrue(callsRemote(out, "call 'Kex.Process':'self'("), out);
         });
     });
 
@@ -2070,23 +2102,24 @@ int main() {
         it("folds a function reaching no probed intrinsic to true", []() {
             auto out = emit("main do\n  IO.printLine(Process.module.supports?(:exit))\nend\n");
             assertTrue(
-                !contains(out, "'kex_intrinsic_module':'describe'"),
+                !callsRemote(out, "'kex_intrinsic_module':'describe'"),
                 "the folded call must not build the module info");
             assertTrue(
-                !contains(out, "'kex_intrinsic_module':'supports'"),
+                !callsRemote(out, "'kex_intrinsic_module':'supports'"),
                 "the folded call must not ask the runtime tables");
         });
         it("folds a whole module's supported? the same way", []() {
             auto out = emit("main do\n  IO.printLine(Math.module.supported?)\nend\n");
             assertTrue(
-                !contains(out, "'kex_intrinsic_module':'describe'"),
+                !callsRemote(out, "'kex_intrinsic_module':'describe'"),
                 "the folded field must not build the module info");
         });
         it("leaves a module info held as a value to the runtime tables", []() {
             auto out = emit(
                 "main do\n  let info = Math.module\n  IO.printLine(info.supports?(:sqrt))\nend\n");
-            assertTrue(contains(out, "'kex_intrinsic_module':'describe'"), "the value is built");
-            assertTrue(contains(out, "'kex_intrinsic_module':'supports'"), "the runtime answers");
+            assertTrue(callsRemote(out, "'kex_intrinsic_module':'describe'"), "the value is built");
+            assertTrue(
+                callsRemote(out, "'kex_intrinsic_module':'supports'"), "the runtime answers");
         });
     });
 
@@ -2100,7 +2133,7 @@ int main() {
                 "end\n",
                 "srv");
             assertTrue(
-                contains(out, "call 'kex_srv':'serve'("),
+                callsRemote(out, "call 'kex_srv':'serve'("),
                 "the self-call after a receive must be remote");
             assertTrue(
                 out.find("apply 'serve'/") == std::string::npos, "no local self-call may remain");
@@ -2113,7 +2146,7 @@ int main() {
                 contains(out, "apply 'count'/1("),
                 "a function that does not receive keeps its local call");
             assertTrue(
-                out.find("call 'kex_pure':'count'") == std::string::npos,
+                !callsRemote(out, "call 'kex_pure':'count'"),
                 "no remote call is inserted without a receive");
         });
 
@@ -2134,7 +2167,7 @@ int main() {
                 contains(out, "'__kex_loop_main_0'/1 ="), "the loop becomes a module function");
             assertTrue(contains(out, "'__kex_loop_main_0'/1, 'module_info'/0"), "and is exported");
             assertTrue(
-                contains(out, "call 'kex_lifted':'__kex_loop_main_0'("),
+                callsRemote(out, "call 'kex_lifted':'__kex_loop_main_0'("),
                 "entered and continued through remote calls");
         });
 
