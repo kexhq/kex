@@ -1,0 +1,14 @@
+# kex: check-only
+# A `loop` that a `break` leaves answers nothing, so its value is Void. Only a
+# loop with no way out never returns. Typed `Never`, it fitted anywhere: a
+# value taken from it, or a call chained onto its `end` from the next line,
+# passed the checker and failed on both backends.
+main do
+  let count: Integer = loop do |i|
+    break if i > 2
+  end
+  loop do |i|
+    break if i > 2
+  end
+  .printLine("done")
+end
