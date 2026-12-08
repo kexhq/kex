@@ -48,5 +48,5 @@ main do
     Book { title: "first", year: 2000 },
   ]
   IO.printLine("${ties.sort.map({ |b| b.title })}")
-  IO.printLine("${ties.sort({ |a, b| a.year < b.year }).map({ |b| b.title })}")
+  IO.printLine("${ties.sort({ |a, b| a.year.compare(b.year) }).map({ |b| b.title })}")
 end

@@ -1,8 +1,8 @@
 # A `using` loads its module's whole file, so a module or type there is named
-# by its last segment: `UnorderedSet` beside `Data.Set`, `Headers` under
+# by its last segment: `UnorderedSet` from `Data.UnorderedSet`, `Headers` under
 # `Net.HTTP`, `Input` from `Parsing` (kexhq/kex#840). Without a `using`, a
 # qualified name still reaches an opt-in module, on both backends.
-using Data.Set
+using Data.UnorderedSet
 using Net.HTTP
 using Parsing
 

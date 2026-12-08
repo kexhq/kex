@@ -46,9 +46,7 @@ end
 
 # Returns the text of +tey.lock+ for +lock+, with packages sorted by name.
 let encode(lock: LockState) -> String do
-  let ordered = lock.lockedDependencies.sort do |a, b|
-    a.name < b.name
-  end
+  let ordered = lock.lockedDependencies.sort { |a, b| a.name.compare(b.name) }
   let deps = ordered.reduce("") do |encoded, dep|
     let groups = dep.groups.reduce("") do |items, group|
       let separator = items == "" then "" else ", "
