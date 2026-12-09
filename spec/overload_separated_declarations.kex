@@ -1,0 +1,22 @@
+# Overloads of one name and arity are one function wherever they are
+# declared. Separated by another arity, or by another function, each lowered
+# on its own with nothing to tell it apart from, and BEAM ran the first for
+# every call: `Picker.pick((1, 2))` answered "int" (kexhq/kex#974).
+module Picker do
+  let pick(n: Integer) -> String = "int"
+  let pick(a: Integer, b: Integer) -> String = "two"
+  let pick(p: (Integer, Integer)) -> String = "pair"
+end
+
+let shape(n: Integer) -> String = "int"
+let other(n: Integer) -> Integer = n + 1
+let shape(text: String) -> String = "text"
+
+main do
+  IO.printLine(Picker.pick(1))
+  IO.printLine(Picker.pick((1, 2)))
+  IO.printLine(Picker.pick(1, 2))
+  IO.printLine(shape(1))
+  IO.printLine(shape("a"))
+  IO.printLine(other(1))
+end
