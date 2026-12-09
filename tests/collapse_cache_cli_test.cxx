@@ -1,8 +1,8 @@
 // A builder chain collapsed by one build is kept for the next
 // (compiled::setReuseCollapses), and must be decided again as soon as
 // anything it was made from changes — including a module only its sandbox
-// loaded — and never kept at all when its evaluation reached outside the
-// program.
+// loaded. A call that reaches outside the program is not collapsed at all
+// (interpreter::CompileTimeEffect): it runs when the program does.
 #include "test.hxx"
 #include <chrono>
 #include <cstdlib>
@@ -48,8 +48,8 @@ compiled do
 end
 )KEX");
         write("note.txt", "one");
-        // Each in a file of its own: a round that reads the environment is
-        // not kept, and with it everything else it decided.
+        // Each in a file of its own: a call that reaches outside the program
+        // stays a runtime call, and the rest of its round still collapses.
         write("app/main.kex", R"KEX(using Words.Build, only: [label]
 
 main do
@@ -152,7 +152,7 @@ let greeting() = "second"
                 text.find("second kex\n") != std::string::npos,
                 "a kept collapse outlived the module it was made from: " + text);
         });
-        it("never keep one that read the environment", []() {
+        it("leave a call that reads the environment to run time", []() {
             Package package;
             auto text = package.run("one", "stamped.kex");
             assertTrue(
@@ -160,9 +160,9 @@ let greeting() = "second"
             text = package.run("two", "stamped.kex");
             assertTrue(
                 text.find("two kex\n") != std::string::npos,
-                "a collapse that read ENV was kept for the next build: " + text);
+                "a call that reads ENV was collapsed: " + text);
         });
-        it("never keep one that read a file, even through a pure function", []() {
+        it("leave a call that reads a file to run time, even through a pure function", []() {
             Package package;
             auto text = package.run("one", "noted.kex");
             assertTrue(
@@ -171,7 +171,7 @@ let greeting() = "second"
             text = package.run("one", "noted.kex");
             assertTrue(
                 text.find("two kex\n") != std::string::npos,
-                "a collapse that read a file was kept for the next build: " + text);
+                "a call that reads a file was collapsed: " + text);
         });
     });
     describe("runs kept by their entry", []() {

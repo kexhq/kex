@@ -105,7 +105,7 @@ end
 
 ### Compiled Rules
 
-- Same Kex syntax, pure only (+ `ENV.get`)
+- Same Kex syntax, pure only: an effect is a compile error (KEXEC-0060)
 - `%variable` splices a string as an identifier
 - Sees all declarations in scope (types, functions, etc.)
 - Can produce: functions, types, constants, `make` blocks

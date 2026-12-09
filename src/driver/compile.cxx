@@ -856,7 +856,7 @@ auto compileToBeam(
         if (runCacheKey && !warned) {
             storeRunCache(*runCacheKey, options.outputDir, modules);
         }
-        if (manifestKey && !warned && !kex::compiled::reachedOutside()) {
+        if (manifestKey && !warned) {
             storeRunManifest(
                 *manifestKey, options.outputDir, modules,
                 runManifestFiles(filepath, specBaseFile, dependencies));

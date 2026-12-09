@@ -1,0 +1,11 @@
+# kex: check-only
+# Compile-time code is pure (KEXEC-0060), with no exception for the
+# environment: the same source and compiler must build the same program
+# whatever shell they run in. The error points at the call.
+compiled do
+  let BUILD_TAG = ENV.get("KEX_SPEC_BUILD_TAG", "dev")
+end
+
+main do
+  IO.printLine(BUILD_TAG)
+end

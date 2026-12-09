@@ -1,0 +1,17 @@
+# kex: check-only
+# Writing a file from compile-time code is refused before it happens
+# (KEXEC-0060), and so is any other call that reaches outside the program.
+# Reached through a function, the error points at the call that reaches
+# outside, inside the function.
+foul save(text: String) -> String do
+  FS.File.write("compiled_effect_file.txt", text)
+  return text
+end
+
+compiled do
+  let SAVED = save("from the build")
+end
+
+main do
+  IO.printLine(SAVED)
+end

@@ -1,0 +1,5 @@
+spec/error_compiled_effect_clock.kex:5:28: [KEXEC-0060]: Error, this call reaches outside the program (through `Time.nowNanos`), and compile-time code must be pure
+  |
+5 |   let BUILT_ON = Date.today
+  |                  ^^^^^^^^^^
+Aborted: compile-time expansion failed.

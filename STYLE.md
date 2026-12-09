@@ -1309,10 +1309,10 @@ is not a performance annotation to sprinkle on ordinary code
 (`gratuitous-compiled`). If the block reads a runtime value, it cannot collapse
 and the block bought nothing.
 
-**[A]** `ENV.get` is the one effect permitted at compile time, and it makes the
-build depend on the environment that ran it. Reach for it when the value is
-genuinely a build input — a version, a target — and never for configuration a
-deployment should be able to change.
+**[A]** Compile-time code is pure: reading the environment, a file or the clock
+there, or printing, is a compile error (KEXEC-0060). Configuration a deployment
+should be able to change is read when the program runs, with `ENV.get` in
+ordinary code.
 
 **[A]** Check what actually collapsed with `--collapse-report` rather than
 assuming. A chain that quietly stayed at runtime is the common failure, and the

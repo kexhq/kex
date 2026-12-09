@@ -910,11 +910,11 @@ int main() {
         });
     });
 
-    describe("compile-time expansion — ENV at compile time", []() {
-        it("inlines an environment variable read while compiling", []() {
-            // The one permitted compile-time effect. The spec suite can only
-            // pin the fallback path, since it cannot set a variable for the
-            // compiler's own process; here it can.
+    describe("compile-time expansion — no effects at compile time", []() {
+        it("refuses an environment read while compiling, at the call", []() {
+            // Compile-time code is pure (kexhq/kex#878): a build must not
+            // depend on the shell it runs in. The variable is set, and still
+            // not read.
             setenv("KEX_CODEGEN_BUILD_TAG", "baked", 1);
             const std::string source =
                 "compiled do\n"
@@ -928,25 +928,17 @@ int main() {
             kex::Parser parser(lexer.tokenizeAll());
             auto program = parser.parseProgram();
             std::vector<kex::semantic::Diagnostic> diagnostics;
-            assertTrue(kex::compiled::expand(program, diagnostics), "expansion should succeed");
+            const bool expanded = kex::compiled::expand(program, diagnostics);
             unsetenv("KEX_CODEGEN_BUILD_TAG");
-            auto ext = stdlibExternal();
-            auto out = emitted(lowerChecked(program, "envtag", {.externals = &ext})).source;
-
-            // "baked" as a binary literal, and no ENV call left to make it.
-            const std::string baked = "#<98>(8,1,'integer',['unsigned'|['big']]),"
-                                      "#<97>(8,1,'integer',['unsigned'|['big']]),"
-                                      "#<107>(8,1,'integer',['unsigned'|['big']]),"
-                                      "#<101>(8,1,'integer',['unsigned'|['big']]),"
-                                      "#<100>(8,1,'integer',['unsigned'|['big']])";
+            assertTrue(!expanded, "expansion should fail");
+            assertEqual(diagnostics.size(), std::size_t{1}, "one diagnostic");
             assertTrue(
-                out.find(baked) != std::string::npos, "the environment value should be inlined");
-            assertEqual(
-                countOccurrences(out, "'BUILD_TAG'"), std::size_t{0},
-                "the constant leaves no definition behind");
-            assertEqual(
-                countOccurrences(out, "Env"), std::size_t{0},
-                "no ENV read should survive to runtime");
+                diagnostics.front().code == kex::diag::Code::CompileTimeEffect,
+                "the diagnostic should be KEXEC-0060: " + diagnostics.front().message);
+            assertEqual(diagnostics.front().location.line, 2, "placed on the ENV.get line");
+            assertTrue(
+                diagnostics.front().message.find("Env.") != std::string::npos,
+                "the message names the built-in: " + diagnostics.front().message);
         });
     });
 

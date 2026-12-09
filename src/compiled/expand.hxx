@@ -167,16 +167,8 @@ public:
     }
     // The innermost live recorder, or null.
     static auto current() -> DependencyRecorder*;
-    // Whether what it recorded reached outside the program (the clock, the
-    // environment) while it was live: then its files do not say all a result
-    // was made from.
-    auto reachedOutside() const -> bool {
-        return m_reachedOutside;
-    }
 
 private:
-    friend auto noteReachedOutside() -> void;
-    bool m_reachedOutside = false;
     friend auto noteDependency(const std::string& path) -> void;
     friend auto noteDependencies(const std::set<std::string>& paths) -> void;
     std::set<std::string> m_files;
@@ -192,17 +184,11 @@ auto recordingDependencies() -> bool;
 // it), or "-" while it does not exist. Equal stamps, same file.
 auto fileStamp(const std::string& path) -> std::string;
 
-// Whether any compile-time evaluation in this process reached outside the
-// program (interpreter::Evaluator::touchedOutside): what this build made
-// then depends on more than its files, and is not kept for the next one.
 // Where a new file could take the name of a module read from one of
 // `files`: the same path under every other root, and the file of each module
 // it is nested in. A cache listing these sees a module taken over, as it
 // sees one changed.
 auto shadowsOf(const std::set<std::string>& files, const std::vector<std::string>& roots)
     -> std::set<std::string>;
-
-auto noteReachedOutside() -> void;
-auto reachedOutside() -> bool;
 
 } // namespace kex::compiled

@@ -70,20 +70,6 @@ auto setReuseCollapses(bool reuse) -> void {
 }
 
 namespace {
-bool anyReachedOutside = false;
-} // namespace
-
-auto noteReachedOutside() -> void {
-    anyReachedOutside = true;
-    for (auto* recorder = DependencyRecorder::current(); recorder; recorder = recorder->m_outer) {
-        recorder->m_reachedOutside = true;
-    }
-}
-auto reachedOutside() -> bool {
-    return anyReachedOutside;
-}
-
-namespace {
 thread_local DependencyRecorder* innermostRecorder = nullptr;
 } // namespace
 
@@ -3220,9 +3206,11 @@ auto collapseRoundKey(
 // was then. Kept are the VALUES the sandbox computed, not the literals they
 // became, and they are reified again on the way back in: a placeholder is an
 // index into the round's own candidates, and its expression is taken from
-// the program as it stands, with its own location. Only a round whose sandbox
-// never reached outside the program (Evaluator::touchedOutside) is kept, and
-// only values with a literal form; anything else is decided again each build.
+// the program as it stands, with its own location. Only values with a
+// literal form are kept; anything else is decided again each build.
+// Compile-time code cannot reach outside the program (it is refused:
+// interpreter::CompileTimeEffect), so the files a round lists are all it was
+// made from.
 
 // One round as an entry holds it.
 struct StoredRound {
@@ -4163,9 +4151,6 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             }
             layouts = evaluator->recordFieldOrder();
             typeModules = evaluator->typeModules();
-            if (evaluator->touchedOutside()) {
-                noteReachedOutside();
-            }
         } catch (const std::exception&) {
             // Collapse is an optimization: if the sandbox itself cannot run,
             // the program still compiles and builds its values at runtime.
@@ -4243,9 +4228,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             for (auto& path : shadowsOf(remembered.dependencies, roots)) {
                 remembered.dependencies.insert(std::move(path));
             }
-            // Kept for later builds only when nothing the sandbox ran so far
-            // reached outside the program.
-            if (store && !evaluator->touchedOutside()) {
+            if (store) {
                 if (const auto text = storedRoundText(
                         remembered.dependencies, keptValues, keptWhy, layouts, typeModules)) {
                     writeStoredRound(entry, *text);
@@ -4742,9 +4725,6 @@ auto expand(
             }
             clock.started();
             values = evaluator.evaluateConstants(program, names, options.timeout);
-            if (evaluator.touchedOutside()) {
-                noteReachedOutside();
-            }
             generated = evaluator.generatedDeclarations();
             layouts = evaluator.recordFieldOrder();
             typeModules = evaluator.typeModules();
@@ -4752,6 +4732,11 @@ auto expand(
             addError(
                 diagnostics, blame, diag::Code::CompileTimeEvaluationTimedOut,
                 {{"ms", std::to_string(options.timeout.count())}});
+            return false;
+        } catch (const interpreter::CompileTimeEffect& effect) {
+            addError(
+                diagnostics, effect.where().value_or(blame), diag::Code::CompileTimeEffect,
+                {{"call", effect.call()}});
             return false;
         } catch (const std::exception& crash) {
             addError(

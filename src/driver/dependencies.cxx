@@ -488,11 +488,7 @@ auto loadDependencies(
                     kex::compiled::DependencyRecorder recorder;
                     expanded =
                         kex::compiled::expand(*depProg, depExpandDiagnostics, depExpandOptions);
-                    // An expansion that reached outside the program depends on
-                    // more than the files it read.
-                    if (!recorder.reachedOutside()) {
-                        reads = recorder.files();
-                    }
+                    reads = recorder.files();
                 }
                 const auto expandSpent = std::chrono::steady_clock::now() - expandStart;
                 expandTime += expandSpent;
