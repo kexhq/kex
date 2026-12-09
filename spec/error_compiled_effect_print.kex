@@ -1,0 +1,10 @@
+# kex: check-only
+# Printing from compile-time code is refused (KEXEC-0060): it would print
+# during the build, not when the program runs.
+compiled do
+  let SAID = IO.printLine("printed at build time")
+end
+
+main do
+  IO.printLine("run")
+end

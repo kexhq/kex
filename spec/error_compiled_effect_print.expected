@@ -1,0 +1,5 @@
+spec/error_compiled_effect_print.kex:5:26: [KEXEC-0060]: Error, this call reaches outside the program (through `IO.printLine`), and compile-time code must be pure
+  |
+5 |   let SAID = IO.printLine("printed at build time")
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.

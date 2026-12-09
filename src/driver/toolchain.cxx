@@ -436,8 +436,9 @@ auto storeRunCache(
 // holds, the run starts from these modules at once; any one changed, and the
 // build runs as it would have.
 //
-// Not kept when a compile-time evaluation reached outside the program
-// (compiled::reachedOutside), nor when a file it read changed while it ran.
+// Not kept when a file it read changed while it ran. Compile-time code
+// cannot reach outside the program (interpreter::CompileTimeEffect), so its
+// files are all it depends on.
 
 // The process's own recorder, for the whole of a build that reuses
 // collapses (main): what the entry run cache lists.

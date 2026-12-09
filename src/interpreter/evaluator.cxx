@@ -95,32 +95,76 @@ auto Evaluator::defineIntrinsic(const std::string& name, const ValuePtr& value) 
     defineIntrinsic(name, function->native);
 }
 
+namespace {
+// Marks the evaluator as running compile-time code for as long as it lives,
+// restoring what was there before (a validator may run inside a collapse).
+struct CompileTimeScope {
+    explicit CompileTimeScope(bool& flag) : m_flag(flag), m_saved(flag) {
+        m_flag = true;
+    }
+    ~CompileTimeScope() {
+        m_flag = m_saved;
+    }
+    CompileTimeScope(const CompileTimeScope&) = delete;
+    auto operator=(const CompileTimeScope&) -> CompileTimeScope& = delete;
+
+private:
+    bool& m_flag;
+    bool m_saved;
+};
+
+auto compileTimeEffectMessage(const std::string& call) -> std::string {
+    return call + " reaches outside the program, and compile-time code must be pure";
+}
+} // namespace
+
+CompileTimeEffect::CompileTimeEffect(std::string call)
+    : ProgramError(compileTimeEffectMessage(call)), m_call(std::move(call)) {}
+
+CompileTimeEffect::CompileTimeEffect(std::string call, SourceLocation where)
+    : ProgramError(
+          std::string(where.file) + ":" + std::to_string(where.line) + ":" +
+          std::to_string(where.column) + ": " + compileTimeEffectMessage(call)),
+      m_call(std::move(call)),
+      m_where(where) {}
+
 // By category, the part of the name before its last `.`: the built-ins of these only
 // compute, and every other one may read or change something outside the
 // program (a file, a socket, the clock, the environment, the terminal). Named
 // the other way round, a category nobody listed was taken for pure: `File`,
 // `Directory` and the TCP, TLS and UDP sockets were, so a collapse that read
 // a file was kept and replayed after the file changed. Two of the pure
-// categories have one that reads a file.
+// categories have one that reads a file. A stream or feed only computes: one
+// that draws from outside the program was made by a built-in that does not.
+//
+// Compile-time code may call only the pure ones (CompileTimeEffect), so a
+// category missing here is a compile error there: list every one that only
+// computes.
 auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFunc {
     static const std::unordered_set<std::string> pure{
-        "AST",    "Atom",    "Binary",    "Bits",    "Char",   "Digest", "Float",
-        "Fun",    "inspect", "inspected", "Integer", "Json",   "Kex",    "List",
-        "Math",   "Mod",     "Namespace", "Number",  "Option", "Range",  "Regex",
-        "String", "Tuple",   "Type",      "URI",     "URL",
+        "AST",     "Atom",  "Binary", "Bits",   "Char",   "Digest", "Feed", "Float",     "Fun",
+        "Integer", "Json",  "Kex",    "List",   "Map",    "Math",   "Mod",  "Namespace", "Number",
+        "Option",  "Range", "Regex",  "Stream", "String", "Tuple",  "Type", "URI",       "URL",
+    };
+    // Built-ins without a category that only compute.
+    static const std::unordered_set<std::string> pureUncategorized{
+        "alpha?", "digit?", "inspect", "inspected", "letter?", "lower?", "space?", "upper?",
     };
     static const std::unordered_set<std::string> reads{"AST.parseFile", "Digest.fileSha"};
     const auto category = kex::mangle::scopeOf(name);
-    if (!fn || (pure.contains(category) && !reads.contains(name))) {
+    if (!fn || (category.empty() ? pureUncategorized.contains(name)
+                                 : pure.contains(category) && !reads.contains(name))) {
         return fn;
     }
     return [this, name, category, fn = std::move(fn)](std::vector<ValuePtr> args) -> ValuePtr {
+        if (m_compileTime) {
+            throw CompileTimeEffect(sourceName(name));
+        }
         if (m_sandbox && !sandboxAllows(category)) {
             throw SandboxViolation(
                 "Evaluator sandbox: " + sourceName(name) + " is not allowed (add :" + category +
                 " to EvaluatorOptions.allow)");
         }
-        m_touchedOutside = true;
         return fn(std::move(args));
     };
 }
@@ -220,6 +264,7 @@ auto Evaluator::evaluateFunction(
     const std::string& name,
     std::vector<ValuePtr> args,
     std::chrono::milliseconds timeout) -> ValuePtr {
+    const CompileTimeScope compileTime{m_compileTime};
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
         for (const auto& item : program.items) {
@@ -237,6 +282,7 @@ auto Evaluator::evaluateFunction(
 auto Evaluator::evaluateLoadedFunction(
     const std::string& name, std::vector<ValuePtr> args, std::chrono::milliseconds timeout)
     -> ValuePtr {
+    const CompileTimeScope compileTime{m_compileTime};
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
         // Process termination is meaningful at runtime but must become an
@@ -271,6 +317,7 @@ auto Evaluator::runCompileTime(
     const ast::Program* program,
     std::chrono::milliseconds timeout,
     const std::function<void()>& produce) -> void {
+    const CompileTimeScope compileTime{m_compileTime};
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
         auto blockedTermination = [](std::vector<ValuePtr>) -> ValuePtr {
@@ -1976,11 +2023,6 @@ auto Evaluator::execFunctionDef(
             if (!moduleScope.empty()) {
                 m_currentModule = moduleScope;
             }
-            for (const auto* candidateDef : m_functionDefs.at(regName)) {
-                if (candidateDef->isFoul) {
-                    m_touchedOutside = true;
-                }
-            }
             std::set<std::string> typedSignatures;
             for (const auto* candidateDef : m_functionDefs.at(regName)) {
                 for (const auto& candidateClause : candidateDef->clauses) {
@@ -3174,6 +3216,11 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
     // call the program wrote (locatedFault).
     try {
         return evalNode(expr);
+    } catch (const CompileTimeEffect& effect) {
+        if (!effect.where() && writtenCall(expr)) {
+            throw CompileTimeEffect(effect.call(), expr.location);
+        }
+        throw;
     } catch (const ProgramError& fault) {
         if (auto located = locatedFault(fault, expr)) {
             throw *located;
@@ -7457,8 +7504,25 @@ auto Evaluator::faultScope() const -> FaultScope {
 
 auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
     return !dynamic_cast<const SandboxViolation*>(&fault) &&
+           !dynamic_cast<const CompileTimeEffect*>(&fault) &&
            !dynamic_cast<const EvaluationTimeout*>(&fault) &&
            !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+auto Evaluator::writtenCall(const ast::Expr& expr) const -> bool {
+    const bool call = std::visit(
+        [this](const auto& node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, ast::FunctionCall>) {
+                return !testBuiltinCalled(node).has_value();
+            } else {
+                return std::is_same_v<T, ast::MethodCall> ||
+                       std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
+                       std::is_same_v<T, ast::UnaryOp>;
+            }
+        },
+        expr.kind);
+    return call && expr.location.line > 0 && !isStandardLibrarySource(expr.location.file);
 }
 
 RuntimeError::RuntimeError(const std::string& msg, SourceLocation loc)
@@ -7487,19 +7551,7 @@ auto Evaluator::locatedFault(const ProgramError& fault, const ast::Expr& expr) c
         runtime && runtime->located()) {
         return std::nullopt;
     }
-    const bool call = std::visit(
-        [this](const auto& node) {
-            using T = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, ast::FunctionCall>) {
-                return !testBuiltinCalled(node).has_value();
-            } else {
-                return std::is_same_v<T, ast::MethodCall> ||
-                       std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
-                       std::is_same_v<T, ast::UnaryOp>;
-            }
-        },
-        expr.kind);
-    if (!call || expr.location.line <= 0 || isStandardLibrarySource(expr.location.file)) {
+    if (!writtenCall(expr)) {
         return std::nullopt;
     }
     std::string_view message = fault.what();

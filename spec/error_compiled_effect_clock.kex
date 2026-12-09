@@ -1,0 +1,10 @@
+# kex: check-only
+# The clock is outside the program too (KEXEC-0060): a date read at compile
+# time would be the build's date, baked in.
+compiled do
+  let BUILT_ON = Date.today
+end
+
+main do
+  IO.printLine(BUILT_ON)
+end

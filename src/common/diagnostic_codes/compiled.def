@@ -58,4 +58,5 @@ KEX_DIAGNOSTIC(ValidatorTimedOut, "KEXEC-0056", "compile-time validator `{valida
 KEX_DIAGNOSTIC(ValidatorCrashed, "KEXEC-0057", "compile-time validator `{validator}` crashed: {error}")
 KEX_DIAGNOSTIC(TypeSpliceOutsideGeneration, "KEXEC-0058", "a type splice only works inside a declaration that a `compiled do` block generates")
 KEX_DIAGNOSTIC(TypeSpliceNotAType, "KEXEC-0059", "`{text}` is not a type: splice a type name (`Quantity.Length`) or a String that spells one")
+KEX_DIAGNOSTIC(CompileTimeEffect, "KEXEC-0060", "this call reaches outside the program (through `{call}`), and compile-time code must be pure")
 KEX_DIAGNOSTIC(TagValidatorWarning, "KEXWC-0001", "{message}")

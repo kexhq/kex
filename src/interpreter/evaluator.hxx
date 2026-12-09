@@ -96,6 +96,31 @@ public:
     using ProgramError::ProgramError;
 };
 
+// Compile-time code (a `compiled do` block, a collapse, a tag validator)
+// called a built-in that reaches outside the program: a file, the
+// environment, the clock, a process, the network or the terminal.
+// Compile-time code is pure (docs/compiled-eval.md, kexhq/kex#878), so the
+// call is refused before it runs. Like a sandbox limit, the code cannot
+// `rescue` it. It takes the place of the innermost call the program wrote
+// that it passes on the way out (Evaluator::eval).
+class CompileTimeEffect : public ProgramError {
+public:
+    explicit CompileTimeEffect(std::string call);
+    CompileTimeEffect(std::string call, SourceLocation where);
+    // The built-in refused, as the program names it (`FS.File.write`).
+    auto call() const -> const std::string& {
+        return m_call;
+    }
+    // The call in the program that led to it, once known.
+    auto where() const -> const std::optional<SourceLocation>& {
+        return m_where;
+    }
+
+private:
+    std::string m_call;
+    std::optional<SourceLocation> m_where;
+};
+
 // A process ending itself (`Process.exit(self, reason)`, or a termination
 // refused during compile-time evaluation). BEAM's `exit`, which `rescue` does
 // not take, so neither does the walker.
@@ -267,14 +292,6 @@ public:
         const std::vector<ExpressionRequest>& requests,
         std::chrono::milliseconds timeout,
         std::vector<std::string>* reasons = nullptr) -> std::vector<ValuePtr>;
-    // Whether anything this evaluator ran reached outside the program: a
-    // `foul` function, or a built-in that reads or changes files, the
-    // environment, the clock, processes or the network. When nothing did,
-    // what it computed depends on its sources alone, and a build may keep
-    // it for the next one (compiled::setReuseCollapses).
-    auto touchedOutside() const -> bool {
-        return m_touchedOutside;
-    }
     // More requests against the program an earlier evaluateExpressions on
     // this evaluator loaded, without loading it again: what a collapse's
     // second round asks, of a program the first round already ran.
@@ -514,6 +531,9 @@ private:
     // is a call the program wrote (not the stdlib): nothing otherwise.
     auto locatedFault(const ProgramError& fault, const ast::Expr& expr) const
         -> std::optional<RuntimeError>;
+    // Whether `expr` is a call the program wrote, in its own source rather
+    // than the stdlib's: what a fault or a CompileTimeEffect is placed at.
+    auto writtenCall(const ast::Expr& expr) const -> bool;
     // The rescued fault's reason, with the scopes the fault unwound past put
     // back as they were where it was rescued.
     auto rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr;
@@ -543,7 +563,8 @@ private:
     // `info.supports?(:f)`: whether `f` is none of the module's unsupported.
     static auto moduleSupports(const ValuePtr& info, const std::string& name) -> ValuePtr;
     std::unordered_map<std::string, std::string> m_unavailableIntrinsics;
-    // `fn`, noting in m_touchedOutside whenever it runs if `name` is a
+    // `fn`, refused in compile-time code (CompileTimeEffect) and by an
+    // `Evaluator.run` sandbox that does not allow it when `name` is a
     // built-in that reaches outside the program.
     auto watchOutside(const std::string& name, NativeFunc fn) -> NativeFunc;
     // Throws unless setMocksAllowed(true) — the runtime half of "Mock.* is
@@ -915,8 +936,9 @@ private:
     // exactly the place a dependency must not be able to install a mock.
     bool m_mocksAllowed = false;
 
-    // See touchedOutside.
-    bool m_touchedOutside = false;
+    // While compile-time code runs (runCompileTime, evaluateFunction): a
+    // built-in that reaches outside the program is refused (watchOutside).
+    bool m_compileTime = false;
 
     bool m_mockIO = false;
     std::string m_mockIOOutput;

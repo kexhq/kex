@@ -1,0 +1,5 @@
+spec/error_compiled_effect_file.kex:7:16: [KEXEC-0060]: Error, this call reaches outside the program (through `File.write`), and compile-time code must be pure
+  |
+7 |   FS.File.write("compiled_effect_file.txt", text)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.

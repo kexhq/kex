@@ -70,9 +70,10 @@ The `compiled` block runs at compile time before type-checking:
 Step 2's hoist is what makes step 3 true: the type checker walks past a
 `compiled` block, so before it existed nothing inside one was ever checked.
 
-`ENV.get` is the one permitted compile-time effect, and it works: the variable
-is read while compiling and the value inlined, leaving no `ENV` reference in the
-emitted module. Note the spelling — the module is `ENV`, not `Env`.
+Compile-time code is pure, with no exceptions: a call that reaches outside
+the program (the environment, a file, the clock, the terminal, a process, the
+network) is refused before it runs, with KEXEC-0060 at the call. The same
+source and compiler build the same program, whatever shell runs them.
 
 ## Compiler Implementation
 

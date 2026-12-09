@@ -201,7 +201,20 @@ At compile time, the router knows all routes statically. `.compile()` produces a
 
 ### Purity
 
-Code inside `compiled do...end` must be pure (no IO, no process spawning, no mutable global state). The only permitted side effect is `ENV.get()` for reading environment variables at compile time.
+Code inside `compiled do...end` must be pure, and the compiler enforces it. A call to a built-in that reaches outside the program is refused before it runs: reading the environment (`ENV.get`), reading or writing a file, the clock (`Date.today`, `Time.now`), printing, processes, the network. It is a compile error, KEXEC-0060, placed at the call in the program that reaches outside, in the block itself or in a function it calls:
+
+```
+app.kex:2:26: [KEXEC-0060]: Error, this call reaches outside the program (through `Env.getWithDefault`), and compile-time code must be pure
+  |
+2 |   let BUILD_TAG = ENV.get("BUILD_TAG", "dev")
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+This holds for a function the block calls, `foul` or not, and the code cannot `rescue` it. There is no exception for the environment: a build that read it would depend on an input nobody declared, so the same source and compiler could build different programs. A setting meant for the build is an explicit build input instead (kexhq/kex#1059).
+
+A builder chain the compiler collapses on its own (below) follows the same rule, without an error: a chain that would reach outside the program is not collapsed, and runs when the program does. `--collapse-report` says so.
+
+Tagged-literal validators, which also run while compiling, follow the same rule.
 
 ### Totality
 
@@ -219,7 +232,7 @@ If compile-time evaluation fails (type mismatch, assertion, step limit), the err
 
 A build (`kex --compile`, `--check`, running a file) keeps what each collapse evaluated in the cache (`$KEX_CACHE`, else `$XDG_CACHE_HOME/kex`, else `~/.cache/kex`; `KEX_CACHE=off` turns it off), and the next build reuses it instead of evaluating again. An entry holds the evaluated values, reified again on the way back in, and lists every file it was made from: the file itself, templates it embeds, the modules whose constants it uses, and every module the evaluation loaded, with theirs. Any of them changing, or the compiler or the standard library changing, makes the next build evaluate again.
 
-An evaluation that reached outside the program — a `foul` function, or a built-in that reads the environment, files, the clock, processes or the network, such as `ENV.get()` — is never kept, so it runs again on every build. The REPL and the language server keep nothing between runs.
+Since compile-time code cannot reach outside the program (Purity, above), those files are all an evaluation depends on, and every result can be kept. The REPL and the language server keep nothing between runs.
 
 ## Relationship to Existing `compiled` Features
 

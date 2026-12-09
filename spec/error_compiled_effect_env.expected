@@ -1,0 +1,5 @@
+spec/error_compiled_effect_env.kex:6:26: [KEXEC-0060]: Error, this call reaches outside the program (through `Env.getWithDefault`), and compile-time code must be pure
+  |
+6 |   let BUILD_TAG = ENV.get("KEX_SPEC_BUILD_TAG", "dev")
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.
