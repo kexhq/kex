@@ -1053,11 +1053,12 @@ private:
     // in: TimeUnit)`), or null for any other parameter.
     auto namesKnownType(const std::string& name) const -> bool;
     auto typeSelectorParameter(const ast::Param& param) -> TypePtr;
-    // A `rescue` block's arms, each in its own scope; `onArm` gets the type of
-    // every arm that does not leave the enclosing function.
+    // A `rescue` block's arms, each in its own scope; `onArm` gets the type and
+    // the value of every arm that does not leave the enclosing function. A
+    // `rescue return x` leaves it: `x` is one of the clause's `return`s.
     auto checkRescue(
-        const ast::RescueBlock& rescue, const std::function<void(const TypePtr&)>& onArm = {})
-        -> void;
+        const ast::RescueBlock& rescue,
+        const std::function<void(const TypePtr&, const ast::Expr&)>& onArm = {}) -> void;
     // Whether `trait`'s functions answer here: an opt-in module's trait
     // (`Blankable.Blankable`) only where that module is in scope.
     auto traitInReach(const std::string& trait) const -> bool;

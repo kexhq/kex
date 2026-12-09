@@ -48,6 +48,8 @@ KEX_DIAGNOSTIC(TryMixedFailuresUndeclared, "KEXET-0141", "`.try` can fail, and `
 KEX_DIAGNOSTIC(TryReturnsUndeclared, "KEXET-0142", "`.try` can fail, and `{name}` declares no result and `return`s: declare it, as `{type}?` or `{type} or! E`, or handle the failure with `trying` or a `rescue`")
 KEX_DIAGNOSTIC(TryFailureNotHeld, "KEXET-0143", "`.try` can fail, and `{name}` returns {type}, which cannot hold the failure: return a Result or an Optional, or handle it with `trying` or a `rescue`")
 KEX_DIAGNOSTIC(TryFailureNotHeldBlock, "KEXET-0144", "`.try` can fail, and this block returns {type}, which cannot hold the failure: return a Result or an Optional, or handle it with `trying` or a `rescue`")
+KEX_DIAGNOSTIC(TryFailureOtherKind, "KEXET-0561", "`.try` on {operand} fails with {failure}, and `{name}` returns {type}, which cannot hold it: convert it first, or handle it with `trying` or a `rescue`")
+KEX_DIAGNOSTIC(TryFailureOtherKindBlock, "KEXET-0562", "`.try` on {operand} fails with {failure}, and this block returns {type}, which cannot hold it: convert it first, or handle it with `trying` or a `rescue`")
 KEX_DIAGNOSTIC(UnknownType, "KEXET-0145", "unknown type `{name}`")
 KEX_DIAGNOSTIC(UndefinedName, "KEXET-0146", "undefined name: `{name}`")
 KEX_DIAGNOSTIC(UndefinedNameHint, "KEXET-0147", "undefined name: `{name}`, did you mean `{hint}`?")

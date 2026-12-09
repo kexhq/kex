@@ -22,7 +22,7 @@ end
 # each arity: `open` with a block is a member of its own (#793).
 make FakeFiles, implement: FS.File do
   foul read(path) = Ok(@canned)
-  foul readBytes(path) = Ok(@canned.to(Binary).try)
+  foul readBytes(path) = @canned.to(Binary).to(Result) { ReadFailed(path, PermissionDenied) }
   foul open(path, mode) = Error(OpenFailed(path, PermissionDenied))
   foul open(path, mode, block) = Error(OpenFailed(path, PermissionDenied))
   foul write(path, content) = Error(WriteFailed(path, PermissionDenied))

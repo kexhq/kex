@@ -73,7 +73,7 @@ foul remove(context: Context, name: String) -> String or! String do
     None => return Error("no local override for `${name}`")
     Just(value) => value
   end
-  let entries = Tey.Manifest.readLocal(FS.File.read(override.overrideFile).try).try
+  let entries = Tey.Manifest.readLocal(FS.File.read(override.overrideFile).mapError { |error| error.message }.try).try
   let remaining = entries.filter { |entry| entry.localName != name }
   let text = remaining.map do |entry|
     "local(${JSON.stringify(entry.localName)}, path: ${JSON.stringify(entry.localPath)})"
@@ -120,7 +120,7 @@ private do
   foul overridesOf(entries: [Tey.Manifest.LocalOverride], root: String,
                    file: String) -> [Override] or! String do
     return Ok([]) if entries.empty?
-    let entry = entries.first.try
+    let [entry | _] = entries
     let absolute = Tey.Local.absolute(entry.localPath, root)
     let manifest = Tey.Local.validatePackage(entry.localName, absolute).try
     let rest = Tey.Local.overridesOf(entries.drop(1), root, file).try
@@ -131,7 +131,7 @@ private do
   foul loadRoots(roots: [String], workspaceRoot: String,
                  seen: [String]) -> [Override] or! String do
     return Ok([]) if roots.empty?
-    let root = roots.first.try
+    let [root | _] = roots
     let file = FS.Path.join(root, "package.local.kex")
     let here = match FS.File.read(file) do
       Error(_) => []
@@ -149,7 +149,7 @@ private do
       seen.contains?(override.overrideName)
     end
     if !duplicates.empty?
-      let duplicate = duplicates.first.try
+      let [duplicate | _] = duplicates
       return Error("local override `${duplicate.overrideName}` is declared in more than one scope")
     end
     let names = [...seen, ...here.map { |override| override.overrideName }]

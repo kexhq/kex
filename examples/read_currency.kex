@@ -39,11 +39,8 @@ module Money do
       Ok(amount) => Error(NoCurrency(amount))
       Error(NumberParseError.Trailing(value, rest)) => do
         let rem = rest.trim
-        let curr = Currency.fromCode(rem)
-
-        return Error(UnsupportedCurrency(rem)) if curr.blank?
-
-        return Ok(Money { value, currency: curr.try.code })
+        let curr = Currency.fromCode(rem).to(Result) { UnsupportedCurrency(rem) }.try
+        return Ok(Money { value, currency: curr.code })
       end
       Error(_) => Error(NoAmount(text))
     end

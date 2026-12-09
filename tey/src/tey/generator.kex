@@ -32,7 +32,7 @@ end
 foul apply(operations: [Operation], workspaceRoot: String,
            force?: Bool) -> Void or! String do
   return Ok(()) if operations.empty?
-  let operation = operations.first.try
+  let [operation | _] = operations
   match operation do
     WriteFile(path, content) => do
       let target = Tey.Generator.safePath(workspaceRoot, path).try
@@ -81,7 +81,7 @@ end
 private do
   let decodeOperations(values: [Any], decoded: [Operation]) -> [Operation] or! String do
     return Ok(decoded) if values.empty?
-    let item = values.first.try
+    let [item | _] = values
     return Error("generator operation must be an object") if Kex.Intrinsic.Kex.kind(item) != :map
     let value = JSON.fields(item).or({})
     let kind = "${value["kind"].or("")}"

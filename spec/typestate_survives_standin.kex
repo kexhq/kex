@@ -23,6 +23,7 @@ end
 foul readFromWriter(path: String) -> Result<String, ReadError> do
   let writer = FS.File.open(path, FS.Write).try
   return writer.read
+rescue return Ok("")
 end
 
 main do

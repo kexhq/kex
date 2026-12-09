@@ -7787,13 +7787,31 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                      {"variable", m_rigidVars.at(*produced)}});
             }
         }
+        // A clause's `rescue` answers the call as its body would have: each
+        // arm's value is the result, and `rescue return x` is one of its
+        // `return`s, so both are held to the declared result (kexhq/kex#876).
+        if (clause.rescue) {
+            checkRescue(*clause.rescue, [&](const TypePtr& arm, const ast::Expr& value) {
+                if (!effectiveReturnType || containsOpenType(effectiveReturnType)) {
+                    return;
+                }
+                const auto actual = resolve(arm);
+                if (isUndetermined(actual) || std::holds_alternative<NeverType>(actual->kind) ||
+                    containsOpenType(actual) || argMatchesParam(actual, effectiveReturnType) ||
+                    literalCoercesTo(value, effectiveReturnType)) {
+                    return;
+                }
+                error(
+                    diag::Code::ReturnsOtherTypeHere, value.location,
+                    {{"name", def.name},
+                     {"expected", typeToString(effectiveReturnType)},
+                     {"actual", typeToString(actual)}});
+            });
+        }
         m_rigidVars = outerRigid;
         m_clauseTries = outerTries;
         m_clauseReturns = outerReturns;
         m_clauseTriesDepth = outerTriesDepth;
-        if (clause.rescue) {
-            checkRescue(*clause.rescue);
-        }
         m_inCastSlot = previousCastSlot;
         m_currentSlot = previousSlot;
         m_currentSlotReplies = previousSlotReplies;
@@ -7907,7 +7925,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         if (effectiveReturnType &&
             (!containsOpenType(effectiveReturnType) || primitiveNumberResult)) {
             for (const auto& [returned, type] : clauseReturns) {
-                const auto* value = std::get<ast::ReturnExpr>(returned->kind).value.get();
+                // A `return x`, or the `x` of a `rescue return x`.
+                const auto* asReturn = std::get_if<ast::ReturnExpr>(&returned->kind);
+                const auto* value = asReturn ? asReturn->value.get() : returned;
                 if (const auto* guarded =
                         value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
                     value = guarded->expr.get();
@@ -10945,12 +10965,80 @@ auto TypeChecker::inferredFailingResult(
 // A failed `.try` leaves its body with the failure as the result. A declared
 // result that is no Result and no Optional has nowhere to put it: a caller
 // would get an `Error` where a `User` was promised.
+//
+// One that is a Result or an Optional holds only its own kind of failure:
+// an Optional's `.try` fails with `None`, which no Result can be, and a
+// Result's with `Error(e)`, which no Optional can be, and whose `e` the
+// declared error type must take. Nothing converts one into the other
+// (kexhq/kex#875, kexhq/kex#1012).
+namespace {
+enum class FailureKind { Undetermined, Optional, Result, Neither };
+
+auto failureKind(const TypePtr& type) -> FailureKind {
+    if (isUndetermined(type)) {
+        return FailureKind::Undetermined;
+    }
+    if (std::holds_alternative<OptionalType>(type->kind)) {
+        return FailureKind::Optional;
+    }
+    if (const auto* named = std::get_if<NamedType>(&type->kind)) {
+        if (named->name == names::kOptionalType) {
+            return FailureKind::Optional;
+        }
+        if (named->name == names::kResultType) {
+            return FailureKind::Result;
+        }
+    }
+    return FailureKind::Neither;
+}
+
+// A Result's error type, or null when it is not written down.
+auto resultErrorType(const TypePtr& type) -> TypePtr {
+    const auto* named = std::get_if<NamedType>(&type->kind);
+    return named && named->typeArgs.size() > 1 ? named->typeArgs[1] : nullptr;
+}
+} // namespace
+
 auto TypeChecker::refuseUnheldTries(
     const std::string& who,
     const TypePtr& declared,
     const std::vector<std::pair<SourceLocation, TypePtr>>& tries) -> void {
     const auto promised = resolve(declared);
     if (holdsFailure(promised)) {
+        const auto held = failureKind(promised);
+        for (const auto& [at, operand] : tries) {
+            const auto tried = resolve(operand);
+            const auto kind = failureKind(tried);
+            std::string failure;
+            if (held == FailureKind::Result && kind == FailureKind::Optional) {
+                failure = "`None`";
+            } else if (held == FailureKind::Optional && kind == FailureKind::Result) {
+                const auto errorType = resultErrorType(tried);
+                failure = "`Error(" + (errorType ? typeToString(resolve(errorType)) : "_") + ")`";
+            } else if (held == FailureKind::Result && kind == FailureKind::Result) {
+                const auto errorType = resultErrorType(tried);
+                const auto heldError = resultErrorType(promised);
+                if (!errorType || !heldError || isUndetermined(resolve(errorType)) ||
+                    isUndetermined(resolve(heldError)) ||
+                    argMatchesParam(resolve(errorType), resolve(heldError))) {
+                    continue;
+                }
+                failure = "`Error(" + typeToString(resolve(errorType)) + ")`";
+            } else {
+                continue;
+            }
+            const diag::Args fields{
+                {"operand", typeToString(tried)},
+                {"failure", failure},
+                {"type", typeToString(promised)}};
+            if (who.empty()) {
+                error(diag::Code::TryFailureOtherKindBlock, at, fields);
+            } else {
+                auto named = fields;
+                named.emplace_back("name", who);
+                error(diag::Code::TryFailureOtherKind, at, named);
+            }
+        }
         return;
     }
     for (const auto& [at, _] : tries) {

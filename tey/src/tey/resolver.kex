@@ -170,9 +170,9 @@ let chooseFromTags(name: String, tags: [String],
   )
   match versions.first do
     None => return Error("no tag of ${name} satisfies `${requested}`")
-    Just(version) => return Ok(matching.find do |tag|
+    Just(version) => return matching.find do |tag|
       Tey.Semver.versionOf(tag) == version
-    end.try)
+    end.to(Result, "no tag of ${name} satisfies `${requested}`")
   end
 end
 
@@ -201,7 +201,7 @@ private do
   foul uniqueDependencies(entries: [Tey.Lockfile.Dependency],
                           found: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
     return Ok(found) if entries.empty?
-    let entry = entries.first.try
+    let [entry | _] = entries
     match found.find { |existing| existing.name == entry.name } do
       None => return Tey.Resolver.uniqueDependencies(entries.drop(1),
                                                       [...found, entry])
@@ -266,7 +266,7 @@ private do
 
   foul resolvePathDependencies(members: [Member]) -> [Tey.Lockfile.Dependency] or! String do
     return Ok([]) if members.empty?
-    let member = members.first.try
+    let [member | _] = members
     let paths = member.memberManifest.manifestDependencies.filter do |dependency|
       match dependency.manifestSource do
         PathSource(_) => true
@@ -281,7 +281,7 @@ private do
   foul resolvePaths(dependencies: [Tey.Manifest.Dependency],
                     declaringRoot: String) -> [Tey.Lockfile.Dependency] or! String do
     return Ok([]) if dependencies.empty?
-    let dependency = dependencies.first.try
+    let [dependency | _] = dependencies
     let path = match dependency.manifestSource do
       PathSource(value) => value
       _ => return Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot)
@@ -296,7 +296,7 @@ private do
     else
       FS.Path.join(declaringRoot, path)
     end
-    let manifestText = FS.File.read(FS.Path.join(sourceRoot, "package.kex")).try
+    let manifestText = FS.File.read(FS.Path.join(sourceRoot, "package.kex")).mapError { |error| error.message }.try
     let manifest = Tey.Manifest.read(manifestText).try
     let childPaths = manifest.manifestDependencies.filter do |child|
       match child.manifestSource do PathSource(_) => true _ => false end
@@ -376,7 +376,7 @@ private do
 
     loop do
       break if queue.empty?
-      let (dependency, requiredBy) = queue.first.try
+      let [(dependency, requiredBy) | _] = queue
       queue = queue.drop(1)
       let name = dependency.manifestName
 
@@ -542,7 +542,8 @@ private do
     end
     return Error("Git repository has no package named `${packageName}`; declare subdir:") if matches.empty?
     return Error("Git repository has more than one package named `${packageName}`; declare subdir:") if matches.count > 1
-    return Ok(FS.Path.relativeTo(matches.first.try, root))
+    let [found | _] = matches
+    return Ok(FS.Path.relativeTo(found, root))
   end
 
   foul packageDirectories(root: String, directory: String) -> [String] do

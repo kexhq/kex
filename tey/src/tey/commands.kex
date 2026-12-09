@@ -148,7 +148,7 @@ end
 
 foul fetchAll(dependencies: [Tey.Lockfile.Dependency]) -> Void or! String do
   return Ok(()) if dependencies.empty?
-  let dependency = dependencies.first.try
+  let [dependency | _] = dependencies
   let path = Tey.Cache.fetch(dependency).try
   Tey.Cache.verify(dependency).try
   IO.printLine("${Console.GREEN}Installed${Console.RESET} ${Tey.Lockfile.dependencyName(dependency)} ${Console.DIM}at ${path}${Console.RESET}")
@@ -355,7 +355,7 @@ end
 # +--package+ names, or else the one the path is inside.
 foul programMember(context: Context, packageName: String) -> Member or! String do
   if packageName != ""
-    return Ok(Tey.Workspace.select(context, packageName, false).try.first.try)
+    return Tey.Workspace.select(context, packageName, false).try.first.to(Result, "no workspace package named `${packageName}`")
   end
   let withTargets = context.members.filter do |member|
     let package: ManifestPackage = member.memberManifest
@@ -574,7 +574,8 @@ end
 
 let validateUpdateName(members: [Member], name: String) -> Void or! String do
   return Error("workspace has no direct dependency named `${name}`") if members.empty?
-  let manifest: ManifestPackage = members.first.try.memberManifest
+  let [member | _] = members
+  let manifest: ManifestPackage = member.memberManifest
   return Ok(()) if manifest.manifestDependencies.any? do |dependency|
     dependency.manifestName == name
   end
@@ -1248,7 +1249,7 @@ private do
   foul selectedMember(packageName: String) -> Member or! String do
     let context = Tey.Workspace.discover(FS.Directory.current).try
     if packageName != ""
-      return Ok(Tey.Workspace.select(context, packageName, false).try.first.try)
+      return Tey.Workspace.select(context, packageName, false).try.first.to(Result, "no workspace package named `${packageName}`")
     end
     match context.currentMember do
       Just(member) => return Ok(member)
@@ -1465,7 +1466,7 @@ private do
   # than failing on the first plugin as a silent "no".
   foul requestApprovals(bindings: [Binding], approvals: {String: String}) -> {String: String} or! String do
     return Ok(approvals) if bindings.empty?
-    let binding = bindings.first.try
+    let [binding | _] = bindings
     IO.print("Approve plugin `${binding.approvalKey}` with resources ${Tey.Commands.resourcesText(binding)}? [y/N] ")
     let answer = match IO.readLine do
       Ok(Just(line)) => line.trim.lowerCase
@@ -1503,7 +1504,7 @@ private do
   foul bindMemberPlugins(members: [Member], root: Member?, context: Context,
                          state: LockState) -> [Binding] or! String do
     return Ok([]) if members.empty?
-    let member = members.first.try
+    let [member | _] = members
     let isRoot = match root do
       Just(value) => value.memberRoot == member.memberRoot
       None => false
@@ -1533,7 +1534,7 @@ private do
   foul pluginsForNames(names: [String], context: Context,
                        state: LockState) -> [Plugin] or! String do
     return Ok([]) if names.empty?
-    let name = names.first.try
+    let [name | _] = names
     let member = context.members.find do |candidate|
       let manifest: ManifestPackage = candidate.memberManifest
       manifest.name == name
@@ -1545,7 +1546,7 @@ private do
           None => return Error("direct plugin dependency `${name}` is absent from tey.lock")
           Just(value) => value
         end
-        let text = FS.File.read(FS.Path.join(Tey.Cache.packagePath(dependency), "package.kex")).try
+        let text = FS.File.read(FS.Path.join(Tey.Cache.packagePath(dependency), "package.kex")).mapError { |error| error.message }.try
         Tey.Manifest.read(text).try
       end
     end
@@ -2039,7 +2040,7 @@ private do
   foul pluginRootAmong(dependencies: [Tey.Lockfile.Dependency], overrides: [Tey.Local.Override],
                        context: Context, namespace: String) -> String or! String do
     return Error("no locked dependency provides plugin `${namespace}`") if dependencies.empty?
-    let dependency = dependencies.first.try
+    let [dependency | _] = dependencies
     let local = overrides.find { |override| override.overrideName == dependency.name }
     let root = match local do
       Just(override) => override.overridePath

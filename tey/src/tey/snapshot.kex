@@ -110,7 +110,7 @@ private do
         return Ok("${relative}\nlink\n${result.stdout.trim}")
       end
       _ => do
-        let bytes = FS.File.readBytes(path).try
+        let bytes = FS.File.readBytes(path).mapError { |error| error.message }.try
         return Ok("${relative}\nfile\n${Digest.sha256(bytes)}")
       end
     end
@@ -282,7 +282,7 @@ private do
 
   foul validateLinkTargets(links: [String], canonicalRoot: String) -> Void or! String do
     return Ok(()) if links.empty?
-    let link = links.first.try
+    let [link | _] = links
     let target = match Process.run("realpath", ["--", link]) do
       Ok(result) => if result.exitCode == 0
         result.stdout.trim

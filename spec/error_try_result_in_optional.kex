@@ -1,0 +1,13 @@
+# kex: check-only
+# A Result's `.try` fails with `Error(e)`, which a function returning an
+# Optional cannot hold (KEXET-0561, kexhq/kex#1012). Nothing turns an `Error`
+# into `None` on its own: `.to(Optional)` does it on purpose, or a `rescue`
+# does.
+let parsed(text: String) -> Integer? do
+  let n = Integer.parse(text).try
+  Just(n * 2)
+end
+
+main do
+  IO.inspect(parsed("x"))
+end

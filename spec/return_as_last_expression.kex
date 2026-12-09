@@ -3,12 +3,12 @@
 # `n` (kexhq/kex#774). Both are accepted, and answer alike.
 
 let viaReturn(text: String) -> Integer? do
-  let n = Integer.parse(text).try
+  let n = Integer.parse(text).to(Optional).try
   return n
 end
 
 let viaLast(text: String) -> Integer? do
-  let n = Integer.parse(text).try
+  let n = Integer.parse(text).to(Optional).try
   n
 end
 

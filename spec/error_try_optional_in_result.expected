@@ -1,0 +1,4 @@
+spec/error_try_optional_in_result.kex:7:23: [KEXET-0561]: Error, `.try` on Integer? fails with `None`, and `head` returns Result<Integer, String>, which cannot hold it: convert it first, or handle it with `trying` or a `rescue`
+  |
+7 |   let x = xs.first.try
+  |           ^^^^^^^^^^^^

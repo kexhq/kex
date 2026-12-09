@@ -1,0 +1,13 @@
+# kex: check-only
+# An Optional's `.try` fails with `None`, which a function returning a
+# Result cannot hold (KEXET-0561, kexhq/kex#875): the caller would get a
+# `None` where a Result was promised. Convert it first, with `.to(Result, e)`,
+# or handle it with a `rescue`.
+let head(xs: [Integer]) -> Integer or! String do
+  let x = xs.first.try
+  Ok(x)
+end
+
+main do
+  IO.inspect(head([]))
+end
