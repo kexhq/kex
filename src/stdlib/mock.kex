@@ -401,7 +401,7 @@ module Mock do
       None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul readBytes(path) = match this.cannedRead(path) do
-      Just(content) => Ok(content.to(Binary).try)
+      Just(content) => content.to(Binary).to(Result) { FS.ReadFailed(path, FS.NotFound) }
       None => Error(FS.ReadFailed(path, FS.NotFound))
     end
     foul readLines(path) = match this.cannedRead(path) do

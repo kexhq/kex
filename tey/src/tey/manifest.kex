@@ -341,7 +341,10 @@ let read(text: String) -> ManifestPackage or! String do
       end
     end
   end
-  return Error(failures.first.try) if !failures.empty?
+  if !failures.empty?
+    let [failure | _] = failures
+    return Error(failure)
+  end
   return Error("package.kex must declare package \"name\"") if name == ""
   Ok(ManifestPackage { name: name, version: version, description: description, license: license,
                      packageKexRequirement: kexRequirement,
@@ -512,7 +515,8 @@ private do
                     capabilities: [PluginCapability], commands: [PluginOperation],
                     generators: [PluginOperation]) -> ([PluginCapability], [PluginOperation], [PluginOperation]) or! String do
     return Ok((capabilities, commands, generators)) if expressions.empty?
-    let declaration = match Tey.Manifest.call(expressions.first.try) do
+    let [expression | _] = expressions
+    let declaration = match Tey.Manifest.call(expression) do
       Just(value) => value
       None => return Error("unknown plugin declaration in `${namespace}`")
     end
@@ -582,7 +586,8 @@ private do
 
   let capabilitiesFrom(expressions: [Expression]) -> [PluginCapability] or! String do
     return Ok([]) if expressions.empty?
-    let first = Tey.Manifest.capabilityFrom(expressions.first.try).try
+    let [expression | _] = expressions
+    let first = Tey.Manifest.capabilityFrom(expression).try
     let rest = Tey.Manifest.capabilitiesFrom(expressions.drop(1)).try
     return Ok([first, ...rest])
   end
@@ -616,7 +621,8 @@ private do
   let optionsFrom(expressions: [Expression], kind: String, operationName: String,
                   options: [PluginOption]) -> [PluginOption] or! String do
     return Ok(options) if expressions.empty?
-    let call = match Tey.Manifest.call(expressions.first.try) do
+    let [expression | _] = expressions
+    let call = match Tey.Manifest.call(expression) do
       Just(value) => value
       None => return Error("plugin ${kind} `${operationName}` may only declare options")
     end

@@ -74,6 +74,11 @@ end
   goes the other way.
 - `.try` works on optionals and results alike, inside a function that can
   itself fail or that ends in a `rescue`, in a `make` block as anywhere else.
+  Without a `rescue`, the failure leaves the function as it is, so the
+  function must answer that kind: an optional's `None` needs a `T?` result, and
+  a result's `Error(e)` a `T or! E` whose `E` takes `e`. Nothing converts on its
+  own: `opt.to(Result) { error }` and `result.mapError { |e| ... }` do it on
+  purpose.
 - `result.map { |x| ... }` changes a success and passes a failure on;
   `result.into { |x| ... }` runs another step that can fail. Both exist on
   optionals too. `&.` shortens them: `stock.take("tea", 1).into(&.take("mug", 1))`.

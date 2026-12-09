@@ -1,0 +1,4 @@
+spec/error_try_result_in_optional.kex:7:34: [KEXET-0561]: Error, `.try` on Result<Integer, NumberParseError.NumberParseError<Integer>> fails with `Error(NumberParseError.NumberParseError<Integer>)`, and `parsed` returns Integer?, which cannot hold it: convert it first, or handle it with `trying` or a `rescue`
+  |
+7 |   let n = Integer.parse(text).try
+  |           ^^^^^^^^^^^^^^^^^^^^^^^

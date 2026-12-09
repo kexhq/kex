@@ -1,0 +1,12 @@
+spec/error_rescue_return_type.kex:8:17: [KEXET-0124]: Error, `inTrying` declared to return String but returns Integer here
+  |
+8 |   rescue return -1
+  |                 ^^
+spec/error_rescue_return_type.kex:16:15: [KEXET-0124]: Error, `onFunction` declared to return String but returns Integer here
+   |
+16 | rescue return -1
+   |               ^^
+spec/error_rescue_return_type.kex:23:8: [KEXET-0124]: Error, `armed` declared to return String but returns Integer here
+   |
+23 |   _ => 7
+   |        ^

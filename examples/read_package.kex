@@ -1,11 +1,10 @@
 using FS
 
-foul readPackageJson(path: String) -> Result<Map<String, Any>, JSON.JSONError> do
-  let file = FS.File.open(path, FS.Read).try
-  let content = file.read.or("")
+foul readPackageJson(path: String) -> Result<Map<String, Any>, String> do
+  let content = FS.File.read(path).mapError { |error| error.message }.try
 
   # A parsed value is an `Any` until a type pattern narrows it.
-  return JSON.parse(content).map do |value|
+  return JSON.parse(content).mapError { |error| error.message }.map do |value|
     match value do
       fields: {String: Any} => fields
       _ => {}

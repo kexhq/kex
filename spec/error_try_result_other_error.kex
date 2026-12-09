@@ -1,0 +1,12 @@
+# kex: check-only
+# A Result's `.try` fails with its own error, which the declared error type
+# must take (KEXET-0561): a `Result<Integer, NumberParseError>` failure is
+# no `String` error, and would reach the caller as one.
+let doubled(text: String) -> Integer or! String do
+  let n = Integer.parse(text).try
+  Ok(n * 2)
+end
+
+main do
+  IO.inspect(doubled("x"))
+end

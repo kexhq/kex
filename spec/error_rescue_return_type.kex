@@ -1,0 +1,30 @@
+# kex: check-only
+# A `rescue` answers the call as the body would have (KEXET-0124,
+# kexhq/kex#876): `rescue return x` is one of the function's returns, in a
+# `trying` or on the function, and a function rescue's arm is its result.
+let inTrying(s: String) -> String do
+  let n = trying do
+    Integer.parse(s).try
+  rescue return -1
+  end
+  "n=${n}"
+end
+
+let onFunction(s: String) -> String do
+  let n = Integer.parse(s).try
+  "n=${n}"
+rescue return -1
+end
+
+let armed(s: String) -> String do
+  let n = Integer.parse(s).try
+  "n=${n}"
+rescue
+  _ => 7
+end
+
+main do
+  IO.inspect(inTrying("x"))
+  IO.inspect(onFunction("x"))
+  IO.inspect(armed("x"))
+end

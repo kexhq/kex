@@ -1275,7 +1275,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 const bool rescueUnreachable = m_tryBelowBlock > 0;
                 m_tryingBlockDepth = outerTryingDepth;
                 m_tryBelowBlock = outerTryBelowBlock;
-                auto merge = [&](TypePtr candidate) {
+                auto merge = [&](TypePtr candidate, const ast::Expr& /*arm*/) {
                     candidate = resolve(candidate);
                     bool resultPermissive =
                         isUndetermined(result) || std::holds_alternative<NeverType>(result->kind);
@@ -11283,7 +11283,8 @@ namespace kex::semantic {
 // caught error. `rescue return` exits the enclosing function, so its
 // expression is no arm.
 auto TypeChecker::checkRescue(
-    const ast::RescueBlock& rescue, const std::function<void(const TypePtr&)>& onArm) -> void {
+    const ast::RescueBlock& rescue,
+    const std::function<void(const TypePtr&, const ast::Expr&)>& onArm) -> void {
     for (const auto& clause : rescue.clauses) {
         pushScope();
         for (const auto& pat : clause.patterns) {
@@ -11298,7 +11299,7 @@ auto TypeChecker::checkRescue(
         if (clause.body) {
             auto armType = inferExpr(*clause.body);
             if (onArm && !alwaysReturns(*clause.body)) {
-                onArm(armType);
+                onArm(armType, *clause.body);
             }
         }
         popScope();
@@ -11309,13 +11310,19 @@ auto TypeChecker::checkRescue(
             defineVar(rescue.catchAllParam, Type::unknown());
         }
         auto catchAllType = inferBody(rescue.catchAllBody);
-        if (onArm && !alwaysReturns(rescue.catchAllBody)) {
-            onArm(catchAllType);
+        if (onArm && !alwaysReturns(rescue.catchAllBody) && rescue.catchAllBody.back()) {
+            onArm(catchAllType, *rescue.catchAllBody.back());
         }
         popScope();
     }
     if (rescue.inlineReturnExpr) {
-        inferExpr(*rescue.inlineReturnExpr);
+        // `rescue return x` leaves the function with `x`, wherever the
+        // rescue is: checked as the clause's other `return`s are
+        // (kexhq/kex#876).
+        auto returned = inferExpr(*rescue.inlineReturnExpr);
+        if (m_clauseReturns && m_blockDepth == m_clauseTriesDepth) {
+            m_clauseReturns->push_back({rescue.inlineReturnExpr.get(), returned});
+        }
     }
 }
 

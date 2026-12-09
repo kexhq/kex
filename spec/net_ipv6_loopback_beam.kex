@@ -30,7 +30,7 @@ foul udpRoundTrip -> Result<String, NetError> do
   let receiver = UDP.bindTo("[::1]:0").try
   let port = receiver.localAddress.try.port.string
   let sender = UDP.bindTo("[::1]:0").try
-  sender.sendTo(UDP.Endpoint.parse("[::1]:${port}").try, "datagram".to(Binary).try).try
+  sender.sendTo(UDP.Endpoint.parse("[::1]:${port}").try, "datagram".to(Binary).or(Binary.empty)).try
   let text = receiver.receiveFrom(1024).try.data.to(String).or("")
   sender.close
   receiver.close

@@ -27,7 +27,8 @@ foul discover(start: String) -> Context or! String do
   return Error("package.kex not found") if manifests.empty?
 
   let roots = manifests.filter { |root| Tey.Workspace.workspaceAt(root).set? }
-  let root = roots.last.or(manifests.first.try)
+  let [nearest | _] = manifests
+  let root = roots.last.or(nearest)
   let workspace = Tey.Workspace.workspaceAt(root)
   let collected = match workspace do
     None => match Tey.Workspace.packageAt(root) do
@@ -43,7 +44,8 @@ foul discover(start: String) -> Context or! String do
   let members = Tey.Workspace.uniqueMembers(collectedMembers, [])
   let duplicates = Tey.Workspace.duplicateNames(members)
   if !duplicates.empty?
-    return Error("workspace package name `${duplicates.first.try}` is declared more than once")
+    let [duplicate | _] = duplicates
+    return Error("workspace package name `${duplicate}` is declared more than once")
   end
   let current = Tey.Workspace.deepestContaining(origin, members)
   return Ok(Context { workspaceRoot: root, members: members,
@@ -224,7 +226,7 @@ private do
 
   foul collectRoots(roots: [String], seen: [String]) -> ([Member], [String]) or! String do
     return Ok(([], [])) if roots.empty?
-    let root = roots.first.try
+    let [root | _] = roots
     let current = match Tey.Workspace.workspaceAt(root) do
       Just(nested) => Tey.Workspace.collect(root, nested, seen).try
       None => if FS.File.file?(FS.Path.join(root, "package.kex"))
