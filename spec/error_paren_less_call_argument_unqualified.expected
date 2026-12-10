@@ -1,0 +1,5 @@
+spec/error_paren_less_call_argument_unqualified.kex:6:23: [KEXEP-0166]: Error, a call's arguments go in parentheses, `runTwiceFor(...)`: without them `runTwiceFor` takes none, and this starts an expression of its own
+  |
+6 |   let t = runTwiceFor 5 { |x| x * 2 }
+  |                       ^
+Aborted: 1 syntax error. Fix them before running.
