@@ -16,6 +16,7 @@
 #include "../parser/parser.hxx"
 #include "../semantic/imported_interfaces.hxx"
 #include "prelude_loader.hxx"
+#include "runtime_dir.hxx"
 #include "type_def_utils.hxx"
 #include <filesystem>
 #include <fstream>
@@ -66,7 +67,8 @@ preludeSourceHash(const std::vector<std::string>& files, const std::filesystem::
 // compiler consumer derives its view from this same immutable registry, so
 // checking and lowering cannot observe independently loaded artifact states.
 // The beam must have been produced by a matching `kex --build-prelude` run;
-// throws if the artifact is missing or its KexI chunk is malformed.
+// throws if the artifact is missing or its KexI chunk is malformed, and
+// StaleStandardLibrary if it was built from other sources.
 inline auto preludeRegistry(const std::string& runtimeDir) -> const kex::beam::KexiRegistry& {
     static const auto cached = [&]() -> kex::beam::KexiRegistry {
         if (runtimeDir.empty()) {
@@ -94,9 +96,7 @@ inline auto preludeRegistry(const std::string& runtimeDir) -> const kex::beam::K
             });
         if (entry == unit->modules.end() ||
             entry->chunk.sourceHash != preludeSourceHash(files, *standardLibraryRoot())) {
-            throw std::runtime_error(
-                "invalid prebuilt standard library: source digest mismatch — "
-                "rebuild the stdlib artifacts");
+            throw StaleStandardLibrary();
         }
         return registry;
     }();

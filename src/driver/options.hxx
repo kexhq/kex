@@ -58,6 +58,9 @@ struct Options {
     // `--build-prelude DIR`: run after every option is read, so `--verify-hir`
     // applies to the prelude wherever it stands.
     std::optional<std::string> buildPreludeDir;
+    // `--build-stdlib DIR`: the opt-in standard library, after the prelude
+    // (driver::buildStdlib, kexhq/kex#800).
+    std::optional<std::string> buildStdlibDir;
     // `--eval-etf REQUEST`: answer one `Evaluator.run` call for a BEAM program
     // (kex::interpreter::runEvaluatorRequest), then exit.
     std::optional<std::string> evalRequest;

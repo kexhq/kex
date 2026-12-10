@@ -658,8 +658,14 @@ if(KEX_HAS_RUNTIME_BEAMS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
         COMMAND ${CMAKE_COMMAND} -E env
             "KEX_STDLIB_DIR=${CMAKE_SOURCE_DIR}/src/stdlib"
             $<TARGET_FILE:kex> --build-prelude ${KEX_RUNTIME_BEAM_DIR}
+        # The opt-in modules' checked interfaces (kex_stdlib_interfaces.bin): a
+        # first build reads them instead of checking the opt-in library to learn
+        # them (kexhq/kex#800).
+        COMMAND ${CMAKE_COMMAND} -E env
+            "KEX_STDLIB_DIR=${CMAKE_SOURCE_DIR}/src/stdlib"
+            $<TARGET_FILE:kex> --build-stdlib ${KEX_RUNTIME_BEAM_DIR}
         DEPENDS kex ${KEX_STDLIB_SRC} ${KEX_RUNTIME_BEAMS}
-        COMMENT "Prebuilding Kex prelude (kex_prelude.beam)"
+        COMMENT "Prebuilding the Kex standard library (kex_prelude.beam, its interfaces)"
         VERBATIM
     )
     add_custom_target(kex_prelude_beam ALL DEPENDS ${KEX_PRELUDE_BEAM})
@@ -667,7 +673,8 @@ if(KEX_HAS_RUNTIME_BEAMS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # discovered only at build time, so install the complete beam directory.
     install(DIRECTORY "${KEX_RUNTIME_BEAM_DIR}/"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/kex/runtime
-        FILES_MATCHING PATTERN "*.beam")
+        FILES_MATCHING PATTERN "*.beam"
+        PATTERN "kex_stdlib_interfaces.bin")
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # NODERAWFS maps every fs call straight through to Node's real host
