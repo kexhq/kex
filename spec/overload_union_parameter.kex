@@ -1,0 +1,19 @@
+# Overloads told apart by a union-typed parameter reach the one the argument
+# takes, on both backends. BEAM guarded no union, so the first overload took
+# every call: `describe(true)` answered "a number or some text"
+# (kexhq/kex#831).
+let describe(value: Integer | String) -> String = "a number or some text"
+let describe(value: Bool) -> String = "a flag"
+
+let kind(value: Integer | String) -> String = "number or text"
+let kind(value: Bool | Float) -> String = "flag or float"
+
+main do
+  IO.printLine(describe(1))
+  IO.printLine(describe("s"))
+  IO.printLine(describe(true))
+  IO.printLine(kind(2))
+  IO.printLine(kind("t"))
+  IO.printLine(kind(false))
+  IO.printLine(kind(2.5))
+end

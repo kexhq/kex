@@ -367,37 +367,58 @@ auto Lowering::lowerFunctionGroup(
             // no overload takes is a missing clause, not the last one's.
             if (overloadedByParamType) {
                 ExprPtr guard;
-                auto addGuardTest = [&](const std::string& written, ExprPtr subject) {
-                    if (!discriminatingType(written)) {
-                        return;
-                    }
-                    auto test = typeGuard(written, std::move(subject));
+                auto conjoin = [&](ExprPtr test) {
                     guard = guard ? intrin(Op::And, two(std::move(guard), std::move(test)))
                                   : std::move(test);
+                };
+                // The test a declared type makes of a parameter, or null when
+                // it cannot tell values apart. A union passes a value one of
+                // its members takes: spelled whole, `Integer | String` named
+                // no type, so its clause went unguarded and took every call,
+                // the `Bool` overload's included (kexhq/kex#831). A union
+                // with a member no guard can test is left unguarded.
+                std::function<ExprPtr(const ast::TypeExpr&, const std::string&)> testOf =
+                    [&](const ast::TypeExpr& type, const std::string& subject) -> ExprPtr {
+                    if (const auto* either = std::get_if<ast::UnionType>(&type.kind)) {
+                        if (!either->left || !either->right) {
+                            return nullptr;
+                        }
+                        auto left = testOf(*either->left, subject);
+                        auto right = left ? testOf(*either->right, subject) : nullptr;
+                        if (!right) {
+                            return nullptr;
+                        }
+                        return intrin(Op::Or, two(std::move(left), std::move(right)));
+                    }
+                    const auto written = guardTypeOf(type);
+                    return discriminatingType(written) ? typeGuard(written, var(subject)) : nullptr;
                 };
                 for (const auto& p : clause.params) {
                     const auto* declared = dispatchParamType(p);
                     if (!p.name || !declared) {
                         continue;
                     }
-                    // An argument left out arrives as the sentinel, whose
-                    // default is this clause's to give.
-                    if (p.defaultValue && discriminatingType(guardTypeOf(*declared))) {
-                        auto test = intrin(
-                            Op::Or, two(intrin(Op::Eq, two(var(*p.name), defaultArgument())),
-                                        typeGuard(guardTypeOf(*declared), var(*p.name))));
-                        guard = guard ? intrin(Op::And, two(std::move(guard), std::move(test)))
-                                      : std::move(test);
+                    auto test = testOf(*declared, *p.name);
+                    if (!test) {
                         continue;
                     }
-                    addGuardTest(guardTypeOf(*declared), var(*p.name));
+                    // An argument left out arrives as the sentinel, whose
+                    // default is this clause's to give.
+                    if (p.defaultValue) {
+                        test = intrin(
+                            Op::Or, two(intrin(Op::Eq, two(var(*p.name), defaultArgument())),
+                                        std::move(test)));
+                    }
+                    conjoin(std::move(test));
                 }
                 // Named record-pattern params (`JSON { status, body }`)
                 // dispatch on their tag exactly like a plain `reply: JSON`
                 // parameter would, but against the fresh var substituted
                 // for the pattern (kexhq/kex#347).
                 for (const auto& [written, rv] : recordDispatchTargets) {
-                    addGuardTest(written, var(rv));
+                    if (discriminatingType(written)) {
+                        conjoin(typeGuard(written, var(rv)));
+                    }
                 }
                 if (guard) {
                     fc.guard = std::move(guard);

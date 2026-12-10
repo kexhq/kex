@@ -327,6 +327,7 @@ auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void {
     std::vector<Item> kept;
     kept.reserve(items.size());
     FunctionDef* open = nullptr;
+    std::map<OverloadKey, FunctionDef*> declared;
     for (auto& item : items) {
         // Containers nested here group their own items first.
         std::visit(
@@ -357,11 +358,29 @@ auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void {
             item);
 
         auto* function = functionIn(item);
-        if (function && open && continuesGroup(context, *open, *function)) {
+        const auto fold = [&](FunctionDef& into) {
             for (auto& clause : function->clauses) {
-                open->clauses.push_back(std::move(clause));
+                into.clauses.push_back(std::move(clause));
             }
+        };
+        if (function && open && continuesGroup(context, *open, *function)) {
+            fold(*open);
             continue;
+        }
+        // A free function's overloads are one function wherever the container
+        // declares them: `pick(Integer)`, `pick(Integer, Integer)`,
+        // `pick((Integer, Integer))` is two of `pick/1` around a `pick/2`.
+        // Left as two FunctionDefs, each lowered with no sibling to tell its
+        // clause apart from, so neither was guarded, and BEAM ran the first
+        // for every call (kexhq/kex#974).
+        if (function && !context.methods && !function->computedName) {
+            const OverloadKey key{function->name, arityIn(context, *function)};
+            if (auto earlier = declared.find(key);
+                earlier != declared.end() && continuesGroup(context, *earlier->second, *function)) {
+                fold(*earlier->second);
+                continue;
+            }
+            declared[key] = function;
         }
         if (function) {
             open = function;
