@@ -1,0 +1,5 @@
+spec/error_foul_bare_call_from_pure.kex:8:19: [KEXEF-0001]: Error, cannot call foul function 'banner' from pure context
+  |
+8 | let g -> String = banner
+  |                   ^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
