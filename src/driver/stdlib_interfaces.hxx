@@ -5,6 +5,7 @@
 // (`sourceSemanticInterfaces`), which resolved names on their own.
 #include "../semantic/imported_interfaces.hxx"
 #include <optional>
+#include <string>
 
 namespace kex::driver {
 
@@ -13,6 +14,11 @@ namespace kex::driver {
 // build could not run.
 auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
     -> std::optional<semantic::ImportedInterfaces>;
+
+// `--build-stdlib DIR`: check the opt-in standard library against the prelude
+// already built into DIR and write its interfaces there, for
+// checkedStdlibInterfaces to read instead of checking it again (kexhq/kex#800).
+auto buildStdlib(const std::string& dir) -> int;
 
 // Makes `preludeSemanticInterfaces` take them from checkedStdlibInterfaces.
 auto registerCheckedStdlibInterfaces() -> void;

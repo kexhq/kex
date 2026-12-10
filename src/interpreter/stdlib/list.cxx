@@ -611,14 +611,17 @@ auto Evaluator::registerListBuiltins() -> void {
     using Comparison = std::function<std::string(const ValuePtr&, const ValuePtr&)>;
     auto self = std::make_shared<Comparison>();
     auto compareVia = [self](const ValuePtr& a, const ValuePtr& b) { return (*self)(a, b); };
-    *self = [this, compareVia](const ValuePtr& a, const ValuePtr& b) -> std::string {
+    // The comparison reaches itself through a plain pointer: a copy of
+    // `compareVia` in it would hold `self` from inside `self`, a cycle that
+    // never frees. Whoever calls it holds `self`, so the pointer stays valid.
+    *self = [this, recurse = self.get()](const ValuePtr& a, const ValuePtr& b) -> std::string {
         ensureStackFor("order");
         // Tuples and lists order lexicographically, a shorter prefix first:
         // the term order BEAM sorts them by. Without this every pair compared
         // Equal and `.sort` left the list alone.
-        auto lexicographic = [&compareVia](const auto& xs, const auto& ys) -> std::string {
+        auto lexicographic = [recurse](const auto& xs, const auto& ys) -> std::string {
             for (size_t i = 0; i < xs.size() && i < ys.size(); ++i) {
-                auto r = compareVia(xs[i], ys[i]);
+                auto r = (*recurse)(xs[i], ys[i]);
                 if (r != "Equal") {
                     return r;
                 }

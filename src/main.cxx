@@ -382,6 +382,7 @@ enum Value {
     EvalEtf,
     NoInspect,
     Init,
+    BuildStdlib,
 };
 } // namespace Option
 
@@ -491,6 +492,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         // kex_prelude.beam in the given dir. Used by the build to prebuild the
         // shared stdlib module alongside the runtime beams.
         {"build-prelude", required_argument, nullptr, Option::BuildPrelude},
+        {"build-stdlib", required_argument, nullptr, Option::BuildStdlib},
         // Answer one `Evaluator.run` call for a BEAM program: the request and
         // the result are ETF (runtime/src/kex_intrinsic_evaluator.erl).
         {"eval-etf", required_argument, nullptr, Option::EvalEtf},
@@ -606,6 +608,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case Option::Progress: progressRequested = true; break;
             case Option::IamAi: iamAi = true; break;
             case Option::BuildPrelude: options.buildPreludeDir = optarg; break;
+            case Option::BuildStdlib: options.buildStdlibDir = optarg; break;
             case Option::EvalEtf: options.evalRequest = optarg; break;
             case 'r':
                 options.mode = Mode::Compile;
@@ -703,6 +706,10 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     }
     if (options.buildPreludeDir) {
         options.exitNow = buildPrelude(*options.buildPreludeDir, options.verifyHir);
+        return options;
+    }
+    if (options.buildStdlibDir) {
+        options.exitNow = kex::driver::buildStdlib(*options.buildStdlibDir);
         return options;
     }
     // `--features` checks only; -R just names the backend it reports.
@@ -1627,6 +1634,12 @@ int main(int argc, char* argv[]) {
             return runOnWalker(options, filepath, program, scriptArgs, expandParsedProgram);
         }
         return checkEntry(options, filepath, program, parser.diagnostics());
+    } catch (const kex::StaleStandardLibrary& stale) {
+        // A stale build, not a compiler bug: no report to file (kexhq/kex#751).
+        std::cerr << kex::color::apply(kex::color::bold) << kex::color::apply(kex::color::red)
+                  << "Error:" << kex::color::apply(kex::color::reset) << " " << stale.what()
+                  << "\n";
+        return 1;
     } catch (const std::exception& e) {
         // The program's own failure is an error of the program: said as one,
         // as BEAM says it (src/driver/compile.cxx). Anything else is the

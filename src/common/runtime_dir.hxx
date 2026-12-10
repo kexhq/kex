@@ -4,10 +4,22 @@
 
 #include "../semantic/imported_interfaces.hxx"
 
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
 namespace kex {
+
+// A prebuilt standard library older than its sources: a stale build or
+// install, which rebuilding fixes, not a fault of the compiler (kexhq/kex#751).
+class StaleStandardLibrary : public std::runtime_error {
+public:
+    StaleStandardLibrary()
+        : std::runtime_error(
+              "the prebuilt standard library does not match its sources: rebuild the "
+              "toolchain (`cmake --build <build dir>`, or `tey kex install` for an "
+              "installed one)") {}
+};
 
 // The directory holding the prebuilt runtime BEAMs (`kex_io.beam`, the
 // compiled stdlib unit): KEX_RUNTIME_DIR, else beside the executable, else

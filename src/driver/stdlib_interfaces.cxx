@@ -2,6 +2,11 @@
 #include "build_ir.hxx"
 #include "../common/prelude_interfaces.hxx"
 #include "../common/prelude_loader.hxx"
+#include "../beam/interface_cache.hxx"
+#include "../cache/cache.hxx"
+#include "../common/file_io.hxx"
+#include "../common/runtime_dir.hxx"
+#include <iostream>
 #include "../lexer/lexer.hxx"
 #include "../module/discovery.hxx"
 #include "../module/package_metadata.hxx"
@@ -18,6 +23,10 @@
 namespace kex::driver {
 
 namespace {
+
+// In the runtime directory, beside the prelude: the opt-in standard library's
+// interfaces as `--build-stdlib` wrote them.
+constexpr const char* kShippedInterfacesFile = "kex_stdlib_interfaces.bin";
 
 // The names that bring in an opt-in stdlib file: the one its path gives it,
 // when the file declares that module (`Data.Set` for data/set.kex, whose
@@ -53,7 +62,7 @@ auto modulesNamingFile(const std::string& path, const std::string& root)
 
 } // namespace
 
-auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
+auto buildOptInStdlib(const semantic::ImportedInterfaces& prelude)
     -> std::optional<semantic::ImportedInterfaces> {
     // One program that brings in every opt-in module: each is a unit of its
     // build, checked against the prelude and the units below it, and
@@ -166,6 +175,42 @@ auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
         }
     }
     return build::overlayDescribedInterfaces(&prelude, std::move(described), /*reached=*/false);
+}
+
+auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
+    -> std::optional<semantic::ImportedInterfaces> {
+    // The toolchain's own: built with it by `--build-stdlib`, so a first
+    // build after installing does not build the whole opt-in library to
+    // learn its interfaces (kexhq/kex#800).
+    if (const auto runtimeDir = prebuiltRuntimeBeamDir(); !runtimeDir.empty()) {
+        if (const auto bytes = readFileBytes(
+                (std::filesystem::path(runtimeDir) / kShippedInterfacesFile).string())) {
+            if (auto shipped = beam::deserializeImportedInterfaces(*bytes)) {
+                return shipped;
+            }
+        }
+    }
+    return buildOptInStdlib(prelude);
+}
+
+auto buildStdlib(const std::string& dir) -> int {
+    // None of an earlier build stays to be read if this one fails.
+    std::error_code ignored;
+    std::filesystem::remove(std::filesystem::path(dir) / kShippedInterfacesFile, ignored);
+    const auto& prelude = preludeRegistry(dir).buildSemanticInterfaces();
+    const auto interfaces = buildOptInStdlib(prelude);
+    if (!interfaces) {
+        std::cerr << "error: the opt-in standard library did not check\n";
+        return 1;
+    }
+    const auto bytes = beam::serializeImportedInterfaces(*interfaces);
+    if (!cache::atomicWrite(
+            std::filesystem::path(dir) / kShippedInterfacesFile,
+            std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()))) {
+        std::cerr << "error: could not write the opt-in standard library's interfaces\n";
+        return 1;
+    }
+    return 0;
 }
 
 auto registerCheckedStdlibInterfaces() -> void {

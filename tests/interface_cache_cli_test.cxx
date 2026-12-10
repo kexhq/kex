@@ -54,15 +54,18 @@ auto writeTempSource(const std::string& source) -> std::string {
 // MISS (new key) mints another.
 auto interfaceCacheEntryCount(const std::string& cacheDir) -> size_t {
     std::error_code ec;
-    // runKex sets KEX_CACHE=cacheDir, the root every cache lives under.
-    const auto dir = fs::path(cacheDir) / "prelude-interface";
-    if (!fs::exists(dir, ec)) {
-        return 0;
-    }
+    // runKex sets KEX_CACHE=cacheDir, the root every cache lives under. A run
+    // may keep the snapshot of the prelude alone, the checked one, or both.
     size_t count = 0;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (entry.path().extension() == ".bin") {
-            ++count;
+    for (const char* kind : {"prelude-interface", "prelude-interface-checked"}) {
+        const auto dir = fs::path(cacheDir) / kind;
+        if (!fs::exists(dir, ec)) {
+            continue;
+        }
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() == ".bin") {
+                ++count;
+            }
         }
     }
     return count;

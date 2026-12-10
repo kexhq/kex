@@ -63,7 +63,7 @@ macro(check_against_artifact)
 endmacro()
 
 check_against_artifact()
-if(check_stderr MATCHES "source digest mismatch")
+if(check_stderr MATCHES "does not match its sources")
     message(FATAL_ERROR
         "the fresh artifact was rejected as stale\n"
         "stderr:\n${check_stderr}")
@@ -78,7 +78,7 @@ foreach(changed IN ITEMS math.kex data/set.kex prelude.kex)
         "\n# Source-freshness regression: interface intentionally unchanged.\n")
     check_against_artifact()
     file(WRITE "${test_source_dir}/${changed}" "${original}")
-    if(check_result EQUAL 0 OR NOT check_stderr MATCHES "source digest mismatch")
+    if(check_result EQUAL 0 OR NOT check_stderr MATCHES "does not match its sources")
         message(FATAL_ERROR
             "stale ${changed} was not rejected (${check_result})\n"
             "stdout:\n${check_stdout}\n"
