@@ -602,6 +602,7 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
             }
         }
         pushScope();
+        const auto frame = enterBlock(*lam);
         std::vector<TypePtr> paramTypes;
         std::unordered_map<std::string, TypePtr> genericVars;
         for (size_t i = 0; i < lam->params.size(); i++) {
@@ -1442,6 +1443,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (const auto* binding = varType ? bindingOf(node.name) : nullptr;
                     binding && !binding->isVar) {
                     error(diag::Code::AssignToImmutable, expr.location, {{"name", node.name}});
+                } else if (binding) {
+                    checkCapturedAssignment(expr, node.name);
                 }
                 if (!node.path.empty()) {
                     if (node.path.size() != 1) {
@@ -3524,6 +3527,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     m_blockDepth++;
                     BlockTries blockTries(m_clauseTries, m_clauseTriesDepth, m_blockDepth);
                     pushScope();
+                    const auto frame = enterBlock(node);
                     auto bodyType = inferBody(node.body);
                     if (node.rescue) {
                         checkRescue(*node.rescue);
@@ -3535,6 +3539,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         {}, blockFailingResult(node, blockTries.tries, resolve(bodyType)));
                 }
                 pushScope();
+                const auto frame = enterBlock(node);
                 std::vector<TypePtr> paramTypes;
                 std::unordered_map<std::string, TypePtr> genericVars;
                 for (const auto& param : node.params) {

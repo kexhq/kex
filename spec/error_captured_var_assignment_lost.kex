@@ -1,0 +1,50 @@
+# kex: check-only
+# A block works on a copy of the `var`s it captures. Only a block passed
+# straight to a call by a statement of its own carries the new value back
+# out (kexhq/kex#872). Anywhere else the assignment would be lost, so it is
+# refused.
+
+let twice(f) do
+  f()
+  f()
+end
+
+let pair(f) do
+  f()
+  (1, 2)
+end
+
+let makeCounter() do
+  var count = 0
+  do count += 1 end
+end
+
+main do
+  # Stored in a binding and called later.
+  var stored = 0
+  let bump = do stored += 1 end
+  bump()
+
+  # Passed to a call whose result is taken apart.
+  var paired = 0
+  let (x, y) = pair do paired += 1 end
+
+  # Kept in a list.
+  var listed = 0
+  let blocks = [do listed += 1 end]
+  blocks.each { |f| f() }
+
+  # Inside a match arm rather than a statement of its own.
+  var armed = 0
+  let r = match x + y do
+    3 => [1, 2].each { |n| armed += n }
+    _ => ()
+  end
+
+  # These carry the change back out.
+  var total = 0
+  [1, 2].each { |n| total += n }
+  twice(do total += 1 end)
+  let doubled = [1, 2].map { |n| total += n; n * 2 }
+  IO.printLine("${total} ${doubled} ${r} ${makeCounter()()}")
+end
