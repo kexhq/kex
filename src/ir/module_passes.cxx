@@ -4,6 +4,7 @@
 #include "passes/fuse.hxx"
 #include "passes/guards.hxx"
 #include "passes/specialize.hxx"
+#include "passes/tail_returns.hxx"
 #include "passes/upgrade.hxx"
 #include "passes/verify.hxx"
 #include "../pass/options.hxx"
@@ -27,6 +28,11 @@ auto SpecializeBlocksPass::run(Module& module, ModuleAnalysisManager&) -> pass::
 
 auto FuseListsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
     fuseLists(module);
+    return pass::PreservedAnalyses::none();
+}
+
+auto TailReturnsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    tailReturns(module);
     return pass::PreservedAnalyses::none();
 }
 
@@ -57,6 +63,7 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
         pass::PassRegistry<Module> passes;
         passes.registerPass<SpecializeBlocksPass>();
         passes.registerPass<FuseListsPass>();
+        passes.registerPass<TailReturnsPass>();
         passes.registerPass<GuardsPass>();
         passes.registerPass<UpgradePointsPass>();
         passes.registerPass<VerifierPass>();

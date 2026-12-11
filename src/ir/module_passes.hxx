@@ -3,7 +3,7 @@
 // ir::Module is the unit, as a Function is in LLVM. Every rewrite
 // of a lowered module is a pass here, registered by name, and every module is
 // emitted through the same pipeline:
-// `specialize-blocks,fuse-lists,guards,upgrade-points,verify` unless
+// `specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify` unless
 // `kex --passes='...module(...)'` says otherwise.
 #include "ir.hxx"
 #include "../pass/pass_registry.hxx"
@@ -47,6 +47,13 @@ struct FuseListsPass : pass::PassInfoMixin<FuseListsPass> {
 
 // `when` guards out of BEAM guard position, before any pass reads the control
 // flow they become.
+struct TailReturnsPass : pass::PassInfoMixin<TailReturnsPass> {
+    static constexpr std::string_view kName = "tail-returns";
+    static constexpr std::string_view kDescription =
+        "make an early return in tail position the function's value, with no throw";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
 struct GuardsPass : pass::PassInfoMixin<GuardsPass> {
     static constexpr std::string_view kName = "guards";
     static constexpr std::string_view kDescription =
@@ -74,7 +81,7 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
-    "specialize-blocks,fuse-lists,guards,upgrade-points,verify";
+    "specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.
 auto buildModulePipeline() -> ModulePassManager;

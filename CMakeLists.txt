@@ -236,6 +236,7 @@ add_library(kex_lib
     src/ir/passes/upgrade.cxx
     src/ir/passes/specialize.cxx
     src/ir/passes/fuse.cxx
+    src/ir/passes/tail_returns.cxx
     src/ir/clone.cxx
     src/ir/verify.cxx
     src/ir/serialize.cxx
