@@ -1,0 +1,14 @@
+# `to(T)` on an Optional converts the value inside, the way `to` converts a
+# plain value. Before this, the call fell through to `to(value: Any, t)`,
+# which tried to convert the Optional itself and always answered `None`.
+
+main(args) do
+  IO.printLine(Just("42").to(Integer))
+  IO.printLine(Just("4x").to(Integer).or(-1))
+  IO.printLine(Just(42).to(String))
+  IO.printLine(Just("2.5").to(Float))
+  let missing: String? = None
+  IO.printLine(missing.to(Integer).or(-1))
+  IO.printLine(["8080"].first.to(Integer).or(8743))
+  IO.printLine(args.first.to(Integer).or(8743))
+end

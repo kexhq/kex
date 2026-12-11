@@ -1,5 +1,7 @@
 spec/error_own_to_named_argument.kex:15:36: [KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got String
 
+to : A? -> Type<B> -> B?
+
 to : Any -> Type<A> -> A?
 
 to : Atom -> Type<String> -> String?
