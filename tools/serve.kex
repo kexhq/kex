@@ -1,7 +1,6 @@
 # Static file server for `make web-demo`, serving the repository it is started
 # in. `.wasm` must be `application/wasm` for instantiateStreaming to accept it.
 using Net.HTTP
-using Net.Socket
 
 main(args) do
   let port = args.first.to(Integer).or(8743)
@@ -14,9 +13,8 @@ foul runServer(port: Integer) -> Integer do
     .get("/", ~serveRoot)
     .get("/*path", ~serveRequest)
 
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(port).try)
   IO.printLine("Serving ${root} on http://localhost:${port}")
-  Server.serve(endpoint, router).try
+  HTTP.serve("http://127.0.0.1:${port}", router).try
   return 0
 
 rescue |error|

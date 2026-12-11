@@ -68,11 +68,9 @@ end
 
 main do
   let router = Router.build.get("/idle", ~idleRoute).get("/twice", ~twiceRoute)
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, router).try
-  let port = server.localAddress.port.value
+  let server = HTTP.start("http://127.0.0.1:0", router).try
 
-  let raw = TCP.connect(TCP.Endpoint.loopback(Net.Port.from(port).try)).try
+  let raw = TCP.connect(server.localAddress).try
   let handshake = "GET /idle HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
   raw.sendAll(handshake.to(Binary).try).try
   IO.printLine(readLine(raw).trim)
@@ -94,7 +92,7 @@ main do
   Task.sleep(1.second)
   raw.close
 
-  let client = WebSocket.connect("ws://127.0.0.1:${port}/twice").try
+  let client = WebSocket.connect("ws://${server.localAddress}/twice").try
   client.send(Text("a")).try
   client.send(Text("b")).try
   Task.sleep(500.millisecond)

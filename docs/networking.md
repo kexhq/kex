@@ -246,21 +246,26 @@ shutdown:
 
 ```kex
 using Net.HTTP
-using Net.Socket
 
 foul health(request: Request<Binary>, context: Context) -> Response<Binary> do
   return Response.text(200, "ok")
 end
 
 let router = Router.build.get("/health", ~health)
-let server = Server.start(
-  TCP.Endpoint.loopback(Net.Port.from(0).try),
-  router
-).try
-IO.printLine("listening on ${server.localAddress.port.value}")
+let server = HTTP.start("http://127.0.0.1:0", router).try
+IO.printLine("listening on ${server.url}")   # listening on http://127.0.0.1:58761
 let report = server.stop.try
 IO.printLine("completed=${report.completed} forced=${report.forced}")
 ```
+
+`HTTP.start` returns once the server listens; `HTTP.serve` blocks until it
+stops, for a program whose only work is serving. The URL says where to listen:
+`http://`, a numeric address or `localhost`, and a port, where port 0 asks for
+a free one. Any other scheme, a missing host or port, a path other than `/`, a
+query or a fragment is a `Parse` error. `server.url` is the URL the server
+answers on, with the port it got. `Server.start` and `Server.serve` take a
+`TCP.Endpoint` instead, and `server.localAddress` returns one: a `Net.Port`
+prints as its number and an endpoint as `host:port`, an IPv6 host in brackets.
 
 Request lines, header sections/counts, bodies, handler concurrency, backlog,
 and graceful shutdown are bounded. Streaming, middleware/groups, forms,

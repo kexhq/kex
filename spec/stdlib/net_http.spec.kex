@@ -16,4 +16,33 @@ describe "Net.HTTP values" do
     Assert.equal(router.routes.first.try.method, "GET")
     Assert.equal(router.routes.last.try.path, "/items")
   end
+
+  it "refuses a server URL it cannot listen on, before listening" do
+    let refusal(url: String) -> String = match HTTP.start(url, Router.build) do
+      Ok(_) => "started"
+      Error(error) => "${error.kind}: ${error.message}"
+    end
+    let expected = "expected a URL such as http://127.0.0.1:8080"
+    let refused = [
+      ("https://127.0.0.1:0", "the scheme must be http, not https"),
+      ("http://127.0.0.1", "the URL has no port; use :0 for any free port"),
+      ("http://:0", "URL requires a host; ${expected}"),
+      ("127.0.0.1:8080", "invalid URI scheme; ${expected}"),
+      ("http://127.0.0.1:0/api", "a server URL takes no path, got /api"),
+      ("http://127.0.0.1:0/?debug", "a server URL takes no query"),
+      ("http://127.0.0.1:0#top", "a server URL takes no fragment"),
+      ("http://example.com:8080", "the host must be an IP address or localhost, not example.com"),
+      ("http://127.0.0.1:70000", "URI port must be a number from 0 to 65535; ${expected}")
+    ]
+    refused.each do |pair|
+      let (url, reason) = pair
+      Assert.equal(refusal(url), "Parse: cannot serve \"${url}\": ${reason}")
+    end
+    # The password is masked, as the URL prints.
+    Assert.equal(
+      refusal("http://admin:secret@127.0.0.1:0"),
+      "Parse: cannot serve \"http://admin:***@127.0.0.1:0\": a server URL takes no user name or password"
+    )
+    Assert.equal(HTTP.serve("ftp://127.0.0.1:21", Router.build).error?, true)
+  end
 end

@@ -11,7 +11,6 @@
 
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
-using Net.Socket
 
 record Registry do
   sockets : [Connection] = []
@@ -44,10 +43,9 @@ end
 main do
   let registry = Process.spawn(Registry {})
   let router = Router.build.get("/socket", { |request, context| socketRoute(registry, request, context) })
-  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
-  let port = server.localAddress.port.value
+  let server = HTTP.start("http://127.0.0.1:0", router).try
 
-  let socket = WebSocket.connect("ws://127.0.0.1:${port}/socket").try
+  let socket = WebSocket.connect("ws://${server.localAddress}/socket").try
 
   # The point of this spec: pinging an idle connection from a process
   # other than its own handler must not block on the client speaking

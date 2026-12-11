@@ -7,8 +7,7 @@ using Net.Socket
 main do
   # UDP has no connection, so each datagram carries its own destination.
   let socket = UDP.bindTo("127.0.0.1:0").try
-  let port = socket.localAddress.try.port.string
-  let here = UDP.Endpoint.parse("127.0.0.1:${port}").try
+  let here = socket.localAddress.try
   let sent = UDP.sendTo(socket, here, "ping".to(Binary).try).try
   let datagram = UDP.receiveFrom(socket, 64).try
   IO.printLine("udp sent=${sent} received=${datagram.data.to(String).or("")}")

@@ -5,7 +5,6 @@
 # connection. The connection stays usable afterwards.
 
 using Net.HTTP
-using Net.Socket
 
 foul tooHigh(
   _request: Request<Binary>,
@@ -37,9 +36,8 @@ main do
     .get("/low", ~tooLow)
     .get("/negative", ~negative)
     .get("/ping", ~pong)
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, router).try
-  let base = "http://127.0.0.1:${server.localAddress.port.value}"
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let base = server.url
   let client = Client.open().try
 
   IO.printLine(statusOf(client, "${base}/high").try)

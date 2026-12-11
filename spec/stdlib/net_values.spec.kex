@@ -62,6 +62,19 @@ describe("network value APIs") do
     assert(Net.Port.from(65536).error?)
   end
 
+  it("prints ports and endpoints as text, and inspects them as records") do
+    let port = Net.Port.from(58761).try
+    assert("${port}" == "58761")
+    assert(port.inspected == "Net.Port { value: 58761 }")
+    let tcp = Net.Socket.TCP.Endpoint.loopback(port)
+    assert("${tcp}" == "127.0.0.1:58761")
+    assert(tcp.to(String) == Just("127.0.0.1:58761"))
+    assert(tcp.inspected.contains?("host: \"127.0.0.1\""))
+    assert("${Net.Socket.TCP.Endpoint.parse("[::1]:8080").try}" == "[::1]:8080")
+    assert("${Net.Socket.UDP.Endpoint.any(port)}" == "0.0.0.0:58761")
+    assert("${Net.Socket.UDP.Endpoint.parse("[fe80::1]:53").try}" == "[fe80::1]:53")
+  end
+
   it("says which network modules the running backend supports") do
     if Kex.BACKEND.interpreted?
       assert(!Net.HTTP.Client.module.supported?)

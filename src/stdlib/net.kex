@@ -63,7 +63,7 @@ make NetError, implement: Errorable do
   let message -> String = @message
 end
 
-make Port do
+make Port, implement: Showable do
   # Returns the port number as decimal text, with no host or scheme.
   #
   # @return [String] the port number, such as +"443"+
@@ -71,4 +71,13 @@ make Port do
   # @example Building an address for display
   #   IO.printLine("listening on 127.0.0.1:${port.string}")
   let string -> String = @value.to(String).or("")
+
+  # Writes the port as its number, which is what interpolation and
+  # +IO.printLine+ show. +IO.inspect+ still shows the record.
+  #
+  # @return [String] the port number, such as +"443"+
+  #
+  # @example
+  #   "port ${Port.from(443).try}"   # => "port 443"
+  let showValue -> String = this.string
 end

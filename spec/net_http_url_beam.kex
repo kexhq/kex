@@ -1,0 +1,29 @@
+# kex: run-beam — the walker has no HTTP server (UnsupportedBackend)
+#
+# A server started from a URL: port 0 picks a free port, and `url` answers
+# with the port it got, printing as plain text. `localhost` listens on the
+# IPv4 loopback address. The URLs it refuses are in
+# spec/stdlib/net_http.spec.kex, which runs on both backends.
+
+using Net.HTTP
+
+foul status(_request: Request<Binary>, _context: Context) -> Response<Binary> = Response.text(200, "ok")
+
+main do
+  let router = Router.build.get("/status", ~status)
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let url = "${server.url}"
+  IO.printLine("scheme and host: ${url.startsWith?("http://127.0.0.1:")}")
+  IO.printLine("the port it got: ${url == "http://127.0.0.1:${server.localAddress.port}" && server.localAddress.port.value > 0}")
+  IO.printLine("address: ${"${server.localAddress}" == url.drop(7)}")
+  IO.printLine("printed: ${server.url.showValue == url && server.url.string == url}")
+  let response = HTTP.get("${server.url}/status").try
+  IO.printLine("GET ${response.status.code} ${response.body.to(String).or("")}")
+  server.stop.try
+
+  let local = HTTP.start("http://localhost:0/", router, ServerOptions { maximumHandlers: 4 }).try
+  IO.printLine("localhost: ${local.url.host.ascii}")
+  IO.printLine("GET ${HTTP.get("${local.url}/status").try.status.code}")
+  local.stop.try
+  IO.printLine("running: ${local.running?}")
+end
