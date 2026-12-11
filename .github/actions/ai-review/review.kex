@@ -773,7 +773,7 @@ parseMarker : RawComment -> Marked?
 let parseMarker(comment) do
   let marker = re`^<!-- kex-review:inline ([^|]+)\|(\d+)\|(low|medium|high|critical)(\|file)? -->`
   comment.body.matches(marker).into do |m|
-    let line = m.get(2).into { |text| text.to(Integer) }.or(0)
+    let line = m.get(2).to(Integer).or(0)
     line < 1 then None else Just(Marked {
       id: comment.id,
       file: m.get(1).or(""),

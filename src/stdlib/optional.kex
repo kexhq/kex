@@ -196,4 +196,21 @@ make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
   #   ENV.get("PORT").to(Result, "PORT is not set").into { |raw| Integer.parse(raw).mapError(~message) }
   let to(@Just(x), Result, _error: E) -> Result<X, E> = Ok(x)
   let to(@None, Result, error: E) -> Result<X, E> = Error(error)
+
+  # Converts the value inside to the type +t+, the way +to+ converts a plain
+  # value: +None+ when there is no value, or when it cannot be converted.
+  #
+  # @param t [Type] the target type
+  # @return [T?] the converted value, or +None+
+  #
+  # @example
+  #   Just("42").to(Integer)   # => Just(42)
+  #   Just("4x").to(Integer)   # => None
+  #   None.to(Integer)         # => None
+  #
+  # @example A program argument with a default
+  #   let port = args.first.to(Integer).or(8080)
+  to :> Type<T> -> T?
+  let to(@Just(x), t) = x.to(t)
+  let to(@None, _) = None
 end

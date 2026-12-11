@@ -18,7 +18,7 @@
 #   "3.5".to(Float)      # => Just(3.5)
 #
 # @example Closing the conversion immediately
-#   let port = env.get("PORT").into { |s| s.to(Integer) }.or(8080)
+#   let port = env.get("PORT").to(Integer).or(8080)
 to : A -> Type<T> -> T?
 let to(value: Any, String) = Just(value.showValue)
 let to(value: Any, t) = Kex.Intrinsic.Fun.convertTo(value, t)

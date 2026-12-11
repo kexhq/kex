@@ -7292,6 +7292,22 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     // Without this, clause-style implementations were inferred from scratch:
     // a generic callback parameter could collapse to Void and poison calls in
     // a later method even though the declared interface returned `[X]`.
+    // A contract belongs to the type whose `make` declares it. `argMatchesParam`
+    // alone is not enough: any value passes as an Optional, so `Rational`'s `to`
+    // would take Optional's `to :> Type<T> -> T?` as its own.
+    const auto sameNamedType = [&](const TypePtr& receiver) {
+        const auto mine = resolve(m_currentMakeType);
+        const auto theirs = resolve(receiver);
+        const auto* mineNamed = std::get_if<NamedType>(&mine->kind);
+        const auto* theirsNamed = std::get_if<NamedType>(&theirs->kind);
+        if (mine->kind.index() != theirs->kind.index()) {
+            return false;
+        }
+        return !mineNamed || mineNamed->name == theirsNamed->name;
+    };
+    const auto isOwnReceiver = [&](const TypePtr& receiver) {
+        return argMatchesParam(m_currentMakeType, receiver) && sameNamedType(receiver);
+    };
     std::optional<Signature> makeDeclared;
     if (!declared && m_inMakeBlock && m_currentMakeType && m_annotatedMethods.count(def.name)) {
         if (auto methods = m_methodSignatures.find(def.name); methods != m_methodSignatures.end()) {
@@ -7299,7 +7315,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             const auto receiverOffset = receiverIsFirstParam ? 0u : 1u;
             for (const auto& signature : methods->second) {
                 if (signature.params.size() != arity + receiverOffset ||
-                    !argMatchesParam(m_currentMakeType, signature.params.front())) {
+                    !isOwnReceiver(signature.params.front())) {
                     continue;
                 }
                 if (makeDeclared) {
@@ -8181,6 +8197,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         auto methods = m_methodSignatures.find(def.name);
         if (methods != m_methodSignatures.end()) {
             for (auto& method : methods->second) {
+                if (method.params.empty() || !sameNamedType(method.params.front())) {
+                    continue;
+                }
                 for (const auto& checked : signatures) {
                     const auto receiverOffset = receiverIsFirstParam ? 0u : 1u;
                     if (method.params.size() != checked.params.size() + receiverOffset) {

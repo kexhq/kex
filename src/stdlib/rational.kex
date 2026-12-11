@@ -92,7 +92,7 @@ module Rational do
   #   Rational.parse("1/0")                                # => None
   let parse(text: String) -> Rational? do
     match text.split("/") do
-      [whole] => whole.to(Integer).into(&.to(Rational))
+      [whole] => whole.to(Integer).to(Rational)
       [top, bottom] => do
         let numerator = top.to(Integer).try
         let denominator = bottom.to(Integer).try

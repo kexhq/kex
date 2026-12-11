@@ -1,5 +1,7 @@
 spec/error_to_named_argument_type.kex:6:41: [KEXET-0491]: Error, `to` expects argument 3 to be TimeUnit.TimeUnit, but got Integer
 
+to : A? -> Type<B> -> B?
+
 to : Any -> Type<A> -> A?
 
 to : Atom -> Type<String> -> String?
