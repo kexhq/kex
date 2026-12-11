@@ -1,0 +1,12 @@
+# A zero-parameter function named bare is called, so a pure function that
+# names a foul one does its effects, as `banner()` would (kexhq/kex#877).
+foul banner -> String do
+  IO.printLine("side effect!")
+  "b"
+end
+
+let g -> String = banner
+
+main do
+  IO.printLine(g)
+end

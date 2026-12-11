@@ -341,6 +341,12 @@ public:
     auto selectedCallSignatures() const -> const std::unordered_map<const ast::Expr*, Signature>& {
         return m_selectedCallSignatures;
     }
+    // A zero-parameter function named bare, which calls it (`let g = banner`):
+    // the function called. Apart from selectedCallSignatures, which the
+    // backends read as call sites.
+    auto bareCalls() const -> const std::unordered_map<const ast::Expr*, Signature>& {
+        return m_bareCalls;
+    }
     // The function each `~name` capture names, as settled: its effect too.
     auto captureSignatures() const -> const std::unordered_map<const ast::Expr*, Signature>& {
         return m_captureSignatures;
@@ -1194,6 +1200,9 @@ private:
     // The concrete declared result of a zero-parameter binding, which a bare
     // reference to it auto-calls; nullptr when there is none (#329).
     auto zeroArgBindingResult(const std::string& name) -> TypePtr;
+    // The one zero-parameter function `name` names here, or null: what a bare
+    // reference to it calls.
+    auto zeroParameterSignature(const std::string& name) const -> const Signature*;
     // The FuncType of a bare reference to a one-or-more-parameter function
     // used as a VALUE (`check(addPair)`, no `~`); nullptr when there is no
     // single concrete signature to answer with (#350).
@@ -1393,6 +1402,7 @@ private:
     // `describe`, both `This -> String`).
     auto sameMethod(const Signature& left, const Signature& right) const -> bool;
     std::unordered_map<const ast::Expr*, Signature> m_selectedCallSignatures;
+    std::unordered_map<const ast::Expr*, Signature> m_bareCalls;
     // A `~name` capture of a function, as the checker settled it (#640).
     std::unordered_map<const ast::Expr*, Signature> m_captureSignatures;
     // Captures passed where a foul function type is expected.

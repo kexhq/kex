@@ -583,7 +583,7 @@ end
 # or neither (kexhq/kex#774).
 let returnAsLastExpression(seed: Integer) -> Relation do
   let shapes = [
-    ("Integer?", "let n = Integer.parse(text).try"),
+    ("Integer?", "let n = Integer.parse(text).to(Optional).try"),
     ("Integer?", "let n = 7"),
     ("Integer", "let n = text.count"),
     ("[Integer]", "let n = [text.count]")

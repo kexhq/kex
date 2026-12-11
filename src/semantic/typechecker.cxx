@@ -100,6 +100,7 @@ auto TypeChecker::check(
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
     m_threadedBlocks.clear();
+    m_bareCalls.clear();
     m_captureSignatures.clear();
     m_capturesIntoFoul.clear();
     m_traitDefaultClauses.clear();
@@ -9566,7 +9567,7 @@ auto TypeChecker::checkCapturedAssignment(const ast::Expr& assignment, const std
 // reference to it evaluates to, since naming one auto-calls it. Only a single,
 // fully concrete signature answers: a generic result (`A`, a type variable)
 // would need instantiating per use, which the call path does and this doesn't.
-auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
+auto TypeChecker::zeroParameterSignature(const std::string& name) const -> const Signature* {
     const std::vector<Signature>* signatures = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         scoped != m_scopedDeclaredSignatures.end()) {
@@ -9574,14 +9575,18 @@ auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
     } else if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
         signatures = &user->second;
     }
-    if (!signatures || signatures->size() != 1) {
+    if (!signatures || signatures->size() != 1 || !signatures->front().params.empty()) {
         return nullptr;
     }
-    const auto& signature = signatures->front();
-    if (!signature.params.empty() || !signature.result) {
+    return &signatures->front();
+}
+
+auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
+    const auto* signature = zeroParameterSignature(name);
+    if (!signature || !signature->result) {
         return nullptr;
     }
-    auto result = resolve(signature.result);
+    auto result = resolve(signature->result);
     std::function<bool(const TypePtr&)> mentionsTypeParameter = [&](const TypePtr& type) -> bool {
         if (!type) {
             return true;

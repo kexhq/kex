@@ -1036,6 +1036,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // A function out of reach here (a `using ..., only:` left it
                     // out, or it is private to its module) is not this name.
                     if (bareFunctionReachable(node.name)) {
+                        // Called, so its effects are this code's (kexhq/kex#877).
+                        if (const auto* called = zeroParameterSignature(node.name)) {
+                            m_bareCalls[&expr] = *called;
+                        }
                         if (auto result = zeroArgBindingResult(node.name)) {
                             return result;
                         }
