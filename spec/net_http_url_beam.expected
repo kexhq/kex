@@ -1,0 +1,8 @@
+scheme and host: true
+the port it got: true
+address: true
+printed: true
+GET 200 ok
+localhost: 127.0.0.1
+GET 200
+running: false

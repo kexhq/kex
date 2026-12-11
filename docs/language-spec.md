@@ -2631,25 +2631,27 @@ See [Networking](networking.md) for client options and error handling.
 
 ### 23.15 HTTP servers
 
-Build an immutable `Router`, then pass it to `Server.serve` for a foreground
-server. Handlers receive a request and context and return a response:
+Build an immutable `Router`, then pass it to `HTTP.serve` with the URL to
+listen on for a foreground server. Handlers receive a request and context and
+return a response:
 
 ```kex
 using Net.HTTP
-using Net.Socket
 
 foul health(request: Request<Binary>, context: Context) -> Response<Binary> do
   return Response.text(200, "ok")
 end
 
 let router = Router.build.get("/health", ~health)
-let endpoint = TCP.Endpoint.loopback(Net.Port.from(8080).try)
-Server.serve(endpoint, router).try
+HTTP.serve("http://127.0.0.1:8080", router).try
 ```
 
-Use `Server.start` to return immediately with a running-server handle, and
-`server.stop` for graceful shutdown. Routes are checked in declaration order.
-See [Networking](networking.md) for route patterns and resource limits.
+Use `HTTP.start` to return immediately with a running-server handle,
+`server.url` for the URL it answers on (with the actual port when started on
+port 0), and `server.stop` for graceful shutdown. `Server.serve` and
+`Server.start` take a `TCP.Endpoint` in place of the URL. Routes are checked
+in declaration order. See [Networking](networking.md) for route patterns and
+resource limits.
 
 ### 23.16 System (`foul`)
 

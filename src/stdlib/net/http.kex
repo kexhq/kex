@@ -14,6 +14,14 @@
 #   let client = Client.open.try          # Server<Client>
 #   let response = client.get("https://example.test/").try
 #   client.close.try
+#
+# A server listens on a URL; port 0 picks a free port:
+#
+#   let router = Router.build.get("/status", do |request, context|
+#     Response.text(200, "ok")
+#   end)
+#   let server = HTTP.start("http://127.0.0.1:0", router).try
+#   IO.printLine("Listening on ${server.url}")   # Listening on http://127.0.0.1:58761
 module Net.HTTP
 
 # HTTP header fields in insertion order. Names compare case-insensitively, and
@@ -405,11 +413,13 @@ module Server do
   # process belongs to the process that started it, and the server stops when
   # that process ends.
   type Running
-  # Starts a server with the default +ServerOptions+ and returns at once.
+  # Starts a server on a TCP endpoint with the default +ServerOptions+ and
+  # returns at once.
   #
   # The handle owns the listener and the running handlers. Use +start+ when
   # the process has other work to do, and +serve+ when serving HTTP is all it
-  # does.
+  # does. +HTTP.start+ does the same from a URL such as
+  # +"http://127.0.0.1:8080"+.
   #
   # @example
   #   let router = Router.build.get("/health", do |request, context|
@@ -451,9 +461,24 @@ module Server do
   # @return [Net.Socket.TCP.Endpoint] the bound address
   #
   # @example Publishing the actual address of a test server
-  #   let endpoint = Server.localAddress(server)
-  #   IO.printLine("test server: http://${endpoint.host}:${endpoint.port.string}")
+  #   IO.printLine("test server on ${server.localAddress}")   # test server on 127.0.0.1:58761
   foul localAddress(server: Running) -> Net.Socket.TCP.Endpoint = Kex.Intrinsic.NetHTTPServer.localAddress(server)
+  # Returns the URL the server answers on: +http://+, the address it is bound
+  # to and the actual port when the operating system picked it. It has no
+  # path, so append one to make a request.
+  #
+  # A server listening on every interface (+0.0.0.0+) answers on that address
+  # too; a client on this machine can reach it on +127.0.0.1+.
+  #
+  # @return [URI.URL] the server's URL, such as +http://127.0.0.1:58761+
+  #
+  # @example Printing where a server started on port 0 listens
+  #   let server = HTTP.start("http://127.0.0.1:0", router).try
+  #   IO.printLine("Listening on ${server.url}")   # Listening on http://127.0.0.1:58761
+  #
+  # @example Requesting a route from the server
+  #   HTTP.get("${server.url}/health").try
+  foul url(server: Running) -> URI.URL = URI.URL { source: "http://${localAddress(server)}" }
 end
 
 make Net.HTTP.Server.Running, implement: Linkable do
@@ -783,9 +808,51 @@ make RouteContext do
   end
 end
 
-# One-off HTTP requests, each through its own short-lived client. Use
-# +Client+ for a service that makes repeated calls.
+# One-off HTTP requests, each through its own short-lived client, and servers
+# started from a URL. Use +Client+ for a service that makes repeated calls.
 module HTTP do
+  # Starts a server on +url+ with the default +ServerOptions+ and returns at
+  # once.
+  #
+  # The URL names where to listen: +http://+, a numeric address or
+  # +localhost+, and a port. Port 0 asks the operating system for a free port;
+  # +url+ on the running server tells which one it got. Anything else in the
+  # URL is a +Parse+ error: another scheme, a missing host or port, a user
+  # name, a path other than +/+, a query or a fragment. Use +start+ when the
+  # process has other work to do, and +serve+ when serving HTTP is all it
+  # does.
+  #
+  # @param url [String] where to listen, such as +"http://127.0.0.1:8080"+
+  # @param router [Router] the routes to answer
+  # @return [Result<Server.Running, NetError>] the running server, or why it
+  #   could not start
+  #
+  # @example A server on a free port, for a test
+  #   let router = Router.build.get("/status", do |request, context|
+  #     Response.text(200, "ok")
+  #   end)
+  #   let server = HTTP.start("http://127.0.0.1:0", router).try
+  #   IO.printLine("Listening on ${server.url}")   # Listening on http://127.0.0.1:58761
+  #   server.stop.try
+  foul start(url: String, router: Router) -> Result<Server.Running, NetError> = Server.start(serverEndpoint(url).try, router)
+  # Starts a server on +url+ with the given +ServerOptions+ and returns at
+  # once.
+  #
+  # @example
+  #   HTTP.start("http://127.0.0.1:8080", router, ServerOptions { maximumHandlers: 64 }).try
+  foul start(url: String, router: Router, options: ServerOptions) -> Result<Server.Running, NetError> = Server.start(serverEndpoint(url).try, router, options)
+  # Starts a server on +url+ with the default +ServerOptions+ and blocks until
+  # it stops.
+  #
+  # The URL is read as +start+ reads it.
+  #
+  # @example A service whose only work is answering HTTP
+  #   HTTP.serve("http://0.0.0.0:8080", router).try
+  foul serve(url: String, router: Router) -> Result<Void, NetError> = Server.serve(serverEndpoint(url).try, router)
+  # Starts a server on +url+ with the given +ServerOptions+ and blocks until it
+  # stops.
+  foul serve(url: String, router: Router, options: ServerOptions) -> Result<Void, NetError> = Server.serve(serverEndpoint(url).try, router, options)
+
   # Sends a request and reads the whole response, without following
   # redirects or retrying.
   #
@@ -837,6 +904,57 @@ module HTTP do
   # Sends a one-off PATCH request with a binary body.
   patch : String -> Binary -> Result<Response<Binary>, NetError>
   foul patch(url, body) = request("PATCH", url, Headers.empty, body)
+
+  private do
+    # The TCP endpoint a server URL names, or a +Parse+ error that says what
+    # in the URL a server cannot listen on.
+    let serverEndpoint(text: String) -> Result<Net.Socket.TCP.Endpoint, NetError> do
+      let example = "http://127.0.0.1:8080"
+      let url = match URI.URL.parse(text) do
+        Ok(parsed) => parsed
+        Error(e) => return unservable(text, "${e.message}; expected a URL such as ${example}")
+      end
+      # Shown with any password masked, as a URL prints.
+      let shown = url.showValue
+      let path = url.path
+      if url.scheme.lowerCase != "http"
+        return unservable(shown, "the scheme must be http, not ${url.scheme}")
+      end
+      return unservable(shown, "a server URL takes no user name or password") if url.userinfo.set?
+      if path != "" && path != "/"
+        return unservable(shown, "a server URL takes no path, got ${path}")
+      end
+      return unservable(shown, "a server URL takes no query") if url.query.set?
+      return unservable(shown, "a server URL takes no fragment") if url.fragment.set?
+      let host = listenHost(url.host.ascii)
+      return unservable(shown, "the URL has no host") if host.empty?
+      if Net.IP.Address.parse(host).error?
+        return unservable(shown, "the host must be an IP address or localhost, not ${host}")
+      end
+      let number = match url.port do
+        Just(n) => n
+        None => return unservable(shown, "the URL has no port; use :0 for any free port")
+      end
+      match Net.Port.from(number) do
+        Ok(port) => Ok(Net.Socket.TCP.Endpoint { host: host, port: port })
+        Error(_) => unservable(shown, "the port must be in 0..65535, not ${number}")
+      end
+    end
+
+    # The numeric address to listen on for a URL's host: +localhost+ is the
+    # IPv4 loopback address, and an IPv6 address loses its brackets.
+    let listenHost(host: String) -> String do
+      return "127.0.0.1" if host == "localhost"
+      return host.drop(1).removeSuffix("]") if host.startsWith?("[")
+      host
+    end
+
+    # A +Parse+ error saying why a server cannot listen on +url+.
+    let unservable(url: String, reason: String) -> Result<Net.Socket.TCP.Endpoint, NetError> do
+      let message = "cannot serve \"${url}\": ${reason}"
+      Error(NetError { kind: Net.Parse, operation: Net.HTTPServer, message: message })
+    end
+  end
 end
 
 private do

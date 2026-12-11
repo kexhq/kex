@@ -215,3 +215,19 @@ private do
     end
   end
 end
+
+make Net.Socket.UDP.Endpoint, implement: Showable do
+  # Writes the endpoint as +host:port+, which is what interpolation and
+  # +IO.printLine+ show. An IPv6 host is put in brackets, as +UDP.Endpoint.parse+
+  # reads it. +IO.inspect+ still shows the record.
+  #
+  # @return [String] the address, such as +"127.0.0.1:8125"+ or +"[::1]:8125"+
+  #
+  # @example
+  #   "sending to ${UDP.Endpoint.loopback(Port.from(8125).try)}"
+  #   # => "sending to 127.0.0.1:8125"
+  let showValue -> String do
+    return "[${@host}]:${@port}" if @host.contains?(":")
+    "${@host}:${@port}"
+  end
+end
