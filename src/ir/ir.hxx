@@ -75,6 +75,12 @@ enum class Op {
 struct Intrinsic {
     Op op;
     std::vector<ExprPtr> args; // atomic
+    // `+`, `-`, `*` on operands the checker proved numbers, not both Integers:
+    // a Float result can overflow, which BEAM answers with a bare `badarith`.
+    // Set, the op is caught there and fails with the walker's message at this
+    // site (`file:line:col: `, kex_intrinsic_number:arith_failed). Empty for an
+    // op that cannot fail that way.
+    std::string overflowSite;
 };
 
 // ---- Calls ----------------------------------------------------------------

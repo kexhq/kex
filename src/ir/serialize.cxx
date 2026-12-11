@@ -91,7 +91,8 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
                 return Term::tuple({Term::atom("var"), str(n.name)});
             } else if constexpr (std::is_same_v<T, Intrinsic>) {
                 return Term::tuple(
-                    {Term::atom("op"), integer(static_cast<int64_t>(n.op)), exprs(n.args)});
+                    {Term::atom("op"), integer(static_cast<int64_t>(n.op)), exprs(n.args),
+                     str(n.overflowSite)});
             } else if constexpr (std::is_same_v<T, Call>) {
                 return Term::tuple(
                     {Term::atom("call"), str(n.module), str(n.name), integer(n.arity),
@@ -266,7 +267,8 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
     } else if (kind == "var") {
         e->node = Var{text(at(f, 1))};
     } else if (kind == "op") {
-        e->node = Intrinsic{static_cast<Op>(at(f, 1)->asInt()), decodeExprs(at(f, 2))};
+        e->node =
+            Intrinsic{static_cast<Op>(at(f, 1)->asInt()), decodeExprs(at(f, 2)), text(at(f, 3))};
     } else if (kind == "call") {
         e->node = Call{text(at(f, 1)),        text(at(f, 2)), static_cast<int>(at(f, 3)->asInt()),
                        decodeExprs(at(f, 4)), flag(at(f, 5)), text(at(f, 6))};

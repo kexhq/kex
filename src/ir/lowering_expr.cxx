@@ -420,6 +420,20 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // operands keep the BIF (integer arithmetic cannot
                     // overflow on BEAM); anything else takes the checked
                     // runtime path, which reports what the walker reports.
+                    //
+                    // Operands proven numbers but not both Integers (a Float,
+                    // a sized integer, a mix): `+`, `-` and `*` are the BIF
+                    // too, caught where it stands for a Float overflow
+                    // (Intrinsic::overflowSite), with no call on the way.
+                    // `/` and `^` keep their calls: integer `/` truncates and
+                    // integer `^` stays exact, and a sized integer is a
+                    // Number that is not an Integer.
+                    if (operands == BuiltinOperands::Number &&
+                        (op == Op::Add || op == Op::Sub || op == Op::Mul)) {
+                        auto ex = std::make_unique<Expr>();
+                        ex->node = Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix()};
+                        return ex;
+                    }
                     const bool arithmetic =
                         op == Op::Sub || op == Op::Mul || op == Op::Div || op == Op::Pow;
                     // Integer `/` is a call either way, so it takes the
@@ -451,8 +465,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         }
                     }
                     // `+` is polymorphic (numeric add / string concat) at
-                    // runtime; only integer addition keeps the raw BIF, which
-                    // is exact there.
+                    // runtime; only addition of proven numbers takes the BIF
+                    // (above).
                     if (op == Op::Add && !integers) {
                         return callE(
                             "kex_intrinsic_number", "add", 2, two(std::move(a), std::move(b)));

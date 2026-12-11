@@ -78,6 +78,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"nethttpclient.request_limits", "runtime helper shared with kex_intrinsic_nethttp"},
     {"netwebsocket.accept", "the WebSocket server's handshake, run by the HTTP server"},
     {"number.add", "compiled arithmetic on a Number of unknown kind"},
+    {"number.arith_failed", "compiled numeric arithmetic's failure, reported as the walker does"},
     {"number.divide", "compiled arithmetic on a Number of unknown kind"},
     {"number.eq", "compiled comparison on a Number of unknown kind"},
     {"number.gt", "compiled comparison on a Number of unknown kind"},
