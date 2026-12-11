@@ -4,7 +4,7 @@ using Net.HTTP
 using Net.Socket
 
 main(args) do
-  let port = Integer.parse(args.first.or("8743")).or(8743)
+  let port = args.first.to(Integer).or(8743)
   return System.exit(runServer(port))
 end
 
