@@ -224,6 +224,8 @@ private:
     auto parseMatchClauseBody() -> ast::ExprPtr;
     auto isAtExprStart() const -> bool;
     auto hasDoBeforeNewline() const -> bool;
+    // A value right after a call written without parentheses, on its line.
+    auto refuseBareArguments(const std::string& name) -> void;
     // Error handling and recovery
     // Rejects a single uppercase letter as a declaration name: those are
     // type parameters. `code` is the diagnostic for the construct being named.

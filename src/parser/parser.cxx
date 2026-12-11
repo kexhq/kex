@@ -339,6 +339,15 @@ auto Parser::endBindingValue() -> void {
     if (peek().location.line != m_tokens[m_pos - 1].location.line) {
         return;
     }
+    // Said already, more precisely: the value is a call written without
+    // parentheses, and this was meant as its argument (refuseBareArguments).
+    if (!m_diagnostics.empty() &&
+        m_diagnostics.back().code == diag::Code::CallArgumentsNeedParentheses &&
+        m_diagnostics.back().location.line == peek().location.line &&
+        m_diagnostics.back().location.column == peek().location.column) {
+        syncToStatement();
+        return;
+    }
     report(
         diag::Code::ExpectedToken, currentLocation(),
         {{"expected", "a new line after the binding's value"}, {"found", foundText()}});
@@ -2372,6 +2381,10 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 }
             }
 
+            if (!hasParens && args.empty() && namedArgs.empty()) {
+                refuseBareArguments(method);
+            }
+
             // Block argument
             if (check(TokenType::LBrace)) {
                 block = parsePrimary();
@@ -3229,6 +3242,7 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
             return expr;
         }
 
+        refuseBareArguments(name);
         expr->kind = ast::Identifier{name};
         return expr;
     }
@@ -4973,6 +4987,32 @@ auto Parser::parseVisibilityBlock(bool serving) -> std::unique_ptr<ast::Visibili
 
     expect(TokenType::End, diag::Code::ExpectedEndToCloseVisibilityBlock);
     return complete(std::move(block));
+}
+
+// A call written without parentheses takes arguments only before a `do` on
+// its line (hasDoBeforeNewline). Otherwise a value after it on the line
+// (`IO.printLine "hi"`) started an expression of its own, and the call ran
+// without it (kexhq/kex#873). Only a literal is refused: a name after it is
+// the next statement, and several share a line in a block (`do a b end`).
+auto Parser::refuseBareArguments(const std::string& name) -> void {
+    if (m_pos == 0 || peek().location.line != m_tokens[m_pos - 1].location.line) {
+        return;
+    }
+    switch (peek().type) {
+        case TokenType::Integer:
+        case TokenType::Float:
+        case TokenType::String:
+        case TokenType::RawString:
+        case TokenType::InterpolatedRawString:
+        case TokenType::Char:
+        case TokenType::Atom:
+        case TokenType::True:
+        case TokenType::False:
+        case TokenType::None:
+            report(diag::Code::CallArgumentsNeedParentheses, peek().location, {{"name", name}});
+            break;
+        default: break;
+    }
 }
 
 // Looks ahead (without consuming) for a `do` token on the current logical

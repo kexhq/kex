@@ -1,0 +1,8 @@
+# The same for a call by its bare name: `runTwiceFor 5 { ... }` was the
+# function itself, then `5`, then a block (kexhq/kex#873).
+let runTwiceFor(n: Integer, f: Integer -> Integer) -> Integer = f(f(n))
+
+main do
+  let t = runTwiceFor 5 { |x| x * 2 }
+  IO.printLine(t)
+end

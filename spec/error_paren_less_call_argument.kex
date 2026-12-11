@@ -1,0 +1,6 @@
+# Without parentheses a call takes arguments only when a `do` follows them on
+# its line. `IO.printLine "hi"` was `IO.printLine` and then `"hi"`: it printed
+# an empty line, and the checker found nothing wrong (kexhq/kex#873).
+main do
+  IO.printLine "hi"
+end
