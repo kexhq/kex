@@ -456,6 +456,8 @@ private:
     std::vector<const BackendTable*> m_targetBackends;
     auto warnUnsupportedCalls(const ast::Program& program) -> void;
     auto checkEffectFlow(const ast::Program& program) -> void;
+    // Refuses `Kex.BUILD_ARGS` read where the program runs (kexhq/kex#1059).
+    auto reportBuildArgsAtRuntime() -> void;
     // Each function's effect-transparent parameters, by position: the ones
     // it runs (checkEffectFlow).
     std::unordered_map<std::string, std::set<std::size_t>> m_transparentParams;

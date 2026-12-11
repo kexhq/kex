@@ -1,3 +1,4 @@
+#include "../../common/build_args.hxx"
 #include "../../common/version.hxx"
 #include "../../beam/beam_file.hxx"
 #include "../../beam/etf.hxx"
@@ -269,6 +270,19 @@ auto Evaluator::registerKexBuiltins() -> void {
     // destructuring of it.
     defineIntrinsic("Kex.versionPreRelease", [](std::vector<ValuePtr>) -> ValuePtr {
         return Value::string(kVersionPreRelease);
+    });
+
+    // The build's settings (`--define KEY=VALUE`), which compile-time code
+    // reads as `Kex.BUILD_ARGS` (kexhq/kex#1059). The checker refuses a read
+    // anywhere else; BEAM, which only runs a program, answers none.
+    defineIntrinsic("Kex.buildArgs", [](std::vector<ValuePtr>) -> ValuePtr {
+        std::vector<std::pair<ValuePtr, ValuePtr>> entries;
+        for (const auto& [key, value] : kex::buildArgs()) {
+            entries.emplace_back(Value::string(key), Value::string(value));
+        }
+        auto map = std::make_shared<Value>();
+        map->data = MapValue{std::move(entries)};
+        return map;
     });
 
     // Kex.Intrinsic.Interface.read — the KexI chunk of a compiled module,

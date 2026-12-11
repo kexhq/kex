@@ -210,11 +210,34 @@ app.kex:2:26: [KEXEC-0060]: Error, this call reaches outside the program (throug
   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-This holds for a function the block calls, `foul` or not, and the code cannot `rescue` it. There is no exception for the environment: a build that read it would depend on an input nobody declared, so the same source and compiler could build different programs. A setting meant for the build is an explicit build input instead (kexhq/kex#1059).
+This holds for a function the block calls, `foul` or not, and the code cannot `rescue` it. There is no exception for the environment: a build that read it would depend on an input nobody declared, so the same source and compiler could build different programs. A setting meant for the build is an explicit build input instead: see Build settings, below.
 
 A builder chain the compiler collapses on its own (below) follows the same rule, without an error: a chain that would reach outside the program is not collapsed, and runs when the program does. `--collapse-report` says so.
 
 Tagged-literal validators, which also run while compiling, follow the same rule.
+
+### Build settings
+
+A build takes settings on the command line, `--define KEY=VALUE` (or `-D`, repeatable), and compile-time code reads them as `Kex.BUILD_ARGS`, a `{String: String}`. A build tag, a feature switch or an endpoint per deployment is baked into the program this way:
+
+```kex
+compiled do
+  let BUILD_TAG = Kex.BUILD_ARGS.get("build_tag", "dev")
+  let TRACING = Kex.BUILD_ARGS.get("tracing", "off") == "on"
+end
+
+main do
+  IO.printLine("build ${BUILD_TAG}")
+end
+```
+
+```
+kex -c --define build_tag=2026.12 --define tracing=on app.kex
+```
+
+The settings are strings: convert one in the block (`Kex.BUILD_ARGS.get("port", "8080").to(Integer)`). A later `--define` of the same key wins. `--collapse-report` lists the settings a build was made with.
+
+The settings exist only while the program is built, so only compile-time code reads them. `Kex.BUILD_ARGS` anywhere else, including a helper function in a `compiled do` block (the block's functions are kept for the running program), is a compile error, KEXEC-0061: bind what the program needs to a constant in the block instead.
 
 ### Totality
 
@@ -230,7 +253,7 @@ If compile-time evaluation fails (type mismatch, assertion, step limit), the err
 
 ### Kept between builds
 
-A build (`kex --compile`, `--check`, running a file) keeps what each collapse evaluated in the cache (`$KEX_CACHE`, else `$XDG_CACHE_HOME/kex`, else `~/.cache/kex`; `KEX_CACHE=off` turns it off), and the next build reuses it instead of evaluating again. An entry holds the evaluated values, reified again on the way back in, and lists every file it was made from: the file itself, templates it embeds, the modules whose constants it uses, and every module the evaluation loaded, with theirs. Any of them changing, or the compiler or the standard library changing, makes the next build evaluate again.
+A build (`kex --compile`, `--check`, running a file) keeps what each collapse evaluated in the cache (`$KEX_CACHE`, else `$XDG_CACHE_HOME/kex`, else `~/.cache/kex`; `KEX_CACHE=off` turns it off), and the next build reuses it instead of evaluating again. An entry holds the evaluated values, reified again on the way back in, and lists every file it was made from: the file itself, templates it embeds, the modules whose constants it uses, and every module the evaluation loaded, with theirs. Any of them changing, or the compiler or the standard library changing, makes the next build evaluate again. So does a change to the build settings (`--define`): they are part of every entry's key.
 
 Since compile-time code cannot reach outside the program (Purity, above), those files are all an evaluation depends on, and every result can be kept. The REPL and the language server keep nothing between runs.
 

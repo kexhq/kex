@@ -1,6 +1,6 @@
 -module(kex_intrinsic_kex).
 -export([backend/0, inspect/1, inspect/2, show/1, kind/1,
-         version/0, versionPreRelease/0, hash/1]).
+         version/0, versionPreRelease/0, buildArgs/0, hash/1]).
 
 %% Defined by erlc from CMake (see CMakeLists.txt) so this reports the same
 %% version the native binary does. The fallbacks keep a bare
@@ -33,6 +33,12 @@ version() ->
 %% The release channel: <<>> for a stable build, otherwise "rc.1", "beta.2",
 %% and so on. Kept out of version/0 so its published tuple shape holds.
 versionPreRelease() -> list_to_binary(?KEX_VERSION_PRERELEASE).
+
+%% The build's settings (`kex --define KEY=VALUE`), which compile-time code
+%% reads as Kex.BUILD_ARGS. Compile-time code runs on the walker while
+%% building; a running program has none, and the checker refuses a read of
+%% them outside compile-time code (kexhq/kex#1059).
+buildArgs() -> #{}.
 
 backend() -> 'Beam'.
 

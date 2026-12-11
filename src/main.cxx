@@ -16,6 +16,7 @@
 #include "semantic/analyzer.hxx"
 #include "semantic/symbol_info.hxx"
 #include "common/backend_tables.hxx"
+#include "common/build_args.hxx"
 #include "common/runtime_dir.hxx"
 #include "common/version.hxx"
 #include "common/well_known.hxx"
@@ -178,6 +179,10 @@ auto usageText(const char* progName) -> std::string {
          << "      --time-passes Report what each pass cost, at exit\n"
          << "      --emit-syntax Emit the lossless syntax tree as ETF\n"
          << "      --expand      Print the AST after `compiled do` expansion\n"
+         << "  -D, --define KEY=VALUE\n"
+         << "                    A build setting compile-time code reads as "
+            "`Kex.BUILD_ARGS`\n"
+         << "                    (repeatable)\n"
          << "      --collapse-report\n"
          << "                    Report what `compiled do` chain collapse folded "
             "away, and why\n"
@@ -350,6 +355,7 @@ enum Value {
     NoPrelude,
     Expand,
     CollapseReport,
+    Define,
     Skill,
     Explain,
     Features,
@@ -488,6 +494,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         // only the EMITTED code, so without this the only way to tell whether it
         // happened is to decode the Core Erlang by hand.
         {"collapse-report", no_argument, nullptr, Option::CollapseReport},
+        {"define", required_argument, nullptr, Option::Define},
         // Compile the sources selected by src/stdlib/prelude.kex into kex_prelude.core +
         // kex_prelude.beam in the given dir. Used by the build to prebuild the
         // shared stdlib module alongside the runtime beams.
@@ -522,12 +529,27 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     // program's, as with `ruby` or `python`. Without it getopt_long permuted
     // argv and kept reading options past the file, so `kex notes.kex list -n 3`
     // took `-n` as `--no-check` and `--limit 3` aborted the run (kexhq/kex#654).
-    while ((opt = getopt_long(argc, argv, "+rnlcCiRjspqEe:U:thvK:o:", longOptions, nullptr)) !=
+    while ((opt = getopt_long(argc, argv, "+rnlcCiRjspqEe:U:thvK:o:D:", longOptions, nullptr)) !=
            -1) {
         switch (opt) {
             case Option::NoPrelude: options.skipPrelude = true; break;
             case Option::Expand: options.mode = Mode::Expand; break;
             case Option::CollapseReport: options.collapseReport = true; break;
+            case 'D':
+            case Option::Define: {
+                // KEY=VALUE, read by compile-time code as Kex.BUILD_ARGS
+                // (kexhq/kex#1059). A later one for the same key wins.
+                const std::string_view define(optarg);
+                const auto equals = define.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    std::cerr << "error: --define takes KEY=VALUE, got '" << define << "'\n";
+                    options.exitNow = 1;
+                    return options;
+                }
+                kex::buildArgs()[std::string(define.substr(0, equals))] =
+                    std::string(define.substr(equals + 1));
+                break;
+            }
             case Option::AllowMocks: options.allowMocks = true; break;
             case Option::TestJson:
                 options.testReportMode = kex::interpreter::Evaluator::TestReportMode::Json;
@@ -1601,6 +1623,16 @@ int main(int argc, char* argv[]) {
             }
             const bool expanded = kex::compiled::expand(target, expandDiagnostics, expandOptions);
             if (reportCollapse) {
+                // What the build was made with: compile-time code may have
+                // read these (kexhq/kex#1059).
+                if (!kex::buildArgs().empty()) {
+                    std::cerr << kex::color::apply(kex::color::bold)
+                              << "build args:" << kex::color::apply(kex::color::reset);
+                    for (const auto& [name, value] : kex::buildArgs()) {
+                        std::cerr << " " << name << "=" << value;
+                    }
+                    std::cerr << "\n";
+                }
                 printCollapseReport(collapseNotes);
             }
             for (const auto& diagnostic : expandDiagnostics) {
