@@ -1,0 +1,22 @@
+spec/error_type_owner_function_value.kex:7:51: [KEXET-0472]: Error, `combine` expects 2 argument(s), got 0
+  |
+7 |   IO.printLine([1, 2, 3].reduce(0, Integer.combine))
+  |                                    ^^^^^^^^^^^^^^^
+spec/error_type_owner_function_value.kex:7:51: [KEXET-0491]: Error, `reduce` expects argument 3 to be B -> A -> B, but got Integer
+
+reduce : Range<A> -> B -> (B -> A -> B) -> B
+
+reduce : String -> A -> (A -> Char -> A) -> A
+
+reduce : [A] -> B -> (B -> A -> B) -> B
+
+reduce : {A: B} -> C -> (C -> (A, B) -> C) -> C
+  |
+7 |   IO.printLine([1, 2, 3].reduce(0, Integer.combine))
+  |                                    ^^^^^^^^^^^^^^^ this has type Integer
+spec/error_type_owner_function_value.kex:8:33: [KEXET-0001]: Error, type mismatch: expected Bool, got Integer
+  |
+8 |   let size: Bool = String.length("ab")
+  |             ----   ^^^^^^^^^^^^^^^^^^^ this has type Integer
+  |             |
+  |             expected because of this annotation

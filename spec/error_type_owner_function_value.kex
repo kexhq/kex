@@ -1,0 +1,10 @@
+# kex: check-only
+# Without `~` or parentheses, `Integer.combine` is a call with no arguments,
+# as `Ops.twice` is, not the function as a value (kexhq/kex#908). It was
+# accepted, and the walker folded with nothing while BEAM failed at run time.
+
+main do
+  IO.printLine([1, 2, 3].reduce(0, Integer.combine))
+  let size: Bool = String.length("ab")
+  IO.printLine(size)
+end

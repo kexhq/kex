@@ -1,0 +1,14 @@
+# A `make` function called through its type's name takes its first argument
+# as the receiver, as `List.first(xs)` does: `String.length("ab")` is
+# `"ab".length`. `String` and `Integer` are modules as well, and the call was
+# taken for a missing module function: typed by nothing, and undefined on
+# BEAM (kexhq/kex#896).
+
+main do
+  IO.inspect(String.length("ab"))
+  IO.inspect(String.upperCase("kex"))
+  IO.inspect(Integer.abs(-3))
+  IO.inspect(Integer.combine(1, 2))
+  IO.inspect([1, 2, 3].reduce(0) { |a, b| Integer.combine(a, b) })
+  IO.inspect(Integer.parse("7"))
+end

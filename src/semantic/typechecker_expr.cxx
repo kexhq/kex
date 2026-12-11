@@ -2600,6 +2600,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     return nullptr;
                 };
+                // A `make` function of the type a module is named like, called
+                // through that name (`String.length("ab")`, `Integer.abs(-3)`):
+                // the first argument is the receiver, as for `List.first(xs)`.
+                // Taken as the module's own function, it was typed by nothing and
+                // undefined on BEAM (kexhq/kex#896).
+                bool typeOwnFunction = false;
                 if (isImportedNamespace && !isLocalNamespace && unambiguousImport()) {
                     const auto& module = m_importedInterfaces->modules.at(*importedPath);
                     // Only a module's OWN interface is complete. A `using` also
@@ -2657,6 +2663,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                        return takes(function.signature);
                                    });
                     };
+                    typeOwnFunction = module.sourceModule == *importedPath && !compileTimeForm &&
+                                      moduleNamesType(*importedPath) &&
+                                      !module.exports.count(node.method) &&
+                                      typeAnswers(node.method) && !ownMakeReceiver(node.method);
                     if (module.sourceModule == *importedPath && !compileTimeForm &&
                         (!moduleNamesType(*importedPath) ||
                          !(typeAnswers(node.method) || ownMakeReceiver(node.method))) &&
@@ -2757,22 +2767,23 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // So is a member a same-named module does not have: `Map.get(m,
                 // k)` beside `module Map do let from ... end`.
                 const bool structuralAlias =
-                    isNamespaceCall &&
-                    std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) && [&] {
-                        const auto& written =
-                            std::get<ast::UpperIdentifier>(node.receiver->kind).name;
-                        const auto imported = isImportedNamespace
-                                                  ? &m_importedInterfaces->modules.at(*importedPath)
-                                                  : nullptr;
-                        return !isLocalNamespace &&
-                               !(imported && imported->exports.count(node.method)) &&
-                               !(!imported && namesModule(written)) &&
-                               !m_userSignatures.count(
-                                   kex::mangle::qualify(written, node.method)) &&
-                               (m_typeAliases.count(written) || importedAliasReached({written}) ||
-                                (m_importedInterfaces &&
-                                 m_importedInterfaces->typeAliases.count(written)));
-                    }();
+                    typeOwnFunction ||
+                    (isNamespaceCall &&
+                     std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) && [&] {
+                         const auto& written =
+                             std::get<ast::UpperIdentifier>(node.receiver->kind).name;
+                         const auto imported =
+                             isImportedNamespace ? &m_importedInterfaces->modules.at(*importedPath)
+                                                 : nullptr;
+                         return !isLocalNamespace &&
+                                !(imported && imported->exports.count(node.method)) &&
+                                !(!imported && namesModule(written)) &&
+                                !m_userSignatures.count(
+                                    kex::mangle::qualify(written, node.method)) &&
+                                (m_typeAliases.count(written) || importedAliasReached({written}) ||
+                                 (m_importedInterfaces &&
+                                  m_importedInterfaces->typeAliases.count(written)));
+                     }());
                 if (structuralAlias) {
                     callName = node.method;
                     // A function of the type that takes nothing but its receiver
@@ -2792,6 +2803,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         if (std::holds_alternative<MapType>(receiver->kind) &&
                             std::holds_alternative<MapType>(shape->kind)) {
                             return Type::map(freshTypeVar(), freshTypeVar());
+                        }
+                        // `Integer.identity`: a type of no parameters is its own
+                        // receiver.
+                        if (typeOwnFunction && typesEqual(shape, receiver)) {
+                            return shape;
                         }
                         return nullptr;
                     };
