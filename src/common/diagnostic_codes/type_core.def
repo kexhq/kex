@@ -122,3 +122,4 @@ KEX_DIAGNOSTIC(StartingHookParameters, "KEXET-0553", "`starting` takes no parame
 KEX_DIAGNOSTIC(StoppingHookParameters, "KEXET-0554", "`stopping` takes no parameter, or the cause of the stop: `stopping(cause: StopCause)`")
 KEX_DIAGNOSTIC(SlotMessageArity, "KEXET-0555", "`~{name}` is a message to this server, and `{name}` does not take {given} arguments: give the slot's own, `~{name}(...)`")
 KEX_DIAGNOSTIC(RegisterNeedsDefaults, "KEXET-0556", "`Supervisor.register` starts `{type}` from its field defaults, and {fields} {have} none: give {them} a default, and do the rest of the setting up in `starting`")
+KEX_DIAGNOSTIC(CapturedVarAssignmentLost, "KEXET-0563", "this assigns `{name}`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead")

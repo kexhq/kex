@@ -1,0 +1,20 @@
+spec/error_captured_var_assignment_lost.kex:19:6: [KEXET-0563]: Error, this assigns `count`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead
+   |
+19 |   do count += 1 end
+   |      ^^^^^^^^^^
+spec/error_captured_var_assignment_lost.kex:25:17: [KEXET-0563]: Error, this assigns `stored`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead
+   |
+25 |   let bump = do stored += 1 end
+   |                 ^^^^^^^^^^^
+spec/error_captured_var_assignment_lost.kex:30:24: [KEXET-0563]: Error, this assigns `paired`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead
+   |
+30 |   let (x, y) = pair do paired += 1 end
+   |                        ^^^^^^^^^^^
+spec/error_captured_var_assignment_lost.kex:34:20: [KEXET-0563]: Error, this assigns `listed`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead
+   |
+34 |   let blocks = [do listed += 1 end]
+   |                    ^^^^^^^^^^^
+spec/error_captured_var_assignment_lost.kex:40:28: [KEXET-0563]: Error, this assigns `armed`, a `var` from outside the block, and the change would be lost: a block works on a copy of what it captures, and only one passed straight to a call by a statement of its own (`xs.each { ... }`, `let ys = xs.map { ... }`) carries it back out. Have the block return the new value instead
+   |
+40 |     3 => [1, 2].each { |n| armed += n }
+   |                            ^^^^^^^^^^

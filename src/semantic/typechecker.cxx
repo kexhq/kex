@@ -99,6 +99,7 @@ auto TypeChecker::check(
     m_pendingCaptureCalls.clear();
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
+    m_threadedBlocks.clear();
     m_captureSignatures.clear();
     m_capturesIntoFoul.clear();
     m_traitDefaultClauses.clear();
@@ -9129,6 +9130,7 @@ auto TypeChecker::inferBody(const std::vector<ast::ExprPtr>& body, const TypePtr
              std::holds_alternative<ast::IfExpr>(expr->kind) ||
              std::holds_alternative<ast::ThenElseExpr>(expr->kind) ||
              std::holds_alternative<ast::ListExpr>(expr->kind) || writtenFunction(*expr));
+        markThreadedBlocks(*expr);
         const auto outer = last ? std::exchange(m_branchExpectation, expected) : nullptr;
         lastType = inferExpr(*expr);
         if (last) {
@@ -9468,6 +9470,96 @@ auto TypeChecker::bindingOf(const std::string& name) const -> const TypeEnv::Bin
         }
     }
     return m_globals.binding(name);
+}
+
+auto TypeChecker::bindingScope(const std::string& name) const -> std::optional<std::size_t> {
+    for (auto i = m_scopeStack.size(); i > 0; --i) {
+        if (m_scopeStack[i - 1].binding(name)) {
+            return i - 1;
+        }
+    }
+    return std::nullopt;
+}
+
+// Called right after the block's own scope is pushed: its parameters, and
+// what it binds, live there and above.
+auto TypeChecker::enterBlock(const ast::Lambda& block) -> BlockFrameGuard {
+    m_blockFrames.push_back({m_scopeStack.size() - 1, m_threadedBlocks.contains(&block)});
+    return BlockFrameGuard{m_blockFrames};
+}
+
+// A block captures values, so an assignment in it to a `var` of the code
+// around it changes only its own copy. Both backends carry the change back
+// out for a block passed straight to a call, positionally or as the trailing
+// block, somewhere in the operands of a statement that is a call, a `let` or
+// `var` of a single name, or an assignment: the statement runs the call with
+// the variables threaded through (ir::Lowering::lowerThreadedStatement).
+// These are those blocks.
+auto TypeChecker::markThreadedBlocks(const ast::Expr& statement) -> void {
+    const ast::Expr* source = nullptr;
+    if (const auto* let = std::get_if<ast::LetExpr>(&statement.kind)) {
+        if (let->pattern && std::holds_alternative<ast::VarPattern>(let->pattern->kind)) {
+            source = let->value.get();
+        }
+    } else if (const auto* var = std::get_if<ast::VarExpr>(&statement.kind)) {
+        if (var->pattern && std::holds_alternative<ast::VarPattern>(var->pattern->kind)) {
+            source = var->value.get();
+        }
+    } else if (const auto* assign = std::get_if<ast::AssignExpr>(&statement.kind)) {
+        source = assign->value.get();
+    } else if (
+        std::holds_alternative<ast::MethodCall>(statement.kind) ||
+        std::holds_alternative<ast::FunctionCall>(statement.kind)) {
+        source = &statement;
+    }
+    if (!source) {
+        return;
+    }
+    const auto passed = [&](const ast::ExprPtr& argument) {
+        const auto* block = argument ? std::get_if<ast::Lambda>(&argument->kind) : nullptr;
+        if (block && !block->collection) {
+            m_threadedBlocks.insert(block);
+        }
+    };
+    std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& expr) {
+        if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+            for (const auto& argument : call->args) {
+                passed(argument);
+            }
+            if (call->block) {
+                passed(*call->block);
+            }
+        } else if (const auto* call = std::get_if<ast::FunctionCall>(&expr.kind)) {
+            for (const auto& argument : call->args) {
+                passed(argument);
+            }
+            if (call->block) {
+                passed(*call->block);
+            }
+        }
+        ast::forEachOperand(expr, [&](const ast::ExprPtr& operand) {
+            if (operand) {
+                visit(*operand);
+            }
+        });
+    };
+    visit(*source);
+}
+
+auto TypeChecker::checkCapturedAssignment(const ast::Expr& assignment, const std::string& name)
+    -> void {
+    const auto scope = bindingScope(name);
+    if (!scope) {
+        return;
+    }
+    // Every block between the assignment and the variable must carry it out.
+    for (auto frame = m_blockFrames.rbegin();
+         frame != m_blockFrames.rend() && frame->scope > *scope; ++frame) {
+        if (!frame->threaded) {
+            error(diag::Code::CapturedVarAssignmentLost, assignment.location, {{"name", name}});
+            return;
+        }
+    }
 }
 
 // The declared result of a zero-parameter binding named `name` — what a bare

@@ -1187,6 +1187,8 @@ private:
     auto lookupVar(const std::string& name) const -> TypePtr;
     // How the nearest binding of `name` was made, or null.
     auto bindingOf(const std::string& name) const -> const TypeEnv::Binding*;
+    // The index in m_scopeStack of the scope binding `name`; none for a global.
+    auto bindingScope(const std::string& name) const -> std::optional<std::size_t>;
     // Whether a pattern being bound is a `var`'s (set by `var` destructuring).
     bool m_patternBindsVar = false;
     // The concrete declared result of a zero-parameter binding, which a bare
@@ -2033,6 +2035,28 @@ private:
     // started at. A block is a function boundary, so a `.try` inside one
     // never reaches the enclosing rescue — see the TryingExpr case.
     int m_blockDepth = 0;
+    // The blocks being checked, innermost last: the scope each binds its
+    // parameters in, and whether the statement it is passed in carries the
+    // `var`s it assigns back out (kexhq/kex#872).
+    struct BlockFrame {
+        std::size_t scope;
+        bool threaded;
+    };
+    std::vector<BlockFrame> m_blockFrames;
+    struct BlockFrameGuard {
+        std::vector<BlockFrame>& frames;
+        ~BlockFrameGuard() {
+            frames.pop_back();
+        }
+    };
+    auto enterBlock(const ast::Lambda& block) -> BlockFrameGuard;
+    // The blocks passed straight to a call by a statement that carries their
+    // assignments back out (markThreadedBlocks).
+    std::unordered_set<const ast::Lambda*> m_threadedBlocks;
+    auto markThreadedBlocks(const ast::Expr& statement) -> void;
+    // Refuses an assignment to a `var` bound outside a block whose
+    // assignments no statement carries back out: the change would be lost.
+    auto checkCapturedAssignment(const ast::Expr& assignment, const std::string& name) -> void;
     int m_tryingBlockDepth = -1;
     // Where the function clause being checked collects the `.try`s of its own
     // body, and the block depth that body is at.
