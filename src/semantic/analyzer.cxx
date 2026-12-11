@@ -1,5 +1,6 @@
 #include "analyzer.hxx"
 #include "../common/name_case.hxx"
+#include "../common/well_known.hxx"
 #include "../ast/walk.hxx"
 #include "module_rules.hxx"
 #include "receiver_conflicts.hxx"
@@ -7,6 +8,7 @@
 #include "../lexer/lexer.hxx"
 
 #include <algorithm>
+#include <tuple>
 #include <cctype>
 #include <functional>
 #include <memory>
@@ -108,6 +110,7 @@ auto Analyzer::analyze(const ast::Program& program) -> bool {
     collectModuleInfos(program);
     warnUnsupportedCalls(program);
     checkEffectFlow(program);
+    reportBuildArgsAtRuntime();
     m_diagnostics.insert(
         m_diagnostics.end(), std::make_move_iterator(checked.begin()),
         std::make_move_iterator(checked.end()));
@@ -1614,6 +1617,39 @@ auto Analyzer::checkEffectFlow(const ast::Program& program) -> void {
             }
         }
     });
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+// The build's settings exist only while it runs: a `compiled do` block reads
+// them, and expansion inlines what it bound. Any read still here after
+// expansion runs with the program, on a backend that has no settings — so it
+// is refused, the read decided by what the checker resolved it to, written
+// `Kex.BUILD_ARGS` or bare under `using Kex`.
+auto Analyzer::reportBuildArgsAtRuntime() -> void {
+    const auto& root = kex::names::kRuntimeRoot;
+    const auto& name = kex::names::kBuildArgsConstant;
+    std::vector<SourceLocation> reads;
+    for (const auto& [call, target] : resolvedCalls()) {
+        if (target.sourceModule == root && target.backendFunction == name &&
+            target.backendArity == 0) {
+            reads.push_back(call->methodLocation);
+        }
+    }
+    const auto declaration = root + "." + name;
+    for (const auto& [expr, constant] : m_checker.referencedConstants()) {
+        if (constant == declaration) {
+            reads.push_back(expr->location);
+        }
+    }
+    std::sort(reads.begin(), reads.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.file, a.line, a.column) < std::tie(b.file, b.line, b.column);
+    });
+    for (const auto& at : reads) {
+        error(diag::Code::BuildArgsAtRuntime, at, {});
+    }
 }
 
 } // namespace kex::semantic

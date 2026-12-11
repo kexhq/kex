@@ -58,6 +58,10 @@ inline const std::string kTypeTestCall = "is?";
 // (compiled/expand.cxx folds it before checking).
 inline const std::string kEmbedFunction = "embed";
 
+// `Kex.BUILD_ARGS`: the build's `--define` settings, which only
+// compile-time code may read (kexhq/kex#1059).
+inline const std::string kBuildArgsConstant = "BUILD_ARGS";
+
 // The interop root: `BEAM.lists.reverse(xs)` calls Erlang's `lists:reverse`.
 inline const std::string kForeignRoot = "BEAM";
 

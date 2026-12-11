@@ -2,7 +2,8 @@
 // (compiled::setReuseCollapses), and must be decided again as soon as
 // anything it was made from changes — including a module only its sandbox
 // loaded. A call that reaches outside the program is not collapsed at all
-// (interpreter::CompileTimeEffect): it runs when the program does.
+// (interpreter::CompileTimeEffect): it runs when the program does. A build's
+// settings (`--define`) are part of the key.
 #include "test.hxx"
 #include <chrono>
 #include <cstdlib>
@@ -47,6 +48,16 @@ compiled do
                                        R"KEX(").or("none")} ${name}"
 end
 )KEX");
+        // A module whose block reads a build setting, and whose function a
+        // collapse calls: the round depends on the setting (kexhq/kex#1059).
+        write("lib/words/tagged.kex", R"KEX(module Words.Tagged
+
+compiled do
+  let GREETING = Kex.BUILD_ARGS.get("greeting", "hi")
+
+  let greet(name: String) -> String = "${GREETING} ${name}"
+end
+)KEX");
         write("note.txt", "one");
         // Each in a file of its own: a call that reaches outside the program
         // stays a runtime call, and the rest of its round still collapses.
@@ -60,6 +71,20 @@ end
 
 main do
   IO.printLine(stamp("kex"))
+end
+)KEX");
+        write("app/tagged.kex", R"KEX(using Words.Tagged, only: [greet]
+
+main do
+  IO.printLine(greet("kex"))
+end
+)KEX");
+        write("app/tag.kex", R"KEX(compiled do
+  let BUILD_TAG = Kex.BUILD_ARGS.get("build_tag", "dev")
+end
+
+main do
+  IO.printLine("build ${BUILD_TAG}")
 end
 )KEX");
         write("app/noted.kex", R"KEX(using Words.Build, only: [noted]
@@ -203,6 +228,52 @@ let greeting() = "shadowing"
             assertTrue(
                 text.find("shadowing kex\n") != std::string::npos,
                 "a kept build outlived a module taken over by a new file: " + text);
+        });
+    });
+    describe("build settings", []() {
+        it("are read by compile-time code, a later one for a key winning", []() {
+            Package package;
+            auto text = package.run("one", "tag.kex");
+            assertTrue(
+                text.find("build dev\n") != std::string::npos, "unexpected fallback: " + text);
+            text =
+                package.run("one", "tag.kex", "-q --define build_tag=first -D build_tag=2026.12");
+            assertTrue(
+                text.find("build 2026.12\n") != std::string::npos,
+                "the define was not read: " + text);
+        });
+        it("key the collapses that read them", []() {
+            Package package;
+            auto text = package.run("one", "tagged.kex", "-q -D greeting=hello");
+            assertTrue(
+                text.find("hello kex\n") != std::string::npos, "unexpected first build: " + text);
+            const auto kept = package.keptRounds();
+            assertTrue(kept > 0, "the first build kept no collapse");
+            text = package.run("one", "tagged.kex", "-q -D greeting=hello");
+            assertTrue(
+                text.find("hello kex\n") != std::string::npos && package.keptRounds() == kept,
+                "the same settings evaluated again: " + text);
+            text = package.run("one", "tagged.kex", "-q -D greeting=hey");
+            assertTrue(
+                text.find("hey kex\n") != std::string::npos,
+                "a kept collapse outlived the setting it read: " + text);
+            assertTrue(
+                package.keptRounds() > kept, "the new settings kept no collapse of their own");
+        });
+        it("are listed by --collapse-report", []() {
+            Package package;
+            const auto text =
+                package.run("one", "tagged.kex", "-q --collapse-report -D greeting=hello -D b=2");
+            assertTrue(
+                text.find("build args: b=2 greeting=hello\n") != std::string::npos,
+                "the settings were not listed: " + text);
+        });
+        it("refuse a define with no key", []() {
+            const auto command =
+                std::string(KEX_BINARY_PATH) + " --define =x -e 1 > /dev/null 2>&1";
+            const int status = std::system(command.c_str());
+            assertTrue(
+                WIFEXITED(status) && WEXITSTATUS(status) == 1, "a define with no key was taken");
         });
     });
     return runAll();

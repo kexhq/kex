@@ -1,0 +1,20 @@
+# kex: check-only
+# The build's settings exist only while the program is built, so only
+# compile-time code reads `Kex.BUILD_ARGS`: written in the running program,
+# bare under `using Kex` too, or in a function a `compiled do` block keeps
+# for it, the read is refused (kexhq/kex#1059).
+compiled do
+  let tagOr(fallback: String) -> String = Kex.BUILD_ARGS.get("build_tag", fallback)
+end
+
+let bare -> Integer do
+  using Kex do
+    BUILD_ARGS.count
+  end
+end
+
+main do
+  IO.printLine(Kex.BUILD_ARGS.get("build_tag", "dev"))
+  IO.printLine(tagOr("dev"))
+  IO.printLine(bare)
+end

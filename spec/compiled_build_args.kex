@@ -1,0 +1,15 @@
+# A build's settings (`kex --define KEY=VALUE`) are read at compile time as
+# `Kex.BUILD_ARGS` and baked into constants (kexhq/kex#1059). The spec runs
+# with none, so each constant takes its fallback; tests/build_args_cli_test
+# covers a build that sets them.
+compiled do
+  let BUILD_TAG = Kex.BUILD_ARGS.get("build_tag", "dev")
+  let TRACING = Kex.BUILD_ARGS.get("tracing", "off") == "on"
+  let SET = Kex.BUILD_ARGS.count
+end
+
+main do
+  IO.printLine("build ${BUILD_TAG}")
+  IO.printLine("tracing ${TRACING}")
+  IO.printLine("settings ${SET}")
+end

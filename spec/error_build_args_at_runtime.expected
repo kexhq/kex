@@ -1,0 +1,12 @@
+spec/error_build_args_at_runtime.kex:7:47: [KEXEC-0061]: Error, `Kex.BUILD_ARGS` holds the build's settings, which exist only while the program is built: read it in a `compiled do` block and bind what the program needs to a constant
+  |
+7 |   let tagOr(fallback: String) -> String = Kex.BUILD_ARGS.get("build_tag", fallback)
+  |                                               ^^^^^^^^^^
+spec/error_build_args_at_runtime.kex:12:5: [KEXEC-0061]: Error, `Kex.BUILD_ARGS` holds the build's settings, which exist only while the program is built: read it in a `compiled do` block and bind what the program needs to a constant
+   |
+12 |     BUILD_ARGS.count
+   |     ^^^^^^^^^^
+spec/error_build_args_at_runtime.kex:17:20: [KEXEC-0061]: Error, `Kex.BUILD_ARGS` holds the build's settings, which exist only while the program is built: read it in a `compiled do` block and bind what the program needs to a constant
+   |
+17 |   IO.printLine(Kex.BUILD_ARGS.get("build_tag", "dev"))
+   |                    ^^^^^^^^^^

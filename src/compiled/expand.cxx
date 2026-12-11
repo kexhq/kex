@@ -5,6 +5,7 @@
 #include "../ast/clone.hxx"
 #include "../ast/function_groups.hxx"
 #include "../ast/type_splices.hxx"
+#include "../common/build_args.hxx"
 #include "../common/digest.hxx"
 #include "../common/mangle.hxx"
 #include "../common/prelude_loader.hxx"
@@ -4068,6 +4069,13 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             std::string material = "kex-collapse-v1\n" + store->toolchainKey + "\n";
             for (const auto& root : options.moduleRoots) {
                 material += root + "\n";
+            }
+            // And with the build's settings: a value the round reads from
+            // Kex.BUILD_ARGS changes with them (kexhq/kex#1059). Each part
+            // is length-prefixed, as a value may hold any character.
+            for (const auto& [name, value] : kex::buildArgs()) {
+                material += "define " + std::to_string(name.size()) + ":" + name +
+                            std::to_string(value.size()) + ":" + value + "\n";
             }
             material += key;
             entry = storedRoundPath(store->root, sha256Hex(material));
