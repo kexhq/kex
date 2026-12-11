@@ -7,7 +7,6 @@
 
 using Net
 using Net.HTTP
-using Net.Socket
 
 foul echo(
   request: Request<Binary>,
@@ -38,12 +37,11 @@ main do
     .post("/upload", ~echo, maximumBodyBytes: 64)
     .get("/large", ~large)
     .get("/slow", ~slow)
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, router, ServerOptions {
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
     gracefulShutdown: 100.millisecond,
     maximumBodyBytes: 16
   }).try
-  let base = "http://127.0.0.1:${server.localAddress.port.value}"
+  let base = server.url
   let body = "y".repeat(32).to(Binary).try
 
   let client = Client.open().try

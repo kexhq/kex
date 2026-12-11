@@ -15,7 +15,6 @@
 using Net
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
-using Net.Socket
 
 foul serve(socket: Connection) -> Void do
   loop do
@@ -37,9 +36,8 @@ end
 
 main do
   let router = Router.build.get("/socket", ~socketRoute)
-  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
-  let port = server.localAddress.port.value
-  let socket = WebSocket.connect("ws://127.0.0.1:${port}/socket").try
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let socket = WebSocket.connect("ws://${server.localAddress}/socket").try
   var got = 0
   var i = 0
   loop do

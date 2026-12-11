@@ -8,7 +8,6 @@
 # `perOrigin: 1`, the same four take turns on a single connection.
 
 using Net.HTTP
-using Net.Socket
 
 foul slow(_request: Request<Binary>, _context: Context) -> Response<Binary> do
   Task.sleep(300.millisecond)
@@ -27,8 +26,8 @@ end
 
 main do
   let router = Router.build.get("/slow", ~slow)
-  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
-  let url = "http://127.0.0.1:${server.localAddress.port.value}/slow"
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let url = "${server.url}/slow"
 
   let client = Client.open.try
   let started = DateTime.epochNanos()

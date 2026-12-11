@@ -10,7 +10,6 @@
 
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
-using Net.Socket
 
 foul slow(_request: Request<Binary>, _context: Context) -> Response<Binary> do
   Task.sleep(20.millisecond)
@@ -27,10 +26,10 @@ foul socketRoute(request: Request<Binary>, _context: Context) -> Response<Binary
   Accept(handler, Headers.empty, None)
 end
 
-foul twoRequests(port: Integer) -> Integer do
+foul twoRequests(url: String) -> Integer do
   let client = Client.open().try
-  let first = client.request("GET", "http://127.0.0.1:${port}/slow", Headers.empty, Binary.empty).try
-  let second = client.request("GET", "http://127.0.0.1:${port}/slow", Headers.empty, Binary.empty).try
+  let first = client.request("GET", url, Headers.empty, Binary.empty).try
+  let second = client.request("GET", url, Headers.empty, Binary.empty).try
   client.close.try
   [first, second].count { |response| response.status.code == 200 }
 rescue return 0
@@ -38,18 +37,16 @@ end
 
 main do
   let router = Router.build.get("/slow", ~slow).get("/socket", ~socketRoute)
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, router, ServerOptions {
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
     maximumHandlers: 4,
     gracefulShutdown: 200.millisecond
   }).try
-  let port = server.localAddress.port.value
 
-  let tasks = (1..24).map { |_| Task.start do twoRequests(port) end }
+  let tasks = (1..24).map { |_| Task.start do twoRequests("${server.url}/slow") end }
   let answered = Task.awaitAll(tasks).map { |result| result.or(0) }.sum
   IO.printLine("answered: ${answered}")
 
-  let sockets = (1..3).map { |_| WebSocket.connect("ws://127.0.0.1:${port}/socket").try }
+  let sockets = (1..3).map { |_| WebSocket.connect("ws://${server.localAddress}/socket").try }
   IO.printLine("open sockets: ${sockets.count}")
 
   let report = server.stop.try

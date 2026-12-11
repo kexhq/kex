@@ -6,8 +6,8 @@ using Net.Socket
 
 main do
   let listener = TCP.bind("127.0.0.1:0").try
-  let port = listener.localAddress.try.port.string
-  IO.printLine("listening on 127.0.0.1:${port}")
+  let address = listener.localAddress.try
+  IO.printLine("listening on ${address}")
 
   let server = Task.start do
     let peer = listener.accept.try
@@ -16,7 +16,7 @@ main do
   end
 
   # The block's value comes back; the connection is closed for us.
-  let answer = TCP.connectTo("127.0.0.1:${port}") do |conn|
+  let answer = TCP.connectTo("${address}") do |conn|
     conn.printLine("hi")
     42
   end

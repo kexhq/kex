@@ -5,18 +5,15 @@
 # until the grace period ends nor counted as forced.
 
 using Net.HTTP, except: [ClientOptions]
-using Net.Socket
 
 foul pong(_request: Request<Binary>, _context: Context) -> Response<Binary> = Response.text(200, "pong")
 
 main do
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, Router.build.get("/", ~pong), ServerOptions {
+  let server = HTTP.start("http://127.0.0.1:0", Router.build.get("/", ~pong), ServerOptions {
     gracefulShutdown: 10.second
   }).try
-  let port = server.localAddress.port.string
   let client = Client.open.try
-  let response = client.get("http://127.0.0.1:${port}/").try
+  let response = client.get("${server.url}/").try
   IO.printLine("status: ${response.status.code}")
   IO.printLine("pooled: ${client.statistics.openConnections}")
 

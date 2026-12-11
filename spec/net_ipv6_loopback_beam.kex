@@ -38,11 +38,10 @@ foul udpRoundTrip -> Result<String, NetError> do
 end
 
 foul httpRoundTrip -> Result<String, NetError> do
-  let server = Server.start(TCP.Endpoint.parse("[::1]:0").try, Router.build.get("/", ~pong)).try
-  let port = server.localAddress.port.string
-  let response = HTTP.get("http://[::1]:${port}/").try
+  let server = HTTP.start("http://[::1]:0", Router.build.get("/", ~pong)).try
+  let response = HTTP.get("${server.url}/").try
   let client = Client.open.try
-  let pooled = client.get("http://[::1]:${port}/").try
+  let pooled = client.get("${server.url}/").try
   client.close.try
   server.stop.try
   Ok("${response.status.code} ${response.body.to(String).or("")}, ${pooled.body.to(String).or("")}")

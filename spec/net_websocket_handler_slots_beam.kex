@@ -29,11 +29,11 @@ foul socketRoute(request: Request<Binary>, _context: Context) -> Response<Binary
   Accept(handler, Headers.empty, None)
 end
 
-foul openSockets(port: Integer, count: Integer) -> [Connection] do
+foul openSockets(address: TCP.Endpoint, count: Integer) -> [Connection] do
   if count == 0
     []
   else
-    [WebSocket.connect("ws://127.0.0.1:${port}/socket").try] + openSockets(port, count - 1)
+    [WebSocket.connect("ws://${address}/socket").try] + openSockets(address, count - 1)
   end
 rescue return []
 end
@@ -51,20 +51,18 @@ foul pingRoute(_request: Request<Binary>, _context: Context) -> Response<Binary>
 
 main do
   let router = Router.build.get("/socket", ~socketRoute).get("/ping", ~pingRoute)
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(0).try)
-  let server = Server.start(endpoint, router, ServerOptions {
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
     maximumHandlers: 2,
     backlog: 16,
     gracefulShutdown: 1.second
   }).try
-  let port = server.localAddress.port.value
 
-  let sockets = openSockets(port, 5)
+  let sockets = openSockets(server.localAddress, 5)
   assert(sockets.all? { |socket| echoed?(socket, "hello") }, "every open socket should still echo")
   IO.printLine("open sockets: ${sockets.count}")
 
   let client = Client.open().try
-  let pong = client.request("GET", "http://127.0.0.1:${port}/ping", Headers.empty, Binary.empty).try
+  let pong = client.request("GET", "${server.url}/ping", Headers.empty, Binary.empty).try
   assert(pong.status.code == 200, "plain HTTP should still be served while the sockets are open")
   IO.printLine("ping: ${pong.status.code}")
 

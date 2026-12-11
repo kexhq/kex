@@ -11,7 +11,6 @@
 #   is the client `Server.of(Client)` reaches.
 
 using Net.HTTP
-using Net.Socket
 
 type Signal = Crash | Hold
 
@@ -35,8 +34,8 @@ end
 main do
   BEAM.logger.set_primary_config(:level, :critical)
   let router = Router.build.get("/", ~hello)
-  let server = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), router).try
-  let url = "http://127.0.0.1:${server.localAddress.port.value}/"
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let url = "${server.url}/"
 
   # Its owner ends normally.
   let fromTask = Task.start { Client.open }.await.try.try

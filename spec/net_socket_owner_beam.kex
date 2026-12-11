@@ -29,14 +29,14 @@ main do
   let path = "/tmp/kex-net-owner-spec.sock"
   let unix : Unix.UnixListener = Task.start { Unix.listen(Unix.Address.path(path).try, Unix.ListenOptions { removeStale?: true }) }.await.try.try
   let server : Server.Running = Task.start do
-    Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), Router.build.get("/", ~echo))
+    HTTP.start("http://127.0.0.1:0", Router.build.get("/", ~echo))
   end.await.try.try
   IO.printLine("udp: ${!stillTrue(40) { !udp.closed? }}")
   IO.printLine("unix: ${!stillTrue(40) { !unix.closed? }} ${FS.File.exists?(path)}")
   IO.printLine("http server: ${stillTrue(40) { server.running? }} ${server.alive?}")
 
-  let live = Server.start(TCP.Endpoint.loopback(Net.Port.from(0).try), Router.build.get("/", ~echo)).try
-  let url = "ws://127.0.0.1:${live.localAddress.port.value}/"
+  let live = HTTP.start("http://127.0.0.1:0", Router.build.get("/", ~echo)).try
+  let url = "ws://${live.localAddress}/"
   let socket : Connection = Task.start { WebSocket.connect(url) }.await.try.try
   IO.printLine("websocket: ${!stillTrue(40) { !socket.closed? }} ${socket.alive?}")
   IO.printLine("live server: ${live.running?}")

@@ -3,7 +3,6 @@
 
 using Net.HTTP.WebSocket
 using Net.HTTP, except: [ClientOptions]
-using Net.Socket
 
 foul echo(socket: Connection) -> Void do
   match socket.receiveMessage.try do
@@ -31,7 +30,6 @@ main do
   let port = ENV.get("PORT").into { |text| text.to(Integer) }.or(8080)
   let router = Router.build.get("/hello", ~hello).get("/ws", ~socketRoute)
   let options = ServerOptions { maximumHandlers: 10000 }
-  let endpoint = TCP.Endpoint.loopback(Net.Port.from(port).try)
   IO.printLine("listening on ${port}")
-  Server.serve(endpoint, router, options).try
+  HTTP.serve("http://127.0.0.1:${port}", router, options).try
 end
