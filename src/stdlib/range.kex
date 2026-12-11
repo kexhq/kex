@@ -75,8 +75,8 @@ end
 make A is Discrete => Range<A>, implement: Enumerable<A> do
   # Folds over the range's elements in order.
   #
-  # The +Enumerable+ functions are built on it. It builds the list of
-  # elements first.
+  # The +Enumerable+ functions are built on it. Compiled, an integer range is
+  # counted without building the list of its elements.
   #
   # @param acc [B] the initial accumulator
   # @param f [B -> A -> B] combines the accumulator with each element
@@ -85,7 +85,26 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
   # @example
   #   (1..4).reduce(0) { |sum, n| sum + n }   # => 10
   reduce :> B -> (B -> A -> B) -> B
-  let reduce(acc, f) = this.items.reduce(acc, f)
+  let reduce(acc, f) do
+    match Kex.Intrinsic.Kex.backend() do
+      Kex.Interpreter => this.items.reduce(acc, f)
+      # The same counted loop as +each+, threading the accumulator; the
+      # specialize-blocks pass copies it into the caller with the block in place.
+      _ => do
+        let (first, last) = Kex.Intrinsic.Range.bounds(this)
+        let step = Kex.Intrinsic.Range.step(this)
+        if Kex.Intrinsic.Kex.kind(first) == :integer && Kex.Intrinsic.Kex.kind(last) == :integer
+          if step == 1
+            this.foldThrough(first, last, acc, f)
+          else
+            this.foldBy(first, last, step, acc, f)
+          end
+        else
+          this.items.reduce(acc, f)
+        end
+      end
+    end
+  end
 
   # Calls +f+ with each element in order, for its side effects.
   #
@@ -124,7 +143,21 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
   # @example
   #   (1..3).map { |n| n * n }   # => [1, 4, 9]
   map :> (A -> B) -> [B]
-  let map(f) = this.items.map(f)
+  let map(f) do
+    match Kex.Intrinsic.Kex.backend() do
+      Kex.Interpreter => this.items.map(f)
+      # Compiled, an integer range is counted: only the result list is built.
+      _ => do
+        let (first, last) = Kex.Intrinsic.Range.bounds(this)
+        let step = Kex.Intrinsic.Range.step(this)
+        if Kex.Intrinsic.Kex.kind(first) == :integer && Kex.Intrinsic.Kex.kind(last) == :integer
+          this.mapBy(first, last, step, f)
+        else
+          this.items.map(f)
+        end
+      end
+    end
+  end
 
   # Returns the range counted by +step+ from its first endpoint towards its
   # last.
@@ -350,7 +383,10 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
   #   ('a'..'e').indexOf('c')   # => Just(2)
   #   (10..20).indexOf(12)      # => Just(2)
   indexOf :> A -> Integer?
-  let indexOf(value) = this.items.indexOf(value)
+  let indexOf(value) do
+    return this.items.indexOf(value) if !this.integers?
+    return this.integerIndex(this.start, Kex.Intrinsic.Range.step(this), this.count, value)
+  end
 
   # Returns the elements as a list with +value+ added at the end.
   #
@@ -400,6 +436,42 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
         f(at)
         this.countBy(at + step, last, step, f)
       end
+    end
+
+    # +acc+ folded through +f+ with each integer from +at+ through +last+.
+    # No early +return+ in these loops: it compiles to a throw caught around
+    # the recursive call, which stops it being a tail call.
+    let foldThrough(at: Integer, last: Integer, acc, f) do
+      at > last then acc else this.foldThrough(at + 1, last, f(acc, at), f)
+    end
+
+    # +acc+ folded through +f+ with each integer from +at+ towards +last+ by
+    # +step+.
+    let foldBy(at: Integer, last: Integer, step: Integer, acc, f) do
+      if (step > 0 && at > last) || (step < 0 && at < last)
+        acc
+      else
+        this.foldBy(at + step, last, step, f(acc, at), f)
+      end
+    end
+
+    # The list of +f+ applied to each integer from +at+ towards +last+ by
+    # +step+, in order.
+    let mapBy(at: Integer, last: Integer, step: Integer, f) do
+      if (step > 0 && at > last) || (step < 0 && at < last)
+        []
+      else
+        let mapped = f(at)
+        [mapped | this.mapBy(at + step, last, step, f)]
+      end
+    end
+
+    # The position of +value+ among the +count+ integers from +first+ by
+    # +step+, or +None+ when it is not one of them.
+    let integerIndex(first: Integer, step: Integer, count: Integer, value: Integer) -> Integer? do
+      let offset = value - first
+      let i = offset / step
+      offset % step == 0 && i >= 0 && i < count then Just(i) else None
     end
   end
 end
