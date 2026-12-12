@@ -6196,6 +6196,55 @@ auto declaredFunctionArity(const ast::FunctionType& type) -> int {
     return arity;
 }
 
+auto Evaluator::valueWithinBounds(const ValuePtr& value, const ast::RangePattern& range) const
+    -> bool {
+    // How the value orders against a literal bound, or nothing when the two
+    // are not of one kind (a Char against a number).
+    const auto order = [&](const ast::Pattern& side) -> std::optional<int> {
+        const auto* literal = std::get_if<ast::LiteralPattern>(&side.kind);
+        if (!literal) {
+            return std::nullopt;
+        }
+        const auto sign = [](auto difference) { return (difference > 0) - (difference < 0); };
+        const auto& token = literal->literal;
+        if (token.type == TokenType::Char) {
+            const auto* character = std::get_if<CharValue>(&value->data);
+            if (!character) {
+                return std::nullopt;
+            }
+            const auto decoded = utf8::decode(token.value);
+            const char32_t bound = decoded.empty() ? U'\0' : decoded.front();
+            return sign(static_cast<long long>(character->value) - static_cast<long long>(bound));
+        }
+        if (token.type != TokenType::Integer && token.type != TokenType::Float) {
+            return std::nullopt;
+        }
+        if (token.type == TokenType::Integer) {
+            if (const auto integer = asInteger(value)) {
+                return sign(cmp(*integer, mpz_class(token.value)));
+            }
+        }
+        const double bound = token.type == TokenType::Integer
+                                 ? mpz_class(token.value).get_d()
+                                 : std::strtod(token.value.c_str(), nullptr);
+        if (const auto* number = std::get_if<FloatValue>(&value->data)) {
+            return sign(number->value - bound);
+        }
+        if (const auto integer = asInteger(value)) {
+            return sign(integer->get_d() - bound);
+        }
+        return std::nullopt;
+    };
+    const auto within = [&](const ast::PatternPtr& side, bool lower) {
+        if (!side || std::holds_alternative<ast::WildcardPattern>(side->kind)) {
+            return true;
+        }
+        const auto found = order(*side);
+        return found && (lower ? *found >= 0 : *found <= 0);
+    };
+    return within(range.start, true) && within(range.end, false);
+}
+
 auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
     // During compile-time folding, the later type checker will check the
     // source expression. A placeholder is unknown here, so a typed builder
@@ -6929,7 +6978,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
             } else if constexpr (std::is_same_v<T, ast::RangePattern>) {
                 auto* rv = std::get_if<RangeValue>(&value->data);
                 if (!rv) {
-                    return false;
+                    return valueWithinBounds(value, pat);
                 }
                 auto startVal = rv->lower    ? rv->lower
                                 : rv->isChar ? Value::character(static_cast<char32_t>(rv->start))

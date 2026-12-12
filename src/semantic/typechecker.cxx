@@ -5383,6 +5383,14 @@ auto TypeChecker::checkPatternMatrix(
             subjectRecord = name;
         }
     }
+    // On a number or a Char a range pattern asks whether the value is within
+    // its bounds (kexhq/kex#880): it covers what a literal does, so the
+    // value missing is `_`, not a Range `(_.._)`.
+    const auto resolvedSubject = resolve(subject);
+    const auto* primitiveSubject = std::get_if<PrimitiveType>(&resolvedSubject->kind);
+    const bool scalarSubject =
+        (primitiveSubject && primitiveSubject->kind == PrimitiveType::Char) ||
+        isNumericType(resolvedSubject);
     std::vector<std::vector<Space>> rows;
     for (const auto& clause : node.clauses) {
         if (clause.guard && *clause.guard) {
@@ -5390,6 +5398,10 @@ auto TypeChecker::checkPatternMatrix(
         }
         for (const auto& pattern : clause.patterns) {
             if (!pattern) {
+                continue;
+            }
+            if (scalarSubject && std::holds_alternative<ast::RangePattern>(pattern->kind)) {
+                rows.push_back({Space{literal + "..", {}}});
                 continue;
             }
             if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
@@ -6838,12 +6850,56 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     }
                 }
             } else if constexpr (std::is_same_v<T, ast::RangePattern>) {
-                // (x..y) in a match clause binds x and y as variables.
+                // On a Range, (x..y) takes it apart into its bounds. On a number
+                // or a Char it asks whether the value is in the range, both ends
+                // included: `1..5 =>` on an Integer (kexhq/kex#880), whose
+                // bounds are then literals, or `_` for no bound. On anything
+                // else it never matches.
+                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                const bool range = named && named->name == kex::names::kRangeType;
+                const auto* primitive =
+                    expected ? std::get_if<PrimitiveType>(&expected->kind) : nullptr;
+                const bool member = expected && !range &&
+                                    ((primitive && primitive->kind == PrimitiveType::Char) ||
+                                     isNumericType(expected));
+                const bool otherNamed = named && !range &&
+                                        (m_adtVariants.contains(named->name) ||
+                                         findRecordFields(*named) != m_recordFields.end());
+                if (member) {
+                    for (const auto* side : {&node.start, &node.end}) {
+                        if (!*side) {
+                            continue;
+                        }
+                        const auto& kind = (**side).kind;
+                        if (!std::holds_alternative<ast::LiteralPattern>(kind) &&
+                            !std::holds_alternative<ast::WildcardPattern>(kind)) {
+                            error(
+                                diag::Code::RangeMembershipBound, (**side).location,
+                                {{"type", typeToString(expected)}});
+                            continue;
+                        }
+                        // A literal of another kind is refused as it is anywhere.
+                        bindPatternVars(**side, expected);
+                    }
+                    return;
+                }
+                if (expected &&
+                    (primitive || std::holds_alternative<ListType>(expected->kind) ||
+                     std::holds_alternative<MapType>(expected->kind) ||
+                     std::holds_alternative<TupleType>(expected->kind) ||
+                     std::holds_alternative<FuncType>(expected->kind) ||
+                     std::holds_alternative<RecordType>(expected->kind) || otherNamed)) {
+                    error(
+                        diag::Code::RangePatternNeverMatches, pat.location,
+                        {{"type", typeToString(expected)}});
+                }
+                const auto bound =
+                    range && !named->typeArgs.empty() ? named->typeArgs.front() : nullptr;
                 if (node.start) {
-                    bindPatternVars(*node.start);
+                    bindPatternVars(*node.start, bound);
                 }
                 if (node.end) {
-                    bindPatternVars(*node.end);
+                    bindPatternVars(*node.end, bound);
                 }
             } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                 // A literal of another kind than a primitive scrutinee never

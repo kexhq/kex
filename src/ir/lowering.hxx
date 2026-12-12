@@ -734,6 +734,13 @@ struct Lowering {
     auto lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr;
 
     auto lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr;
+    // A range pattern on a number or a Char asks whether the value is within
+    // its literal bounds (kexhq/kex#880): the test on `v`, a side written `_`
+    // left open. Null when a bound is neither.
+    auto rangeMembershipTest(const ast::RangePattern& range, const std::string& v) -> ExprPtr;
+    // Whether the checker typed `subject` a number or a Char, so a range
+    // pattern on it is a membership test rather than a Range taken apart.
+    auto scalarRangeSubject(const ast::Expr& subject) const -> bool;
 
     // ---- Loops ------------------------------------------------------------
     void collectMutated(const ast::ExprPtr& e, std::unordered_set<std::string>& out);

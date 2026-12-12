@@ -1,0 +1,5 @@
+["negative", "fail", "fail", "pass", "pass", "good", "good"]
+["lower", "upper", "other"]
+["cold", "cold", "mild", "seven", "hot"]
+["big", "digit", "digit", "big"]
+7

@@ -1,0 +1,49 @@
+# A range pattern matches a Range, taking it apart, or a number or a Char
+# within its literal bounds (kexhq/kex#880). On anything else it never
+# matches, and on a number its bounds are literals.
+
+type Shade = Light | Dark
+record Point do
+  x : Integer
+end
+
+let words(s: String) -> String = match s do
+  1..5 => "range"
+  _ => "string"
+end
+
+let items(xs: [Integer]) -> String = match xs do
+  1..5 => "range"
+  _ => "list"
+end
+
+let shade(s: Shade) -> String = match s do
+  1..2 => "range"
+  _ => "shade"
+end
+
+let point(p: Point) -> String = match p do
+  0..1 => "range"
+  _ => "point"
+end
+
+# On a number the bounds are literals: a name binds nothing here.
+let named(n: Integer) -> String = match n do
+  lo..hi => "range"
+  _ => "other"
+end
+
+# A bound of another kind never matches, as a literal of it would not.
+let mixed(n: Integer) -> String = match n do
+  'a'..'z' => "letters"
+  _ => "other"
+end
+
+# No range covers every Integer.
+let open(n: Integer) -> String = match n do
+  0..9 => "digit"
+end
+
+main do
+  IO.printLine(words("x"))
+end
