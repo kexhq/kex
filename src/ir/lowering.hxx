@@ -30,6 +30,14 @@ using namespace kex::ir::detail;
 
 using ast::separableOverloadSignatures;
 
+// The record and variant tags a module's code constructs (collectBuiltTags).
+struct BuiltTags {
+    // Tags leading a tuple it builds: records, and variants with a payload.
+    std::unordered_set<std::string> tuples;
+    // Every atom it writes, a nullary variant among them.
+    std::unordered_set<std::string> atoms;
+};
+
 struct Lowering {
     int counter = 0;
     // `__loopN` -> the Kex name of its `loop do |i|` iteration counter, for the
@@ -645,7 +653,10 @@ struct Lowering {
     // value tells them apart.
     std::map<std::pair<std::string, int>, std::string> variantShapes;
 
-    auto withDisplayInfo(ExprPtr body, const std::string& moduleName = "") -> ExprPtr;
+    // `built`: the record and variant tags this module's code constructs
+    // (collectBuiltTags), the only ones of another module's it registers.
+    auto withDisplayInfo(ExprPtr body, const std::string& moduleName, const BuiltTags& built)
+        -> ExprPtr;
 
     // ---- Constructors -----------------------------------------------------
     auto makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr;

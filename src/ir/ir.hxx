@@ -70,7 +70,9 @@ enum class Op {
     And,
     Or,
     Not,
-    Concat,
+    // Strings joined into one binary: each argument a String (a binary),
+    // a literal one written out as its bytes. An interpolated literal.
+    Join,
 };
 struct Intrinsic {
     Op op;

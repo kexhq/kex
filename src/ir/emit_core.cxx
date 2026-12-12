@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <map>
 #include <set>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace kex::ir {
@@ -191,9 +193,14 @@ struct Emitter {
     //
     // There is one such call for nearly every call a program makes, so the
     // try lives out of line: a remote or function-value call goes through
-    // one of the module's located helpers (locatedHelpers), one per arity,
-    // and only a local call, which a helper cannot reach, has it inline.
-    // Hundreds of inline trys in a module doubled erlc's time on it.
+    // one of the module's located helpers (locatedHelpers), and only a local
+    // call, which a helper cannot reach, has it inline. Hundreds of inline
+    // trys in a module doubled erlc's time on it.
+    //
+    // A remote call has a helper of its own target, one per module, function
+    // and arity, calling it by name. One per arity taking the module and
+    // function as arguments made every such call a dynamic apply: a third of
+    // the time of a loop interpolating two strings (#1078).
     // The site is a string literal, not a binary: as erlBinary segments it
     // cost kilobytes of Core text at every call.
     // `call` in that try, `site` the Core expression naming its place.
@@ -225,12 +232,13 @@ struct Emitter {
     auto locatedCall(const std::string& call, const std::string& site) -> std::string {
         return locatedTry(call, erlByteString(site));
     }
-    // The arities of the remote calls and of the function-value calls this
-    // module makes through its located helpers.
-    std::set<size_t> m_locatedRemote;
+    // The targets of the remote calls (module, function, arity), each
+    // numbering its helper, and the arities of the function-value calls
+    // this module makes through its located helpers.
+    std::map<std::tuple<std::string, std::string, size_t>, size_t> m_locatedRemote;
     std::set<size_t> m_locatedApply;
-    static auto locatedRemoteName(size_t arity) -> std::string {
-        return "'__kexLocated'/" + std::to_string(arity + 3);
+    static auto locatedRemoteName(size_t helper, size_t arity) -> std::string {
+        return "'__kexLocated" + std::to_string(helper) + "'/" + std::to_string(arity + 1);
     }
     static auto locatedApplyName(size_t arity) -> std::string {
         return "'__kexLocatedApply'/" + std::to_string(arity + 2);
@@ -242,16 +250,18 @@ struct Emitter {
         }
         return params;
     }
-    // `'__kexLocated'(Module, Name, Args..., Site)` calls Module:Name(Args...)
+    // `'__kexLocatedN'(Args..., Site)` calls its target with Args...
     // and `'__kexLocatedApply'(Fun, Args..., Site)` the function value, as
     // CallIndirect does, each placing a fault at Site (locatedCall).
     auto locatedHelpers() -> std::string {
         std::string out;
-        for (const auto arity : m_locatedRemote) {
+        for (const auto& [target, helper] : m_locatedRemote) {
+            const auto& [module, name, arity] = target;
             const auto params = helperParams(arity);
-            out += locatedRemoteName(arity) + " =\n  fun (_M, _N" +
-                   (params.empty() ? "" : ", " + params) + ", _Site) ->\n    " +
-                   locatedTry("call _M:_N(" + params + ")", "_Site") + "\n";
+            out += locatedRemoteName(helper, arity) + " =\n  fun (" +
+                   (params.empty() ? "" : params + ", ") + "_Site) ->\n    " +
+                   locatedTry("call '" + module + "':'" + name + "'(" + params + ")", "_Site") +
+                   "\n";
         }
         for (const auto arity : m_locatedApply) {
             const auto params = helperParams(arity);
@@ -267,13 +277,15 @@ struct Emitter {
         return out;
     }
     auto locatedRemoteCall(const Call& c) -> std::string {
-        m_locatedRemote.insert(c.args.size());
-        std::string out =
-            "apply " + locatedRemoteName(c.args.size()) + "('" + c.module + "', '" + c.name + "'";
+        const auto arity = c.args.size();
+        const auto helper =
+            m_locatedRemote.try_emplace({c.module, c.name, arity}, m_locatedRemote.size())
+                .first->second;
+        std::string out = "apply " + locatedRemoteName(helper, arity) + "(";
         for (const auto& arg : c.args) {
-            out += ", " + emit(arg);
+            out += emit(arg) + ", ";
         }
-        return out + ", " + erlByteString(c.faultSite) + ")";
+        return out + erlByteString(c.faultSite) + ")";
     }
     // Emit a clause body, wrapping it in the return try/catch iff it contains
     // an early return.
@@ -466,6 +478,30 @@ struct Emitter {
                ")\nend";
     }
 
+    // One binary construction: a literal's bytes in place, every other piece
+    // whole, as erlc builds `<<"a", X/binary>>`.
+    auto emitJoin(const Intrinsic& in) -> std::string {
+        std::string out = "#{";
+        bool first = true;
+        for (const auto& arg : in.args) {
+            std::string segment;
+            if (const auto* text = std::get_if<Lit>(&arg->node);
+                text && text->kind == LitKind::String) {
+                const auto bytes = erlBinary(text->text);
+                // Its byte segments, without the literal's #{ }#.
+                segment = bytes.substr(2, bytes.size() - 4);
+            } else {
+                segment = "#<" + emit(arg) + ">('all',8,'binary',['unsigned'|['big']])";
+            }
+            if (segment.empty()) {
+                continue;
+            }
+            out += (first ? "" : ",") + segment;
+            first = false;
+        }
+        return out + "}#";
+    }
+
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
         auto a = [&](int i) { return emit(in.args[i]); };
         if (!in.overflowSite.empty()) {
@@ -496,7 +532,7 @@ struct Emitter {
             case Op::Lte: return "call 'erlang':'=<'(" + a(0) + ", " + a(1) + ")";
             case Op::Gte: return "call 'erlang':'>='(" + a(0) + ", " + a(1) + ")";
             case Op::Not: return "call 'erlang':'not'(" + a(0) + ")";
-            case Op::Concat: return "call 'erlang':'++'(" + a(0) + ", " + a(1) + ")";
+            case Op::Join: return emitJoin(in);
             case Op::And:
                 return "case " + a(0) + " of 'true' when 'true' -> " + a(1) +
                        " 'false' when 'true' -> 'false' end";
