@@ -11,8 +11,10 @@ namespace kex::semantic {
 // What a built-in binary operator is known to apply to, which says how the
 // backend may compute it: two Integers take the machine operator outright,
 // two numbers, Strings or Chars compare without a type test, and anything
-// else takes the checked runtime operation.
-enum class BuiltinOperands { Checked, Integer, Number, String, Char };
+// else takes the checked runtime operation. Two Floats are numbers whose
+// arithmetic the backend may also compute in floats outright. Appended last:
+// persisted HIR stores the value.
+enum class BuiltinOperands { Checked, Integer, Number, String, Char, Float };
 
 enum class CallKind {
     Constructor,

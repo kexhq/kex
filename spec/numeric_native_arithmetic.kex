@@ -1,7 +1,8 @@
 # `+`, `-` and `*` on operands the checker proved numbers but not both
-# Integers (a Float, a sized integer, a mix) compile to the native operator on
-# BEAM, caught only where a Float result overflows, with no runtime call. The
-# values must match the walker's for each kind of operand.
+# Integers (a Float, a sized integer, a mix), and `/` on two Floats, compile
+# to the native operator on BEAM, caught only where a Float result overflows,
+# with no runtime call. The values must match the walker's for each kind of
+# operand. `/` on Integers, sized integers included, keeps truncating.
 
 let area(r: Float) -> Float = 3.14159 * r * r
 
@@ -10,6 +11,12 @@ let mixed(i: Integer, x: Float) -> Float = i * x + i - x
 let sized(a: Int32, b: Int32) -> Integer = a * b + a - b
 
 let scaled(x: Float, n: Integer) -> Float = x * n
+
+let ratio(a: Float, b: Float) -> Float = a / b
+
+let whole(a: Integer, b: Integer) -> Integer = a / b
+
+let sizedWhole(a: Int32, b: Int32) -> Integer = a / b
 
 main do
   IO.printLine(area(2.0))
@@ -21,4 +28,8 @@ main do
   IO.printLine(2.5 * 2)
   IO.printLine(0.1 + 0.2)
   IO.printLine(1.0 - 3)
+  IO.printLine(ratio(7.0, 2.0))
+  IO.printLine(ratio(1.0, 3.0))
+  IO.printLine(whole(7, 2))
+  IO.printLine(sizedWhole(seven, six))
 end

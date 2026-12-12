@@ -427,11 +427,16 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // (Intrinsic::overflowSite), with no call on the way.
                     // `/` and `^` keep their calls: integer `/` truncates and
                     // integer `^` stays exact, and a sized integer is a
-                    // Number that is not an Integer.
-                    if (operands == BuiltinOperands::Number &&
-                        (op == Op::Add || op == Op::Sub || op == Op::Mul)) {
+                    // Number that is not an Integer. Between two Floats `/`
+                    // is float division, so it is the BIF as well, and the op
+                    // is marked (Intrinsic::floats) to be tested as one.
+                    const bool floats = operands == BuiltinOperands::Float;
+                    if ((floats || operands == BuiltinOperands::Number) &&
+                        (op == Op::Add || op == Op::Sub || op == Op::Mul ||
+                         (floats && op == Op::Div))) {
                         auto ex = std::make_unique<Expr>();
-                        ex->node = Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix()};
+                        ex->node =
+                            Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix(), floats};
                         return ex;
                     }
                     const bool arithmetic =

@@ -75,12 +75,18 @@ enum class Op {
 struct Intrinsic {
     Op op;
     std::vector<ExprPtr> args; // atomic
-    // `+`, `-`, `*` on operands the checker proved numbers, not both Integers:
-    // a Float result can overflow, which BEAM answers with a bare `badarith`.
-    // Set, the op is caught there and fails with the walker's message at this
-    // site (`file:line:col: `, kex_intrinsic_number:arith_failed). Empty for an
-    // op that cannot fail that way.
+    // `+`, `-`, `*` on operands the checker proved numbers, not both Integers,
+    // and `/` on two Floats: a Float result can overflow (or the divisor be
+    // zero), which BEAM answers with a bare `badarith`. Set, the op is caught
+    // there and fails with the walker's message at this site
+    // (`file:line:col: `, kex_intrinsic_number:arith_failed). Empty for an op
+    // that cannot fail that way.
     std::string overflowSite;
+    // Both operands typed Float by the checker. The op is then emitted behind
+    // an `is_float` test on them, so erlc computes it in float registers
+    // even where its own inference cannot know (an exported function's
+    // arguments); anything else takes the checked runtime operation.
+    bool floats = false;
 };
 
 // ---- Calls ----------------------------------------------------------------

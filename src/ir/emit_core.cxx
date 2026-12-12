@@ -419,19 +419,51 @@ struct Emitter {
         return "'undefined'";
     }
 
-    // A numeric `+`, `-` or `*` that may overflow a Float (Intrinsic::
+    // A numeric `+`, `-`, `*` or Float `/` that may overflow a Float (Intrinsic::
     // overflowSite): the BIF, with its `badarith` turned into the walker's
     // message at the site. Its operands are atomic, so the handler reads them
     // again. Anything else raised passes on untouched.
     auto overflowChecked(const Intrinsic& in, const char* bif, const char* name) -> std::string {
         const auto left = emit(in.args[0]);
         const auto right = emit(in.args[1]);
+        if (in.floats) {
+            return floatTested(in, bif, name, left, right);
+        }
+        return caughtBif(in, bif, name, left, right);
+    }
+    auto caughtBif(
+        const Intrinsic& in,
+        const char* bif,
+        const char* name,
+        const std::string& left,
+        const std::string& right) -> std::string {
         return tryHandling(
             "call 'erlang':'" + std::string(bif) + "'(" + left + ", " + right + ")",
             "'error', 'badarith'", "'true'", [&](const std::string&) {
                 return "call 'kex_intrinsic_number':'arith_failed'('" + std::string(name) + "', " +
                        left + ", " + right + ", " + erlByteString(in.overflowSite) + ")";
             });
+    }
+    // An op on two operands the checker typed Float (Intrinsic::floats): the
+    // BIF behind an `is_float` test on both, which tells erlc they are floats
+    // where its own inference cannot (the arguments of an exported function),
+    // so it computes in float registers instead of leaving the JIT for the
+    // generic `+`. Anything else (a program run unchecked) takes the checked
+    // runtime operation, which answers as the walker does. The two arms must
+    // differ, or erlc merges them and drops the test.
+    auto floatTested(
+        const Intrinsic& in,
+        const char* bif,
+        const char* name,
+        const std::string& left,
+        const std::string& right) -> std::string {
+        const auto x = uniq("_Fl"), y = uniq("_Fr"), p = uniq("_Gl"), q = uniq("_Gr");
+        return "case <" + left + ", " + right + "> of\n  <" + x + ", " + y +
+               "> when call 'erlang':'and'(call 'erlang':'is_float'(" + x +
+               "), call 'erlang':'is_float'(" + y + ")) ->\n    " + caughtBif(in, bif, name, x, y) +
+               "\n  <" + p + ", " + q + "> when 'true' ->\n    call 'kex_intrinsic_number':'" +
+               std::string(name) + "'(" + p + ", " + q + ", " + erlByteString(in.overflowSite) +
+               ")\nend";
     }
 
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
@@ -441,6 +473,7 @@ struct Emitter {
                 case Op::Add: return overflowChecked(in, "+", "add");
                 case Op::Sub: return overflowChecked(in, "-", "sub");
                 case Op::Mul: return overflowChecked(in, "*", "mul");
+                case Op::Div: return overflowChecked(in, "/", "divide");
                 default: break;
             }
         }

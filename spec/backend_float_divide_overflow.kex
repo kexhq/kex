@@ -1,0 +1,9 @@
+# `/` on two Floats is the native operator on BEAM. A quotient past the
+# largest Float overflows with the walker's message, at the operator.
+
+let ratio(a: Float, b: Float) -> Float = a / b
+
+main do
+  IO.printLine(ratio(1.0e300, 1.0e10))
+  IO.printLine(ratio(1.0e300, 1.0e-300))
+end
