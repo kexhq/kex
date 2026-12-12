@@ -2,6 +2,8 @@
 
 #include "walk.hxx"
 
+#include <map>
+
 namespace kex::ir {
 
 namespace {
@@ -175,94 +177,138 @@ auto bindPattern(const Pattern& p, std::set<std::string>& bound) -> void {
     }
 }
 
-auto collectFree(const Expr& e, std::set<std::string> bound, std::set<std::string>& out) -> void {
-    const auto clauses = [&](const std::vector<MatchClause>& cs) {
+namespace {
+
+// The names in scope as a walk goes down, each counted as often as it is bound
+// on the way: a binding is taken back on the way up, rather than the set copied
+// at every scope, which cost a long chain of lets time squared in its length.
+class FreeNames {
+public:
+    FreeNames(std::set<std::string> bound, std::set<std::string>& out) : m_out(out) {
+        for (auto& name : bound) {
+            m_bound.emplace(name, 1);
+        }
+    }
+
+    auto expr(const Expr& e) -> void {
+        std::visit(
+            [&](const auto& n) {
+                using T = std::decay_t<decltype(n)>;
+                if constexpr (std::is_same_v<T, Var>) {
+                    if (!m_bound.contains(n.name)) {
+                        m_out.insert(n.name);
+                    }
+                } else if constexpr (std::is_same_v<T, Let>) {
+                    visit(n.value);
+                    bind(n.name);
+                    visit(n.body);
+                    unbind(n.name);
+                } else if constexpr (std::is_same_v<T, Match>) {
+                    for (const auto& s : n.subjects) {
+                        visit(s);
+                    }
+                    clauses(n.clauses);
+                } else if constexpr (std::is_same_v<T, Lambda>) {
+                    for (const auto& p : n.params) {
+                        bind(p);
+                    }
+                    visit(n.body);
+                    for (const auto& p : n.params) {
+                        unbind(p);
+                    }
+                } else if constexpr (std::is_same_v<T, TryCatch>) {
+                    visit(n.body);
+                    clauses(n.clauses);
+                } else if constexpr (std::is_same_v<T, LetRec>) {
+                    for (const auto& p : n.params) {
+                        bind(p);
+                    }
+                    visit(n.funBody);
+                    for (const auto& p : n.params) {
+                        unbind(p);
+                    }
+                    visit(n.contBody);
+                } else if constexpr (std::is_same_v<T, Receive>) {
+                    for (const auto& c : n.clauses) {
+                        std::set<std::string> names;
+                        if (n.senderVar) {
+                            names.insert(*n.senderVar);
+                        }
+                        if (c.pattern) {
+                            bindPattern(*c.pattern, names);
+                        }
+                        bindAll(names);
+                        visit(c.body);
+                        unbindAll(names);
+                    }
+                    if (n.timeout) {
+                        visit(*n.timeout);
+                    }
+                    if (n.afterBody) {
+                        visit(*n.afterBody);
+                    }
+                } else {
+                    forEachChild(e, [&](const ExprPtr& c) { visit(c); });
+                }
+            },
+            e.node);
+    }
+
+private:
+    auto visit(const ExprPtr& e) -> void {
+        if (e) {
+            expr(*e);
+        }
+    }
+
+    auto clauses(const std::vector<MatchClause>& cs) -> void {
         for (const auto& c : cs) {
-            auto inner = bound;
+            std::set<std::string> names;
             for (const auto& p : c.patterns) {
                 if (p) {
-                    bindPattern(*p, inner);
+                    bindPattern(*p, names);
                 }
             }
-            if (c.guard && *c.guard) {
-                collectFree(**c.guard, inner, out);
+            bindAll(names);
+            if (c.guard) {
+                visit(*c.guard);
             }
-            if (c.body) {
-                collectFree(*c.body, inner, out);
-            }
+            visit(c.body);
+            unbindAll(names);
         }
-    };
-    std::visit(
-        [&](const auto& n) {
-            using T = std::decay_t<decltype(n)>;
-            if constexpr (std::is_same_v<T, Var>) {
-                if (!bound.count(n.name)) {
-                    out.insert(n.name);
-                }
-            } else if constexpr (std::is_same_v<T, Let>) {
-                if (n.value) {
-                    collectFree(*n.value, bound, out);
-                }
-                auto inner = bound;
-                inner.insert(n.name);
-                if (n.body) {
-                    collectFree(*n.body, inner, out);
-                }
-            } else if constexpr (std::is_same_v<T, Match>) {
-                for (const auto& s : n.subjects) {
-                    if (s) {
-                        collectFree(*s, bound, out);
-                    }
-                }
-                clauses(n.clauses);
-            } else if constexpr (std::is_same_v<T, Lambda>) {
-                auto inner = bound;
-                inner.insert(n.params.begin(), n.params.end());
-                if (n.body) {
-                    collectFree(*n.body, inner, out);
-                }
-            } else if constexpr (std::is_same_v<T, TryCatch>) {
-                if (n.body) {
-                    collectFree(*n.body, bound, out);
-                }
-                clauses(n.clauses);
-            } else if constexpr (std::is_same_v<T, LetRec>) {
-                auto inner = bound;
-                inner.insert(n.params.begin(), n.params.end());
-                if (n.funBody) {
-                    collectFree(*n.funBody, inner, out);
-                }
-                if (n.contBody) {
-                    collectFree(*n.contBody, bound, out);
-                }
-            } else if constexpr (std::is_same_v<T, Receive>) {
-                for (const auto& c : n.clauses) {
-                    auto inner = bound;
-                    if (n.senderVar) {
-                        inner.insert(*n.senderVar);
-                    }
-                    if (c.pattern) {
-                        bindPattern(*c.pattern, inner);
-                    }
-                    if (c.body) {
-                        collectFree(*c.body, inner, out);
-                    }
-                }
-                if (n.timeout && *n.timeout) {
-                    collectFree(**n.timeout, bound, out);
-                }
-                if (n.afterBody && *n.afterBody) {
-                    collectFree(**n.afterBody, bound, out);
-                }
-            } else {
-                forEachChild(e, [&](const ExprPtr& c) {
-                    if (c) {
-                        collectFree(*c, bound, out);
-                    }
-                });
-            }
-        },
-        e.node);
+    }
+
+    auto bind(const std::string& name) -> void {
+        m_bound[name]++;
+    }
+
+    auto unbind(const std::string& name) -> void {
+        const auto it = m_bound.find(name);
+        if (--it->second == 0) {
+            m_bound.erase(it);
+        }
+    }
+
+    auto bindAll(const std::set<std::string>& names) -> void {
+        for (const auto& name : names) {
+            bind(name);
+        }
+    }
+
+    auto unbindAll(const std::set<std::string>& names) -> void {
+        for (const auto& name : names) {
+            unbind(name);
+        }
+    }
+
+    std::map<std::string, int> m_bound;
+    std::set<std::string>& m_out;
+};
+
+} // namespace
+
+auto collectFree(const Expr& e, std::set<std::string> bound, std::set<std::string>& out) -> void {
+    FreeNames(std::move(bound), out).expr(e);
 }
 
 auto returnsEarly(const Expr& e) -> bool {
