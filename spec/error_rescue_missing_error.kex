@@ -1,0 +1,75 @@
+# Each error of a sum type a `.try` can fail with needs an arm of the
+# `rescue`, or it crashes at run time as one no handler took (kexhq/kex#879).
+
+type Bad = Aaa | Bbb | Ccc
+type Other = Xxx | Yyy
+
+let f(x: Integer) -> Integer or! Bad = x > 0 then Ok(x) else Error(Bbb)
+let h(x: Integer) -> Integer or! Other = x > 0 then Ok(x) else Error(Yyy)
+
+# One arm of three.
+let one(x: Integer) -> Integer do
+  f(x).try
+rescue
+  Aaa => 0
+end
+
+# A guarded arm takes its error only sometimes.
+let guarded(x: Integer) -> Integer do
+  f(x).try
+rescue
+  Aaa => 0
+  Bbb when x > 5 => 1
+  Ccc => 2
+end
+
+# Two sum types: each answers for its own.
+let both(x: Integer) -> Integer do
+  f(x).try + h(x).try
+rescue
+  Aaa => 0
+  Bbb => 1
+  Ccc => 2
+  Xxx => 3
+end
+
+# A block's rescue answers for the block's own `.try`s.
+let inBlock(xs: [Integer]) -> [Integer] do
+  xs.map do |x|
+    f(x).try
+  rescue
+    Ccc => 0
+  end
+end
+
+# Covered: every arm, a catch-all, a named error, `rescue return`.
+let every(x: Integer) -> Integer do
+  f(x).try
+rescue
+  Aaa => 0
+  Bbb => 1
+  Ccc => 2
+end
+
+let wildcard(x: Integer) -> Integer do
+  f(x).try
+rescue
+  Aaa => 0
+  _ => 1
+end
+
+let named(x: Integer) -> Integer do
+  f(x).try
+rescue
+  e => 1
+end
+
+let early(x: Integer) -> Integer do
+  f(x).try
+rescue return 0
+end
+
+main do
+  IO.printLine(one(1) + guarded(1) + both(1) + every(1) + wildcard(1) + named(1) + early(1))
+  IO.printLine(inBlock([1]))
+end
