@@ -16,8 +16,19 @@ namespace kex::semantic {
 // a type that holds no number Kex compares by value (`Char?`, an enum, a
 // record of Strings: no Float, `Number` or Measure inside) are `==` exactly
 // when they are the same term, so equality needs no runtime comparison.
+// A Float and an Integer, in either order, are numbers whose `/` is float
+// division, so the backend may divide them outright too.
 // Appended last: persisted HIR stores the value.
-enum class BuiltinOperands { Checked, Integer, Number, String, Char, Float, Exact };
+enum class BuiltinOperands {
+    Checked,
+    Integer,
+    Number,
+    String,
+    Char,
+    Float,
+    Exact,
+    FloatAndInteger
+};
 
 enum class CallKind {
     Constructor,

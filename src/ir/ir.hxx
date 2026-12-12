@@ -73,6 +73,10 @@ enum class Op {
     // Strings joined into one binary: each argument a String (a binary),
     // a literal one written out as its bytes. An interpolated literal.
     Join,
+    // `/` on two Integers: Erlang's `div`, which truncates toward zero as Kex
+    // does. Unless the divisor is a nonzero literal, a zero divisor fails with
+    // the walker's message at Intrinsic::overflowSite.
+    Quot,
 };
 struct Intrinsic {
     Op op;

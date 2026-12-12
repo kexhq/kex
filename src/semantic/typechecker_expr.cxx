@@ -11760,6 +11760,12 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
             std::holds_alternative<SizedFloatType>(right->kind)) {
             return BuiltinOperands::Float;
         }
+        if ((std::holds_alternative<SizedFloatType>(left->kind) &&
+             primitive(right, PrimitiveType::Integer)) ||
+            (primitive(left, PrimitiveType::Integer) &&
+             std::holds_alternative<SizedFloatType>(right->kind))) {
+            return BuiltinOperands::FloatAndInteger;
+        }
         if (m_traits.satisfies(left, "Number") && m_traits.satisfies(right, "Number")) {
             return BuiltinOperands::Number;
         }

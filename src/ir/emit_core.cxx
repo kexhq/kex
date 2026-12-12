@@ -502,6 +502,23 @@ struct Emitter {
         return out + "}#";
     }
 
+    // Integer `/` (Op::Quot): `div` outright when the divisor is a nonzero
+    // literal, else behind a test that sends a zero divisor to the runtime
+    // division, which fails with the walker's message at the site.
+    auto emitQuot(const Intrinsic& in) -> std::string {
+        const auto left = emit(in.args[0]);
+        const auto right = emit(in.args[1]);
+        const auto quotient = "call 'erlang':'div'(" + left + ", " + right + ")";
+        if (const auto* divisor = std::get_if<Lit>(&in.args[1]->node);
+            divisor && divisor->kind == LitKind::Int && divisor->text != "0") {
+            return quotient;
+        }
+        return "case " + right +
+               " of\n  0 when 'true' ->\n    call 'kex_intrinsic_number':'divide'(" + left + ", " +
+               right + ", " + erlByteString(in.overflowSite) + ")\n  _ when 'true' ->\n    " +
+               quotient + "\nend";
+    }
+
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
         auto a = [&](int i) { return emit(in.args[i]); };
         if (!in.overflowSite.empty()) {
@@ -522,6 +539,7 @@ struct Emitter {
             case Op::Sub: return "call 'erlang':'-'(" + a(0) + ", " + a(1) + ")";
             case Op::Mul: return "call 'erlang':'*'(" + a(0) + ", " + a(1) + ")";
             case Op::Div: return "call 'kex_intrinsic_number':'divide'(" + a(0) + ", " + a(1) + ")";
+            case Op::Quot: return emitQuot(in);
             case Op::Mod: return "call 'erlang':'rem'(" + a(0) + ", " + a(1) + ")";
             case Op::Pow: return "call 'kex_intrinsic_number':'pow'(" + a(0) + ", " + a(1) + ")";
             case Op::Neg: return "call 'erlang':'-'(" + a(0) + ")";

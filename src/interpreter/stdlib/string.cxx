@@ -497,6 +497,37 @@ auto Evaluator::registerStringBuiltins() -> void {
         return Value::boolean(false);
     });
 
+    // Kex.Intrinsic.String.lines — backs `lines` (src/stdlib/string.kex): the
+    // fields between `\n`s, each without a trailing `\r`, and without the
+    // empty field after a final newline. The BEAM does the same in one pass
+    // (kex_intrinsic_string:lines/1).
+    defineIntrinsic("String.lines", [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto* str = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
+        if (!str) {
+            return Value::list({});
+        }
+        const std::string& text = str->value;
+        std::vector<ValuePtr> lines;
+        std::size_t start = 0;
+        while (true) {
+            const auto end = text.find('\n', start);
+            auto line =
+                text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (end == std::string::npos) {
+                if (!line.empty()) {
+                    lines.push_back(Value::string(std::move(line)));
+                }
+                break;
+            }
+            lines.push_back(Value::string(std::move(line)));
+            start = end + 1;
+        }
+        return Value::list(std::move(lines));
+    });
+
     defineIntrinsic("String.split", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {
             return Value::list({});

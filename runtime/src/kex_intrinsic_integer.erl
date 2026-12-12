@@ -53,8 +53,12 @@ digit_value(_) -> 99.
 %% an optional sign, then digits valid for that base, and nothing else.
 %% list_to_integer/2 enforces exactly that and, unlike string:to_integer/1,
 %% refuses a partial parse. Digits above 9 are accepted in either case.
-parse_in_base(S, Radix) when is_binary(S) ->
-    parse_in_base(unicode:characters_to_list(S), Radix);
+%% A binary is parsed where it is: binary_to_integer accepts and rejects the
+%% same text as list_to_integer, without a character list built first.
+parse_in_base(S, Radix) when is_binary(S), is_integer(Radix), Radix >= 2, Radix =< 36 ->
+    try {ok, binary_to_integer(S, Radix)}
+    catch error:badarg -> error
+    end;
 parse_in_base(S, Radix) when is_integer(Radix), Radix >= 2, Radix =< 36 ->
     try {ok, list_to_integer(S, Radix)}
     catch error:badarg -> error
