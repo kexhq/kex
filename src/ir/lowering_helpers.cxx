@@ -433,8 +433,7 @@ auto Lowering::makeMatch1(ExprPtr subject, PatternPtr pattern, ExprPtr body) -> 
     fallback.patterns.push_back(std::move(any));
     const auto where = faultPrefix();
     fallback.body = callE(
-        "kex_intrinsic_fun", "patternMismatch", 2,
-        two(lit(LitKind::String, where), var(unmatched)));
+        kMismatchModule, kMismatchFunction, 2, two(lit(LitKind::String, where), var(unmatched)));
     m.clauses.push_back(std::move(fallback));
     auto e = std::make_unique<Expr>();
     e->node = std::move(m);
