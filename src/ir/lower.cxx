@@ -17,6 +17,29 @@ using namespace kex::ir::detail;
 
 namespace {
 
+// What `e` constructs of the records and variants it could name: a tag that
+// leads a tuple (a Construct, or a tuple built by hand) into `tuples`, and
+// every atom into `atoms`, which a nullary variant is. A record name in an
+// `is_record` test is an atom but builds nothing, so records are read off
+// `tuples` alone. A value of another module's type built here can be shown
+// before that module is ever loaded, so this module registers how to show
+// it; any other value of that type comes from its own module's code, which
+// registered it on load.
+auto collectBuiltTags(const Expr& e, BuiltTags& built) -> void {
+    if (const auto* record = std::get_if<Construct>(&e.node)) {
+        built.tuples.insert(record->tag);
+    } else if (const auto* tuple = std::get_if<MakeTuple>(&e.node);
+               tuple && !tuple->elements.empty()) {
+        if (const auto* tag = std::get_if<Lit>(&tuple->elements.front()->node);
+            tag && tag->kind == LitKind::Atom) {
+            built.tuples.insert(tag->text);
+        }
+    } else if (const auto* atom = std::get_if<Lit>(&e.node); atom && atom->kind == LitKind::Atom) {
+        built.atoms.insert(atom->text);
+    }
+    forEachChild(e, [&](const ExprPtr& child) { collectBuiltTags(*child, built); });
+}
+
 // Whether the prelude also answers `name` as a receiver method, seen from a
 // module other than the prelude itself. Such a name keeps the guarded
 // receiver dispatcher, whose last clause falls back to `kex_prelude:name`.
@@ -1207,8 +1230,7 @@ auto lowerProgram(
             let->node = Let{L.fresh("S"), std::move(steps[i]), std::move(sequence)};
             sequence = std::move(let);
         }
-        explicitMain->clause.body =
-            L.withTestSummary(L.withDisplayInfo(std::move(sequence), mod.name));
+        explicitMain->clause.body = L.withTestSummary(std::move(sequence));
         explicitMain->def.clauses.push_back(std::move(explicitMain->clause));
         mod.functions.push_back(std::move(explicitMain->def));
     }
@@ -1241,8 +1263,7 @@ auto lowerProgram(
             let->node = Let{L.fresh("S"), std::move(val), std::move(rest)};
             return let;
         };
-        fc.body = L.withTestSummary(
-            L.withDisplayInfo(total == 0 ? lit(LitKind::Atom, "ok") : chain(0), mod.name));
+        fc.body = L.withTestSummary(total == 0 ? lit(LitKind::Atom, "ok") : chain(0));
         def.clauses.push_back(std::move(fc));
         mod.functions.push_back(std::move(def));
         mod.hasMain = true;
@@ -1857,7 +1878,13 @@ auto lowerProgram(
     // Register record layouts when the module is loaded, not only when its
     // `main` runs: a hot reload never calls `main` again, and neither does a
     // cluster node that only received this code.
-    if (auto registration = L.withDisplayInfo(lit(LitKind::Atom, "ok"), mod.name);
+    BuiltTags built;
+    for (const auto& function : mod.functions) {
+        for (const auto& clause : function.clauses) {
+            collectBuiltTags(*clause.body, built);
+        }
+    }
+    if (auto registration = L.withDisplayInfo(lit(LitKind::Atom, "ok"), mod.name, built);
         !std::holds_alternative<Lit>(registration->node)) {
         FunDef onLoad;
         onLoad.name = "__kex_on_load";

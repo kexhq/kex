@@ -163,7 +163,22 @@ auto Lowering::withTestSummary(ExprPtr body) -> ExprPtr {
 // layouts and variant arities — only the compiler knows which tuples are
 // records/variants, and the runtime needs that to render
 // `Name { field: value }` / `Tag(args)` instead of plain tuples.
-auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> ExprPtr {
+//
+// Only for the types this module declares or extends, and those of another
+// module it constructs values of (`built`): every other module registers its
+// own when it is loaded. Registering everything it could see put every
+// stdlib record into every module, and rewrote the whole table, a
+// persistent_term every process is scanned for, on each module load.
+auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, const BuiltTags& built)
+    -> ExprPtr {
+    const auto registersRecord = [&](const std::string& name) {
+        return !externalRecordNames.count(name) || localRecordNames.count(name) ||
+               localTypeModules.count(name) || built.tuples.count(name);
+    };
+    const auto registersVariant = [&](const std::string& tag, const std::string& type) {
+        return variantTagSet.count(tag) || localTypeModules.count(type) ||
+               built.tuples.count(tag) || built.atoms.count(tag);
+    };
     bool anyVariant = !variantArity.empty();
     if (records.empty() && !anyVariant && distinctTypes.empty()) {
         return body;
@@ -176,6 +191,9 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
     };
     std::vector<ExprPtr> recPairs;
     for (const auto& [name, info] : records) {
+        if (!registersRecord(name)) {
+            continue;
+        }
         std::vector<ExprPtr> fields;
         for (const auto& f : info.fields) {
             fields.push_back(atomLit(f));
@@ -188,6 +206,9 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
     }
     std::vector<ExprPtr> varPairs;
     for (const auto& [tag, ar] : variantArity) {
+        if (!registersVariant(tag, variantOwner[tag])) {
+            continue;
+        }
         auto metadata = std::make_unique<Expr>();
         metadata->node = MakeTuple{two(litInt(ar), atomLit(variantOwner[tag]))};
         auto t = std::make_unique<Expr>();
@@ -200,6 +221,9 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
     // other type's values printed as bare tuples or atoms on BEAM;
     // kex_io:variant_metadata/2 reads these first.
     for (const auto& [shape, owner] : variantShapes) {
+        if (!registersVariant(shape.first, owner)) {
+            continue;
+        }
         auto metadata = std::make_unique<Expr>();
         metadata->node = MakeTuple{two(litInt(shape.second), atomLit(owner))};
         auto key = std::make_unique<Expr>();
@@ -255,8 +279,9 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
             // unit claiming it made the owner whichever such unit loaded last,
             // and a runtime dispatch then went to a module that only had a
             // copy of its accessors.
-            if (g_keepDeclaringModulesApart && externalRecordNames.count(name) &&
-                !localTypeModules.count(name) && !externalMethodOwners.count(name)) {
+            if (!registersRecord(name) ||
+                (g_keepDeclaringModulesApart && externalRecordNames.count(name) &&
+                 !localTypeModules.count(name) && !externalMethodOwners.count(name))) {
                 continue;
             }
             auto t = std::make_unique<Expr>();
@@ -270,14 +295,13 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName) -> E
         // A tag that is also a record name keeps the record's entry.
         for (const auto& [tag, ar] : variantArity) {
             (void)ar;
-            if (records.count(tag)) {
+            auto owner = variantOwner.find(tag);
+            const auto type = owner == variantOwner.end() ? tag : owner->second;
+            if (records.count(tag) || !registersVariant(tag, type)) {
                 continue;
             }
-            auto owner = variantOwner.find(tag);
             auto t = std::make_unique<Expr>();
-            t->node = MakeTuple{
-                two(atomLit(tag),
-                    atomLit(ownerModuleFor(owner == variantOwner.end() ? tag : owner->second)))};
+            t->node = MakeTuple{two(atomLit(tag), atomLit(ownerModuleFor(type)))};
             ownerPairs.push_back(std::move(t));
         }
         body = makeLet(
