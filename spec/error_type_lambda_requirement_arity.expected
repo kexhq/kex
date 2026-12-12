@@ -1,0 +1,4 @@
+spec/error_type_lambda_requirement_arity.kex:17:48: [KEXET-0472]: Error, `f` expects 1 argument(s), got 2
+   |
+17 |   let fmap(f) -> Tagged<B, E> = Tagged { item: f(@item, 0), tag: @tag }
+   |                                                ^^^^^^^^^^^
