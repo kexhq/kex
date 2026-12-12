@@ -4,7 +4,7 @@
 %% representation); the typed string stdlib lives in the Kex prelude
 %% (src/stdlib/string.kex). Receiver is the first argument.
 -module(kex_intrinsic_string).
--export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, split/4, graphemes/1, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
+-export([upperCase/1, lowerCase/1, trim/1, trimStart/1, trimEnd/1, find/2, split/1, split/2, split/3, split/4, lines/1, graphemes/1, replace/3, chars/1, fromChars/1, count/1, take/2, drop/2, at/2, charAtByte/2, byteSlice/3,
           'startsWith?'/2, 'endsWith?'/2, 'contains?'/2, fromCodepoint/1,
           bytes/1, fromBytes/1, graphemeCount/1,
           byteSize/1]).
@@ -55,7 +55,15 @@ fromChars(Chars) -> unicode:characters_to_binary([C || {'Char', C} <- Chars]).
 %% The String operations that need no [Char]: what a scanner calls in a
 %% loop. By codepoint, as `chars` counts (string:length/1 counts grapheme
 %% clusters, a `\r\n` as one).
-count(S) -> erlang:length(unicode:characters_to_list(S)).
+count(S) -> count_codepoints(S, 0).
+
+%% A String is valid UTF-8, so its codepoints are its bytes that do not
+%% continue one (10xxxxxx). Counted in place: building the codepoint list to
+%% measure it allocated a cell per character.
+count_codepoints(<<Byte, Rest/binary>>, N) when Byte band 16#C0 =:= 16#80 ->
+    count_codepoints(Rest, N);
+count_codepoints(<<_, Rest/binary>>, N) -> count_codepoints(Rest, N + 1);
+count_codepoints(<<>>, N) -> N.
 take(_S, N) when N =< 0 -> <<>>;
 take(S, N) -> unicode:characters_to_binary(lists:sublist(unicode:characters_to_list(S), N)).
 drop(S, N) when N =< 0 -> S;
@@ -150,6 +158,26 @@ words(Cps) ->
         Rest ->
             {Word, Tail} = lists:splitwith(fun(C) -> not kex_unicode_category:is_space(C) end, Rest),
             [Word | words(Tail)]
+    end.
+
+%% lines/1 — the fields between `\n`s, each without a trailing `\r`, and
+%% without the empty field after a final newline: one binary:split, where
+%% `lines` written in Kex took a removeSuffix per line and three more walks.
+lines(S) -> lines_of(binary:split(S, <<"\n">>, [global])).
+
+lines_of([Last]) ->
+    case strip_cr(Last) of
+        <<>> -> [];
+        Line -> [Line]
+    end;
+lines_of([Line | Rest]) -> [strip_cr(Line) | lines_of(Rest)];
+lines_of([]) -> [].
+
+strip_cr(Line) ->
+    Size = byte_size(Line) - 1,
+    case Line of
+        <<Body:Size/binary, $\r>> -> Body;
+        _ -> Line
     end.
 
 %% split/2..4 keep every field, as Elixir's String.split does, for a String

@@ -509,6 +509,19 @@ make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   drop :> Integer -> [X]
   let drop(n) = Kex.Intrinsic.List.drop(this, n)
 
+  # Splits the list at index +n+: its first +n+ elements and the rest, as
+  # +(take(n), drop(n))+ in one pass. An +n+ past the end leaves the rest
+  # empty; one below 1 leaves the front empty.
+  #
+  # @param n [Integer]
+  # @return [([X], [X])]
+  #
+  # @example
+  #   [1, 2, 3, 4].splitAt(1)   # => ([1], [2, 3, 4])
+  #   [1, 2].splitAt(5)         # => ([1, 2], [])
+  splitAt :> Integer -> ([X], [X])
+  let splitAt(n) = Kex.Intrinsic.List.splitAt(this, n)
+
   # Returns the sublist of +length+ elements starting at index +start+,
   # counting from 0.
   #
