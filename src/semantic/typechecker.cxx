@@ -5742,7 +5742,20 @@ auto TypeChecker::atImplementingType(Signature signature, const TypePtr& impleme
         signature.params.empty() ? nullptr : std::get_if<TypeApp>(&signature.params.front()->kind);
     const auto* head =
         declaredReceiver ? std::get_if<TypeVar>(&declaredReceiver->head->kind) : nullptr;
-    const auto implementing = applicationOf(applied);
+    auto implementing = applicationOf(applied);
+    // `make Tagged<_, E>` is `Tagged<_, E>` applied to what its holes leave
+    // open, as `F<A>` is `F` applied to `A`. Matched argument for argument,
+    // the two never lined up, and `fmap(f)` took no requirement: `f(@item,
+    // 0)` was accepted, and crashed on BEAM (found by `make
+    // fuzz-metamorphic`). Each hole is a fresh letter of its own.
+    if (head && implementing) {
+        implementing = reshapedApplication(*implementing, declaredReceiver->args.size());
+        for (auto& arg : implementing->args) {
+            if (isTypeHole(arg)) {
+                arg = freshTypeVar();
+            }
+        }
+    }
     if (!head || !implementing || implementing->args.size() != declaredReceiver->args.size()) {
         return std::nullopt;
     }

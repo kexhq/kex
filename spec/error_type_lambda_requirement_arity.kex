@@ -1,0 +1,22 @@
+# kex: check-only
+# A type lambda's make (`make Tagged<_, E>`) answers a trait over a
+# constructor as `make Box` does: `Mappable`'s `fmap` hands `f` an `A -> B`,
+# so `f(@item, 0)` is a call with one argument too many. It was accepted,
+# the requirement never reaching `fmap`'s parameters, and crashed on BEAM
+# with `{badfun,2}` (found by `make fuzz-metamorphic`).
+trait Mappable<F<_>> do
+  fmap : F<A> -> (A -> B) -> F<B>
+end
+
+record Tagged<A, E> do
+  item : A
+  tag : E
+end
+
+make Tagged<_, E>, implement: Mappable do
+  let fmap(f) -> Tagged<B, E> = Tagged { item: f(@item, 0), tag: @tag }
+end
+
+main do
+  IO.printLine(Tagged { item: 1, tag: "t" }.fmap { |x| x + 1 }.item)
+end

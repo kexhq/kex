@@ -1460,8 +1460,10 @@ let typeCrash?(Error(_))  = false
 # while BEAM runs until the timeout; a Math function outside its domain
 # (`a + b` as `a - b` under `Math.sqrt`), which both backends report as an
 # undefined result; a Float that leaves the finite range (`1.0e308 * 0.5` as
-# `1.0e308 / 0.5`), which both report as an overflow.
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed"]
+# `1.0e308 / 0.5`), which both report as an overflow; a `.try` that fails
+# with no `rescue` (`number as 0` makes `Date.of(-5, 1, 1)` a day 0), the
+# program handing its own Error on as it was written to.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed", "failed with no rescue handler"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
 
