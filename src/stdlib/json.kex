@@ -77,7 +77,7 @@ end
 #     Error(e)   => IO.printError("config.json is not valid JSON: ${e}")
 #   end
 parse : String -> Result<Any, JSONError>
-let parse(text: String) -> Result<Any, JSONError> = parseWithOptions(text, {})
+let parse(text: String) -> Result<Any, JSONError> = parseText(text, false)
 
 # Parses a JSON document with parsing options.
 #
@@ -96,7 +96,12 @@ let parse(text: String) -> Result<Any, JSONError> = parseWithOptions(text, {})
 # @example Reading a JSONC config
 #   JSON.parse(text, options: { allowComments: true })
 parse : String -> {Atom: Bool} -> Result<Any, JSONError>
-let parse(text: String, options: {Atom: Bool}) -> Result<Any, JSONError> = parseWithOptions(text, options)
+let parse(text: String, options: {Atom: Bool}) -> Result<Any, JSONError> do
+  match validateOptions(options) do
+    Just(error) => Error(error)
+    None => parseText(text, Kex.Intrinsic.Map.getWithDefault(options, allowCommentsKey(), false))
+  end
+end
 
 # Returns the fields of a parsed object, or +None+ for any other value.
 #
@@ -141,23 +146,29 @@ private do
     _ => die("a one-field map has one key")
   end
 
-  let parseWithOptions(text: String, options: {Atom: Bool}) -> Result<Any, JSONError> do
-    let optionError = validateOptions(options)
-    if optionError != None
-      let Just(error) = optionError
-      return Error(error)
-    end
-
-    let allowComments = Kex.Intrinsic.Map.getWithDefault(options, allowCommentsKey(), false)
+  # A document, comments allowed or not: +parse+ without options comes
+  # straight here, so a plain parse spends nothing on options.
+  let parseText(text: String, allowComments: Bool) -> Result<Any, JSONError> do
     # On BEAM, OTP's own decoder builds the same value in a fraction of the
     # time (kexhq/kex#333), JSONC included once its comments are blanked out
     # (kexhq/kex#405). It answers None for anything it will not vouch for —
-    # invalid input, the tree-walker — and this parser runs.
+    # invalid input, the tree-walker. For invalid input it then says what
+    # this parser would (kexhq/kex#1075), and only what it cannot vouch for,
+    # and the tree-walker, run this parser.
     let fast = allowComments then Kex.Intrinsic.Json.decodeCommented(text) else Kex.Intrinsic.Json.decode(text)
-    if let Just(value) = fast
-      return Ok(value)
+    match fast do
+      Just(value) => Ok(value)
+      None => match Kex.Intrinsic.Json.locateError(text, allowComments) do
+        Just(error) => Error(error)
+        None => parseDocument(text, allowComments)
+      end
     end
-    let cursor = skipIgnored(Input { input: text }, allowComments).try
+  end
+
+  # The parser written here, which says where a document goes wrong. Its
+  # cursor starts with its byte offset known, so it never counts its way in.
+  let parseDocument(text: String, allowComments: Bool) -> Result<Any, JSONError> do
+    let cursor = skipIgnored(Input { input: text, offset: 0 }, allowComments).try
     let (value, afterValue) = parseValue(cursor, allowComments).try
     let rest = skipIgnored(afterValue, allowComments).try
     return Error(TrailingInput(rest.pos)) if !rest.atEnd?
@@ -281,9 +292,15 @@ private do
   end
 
   let skipIgnored(cursor: Input, allowComments: Bool) -> Result<Input, JSONError> do
+    allowComments then skipComments(cursor) else Ok(skipWhitespace(cursor))
+  end
+
+  # Whitespace and comments, which JSONC accepts wherever it accepts
+  # whitespace.
+  let skipComments(cursor: Input) -> Result<Input, JSONError> do
     var current = skipWhitespace(cursor)
     loop do
-      return Ok(current) if !allowComments || current.peek != Just('/')
+      return Ok(current) if current.peek != Just('/')
       if current.peekAt(1) == Just('/')
         current = current.advanceBy(2)
         while !current.atEnd? && current.peek != Just('\n') do
@@ -310,12 +327,8 @@ private do
   end
 
   let skipWhitespace(cursor: Input) -> Input do
-    var current = cursor
-    loop do
-      break if current.peek != Just(' ') && current.peek != Just('\t') && current.peek != Just('\n') && current.peek != Just('\r')
-      current = current.advance
-    end
-    return current
+    let (_, after) = cursor.takeWhile { |c| c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+    return after
   end
 
   let parseValue(cursor: Input, allowComments: Bool) -> Result<(Any, Input), JSONError> do
@@ -365,9 +378,12 @@ private do
           current = advanced
         end
         Just(c) when c.codepoint < 32 => return Error(UnexpectedCharacter("${c}", current.pos))
-        Just(c) => do
-          pieces.push!("${c}")
-          current = current.advance
+        Just(_) => do
+          # Every character up to the next quote, escape or control
+          # character, as one slice of the text.
+          let (run, advanced) = current.takeWhile { |c| c != '"' && c != '\\' && c.codepoint >= 32 }
+          pieces.push!(run)
+          current = advanced
         end
       end
     end

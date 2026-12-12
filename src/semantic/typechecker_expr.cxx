@@ -11594,6 +11594,99 @@ auto TypeChecker::operatorOverloadsFor(
     return owned;
 }
 
+auto TypeChecker::comparedExactly(
+    const TypePtr& written,
+    const std::vector<TypePtr>& typeArgs,
+    std::unordered_set<std::string>& seen) const -> bool {
+    if (!written) {
+        return false;
+    }
+    const auto type = resolve(written);
+    const auto all = [&](const std::vector<TypePtr>& types, const std::vector<TypePtr>& args) {
+        return std::all_of(types.begin(), types.end(), [&](const TypePtr& member) {
+            return comparedExactly(member, args, seen);
+        });
+    };
+    return std::visit(
+        [&](const auto& node) -> bool {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, PrimitiveType> || std::is_same_v<T, SizedIntType>) {
+                // An Integer is never a Float: two of them are equal only as
+                // the same integer.
+                return true;
+            } else if constexpr (std::is_same_v<T, OptionalType>) {
+                return comparedExactly(node.inner, typeArgs, seen);
+            } else if constexpr (std::is_same_v<T, ListType>) {
+                return comparedExactly(node.element, typeArgs, seen);
+            } else if constexpr (std::is_same_v<T, MapType>) {
+                return comparedExactly(node.key, typeArgs, seen) &&
+                       comparedExactly(node.value, typeArgs, seen);
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return all(node.elements, typeArgs);
+            } else if constexpr (std::is_same_v<T, UnionType>) {
+                return all(node.members, typeArgs);
+            } else if constexpr (std::is_same_v<T, TypeVar>) {
+                // A declared type's own parameter, filled where it is used.
+                const auto slot = -node.id - 1;
+                return isGenericLetter(node) && slot >= 0 &&
+                       static_cast<std::size_t>(slot) < typeArgs.size() &&
+                       comparedExactly(typeArgs[static_cast<std::size_t>(slot)], {}, seen);
+            } else if constexpr (std::is_same_v<T, NamedType>) {
+                // Keyed by the whole type, its arguments included: `Box<Char>`
+                // says nothing about `Box<Float>`.
+                if (!seen.insert(typeToString(type)).second) {
+                    // Met again inside itself: the rest of it decides.
+                    return true;
+                }
+                const auto& args = node.typeArgs;
+                if (const auto record = findRecordFields(node); record != m_recordFields.end()) {
+                    return std::all_of(
+                        record->second.begin(), record->second.end(), [&](const auto& field) {
+                            return comparedExactly(field.second, args, seen);
+                        });
+                }
+                const auto variants = m_adtVariants.find(node.name);
+                if (variants == m_adtVariants.end()) {
+                    return false;
+                }
+                for (const auto& constructor : variants->second) {
+                    const auto arity = m_constructorArity.find(constructor);
+                    if (arity == m_constructorArity.end()) {
+                        return false;
+                    }
+                    if (arity->second == 0) {
+                        continue;
+                    }
+                    const auto result = m_constructorResult.find(constructor);
+                    if (result == m_constructorResult.end() ||
+                        result->second.adtName != node.name) {
+                        return false;
+                    }
+                    const auto& constructed = result->second;
+                    for (std::size_t i = 0; i < arity->second; i++) {
+                        const int slot = i < constructed.slots.size() ? constructed.slots[i] : -1;
+                        if (slot >= 0) {
+                            if (static_cast<std::size_t>(slot) >= args.size() ||
+                                !comparedExactly(args[static_cast<std::size_t>(slot)], {}, seen)) {
+                                return false;
+                            }
+                        } else if (
+                            !constructed.declaredHere || i >= constructed.payloadTypes.size() ||
+                            !comparedExactly(constructed.payloadTypes[i], args, seen)) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            } else {
+                // A Float, a function, anything unknown or bounded only by a
+                // trait: compared by the runtime.
+                return false;
+            }
+        },
+        type->kind);
+}
+
 auto TypeChecker::decideOperators(const ast::Program& program) -> void {
     const auto typeOf = [&](const ast::ExprPtr& operand) -> TypePtr {
         if (!operand) {
@@ -11649,7 +11742,16 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
         const auto left = typeOf(node.left);
         const auto right = typeOf(node.right);
         const auto builtin = [&] {
-            m_decidedCalls[&expr] = {CallKind::Builtin, {}, op, builtinOperands(left, right)};
+            auto operands = builtinOperands(left, right);
+            if (operands == BuiltinOperands::Checked &&
+                (node.op == TokenType::EqEq || node.op == TokenType::NotEq)) {
+                std::unordered_set<std::string> seenLeft;
+                std::unordered_set<std::string> seenRight;
+                if (comparedExactly(left, {}, seenLeft) && comparedExactly(right, {}, seenRight)) {
+                    operands = BuiltinOperands::Exact;
+                }
+            }
+            m_decidedCalls[&expr] = {CallKind::Builtin, {}, op, operands};
         };
         // Two numbers: the built-in operator, whatever overloads exist.
         if (m_traits.satisfies(left, "Number") && m_traits.satisfies(right, "Number")) {

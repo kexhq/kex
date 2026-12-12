@@ -249,8 +249,9 @@ auto Evaluator::registerKexBuiltins() -> void {
     });
 
     // The BEAM's JSON fast path (kex_intrinsic_json.erl). The interpreter has
-    // none, so both answer None and json.kex runs its own parser/encoder.
-    for (const char* name : {"Json.decode", "Json.decodeCommented", "Json.encode"}) {
+    // none, so each answers None and json.kex runs its own parser/encoder.
+    for (const char* name :
+         {"Json.decode", "Json.decodeCommented", "Json.locateError", "Json.encode"}) {
         defineIntrinsic(name, [](std::vector<ValuePtr>) -> ValuePtr { return Value::none(); });
     }
 

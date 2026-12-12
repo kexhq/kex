@@ -1,0 +1,31 @@
+# JSON.parse explains a document it refuses the same way on both backends
+# (kexhq/kex#1075).
+#
+# On BEAM, OTP's decoder refuses an invalid document, and
+# `Kex.Intrinsic.Json.locateError` then finds what json.kex's own parser
+# would report, so that parser no longer runs to explain it. The walker runs
+# the parser. Each line here is one rule of the parser: the same variant, the
+# same text, the same character position (not byte offset: the documents with
+# `é` place the fault past it).
+using JSON
+
+let docs = [
+  "", "   ", "{", "[", "{\"name\": ", "{\"a\" 1}", "{a: 1}", "{\"a\": 1,}", "[1,]", "[1 2]", "[1,",
+  "tru", "nul", "fals", "truex", "true false", "\"abc", "\"a\\qb\"", "\"a\\", "\"\\u12\"", "\"\\u12g4\"",
+  "\"\\ud800\"", "\"\\ud800\\u0041\"", "\"\\udc00\"", "\"\\ud800\\uZZZZ\"", "\"\\ud800\\u12", "\"tab\there\"",
+  "01", "-01", "-", "-a", "1.", "1.e5", "1e", "1e+", "1E-x", "1e999", "-1.5e999", "+1", ".5", "1.5.6",
+  "[1, 2, 3]x", "{\"é\": \"ü\", \"x\": tru}", "[\"héllo\", @]", "  é", "{\"a\":1 \"b\":2}", "{\"a\"}",
+  "[1,,2]", "{,}", "[}", "{]", "\"\\u00e9\" é", "[[[[", "{\"a\":{\"b\":[1,{\"c\":nul}]}}", "/* c */ 1",
+  "\u{1}", "[\"é\\x\"]", "123abc", "0x10", "[-]", "{\"k\":-}", "[1e5, 2E+3, -0.0, 0, 1.25] ,"
+]
+
+# The same documents' JSONC rules: comments wherever whitespace goes.
+let commented = [
+  "/* open", "// line\n{", "{ /* a */ \"a\": /* b */ tru }", "[1, // c\n 2,]", "/", "[1 / 2]",
+  "{\"a\": 1} /* x", "// only", "/* a */ /* b", "[/*/]"
+]
+
+main do
+  docs.each { |document| IO.printLine("${JSON.parse(document)}") }
+  commented.each { |document| IO.printLine("${JSON.parse(document, { allowComments: true })}") }
+end
