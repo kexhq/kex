@@ -1,0 +1,39 @@
+# A range pattern on a number or a Char asks whether the value is within its
+# bounds, both included, `_` leaving a side open (kexhq/kex#880). On a Range
+# it takes the Range apart.
+
+let grade(n: Integer) -> String = match n do
+  0..59 => "fail"
+  60..79 => "pass"
+  80.._ => "good"
+  _ => "negative"
+end
+
+let kind(c: Char) -> String = match c do
+  'a'..'z' => "lower"
+  'A'..'Z' => "upper"
+  _ => "other"
+end
+
+let temp(t: Float) -> String = match t do
+  -10.5..0 => "cold"
+  7 => "seven"
+  n when n > 30 => "hot"
+  _ => "mild"
+end
+
+small : Integer -> String
+let small(1..9) = "digit"
+let small(_) = "big"
+
+let width(r: Range<Integer>) -> Integer = match r do
+  lo..hi => hi - lo
+end
+
+main do
+  IO.printLine([-3, 0, 59, 60, 79, 80, 1000].map(~grade))
+  IO.printLine(['q', 'Q', '7'].map(~kind))
+  IO.printLine([-10.5, -3.0, 0.5, 7.0, 31.0].map(~temp))
+  IO.printLine([0, 1, 9, 10].map(~small))
+  IO.printLine(width(3..10))
+end

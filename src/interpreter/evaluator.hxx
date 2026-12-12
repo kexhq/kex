@@ -488,6 +488,10 @@ private:
         const ast::TypeAnnotation& annotation, const std::string& scope, bool implicitReceiver)
         -> void;
     auto runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
+    // A value that is no Range against a range pattern: whether it lies
+    // within the pattern's literal bounds, both included, `_` leaving a side
+    // open (`1..5 =>` on an Integer, kexhq/kex#880).
+    auto valueWithinBounds(const ValuePtr& value, const ast::RangePattern& range) const -> bool;
     // runtimeTypeMatches, holding every element of a list, map, tuple or
     // Optional to its own type too: what a type pattern tests.
     auto valueHasType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;

@@ -1,22 +1,18 @@
-# A range pattern takes a Range apart into its bounds; against a value of
-# another type it never matches (kexhq/kex#880). Membership is a guard.
+# A range pattern matches a Range, taking it apart, or a number or a Char
+# within its literal bounds (kexhq/kex#880). On anything else it never
+# matches, and on a number its bounds are literals.
 
 type Shade = Light | Dark
 record Point do
   x : Integer
 end
 
-let classify(n: Integer) -> String = match n do
-  1..5 => "in"
-  _ => "out"
+let words(s: String) -> String = match s do
+  1..5 => "range"
+  _ => "string"
 end
 
-let letter(c: Char) -> String = match c do
-  'a'..'z' => "lower"
-  _ => "other"
-end
-
-let words(xs: [Integer]) -> String = match xs do
+let items(xs: [Integer]) -> String = match xs do
   1..5 => "range"
   _ => "list"
 end
@@ -31,16 +27,23 @@ let point(p: Point) -> String = match p do
   _ => "point"
 end
 
-# Still fine: a Range taken apart, and membership as a guard.
-let bounds(r: Range<Integer>) -> Integer = match r do
-  lo..hi => hi - lo
+# On a number the bounds are literals: a name binds nothing here.
+let named(n: Integer) -> String = match n do
+  lo..hi => "range"
+  _ => "other"
 end
 
-let member(n: Integer) -> String = match n do
-  m when m.in?(1..5) => "in"
-  _ => "out"
+# A bound of another kind never matches, as a literal of it would not.
+let mixed(n: Integer) -> String = match n do
+  'a'..'z' => "letters"
+  _ => "other"
+end
+
+# No range covers every Integer.
+let open(n: Integer) -> String = match n do
+  0..9 => "digit"
 end
 
 main do
-  IO.printLine(classify(3))
+  IO.printLine(words("x"))
 end

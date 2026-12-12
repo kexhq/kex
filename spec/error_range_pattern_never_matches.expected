@@ -1,21 +1,37 @@
-spec/error_range_pattern_never_matches.kex:10:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Integer`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+spec/error_range_pattern_never_matches.kex:11:3: [KEXET-0565]: Error, a range pattern matches a `Range`, or a number or Char within its bounds, and never a value of type `String`
    |
-10 |   1..5 => "in"
+11 |   1..5 => "range"
    |   ^^^^
-spec/error_range_pattern_never_matches.kex:15:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Char`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+spec/error_range_pattern_never_matches.kex:16:3: [KEXET-0565]: Error, a range pattern matches a `Range`, or a number or Char within its bounds, and never a value of type `[Integer]`
    |
-15 |   'a'..'z' => "lower"
-   |   ^^^^^^^^
-spec/error_range_pattern_never_matches.kex:20:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `[Integer]`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
-   |
-20 |   1..5 => "range"
+16 |   1..5 => "range"
    |   ^^^^
-spec/error_range_pattern_never_matches.kex:25:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Shade`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+spec/error_range_pattern_never_matches.kex:21:3: [KEXET-0565]: Error, a range pattern matches a `Range`, or a number or Char within its bounds, and never a value of type `Shade`
    |
-25 |   1..2 => "range"
+21 |   1..2 => "range"
    |   ^^^^
-spec/error_range_pattern_never_matches.kex:30:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Point`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+spec/error_range_pattern_never_matches.kex:26:3: [KEXET-0565]: Error, a range pattern matches a `Range`, or a number or Char within its bounds, and never a value of type `Point`
    |
-30 |   0..1 => "range"
+26 |   0..1 => "range"
    |   ^^^^
-Aborted: 5 type errors. Fix them before running, or skip the check with --no-check.
+spec/error_range_pattern_never_matches.kex:32:3: [KEXET-0567]: Error, a range pattern on `Integer` asks whether the value is within its bounds, so each bound is a literal, or `_` for no bound
+   |
+32 |   lo..hi => "range"
+   |   ^^
+spec/error_range_pattern_never_matches.kex:32:7: [KEXET-0567]: Error, a range pattern on `Integer` asks whether the value is within its bounds, so each bound is a literal, or `_` for no bound
+   |
+32 |   lo..hi => "range"
+   |       ^^
+spec/error_range_pattern_never_matches.kex:38:3: [KEXET-0499]: Error, the pattern `a` never matches a value of type Integer
+   |
+38 |   'a'..'z' => "letters"
+   |   ^^^
+spec/error_range_pattern_never_matches.kex:38:8: [KEXET-0499]: Error, the pattern `z` never matches a value of type Integer
+   |
+38 |   'a'..'z' => "letters"
+   |        ^^^
+spec/error_range_pattern_never_matches.kex:43:34: [KEXET-0108]: Error, non-exhaustive match: missing case(s) _
+   |
+43 | let open(n: Integer) -> String = match n do
+   |                                  ^^^^^^^^^^
+Aborted: 9 type errors. Fix them before running, or skip the check with --no-check.

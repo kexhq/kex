@@ -217,7 +217,92 @@ auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
 
 // A match with range-pattern clauses. Bind the subject, then match on its
 // <hd, last> bounds; each `(a..b)` clause → the 2-pattern `<a, b>`.
+auto Lowering::scalarRangeSubject(const ast::Expr& subject) const -> bool {
+    const auto type = hir->typeOf(subject);
+    if (!type) {
+        return false;
+    }
+    if (const auto* primitive = std::get_if<semantic::PrimitiveType>(&type->kind)) {
+        return primitive->kind == semantic::PrimitiveType::Integer ||
+               primitive->kind == semantic::PrimitiveType::Char;
+    }
+    return std::holds_alternative<semantic::SizedIntType>(type->kind) ||
+           std::holds_alternative<semantic::SizedFloatType>(type->kind);
+}
+
+auto Lowering::rangeMembershipTest(const ast::RangePattern& range, const std::string& v)
+    -> ExprPtr {
+    std::vector<ExprPtr> tests;
+    for (const auto* side : {&range.start, &range.end}) {
+        if (!*side || std::holds_alternative<ast::WildcardPattern>((**side).kind)) {
+            continue;
+        }
+        const auto* literal = std::get_if<ast::LiteralPattern>(&(**side).kind);
+        if (!literal) {
+            return nullptr;
+        }
+        LitKind kind;
+        switch (literal->literal.type) {
+            case TokenType::Integer: kind = LitKind::Int; break;
+            case TokenType::Float: kind = LitKind::Float; break;
+            case TokenType::Char: kind = LitKind::Char; break;
+            default: return nullptr;
+        }
+        const bool lower = side == &range.start;
+        tests.push_back(
+            intrin(lower ? Op::Gte : Op::Lte, two(var(v), lit(kind, literal->literal.value))));
+    }
+    if (tests.empty()) {
+        return litBool(true);
+    }
+    if (tests.size() == 1) {
+        return std::move(tests.front());
+    }
+    return intrin(Op::And, two(std::move(tests[0]), std::move(tests[1])));
+}
+
 auto Lowering::lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr {
+    // On a number or a Char each range arm asks whether the subject is within
+    // its bounds, and every other arm matches the subject as it would in any
+    // match (kexhq/kex#880).
+    if (n.subject && scalarRangeSubject(*n.subject)) {
+        std::string sv = fresh("RSubj");
+        auto subjVal = lower(n.subject);
+        std::vector<ExprPtr> subjects;
+        subjects.push_back(var(sv));
+        std::vector<MatchClause> cls;
+        for (const auto& cl : n.clauses) {
+            auto snap = subst;
+            MatchClause mc;
+            const auto& p0 = cl.patterns[0];
+            ExprPtr within;
+            if (const auto* rp = std::get_if<ast::RangePattern>(&p0->kind)) {
+                const auto in = fresh("In");
+                auto pv = std::make_unique<Pattern>();
+                pv->kind = PatKind::Var;
+                pv->name = in;
+                mc.patterns.push_back(std::move(pv));
+                within = rangeMembershipTest(*rp, in);
+                if (!within) {
+                    within = litBool(false);
+                }
+            } else {
+                mc.patterns.push_back(lowerPattern(p0));
+            }
+            auto guard = cl.guard ? lower(*cl.guard) : nullptr;
+            if (within && guard) {
+                guard = matchBool(std::move(within), std::move(guard), litBool(false));
+            } else if (within) {
+                guard = std::move(within);
+            }
+            mc.guard = withTypeGuards(std::move(guard));
+            mc.body = lower(cl.body);
+            subst = snap;
+            cls.push_back(std::move(mc));
+        }
+        auto e = sourceMatch(std::move(subjects), std::move(cls));
+        return makeLet(sv, std::move(subjVal), std::move(e));
+    }
     std::string sv = fresh("RSubj");
     auto subjVal = lower(n.subject);
     std::vector<ExprPtr> subjects;

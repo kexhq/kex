@@ -246,6 +246,8 @@ auto Lowering::lowerFunctionGroup(
             // against the fresh var substituted for the pattern, since
             // there is no `p.name` to test against directly.
             std::vector<std::pair<std::string, std::string>> recordDispatchTargets;
+            // The membership tests of range-pattern params with literal bounds.
+            std::vector<ExprPtr> rangeTests;
             // A make function whose receiver is matched by its shape
             // (`let handle({ routes }, request)`, `let f(@B(n))`) still has
             // `this` in the body, and a bare call to a sibling passes it
@@ -285,6 +287,20 @@ auto Lowering::lowerFunctionGroup(
                         fc.params.push_back(std::move(vp));
                         if (bindsReceiver(p)) {
                             subst["this"] = rv;
+                        }
+                        // Literal bounds ask whether a number or a Char is
+                        // within them (kexhq/kex#880); they were dropped,
+                        // and `let f(1..5)` took every argument. A Range is
+                        // a list here, so only a number is tested.
+                        const auto literalBound = [](const ast::PatternPtr& side) {
+                            return side && std::holds_alternative<ast::LiteralPattern>(side->kind);
+                        };
+                        if (auto within = literalBound(rgp->start) || literalBound(rgp->end)
+                                              ? rangeMembershipTest(*rgp, rv)
+                                              : nullptr) {
+                            rangeTests.push_back(matchBool(
+                                callE("erlang", "is_number", 1, one(var(rv))), std::move(within),
+                                litBool(false)));
                         }
                         if (rgp->start) {
                             if (auto* sv = std::get_if<ast::VarPattern>(&rgp->start->kind)) {
@@ -423,6 +439,10 @@ auto Lowering::lowerFunctionGroup(
                 if (guard) {
                     fc.guard = std::move(guard);
                 }
+            }
+            for (auto& test : rangeTests) {
+                fc.guard = fc.guard ? intrin(Op::And, two(std::move(*fc.guard), std::move(test)))
+                                    : std::move(test);
             }
             for (const auto& [nm, _] : prefix) {
                 subst[nm] = nm;
