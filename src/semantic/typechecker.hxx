@@ -1011,9 +1011,9 @@ private:
     // `name` is a record's, and nothing callable has it: `Point(x: 1)` means
     // `Point { x: 1 }`.
     auto recordCalledLikeFunction(const std::string& name) const -> bool;
-    // Whether `value` is a literal written straight into a distinct type it
-    // backs: `1` as a `BookId`, `"t1"` as a `TeamId`, `[1, 2]` as `[BookId]`.
-    // Fresh where the type is in view, so it needs no `.as`.
+    // Whether `value` is a literal the target takes as written: an integer
+    // literal as a Float, a number as a sized number, `[1, 2.5]` as `[Float]`.
+    // A distinct type takes none: it needs `.as` (kexhq/kex#874).
     auto literalCoercesTo(const ast::Expr& value, const TypePtr& target) const -> bool;
     // Records the integer literals in `value` that `target` takes as floats
     // (decision 2: `let x: Float = 1`), for both backends to emit as floats.
