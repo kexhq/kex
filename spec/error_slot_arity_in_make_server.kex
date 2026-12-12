@@ -1,0 +1,28 @@
+# kex: check-only
+# A slot called on `this` inside `make Server<X>` is held to its arity, as
+# it is anywhere else (kexhq/kex#1091). Inside a `make` block only the
+# block's own functions counted as provable mismatches, so `this.add()` and
+# `this.add(1, 2)` passed the check: the walker then answered
+# `Error(ServerCrashed)`, and BEAM found no function `add`. The correct
+# `this.add(1)` still checks.
+record Tally do
+  count : Integer = 0
+end
+
+serving Tally do
+  slot add(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+end
+
+make Server<Tally> do
+  foul addOnce -> Integer = this.add(1).or(0)
+  foul addNothing -> Integer = this.add().or(0)
+  foul addTwoAmounts -> Integer = this.add(1, 2).or(0)
+end
+
+main do
+  let tally = Process.spawn(Tally {})
+  IO.printLine(tally.addOnce)
+end

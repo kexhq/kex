@@ -1,0 +1,8 @@
+spec/error_slot_arity_in_make_server.kex:21:40: [KEXET-0472]: Error, `add` expects 2 argument(s), got 1
+   |
+21 |   foul addNothing -> Integer = this.add().or(0)
+   |                                ^^^^^^^^^^
+spec/error_slot_arity_in_make_server.kex:22:43: [KEXET-0472]: Error, `add` expects 2 argument(s), got 3
+   |
+22 |   foul addTwoAmounts -> Integer = this.add(1, 2).or(0)
+   |                                   ^^^^^^^^^^^^^^
