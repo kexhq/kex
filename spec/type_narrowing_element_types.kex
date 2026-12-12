@@ -1,0 +1,45 @@
+# Narrowing an `Any` to a type with element types holds every element to
+# its type: a type pattern `items: [String]` does not match `["a", 1]`, and
+# `.to([String])` is None for it. Both took the outer shape for the whole
+# type, and gave a `[String]` holding an Integer (kexhq/kex#1011).
+
+using JSON
+
+let describe(value: Any) -> String do
+  match value do
+    items: [String] => "strings ${items}"
+    rows: [[Integer]] => "rows ${rows}"
+    pair: (String, Integer) => "pair ${pair}"
+    counts: {String: Integer} => "counts ${counts}"
+    maybe: String? => "maybe ${maybe}"
+    items: [Any] => "mixed ${items}"
+    _ => "other"
+  end
+end
+
+main do
+  let parsed = JSON.parse(`["a", 1]`).or({})
+  IO.printLine(describe(parsed))
+  IO.printLine(describe(["a", "b"]))
+  IO.printLine(describe([[1, 2], [3]]))
+  IO.printLine(describe([[1], ["x"]]))
+  IO.printLine(describe(("a", 1)))
+  IO.printLine(describe(("a", "b")))
+  IO.printLine(describe({ "a": 1 }))
+  IO.printLine(describe({ "a": "b" }))
+  IO.printLine(describe(Just("x")))
+  IO.printLine(describe(Just(1)))
+
+  IO.printLine(parsed.to([String]).set? == false)
+  IO.printLine(parsed.to(List<String>).set? == false)
+  IO.printLine(parsed.to([Any]).set?)
+  let words: Any = ["a", "b"]
+  IO.printLine(words.to([String]).or([]).map(&.length))
+
+  let person = JSON.parse(`{"languages": ["a", 1, {"x": 2}]}`).or({})
+  let languages = match person do
+    fields: {String: Any} => fields["languages"].into { |raw| raw.to([String]) }
+    _ => None
+  end
+  IO.printLine(languages.set? == false)
+end

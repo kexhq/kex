@@ -429,7 +429,7 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                 out->name = name;
                 subst[name] = name;
                 pendingTypeGuards.push_back(
-                    typeGuard(pn.type ? guardTypeOf(*pn.type) : "Any", var(name)));
+                    pn.type ? typePatternTest(*pn.type, name) : litBool(true));
             } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                 out->kind = PatKind::Lit;
                 switch (pn.literal.type) {
@@ -558,6 +558,121 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
             return out;
         },
         p->kind);
+}
+
+// A type pattern names the whole value: `items: [String]` does not match
+// `["a", 1]`, whose list shape alone typeGuard accepts (kexhq/kex#1011). The
+// shape is tested first, short-circuited, as the element test is no guard:
+// the `guards` pass moves it out of guard position.
+auto Lowering::typePatternTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr {
+    // `String?` is None, or a Just holding a String. typeGuard has no form
+    // for it, and tested for a value tagged 'String?', which none is: an
+    // Optional type pattern matched nothing on the BEAM.
+    if (const auto* optional = std::get_if<ast::OptionalType>(&type.kind)) {
+        const auto item = fresh("Element");
+        const auto clause = [](PatternPtr pattern, ExprPtr body) {
+            MatchClause made;
+            made.patterns.push_back(std::move(pattern));
+            made.body = std::move(body);
+            return made;
+        };
+        auto none = std::make_unique<Pattern>();
+        none->kind = PatKind::Lit;
+        none->litKind = LitKind::None;
+        none->litText = "none";
+        auto just = std::make_unique<Pattern>();
+        just->kind = PatKind::Construct;
+        just->tag = "Just";
+        auto bound = std::make_unique<Pattern>();
+        bound->kind = PatKind::Var;
+        bound->name = item;
+        just->args.push_back(std::move(bound));
+        auto other = std::make_unique<Pattern>();
+        other->kind = PatKind::Wild;
+        Match m;
+        m.subjects.push_back(var(v));
+        m.clauses.push_back(clause(std::move(none), litBool(true)));
+        m.clauses.push_back(clause(
+            std::move(just),
+            optional->inner ? typePatternTest(*optional->inner, item) : litBool(true)));
+        m.clauses.push_back(clause(std::move(other), litBool(false)));
+        auto e = std::make_unique<Expr>();
+        e->node = std::move(m);
+        return e;
+    }
+    auto shape = typeGuard(guardTypeOf(type), var(v));
+    auto elements = elementTypeTest(type, v);
+    if (!elements) {
+        return shape;
+    }
+    return matchBool(std::move(shape), std::move(elements), litBool(false));
+}
+
+auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr {
+    const auto passesAll = [](const ExprPtr& test) {
+        const auto* literal = std::get_if<Lit>(&test->node);
+        return literal && literal->kind == LitKind::Bool && literal->boolValue;
+    };
+    // Every member of `collection` is an `element`.
+    const auto each = [&](const ast::TypeExprPtr& element, ExprPtr collection) -> ExprPtr {
+        if (!element) {
+            return nullptr;
+        }
+        const auto item = fresh("Element");
+        auto test = typePatternTest(*element, item);
+        if (passesAll(test)) {
+            return nullptr;
+        }
+        Lambda lambda;
+        lambda.params = {item};
+        lambda.body = std::move(test);
+        auto fun = std::make_unique<Expr>();
+        fun->node = std::move(lambda);
+        return callE("lists", "all", 2, two(std::move(fun), std::move(collection)));
+    };
+    const auto both = [&](ExprPtr first, ExprPtr second) -> ExprPtr {
+        if (!first || !second) {
+            return first ? std::move(first) : std::move(second);
+        }
+        return matchBool(std::move(first), std::move(second), litBool(false));
+    };
+    return std::visit(
+        [&](const auto& node) -> ExprPtr {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, ast::ListType>) {
+                return each(node.element, var(v));
+            } else if constexpr (std::is_same_v<T, ast::MapType>) {
+                return both(
+                    each(node.key, callE("maps", "keys", 1, one(var(v)))),
+                    each(node.value, callE("maps", "values", 1, one(var(v)))));
+            } else if constexpr (std::is_same_v<T, ast::TupleType>) {
+                ExprPtr test = callE(
+                    "erlang", "=:=", 2,
+                    two(callE("erlang", "tuple_size", 1, one(var(v))),
+                        litInt(static_cast<long>(node.elements.size()))));
+                for (size_t i = 0; i < node.elements.size(); ++i) {
+                    if (!node.elements[i]) {
+                        continue;
+                    }
+                    const auto item = fresh("Element");
+                    auto check = typePatternTest(*node.elements[i], item);
+                    if (passesAll(check)) {
+                        continue;
+                    }
+                    test = both(
+                        std::move(test), makeLet(
+                                             item,
+                                             callE(
+                                                 "erlang", "element", 2,
+                                                 two(litInt(static_cast<long>(i + 1)), var(v))),
+                                             std::move(check)));
+                }
+                return test;
+            } else {
+                return nullptr;
+            }
+        },
+        type.kind);
 }
 
 } // namespace kex::ir

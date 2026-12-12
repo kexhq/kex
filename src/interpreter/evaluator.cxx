@@ -6382,6 +6382,56 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
         type.kind);
 }
 
+// A type pattern names the whole value: `items: [String]` does not match
+// `["a", 1]`, whose list shape alone runtimeTypeMatches accepts
+// (kexhq/kex#1011). Kept apart from it, which dispatch uses, as the BEAM's
+// clause guards test only the shape.
+auto Evaluator::valueHasType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
+    if (!runtimeTypeMatches(value, type)) {
+        return false;
+    }
+    const auto all = [&](const auto& values, const ast::TypeExprPtr& element) {
+        return !element || std::all_of(values.begin(), values.end(), [&](const ValuePtr& item) {
+            return valueHasType(item, *element);
+        });
+    };
+    return std::visit(
+        [&](const auto& node) -> bool {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, ast::ListType>) {
+                const auto* list = std::get_if<ListValue>(&value->data);
+                return !list || all(list->elements, node.element);
+            } else if constexpr (std::is_same_v<T, ast::TupleType>) {
+                const auto& elements = std::get<TupleValue>(value->data).elements;
+                if (elements.size() != node.elements.size()) {
+                    return false;
+                }
+                for (size_t i = 0; i < elements.size(); ++i) {
+                    if (node.elements[i] && !valueHasType(elements[i], *node.elements[i])) {
+                        return false;
+                    }
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, ast::MapType>) {
+                const auto& entries = std::get<MapValue>(value->data).entries;
+                return std::all_of(entries.begin(), entries.end(), [&](const auto& entry) {
+                    return (!node.key || valueHasType(entry.first, *node.key)) &&
+                           (!node.value || valueHasType(entry.second, *node.value));
+                });
+            } else if constexpr (std::is_same_v<T, ast::OptionalType>) {
+                const auto* variant = std::get_if<VariantValue>(&value->data);
+                return !variant || variant->args.size() != 1 || !node.inner ||
+                       valueHasType(variant->args.front(), *node.inner);
+            } else if constexpr (std::is_same_v<T, ast::UnionType>) {
+                return (node.left && valueHasType(value, *node.left)) ||
+                       (node.right && valueHasType(value, *node.right));
+            } else {
+                return true;
+            }
+        },
+        type.kind);
+}
+
 // The name `type`'s own `method` is bound under, as written or by its last
 // segment, or "" when it has none.
 auto Evaluator::ownMethodName(const std::string& type, const std::string& method) const
@@ -6804,7 +6854,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 m_env->define(pat.name, value, isMutable);
                 return true;
             } else if constexpr (std::is_same_v<T, ast::TypePattern>) {
-                if (!pat.type || !runtimeTypeMatches(value, *pat.type)) {
+                if (!pat.type || !valueHasType(value, *pat.type)) {
                     return false;
                 }
                 if (!pat.name.empty()) {
