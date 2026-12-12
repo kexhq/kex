@@ -133,15 +133,15 @@ foul utcNow() -> DateTime do
   return withNanosecond(DateTime.fromEpochSeconds(epochSeconds, Duration.zero()), nanos - epochSeconds * 1000000000)
 end
 
-# Returns the clock's reading in nanoseconds since the Unix epoch. It is
-# the simplest way to time a short piece of work.
+# Returns the clock's reading in nanoseconds since the Unix epoch.
+#
+# It is wall-clock time, which jumps when the system time is changed or
+# corrected. To time a piece of work, use +Time.monotonicNanos+.
 #
 # @return [Integer] nanoseconds since the Unix epoch
 #
-# @example Timing a piece of work
-#   let started = DateTime.epochNanos()
-#   doTheThing()
-#   let elapsedMs = (DateTime.epochNanos() - started) / 1000000
+# @example
+#   DateTime.epochNanos()   # such as 1785447000000000000
 foul epochNanos() -> Integer do
   return Time.Clock.now().epochNanos
 end
