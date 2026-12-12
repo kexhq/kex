@@ -48,7 +48,7 @@ The build (`src/driver/build_ir.hxx`, `build_passes.cxx`):
 ```
 spec-base,load-dependencies,run-cache,
 unit(unit-cache,assemble,check,lower,load-order,companion-forwards,
-     receiver-forwards,module(specialize-blocks,fuse-lists,guards,upgrade-points,verify),emit-core,
+     receiver-forwards,module(specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify),emit-core,
      describe,store-unit,return-items),
 merge-dependencies
 ```
@@ -136,8 +136,8 @@ its own.
 
 - **BEAM** (`src/ir/`):
   - Lowering translates the AST into the IR by reading the HIR's decisions.
-  - The module passes (`specialize-blocks`, `fuse-lists`, `guards`,
-    `upgrade-points`, `verify`) rewrite each lowered module
+  - The module passes (`specialize-blocks`, `fuse-lists`, `tail-returns`,
+    `guards`, `upgrade-points`, `verify`) rewrite each lowered module
     (`src/ir/module_passes.hxx`).
   - `emit_core` writes Core Erlang, and `erlc` compiles it.
   - The stdlib prelude is lowered with checker answers, as user code is.

@@ -236,6 +236,7 @@ add_library(kex_lib
     src/ir/passes/upgrade.cxx
     src/ir/passes/specialize.cxx
     src/ir/passes/fuse.cxx
+    src/ir/passes/tail_returns.cxx
     src/ir/clone.cxx
     src/ir/verify.cxx
     src/ir/serialize.cxx
@@ -766,6 +767,10 @@ add_executable(pass_test tests/pass_test.cxx)
 target_link_libraries(pass_test PRIVATE kex_lib)
 target_include_directories(pass_test PRIVATE tests)
 add_test(NAME pass_test COMMAND pass_test)
+add_executable(tail_returns_test tests/tail_returns_test.cxx)
+target_link_libraries(tail_returns_test PRIVATE kex_lib)
+target_include_directories(tail_returns_test PRIVATE src)
+add_test(NAME tail_returns_test COMMAND tail_returns_test)
 
 add_executable(mangle_test tests/mangle_test.cxx)
 target_link_libraries(mangle_test PRIVATE kex_lib)

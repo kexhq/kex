@@ -1,0 +1,82 @@
+# An early `return` whose value is the function's anyway becomes that value
+# on BEAM, with no throw and no try/catch around the body, so recursion after
+# it is a tail call (the tail-returns pass). Return semantics must not change:
+# return-if chains, a return in a match arm whose value is used, a match arm
+# whose pattern variable shadows one read afterwards (left as a throw), and
+# returns from a block, a loop and a rescue, which keep their throws.
+
+# A return-if chain, recursing after it: a tail call once the returns are values.
+let countDown(n: Integer, acc: Integer) -> Integer do
+  return acc if n == 0
+  return countDown(n - 1, acc + 1)
+end
+
+# Several early returns before the value.
+let classify(n: Integer) -> String do
+  return "negative" if n < 0
+  return "zero" if n == 0
+  return "small" if n < 10
+  "large"
+end
+
+# A return inside a match arm whose value the rest uses.
+let half(n: Integer) -> Result<Integer, String> do
+  let h = match n % 2 do
+    0 => n / 2
+    _ => return Error("odd ${n}")
+  end
+  Ok(h + 0)
+end
+
+# The falling-through arm binds `x`, and the rest reads an outer `x`:
+# moving the rest into that arm would capture it.
+let shadow(x: Integer, v: Integer?) -> Integer do
+  let got = match v do
+    Just(x) => x
+    None => return -1
+  end
+  got * 100 + x
+end
+
+# A return inside a block leaves the enclosing function.
+let firstOver(items: [Integer], limit: Integer) -> Integer do
+  items.each do |i|
+    return i if i > limit
+  end
+  -1
+end
+
+# A return inside a loop.
+let findIndex(items: [Integer], target: Integer) -> Integer do
+  var i = 0
+  while i < items.count do
+    return i if items.get(i, -1) == target
+    i = i + 1
+  end
+  -1
+end
+
+# A return inside rescue.
+let safeDivide(a: Integer, b: Integer) -> Integer do
+  let q = trying do
+    a / b
+  rescue
+    return 0
+  end
+  q + 1
+end
+
+main do
+  IO.printLine(countDown(100, 0))
+  IO.printLine([-5, 0, 3, 42].map(~classify))
+  IO.printLine(half(10))
+  IO.printLine(half(7))
+  IO.printLine(shadow(7, Just(3)))
+  IO.printLine(shadow(7, None))
+  IO.printLine(firstOver([1, 5, 9, 12], 6))
+  IO.printLine(firstOver([1, 2], 6))
+  IO.printLine(findIndex([4, 8, 15, 16], 15))
+  IO.printLine(findIndex([4, 8], 99))
+  IO.printLine(safeDivide(10, 2))
+  IO.printLine(safeDivide(10, 0))
+end
