@@ -9098,9 +9098,14 @@ auto TypeChecker::checkCallCore(
             const auto* own = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
             return receiver && own && ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
         }();
-        const bool provableMismatch =
-            (!m_inMakeBlock || ownBlockCall) && isFullyConcrete(headShapeOf(argTypes[0])) &&
-            !receiverIsField && !traitProvides && !anyUnknownParamCandidate;
+        // So is a slot of the receiver's serving, registered before any body
+        // too: `this.add()` in `make Server<Tally>` for `slot add(by)` passed
+        // the check, and failed at run time (kexhq/kex#1091).
+        const bool slotCall = servingSlotWaits(argTypes[0], name).has_value();
+        const bool provableMismatch = (!m_inMakeBlock || ownBlockCall || slotCall) &&
+                                      isFullyConcrete(headShapeOf(argTypes[0])) &&
+                                      !receiverIsField && !traitProvides &&
+                                      !anyUnknownParamCandidate;
         // A receiver only an out-of-scope `make` takes (`d.number` on a `Day`
         // whose `make` is `Cal`'s, without `using Cal`) has no visible method,
         // whatever same-named methods other types have.
