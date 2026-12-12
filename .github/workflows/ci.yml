@@ -351,6 +351,9 @@ jobs:
       - name: Fuzzer regression checks
         run: make -o build test-fuzz
 
+      - name: Garbage fuzzer checks
+        run: make -o build test-garbage
+
       - name: Metamorphic compiler checks
         run: make -o build test-metamorphic
 
@@ -377,6 +380,16 @@ jobs:
           METAMORPHIC_CASES: "40"
         run: make -o build fuzz-metamorphic
 
+      # Nonsense input (tools/garbage.kex): every step must fail cleanly, in
+      # time, with a located diagnostic. The sanitize job runs 60 cases under
+      # ASan, but only after its suites, so a slow build there can time out
+      # before it starts; this run on the normal build always happens.
+      - name: Garbage fuzz
+        env:
+          GARBAGE_SEED: ${{ github.run_id }}
+          GARBAGE_CASES: "300"
+        run: make -o build fuzz-garbage
+
       - name: Upload findings
         if: failure()
         uses: actions/upload-artifact@v4
@@ -385,6 +398,7 @@ jobs:
           path: |
             /tmp/kex-fuzz/fail_*
             /tmp/kex-fuzz/run.txt
+            /tmp/kex-garbage/garbage_*
             /tmp/kex-metamorphic/*/finding.txt
             /tmp/kex-metamorphic/*/*.kex
             /tmp/kex-metamorphic/run.txt
