@@ -3,6 +3,7 @@
 #include "../clone.hxx"
 #include "../walk.hxx"
 
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -155,6 +156,7 @@ private:
             auto value = std::move(let->value);
             auto name = std::move(let->name);
             auto body = std::move(let->body);
+            freshenLeafBindings(value);
             placeRest(value, [&](ExprPtr leaf) {
                 auto bound = std::make_unique<Expr>();
                 bound->node = Let{std::move(name), std::move(leaf), std::move(body)};
@@ -184,6 +186,7 @@ private:
             auto restExpr = std::make_unique<Expr>();
             restExpr->node = std::move(rest);
             auto value = std::move(seq->exprs[i]);
+            freshenLeafBindings(value);
             placeRest(value, [&](ExprPtr leaf) {
                 auto& tail = std::get<Seq>(restExpr->node).exprs;
                 tail.insert(tail.begin(), std::move(leaf));
@@ -203,7 +206,7 @@ private:
     // Whether code reading `read` can move into `value`'s leaves: some leaf
     // returns, at most one does not, and `value` binds none of `read` over
     // its leaves.
-    static auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
+    auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
         int returning = 0;
         int fallingThrough = 0;
         forEachLeaf(value, [&](ExprPtr& leaf) { (isReturn(leaf) ? returning : fallingThrough)++; });
@@ -212,13 +215,40 @@ private:
         }
         std::set<std::string> bound;
         boundOverLeaves(*value, bound);
-        for (const auto& name : read) {
-            if (bound.contains(name)) {
+        std::set<std::string> free;
+        collectFree(*value, {}, free);
+        for (const auto& name : bound) {
+            if (read.contains(name) || free.contains(name)) {
                 return false;
             }
         }
         return true;
     }
+
+    // Gives every name `value` binds over its leaves a fresh one, all
+    // through `value`. The rest moves into a leaf, inside those bindings, and
+    // its own bindings may share a name with them (every `Ok(value) => value`
+    // arm binds `Value`): one nested in another of the same name breaks the
+    // IR's unique names, and erlc then read an outer alias of `Value` as the
+    // inner one. None of these names is free in `value` (movable), so the
+    // renaming keeps its meaning.
+    auto freshenLeafBindings(ExprPtr& value) -> void {
+        std::set<std::string> bound;
+        boundOverLeaves(*value, bound);
+        if (bound.empty()) {
+            return;
+        }
+        std::map<std::string, std::string> fresh;
+        for (const auto& name : bound) {
+            fresh.emplace(name, name + "_ir_R" + std::to_string(m_next++));
+        }
+        value = cloneExpr(*value, [&](const std::string& name) {
+            const auto it = fresh.find(name);
+            return it == fresh.end() ? name : it->second;
+        });
+    }
+
+    int m_next = 0;
 
     // Puts what `around` makes of `value`'s one falling-through leaf in its
     // place; with none, the rest is never reached and is dropped.

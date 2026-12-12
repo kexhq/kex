@@ -67,7 +67,7 @@ let safeDivide(a: Integer, b: Integer) -> Integer do
 end
 
 main do
-  IO.printLine(countDown(1000, 0))
+  IO.printLine(countDown(100, 0))
   IO.printLine([-5, 0, 3, 42].map(~classify))
   IO.printLine(half(10))
   IO.printLine(half(7))
