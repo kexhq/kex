@@ -1,0 +1,17 @@
+spec/error_rescue_missing_error.kex:12:11: [KEXET-0564]: Error, this `.try` can fail with Bbb, Ccc (Bad), which no arm of the `rescue` takes: add an arm for each, or a catch-all `_ => ...`
+   |
+12 |   f(x).try
+   |   ^^^^^^^^
+spec/error_rescue_missing_error.kex:19:11: [KEXET-0564]: Error, this `.try` can fail with Bbb (Bad), which no arm of the `rescue` takes: add an arm for each, or a catch-all `_ => ...`
+   |
+19 |   f(x).try
+   |   ^^^^^^^^
+spec/error_rescue_missing_error.kex:28:22: [KEXET-0564]: Error, this `.try` can fail with Yyy (Other), which no arm of the `rescue` takes: add an arm for each, or a catch-all `_ => ...`
+   |
+28 |   f(x).try + h(x).try
+   |              ^^^^^^^^
+spec/error_rescue_missing_error.kex:39:13: [KEXET-0564]: Error, this `.try` can fail with Aaa, Bbb (Bad), which no arm of the `rescue` takes: add an arm for each, or a catch-all `_ => ...`
+   |
+39 |     f(x).try
+   |     ^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

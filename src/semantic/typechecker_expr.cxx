@@ -691,7 +691,7 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
             bodyType = inferBody(lam->body);
         }
         if (lam->rescue) {
-            checkRescue(*lam->rescue);
+            checkRescue(*lam->rescue, {}, &blockTries.tries);
         }
         m_blockDepth--;
         auto resultType = resolve(bodyType);
@@ -11306,7 +11306,64 @@ namespace kex::semantic {
 // expression is no arm.
 auto TypeChecker::checkRescue(
     const ast::RescueBlock& rescue,
-    const std::function<void(const TypePtr&, const ast::Expr&)>& onArm) -> void {
+    const std::function<void(const TypePtr&, const ast::Expr&)>& onArm,
+    const std::vector<std::pair<SourceLocation, TypePtr>>* tries) -> void {
+    // Each error of a sum type a `.try` can fail with needs an arm, or it
+    // crashes at run time as one no handler took (kexhq/kex#879). Checked
+    // like a match on the error, one sum type at a time; an arm whose
+    // pattern this cannot weigh (a name, a type, a record) takes them all.
+    if (tries && !rescue.isCatchAll && !rescue.isInlineReturn) {
+        std::set<std::string> checked;
+        for (const auto& [location, operand] : *tries) {
+            const auto* result = std::get_if<NamedType>(&resolve(operand)->kind);
+            if (!result || result->name != kex::names::kResultType ||
+                result->typeArgs.size() != 2) {
+                continue;
+            }
+            const auto errorType = resolve(result->typeArgs[1]);
+            const auto* sumType = std::get_if<NamedType>(&errorType->kind);
+            if (!sumType || !m_adtVariants.contains(sumType->name) ||
+                !checked.insert(sumType->name).second) {
+                continue;
+            }
+            const auto& variants = m_adtVariants.at(sumType->name);
+            std::set<std::string> covered;
+            bool all = false;
+            for (const auto& clause : rescue.clauses) {
+                if (clause.guard && *clause.guard) {
+                    continue;
+                }
+                for (const auto& pat : clause.patterns) {
+                    if (!pat) {
+                        continue;
+                    }
+                    if (const auto* ctor = std::get_if<ast::ConstructorPattern>(&pat->kind)) {
+                        if (std::find(variants.begin(), variants.end(), ctor->name) !=
+                            variants.end()) {
+                            covered.insert(ctor->name);
+                        }
+                    } else if (
+                        !std::holds_alternative<ast::LiteralPattern>(pat->kind) &&
+                        !std::holds_alternative<ast::ListPattern>(pat->kind) &&
+                        !std::holds_alternative<ast::TuplePattern>(pat->kind) &&
+                        !std::holds_alternative<ast::RangePattern>(pat->kind)) {
+                        all = true;
+                    }
+                }
+            }
+            std::string missing;
+            for (const auto& variant : variants) {
+                if (!covered.contains(variant)) {
+                    missing += (missing.empty() ? "" : ", ") + variant;
+                }
+            }
+            if (!all && !missing.empty()) {
+                error(
+                    diag::Code::RescueMissesError, location,
+                    {{"cases", missing}, {"type", typeToString(errorType)}});
+            }
+        }
+    }
     for (const auto& clause : rescue.clauses) {
         pushScope();
         for (const auto& pat : clause.patterns) {
