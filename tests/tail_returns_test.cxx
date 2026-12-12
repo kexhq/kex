@@ -4,6 +4,11 @@
 // nested in the first one's and rebinds `Value` there. The IR's names must
 // stay unique within their scope: erlc read an outer alias of `Value` as the
 // inner one, and tey passed its lock where its workspace belonged (#1084).
+//
+// A failed `.try` leaves the function as a `return` does: the pass turns the
+// throw a wrapper around the body catches into one, floats a `.try` out of
+// the let values a constructor's arguments lower to, and leaves neither a
+// throw nor a catch (#1075).
 
 #include "ir/clone.hxx"
 #include "ir/ir.hxx"
@@ -107,38 +112,53 @@ auto nestedRebindings(const Expr& e, std::set<std::string> scope, std::vector<st
     });
 }
 
-auto countReturns(const Expr& e) -> int {
-    int n = std::holds_alternative<Return>(e.node) ? 1 : 0;
+// `match subject do Error(e) => <e.try's throw>; Ok(value) => value end`,
+// the shape a Result's `.try` lowers to.
+auto tryOf(const std::string& subject, const std::string& value) -> ExprPtr {
+    Match match;
+    match.subjects.push_back(ref(subject));
+    const std::string error = "E" + subject;
+    MatchClause failed;
+    failed.patterns.push_back(construct("Error", bindVar(error)));
+    failed.body = expr(TryThrow{ref(error)});
+    match.clauses.push_back(std::move(failed));
+    MatchClause ok;
+    ok.patterns.push_back(construct("Ok", bindVar(value)));
+    ok.body = ref(value);
+    match.clauses.push_back(std::move(ok));
+    return expr(std::move(match));
+}
+
+auto constructOf(const std::string& tag, std::vector<ExprPtr> args) -> ExprPtr {
+    return expr(Construct{tag, std::move(args)});
+}
+
+// Nodes of a kind left anywhere in `e`.
+template <typename Node>
+auto countOf(const Expr& e) -> int {
+    int n = std::holds_alternative<Node>(e.node) ? 1 : 0;
     forEachChild(e, [&](const ExprPtr& child) {
         if (child) {
-            n += countReturns(*child);
+            n += countOf<Node>(*child);
         }
     });
     return n;
 }
 
-} // namespace
-
-auto main() -> int {
-    // let context = okOrReturn(P)
-    // let state = okOrReturn(Q)
-    // use(context, state)
-    std::vector<ExprPtr> args;
-    args.push_back(ref("Context"));
-    args.push_back(ref("State"));
-    auto use = expr(Call{"", "use", 2, std::move(args), false});
-    auto body =
-        expr(Let{"Context", okOrReturn("P"), expr(Let{"State", okOrReturn("Q"), std::move(use)})});
-
+// The pass run over one function of `params` whose body is `body`, and
+// what it left checked: no return, `.try` throw or catch left over, no name
+// bound again in its own scope, none read unbound.
+auto check(const std::string& label, std::vector<std::string> params, ExprPtr body) -> int {
     Module module;
     module.name = "tail_returns_test";
     FunClause clause;
-    clause.params.push_back(bindVar("P"));
-    clause.params.push_back(bindVar("Q"));
+    for (const auto& param : params) {
+        clause.params.push_back(bindVar(param));
+    }
     clause.body = std::move(body);
     FunDef function;
-    function.name = "roots";
-    function.arity = 2;
+    function.name = label;
+    function.arity = params.size();
     function.clauses.push_back(std::move(clause));
     module.functions.push_back(std::move(function));
 
@@ -146,24 +166,75 @@ auto main() -> int {
     const auto& result = *module.functions[0].clauses[0].body;
 
     int failures = 0;
-    if (const auto returns = countReturns(result); returns != 0) {
-        std::cerr << "FAIL: " << returns << " return(s) left; the pass did not hoist\n";
+    const auto fail = [&](const std::string& why) {
+        std::cerr << "FAIL (" << label << "): " << why << "\n";
         failures++;
+    };
+    if (const auto left = countOf<Return>(result); left != 0) {
+        fail(std::to_string(left) + " return(s) left; the pass did not hoist");
     }
+    if (countOf<TryThrow>(result) != 0 || countOf<TryCatch>(result) != 0) {
+        fail("a `.try` still throws to a catch around the body");
+    }
+    const std::set<std::string> bound(params.begin(), params.end());
     std::vector<std::string> rebound;
-    nestedRebindings(result, {"P", "Q"}, rebound);
+    nestedRebindings(result, bound, rebound);
     for (const auto& name : rebound) {
-        std::cerr << "FAIL: `" << name << "` is bound again inside its own scope\n";
-        failures++;
+        fail("`" + name + "` is bound again inside its own scope");
     }
     std::set<std::string> free;
-    collectFree(result, {"P", "Q"}, free);
-    if (free != std::set<std::string>{}) {
-        for (const auto& name : free) {
-            std::cerr << "FAIL: `" << name << "` is read where nothing binds it\n";
-        }
-        failures++;
+    collectFree(result, bound, free);
+    for (const auto& name : free) {
+        fail("`" + name + "` is read where nothing binds it");
     }
+    return failures;
+}
+
+} // namespace
+
+auto main() -> int {
+    int failures = 0;
+
+    // let context = okOrReturn(P)
+    // let state = okOrReturn(Q)
+    // use(context, state)
+    {
+        std::vector<ExprPtr> args;
+        args.push_back(ref("Context"));
+        args.push_back(ref("State"));
+        auto use = expr(Call{"", "use", 2, std::move(args), false});
+        failures += check(
+            "roots", {"P", "Q"},
+            expr(
+                Let{"Context", okOrReturn("P"),
+                    expr(Let{"State", okOrReturn("Q"), std::move(use)})}));
+    }
+
+    // Ok(Item { name: P.try, size: Q.try }), in the wrapper that turns a
+    // failed `.try` into the function's `Error(e)`: each `.try` sits in a
+    // let's value inside another let's value (kexhq/kex#1075).
+    {
+        std::vector<ExprPtr> fields;
+        fields.push_back(ref("NameField"));
+        fields.push_back(ref("SizeField"));
+        auto item = expr(
+            Let{"NameField", tryOf("P", "Name"),
+                expr(
+                    Let{"SizeField", tryOf("Q", "Size"), constructOf("Item", std::move(fields))})});
+        std::vector<ExprPtr> ok;
+        ok.push_back(ref("Built"));
+        TryCatch wrapper;
+        wrapper.tryOnly = true;
+        wrapper.body = expr(Let{"Built", std::move(item), constructOf("Ok", std::move(ok))});
+        MatchClause rethrown;
+        rethrown.patterns.push_back(bindVar("Failure"));
+        std::vector<ExprPtr> error;
+        error.push_back(ref("Failure"));
+        rethrown.body = constructOf("Error", std::move(error));
+        wrapper.clauses.push_back(std::move(rethrown));
+        failures += check("tryInConstructor", {"P", "Q"}, expr(std::move(wrapper)));
+    }
+
     if (failures == 0) {
         std::cout << "tail_returns_test: ok\n";
     }

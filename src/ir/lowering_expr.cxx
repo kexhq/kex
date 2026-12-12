@@ -1,6 +1,8 @@
 // Expression lowering methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "clone.hxx"
 #include "../common/stack_guard.hxx"
+#include "../common/well_known.hxx"
 #include "../common/name_case.hxx"
 #include "../common/named_arguments.hxx"
 #include "../common/signature_params.hxx"
@@ -1161,13 +1163,50 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 erasedSuccessClause.patterns.push_back(mkVarPat(erasedVar));
                 erasedSuccessClause.body = var(erasedVar);
 
+                // The failures first, and every success in one arm, so the
+                // match has a single arm that falls through: the tail-returns
+                // pass moves the code after a `.try` into it, and the failure
+                // returns without a throw (kexhq/kex#1075). A Result, as the
+                // checker typed the operand, has one success shape of its
+                // own; anything else is told apart inside that arm.
+                const auto operandType = hir->typeOf(*n.operand);
+                const auto* operandNamed =
+                    operandType ? std::get_if<semantic::NamedType>(&operandType->kind) : nullptr;
+                const bool result = operandNamed && operandNamed->name == names::kResultType;
                 Match m;
-                m.subjects.push_back(std::move(sAtom));
-                m.clauses.push_back(std::move(okClause));
-                m.clauses.push_back(std::move(justClause));
+                m.subjects.push_back(cloneExpr(*sAtom));
                 m.clauses.push_back(std::move(errClause));
-                m.clauses.push_back(std::move(noneClause));
-                m.clauses.push_back(std::move(erasedSuccessClause));
+                if (result) {
+                    m.clauses.push_back(std::move(okClause));
+                    // A fallback that raises, as every match has one: a
+                    // `case` with no clause left for a value is an implicit
+                    // failure, and erlc's own consistency check rejected
+                    // one inside a `trying` (`ambiguous_catch_try_state`).
+                    MatchClause fallback;
+                    const auto unmatched = fresh("Unmatched");
+                    fallback.patterns.push_back(mkVarPat(unmatched));
+                    fallback.body = callE(
+                        kMismatchModule, kMismatchFunction, 2,
+                        two(lit(LitKind::String, faultPrefix()), var(unmatched)));
+                    m.clauses.push_back(std::move(fallback));
+                } else {
+                    m.clauses.push_back(std::move(noneClause));
+                    Match success;
+                    success.subjects.push_back(std::move(sAtom));
+                    success.clauses.push_back(std::move(okClause));
+                    success.clauses.push_back(std::move(justClause));
+                    success.clauses.push_back(std::move(erasedSuccessClause));
+                    auto succeeded = fresh("_try_value");
+                    auto successMatch = std::make_unique<Expr>();
+                    successMatch->node = std::move(success);
+                    MatchClause successClause;
+                    auto anything = std::make_unique<Pattern>();
+                    anything->kind = PatKind::Wild;
+                    successClause.patterns.push_back(std::move(anything));
+                    successClause.body =
+                        makeLet(succeeded, std::move(successMatch), var(succeeded));
+                    m.clauses.push_back(std::move(successClause));
+                }
                 auto ex = std::make_unique<Expr>();
                 ex->node = std::move(m);
                 return wrapLets(binds, std::move(ex));
