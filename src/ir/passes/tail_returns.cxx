@@ -271,6 +271,9 @@ private:
         liftSubject(e);
         floatLets(e);
         if (auto* let = std::get_if<Let>(&e->node)) {
+            if (!leavesMovable(let->value)) {
+                return false;
+            }
             std::set<std::string> read;
             collectFree(*let->body, {}, read);
             if (!movable(let->value, read)) {
@@ -293,6 +296,9 @@ private:
             return false;
         }
         for (size_t i = 0; i + 1 < seq->exprs.size(); i++) {
+            if (!leavesMovable(seq->exprs[i])) {
+                continue;
+            }
             std::set<std::string> read;
             for (size_t j = i + 1; j < seq->exprs.size(); j++) {
                 if (seq->exprs[j]) {
@@ -360,7 +366,10 @@ private:
     static auto floatLets(ExprPtr& e) -> void {
         while (auto* outer = std::get_if<Let>(&e->node)) {
             auto* inner = outer->value ? std::get_if<Let>(&outer->value->node) : nullptr;
-            if (!inner) {
+            // With no return in it there is nothing to hoist, and flattening
+            // a large value (a long list literal is a chain of lets) for
+            // nothing cost time squared in its size.
+            if (!inner || !returnsEarly(*outer->value)) {
                 return;
             }
             std::set<std::string> read;
@@ -378,10 +387,10 @@ private:
         }
     }
 
-    // Whether code reading `read` can move into `value`'s leaves: some leaf
-    // returns, at most one does not, and `value` binds none of `read` over
-    // its leaves.
-    auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
+    // Whether `value`'s leaves let the rest move into them: some leaf returns
+    // and at most one does not. Checked before the rest's names are collected,
+    // which costs more.
+    static auto leavesMovable(ExprPtr& value) -> bool {
         int returning = 0;
         int fallingThrough = 0;
         // A leaf that raises (a fallback clause's mismatch) neither returns nor
@@ -391,7 +400,13 @@ private:
                 (isReturn(leaf) ? returning : fallingThrough)++;
             }
         });
-        if (returning == 0 || fallingThrough > 1) {
+        return returning > 0 && fallingThrough <= 1;
+    }
+
+    // Whether code reading `read` can move into `value`'s leaves: they allow
+    // it, and `value` binds none of `read` over them.
+    auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
+        if (!leavesMovable(value)) {
             return false;
         }
         std::set<std::string> bound;
