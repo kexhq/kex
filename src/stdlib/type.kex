@@ -405,4 +405,35 @@ make Type<T> do
     return "{${rendered.at(0).or("?")}: ${rendered.at(1).or("?")}}" if this.name == "Map" && this.args.count == 2
     return "${this.name}<${rendered.join(", ")}>"
   end
+
+  # Whether +value+ is one of this type's values, down to the elements of a
+  # list, map or +Optional+: +["a", 1]+ is no +[String]+. A distinct type
+  # admits a value of the type it is made of, which is what it is at run time.
+  #
+  # @param value [Any] the value to test
+  # @return [Bool] whether +value+ is of this type
+  #
+  # @example
+  #   let words = Type.generic("List", [Type.named("String")])
+  #   words.admits?(["a", "b"])   # => true
+  #   words.admits?(["a", 1])     # => false
+  let admits?(value: Any) -> Bool do
+    return true if this.name == "Any"
+    if Kex.Intrinsic.Type.ofValue(value).name != this.name
+      return Kex.Intrinsic.Fun.convertTo(value, this) == Just(value)
+    end
+    match value do
+      items: [Any] => this.admitsAll?(0, items)
+      entries: {Any: Any} => this.admitsAll?(0, entries.keys) && this.admitsAll?(1, entries.values)
+      Just(inner) => this.args.all? { |element| element.admits?(inner) }
+      _ => true
+    end
+  end
+
+  private do
+    # Whether the type's argument at +index+, if it has one, admits every value.
+    let admitsAll?(index: Integer, values: [Any]) -> Bool do
+      this.args.at(index).map { |element| values.all? { |item| element.admits?(item) } }.or(true)
+    end
+  end
 end

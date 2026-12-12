@@ -488,6 +488,9 @@ private:
         const ast::TypeAnnotation& annotation, const std::string& scope, bool implicitReceiver)
         -> void;
     auto runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
+    // runtimeTypeMatches, holding every element of a list, map, tuple or
+    // Optional to its own type too: what a type pattern tests.
+    auto valueHasType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
     auto resolveRecordTypeName(const std::string& name) const -> std::string;
 
     std::unordered_map<std::string, std::vector<std::string>> m_traitMethods;

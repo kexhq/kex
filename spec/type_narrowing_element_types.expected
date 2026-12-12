@@ -1,0 +1,15 @@
+mixed ["a", 1]
+strings ["a", "b"]
+rows [[1, 2], [3]]
+mixed [[1], ["x"]]
+pair ("a", 1)
+other
+counts { "a": 1 }
+other
+maybe x
+other
+true
+true
+true
+[1, 1]
+true

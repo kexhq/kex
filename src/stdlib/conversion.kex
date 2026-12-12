@@ -21,7 +21,15 @@
 #   let port = env.get("PORT").to(Integer).or(8080)
 to : A -> Type<T> -> T?
 let to(value: Any, String) = Just(value.showValue)
-let to(value: Any, t) = Kex.Intrinsic.Fun.convertTo(value, t)
+let to(value: Any, t) do
+  let converted = Kex.Intrinsic.Fun.convertTo(value, t)
+  # A type with arguments narrows element by element: `["a", 1].to([String])`
+  # is None, not a list of strings holding an Integer (kexhq/kex#1011).
+  match t do
+    Type { args: [_ | _] } => converted.filter { |result| t.admits?(result) }
+    _ => converted
+  end
+end
 
 # Converts between +Integer+ and +String+ in the given base, 2 through 36.
 #

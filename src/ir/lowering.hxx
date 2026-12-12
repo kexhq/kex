@@ -903,6 +903,11 @@ struct Lowering {
     auto adtGuard(const std::vector<std::pair<std::string, bool>>& tags, ExprPtr v) -> ExprPtr;
 
     auto typeGuard(const std::string& written, ExprPtr v) -> ExprPtr;
+    // typeGuard, holding every element of a list, map, tuple or Optional to
+    // its own type too: what a type pattern tests (kexhq/kex#1011).
+    auto typePatternTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr;
+    // The element half of typePatternTest, or null when every element passes.
+    auto elementTypeTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr;
 
     auto makeArgumentDispatcher(
         const std::string& name,

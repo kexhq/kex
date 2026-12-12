@@ -7223,6 +7223,12 @@ auto TypeChecker::checkCallCore(
             argExprs[i] == methodCall->args.front().get()) {
             std::unordered_map<std::string, TypePtr> generics;
             named = resolveTypeExpr(*methodCall->targetType, generics);
+            // The argument is the whole type as a value, its element types
+            // too: `["a", 1].to([String])` is None (kexhq/kex#1011), which
+            // the head alone (`List`) cannot tell.
+            if (named) {
+                m_typeMap[argExprs[i]] = Type::named(kex::names::kTypeRecord, {named});
+            }
         } else if (const auto* written = std::get_if<ast::UpperIdentifier>(&argExprs[i]->kind);
                    written && namesKnownType(written->name)) {
             // Only a name that IS a type: a constant (`EARLIEST_YEAR`) passed
