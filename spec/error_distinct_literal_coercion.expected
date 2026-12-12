@@ -1,31 +1,92 @@
-spec/error_distinct_literal_coercion.kex:8:20: [KEXET-0001]: Error, type mismatch: expected BookId, got Integer
-  |
-8 |   let x : BookId = n
-  |           ------   ^ this has type Integer
-  |           |
-  |           expected because of this annotation
-spec/error_distinct_literal_coercion.kex:9:11: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got Integer
-
-fetched : BookId -> BookId
-  |
-4 | let fetched(id: BookId) = id
-  |                 ------ expected because of this parameter
- ...
-9 |   fetched(n)
-  |           ^ this has type Integer
-spec/error_distinct_literal_coercion.kex:10:11: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got String
-
-fetched : BookId -> BookId
+spec/error_distinct_literal_coercion.kex:16:25: [KEXET-0127]: Error, `first` declared to return BookId but body returns Integer
    |
- 4 | let fetched(id: BookId) = id
-   |                 ------ expected because of this parameter
-  ...
-10 |   fetched("1")
-   |           ^^^ this has type String
-spec/error_distinct_literal_coercion.kex:11:20: [KEXET-0001]: Error, type mismatch: expected TeamId, got Integer
+16 | let first() -> BookId = 1
+   |                ------   ^ this has type Integer
+   |                |
+   |                expected because of this return type
+spec/error_distinct_literal_coercion.kex:20:20: [KEXET-0001]: Error, type mismatch: expected BookId, got Integer
    |
-11 |   let t : TeamId = 4
+20 |   let x : BookId = n
    |           ------   ^ this has type Integer
    |           |
    |           expected because of this annotation
-Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.
+spec/error_distinct_literal_coercion.kex:21:11: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got Integer
+
+fetched : BookId -> BookId
+   |
+14 | let fetched(id: BookId) = id
+   |                 ------ expected because of this parameter
+  ...
+21 |   fetched(n)
+   |           ^ this has type Integer
+spec/error_distinct_literal_coercion.kex:22:11: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got String
+
+fetched : BookId -> BookId
+   |
+14 | let fetched(id: BookId) = id
+   |                 ------ expected because of this parameter
+  ...
+22 |   fetched("1")
+   |           ^^^ this has type String
+spec/error_distinct_literal_coercion.kex:23:20: [KEXET-0001]: Error, type mismatch: expected TeamId, got Integer
+   |
+23 |   let t : TeamId = 4
+   |           ------   ^ this has type Integer
+   |           |
+   |           expected because of this annotation
+spec/error_distinct_literal_coercion.kex:24:20: [KEXET-0001]: Error, type mismatch: expected BookId, got Integer
+   |
+24 |   let y : BookId = 7
+   |           ------   ^ this has type Integer
+   |           |
+   |           expected because of this annotation
+spec/error_distinct_literal_coercion.kex:25:11: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got Integer
+
+fetched : BookId -> BookId
+   |
+14 | let fetched(id: BookId) = id
+   |                 ------ expected because of this parameter
+  ...
+25 |   fetched(1)
+   |           ^ this has type Integer
+spec/error_distinct_literal_coercion.kex:26:15: [KEXET-0491]: Error, `fetched` expects argument 1 to be BookId, but got Integer
+
+fetched : BookId -> BookId
+   |
+14 | let fetched(id: BookId) = id
+   |                 ------ expected because of this parameter
+  ...
+26 |   fetched(id: 4)
+   |               ^ this has type Integer
+spec/error_distinct_literal_coercion.kex:27:12: [KEXET-0491]: Error, `labelFor` expects argument 1 to be ParcelId, but got Integer
+
+labelFor : ParcelId -> BookId -> String
+   |
+15 | let labelFor(parcel: ParcelId, book: BookId) -> String = "${parcel}/${book}"
+   |                      -------- expected because of this parameter
+  ...
+27 |   labelFor(42, 7)
+   |            ^^ this has type Integer
+spec/error_distinct_literal_coercion.kex:28:23: [KEXET-0001]: Error, type mismatch: expected BookId, got Integer
+   |
+28 |   let owed : BookId = -5
+   |              ------   ^^ this has type Integer
+   |              |
+   |              expected because of this annotation
+spec/error_distinct_literal_coercion.kex:29:29: [KEXET-0454]: Error, `Shelf.team` expects TeamId, but got String
+   |
+29 |   let shelf = Shelf { team: "t1", books: [1, 2] }
+   |                             ^^^^
+spec/error_distinct_literal_coercion.kex:29:42: [KEXET-0454]: Error, `Shelf.books` expects [BookId], but got [Integer]
+   |
+29 |   let shelf = Shelf { team: "t1", books: [1, 2] }
+   |                                          ^^^^^^
+spec/error_distinct_literal_coercion.kex:31:3: [KEXET-0001]: Error, type mismatch: expected BookId, got Integer
+   |
+31 |   z = 2
+   |   ^^^^^
+spec/error_distinct_literal_coercion.kex:33:44: [KEXET-0001]: Error, type mismatch: expected TeamId, got String
+   |
+33 |   let chosen : TeamId = false then id else ""
+   |                                            ^^
+Aborted: 14 type errors. Fix them before running, or skip the check with --no-check.

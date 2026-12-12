@@ -553,7 +553,7 @@ end
 # own type, the prelude's for an Integer.
 let presented(value: Showable) -> String = "${value}"
 
-# A literal of what it backs is a distinct type of another unit too.
+# A distinct type of another unit, entered through `.as` (kexhq/kex#874).
 let owner(id: UserId) -> String = "owner ${id}"
 
 let tokenBlank(token: Token) -> Bool = token.blank?
@@ -603,11 +603,11 @@ main do
   IO.printLine(presented(Crate { count: 3 }))
   IO.printLine("bag ${Bags.bag([1, 2, 3]).any? { |x| x > 2 }}")
   IO.printLine(presented(7))
-  IO.printLine(owner("u1"))
+  IO.printLine(owner("u1".as(UserId)))
   IO.printLine(IntField { label: "n" } == 1)
   IO.printLine(TextField { label: "name" } == "x")
-  IO.printLine(tokenBlank("abc"))
-  IO.printLine(tokenBlank(""))
+  IO.printLine(tokenBlank("abc".as(Token)))
+  IO.printLine(tokenBlank("".as(Token)))
   IO.printLine(["?"].join(", "))
   IO.printLine(joined(["?"]))
   IO.printLine(Paths.join("a", "b"))

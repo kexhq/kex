@@ -1,7 +1,19 @@
+# A distinct type takes no value of its backing type without `.as`, a
+# literal included: two ids over Integer would otherwise be passed swapped
+# (kexhq/kex#874).
+
 distinct type BookId = Integer
 distinct type TeamId = String
+distinct type ParcelId = Integer
+
+record Shelf do
+  team : TeamId
+  books : [BookId] = []
+end
 
 let fetched(id: BookId) = id
+let labelFor(parcel: ParcelId, book: BookId) -> String = "${parcel}/${book}"
+let first() -> BookId = 1
 
 main do
   let n = 3
@@ -9,4 +21,15 @@ main do
   fetched(n)
   fetched("1")
   let t : TeamId = 4
+  let y : BookId = 7
+  fetched(1)
+  fetched(id: 4)
+  labelFor(42, 7)
+  let owed : BookId = -5
+  let shelf = Shelf { team: "t1", books: [1, 2] }
+  var z = 1.as(BookId)
+  z = 2
+  let id = "u1".as(TeamId)
+  let chosen : TeamId = false then id else ""
+  labelFor(42.as(ParcelId), 7.as(BookId))
 end
