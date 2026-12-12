@@ -7,7 +7,7 @@ main do
   # Built here, before anything of Parsing or Net has run.
   let input = Parsing.Input { input: "abc", pos: 1 }
   IO.printLine("${input}")
-  IO.printLine(input.inspect)
+  IO.printLine(input.inspected)
   let failure = NetError {
     kind: Net.Timeout,
     operation: Net.TCP,
@@ -16,12 +16,12 @@ main do
     progress: Just(3)
   }
   IO.printLine("failed: ${failure.kind} ${failure}")
-  IO.printLine(failure.inspect)
+  IO.printLine(failure.inspected)
 
   # Built by the module's own code.
   let port = Port.from(443).try
-  IO.printLine("port ${port} ${port.inspect}")
+  IO.printLine("port ${port} ${port.inspected}")
   let parsed = JSON.parse("[1, {\"a\": null}]")
   IO.printLine("${parsed}")
-  IO.printLine(parsed.inspect)
+  IO.printLine(parsed.inspected)
 end
