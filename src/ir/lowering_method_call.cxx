@@ -1537,16 +1537,17 @@ auto Lowering::lowerRecordConstruction(const ast::Expr& e, const ast::RecordCons
 auto Lowering::lowerParsedInterpolatedString(
     const std::vector<std::string>& stringParts, const std::vector<ast::ExprPtr>& values)
     -> ExprPtr {
+    std::vector<Binding> binds;
     std::vector<ExprPtr> parts;
     for (size_t i = 0; i < stringParts.size(); i++) {
         if (!stringParts[i].empty()) {
             parts.push_back(lit(LitKind::String, stringParts[i]));
         }
         // Each hole is already a `showValue` call (the parser wraps it), so
-        // its value is a String, a binary: kex_io:interpolate joins them as
-        // they are, rather than turning each back into a list first.
+        // its value is a String, a binary, and goes into the construction
+        // whole.
         if (i < values.size() && values[i]) {
-            parts.push_back(lower(values[i]));
+            parts.push_back(atomize_ir(lower(values[i]), binds));
         }
     }
     if (parts.empty()) {
@@ -1555,9 +1556,9 @@ auto Lowering::lowerParsedInterpolatedString(
     if (parts.size() == 1 && std::holds_alternative<Lit>(parts[0]->node)) {
         return std::move(parts[0]);
     }
-    auto list = std::make_unique<Expr>();
-    list->node = MakeList{std::move(parts), std::nullopt};
-    return callE("kex_io", "interpolate", 1, one(std::move(list)));
+    auto joined = std::make_unique<Expr>();
+    joined->node = Intrinsic{Op::Join, std::move(parts)};
+    return wrapLets(binds, std::move(joined));
 }
 
 } // namespace kex::ir

@@ -10,6 +10,7 @@
 #include "../src/lexer/lexer.hxx"
 #include "../src/parser/parser.hxx"
 #include "../src/semantic/analyzer.hxx"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -286,31 +287,40 @@ auto contains(const std::string& haystack, const std::string& needle) -> bool {
 // Whether `out` makes the remote call `needle` names: `call 'M':'f'`,
 // optionally followed by `(` or by its whole argument list, or ending inside
 // the function's name to match any function it begins. A call that can fault
-// is not written that way but through the module's located helper,
-// `apply '__kexLocated'/N('M', 'f', Args..., "site")`, so that form counts too.
+// is not written that way but through its target's located helper,
+// `'__kexLocatedN'/K = fun (_A0, ..., _Site) -> try call 'M':'f'(_A0, ...)`,
+// applied as `apply '__kexLocatedN'/K(Args..., "site")`, so that form counts
+// too.
 auto callsRemote(const std::string& out, const std::string& needle) -> bool {
     if (contains(out, needle)) {
         return true;
     }
-    const auto target = needle.rfind("call ", 0) == 0 ? needle.substr(5) : needle;
-    const auto sep = target.find("':'");
-    if (target.empty() || target[0] != '\'' || sep == std::string::npos) {
+    const auto open = needle.find('(');
+    if (open == std::string::npos || needle.back() != ')') {
         return false;
     }
-    const auto located = "(" + target.substr(0, sep + 1) + ", ";
-    const auto rest = target.substr(sep + 2);
-    const auto close = rest.find('\'', 1);
-    if (close == std::string::npos) {
-        return contains(out, located + rest);
-    }
-    const auto name = located + rest.substr(0, close + 1);
-    const auto args = rest.substr(close + 1);
-    if (args.empty() || args == "(") {
-        return contains(out, name + ",");
-    }
-    if (args.size() >= 2 && args.front() == '(' && args.back() == ')') {
-        const auto inner = args.substr(1, args.size() - 2);
-        return contains(out, inner.empty() ? name + "," : name + ", " + inner + ", ");
+    const auto target = needle.substr(0, open + 1);
+    const auto inner = needle.substr(open + 1, needle.size() - open - 2);
+    const std::string helperStart = "'__kexLocated";
+    for (auto at = out.find(helperStart); at != std::string::npos;
+         at = out.find(helperStart, at + 1)) {
+        // A definition: `'__kexLocatedN'/K =`, its body up to the next one.
+        auto nameEnd = out.find('/', at);
+        if (nameEnd == std::string::npos) {
+            break;
+        }
+        while (++nameEnd < out.size() && std::isdigit(static_cast<unsigned char>(out[nameEnd]))) {}
+        if (out.compare(nameEnd, 2, " =") != 0) {
+            continue;
+        }
+        const auto name = out.substr(at, nameEnd - at);
+        const auto body = out.substr(nameEnd, out.find("\n'", nameEnd) - nameEnd);
+        if (!contains(body, target)) {
+            continue;
+        }
+        if (contains(out, "apply " + name + "(" + (inner.empty() ? "" : inner + ", "))) {
+            return true;
+        }
     }
     return false;
 }
@@ -1548,17 +1558,21 @@ int main() {
             assertTrue(contains(out, "dispatch_method"), out);
         });
 
-        it("interpolated string joins its pieces in one kex_io:interpolate", []() {
+        it("interpolated string is one binary construction", []() {
             auto out = emit("main do\n  let n = 42\n  \"value: ${n}\"\nend\n");
-            assertTrue(contains(out, "kex_io':'interpolate'"), out);
+            // The text's bytes, then the hole's showValue whole: a binary.
+            assertTrue(contains(out, "#<32>(8,1,'integer',['unsigned'|['big']]),#<"), out);
+            assertTrue(contains(out, ">('all',8,'binary',"), out);
+            assertFalse(contains(out, "kex_io':'interpolate'"), out);
             // Each hole's showValue is already a binary: it is not taken
             // through to_string, a list of characters, on its way in.
             assertFalse(contains(out, "kex_io':'to_string'"), out);
         });
 
-        it("interpolated string ending in a hole is joined the same way", []() {
+        it("interpolated string starting with a hole is built the same way", []() {
             auto out = emit("main do\n  let n = 42\n  \"${n}!\"\nend\n");
-            assertTrue(contains(out, "kex_io':'interpolate'"), out);
+            // The hole whole, then the text's `!`.
+            assertTrue(contains(out, ">('all',8,'binary',['unsigned'|['big']]),#<33>(8,1,"), out);
         });
 
         it("raw backtick strings bypass interpolation lowering", []() {
@@ -1587,7 +1601,7 @@ int main() {
                 "main do\n"
                 "  $`answer: ${40 + 2}`\n"
                 "end\n");
-            assertTrue(contains(out, "kex_io':'interpolate'"), out);
+            assertTrue(contains(out, ">('all',8,'binary',"), out);
         });
 
         it("passes raw values through an interpolating tag ABI", []() {
