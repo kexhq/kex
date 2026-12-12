@@ -89,23 +89,23 @@ auto node(auto value) -> ExprPtr {
 // `Result`'s `Error(None)` still answers `None`.
 auto propagated(ExprPtr error) -> ExprPtr {
     if (const auto* none = std::get_if<Construct>(&error->node);
-        none && none->tag == "None" && none->args.empty()) {
+        none && none->tag == names::kNoneConstructor && none->args.empty()) {
         return error;
     }
     const auto* named = std::get_if<Var>(&error->node);
     if (!named) {
         std::vector<ExprPtr> args;
         args.push_back(std::move(error));
-        return node(Construct{"Error", std::move(args)});
+        return node(Construct{names::kErrorConstructor, std::move(args)});
     }
     Match choice;
     choice.subjects.push_back(node(Var{named->name}));
     MatchClause none;
     auto nonePattern = std::make_unique<Pattern>();
     nonePattern->kind = PatKind::Construct;
-    nonePattern->tag = "None";
+    nonePattern->tag = names::kNoneConstructor;
     none.patterns.push_back(std::move(nonePattern));
-    none.body = node(Construct{"None", {}});
+    none.body = node(Construct{names::kNoneConstructor, {}});
     choice.clauses.push_back(std::move(none));
     MatchClause other;
     auto otherPattern = std::make_unique<Pattern>();
@@ -113,7 +113,7 @@ auto propagated(ExprPtr error) -> ExprPtr {
     other.patterns.push_back(std::move(otherPattern));
     std::vector<ExprPtr> args;
     args.push_back(std::move(error));
-    other.body = node(Construct{"Error", std::move(args)});
+    other.body = node(Construct{names::kErrorConstructor, std::move(args)});
     choice.clauses.push_back(std::move(other));
     return node(std::move(choice));
 }
