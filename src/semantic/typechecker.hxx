@@ -1062,9 +1062,12 @@ private:
     // A `rescue` block's arms, each in its own scope; `onArm` gets the type and
     // the value of every arm that does not leave the enclosing function. A
     // `rescue return x` leaves it: `x` is one of the clause's `return`s.
+    // `tries`, where given, are the `.try`s the rescue answers for: each
+    // error a sum type of theirs can fail with needs an arm (kexhq/kex#879).
     auto checkRescue(
         const ast::RescueBlock& rescue,
-        const std::function<void(const TypePtr&, const ast::Expr&)>& onArm = {}) -> void;
+        const std::function<void(const TypePtr&, const ast::Expr&)>& onArm = {},
+        const std::vector<std::pair<SourceLocation, TypePtr>>* tries = nullptr) -> void;
     // Whether `trait`'s functions answer here: an opt-in module's trait
     // (`Blankable.Blankable`) only where that module is in scope.
     auto traitInReach(const std::string& trait) const -> bool;

@@ -538,6 +538,20 @@ auto Evaluator::registerListBuiltins() -> void {
         return Value::list(std::move(result));
     });
 
+    reg("splitAt", [](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::tuple({Value::list({}), Value::list({})});
+        }
+        auto* list = std::get_if<ListValue>(&args[0]->data);
+        if (!list) {
+            return Value::tuple({Value::list({}), Value::list({})});
+        }
+        auto at = clampedCount(args[1], list->elements.size());
+        return Value::tuple(
+            {Value::sharedList(list->elements.take(at)),
+             Value::sharedList(list->elements.drop(at))});
+    });
+
     reg("partition", [getElements](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
             return Value::tuple({Value::list({}), Value::list({})});

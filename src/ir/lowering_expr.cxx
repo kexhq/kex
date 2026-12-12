@@ -430,18 +430,29 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // a sized integer, a mix): `+`, `-` and `*` are the BIF
                     // too, caught where it stands for a Float overflow
                     // (Intrinsic::overflowSite), with no call on the way.
-                    // `/` and `^` keep their calls: integer `/` truncates and
-                    // integer `^` stays exact, and a sized integer is a
-                    // Number that is not an Integer. Between two Floats `/`
-                    // is float division, so it is the BIF as well, and the op
-                    // is marked (Intrinsic::floats) to be tested as one.
+                    // `^` keeps its call: integer `^` stays exact. `/` on
+                    // other Numbers keeps it too, since a sized integer is a
+                    // Number that is not an Integer. Between two Floats, or a
+                    // Float and an Integer, `/` is float division, so it is
+                    // the BIF as well; two Floats are marked
+                    // (Intrinsic::floats) to be tested as such.
                     const bool floats = operands == BuiltinOperands::Float;
-                    if ((floats || operands == BuiltinOperands::Number) &&
+                    const bool mixed = operands == BuiltinOperands::FloatAndInteger;
+                    if ((floats || mixed || operands == BuiltinOperands::Number) &&
                         (op == Op::Add || op == Op::Sub || op == Op::Mul ||
-                         (floats && op == Op::Div))) {
+                         ((floats || mixed) && op == Op::Div))) {
                         auto ex = std::make_unique<Expr>();
                         ex->node =
                             Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix(), floats};
+                        return ex;
+                    }
+                    // Integer `/` is `div` (Op::Quot), keeping the location
+                    // for a zero divisor, which says where as the walker does
+                    // (#704).
+                    if (integers && op == Op::Div) {
+                        auto ex = std::make_unique<Expr>();
+                        ex->node =
+                            Intrinsic{Op::Quot, two(std::move(a), std::move(b)), faultPrefix()};
                         return ex;
                     }
                     const bool arithmetic =

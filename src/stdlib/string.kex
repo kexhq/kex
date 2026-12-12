@@ -715,13 +715,7 @@ make String, implement: Enumerable<Char> do
   #     IO.printLine("${n}: ${line}")
   #   end
   lines :> [String]
-  let lines do
-    let parts = this.split("\n").map { |part| part.removeSuffix("\r") }
-    match parts.last do
-      Just("") => parts.take(parts.count - 1)
-      _        => parts
-    end
-  end
+  let lines = Kex.Intrinsic.String.lines(this)
 
   # Indents every line but the first by +prefix+.
   #

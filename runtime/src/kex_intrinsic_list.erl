@@ -5,7 +5,7 @@
 %% `Kex.Intrinsic.List.<fn>`; the compiler maps that module path to a plain
 %% cross-module call here. Adding a primitive is a one-line function.
 -module(kex_intrinsic_list).
--export([reverse/1, sort/1, sort/2, uniq/1, flatten/1, take/2, drop/2, zip/2, push/2,
+-export([reverse/1, sort/1, sort/2, uniq/1, flatten/1, take/2, drop/2, splitAt/2, zip/2, push/2,
          sum/1, product/1, indexOf/2, at/2, foldLeft/3, min/1, max/1, length/1,
          first/1, last/1,
          join/1, join/2, partition/2, member/2, as_list/1,
@@ -78,11 +78,19 @@ eq_key(X) -> X.
 %% Exactly one level, as documented: lists:flatten/1 would flatten every level.
 flatten(L) -> lists:append(as_list(L)).
 %% A negative count takes nothing and drops nothing, as the interpreter does.
-take(_L, N) when N =< 0 -> [];
-take(L, N) -> lists:sublist(as_list(L), N).
-drop(L, N) ->
-    L2 = as_list(L),
-    lists:nthtail(max(0, min(N, erlang:length(L2))), L2).
+%% take/2, drop/2 and splitAt/2 walk only the first N cells: no length/1 of the
+%% whole list, and one pass for splitAt where take and drop are two. An N past
+%% the end is the whole list, and one below 1 is none of it, as the walker
+%% clamps.
+take(L, N) -> take_n(as_list(L), N).
+take_n([X | Xs], N) when N > 0 -> [X | take_n(Xs, N - 1)];
+take_n(_, _) -> [].
+drop(L, N) -> drop_n(as_list(L), N).
+drop_n([_ | Xs], N) when N > 0 -> drop_n(Xs, N - 1);
+drop_n(L, _) -> L.
+splitAt(L, N) -> split_n(as_list(L), N, []).
+split_n([X | Xs], N, Front) when N > 0 -> split_n(Xs, N - 1, [X | Front]);
+split_n(L, _, Front) -> {lists:reverse(Front), L}.
 zip(L, R)  -> zip_short(as_list(L), as_list(R)).
 zip_short([], _) -> [];
 zip_short(_, []) -> [];

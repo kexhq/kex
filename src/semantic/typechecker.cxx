@@ -7809,22 +7809,25 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // arm's value is the result, and `rescue return x` is one of its
         // `return`s, so both are held to the declared result (kexhq/kex#876).
         if (clause.rescue) {
-            checkRescue(*clause.rescue, [&](const TypePtr& arm, const ast::Expr& value) {
-                if (!effectiveReturnType || containsOpenType(effectiveReturnType)) {
-                    return;
-                }
-                const auto actual = resolve(arm);
-                if (isUndetermined(actual) || std::holds_alternative<NeverType>(actual->kind) ||
-                    containsOpenType(actual) || argMatchesParam(actual, effectiveReturnType) ||
-                    literalCoercesTo(value, effectiveReturnType)) {
-                    return;
-                }
-                error(
-                    diag::Code::ReturnsOtherTypeHere, value.location,
-                    {{"name", def.name},
-                     {"expected", typeToString(effectiveReturnType)},
-                     {"actual", typeToString(actual)}});
-            });
+            checkRescue(
+                *clause.rescue,
+                [&](const TypePtr& arm, const ast::Expr& value) {
+                    if (!effectiveReturnType || containsOpenType(effectiveReturnType)) {
+                        return;
+                    }
+                    const auto actual = resolve(arm);
+                    if (isUndetermined(actual) || std::holds_alternative<NeverType>(actual->kind) ||
+                        containsOpenType(actual) || argMatchesParam(actual, effectiveReturnType) ||
+                        literalCoercesTo(value, effectiveReturnType)) {
+                        return;
+                    }
+                    error(
+                        diag::Code::ReturnsOtherTypeHere, value.location,
+                        {{"name", def.name},
+                         {"expected", typeToString(effectiveReturnType)},
+                         {"actual", typeToString(actual)}});
+                },
+                &clauseTries);
         }
         m_rigidVars = outerRigid;
         m_clauseTries = outerTries;

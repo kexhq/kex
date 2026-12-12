@@ -505,9 +505,26 @@ int main() {
             assertTrue(callsRemote(out, "call 'erlang':'*'"), out);
         });
 
-        it("emits division via kex_intrinsic_number:divide", []() {
+        it("emits integer division by a nonzero literal as div", []() {
             auto out = emit("main do\n  4 / 2\nend\n");
-            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'divide'"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'div'(4, 2)"), out);
+            assertFalse(callsRemote(out, "'divide'"), out);
+        });
+
+        it("tests an integer divisor for zero before div", []() {
+            auto out = emit(
+                "let ratio(a: Integer, b: Integer) -> Integer = a / b\n"
+                "main do\n  ratio(4, 2)\nend\n");
+            assertTrue(callsRemote(out, "call 'erlang':'div'(A, B)"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'divide'(A, B, "), out);
+        });
+
+        it("divides a Float by an Integer with the BIF", []() {
+            auto out = emit(
+                "let share(total: Float, parts: Integer) -> Float = total / parts\n"
+                "main do\n  share(1.0, 2)\nend\n");
+            assertTrue(callsRemote(out, "call 'erlang':'/'(Total, Parts)"), out);
+            assertFalse(callsRemote(out, "'divide'(Total"), out);
         });
 
         it("emits polymorphic equality through the number intrinsic", []() {
