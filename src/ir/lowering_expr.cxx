@@ -389,12 +389,15 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 auto builtinOp = [&](ExprPtr a, ExprPtr b) -> ExprPtr {
                     Op op = opOf(n.op);
                     if (op == Op::Eq || op == Op::Neq) {
-                        // Two Integers, Strings or Chars: Kex `==` is exact
+                        // Two Integers, Strings or Chars, or two values of a
+                        // type holding no number compared by value
+                        // (BuiltinOperands::Exact): Kex `==` is exact
                         // identity there (no Int/Float widening), so the raw
                         // BIF answers it and the kex_intrinsic_number:eq/neq
                         // call is skipped on the hot path.
                         if (integers || operands == BuiltinOperands::String ||
-                            operands == BuiltinOperands::Char) {
+                            operands == BuiltinOperands::Char ||
+                            operands == BuiltinOperands::Exact) {
                             auto ex = std::make_unique<Expr>();
                             ex->node = Intrinsic{op, two(std::move(a), std::move(b))};
                             return ex;

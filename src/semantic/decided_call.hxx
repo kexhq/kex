@@ -12,9 +12,12 @@ namespace kex::semantic {
 // backend may compute it: two Integers take the machine operator outright,
 // two numbers, Strings or Chars compare without a type test, and anything
 // else takes the checked runtime operation. Two Floats are numbers whose
-// arithmetic the backend may also compute in floats outright. Appended last:
-// persisted HIR stores the value.
-enum class BuiltinOperands { Checked, Integer, Number, String, Char, Float };
+// arithmetic the backend may also compute in floats outright. Two values of
+// a type that holds no number Kex compares by value (`Char?`, an enum, a
+// record of Strings: no Float, `Number` or Measure inside) are `==` exactly
+// when they are the same term, so equality needs no runtime comparison.
+// Appended last: persisted HIR stores the value.
+enum class BuiltinOperands { Checked, Integer, Number, String, Char, Float, Exact };
 
 enum class CallKind {
     Constructor,

@@ -1531,6 +1531,16 @@ private:
     std::unordered_set<std::string> m_shadowingConstructors;
     // `type` as the program's own when it names one of m_preludeShadows.
     auto ownType(const TypePtr& type) const -> TypePtr;
+    // Whether every value of `type` holds no number Kex compares by value (no
+    // Float, `Number` or Measure, nothing unknown), so two of them are `==`
+    // exactly when they are the same term (BuiltinOperands::Exact).
+    // `typeArgs` fill a generic record's or ADT's parameters; `seen` holds the
+    // declared types already being looked into, which a recursive type meets
+    // again.
+    auto comparedExactly(
+        const TypePtr& type,
+        const std::vector<TypePtr>& typeArgs,
+        std::unordered_set<std::string>& seen) const -> bool;
     // The fields of the record `named` is: the program's own, or the
     // prelude's under a name the program reuses (none for a prelude variant
     // type). m_recordFields.end() when it is no record.

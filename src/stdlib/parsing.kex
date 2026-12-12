@@ -131,7 +131,10 @@ make Input do
   #   Input { input: "abc" }.advance.peek   # => Just('b')
   let advance -> Input do
     let at = this.byteOffset
-    let width = match this.peek do
+    # The character at `at`, as +peek+ reads it, without working out the
+    # offset a second time.
+    let here = @pos < 0 then None else Kex.Intrinsic.String.charAtByte(@input, at)
+    let width = match here do
       Just(c) => utf8Width(c)
       None => 1
     end
@@ -324,10 +327,10 @@ make Input do
     let start = this.byteOffset
     var cursor = Input { input: @input, pos: @pos, offset: start }
     loop do
-      break if cursor.peek == None
-      let Just(c) = cursor.peek
-      break if !pred(c)
-      cursor.advance!
+      match cursor.peek do
+        Just(c) when pred(c) => cursor.advance!
+        _ => break
+      end
     end
     # One slice of the bytes passed over, rather than a Char pushed per step:
     # pushing to a `var` list copies it (kexhq/kex#379).
