@@ -1,0 +1,31 @@
+# `Time.monotonicNanos` measures intervals: its readings only move forward,
+# and the difference between two of them is the time that passed.
+#
+# It does not read the `Time.Clock` capability, so `Mock.Clock` freezes the
+# time of day but leaves intervals running.
+
+using DateTime, only: [DateTime]
+
+foul elapsedNanos(work: Block<Void>) -> Integer do
+  let started = Time.monotonicNanos()
+  work()
+
+  Time.monotonicNanos() - started
+end
+
+main do
+  # Readings never go backwards.
+  let readings = (1..1000).map { |_| Time.monotonicNanos() }
+  let pairs = readings.zip(readings.drop(1))
+  IO.printLine("non-decreasing: ${pairs.all? { |(a, b)| b >= a }}")
+
+  # A 20 ms sleep takes at least 20 ms.
+  let slept = elapsedNanos { Task.sleep(20.millisecond) }
+  IO.printLine("sleep measured: ${slept >= 20000000}")
+
+  # Freezing the wall clock leaves intervals running.
+  with Time.Clock = Mock.Clock {} do
+    IO.printLine("frozen wall clock: ${DateTime.utcNow().iso}")
+    IO.printLine("still measures: ${elapsedNanos { Task.sleep(5.millisecond) } >= 5000000}")
+  end
+end

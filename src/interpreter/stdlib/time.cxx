@@ -26,9 +26,10 @@ auto hostNanos() -> int64_t {
 // The clock boundary. Deliberately few primitives: everything else the
 // Time/Date/DateTime stdlib does — civil conversion, formatting, parsing,
 // arithmetic — is pure Kex, so the interpreter and BEAM cannot drift on
-// calendar behavior. Only "what time is it" and "what is this machine's UTC
-// offset" genuinely need the host. Replacing the clock in a test is not done
-// here: `Time.Clock` is a capability, substituted with `with`.
+// calendar behavior. Only "what time is it", "what is this machine's UTC
+// offset" and a clock for measuring intervals genuinely need the host.
+// Replacing the clock in a test is not done here: `Time.Clock` is a
+// capability, substituted with `with`.
 auto Evaluator::registerTimeBuiltins() -> void {
     // Nanoseconds since the Unix epoch, UTC. Nanosecond resolution is what
     // the record carries; the host clock may be coarser.
@@ -38,6 +39,16 @@ auto Evaluator::registerTimeBuiltins() -> void {
     // here unless that capability is replaced.
     defineIntrinsic("Time.nowNanos", [](std::vector<ValuePtr>) -> ValuePtr {
         return Value::integer(hostNanos());
+    });
+
+    // A clock that only moves forward, for measuring intervals:
+    // `Time.monotonicNanos` reads it. Its readings are not counted from any
+    // epoch, so only differences between two of them mean anything.
+    defineIntrinsic("Time.monotonicNanos", [](std::vector<ValuePtr>) -> ValuePtr {
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        return Value::integer(
+            static_cast<int64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
     });
 
     // Seconds east of UTC for the system zone AT the given instant, so a

@@ -1,20 +1,27 @@
 %% Kex.Intrinsic.Time — BEAM primitive backend for the clock boundary.
 %%
-%% Only two primitives: "what time is it" and "what is this machine's UTC
-%% offset". Civil conversion, formatting, parsing and arithmetic all live in
+%% Three primitives: "what time is it", "what is this machine's UTC offset"
+%% and a clock that only moves forward, for measuring intervals. Civil
+%% conversion, formatting, parsing and arithmetic all live in
 %% src/stdlib/time.kex as pure Kex, so the two backends cannot drift on
 %% calendar behavior.
 %%
 %% Replacing the clock in a test is not done here: `Time.Clock` is a
 %% capability, substituted with `with`, so there is no clock state to keep.
 -module(kex_intrinsic_time).
--export(['nowNanos'/0, 'localOffset'/1, seconds/1, nanos_ms/1, timeout_ms/1]).
+-export(['nowNanos'/0, 'monotonicNanos'/0, 'localOffset'/1, seconds/1, nanos_ms/1, timeout_ms/1]).
 
 %% The host clock. `Time.Clock`'s default body reads it, so every reading in
 %% the language (Time.now, Date.today, DateTime.utcNow) comes through here
 %% unless that capability is replaced.
 'nowNanos'() ->
     erlang:system_time(nanosecond).
+
+%% A clock that only moves forward, for measuring intervals:
+%% `Time.monotonicNanos` reads it. Its readings are not counted from any
+%% epoch, so only differences between two of them mean anything.
+'monotonicNanos'() ->
+    erlang:monotonic_time(nanosecond).
 
 %% Seconds east of UTC for the system zone AT the given instant (not today's
 %% offset applied to every timestamp), derived by comparing the two civil

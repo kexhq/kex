@@ -187,6 +187,25 @@ foul utcNow() -> Time do
   return moment.time
 end
 
+# Returns a reading of a clock that only moves forward, in nanoseconds.
+#
+# Use it to measure how long something took. A single reading means
+# nothing: it is not counted from the epoch, and it differs between runs.
+# Only the difference between two readings taken in the same run is
+# meaningful. Unlike +Time.now+, it does not jump when the system time is
+# changed or corrected.
+#
+# It does not read +Time.Clock+, so replacing that capability, as
+# +Mock.Clock+ does, freezes the time of day but not intervals.
+#
+# @return [Integer] the reading, in nanoseconds
+#
+# @example Timing a piece of work
+#   let started = Time.monotonicNanos()
+#   runTheThing()
+#   let elapsedMs = (Time.monotonicNanos() - started) / 1000000
+foul monotonicNanos() -> Integer = Kex.Intrinsic.Time.monotonicNanos()
+
 make Time, implement: Inspectable, Showable, Comparable do
   # Renders the time structurally, for debugging output.
   #
