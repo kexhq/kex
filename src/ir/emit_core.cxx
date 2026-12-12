@@ -7,6 +7,7 @@
 #include "../common/utf8.hxx"
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -196,14 +197,30 @@ struct Emitter {
     // The site is a string literal, not a binary: as erlBinary segments it
     // cost kilobytes of Core text at every call.
     // `call` in that try, `site` the Core expression naming its place.
-    auto locatedTry(const std::string& call, const std::string& site) -> std::string {
+    // `body` in a try that handles one kind of exception: `pattern` over
+    // <Class, Reason> where `guard` holds, answered by `handler`, which is
+    // given the stack trace's variable. Anything else is raised again with
+    // its own trace.
+    auto tryHandling(
+        const std::string& body,
+        const std::string& pattern,
+        const std::string& guard,
+        const std::function<std::string(const std::string&)>& handler) -> std::string {
         const auto value = uniq("_Val"), cls = uniq("_Cls"), rsn = uniq("_Rsn"), trc = uniq("_Trc"),
-                   fault = uniq("_F"), c = uniq("_C"), r = uniq("_R");
-        return "try\n    " + call + "\nof <" + value + "> -> " + value + "\ncatch <" + cls + ", " +
-               rsn + ", " + trc + "> ->\n  case <" + cls + ", " + rsn + "> of\n    <'error', " +
-               fault + "> when call 'erlang':'is_binary'(" + fault + ") ->\n      primop 'raise'(" +
-               trc + ", call 'kex_intrinsic_fun':'located'(" + fault + ", " + site + "))\n    <" +
-               c + ", " + r + "> when 'true' -> primop 'raise'(" + trc + ", " + rsn + ")\n  end";
+                   c = uniq("_C"), r = uniq("_R");
+        return "try\n    " + body + "\nof <" + value + "> -> " + value + "\ncatch <" + cls + ", " +
+               rsn + ", " + trc + "> ->\n  case <" + cls + ", " + rsn + "> of\n    <" + pattern +
+               "> when " + guard + " ->\n      " + handler(trc) + "\n    <" + c + ", " + r +
+               "> when 'true' -> primop 'raise'(" + trc + ", " + rsn + ")\n  end";
+    }
+    auto locatedTry(const std::string& call, const std::string& site) -> std::string {
+        const auto fault = uniq("_F");
+        return tryHandling(
+            call, "'error', " + fault, "call 'erlang':'is_binary'(" + fault + ")",
+            [&](const std::string& trace) {
+                return "primop 'raise'(" + trace + ", call 'kex_intrinsic_fun':'located'(" + fault +
+                       ", " + site + "))";
+            });
     }
     auto locatedCall(const std::string& call, const std::string& site) -> std::string {
         return locatedTry(call, erlByteString(site));
@@ -402,13 +419,69 @@ struct Emitter {
         return "'undefined'";
     }
 
+    // A numeric `+`, `-`, `*` or Float `/` that may overflow a Float (Intrinsic::
+    // overflowSite): the BIF, with its `badarith` turned into the walker's
+    // message at the site. Its operands are atomic, so the handler reads them
+    // again. Anything else raised passes on untouched.
+    auto overflowChecked(const Intrinsic& in, const char* bif, const char* name) -> std::string {
+        const auto left = emit(in.args[0]);
+        const auto right = emit(in.args[1]);
+        if (in.floats) {
+            return floatTested(in, bif, name, left, right);
+        }
+        return caughtBif(in, bif, name, left, right);
+    }
+    auto caughtBif(
+        const Intrinsic& in,
+        const char* bif,
+        const char* name,
+        const std::string& left,
+        const std::string& right) -> std::string {
+        return tryHandling(
+            "call 'erlang':'" + std::string(bif) + "'(" + left + ", " + right + ")",
+            "'error', 'badarith'", "'true'", [&](const std::string&) {
+                return "call 'kex_intrinsic_number':'arith_failed'('" + std::string(name) + "', " +
+                       left + ", " + right + ", " + erlByteString(in.overflowSite) + ")";
+            });
+    }
+    // An op on two operands the checker typed Float (Intrinsic::floats): the
+    // BIF behind an `is_float` test on both, which tells erlc they are floats
+    // where its own inference cannot (the arguments of an exported function),
+    // so it computes in float registers instead of leaving the JIT for the
+    // generic `+`. Anything else (a program run unchecked) takes the checked
+    // runtime operation, which answers as the walker does. The two arms must
+    // differ, or erlc merges them and drops the test.
+    auto floatTested(
+        const Intrinsic& in,
+        const char* bif,
+        const char* name,
+        const std::string& left,
+        const std::string& right) -> std::string {
+        const auto x = uniq("_Fl"), y = uniq("_Fr"), p = uniq("_Gl"), q = uniq("_Gr");
+        return "case <" + left + ", " + right + "> of\n  <" + x + ", " + y +
+               "> when call 'erlang':'and'(call 'erlang':'is_float'(" + x +
+               "), call 'erlang':'is_float'(" + y + ")) ->\n    " + caughtBif(in, bif, name, x, y) +
+               "\n  <" + p + ", " + q + "> when 'true' ->\n    call 'kex_intrinsic_number':'" +
+               std::string(name) + "'(" + p + ", " + q + ", " + erlByteString(in.overflowSite) +
+               ")\nend";
+    }
+
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
         auto a = [&](int i) { return emit(in.args[i]); };
+        if (!in.overflowSite.empty()) {
+            switch (in.op) {
+                case Op::Add: return overflowChecked(in, "+", "add");
+                case Op::Sub: return overflowChecked(in, "-", "sub");
+                case Op::Mul: return overflowChecked(in, "*", "mul");
+                case Op::Div: return overflowChecked(in, "/", "divide");
+                default: break;
+            }
+        }
         switch (in.op) {
             // + is polymorphic (numeric add / string concat) at runtime; the
-            // lowerer routes everything except provably-integer addition
-            // through kex_intrinsic_number:add, so reaching here means both
-            // operands are integers and the raw BIF is exact.
+            // lowerer routes everything but proven-number addition through
+            // kex_intrinsic_number:add. Reaching here without an overflow
+            // site means both operands are Integers and the raw BIF is exact.
             case Op::Add: return "call 'erlang':'+'(" + a(0) + ", " + a(1) + ")";
             case Op::Sub: return "call 'erlang':'-'(" + a(0) + ", " + a(1) + ")";
             case Op::Mul: return "call 'erlang':'*'(" + a(0) + ", " + a(1) + ")";

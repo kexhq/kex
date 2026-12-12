@@ -1,0 +1,2 @@
+4.0
+Error: spec/backend_float_add_overflow.kex:7:24: runtime error: Float addition: result overflowed (Infinity)

@@ -1,0 +1,8 @@
+# A Float addition that overflows names where it happened on both backends.
+# BEAM's native `+` answers a bare `badarith`; the handler around it reports
+# the walker's message at the operator's location (it used to leave the
+# location out).
+main do
+  IO.printLine(1.5 + 2.5)
+  IO.printLine(1e308 + 1e308)
+end

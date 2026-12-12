@@ -1,0 +1,2 @@
+0.25
+Error: spec/backend_float_divide_errors.kex:5:46: runtime error: division by zero

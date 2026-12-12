@@ -74,7 +74,7 @@ struct Cloner {
                 } else if constexpr (std::is_same_v<T, Var>) {
                     out->node = Var{renamed(n.name)};
                 } else if constexpr (std::is_same_v<T, Intrinsic>) {
-                    out->node = Intrinsic{n.op, copyEach(n.args)};
+                    out->node = Intrinsic{n.op, copyEach(n.args), n.overflowSite, n.floats};
                 } else if constexpr (std::is_same_v<T, Call>) {
                     const bool local = n.module.empty() && localFunctions.contains(n.name);
                     out->node = Call{n.module, local ? renamed(n.name) : n.name,

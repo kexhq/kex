@@ -1,7 +1,7 @@
 %% Kex.Intrinsic.Number — BEAM primitive backend for numeric intrinsics shared
 %% by Integer and Float. Receiver is the first argument.
 -module(kex_intrinsic_number).
--export([sub/3, mul/3, divide/3, pow/3, lt/3, gt/3, lte/3, gte/3, abs/1, sqrt/1, add/2, divide/2, pow/2, eq/2, neq/2,
+-export([sub/3, mul/3, arith_failed/4, divide/3, pow/3, lt/3, gt/3, lte/3, gte/3, abs/1, sqrt/1, add/2, add/3, divide/2, pow/2, eq/2, neq/2,
           floor/1, ceil/1, round/1, toInteger/1,
           to_integer/1, to_float/1]).
 
@@ -16,21 +16,29 @@ sqrt(N) ->
         end
     end.
 
-%% add/2 — polymorphic + : string concat, Char+String splicing, list append,
+%% add/2, add/3 — polymorphic + : string concat, Char+String splicing, list append,
 %% numeric add. A Kex String is a UTF-8 binary; a Char is a tagged tuple
 %% {'Char', Codepoint}. A [Char] is a list, not a String: the checker refuses
 %% joining one to a String.
-add({'Char', A}, {'Char', B}) -> <<A/utf8, B/utf8>>;
-add(A, {'Char', B}) when is_binary(A) -> <<A/binary, B/utf8>>;
-add({'Char', A}, B) when is_binary(B) -> <<A/utf8, B/binary>>;
-add(A, B = {'Char', _}) when is_list(A) -> A ++ [B];
-add(A = {'Char', _}, B) when is_list(B) -> [A | B];
-add(A, B) when is_binary(A), is_binary(B) -> <<A/binary, B/binary>>;
-add(A, B) when is_list(A), is_integer(B) -> A ++ [B];
-add(A, B) when is_integer(A), is_list(B) -> [A | B];
-add(A, B) when is_list(A) -> A ++ B;
-add(A, B) when is_integer(A), is_integer(B) -> A + B;
-add(A, B) -> checked(fun() -> A + B end, add, A, B, <<>>, <<"Float addition">>, <<"add">>).
+add(A, B) -> add(A, B, <<>>).
+
+%% `Loc` says where a failing `+` stands ("file:line:col: ", empty when
+%% unknown), as for sub/3 and mul/3: the fallback of a `+` on two Floats
+%% (Intrinsic::floats) passes it.
+add(A, B, _Loc) when is_integer(A), is_integer(B) -> A + B;
+add(A, B, Loc) when is_number(A), is_number(B) -> checked(fun() -> A + B end, add, A, B, Loc);
+add(A, B, Loc) -> concat(A, B, Loc).
+
+concat({'Char', A}, {'Char', B}, _Loc) -> <<A/utf8, B/utf8>>;
+concat(A, {'Char', B}, _Loc) when is_binary(A) -> <<A/binary, B/utf8>>;
+concat({'Char', A}, B, _Loc) when is_binary(B) -> <<A/utf8, B/binary>>;
+concat(A, B = {'Char', _}, _Loc) when is_list(A) -> A ++ [B];
+concat(A = {'Char', _}, B, _Loc) when is_list(B) -> [A | B];
+concat(A, B, _Loc) when is_binary(A), is_binary(B) -> <<A/binary, B/binary>>;
+concat(A, B, _Loc) when is_list(A), is_integer(B) -> A ++ [B];
+concat(A, B, _Loc) when is_integer(A), is_list(B) -> [A | B];
+concat(A, B, _Loc) when is_list(A) -> A ++ B;
+concat(A, B, Loc) -> checked(fun() -> A + B end, add, A, B, Loc).
 
 %% `-` and `*` reach here whenever lowering cannot prove both operands are
 %% Integers. Integer arithmetic answers immediately (bignums cannot overflow);
@@ -39,10 +47,10 @@ add(A, B) -> checked(fun() -> A + B end, add, A, B, <<>>, <<"Float addition">>, 
 %% `Loc` is the call site ("file:line:col: ", empty when unknown), passed in by
 %% lowering so the message matches the walker's down to the location.
 sub(A, B, _Loc) when is_integer(A), is_integer(B) -> A - B;
-sub(A, B, Loc) -> checked(fun() -> A - B end, sub, A, B, Loc, <<"Float subtraction">>, <<"subtract">>).
+sub(A, B, Loc) -> checked(fun() -> A - B end, sub, A, B, Loc).
 
 mul(A, B, _Loc) when is_integer(A), is_integer(B) -> A * B;
-mul(A, B, Loc) -> checked(fun() -> A * B end, mul, A, B, Loc, <<"Float multiplication">>, <<"multiply">>).
+mul(A, B, Loc) -> checked(fun() -> A * B end, mul, A, B, Loc).
 
 divide(A, B, Loc) -> divide_at(A, B, Loc).
 pow(A, B, Loc) -> pow_at(A, B, Loc).
@@ -52,20 +60,37 @@ pow(A, B, Loc) -> pow_at(A, B, Loc).
 %% non-number operand raises `badarith` too, where the walker says "Cannot
 %% multiply X and Y". Report what the walker reports, including the sign the
 %% result would have had — `badarith` itself carries neither.
-checked(Fun, Op, A, B, Loc, FloatWhat, Verb) ->
+checked(Fun, Op, A, B, Loc) ->
+    try Fun()
+    catch error:badarith -> arith_failed(Op, A, B, Loc)
+    end.
+
+%% arith_failed/4 — why `A Op B` raised `badarith`, failing as the walker
+%% does: a non-number operand, or a Float result that overflowed. Lowering
+%% calls it straight from the handler around a native `+`, `-` or `*` on
+%% operands the checker proved numbers, and `/` on two Floats
+%% (Intrinsic::overflowSite), so the hot path is the BIF alone. A Float
+%% divided by zero is that, as divide_at/3 says, not an overflow.
+arith_failed(divide, _A, B, Loc) when B == 0 ->
+    division_by_zero(Loc);
+arith_failed(Op, A, B, Loc) ->
+    {FloatWhat, Verb} = arith_words(Op),
     case is_number(A) andalso is_number(B) of
         false ->
             erlang:error(iolist_to_binary([Loc, "runtime error: cannot ", Verb,
                                            " ", kex_io:value_type_name(A),
                                            " and ", kex_io:value_type_name(B)]));
         true ->
-            try Fun()
-            catch error:badarith ->
-                erlang:error(iolist_to_binary(
-                    [Loc, "runtime error: ", FloatWhat, ": result overflowed (",
-                     overflow_sign(Op, A, B), "Infinity)"]))
-            end
+            erlang:error(iolist_to_binary(
+                [Loc, "runtime error: ", FloatWhat, ": result overflowed (",
+                 overflow_sign(Op, A, B), "Infinity)"]))
     end.
+
+arith_words(add) -> {<<"Float addition">>, <<"add">>};
+arith_words(sub) -> {<<"Float subtraction">>, <<"subtract">>};
+arith_words(mul) -> {<<"Float multiplication">>, <<"multiply">>};
+arith_words(divide) -> {<<"Float division">>, <<"divide">>};
+arith_words(pow) -> {<<"exponentiation">>, <<"raise">>}.
 
 %% `math:pow` overflows to +Infinity except for a negative base with an odd
 %% integral exponent.
@@ -150,14 +175,16 @@ neq(A, B) -> not eq(A, B).
 divide(A, B) -> divide_at(A, B, <<>>).
 
 divide_at(A, B, Loc) when is_integer(A), is_integer(B), B =:= 0 ->
-    erlang:error(iolist_to_binary([Loc, "runtime error: division by zero"]));
+    division_by_zero(Loc);
 divide_at(A, B, _Loc) when is_integer(A), is_integer(B) -> A div B;
 %% A float zero divisor is the same error as an integer one — `badarith` said
 %% nothing about which, while the walker names it.
 divide_at(_A, B, Loc) when B == 0 ->
-    erlang:error(iolist_to_binary([Loc, "runtime error: division by zero"]));
-divide_at(A, B, Loc) -> checked(fun() -> A / B end, divide, A, B, Loc,
-                                <<"Float division">>, <<"divide">>).
+    division_by_zero(Loc);
+divide_at(A, B, Loc) -> checked(fun() -> A / B end, divide, A, B, Loc).
+
+division_by_zero(Loc) ->
+    erlang:error(iolist_to_binary([Loc, "runtime error: division by zero"])).
 
 %% pow/2 keeps integral bases raised to non-negative integral exponents exact,
 %% matching the interpreter's arbitrary-precision Integer result. Other powers
@@ -165,8 +192,7 @@ divide_at(A, B, Loc) -> checked(fun() -> A / B end, divide, A, B, Loc,
 pow(A, B) -> pow_at(A, B, <<>>).
 
 pow_at(A, B, _Loc) when is_integer(A), is_integer(B), B >= 0 -> int_pow(A, B, 1);
-pow_at(A, B, Loc) -> checked(fun() -> math:pow(A, B) end, pow, A, B, Loc,
-                             <<"exponentiation">>, <<"raise">>).
+pow_at(A, B, Loc) -> checked(fun() -> math:pow(A, B) end, pow, A, B, Loc).
 
 int_pow(_, 0, Acc) -> Acc;
 int_pow(Base, Exponent, Acc) when Exponent rem 2 =:= 1 ->

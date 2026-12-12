@@ -1,0 +1,10 @@
+# `/` on two Floats is the native operator on BEAM. A zero divisor is a
+# division by zero, as it is for Integers and on the walker, and not the
+# overflow a bare `badarith` would otherwise be reported as; it says where.
+
+let ratio(a: Float, b: Float) -> Float = a / b
+
+main do
+  IO.printLine(ratio(1.0, 4.0))
+  IO.printLine(ratio(1.0, 0.0))
+end
