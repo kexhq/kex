@@ -160,6 +160,16 @@ auto unwrapTryPropagation(ExprPtr& body) -> bool {
     return true;
 }
 
+// Whether `body` is wrapped to turn a failed `.try` into its function's value,
+// under any lets of defaulted parameters.
+auto hasTryPropagation(const Expr& body) -> bool {
+    if (const auto* let = std::get_if<Let>(&body.node)) {
+        return let->body && hasTryPropagation(*let->body);
+    }
+    const auto* wrapper = std::get_if<TryCatch>(&body.node);
+    return wrapper && wrapper->tryOnly;
+}
+
 // The returns `e` still holds outside its blocks: each one a throw, and its
 // function a catch around the body.
 auto throwingReturns(const Expr& e) -> int {
@@ -191,12 +201,13 @@ public:
         if (!e) {
             return;
         }
-        auto original = cloneExpr(*e);
-        const auto before = throwingReturns(*e);
-        if (!unwrapTryPropagation(e)) {
+        if (!hasTryPropagation(*e)) {
             tail(e);
             return;
         }
+        auto original = cloneExpr(*e);
+        const auto before = throwingReturns(*e);
+        unwrapTryPropagation(e);
         tail(e);
         if (throwingReturns(*e) > before) {
             e = std::move(original);
@@ -271,6 +282,11 @@ private:
         liftSubject(e);
         floatLets(e);
         if (auto* let = std::get_if<Let>(&e->node)) {
+            // The leaves first: reading what the rest needs walks all of
+            // it, for every let of a long body.
+            if (!leavesAllow(let->value)) {
+                return false;
+            }
             std::set<std::string> read;
             collectFree(*let->body, {}, read);
             if (!movable(let->value, read)) {
@@ -293,6 +309,9 @@ private:
             return false;
         }
         for (size_t i = 0; i + 1 < seq->exprs.size(); i++) {
+            if (!leavesAllow(seq->exprs[i])) {
+                continue;
+            }
             std::set<std::string> read;
             for (size_t j = i + 1; j < seq->exprs.size(); j++) {
                 if (seq->exprs[j]) {
@@ -360,7 +379,9 @@ private:
     static auto floatLets(ExprPtr& e) -> void {
         while (auto* outer = std::get_if<Let>(&e->node)) {
             auto* inner = outer->value ? std::get_if<Let>(&outer->value->node) : nullptr;
-            if (!inner) {
+            // Only to bring a return to a let's value: reading what the rest
+            // needs walks all of it.
+            if (!inner || throwingReturns(*outer->value) == 0) {
                 return;
             }
             std::set<std::string> read;
@@ -381,17 +402,22 @@ private:
     // Whether code reading `read` can move into `value`'s leaves: some leaf
     // returns, at most one does not, and `value` binds none of `read` over
     // its leaves.
-    auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
+    // Whether `value`'s leaves allow moving code into it: some leaf returns,
+    // and at most one falls through. A leaf that raises (a fallback clause's
+    // mismatch) does neither.
+    static auto leavesAllow(ExprPtr& value) -> bool {
         int returning = 0;
         int fallingThrough = 0;
-        // A leaf that raises (a fallback clause's mismatch) neither returns nor
-        // falls through.
         forEachLeaf(value, [&](ExprPtr& leaf) {
             if (!isMismatch(*leaf)) {
                 (isReturn(leaf) ? returning : fallingThrough)++;
             }
         });
-        if (returning == 0 || fallingThrough > 1) {
+        return returning > 0 && fallingThrough <= 1;
+    }
+
+    auto movable(ExprPtr& value, const std::set<std::string>& read) -> bool {
+        if (!leavesAllow(value)) {
             return false;
         }
         std::set<std::string> bound;
