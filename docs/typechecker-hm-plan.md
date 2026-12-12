@@ -610,9 +610,11 @@ section wins. A new rule is added here first, or it does not exist.
    the operator rule. It is resolved when both operand types are known, and
    deferred as a constraint until then. It is never a subtype relation.
 2. **Literals.** A literal takes the type expected of it: a declared type
-   (`let b: UInt8 = 255`), a distinct type (`foul first() -> BookId = 1`), or
-   the other operand of an arithmetic operator (`x + 1` with `x: Float`).
-   Unconstrained, `1` is `Integer` and `2.5` is `Float` (decision 2).
+   (`let b: UInt8 = 255`), or the other operand of an arithmetic operator
+   (`x + 1` with `x: Float`). Unconstrained, `1` is `Integer` and `2.5` is
+   `Float` (decision 2). A distinct type is not a type a literal takes: `1`
+   enters a `BookId` only as `1.as(BookId)`, or two ids over `Integer` could
+   be passed swapped (#874).
 3. **The join** (decision 3, #415) for branches and list elements: equal types
    stay, sibling constructors join into their ADT, a branch that never returns
    drops out, and different types join into their **union**. The compiler never
@@ -904,8 +906,8 @@ add(1, 2.5)         # open: see below
 - **`Any`:** the top type. Anything can be passed as `Any`, and nothing can be
   done with one until it is narrowed by a type pattern, like TypeScript's
   `unknown`. It is never a silent escape (#764).
-- **Distinct types** (`BookId`): nominal types. A literal enters one only
-  through the literal rule (§4.5, 2).
+- **Distinct types** (`BookId`): nominal types. A value enters one only
+  through `.as`, a literal included (§4.5, 2; #874).
 - **Atom literal types** (`:ok`): singleton types. Different atoms join into a
   union (`:ok | :error`), and are accepted as `Atom` where `Atom` is expected.
 - **Sized numbers:** concrete types that implement `Number`. Literals adapt to

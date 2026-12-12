@@ -3215,13 +3215,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // result), each element is checked against the element type and
                 // a wrong one is reported where it is, rather than the whole list
                 // as `[Integer | String]` (decision 3). A literal element is left
-                // to the literal rules (a Byte's range, a distinct type).
+                // to the literal rules (a Byte's range, a Float).
                 if (const auto* wanted = expected && !node.rest
                                              ? std::get_if<ListType>(&resolve(expected)->kind)
                                              : nullptr;
                     wanted && isConcreteValue(resolve(wanted->element))) {
-                    // A literal another rule types: one entering a distinct type,
-                    // or a number where a number is wanted (a Byte's range).
+                    // A literal another rule types: a number where a number is wanted
+                    // (a Byte's range, an integer literal as a Float).
                     const auto literalRule = [&](const ast::Expr& e) {
                         const auto* negated = std::get_if<ast::UnaryOp>(&e.kind);
                         const ast::Expr& inner =
@@ -5879,24 +5879,10 @@ auto TypeChecker::literalCoercesTo(const ast::Expr& value, const TypePtr& target
         }
         return true;
     }
-    const auto backing = distinctBacking(resolved);
-    if (typesEqual(backing, resolved)) {
-        return false;
-    }
-    const bool literal =
-        std::holds_alternative<ast::IntLiteral>(value.kind) ||
-        std::holds_alternative<ast::FloatLiteral>(value.kind) ||
-        std::holds_alternative<ast::StringLiteral>(value.kind) || [&] {
-            const auto* negated = std::get_if<ast::UnaryOp>(&value.kind);
-            return negated && negated->op == TokenType::Minus && negated->operand &&
-                   (std::holds_alternative<ast::IntLiteral>(negated->operand->kind) ||
-                    std::holds_alternative<ast::FloatLiteral>(negated->operand->kind));
-        }();
-    if (!literal) {
-        return false;
-    }
-    const auto written = typeOf(&value);
-    return written && argMatchesParam(written, backing);
+    // A literal never enters a distinct type on its own: `show(42)` for a
+    // `ParcelId` needs `42.as(ParcelId)`, or two ids backed by Integer could be
+    // passed swapped (kexhq/kex#874).
+    return false;
 }
 
 auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writtenParam) const
@@ -7176,7 +7162,7 @@ auto TypeChecker::checkCallCore(
         }
     }
     // The arguments as written, beside their types, so a literal can go
-    // straight into a distinct type it backs (literalCoercesTo). Left empty
+    // straight into the number type it is written for (literalCoercesTo). Left empty
     // when they do not line up with argTypes one for one.
     // Laid out as the callers lay out argTypes: positional arguments, then
     // named ones as written, then the block, which is never a literal.
