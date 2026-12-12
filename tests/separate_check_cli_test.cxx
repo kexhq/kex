@@ -553,7 +553,7 @@ end
 # own type, the prelude's for an Integer.
 let presented(value: Showable) -> String = "${value}"
 
-# A literal of what it backs is a distinct type of another unit too.
+# A distinct type of another unit, entered through `.as` (kexhq/kex#874).
 let owner(id: UserId) -> String = "owner ${id}"
 
 let tokenBlank(token: Token) -> Bool = token.blank?
