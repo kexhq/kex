@@ -351,6 +351,9 @@ jobs:
       - name: Fuzzer regression checks
         run: make -o build test-fuzz
 
+      - name: Garbage fuzzer checks
+        run: make -o build test-garbage
+
       - name: Metamorphic compiler checks
         run: make -o build test-metamorphic
 
@@ -377,6 +380,16 @@ jobs:
           METAMORPHIC_CASES: "40"
         run: make -o build fuzz-metamorphic
 
+      # Nonsense input (tools/garbage.kex): every step must fail cleanly, in
+      # time, with a located diagnostic. The sanitize job runs 60 cases under
+      # ASan, but only after its suites, so a slow build there can time out
+      # before it starts; this run on the normal build always happens.
+      - name: Garbage fuzz
+        env:
+          GARBAGE_SEED: ${{ github.run_id }}
+          GARBAGE_CASES: "300"
+        run: make -o build fuzz-garbage
+
       - name: Upload findings
         if: failure()
         uses: actions/upload-artifact@v4
@@ -385,6 +398,7 @@ jobs:
           path: |
             /tmp/kex-fuzz/fail_*
             /tmp/kex-fuzz/run.txt
+            /tmp/kex-garbage/garbage_*
             /tmp/kex-metamorphic/*/finding.txt
             /tmp/kex-metamorphic/*/*.kex
             /tmp/kex-metamorphic/run.txt
@@ -394,10 +408,15 @@ jobs:
   # the garbage, metamorphic and language-server fuzzers. A read past the end
   # of a vector or a use-after-free is reported where it happens; the release
   # build crashed on them only sometimes, or not at all (kexhq/kex#709).
-  # PR-only, like the fuzz job, with fresh fuzz seeds from the run id.
+  # The tests and fuzzers are PR-only, like the fuzz job, with fresh fuzz
+  # seeds from the run id. On main the job only builds, to save the ccache
+  # every pull request starts from: a PR's run may restore a cache saved on
+  # main or on its own ref, never another PR's, so with no cache on main each
+  # PR's first run built all of it under the sanitizers (35-50 minutes), and
+  # the build and the ~42 minutes of tests together ran past the timeout.
   sanitize:
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.extension-only != 'true'
+    if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -415,7 +434,9 @@ jobs:
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: sanitize-${{ runner.os }}
-          max-size: 500MB
+          # The sanitized objects are larger than the native ones; at 500MB
+          # every saved cache sat at the cap, evicting part of the build.
+          max-size: 1500MB
           evict-old-files: job
 
       - name: Build with AddressSanitizer and UBSan
@@ -426,6 +447,7 @@ jobs:
           cmake --build build-sanitize --parallel "$(getconf _NPROCESSORS_ONLN)"
 
       - name: Tests, specs and fuzzers under the sanitizers
+        if: github.event_name == 'pull_request'
         env:
           GARBAGE_SEED: ${{ github.run_id }}
           METAMORPHIC_SEED: ${{ github.run_id }}
