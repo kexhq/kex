@@ -1,0 +1,46 @@
+# A range pattern takes a Range apart into its bounds; against a value of
+# another type it never matches (kexhq/kex#880). Membership is a guard.
+
+type Shade = Light | Dark
+record Point do
+  x : Integer
+end
+
+let classify(n: Integer) -> String = match n do
+  1..5 => "in"
+  _ => "out"
+end
+
+let letter(c: Char) -> String = match c do
+  'a'..'z' => "lower"
+  _ => "other"
+end
+
+let words(xs: [Integer]) -> String = match xs do
+  1..5 => "range"
+  _ => "list"
+end
+
+let shade(s: Shade) -> String = match s do
+  1..2 => "range"
+  _ => "shade"
+end
+
+let point(p: Point) -> String = match p do
+  0..1 => "range"
+  _ => "point"
+end
+
+# Still fine: a Range taken apart, and membership as a guard.
+let bounds(r: Range<Integer>) -> Integer = match r do
+  lo..hi => hi - lo
+end
+
+let member(n: Integer) -> String = match n do
+  m when m.in?(1..5) => "in"
+  _ => "out"
+end
+
+main do
+  IO.printLine(classify(3))
+end

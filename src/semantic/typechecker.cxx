@@ -6838,12 +6838,35 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     }
                 }
             } else if constexpr (std::is_same_v<T, ast::RangePattern>) {
-                // (x..y) in a match clause binds x and y as variables.
+                // (x..y) in a match clause binds x and y as variables: it takes a
+                // Range apart into its bounds. Against anything else it never
+                // matches: `1..5 =>` on an Integer was accepted, and the walker
+                // fell through to the next arm while BEAM crashed with a
+                // function_clause (kexhq/kex#880). Membership is a guard,
+                // `n when n.in?(1..5)`.
+                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                const bool range = named && named->name == kex::names::kRangeType;
+                const bool otherNamed = named && !range &&
+                                        (m_adtVariants.contains(named->name) ||
+                                         findRecordFields(*named) != m_recordFields.end());
+                if (expected &&
+                    (std::holds_alternative<PrimitiveType>(expected->kind) ||
+                     std::holds_alternative<ListType>(expected->kind) ||
+                     std::holds_alternative<MapType>(expected->kind) ||
+                     std::holds_alternative<TupleType>(expected->kind) ||
+                     std::holds_alternative<FuncType>(expected->kind) ||
+                     std::holds_alternative<RecordType>(expected->kind) || otherNamed)) {
+                    error(
+                        diag::Code::RangePatternNeverMatches, pat.location,
+                        {{"type", typeToString(expected)}});
+                }
+                const auto bound =
+                    range && !named->typeArgs.empty() ? named->typeArgs.front() : nullptr;
                 if (node.start) {
-                    bindPatternVars(*node.start);
+                    bindPatternVars(*node.start, bound);
                 }
                 if (node.end) {
-                    bindPatternVars(*node.end);
+                    bindPatternVars(*node.end, bound);
                 }
             } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                 // A literal of another kind than a primitive scrutinee never

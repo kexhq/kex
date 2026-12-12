@@ -1,0 +1,21 @@
+spec/error_range_pattern_never_matches.kex:10:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Integer`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+   |
+10 |   1..5 => "in"
+   |   ^^^^
+spec/error_range_pattern_never_matches.kex:15:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Char`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+   |
+15 |   'a'..'z' => "lower"
+   |   ^^^^^^^^
+spec/error_range_pattern_never_matches.kex:20:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `[Integer]`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+   |
+20 |   1..5 => "range"
+   |   ^^^^
+spec/error_range_pattern_never_matches.kex:25:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Shade`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+   |
+25 |   1..2 => "range"
+   |   ^^^^
+spec/error_range_pattern_never_matches.kex:30:3: [KEXET-0565]: Error, a range pattern takes a `Range` apart, and never matches a value of type `Point`: to test whether a value is in a range, use a guard, `n when n.in?(1..5)`
+   |
+30 |   0..1 => "range"
+   |   ^^^^
+Aborted: 5 type errors. Fix them before running, or skip the check with --no-check.
