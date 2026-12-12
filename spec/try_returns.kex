@@ -1,0 +1,122 @@
+# A failed `.try` leaves its function the way a `return` does, and on BEAM
+# it is compiled as one (kexhq/kex#1075): the function answers `Error(e)` or
+# `None` as a plain value where the `.try` is followed only by the rest of
+# the function, instead of throwing to a catch around the whole body. Every
+# place a `.try` can sit answers as before, on both backends.
+
+let half(n: Integer) -> Result<Integer, String> = n % 2 == 0 then Ok(n / 2) else Error("${n} is odd")
+
+# In a run of lets: the rest of the function follows each `.try`.
+let quarter(n: Integer) -> Result<Integer, String> do
+  let once = half(n).try
+  let twice = half(once).try
+  Ok(twice)
+end
+
+# An Optional, and one a native function answers.
+let firstEven(items: [Integer]) -> Integer? do
+  let found = items.find { |n| n % 2 == 0 }.try
+  Just(found * 10)
+end
+
+let lookup(table: {String: Integer}, key: String) -> Integer? do
+  let value = table.get(key).try
+  Just(value + 1)
+end
+
+# Inside a loop the failure still leaves the whole function.
+let halveAll(items: [Integer]) -> Result<[Integer], String> do
+  var halves: [Integer] = []
+  var rest = items
+  while !rest.empty? do
+    let Just(item) = rest.first
+    halves.push!(half(item).try)
+    rest = rest.drop(1)
+  end
+  Ok(halves)
+end
+
+# A `trying` catches its own body's failures; the one after it leaves.
+let rescued(n: Integer) -> Result<Integer, String> do
+  let inner = trying do
+    half(n).try
+  rescue
+    _ => 0
+  end
+  let outer = half(inner + 2).try
+  Ok(outer)
+end
+
+# A block's failure is the block's value, not the function's.
+let halvesOrErrors(items: [Integer]) -> [Result<Integer, String>] = items.map { |n| Ok(half(n).try) }
+
+# A named local function is a function of its own.
+let viaLocal(n: Integer) -> Result<Integer, String> do
+  let step(k: Integer) -> Result<Integer, String> do
+    let h = half(k).try
+    Ok(h + 100)
+  end
+  let first = step(n).try
+  Ok(first)
+end
+
+# With a defaulted parameter, bound around the body.
+let scaled(n: Integer, by: Integer = 3) -> Result<Integer, String> do
+  let h = half(n).try
+  Ok(h * by)
+end
+
+# Not in a run of lets: a `.try` inside an argument.
+let summed(a: Integer, b: Integer) -> Result<Integer, String> = Ok(half(a).try + half(b).try)
+
+# A Result whose error is an Optional: `Error(None)` answers `None` today,
+# on both backends.
+let nested(r: Result<Integer, Integer?>) -> Result<Integer, Integer?> do
+  let v = r.try
+  Ok(v + 1)
+end
+
+# A destructured `.try`, then a `trying` with destructured `.try`s of its
+# own: the shape of examples/parser_combinators, which erlc's consistency
+# check once rejected.
+let pairOf(n: Integer) -> Result<(Integer, Integer), String> = n % 2 == 0 then Ok((n / 2, n)) else Error("${n} is odd")
+
+let combined(n: Integer) -> Result<(Integer, Integer), String> do
+  let (left, whole) = pairOf(n).try
+  trying do
+    let (once, _) = pairOf(left).try
+    let (twice, _) = pairOf(once).try
+    Ok((twice, whole))
+  rescue
+    _ => Ok((left, whole))
+  end
+end
+
+main do
+  IO.printLine(quarter(8).inspected)
+  IO.printLine(quarter(6).inspected)
+  IO.printLine(quarter(5).inspected)
+  IO.printLine(firstEven([1, 4, 5]).inspected)
+  IO.printLine(firstEven([1, 3]).inspected)
+  IO.printLine(lookup({ "a": 1 }, "a").inspected)
+  IO.printLine(lookup({ "a": 1 }, "b").inspected)
+  IO.printLine(halveAll([2, 4, 6]).inspected)
+  IO.printLine(halveAll([2, 3, 6]).inspected)
+  IO.printLine(rescued(4).inspected)
+  IO.printLine(rescued(3).inspected)
+  IO.printLine(rescued(6).inspected)
+  IO.printLine(halvesOrErrors([2, 3]).inspected)
+  IO.printLine(viaLocal(4).inspected)
+  IO.printLine(viaLocal(3).inspected)
+  IO.printLine(scaled(4).inspected)
+  IO.printLine(scaled(4, 10).inspected)
+  IO.printLine(scaled(5).inspected)
+  IO.printLine(summed(2, 4).inspected)
+  IO.printLine(summed(2, 5).inspected)
+  IO.printLine(nested(Ok(1)).inspected)
+  IO.printLine(nested(Error(Just(2))).inspected)
+  IO.printLine(nested(Error(None)).inspected)
+  IO.printLine(combined(16).inspected)
+  IO.printLine(combined(6).inspected)
+  IO.printLine(combined(5).inspected)
+end

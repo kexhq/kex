@@ -1,0 +1,26 @@
+Ok(2)
+Error("3 is odd")
+Error("5 is odd")
+Just(40)
+None
+Just(2)
+None
+Ok([1, 2, 3])
+Error("3 is odd")
+Ok(2)
+Ok(1)
+Error("5 is odd")
+[Ok(1), Error("3 is odd")]
+Ok(102)
+Error("3 is odd")
+Ok(6)
+Ok(20)
+Error("5 is odd")
+Ok(3)
+Error("5 is odd")
+Ok(2)
+Error(Just(2))
+None
+Ok((2, 16))
+Ok((3, 6))
+Error("5 is odd")

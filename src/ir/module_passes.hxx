@@ -45,15 +45,19 @@ struct FuseListsPass : pass::PassInfoMixin<FuseListsPass> {
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
-// `when` guards out of BEAM guard position, before any pass reads the control
-// flow they become.
+// An early return, or a failed `.try`, whose function has nothing left to do
+// after it: the function's value, with no throw to a catch around the body
+// (passes/tail_returns.hxx).
 struct TailReturnsPass : pass::PassInfoMixin<TailReturnsPass> {
     static constexpr std::string_view kName = "tail-returns";
     static constexpr std::string_view kDescription =
-        "make an early return in tail position the function's value, with no throw";
+        "make an early return or failed .try in tail position the function's value, with no "
+        "throw";
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
+// `when` guards out of BEAM guard position, before any pass reads the control
+// flow they become.
 struct GuardsPass : pass::PassInfoMixin<GuardsPass> {
     static constexpr std::string_view kName = "guards";
     static constexpr std::string_view kDescription =
