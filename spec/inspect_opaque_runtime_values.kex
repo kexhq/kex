@@ -1,0 +1,9 @@
+# A Stream and a Process print as opaque values on both backends, not as the
+# tuple or pid that implements them on BEAM (kexhq/kex#744).
+
+main do
+  let numbers = Stream.from(2) { |n| n + 1 }
+  IO.printLine("${numbers}")
+  IO.printLine(numbers.to(String))
+  IO.printLine("${Process.self}".startsWith?("#Process<"))
+end
