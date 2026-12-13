@@ -1,0 +1,14 @@
+# A capture of a trait requirement on a concrete owner (kexhq/kex#909):
+# `~Optional.wrap` is Monad's `wrap`, which takes no receiver, so it is
+# `A -> A?`; `~Integer.combine` passed where two parameters are expected is
+# `a.combine(b)`, decided for BEAM as for the walker.
+
+main do
+  IO.printLine([1, 2].map(~Optional.wrap))
+  IO.printLine([1, 2].map(~List.wrap))
+  let wrapped = ~Optional.wrap
+  IO.printLine([wrapped("x")])
+  IO.printLine([1, 2, 3].reduce(0, ~Integer.combine))
+  IO.printLine(["a", "b"].reduce("", ~String.combine))
+  IO.printLine(["a", "b"].map(~String.upperCase))
+end

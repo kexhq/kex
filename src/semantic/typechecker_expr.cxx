@@ -779,6 +779,11 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
         // What it decides on its own, as written alone.
         const auto reported = m_diagnostics ? m_diagnostics->size() : 0;
         const auto captured = inferExpr(blockExpr);
+        // A requirement with no receiver (`~Optional.wrap`) is typed by what
+        // it calls; there is no receiver for the hinted parameter to be.
+        if (m_ownerCaptureCalls.count(&blockExpr)) {
+            return captured;
+        }
         // One naming nothing is reported as that, once.
         if (hintParams.empty() || (m_diagnostics && m_diagnostics->size() > reported)) {
             return captured;
@@ -816,6 +821,14 @@ auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypeP
                          ofModule ? qualified : kex::mangle::qualify(ce->module, ce->name),
                          paramTypes, blockExpr.location,
                          /*isMethodCall=*/false);
+        // Passed where a function of several parameters is expected, the call
+        // it stands for takes the rest as arguments: `reduce(0,
+        // ~Integer.combine)` is `__capture.combine(__capture1)` (kexhq/kex#909).
+        if (ofType && paramTypes.size() > 1) {
+            decideCaptureAsCall(
+                blockExpr, *ce, paramTypes.front(),
+                std::vector<TypePtr>(paramTypes.begin() + 1, paramTypes.end()));
+        }
         return Type::func(std::move(paramTypes), resolve(result));
     }
     // `&.method(args)`: the lambda it means.
@@ -4136,6 +4149,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             }
                         }
                     }
+                    // `~Optional.wrap`: Monad's `wrap`, a requirement with no
+                    // receiver, as `Optional.wrap(x)` calls it (kexhq/kex#909).
+                    if (candidates.empty() && !typeHasIt) {
+                        if (auto owned = decideCaptureAsOwnerCall(expr, node)) {
+                            return owned;
+                        }
+                    }
                     if (candidates.empty() && knownModule && !typeHasIt) {
                         error(
                             diag::Code::ModuleHasNoFunction, expr.location,
@@ -6806,12 +6826,22 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
 }
 
 auto TypeChecker::decideCaptureAsCall(
-    const ast::Expr& value, const ast::CurryExpr& capture, const TypePtr& receiver) -> void {
+    const ast::Expr& value,
+    const ast::CurryExpr& capture,
+    const TypePtr& receiver,
+    const std::vector<TypePtr>& extra) -> void {
     // Only on a receiver type already known in full: checking the call must
     // not bind a type variable of the program it is checked inside.
     const auto receiverType = resolve(receiver);
     if (m_captureCalls.count(&value) || !isFullyConcrete(receiverType)) {
         return;
+    }
+    std::vector<TypePtr> extraTypes;
+    for (const auto& type : extra) {
+        extraTypes.push_back(resolve(type));
+        if (!isFullyConcrete(extraTypes.back())) {
+            return;
+        }
     }
     // A capture qualified by its module (`~String.upperCase`) is that call
     // only when the module is the receiver's own type: another module names a
@@ -6829,6 +6859,12 @@ auto TypeChecker::decideCaptureAsCall(
     ast::MethodCall method;
     method.receiver = std::move(receiverExpr);
     method.method = capture.name;
+    for (std::size_t i = 0; i < extraTypes.size(); ++i) {
+        auto argument = std::make_unique<ast::Expr>();
+        argument->location = value.location;
+        argument->kind = ast::Identifier{std::string(kReceiver) + std::to_string(i + 1)};
+        method.args.push_back(std::move(argument));
+    }
     call->kind = std::move(method);
     // Checked aside: what it would report is not the program's to hear, and
     // a call that does not check is simply not decided.
@@ -6841,6 +6877,9 @@ auto TypeChecker::decideCaptureAsCall(
     const auto unresolvedImports = m_unresolvedMethodImports;
     pushScope();
     defineVar(kReceiver, receiverType);
+    for (std::size_t i = 0; i < extraTypes.size(); ++i) {
+        defineVar(std::string(kReceiver) + std::to_string(i + 1), extraTypes[i]);
+    }
     inferExpr(*call);
     popScope();
     m_diagnostics = reported;
@@ -6851,10 +6890,94 @@ auto TypeChecker::decideCaptureAsCall(
         return diagnostic.level == Diagnostic::Level::Error;
     });
     if (clean && m_resolvedCalls.count(decided)) {
-        m_captureCalls[&value] = decided;
+        m_captureCalls[&value] = call.get();
     }
     // Kept either way: the checker's tables may point into it.
     m_captureCallNodes.push_back(std::move(call));
+}
+
+auto TypeChecker::constructorRequirementArity(const std::string& type, const std::string& method)
+    -> std::optional<std::size_t> {
+    if (lookupVar(type) || m_bodyTypeVars.contains(type)) {
+        return std::nullopt;
+    }
+    for (const auto& [_, trait] : m_traits.all()) {
+        if (trait.paramKinds.empty() || trait.paramKinds[0] == 0) {
+            continue;
+        }
+        const auto requirement = std::find_if(
+            trait.requiredMethods.begin(), trait.requiredMethods.end(),
+            [&](const auto& r) { return r.name == method && implicitReceivers(r) == 1; });
+        if (requirement == trait.requiredMethods.end()) {
+            continue;
+        }
+        const auto implementors = m_traits.implementorsOf(trait.name);
+        if (std::find(implementors.begin(), implementors.end(), type) != implementors.end()) {
+            return requirementParams(*requirement).size();
+        }
+    }
+    return std::nullopt;
+}
+
+auto TypeChecker::decideCaptureAsOwnerCall(const ast::Expr& value, const ast::CurryExpr& capture)
+    -> TypePtr {
+    if (capture.isOperator || capture.module.empty() || !capture.argGroups.empty()) {
+        return nullptr;
+    }
+    const auto arity = constructorRequirementArity(capture.module, capture.name);
+    if (!arity) {
+        return nullptr;
+    }
+    constexpr const char* kArgument = "__capture";
+    auto owner = std::make_unique<ast::Expr>();
+    owner->location = value.location;
+    owner->kind = ast::Identifier{capture.module};
+    ast::MethodCall method;
+    method.receiver = std::move(owner);
+    method.method = capture.name;
+    method.parenthesized = true;
+    std::vector<TypePtr> params;
+    for (std::size_t i = 0; i < *arity; ++i) {
+        auto argument = std::make_unique<ast::Expr>();
+        argument->location = value.location;
+        argument->kind = ast::Identifier{std::string(kArgument) + std::to_string(i + 1)};
+        method.args.push_back(std::move(argument));
+        params.push_back(freshTypeVar());
+    }
+    auto call = std::make_unique<ast::Expr>();
+    call->location = value.location;
+    call->kind = std::move(method);
+    // Checked aside, as decideCaptureAsCall checks its call.
+    std::vector<Diagnostic> aside;
+    auto* reported = m_diagnostics;
+    m_diagnostics = &aside;
+    const auto unresolved = m_unresolvedMethods;
+    const auto unresolvedImports = m_unresolvedMethodImports;
+    pushScope();
+    for (std::size_t i = 0; i < params.size(); ++i) {
+        defineVar(std::string(kArgument) + std::to_string(i + 1), params[i]);
+    }
+    const auto result = inferExpr(*call);
+    popScope();
+    m_diagnostics = reported;
+    m_unresolvedMethods = unresolved;
+    m_unresolvedMethodImports = unresolvedImports;
+    const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
+        return diagnostic.level == Diagnostic::Level::Error;
+    });
+    const bool decided = clean && m_decidedCalls.count(call.get());
+    if (decided) {
+        m_captureCalls[&value] = call.get();
+        m_ownerCaptureCalls.insert(&value);
+    }
+    m_captureCallNodes.push_back(std::move(call));
+    if (!decided) {
+        return nullptr;
+    }
+    for (auto& param : params) {
+        param = resolve(param);
+    }
+    return Type::func(std::move(params), resolve(result));
 }
 
 auto TypeChecker::decideCapture(const ast::Expr& expr, const ast::CurryExpr& capture) -> void {

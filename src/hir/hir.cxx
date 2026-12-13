@@ -241,7 +241,7 @@ auto Program::decidesEveryCall() const -> bool {
     });
 }
 
-auto Program::captureCallOf(const ast::Expr& capture) const -> const ast::MethodCall* {
+auto Program::captureCallOf(const ast::Expr& capture) const -> const ast::Expr* {
     if (!m_analysis) {
         return nullptr;
     }
@@ -594,6 +594,13 @@ auto ProgramSet::supportsNameOf(const ast::MethodCall& call) const -> const std:
     return newestAnswer<const std::string*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.supportsNameOf(call); },
         [](const auto* a) { return a != nullptr; });
+}
+
+auto ProgramSet::captureCallOf(const ast::Expr& capture) const -> const ast::Expr* {
+    return newestAnswer<const ast::Expr*>(
+        m_owners, &capture, m_base, nullptr,
+        [&](const Program& p) { return p.captureCallOf(capture); },
+        [](const auto* call) { return call != nullptr; });
 }
 
 auto ProgramSet::selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature* {

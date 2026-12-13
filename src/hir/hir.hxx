@@ -136,7 +136,7 @@ public:
     auto resolvedTargetOf(const ast::MethodCall& call) const -> const semantic::ResolvedCallTarget*;
     // The call a bare method capture stands for, as the checker decided it
     // (`~digit?` is `__capture.digit?`), or null.
-    auto captureCallOf(const ast::Expr& capture) const -> const ast::MethodCall*;
+    auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     // Whether the checker ran over this program and found no error, so that
     // it decided every call: lowering then reads each decision and makes none
     // of its own (kexhq/kex#667).
@@ -304,6 +304,9 @@ public:
     auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
     auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;
     auto supportsNameOf(const ast::MethodCall& call) const -> const std::string*;
+    // The call a method or requirement capture stands for, as the checker
+    // decided it (Program::captureCallOf).
+    auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
