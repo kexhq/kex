@@ -1,0 +1,28 @@
+# `() -> R` is the type of a function that takes no parameters, as such a
+# type is printed: a parameter of that type is called with `f()`, and takes a
+# zero-parameter function or a `Block<R>` (kexhq/kex#884).
+
+let call(f: () -> Integer) -> Integer = f()
+
+let twice(f: () -> String) -> [String] = [f(), f()]
+
+let five -> Block<Integer> = do
+  5
+end
+
+let greeting() -> String = "hi"
+
+let later(n: Integer) -> () -> Integer do
+  let step = 1
+  { n + step }
+end
+
+main do
+  IO.printLine(call(five))
+  IO.printLine(call({ 7 }))
+  IO.inspect(twice(~greeting))
+  let following = later(41)
+  IO.printLine(following())
+  let thunk: () -> Integer = { 3 }
+  IO.printLine(thunk())
+end
