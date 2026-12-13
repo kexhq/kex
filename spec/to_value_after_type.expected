@@ -1,0 +1,4 @@
+Error(Gone) : Result<?, Problem>
+Error(NotFound("x")) : Result<?, Problem>
+Error(Reason { why: "absent" }) : Result<?, Reason>
+Ok(3) : Result<Integer, ?>
