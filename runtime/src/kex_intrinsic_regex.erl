@@ -106,36 +106,54 @@ escape_char(C) -> <<$\\, C>>.
 
 %% matches(Subject, Regex) -> {'Just', Match} | 'None'. Unanchored.
 matches(Subject, {'Regex.Regex', Source}) when is_binary(Subject) ->
-    case run(Subject, Source, 0) of
+    Compiled = compiled(Source),
+    case run(Subject, Compiled, 0) of
         nomatch -> 'None';
-        {match, Captures} -> {'Just', build_match(Subject, Source, Captures)}
+        {match, [{Start, _} | _] = Captures} ->
+            {_, Offset} = advance(Subject, {0, 0}, Start),
+            {'Just', build_match(Subject, name_table(Compiled, Source), Captures, Offset)}
     end;
 matches(_, _) -> 'None'.
 
 'matches?'(Subject, {'Regex.Regex', Source}) when is_binary(Subject) ->
-    case run(Subject, Source, 0) of
+    case run(Subject, compiled(Source), 0) of
         nomatch -> false;
         {match, _} -> true
     end;
 'matches?'(_, _) -> false.
 
+%% An operation compiles its pattern once, not once per match.
+compiled(Source) ->
+    {ok, Compiled} = re:compile(Source, ?COMPILE_OPTS),
+    Compiled.
+
 %% index mode, not binary mode — see the header note. Returns the raw
 %% [{Start, Len}] list including {-1, 0} for groups that did not participate.
-run(Subject, Source, Offset) ->
-    re:run(Subject, Source, ?COMPILE_OPTS ++ [{offset, Offset}, {capture, all, index}]).
+run(Subject, Compiled, Offset) ->
+    re:run(Subject, Compiled, [{offset, Offset}, {capture, all, index}]).
 
 %% Builds the Match record {'Regex.Match', Captures, Offset} where Captures is a Kex map
 %% keyed by group number AND by name atom, exactly as the interpreter builds it.
 %% A group that did not participate is left out entirely, which is what makes
 %% get(:opt) return None while a group matching "" returns Just(<<>>).
-build_match(Subject, Source, [{Start, _} | _] = Captures) ->
+%% Offset is the match's start in characters, not the bytes `re` reports.
+build_match(Subject, Names, Captures, Offset) ->
     Numbered = numbered_entries(Subject, Captures, 0, []),
     Named = [{Name, Value}
-             || {Name, Number} <- name_table(Source),
+             || {Name, Number} <- Names,
                 {ok, Value} <- [nth_capture(Subject, Captures, Number)]],
-    %% The offset counts characters, not the bytes `re` reports.
-    Offset = erlang:length(unicode:characters_to_list(binary:part(Subject, 0, Start))),
     {'Regex.Match', maps:from_list(Numbered ++ Named), Offset}.
+
+%% A cursor {Byte, Char} into the subject, moved forward to byte To by counting
+%% only the characters in between. Matches come left to right, so a scan
+%% counts each byte once instead of from the start of the text for every match.
+advance(Subject, {Byte, Char}, To) ->
+    {To, Char + count_chars(binary:part(Subject, Byte, To - Byte), 0)}.
+
+%% Characters in valid UTF-8: the bytes that are not continuation bytes.
+count_chars(<<>>, N) -> N;
+count_chars(<<B, Rest/binary>>, N) when B band 16#C0 =:= 16#80 -> count_chars(Rest, N);
+count_chars(<<_, Rest/binary>>, N) -> count_chars(Rest, N + 1).
 
 numbered_entries(_Subject, [], _Index, Acc) -> lists:reverse(Acc);
 numbered_entries(Subject, [{-1, _} | Rest], Index, Acc) ->
@@ -158,8 +176,7 @@ nth_capture(Subject, Captures, Number) ->
 %% the same capture. Deliberately NOT re:run's `all_names`, which returns values
 %% sorted by name with the names stripped — zipping those against the namelist
 %% is easy to get subtly wrong (it silently swaps values between names).
-name_table(Source) ->
-    {ok, Compiled} = re:compile(Source, ?COMPILE_OPTS),
+name_table(Compiled, Source) ->
     case re:inspect(Compiled, namelist) of
         {namelist, []} -> [];
         {namelist, Names} ->
@@ -206,22 +223,62 @@ named_group(Bin, Index, Depth, Acc, Terminator) ->
 %% Global operations
 %% ---------------------------------------------------------------------------
 
-%% Every match, left to right. Zero-width matches are reported (as in every
-%% engine) with the cursor advancing one CHARACTER so iteration terminates and
-%% never resumes mid-UTF-8-sequence.
+%% Every match, left to right, as raw capture lists. Zero-width matches are
+%% reported (as in every engine) with the cursor advancing one CHARACTER so
+%% iteration terminates and never resumes mid-UTF-8-sequence; after a match
+%% that is not empty, the next search starts where it ended.
+%%
+%% With `unicode`, every re:run checks that the WHOLE subject is valid UTF-8,
+%% and OTP's `re` takes no option to skip that, so one re:run per match costs
+%% text length x matches (#1103). The matches are found by one `global` run
+%% instead, which checks once. `global` differs from the walk above in one
+%% place: after an empty match at P it first retries at P for a non-empty match
+%% (PCRE's NOTEMPTY_ATSTART | ANCHORED), where Kex, like the interpreter, moves
+%% on to the next character. Such a retried match is dropped and the search
+%% resumes one character on, so the result is exactly the walk's.
+%%
+%% A pattern that sets PCRE options with a leading verb such as (*CRLF) can
+%% change how `global` steps past a newline, so it keeps the walk.
+all_matches(Subject, Compiled, Source) ->
+    case binary:match(Source, <<"(*">>) of
+        nomatch -> global_matches(Subject, Compiled, 0);
+        _ -> walk_matches(Subject, Compiled, 0)
+    end.
+
+global_matches(Subject, Compiled, Offset) when Offset =< byte_size(Subject) ->
+    case re:run(Subject, Compiled, [global, {offset, Offset}, {capture, all, index}]) of
+        nomatch -> [];
+        {match, Found} -> kept_matches(Subject, Compiled, Found, none)
+    end;
+global_matches(_Subject, _Compiled, _Offset) -> [].
+
+kept_matches(_Subject, _Compiled, [], _Empty) -> [];
+kept_matches(Subject, Compiled, [[{Start, Len} | _] | _], Start) when Len > 0 ->
+    %% PCRE's retry at the empty match's position: the walk never makes it.
+    global_matches(Subject, Compiled, next_char_boundary(Subject, Start));
+kept_matches(Subject, Compiled, [[{Start, Len} | _] = Captures | Rest], _Empty) ->
+    Empty = case Len of 0 -> Start; _ -> none end,
+    [Captures | kept_matches(Subject, Compiled, Rest, Empty)].
+
+%% The walk itself, one re:run per match.
+walk_matches(Subject, Compiled, Offset) when Offset =< byte_size(Subject) ->
+    case run(Subject, Compiled, Offset) of
+        nomatch -> [];
+        {match, [{Start, Len} | _] = Captures} ->
+            [Captures | walk_matches(Subject, Compiled, next_offset(Subject, Start, Len))]
+    end;
+walk_matches(_Subject, _Compiled, _Offset) -> [].
+
 scan(Subject, {'Regex.Regex', Source}) when is_binary(Subject) ->
-    scan_loop(Subject, Source, 0, []);
+    Compiled = compiled(Source),
+    Names = name_table(Compiled, Source),
+    scan_matches(Subject, Names, all_matches(Subject, Compiled, Source), {0, 0});
 scan(_, _) -> [].
 
-scan_loop(Subject, Source, Offset, Acc) when Offset =< byte_size(Subject) ->
-    case run(Subject, Source, Offset) of
-        nomatch -> lists:reverse(Acc);
-        {match, [{Start, Len} | _] = Captures} ->
-            Match = build_match(Subject, Source, Captures),
-            scan_loop(Subject, Source, next_offset(Subject, Start, Len),
-                      [Match | Acc])
-    end;
-scan_loop(_Subject, _Source, _Offset, Acc) -> lists:reverse(Acc).
+scan_matches(_Subject, _Names, [], _Cursor) -> [];
+scan_matches(Subject, Names, [[{Start, _} | _] = Captures | Rest], Cursor) ->
+    {_, Char} = Moved = advance(Subject, Cursor, Start),
+    [build_match(Subject, Names, Captures, Char) | scan_matches(Subject, Names, Rest, Moved)].
 
 %% Report-then-advance: an empty match steps one character forward.
 next_offset(Subject, Start, 0) -> next_char_boundary(Subject, Start);
@@ -234,33 +291,34 @@ replace(Subject, Regex, Replacement) -> replace(Subject, Regex, Replacement, 0).
 %% replace/4 caps the replacements: 1 is Ruby's `sub`, 0 every match (`gsub`).
 replace(Subject, {'Regex.Regex', Source}, Replacement, Limit) when is_binary(Subject) ->
     Remaining = case Limit > 0 of true -> Limit; false -> infinity end,
-    replace_loop(Subject, Source, Replacement, 0, 0, [], Remaining);
+    Compiled = compiled(Source),
+    %% Only a function replacement receives Match values, so only it needs the
+    %% group names and the character cursor.
+    With = case is_function(Replacement, 1) of
+               true -> {Replacement, name_table(Compiled, Source), {0, 0}};
+               false -> Replacement
+           end,
+    replace_matches(Subject, all_matches(Subject, Compiled, Source), With, 0, [], Remaining);
 replace(Subject, _, _, _) -> Subject.
 
-replace_loop(Subject, _Source, _Replacement, _Offset, Copied, Acc, 0) ->
+replace_matches(Subject, _Matches, _With, Copied, Acc, 0) ->
     finish_replace(Subject, Copied, Acc);
-replace_loop(Subject, Source, Replacement, Offset, Copied, Acc, Remaining)
-  when Offset =< byte_size(Subject) ->
-    case run(Subject, Source, Offset) of
-        nomatch ->
-            finish_replace(Subject, Copied, Acc);
-        {match, [{Start, Len} | _] = Captures} ->
-            Before = binary:part(Subject, Copied, Start - Copied),
-            Text = replacement_text(Subject, Source, Captures, Replacement),
-            Next = next_offset(Subject, Start, Len),
-            %% An empty match consumed nothing, so the character the cursor
-            %% steps over still has to be copied through.
-            {Skipped, NewCopied} =
-                case Next > Start + Len andalso Start + Len < byte_size(Subject) of
-                    true -> {binary:part(Subject, Start + Len,
-                                         Next - (Start + Len)), Next};
-                    false -> {<<>>, Start + Len}
-                end,
-            replace_loop(Subject, Source, Replacement, Next, NewCopied,
-                         [Skipped, Text, Before | Acc], count_down(Remaining))
-    end;
-replace_loop(Subject, _Source, _Replacement, _Offset, Copied, Acc, _Remaining) ->
-    finish_replace(Subject, Copied, Acc).
+replace_matches(Subject, [], _With, Copied, Acc, _Remaining) ->
+    finish_replace(Subject, Copied, Acc);
+replace_matches(Subject, [[{Start, Len} | _] = Captures | Rest], With, Copied, Acc, Remaining) ->
+    Before = binary:part(Subject, Copied, Start - Copied),
+    {Text, NextWith} = replacement_text(Subject, Captures, With),
+    Next = next_offset(Subject, Start, Len),
+    %% An empty match consumed nothing, so the character the cursor
+    %% steps over still has to be copied through.
+    {Skipped, NewCopied} =
+        case Next > Start + Len andalso Start + Len < byte_size(Subject) of
+            true -> {binary:part(Subject, Start + Len,
+                                 Next - (Start + Len)), Next};
+            false -> {<<>>, Start + Len}
+        end,
+    replace_matches(Subject, Rest, NextWith, NewCopied,
+                    [Skipped, Text, Before | Acc], count_down(Remaining)).
 
 finish_replace(Subject, Copied, Acc) ->
     Tail = case Copied < byte_size(Subject) of
@@ -269,13 +327,15 @@ finish_replace(Subject, Copied, Acc) ->
            end,
     iolist_to_binary(lists:reverse([Tail | Acc])).
 
-replacement_text(_Subject, _Source, _Captures, Replacement)
-  when is_binary(Replacement) -> Replacement;
-replacement_text(Subject, Source, Captures, Fun) when is_function(Fun, 1) ->
-    case Fun(build_match(Subject, Source, Captures)) of
-        R when is_binary(R) -> R;
-        R -> unicode:characters_to_binary(io_lib:format("~ts", [R]))
-    end.
+replacement_text(_Subject, _Captures, Replacement) when is_binary(Replacement) ->
+    {Replacement, Replacement};
+replacement_text(Subject, [{Start, _} | _] = Captures, {Fun, Names, Cursor}) ->
+    {_, Char} = Moved = advance(Subject, Cursor, Start),
+    Text = case Fun(build_match(Subject, Names, Captures, Char)) of
+               R when is_binary(R) -> R;
+               R -> unicode:characters_to_binary(io_lib:format("~ts", [R]))
+           end,
+    {Text, {Fun, Names, Moved}}.
 
 %% Elixir's split semantics: every field is kept, empty ones at the ends
 %% included; a positive limit caps the field count (zero or negative: no
@@ -294,39 +354,33 @@ split(Subject, Sep, Limit, Trim) when is_binary(Subject), is_binary(Sep) ->
     kex_intrinsic_string:split(Subject, Sep, Limit, Trim);
 
 split(Subject, {'Regex.Regex', Source}, Limit, Trim) when is_binary(Subject) ->
-    split_loop(Subject, Source, Limit, Trim, 0, 0, []);
+    Compiled = compiled(Source),
+    split_matches(Subject, all_matches(Subject, Compiled, Source), Limit, Trim, 0, []);
 split(Subject, _, _, _) -> [Subject].
 
-split_loop(Subject, Source, Limit, Trim, Offset, FieldStart, Acc)
-  when Offset =< byte_size(Subject) ->
+split_matches(Subject, [], _Limit, Trim, FieldStart, Acc) ->
+    finish_split(Subject, FieldStart, Trim, Acc);
+split_matches(Subject, [[{Start, Len} | Groups] | Rest], Limit, Trim, FieldStart, Acc) ->
     case Limit > 0 andalso length(Acc) >= Limit - 1 of
         true -> finish_split(Subject, FieldStart, Trim, Acc);
         false ->
-            case run(Subject, Source, Offset) of
-                nomatch -> finish_split(Subject, FieldStart, Trim, Acc);
-                {match, [{Start, Len} | Groups]} ->
-                    Next = next_offset(Subject, Start, Len),
-                    %% A zero-width match at the field start would emit an
-                    %% empty field forever, and one at the very end would add
-                    %% an empty last field; skipping both is what makes
-                    %% splitting on an empty pattern yield the characters, as
-                    %% `split("")` does.
-                    case Len =:= 0 andalso (Start =:= FieldStart orelse Start =:= byte_size(Subject)) of
-                        true ->
-                            split_loop(Subject, Source, Limit, Trim, Next, FieldStart, Acc);
-                        false ->
-                            Field = binary:part(Subject, FieldStart,
-                                                Start - FieldStart),
-                            Captured = [binary:part(Subject, GS, GL)
-                                        || {GS, GL} <- Groups, GS =/= -1],
-                            Kept = [F || F <- [Field | Captured], not (Trim andalso F =:= <<>>)],
-                            split_loop(Subject, Source, Limit, Trim, Next, Start + Len,
-                                       lists:reverse(Kept) ++ Acc)
-                    end
+            %% A zero-width match at the field start would emit an
+            %% empty field forever, and one at the very end would add
+            %% an empty last field; skipping both is what makes
+            %% splitting on an empty pattern yield the characters, as
+            %% `split("")` does.
+            case Len =:= 0 andalso (Start =:= FieldStart orelse Start =:= byte_size(Subject)) of
+                true ->
+                    split_matches(Subject, Rest, Limit, Trim, FieldStart, Acc);
+                false ->
+                    Field = binary:part(Subject, FieldStart, Start - FieldStart),
+                    Captured = [binary:part(Subject, GS, GL)
+                                || {GS, GL} <- Groups, GS =/= -1],
+                    Kept = [F || F <- [Field | Captured], not (Trim andalso F =:= <<>>)],
+                    split_matches(Subject, Rest, Limit, Trim, Start + Len,
+                                  lists:reverse(Kept) ++ Acc)
             end
-    end;
-split_loop(Subject, _Source, _Limit, Trim, _Offset, FieldStart, Acc) ->
-    finish_split(Subject, FieldStart, Trim, Acc).
+    end.
 
 finish_split(Subject, FieldStart, Trim, Acc) ->
     Tail = binary:part(Subject, FieldStart, byte_size(Subject) - FieldStart),

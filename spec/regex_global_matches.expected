@@ -1,0 +1,24 @@
+retry: scan=0:,1: gsub=<>b<> fn=[0]b[1] split=b split2=b
+retry2: scan=0:,1:,2:,3:,4: gsub=<>a<>b<>a<>b<> fn=[0]a[1]b[2]a[3]b[4] split=a|b|a|b split2=a|bab
+empty: scan=0:,1:,2:,3:,4:,5: gsub=<>h<>é<>l<>l<>o<> fn=[0]h[1]é[2]l[3]l[4]o[5] split=h|é|l|l|o split2=h|éllo
+star: scan=0:,1:aaa,4:,5: gsub=<>b<><>c<> fn=[0]b[1][4]c[5] split=b|c split2=b|c
+lookahead: scan=0:,1:,2: gsub=<>a<>a<>a fn=[0]a[1]a[2]a split=a|a|a split2=a|aa
+utf8: scan=0:naïve,6:café,11:ñ gsub=<> <> <> fn=[0] [6] [11] split=| | | split2=| café ñ
+utf8 empty: scan=0:,1:,2:,3: gsub=<>日<>本<>語<> fn=[0]日[1]本[2]語[3] split=日|本|語 split2=日|本語
+utf8 retry: scan=0:,1:,2: gsub=<>日<>本<> fn=[0]日[1]本[2] split=日|本 split2=日|本
+anchors: scan=0:,3: gsub=<>ab
+<>cd fn=[0]ab
+[3]cd split=ab
+|cd split2=ab
+|cd
+crlf verb: scan=1:,4: gsub=a<>
+b<> fn=a[1]
+b[4] split=a|
+b split2=a|
+b
+named: scan=0:k=v,5:a=b gsub=<>, <> fn=[0], [5] split=|k|v|, |a|b| split2=|k|v|, a=b
+groups split: scan=1:-,3:_ gsub=1<>2<>3 fn=1[1]2[3]3 split=1|-|2|_|3 split2=1|-|2_3
+none: scan= gsub=abc fn=abc split=abc split2=abc
+whole: scan=0:abc gsub=<> fn=[0] split=| split2=|
+end empty: scan=2: gsub=ab<> fn=ab[2] split=ab split2=ab
+boundary: scan=0:,2:,3:,8: gsub=<>hi<> <>there<> fn=[0]hi[2] [3]there[8] split=hi| |there split2=hi| there
