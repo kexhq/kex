@@ -177,3 +177,11 @@ describe("Rational comparison and conversion") do
     assert(2.pow(100).to(Rational) == Just(Rational.from(2.pow(100))))
   end
 end
+
+# kexhq/kex#1140: in parentheses, nested too.
+describe("Rational inspection") do
+  it("inspects in parentheses, so it never reads as a division") do
+    assert(Rational.from(1, 2).inspected == "(1/2)")
+    assert([Rational.from(4, 2)].inspected == "[(2/1)]")
+  end
+end

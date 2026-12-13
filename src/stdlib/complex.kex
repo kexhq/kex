@@ -122,6 +122,16 @@ make Complex, implement: Showable do
     return im.startsWith?("-") then "${@re}${im}i" else "${@re}+${im}i"
   end
 
+  # Renders the number in parentheses as +(3+4i)+, as Ruby inspects a
+  # Complex, so it reads as one value inside a list or an optional.
+  #
+  # @return [String] the rectangular form in parentheses
+  #
+  # @example
+  #   Complex.from(3, 4).inspected        # => "(3+4i)"
+  #   [Complex.I].inspected               # => "[(0+1i)]"
+  let inspectValue(_: Bool) -> String = "(${this.showValue})"
+
   # Returns the real and imaginary parts as a pair.
   #
   # @return [(Number, Number)] +(re, im)+
@@ -280,11 +290,28 @@ make Complex, implement: Showable do
 
   # Returns the principal square root, whose real part is never negative.
   #
+  # Computed from the rectangular parts, not through the angle, so a root
+  # that lies on an axis comes out exactly on it.
+  #
   # @return [Complex] the square root
   #
   # @example
-  #   Complex.from(-1, 0).sqrt.im   # approximately 1.0
-  let sqrt -> Complex = Complex.fromPolar(Math.sqrt(this.abs), this.arg / 2.0)
+  #   Complex.from(-4, 0).sqrt   # => 0.0+2.0i
+  #   Complex.from(3, 4).sqrt    # => 2.0+1.0i
+  let sqrt -> Complex do
+    let radius = this.abs
+    return Complex { re: 0.0, im: 0.0 } if radius == 0
+
+    # One part comes from a sum, never a difference, and the other from
+    # dividing by it, so neither loses digits to cancellation.
+    if @re >= 0
+      let root = Math.sqrt((radius + @re) / 2.0)
+      return Complex { re: root, im: @im / (2.0 * root) }
+    end
+    let imaginary = Math.sqrt((radius - @re) / 2.0)
+    let real = (@im < 0 then -@im else @im) / (2.0 * imaginary)
+    return Complex { re: real, im: @im < 0 then -imaginary else imaginary }
+  end
 
   # Returns e raised to this complex number.
   #
@@ -339,15 +366,34 @@ make Complex, implement: Showable do
   #   Complex.ZERO.tan.re   # => 0.0
   let tan -> Complex = this.sin / this.cos
 
-  # Raises this number to a real power, using the principal argument.
+  # Raises this number to a real power. A whole-number power is exact
+  # repeated multiplication, as +z * z+ is, and a negative one divides one by
+  # it, so zero to a negative power raises the division-by-zero error that
+  # +/+ raises. Any other power uses the principal argument.
   #
   # @param exponent [Number] the power
   # @return [Complex] the result
   #
   # @example
-  #   (Complex.I ^ 2).re   # approximately -1.0
+  #   Complex.I ^ 2                 # => -1+0i
+  #   Complex.from(1, 1) ^ 2        # => 0+2i
+  #   (Complex.from(-1, 0) ^ 0.5).im   # approximately 1.0
   let ^(exponent: Number) -> Complex do
-    return Complex.fromPolar(Math.pow(this.abs, exponent), this.arg * exponent)
+    return match exponent do
+      whole: Integer => this.wholePower(whole)
+      _ => Complex.fromPolar(Math.pow(this.abs, exponent), this.arg * exponent)
+    end
+  end
+
+  private do
+    # This number to an +Integer+ power, by repeated squaring.
+    let wholePower(exponent: Integer) -> Complex do
+      return Complex.ONE / this.wholePower(-exponent) if exponent < 0
+      return Complex.ONE if exponent == 0
+      let half = this.wholePower(exponent / 2)
+      let square = half * half
+      return exponent.odd? then square * this else square
+    end
   end
 
   # Raises this number to a complex power, using the principal logarithm.

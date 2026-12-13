@@ -623,10 +623,16 @@ inspect_string({'FileHandle', _Device, Path}) ->
     "<FileHandle: " ++ inspect_string(Path) ++ ">";
 inspect_string({'Binary', Bin}) when is_binary(Bin) ->
     "#Binary<" ++ integer_to_list(byte_size(Bin)) ++ " bytes>";
-%% A Rational inspects as `n/d`, as its inspectValue does, nested in another
-%% value too; the walker does the same (Value::inspect).
+%% A Rational inspects as `(n/d)` and a Complex as `(re+imi)`, as their
+%% inspectValue does, nested in another value too; the walker does the same
+%% (Value::inspect).
 inspect_string({'Rational.Rational', N, D}) when is_integer(N), is_integer(D) ->
-    integer_to_list(N) ++ "/" ++ integer_to_list(D);
+    ?YELL ++ "(" ++ integer_to_list(N) ++ "/" ++ integer_to_list(D) ++ ")" ++ ?RESET;
+inspect_string({'Complex.Complex', Re, Im}) when is_number(Re), is_number(Im) ->
+    %% By the text, as Complex.showValue: a negative zero keeps its sign.
+    ImText = to_string(Im),
+    Sign = case ImText of [$- | _] -> ""; _ -> "+" end,
+    ?YELL ++ "(" ++ to_string(Re) ++ Sign ++ ImText ++ "i)" ++ ?RESET;
 inspect_string({'MockFileHandle', Path}) ->
     "<FileHandle: " ++ inspect_string(Path) ++ ">";
 %% Credential-bearing networking values stay redacted even when a selective

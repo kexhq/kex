@@ -1,0 +1,12 @@
+# A Complex inspects as `(re+imi)`, nested in another value too, as Ruby
+# inspects one (kexhq/kex#1140); it used to print its whole record there.
+# Shown, it stays `3-4i`. A negative zero keeps its sign in both.
+using Complex
+
+main do
+  let z = Complex.from(3, -4)
+  IO.printLine(z.inspected)
+  IO.printLine([z, Complex.I].inspected)
+  IO.printLine(Just(Complex.from(1.5, -0.0)).inspected)
+  IO.printLine("${z} ${Complex.from(1.0e20, 2)}")
+end
