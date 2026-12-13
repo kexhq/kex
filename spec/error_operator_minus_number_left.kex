@@ -1,0 +1,16 @@
+# kex: check-only
+# `-` does not commute: `2 - x` is not `x - 2`, so the overload a type declares
+# for a number on its right is no answer for a number on its left
+# (kexhq/kex#894).
+
+record Money do
+  cents : Integer
+end
+
+make Money do
+  let -(amount: Integer) -> Money = New { cents: @cents - amount }
+end
+
+main do
+  IO.printLine((2 - Money { cents: 50 }).cents)
+end

@@ -3547,8 +3547,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // (an Operator target): the value is the bare backing pair, so
                 // runtime dispatch found nothing and said "Cannot add Tuple and
                 // Tuple".
-                if (const auto& target = m_programs.targetOf(node);
-                    target.kind == hir::TargetKind::Operator &&
+                const auto& target = m_programs.targetOf(node);
+                // `2 * z` as `z * 2`, through the right type's overload, as the
+                // checker decided it (kexhq/kex#894): taken left first, applied
+                // swapped.
+                if (target.kind == hir::TargetKind::Operator && target.swapped) {
+                    std::swap(left, right);
+                }
+                if (target.kind == hir::TargetKind::Operator &&
                     m_erasedReceiverTypes.contains(target.owner)) {
                     const auto candidate =
                         ownMethodName(target.owner, std::string(tokenTypeName(node.op)));

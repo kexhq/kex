@@ -1906,6 +1906,11 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
     std::vector<ExprPtr> args;
     args.push_back(atomize(n.left, binds));
     args.push_back(atomize(n.right, binds));
+    // `2 * z` as `z * 2` (kexhq/kex#894): the operands were taken left first,
+    // and go to the right type's overload swapped.
+    if (decision.swapped) {
+        std::swap(args[0], args[1]);
+    }
     auto call = std::make_unique<Expr>();
     // An imported implementation, as the checker named it; this unit's own
     // under the name it is emitted by: an erased distinct type's per-type

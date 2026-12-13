@@ -91,6 +91,9 @@ struct DecidedCall {
     // An OwnMethod written with no receiver inside its type's `make` block
     // (`decorate(x)`, or `seed` named bare): `this` is the receiver.
     bool onThis = false;
+    // An Operator of the RIGHT operand's type, applied to the operands
+    // swapped: `2 * z` is `z * 2`, since `+` and `*` commute (kexhq/kex#894).
+    bool swapped = false;
 };
 
 } // namespace kex::semantic

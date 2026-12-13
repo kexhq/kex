@@ -1595,6 +1595,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (node.op == TokenType::NotEq) {
                         visible["=="] = importedCandidates("==", leftType);
                     }
+                    if (node.op == TokenType::Plus || node.op == TokenType::Star) {
+                        m_swappedOperatorImports[&expr] =
+                            importedCandidates(operatorName, rightType);
+                    }
                 }
                 // Operators share make-method signatures with UFCS. Prefer a
                 // matching receiver/RHS overload, but leave ordinary operators on
@@ -1661,6 +1665,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 operatorName, {leftType, rightType}, expr.location,
                                 /*isMethodCall=*/true, nullptr, nullptr,
                                 literalOperand ? &operands : nullptr);
+                        }
+                        // `+` and `*` commute: with no overload of the left type
+                        // taking the right operand, `2 * z` is `z * 2`, through
+                        // the right type's own overload for the left operand. A
+                        // language rule for every type, so no type can make the
+                        // two differ (kexhq/kex#894).
+                        if (const auto swapped = swappedOperatorOverload(
+                                operatorName, leftType, rightType,
+                                importedCandidates(operatorName, rightType))) {
+                            return checkCall(
+                                operatorName, {rightType, leftType}, expr.location,
+                                /*isMethodCall=*/true);
                         }
                         // `!=` with no overload of its own negates an overloaded
                         // `==`, which is only possible when that `==` answers a
@@ -1736,11 +1752,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     const bool knownReceiver =
                         !std::holds_alternative<TypeVar>(receiver->kind) &&
                         !std::holds_alternative<UnknownType>(receiver->kind) && !inferredBound;
-                    // A built-in `+` on the left already says when the right side
-                    // does not match ("requires matching types"); the others do
-                    // not check it, so `2 * point` needs saying here.
-                    const bool builtinPlusReports =
-                        node.op == TokenType::Plus && !lacksBuiltinOperator(receiver, operatorName);
+                    // A built-in `+` on both sides already says when they do not
+                    // match ("requires matching types"); the others do not check
+                    // it, so `2 * point` needs saying here, and so does `1 + point`,
+                    // reported as the other operators report it (kexhq/kex#894).
+                    const bool builtinPlusReports = node.op == TokenType::Plus &&
+                                                    !lacksBuiltinOperator(receiver, operatorName) &&
+                                                    !lacksBuiltinOperator(right, operatorName);
                     if (arithmeticOrOrder && knownReceiver && !ownsOperator &&
                         !builtinPlusReports && !traitDeclaresOperator(receiver, operatorName) &&
                         (lacksBuiltinOperator(receiver, operatorName) ||
@@ -11727,6 +11745,42 @@ auto TypeChecker::namesKnownType(const std::string& name) const -> bool {
 
 namespace kex::semantic {
 
+// The overload of `op` the right operand's type declares for the left
+// operand, when the left one's type has none taking the right: what a
+// commuting `+` or `*` applies to the two swapped (kexhq/kex#894). Only for
+// a right type known when checked, and never between two numbers or two
+// primitives, whose operator is built in.
+auto TypeChecker::swappedOperatorOverload(
+    const std::string& op,
+    const TypePtr& leftType,
+    const TypePtr& rightType,
+    const std::vector<const ImportedFunction*>& imports) -> std::optional<OperatorOverload> {
+    // Only these two commute: `2 - x` is not `x - 2`.
+    if (op != "+" && op != "*") {
+        return std::nullopt;
+    }
+    const auto left = resolve(leftType);
+    const auto right = resolve(rightType);
+    if (!knownWhenChecked(left) || !knownWhenChecked(right) ||
+        std::holds_alternative<ConstrainedType>(right->kind) ||
+        (std::holds_alternative<PrimitiveType>(left->kind) &&
+         std::holds_alternative<PrimitiveType>(right->kind)) ||
+        (m_traits.satisfies(left, "Number") && m_traits.satisfies(right, "Number"))) {
+        return std::nullopt;
+    }
+    for (auto& overload : operatorOverloadsFor(left, op, importedCandidates(op, left))) {
+        if (argMatchesParam(right, overload.signature.params[1])) {
+            return std::nullopt;
+        }
+    }
+    for (auto& overload : operatorOverloadsFor(right, op, imports)) {
+        if (argMatchesParam(left, overload.signature.params[1])) {
+            return overload;
+        }
+    }
+    return std::nullopt;
+}
+
 auto TypeChecker::operatorOverloadsFor(
     const TypePtr& left,
     const std::string& op,
@@ -11999,6 +12053,22 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
         // trait decides `==`.
         if (notEqual || node.op == TokenType::EqEq) {
             return builtin();
+        }
+        // `+` and `*` commute: the right type's overload for the left operand,
+        // applied to the two swapped (`2 * z` as `z * 2`, kexhq/kex#894).
+        const auto through = m_swappedOperatorImports.find(&expr);
+        if (const auto swapped = swappedOperatorOverload(
+                op, left, right,
+                through != m_swappedOperatorImports.end() ? through->second
+                                                          : importedCandidates(op, right))) {
+            DecidedCall decided{CallKind::Operator, typeToString(right), op};
+            decided.swapped = true;
+            if (swapped->imported) {
+                decided.backendModule = swapped->imported->backendModule;
+                decided.function = swapped->imported->backendFunction;
+            }
+            m_decidedCalls[&expr] = std::move(decided);
+            return;
         }
         // Then the built-in operator, and only then a trait's.
         if (!lacksBuiltinOperator(left, op) && !lacksBuiltinOperator(right, op)) {
