@@ -1078,10 +1078,13 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // The tag function the checker resolved the name to.
                 const auto called = subst.count(n.tag) ? std::string{} : hir->calledFunctionOf(*e);
                 const auto ownModuleFunction = moduleFunctions.find(called);
+                // Through localCall, which passes a `foul` tag its capability
+                // context: written as a bare 2-argument call, it named a
+                // function that does not exist (kexhq/kex#830).
                 if (knownFns.count(n.tag)) {
-                    call->node = Call{"", n.tag, 2, std::move(args), false};
+                    call->node = localCall(n.tag, std::move(args));
                 } else if (ownModuleFunction != moduleFunctions.end()) {
-                    call->node = Call{"", ownModuleFunction->second, 2, std::move(args), false};
+                    call->node = localCall(ownModuleFunction->second, std::move(args));
                 } else if (
                     !called.empty() && externalModules &&
                     externalModules->compiledApartModules.contains(

@@ -1,0 +1,23 @@
+# A bare call to a `foul` tag passes the tag its capability context on BEAM,
+# both for a tag of the program and one brought in with `using`
+# (kexhq/kex#830).
+
+module Log do
+  foul logged(parts: [String], values: [Any]) -> String do
+    IO.printLine("log: ${parts.first.or("")}")
+    parts.first.or("")
+  end
+end
+
+using Log
+
+foul tagged(parts: [String], values: [Any]) -> String do
+  IO.printLine("tagged: ${parts.first.or("")}")
+  parts.first.or("")
+end
+
+main do
+  IO.printLine(tagged`hi`)
+  IO.printLine(logged`there`)
+  IO.printLine(Log.logged`qualified`)
+end
