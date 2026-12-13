@@ -40,6 +40,7 @@
 # Tier 0: the traits and runtime services the rest is written against.
 using Algebra
 using Comparable
+using Numeric
 using IO
 using Showable
 using Kex

@@ -144,6 +144,9 @@ inline const std::string kAnyType = "Any";
 inline const std::string kUnknownType = "Unknown";
 // The numeric tower: §6, and decision 2 of the plan.
 inline const std::string kNumberTrait = "Number";
+// The trait above `Number` in the hierarchy (src/stdlib/numeric.kex): every
+// Number is Numeric, with its operators built in (kexhq/kex#894).
+inline const std::string kNumericTrait = "Numeric";
 inline const std::string kIntAlias = "Int";
 inline const std::string kByteType = "Byte";
 inline const std::string kFloat32Type = "Float32";

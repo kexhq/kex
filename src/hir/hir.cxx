@@ -242,6 +242,15 @@ auto Program::decidesEveryCall() const -> bool {
     });
 }
 
+auto Program::liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr* {
+    if (!m_analysis) {
+        return nullptr;
+    }
+    const auto& lifted = m_analysis->liftedOperators();
+    const auto found = lifted.find(&op);
+    return found == lifted.end() ? nullptr : found->second;
+}
+
 auto Program::captureCallOf(const ast::Expr& capture) const -> const ast::Expr* {
     if (!m_analysis) {
         return nullptr;
@@ -595,6 +604,12 @@ auto ProgramSet::supportsNameOf(const ast::MethodCall& call) const -> const std:
     return newestAnswer<const std::string*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.supportsNameOf(call); },
         [](const auto* a) { return a != nullptr; });
+}
+
+auto ProgramSet::liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr* {
+    return newestAnswer<const ast::Expr*>(
+        m_owners, &op, m_base, nullptr, [&](const Program& p) { return p.liftedOperatorOf(op); },
+        [](const auto* lifted) { return lifted != nullptr; });
 }
 
 auto ProgramSet::captureCallOf(const ast::Expr& capture) const -> const ast::Expr* {
