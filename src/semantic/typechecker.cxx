@@ -495,6 +495,8 @@ auto TypeChecker::check(
                             if (const auto fields = m_recordFields.find(node->name);
                                 fields != m_recordFields.end()) {
                                 m_recordFields[preludeRecordKey(node->name)] = fields->second;
+                                m_recordFieldOrder[preludeRecordKey(node->name)] =
+                                    m_recordFieldOrder[node->name];
                             }
                         }
                     }
@@ -1346,6 +1348,7 @@ auto TypeChecker::registerRecordFields(const ast::Program& program, bool namesOn
                               const std::string& owner = std::string{}) {
         const auto name = owner.empty() ? record.name : owner + "." + record.name;
         auto& fields = m_recordFields[name];
+        auto& order = m_recordFieldOrder[name];
         m_programRecords.insert(name);
         m_declaredTypeArity[name] = record.typeParams.size();
         if (namesOnly) {
@@ -1369,9 +1372,11 @@ auto TypeChecker::registerRecordFields(const ast::Program& program, bool namesOn
         for (size_t i = 0; i < record.typeParams.size(); ++i) {
             generics[record.typeParams[i]] = Type::genericLetter(-static_cast<int>(i + 1));
         }
+        order.clear();
         for (const auto& field : record.fields) {
             auto fieldType = field.type ? resolveTypeExpr(*field.type, generics) : Type::unknown();
             fields[field.name] = fieldType;
+            order.push_back(field.name);
             if ((!field.defaultValue || !*field.defaultValue) &&
                 !std::holds_alternative<OptionalType>(fieldType->kind)) {
                 m_requiredRecordFields[name].insert(field.name);
@@ -6736,11 +6741,47 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                         }
                     }
                 }
+                // `Point(x, y)` on a record takes its fields in declared order,
+                // as both backends match it (kexhq/kex#789); left untyped, `x`
+                // unified with anything.
+                std::vector<TypePtr> recordPayloads;
+                if (!declaration) {
+                    const auto record = resolveRecordName(node.name);
+                    const auto order = m_recordFieldOrder.find(record);
+                    const auto fields = m_recordFields.find(record);
+                    if (order != m_recordFieldOrder.end() && fields != m_recordFields.end()) {
+                        std::vector<TypePtr> typeArgs;
+                        if (expected) {
+                            if (const auto* named =
+                                    std::get_if<NamedType>(&resolve(expected)->kind)) {
+                                typeArgs = named->typeArgs;
+                            }
+                        }
+                        const auto arity = m_declaredTypeArity.find(record);
+                        const bool generic =
+                            arity != m_declaredTypeArity.end() && arity->second > 0;
+                        for (const auto& name : order->second) {
+                            const auto field = fields->second.find(name);
+                            TypePtr type = field == fields->second.end() ? nullptr : field->second;
+                            if (type && generic) {
+                                // A parameter slot means nothing without the
+                                // scrutinee's arguments.
+                                type = typeArgs.empty()
+                                           ? nullptr
+                                           : substituteInterfaceGenerics(type, typeArgs);
+                            }
+                            recordPayloads.push_back(type);
+                        }
+                    }
+                }
                 for (size_t i = 0; i < node.args.size(); ++i) {
                     if (!node.args[i]) {
                         continue;
                     }
                     TypePtr payload;
+                    if (i < recordPayloads.size()) {
+                        payload = recordPayloads[i];
+                    }
                     const int slot =
                         declaration && i < declaration->slots.size() ? declaration->slots[i] : -1;
                     if (slot >= 0 && expected) {

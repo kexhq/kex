@@ -1,0 +1,16 @@
+# kex: check-only
+#
+# The names a positional record pattern binds have their fields' types
+# (kexhq/kex#789): an Integer field is no String.
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+main do
+  let Point(x, y) = Point { x: 1, y: 2 }
+  let label: String = x
+  IO.inspect(label)
+  IO.inspect(y)
+end

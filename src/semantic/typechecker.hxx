@@ -1717,6 +1717,9 @@ private:
     // Populated by a pre-pass over all RecordDefs so field access in method
     // chains (`user.name`, `point.x`) returns the declared field type.
     std::unordered_map<std::string, std::unordered_map<std::string, TypePtr>> m_recordFields;
+    // Each record's field names in declared order: a positional pattern
+    // `Point(x, y)` takes them in this order.
+    std::unordered_map<std::string, std::vector<std::string>> m_recordFieldOrder;
     // The records the checked program itself declares, as opposed to the
     // imported ones seeded into m_recordFields from interfaces.
     std::unordered_set<std::string> m_programRecords;

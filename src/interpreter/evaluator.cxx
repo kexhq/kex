@@ -7140,16 +7140,27 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     }
                     return true;
                 }
-                // RecordValue constructors for user-defined records (not ADT variants)
+                // RecordValue constructors for user-defined records (not ADT
+                // variants). `Point(x, y)` on a record with named fields takes
+                // them in declared order, as BEAM's tuple layout does
+                // (kexhq/kex#789); a positional record's are named `0`, `1`, ...
                 if (auto* rec = std::get_if<RecordValue>(&value->data)) {
-                    if (rec->typeName != pat.name) {
+                    if (rec->typeName != pat.name &&
+                        rec->typeName != resolveRecordTypeName(pat.name)) {
                         return false;
                     }
                     if (rec->fields.size() != pat.args.size()) {
                         return false;
                     }
+                    const ast::RecordDef* declared = nullptr;
+                    if (auto def = m_recordDefs.find(rec->typeName); def != m_recordDefs.end()) {
+                        declared = def->second;
+                    }
                     for (size_t i = 0; i < pat.args.size(); i++) {
                         auto it = rec->fields.find(std::to_string(i));
+                        if (it == rec->fields.end() && declared && i < declared->fields.size()) {
+                            it = rec->fields.find(declared->fields[i].name);
+                        }
                         if (it == rec->fields.end()) {
                             return false;
                         }
