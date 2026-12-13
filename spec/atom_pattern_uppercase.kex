@@ -1,0 +1,35 @@
+# An atom starting with an uppercase letter (`:DOWN`) is a pattern as well as
+# an expression: in a match arm, a tuple, a function head and a record field
+# (kexhq/kex#885).
+
+record Event do
+  kind : Atom
+  count : Integer
+end
+
+let tag(:DOWN) = "down"
+let tag(:Up) = "up"
+let tag(_) = "other"
+
+let total(event: Event) -> Integer do
+  match event do
+    Event { kind: :Hit, count } => count
+    _ => 0
+  end
+end
+
+main do
+  let r = match (:DOWN, 1) do
+    (:DOWN, n) => n
+    _ => 0
+  end
+  IO.printLine(r)
+  IO.inspect([tag(:DOWN), tag(:Up), tag(:down)])
+  IO.inspect([total(Event { kind: :Hit, count: 3 }), total(Event { kind: :Miss, count: 4 })])
+  let state = match :Ready do
+    :Waiting => "waiting"
+    :Ready => "ready"
+    _ => "unknown"
+  end
+  IO.printLine(state)
+end
