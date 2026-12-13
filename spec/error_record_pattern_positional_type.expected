@@ -1,0 +1,6 @@
+spec/error_record_pattern_positional_type.kex:13:23: [KEXET-0001]: Error, type mismatch: expected String, got Integer
+   |
+13 |   let label: String = x
+   |              ------   ^ this has type Integer
+   |              |
+   |              expected because of this annotation

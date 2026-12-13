@@ -1,0 +1,28 @@
+# A positional record pattern `Point(x, y)` takes the record's fields in
+# declared order, on both backends, and each name has its field's type
+# (kexhq/kex#789).
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+record Labelled<A> do
+  label : String
+  value : A
+end
+
+let sum(Point(x, y)) = x + y
+
+main do
+  let Point(x, y) = Point { x: 1, y: 2 }
+  IO.inspect(x + y)
+  let at = match Point { y: 5, x: 0 } do
+    Point(0, y) => "on the y axis at ${y}"
+    Point(x, _) => "at x ${x}"
+  end
+  IO.inspect(at)
+  IO.inspect(sum(Point { x: 3, y: 4 }))
+  let Labelled(name, amount) = Labelled { label: "total", value: 2.5 }
+  IO.inspect("${name}: ${amount * 2.0}")
+end
