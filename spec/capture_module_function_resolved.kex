@@ -1,0 +1,18 @@
+# `~Mod.fn` names the function the checker resolved it to, on the walker as
+# on BEAM (kexhq/kex#1147). Under `using Complex`, `~Complex.from` is the
+# module's own `Complex.Complex.from`: the walker glued the written
+# `Complex` to `from`, found nothing and raised "is not a function". `from`
+# also has a one- and a two-argument overload, and the capture takes the one
+# its call fits, not the first declared.
+using Complex
+
+module Shapes do
+  let pair(a: String, b: String) -> String = a + b
+end
+
+main do
+  IO.printLine([(1, 2)].map(~Complex.from).map(&.re))
+  IO.printLine(Just((3, 4)).map(~Complex.from).map(&.im))
+  IO.printLine(Just("a").mapWith(Just("b"), ~Shapes.pair))
+  IO.printLine(Just(2).map(~Math.sqrt))
+end
