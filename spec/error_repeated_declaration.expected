@@ -1,0 +1,9 @@
+spec/error_repeated_declaration.kex:5:1: [KEXET-0566]: Error, `f : Integer -> Integer` is declared twice in this scope: remove one, or give it another type to declare an overload
+  |
+5 | f : Integer -> Integer
+  | ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_repeated_declaration.kex:14:3: [KEXET-0566]: Error, `area : Float -> Float` is declared twice in this scope: remove one, or give it another type to declare an overload
+   |
+14 |   area : Float -> Float
+   |   ^^^^^^^^^^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.

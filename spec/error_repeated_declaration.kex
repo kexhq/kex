@@ -1,0 +1,26 @@
+# A declaration repeated with the same type in one scope is an error
+# (kexhq/kex#882); another type declares an overload.
+
+f : Integer -> Integer
+f : Integer -> Integer
+let f(x) = x
+
+speak : Integer -> String
+speak : String -> String
+let speak(x) = "${x}"
+
+module Shapes do
+  area : Float -> Float
+  area : Float -> Float
+  let area(r) = r * r
+end
+
+# The same name in two scopes is two declarations.
+module Other do
+  f : Integer -> Integer
+  let f(x) = x + 1
+end
+
+main do
+  IO.printLine(f(1))
+end

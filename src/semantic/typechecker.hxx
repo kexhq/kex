@@ -524,6 +524,10 @@ private:
     auto registerDeclaredSignatures(const ast::Program& program) -> void;
     auto registerDeclaredSignaturesInModule(
         const ast::ModuleDef& mod, const std::string& parentPath = "") -> void;
+    // Reports `ann` when its scope (`key`) already declares the name with the
+    // same type: a repeat is no overload, and says nothing new (kexhq/kex#882).
+    auto checkRepeatedDeclaration(
+        const ast::TypeAnnotation& ann, const Signature& sig, const std::string& key) -> void;
     auto annotationToSignature(
         const ast::TypeAnnotation& ann,
         std::unordered_map<std::string, TypePtr>* genericVars = nullptr)

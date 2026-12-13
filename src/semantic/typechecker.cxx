@@ -3732,6 +3732,7 @@ auto TypeChecker::registerDeclaredSignatures(const ast::Program& program) -> voi
         m_annotationDeclared.insert(ann.name);
         const auto key = modulePath + "\n" + ann.name;
         m_annotationArities[key].insert(sig->params.size());
+        checkRepeatedDeclaration(ann, *sig, key);
         m_scopedDeclaredSignatures[key].push_back(*sig);
         auto& sigs = m_userSignatures[ann.name];
         // Insert declared sig at front, replacing any same-arity inferred
@@ -3794,6 +3795,7 @@ auto TypeChecker::registerDeclaredSignaturesInModule(
         m_annotationDeclared.insert(ann.name);
         const auto key = modulePath + "\n" + ann.name;
         m_annotationArities[key].insert(sig->params.size());
+        checkRepeatedDeclaration(ann, *sig, key);
         m_scopedDeclaredSignatures[key].push_back(*sig);
         // Reachable qualified before its definition is checked, so a call
         // above the definition resolves to it (#103). Not marked published:
@@ -3822,6 +3824,33 @@ auto TypeChecker::registerDeclaredSignaturesInModule(
         }
     }
     m_currentModulePath = previousModule;
+}
+
+auto TypeChecker::checkRepeatedDeclaration(
+    const ast::TypeAnnotation& ann, const Signature& sig, const std::string& key) -> void {
+    const auto found = m_scopedDeclaredSignatures.find(key);
+    if (found == m_scopedDeclaredSignatures.end()) {
+        return;
+    }
+    // Another type is an overload (`speak : Dog -> String` beside `speak :
+    // Cat -> String`); the same one again is a repeat. Each declaration's
+    // type variables are its own, so a repeated generic one is not caught.
+    for (const auto& earlier : found->second) {
+        if (earlier.params.size() != sig.params.size() || !typesEqual(earlier.result, sig.result)) {
+            continue;
+        }
+        bool same = true;
+        for (std::size_t i = 0; i < sig.params.size() && same; ++i) {
+            same = typesEqual(earlier.params[i], sig.params[i]);
+        }
+        if (same) {
+            const auto type = sig.params.empty() ? sig.result : Type::func(sig.params, sig.result);
+            error(
+                diag::Code::RepeatedDeclaration, ann.location,
+                {{"name", ann.name}, {"type", typeToString(type)}});
+            return;
+        }
+    }
 }
 
 auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::string& modulePath)
