@@ -3624,7 +3624,10 @@ auto Parser::parseMatchClause() -> ast::MatchClause {
         return complete(std::move(typed));
     };
     clause.patterns.push_back(matchPattern());
+    // A long arm goes on after a comma on the next line, as a call's
+    // arguments do (kexhq/kex#804).
     while (match(TokenType::Comma)) {
+        skipNewlines();
         clause.patterns.push_back(matchPattern());
     }
 
