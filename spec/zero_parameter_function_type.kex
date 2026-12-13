@@ -20,7 +20,7 @@ end
 main do
   IO.printLine(call(five))
   IO.printLine(call({ 7 }))
-  IO.inspect(twice(~greeting))
+  IO.printLine(twice(~greeting).join(","))
   let following = later(41)
   IO.printLine(following())
   let thunk: () -> Integer = { 3 }
