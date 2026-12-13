@@ -361,19 +361,10 @@ let genListLit(ctx: Ctx, tag, count: Integer) -> (String, Ctx) do
   return ("[${elems}]", ctx2)
 end
 
-# Map keys stay simple — a fresh literal or a bare live binding. A
-# parenthesized key mangles the parse, so computed keys are out.
-let genMapKey(ctx: Ctx) -> (String, Ctx) do
-  # A plain binding only: a call there (`{ f(x): 1 }`) reads as a block.
-  let names = namesFor(ctx.env, :string).filter { |name| name.chars.all? { |c| c.alpha? || c.digit? } }
-  let (useVar, ctx2) = draw(ctx, 2)
-  if useVar == 0 && names.length > 0
-    let (i, ctx3) = draw(ctx2, names.length)
-    return (names.at(i).or("\"k\""), ctx3)
-  else
-    return genStringLit(ctx2)
-  end
-end
+# Map keys are string literals: a bare name there (`{ name: 1 }`) is the atom
+# `:name`, not the binding's value, so two maps compared could have keys of
+# unrelated types (kexhq/kex#1100). A parenthesized key mangles the parse.
+let genMapKey(ctx: Ctx) -> (String, Ctx) = genStringLit(ctx)
 
 let genMapEntries(ctx: Ctx, vtag, n: Integer, acc: String) -> (String, Ctx) do
   if n == 0
