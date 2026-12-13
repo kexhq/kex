@@ -503,20 +503,32 @@ struct Emitter {
     }
 
     // Integer `/` (Op::Quot): `div` outright when the divisor is a nonzero
-    // literal, else behind a test that sends a zero divisor to the runtime
-    // division, which fails with the walker's message at the site.
+    // literal. Otherwise `div` runs inline only for a small-integer dividend
+    // and a nonzero divisor; a zero divisor goes to the runtime division,
+    // which fails with the walker's message at the site, and so does a big
+    // dividend. Inline `div` is about 30% quicker on small integers, but on
+    // bignums it made the caller slower than the call it replaced (pidigits
+    // 1.07-1.15x), so a big dividend keeps the call.
     auto emitQuot(const Intrinsic& in) -> std::string {
         const auto left = emit(in.args[0]);
         const auto right = emit(in.args[1]);
-        const auto quotient = "call 'erlang':'div'(" + left + ", " + right + ")";
         if (const auto* divisor = std::get_if<Lit>(&in.args[1]->node);
             divisor && divisor->kind == LitKind::Int && divisor->text != "0") {
-            return quotient;
+            return "call 'erlang':'div'(" + left + ", " + right + ")";
         }
-        return "case " + right +
-               " of\n  0 when 'true' ->\n    call 'kex_intrinsic_number':'divide'(" + left + ", " +
-               right + ", " + erlByteString(in.overflowSite) + ")\n  _ when 'true' ->\n    " +
-               quotient + "\nend";
+        // The bounds of a small integer on a 64-bit BEAM.
+        constexpr const char* smallMin = "-576460752303423488";
+        constexpr const char* smallMax = "576460752303423487";
+        const auto dividend = freshWild();
+        const auto divisor = freshWild();
+        const auto operands = "<" + dividend + ", " + divisor + ">";
+        return "case <" + left + ", " + right + "> of\n  " + operands +
+               " when call 'erlang':'and'(call 'erlang':'=<'(" + smallMin + ", " + dividend +
+               "), call 'erlang':'and'(call 'erlang':'=<'(" + dividend + ", " + smallMax +
+               "), call 'erlang':'=/='(" + divisor + ", 0))) ->\n    call 'erlang':'div'(" +
+               dividend + ", " + divisor + ")\n  " + operands +
+               " when 'true' ->\n    call 'kex_intrinsic_number':'divide'(" + dividend + ", " +
+               divisor + ", " + erlByteString(in.overflowSite) + ")\nend";
     }
 
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
