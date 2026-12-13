@@ -6269,6 +6269,18 @@ auto TypeChecker::resolveTypeExprNode(
                 // so once inside this chain, a parenthesized result marks a
                 // genuine function-typed RESULT rather than another curried
                 // parameter, and stops the unroll.
+                //
+                // `() -> R` takes no parameters: it is how the type of a
+                // function with none is printed. Read as one Void argument,
+                // it made `f()` on an `f: () -> Integer` ask for an argument
+                // (kexhq/kex#884). The rest of the chain is the result.
+                if (const auto* unit =
+                        node.param ? std::get_if<ast::TupleType>(&node.param->kind) : nullptr;
+                    unit && unit->elements.empty()) {
+                    return Type::func(
+                        {},
+                        node.result ? resolveTypeExpr(*node.result, genericVars) : Type::unknown());
+                }
                 std::vector<TypePtr> params;
                 params.push_back(
                     node.param ? resolveTypeExpr(*node.param, genericVars) : Type::unknown());
