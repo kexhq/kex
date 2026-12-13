@@ -1,0 +1,14 @@
+# `"text".to(Atom)` finds an atom that already exists and never makes one, on
+# both backends: atoms are never freed, so text from outside must not fill the
+# table. `Atom.from` is the creating form (kexhq/kex#797).
+
+let state = :ready
+
+main do
+  IO.inspect(("zzqq" + "nothere").to(Atom))
+  IO.inspect(("rea" + "dy").to(Atom))
+  let made = Atom.from("fresh" + "made")
+  IO.inspect(made)
+  IO.inspect(("fresh" + "made").to(Atom))
+  IO.inspect(state)
+end
