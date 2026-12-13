@@ -133,6 +133,10 @@ auto Analyzer::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
     return m_checker.displayTypeOf(expr);
 }
 
+auto Analyzer::displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr {
+    return m_checker.displayBindingTypeOf(pattern);
+}
+
 auto Analyzer::typeMap() const -> const std::unordered_map<const ast::Expr*, TypePtr>& {
     return m_checker.typeMap();
 }

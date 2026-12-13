@@ -285,16 +285,25 @@ auto expandReplProgram(kex::ast::Program& program) -> void {
 // the unused half of a Result). A gradual/unannotated expression checks as
 // `?`/`A`/`N`, and there the value is the better source — hence the
 // concreteness gate rather than "always prefer static".
-auto displayTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Expr* expr)
-    -> std::optional<std::string> {
-    if (!expr) {
-        return std::nullopt;
-    }
-    auto type = analyzer.displayTypeOf(expr);
+namespace {
+auto shownType(const kex::semantic::TypePtr& type) -> std::optional<std::string> {
     if (!type || !kex::semantic::isFullyConcrete(type)) {
         return std::nullopt;
     }
     return kex::semantic::typeToString(type);
+}
+} // namespace
+
+auto displayTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Expr* expr)
+    -> std::optional<std::string> {
+    return expr ? shownType(analyzer.displayTypeOf(expr)) : std::nullopt;
+}
+
+// The type a `let` or `var` binds, as the REPL echoes it: `let o: Integer? =
+// None` is an `Integer?`, though `None` alone checks as a bare `Optional`.
+auto displayBindingTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Pattern& pattern)
+    -> std::optional<std::string> {
+    return shownType(analyzer.displayBindingTypeOf(pattern));
 }
 
 // Runs semantic analysis (undefined-name detection + type checking) and

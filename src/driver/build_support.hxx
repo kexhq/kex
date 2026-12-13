@@ -73,6 +73,9 @@ auto checkForCompletion(const std::string& path, const std::string& source)
 // An expression's type as the REPL shows it.
 auto displayTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Expr* expr)
     -> std::optional<std::string>;
+// A `let` or `var` binding's type as the REPL shows it.
+auto displayBindingTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Pattern& pattern)
+    -> std::optional<std::string>;
 auto printAst(const kex::ast::Program& program) -> void;
 
 // The Erlang toolchain: `erl` and `erlc` (KEX_ERL / PATH), and the guard that
