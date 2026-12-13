@@ -1,0 +1,30 @@
+# Float ops that follow one another share one try on BEAM, and when one
+# overflows the run is computed again op by op: the fault must still name the
+# op that overflowed, whichever it is, as the walker does.
+
+let chain(a: Float, b: Float, c: Float) -> Float do
+  let x = a * b
+  let y = x + c
+  let z = y * y
+  z - a
+end
+
+let mixed(a: Float, n: Integer) -> Float = a * n + a / n - n
+
+foul attempt(label: String, f: () -> Float) -> Void do
+  trying do
+    IO.printLine("${label}: ${f()}")
+  rescue
+    reason => IO.printLine("${label} rescued: ${reason}")
+  end
+end
+
+main do
+  attempt("fits") { chain(1.5, 2.0, 3.0) }
+  attempt("first") { chain(1.0e300, 1.0e300, 1.0) }
+  attempt("second") { chain(1.0e308, 1.0, 1.0e308) }
+  attempt("third") { chain(1.0e200, 1.0, 1.0) }
+  attempt("mixed fits") { mixed(2.5, 4) }
+  attempt("mixed zero") { mixed(1.0, 0) }
+  attempt("mixed overflow") { mixed(1.0e308, 10) }
+end

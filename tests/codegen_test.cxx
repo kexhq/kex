@@ -531,6 +531,22 @@ int main() {
             assertFalse(callsRemote(out, "'divide'(Total"), out);
         });
 
+        it("catches a run of Float ops in one try and checks it again", []() {
+            auto out = emit(
+                "let norm(x: Float, y: Float, z: Float) -> Float = x * x + y * y + z * z\n"
+                "main do\n  norm(1.0, 2.0, 3.0)\nend\n");
+            size_t catches = 0;
+            for (auto at = out.find("'badarith'"); at != std::string::npos;
+                 at = out.find("'badarith'", at + 1)) {
+                catches++;
+            }
+            assertTrue(catches == 1, out);
+            // The run's ops are the BIF; the handler checks each again.
+            assertTrue(callsRemote(out, "call 'erlang':'*'(_Fl"), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'mul'(X, X, "), out);
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'add'(_ir_T"), out);
+        });
+
         it("emits polymorphic equality through the number intrinsic", []() {
             auto out = emit("main do\n  1 == 1.0\nend\n");
             assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'eq'"), out);

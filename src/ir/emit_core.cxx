@@ -9,7 +9,9 @@
 #include <cctype>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <tuple>
 #include <utility>
@@ -431,6 +433,14 @@ struct Emitter {
         return "'undefined'";
     }
 
+    // How an op that may overflow a Float is emitted. Caught: on its own, the
+    // BIF in a try of its own. Bare: inside a run of arithmetic one try
+    // covers (emitArithRun), the BIF alone. Checked: that run's handler,
+    // which computes it again with the runtime operation, failing with the
+    // walker's message at the op that overflowed.
+    enum class ArithMode { Caught, Bare, Checked };
+    ArithMode arithMode = ArithMode::Caught;
+
     // A numeric `+`, `-`, `*` or Float `/` that may overflow a Float (Intrinsic::
     // overflowSite): the BIF, with its `badarith` turned into the walker's
     // message at the site. Its operands are atomic, so the handler reads them
@@ -438,10 +448,138 @@ struct Emitter {
     auto overflowChecked(const Intrinsic& in, const char* bif, const char* name) -> std::string {
         const auto left = emit(in.args[0]);
         const auto right = emit(in.args[1]);
+        if (arithMode == ArithMode::Checked) {
+            return "call 'kex_intrinsic_number':'" + std::string(name) + "'(" + left + ", " +
+                   right + ", " + erlByteString(in.overflowSite) + ")";
+        }
         if (in.floats) {
             return floatTested(in, bif, name, left, right);
         }
-        return caughtBif(in, bif, name, left, right);
+        return arithMode == ArithMode::Bare
+                   ? "call 'erlang':'" + std::string(bif) + "'(" + left + ", " + right + ")"
+                   : caughtBif(in, bif, name, left, right);
+    }
+
+    static auto overflows(const Expr& e) -> bool {
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        return in && !in->overflowSite.empty() &&
+               (in->op == Op::Add || in->op == Op::Sub || in->op == Op::Mul || in->op == Op::Div);
+    }
+    // What a run may hold: an intrinsic over atomic operands, which only
+    // computes, so the handler can compute it again.
+    static auto recomputable(const Expr& e) -> bool {
+        return std::holds_alternative<Intrinsic>(e.node) || std::holds_alternative<Var>(e.node) ||
+               std::holds_alternative<Lit>(e.node);
+    }
+    struct Binding {
+        const std::string* name;
+        const ExprPtr* value;
+    };
+    // The lets the value of a let binds first, in evaluation order, when they
+    // bind the lowering's own temporaries: `let x = (let t = a in b) in c` is
+    // `let t = a in let x = b in c` when t is no name c could also mean, and
+    // the `_ir_` names are unique within a function. Answers what is left.
+    static auto hoist(const ExprPtr* value, std::vector<Binding>& out) -> const ExprPtr* {
+        while (const auto* let = std::get_if<Let>(&(*value)->node)) {
+            if (!let->name.starts_with("_ir_")) {
+                break;
+            }
+            out.push_back({&let->name, hoist(&let->value, out)});
+            value = &let->body;
+        }
+        return value;
+    }
+    // A chain of lets holding an op that may overflow a Float, as one
+    // sequence of bindings: each run of recomputable ones in it shares a
+    // single try instead of one per op, which in a loop cost a stack frame on
+    // every turn (spectral-norm spent 15% of its time on them). Answers
+    // nothing for a chain with no such op, which is emitted as it was.
+    auto emitArithChain(const Let& first) -> std::optional<std::string> {
+        std::vector<Binding> bindings;
+        const ExprPtr* rest = nullptr;
+        for (const Let* let = &first; let;) {
+            bindings.push_back({&let->name, hoist(&let->value, bindings)});
+            rest = &let->body;
+            let = std::get_if<Let>(&(*rest)->node);
+        }
+        if (std::ranges::none_of(bindings, [](const Binding& b) { return overflows(**b.value); }) &&
+            !overflows(**rest)) {
+            return std::nullopt;
+        }
+        std::string out;
+        for (size_t i = 0; i < bindings.size();) {
+            if (!recomputable(**bindings[i].value)) {
+                out += "let <" + erlVar(*bindings[i].name) + "> =\n    " +
+                       emit(*bindings[i].value) + "\nin\n";
+                i++;
+                continue;
+            }
+            auto end = i;
+            while (end < bindings.size() && recomputable(**bindings[end].value)) {
+                end++;
+            }
+            const std::span run(
+                bindings.begin() + static_cast<std::ptrdiff_t>(i),
+                bindings.begin() + static_cast<std::ptrdiff_t>(end));
+            const bool last = end == bindings.size() && recomputable(**rest);
+            if (std::ranges::none_of(run, [](const Binding& b) { return overflows(**b.value); }) &&
+                !(last && overflows(**rest))) {
+                for (const auto& b : run) {
+                    out += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
+                }
+            } else if (last) {
+                return out + emitArithRun(run, rest);
+            } else {
+                out += emitArithRun(run, nullptr);
+            }
+            i = end;
+        }
+        return out + emit(*rest);
+    }
+    // One run of bindings, and the value it ends in if `result` is given, in
+    // one try: its ops bare, and on `badarith` the run again with each op
+    // checked, which fails where the walker does. Anything else raised
+    // passes on untouched. Without a result it binds the run's names for
+    // what follows (`let <A, B> = try ... in`).
+    auto emitArithRun(std::span<const Binding> run, const ExprPtr* result) -> std::string {
+        std::string names;
+        for (const auto& b : run) {
+            names += (names.empty() ? "" : ", ") + erlVar(*b.name);
+        }
+        auto body = [&](ArithMode mode) {
+            const auto saved = arithMode;
+            arithMode = mode;
+            std::string text;
+            for (const auto& b : run) {
+                text += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
+            }
+            text += result ? emit(*result) : "<" + names + ">";
+            arithMode = saved;
+            return text;
+        };
+        const auto bare = body(ArithMode::Bare);
+        const auto checked = body(ArithMode::Checked);
+        if (result) {
+            return tryHandling(
+                bare, "'error', 'badarith'", "'true'", [&](const std::string&) { return checked; });
+        }
+        std::string values;
+        for (size_t k = 0; k < run.size(); k++) {
+            values += (k ? ", " : "") + uniq("_Run");
+        }
+        const auto cls = uniq("_Cls"), rsn = uniq("_Rsn"), trc = uniq("_Trc"), c = uniq("_C"),
+                   r = uniq("_R"), raised = uniq("_Raised");
+        // Every arm answers as many values as the run binds: the raise never
+        // returns, but erlc counts what each arm would.
+        std::string reraised;
+        for (size_t k = 0; k < run.size(); k++) {
+            reraised += (k ? ", " : "") + raised;
+        }
+        return "let <" + names + "> =\n  try\n    " + bare + "\n  of <" + values + "> -> <" +
+               values + ">\n  catch <" + cls + ", " + rsn + ", " + trc + "> ->\n    case <" + cls +
+               ", " + rsn + "> of\n      <'error', 'badarith'> when 'true' ->\n        " + checked +
+               "\n      <" + c + ", " + r + "> when 'true' ->\n        let <" + raised +
+               "> = primop 'raise'(" + trc + ", " + rsn + ") in <" + reraised + ">\n    end\nin\n";
     }
     auto caughtBif(
         const Intrinsic& in,
@@ -470,12 +608,14 @@ struct Emitter {
         const std::string& left,
         const std::string& right) -> std::string {
         const auto x = uniq("_Fl"), y = uniq("_Fr"), p = uniq("_Gl"), q = uniq("_Gr");
+        const auto op = arithMode == ArithMode::Bare
+                            ? "call 'erlang':'" + std::string(bif) + "'(" + x + ", " + y + ")"
+                            : caughtBif(in, bif, name, x, y);
         return "case <" + left + ", " + right + "> of\n  <" + x + ", " + y +
                "> when call 'erlang':'and'(call 'erlang':'is_float'(" + x +
-               "), call 'erlang':'is_float'(" + y + ")) ->\n    " + caughtBif(in, bif, name, x, y) +
-               "\n  <" + p + ", " + q + "> when 'true' ->\n    call 'kex_intrinsic_number':'" +
-               std::string(name) + "'(" + p + ", " + q + ", " + erlByteString(in.overflowSite) +
-               ")\nend";
+               "), call 'erlang':'is_float'(" + y + ")) ->\n    " + op + "\n  <" + p + ", " + q +
+               "> when 'true' ->\n    call 'kex_intrinsic_number':'" + std::string(name) + "'(" +
+               p + ", " + q + ", " + erlByteString(in.overflowSite) + ")\nend";
     }
 
     // One binary construction: a literal's bytes in place, every other piece
@@ -838,6 +978,9 @@ struct Emitter {
                     return n.module.empty() ? locatedCall(emitCall(n), n.faultSite)
                                             : locatedRemoteCall(n);
                 } else if constexpr (std::is_same_v<T, Let>) {
+                    if (auto chain = emitArithChain(n)) {
+                        return *chain;
+                    }
                     return "let <" + erlVar(n.name) + "> =\n    " + emit(n.value) + "\nin\n" +
                            emit(n.body);
                 } else if constexpr (std::is_same_v<T, Match>) {
