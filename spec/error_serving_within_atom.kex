@@ -1,0 +1,13 @@
+# kex: check-only
+#
+# `:infinity` is the one atom `within:` takes (kexhq/kex#794).
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot get -> Integer = @count
+end
+
+foul bad(server: Server<Counter>) = server.get(within: :forever)

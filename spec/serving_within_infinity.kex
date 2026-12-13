@@ -1,0 +1,16 @@
+# `within: :infinity` waits for a slot's answer however long it takes, as
+# KEXET-0437 says it may (kexhq/kex#794).
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot get -> Integer = @count
+end
+
+main do
+  let counter = Process.spawn(Counter { count: 12 })
+  IO.inspect(counter.get(within: :infinity))
+  IO.inspect(counter.get(within: 1000))
+end
