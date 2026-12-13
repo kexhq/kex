@@ -1125,6 +1125,31 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 }
                 return wrapLets(binds, std::move(call));
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the
+                // checker decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907).
+                // The arguments are evaluated in order, then that call is lowered
+                // with its names standing for them.
+                if (const auto* decidedCall = hir->letterReceiverCallOf(*e)) {
+                    const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+                    std::vector<Binding> binds;
+                    std::vector<std::string> vars;
+                    for (const auto& arg : n.args) {
+                        vars.push_back(fresh("Letter"));
+                        binds.push_back({vars.back(), lower(arg)});
+                    }
+                    if (n.block) {
+                        vars.push_back(fresh("Letter"));
+                        binds.push_back({vars.back(), lower(*n.block)});
+                    }
+                    auto saved = subst;
+                    subst[std::get<ast::Identifier>(decided.receiver->kind).name] = vars.front();
+                    for (std::size_t i = 0; i < decided.args.size(); ++i) {
+                        subst[std::get<ast::Identifier>(decided.args[i]->kind).name] = vars[i + 1];
+                    }
+                    auto call = lowerMethodCall(decided);
+                    subst = std::move(saved);
+                    return wrapLets(binds, std::move(call));
+                }
                 return lowerMethodCall(n);
             } else if constexpr (std::is_same_v<T, ast::UsingExpr>) {
                 // A bare `using M, as: Alias` statement (no `do`) reaches

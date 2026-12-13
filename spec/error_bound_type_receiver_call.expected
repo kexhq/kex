@@ -1,0 +1,4 @@
+spec/error_bound_type_receiver_call.kex:6:49: [KEXET-0001]: Error, type mismatch: expected T, got Integer
+  |
+6 | let wrong(T is Monoid => x: T) -> T = T.combine(1, x)
+  |                                                 ^

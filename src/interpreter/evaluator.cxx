@@ -3628,6 +3628,33 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     node.tag, {Value::list(std::move(parts)), Value::list(std::move(values))}, {},
                     expr.location);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the
+                // checker decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907),
+                // run with those names bound to the arguments, evaluated in order.
+                if (const auto* decided = m_programs.letterReceiverCallOf(expr)) {
+                    const auto& call = std::get<ast::MethodCall>(decided->kind);
+                    std::vector<ValuePtr> values;
+                    for (const auto& arg : node.args) {
+                        values.push_back(eval(*arg));
+                    }
+                    if (node.block) {
+                        values.push_back(eval(**node.block));
+                    }
+                    struct Restore {
+                        Evaluator& evaluator;
+                        std::shared_ptr<Environment> env;
+                        ~Restore() {
+                            evaluator.m_env = std::move(env);
+                        }
+                    } restore{*this, m_env};
+                    m_env = std::make_shared<Environment>(m_env);
+                    m_env->define(std::get<ast::Identifier>(call.receiver->kind).name, values[0]);
+                    for (std::size_t i = 0; i < call.args.size(); ++i) {
+                        m_env->define(
+                            std::get<ast::Identifier>(call.args[i]->kind).name, values[i + 1]);
+                    }
+                    return eval(*decided);
+                }
                 // `X.module` and `info.supports?(:f)` (#857, #856): what the
                 // checker knows of the module, judged against this walker's
                 // intrinsics. The receiver of `X.module` is a module path, no

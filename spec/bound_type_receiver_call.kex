@@ -1,0 +1,37 @@
+# A requirement that takes a receiver, called through a bounded type variable
+# (kexhq/kex#907): `T.combine(a, b)` is `a.combine(b)`, resolved through the
+# implementation of the type T stands for, as `Integer.combine(1, 2)` is for
+# a named type. A trailing block is the last argument: `M.into(m) { ... }` is
+# `m.into { ... }`. The arguments are evaluated in order.
+
+record Purse do
+  coins : Integer
+end
+
+make Purse, implement: Monoid do
+  let identity -> Purse = Purse { coins: 0 }
+  let combine(other: Purse) -> Purse = Purse { coins: @coins + other.coins }
+end
+
+let total(T is Monoid => xs: [T]) -> T = xs.reduce(T.identity) { |a, b| T.combine(a, b) }
+
+let bumped(M is Monad => m: M<Integer>) -> M<Integer> = M.into(m, { |x| M.wrap(x + 1) })
+
+let bumpedBlock(M is Monad => m: M<Integer>) -> M<Integer> = M.into(m) { |x| M.wrap(x * 10) }
+
+foul traced(label: String, value: T) -> T do
+  IO.printLine(label)
+  value
+end
+
+foul ordered(T is Monoid => a: T, b: T) -> T = T.combine(traced("left", a), traced("right", b))
+
+main do
+  IO.printLine("${total([1, 2, 3])} ${total(["a", "b"])}")
+  IO.printLine(total([Purse { coins: 2 }, Purse { coins: 5 }]).coins)
+  IO.printLine(Integer.combine(1, 2))
+  IO.printLine(bumped(Just(1)))
+  IO.printLine(bumped([1, 2]))
+  IO.printLine(bumpedBlock([1, 2]))
+  IO.printLine(ordered("x", "y"))
+end

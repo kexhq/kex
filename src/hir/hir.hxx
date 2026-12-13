@@ -140,6 +140,9 @@ public:
     // The call a bare method capture stands for, as the checker decided it
     // (`~digit?` is `__capture.digit?`), or null.
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    // The call `T.combine(a, b)` through a type variable stands for, as the
+    // checker decided it (`__letterSelf.combine(__letterArg1)`), or null.
+    auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
     // What an operator lifting a plain number into a `Numeric` type stands for
     // (`__liftRight.fromNumber(__liftLeft) - __liftRight`), or null.
     auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
@@ -313,6 +316,7 @@ public:
     // The call a method or requirement capture stands for, as the checker
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
     auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;

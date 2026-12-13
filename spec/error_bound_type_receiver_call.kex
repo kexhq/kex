@@ -1,0 +1,10 @@
+# kex: check-only
+# `T.combine(a, b)` goes through the implementation of the type T stands for,
+# so its receiver must be a T: an Integer there would dispatch on Integer's
+# instead (kexhq/kex#907).
+
+let wrong(T is Monoid => x: T) -> T = T.combine(1, x)
+
+main do
+  IO.printLine(wrong(2))
+end

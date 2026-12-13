@@ -97,6 +97,7 @@ auto TypeChecker::check(
     m_resolvedCalls.clear();
     m_captureCalls.clear();
     m_ownerCaptureCalls.clear();
+    m_letterReceiverCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
     m_calledModules.clear();
@@ -12125,7 +12126,10 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
             continue;
         }
         for (const auto& required : trait->requiredMethods) {
-            if (required.name != call.method || required.params.size() != call.args.size()) {
+            // A requirement that writes its receiver (`into : F<A> -> ...`) is
+            // called on a value, never on the type (letterReceiverCall).
+            if (required.name != call.method || required.params.size() != call.args.size() ||
+                implicitReceivers(required) == 0) {
                 continue;
             }
             // The requirement's `This` is the variable itself: `identity :> This`
@@ -12149,6 +12153,109 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
         }
     }
     return nullptr;
+}
+
+auto TypeChecker::letterReceiverCall(
+    const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter) -> TypePtr {
+    // The values passed, the receiver first and a trailing block last:
+    // `M.into(m) { |x| ... }` is `m.into { |x| ... }`.
+    std::vector<const ast::Expr*> values;
+    for (const auto& arg : call.args) {
+        values.push_back(arg.get());
+    }
+    if (call.block) {
+        values.push_back(call.block->get());
+    }
+    if (values.empty() || std::find(values.begin(), values.end(), nullptr) != values.end() ||
+        !call.namedArgs.empty() || call.mutating) {
+        return nullptr;
+    }
+    // The bound traits' requirement that takes a receiver and the rest of the
+    // arguments: `combine :> This -> This` for `T.combine(a, b)`.
+    const auto placeholder = resolve(letter);
+    std::vector<std::string> traits;
+    if (const auto* bound = std::get_if<ConstrainedType>(&placeholder->kind)) {
+        traits.push_back(bound->traitName);
+    } else if (const auto* both = std::get_if<IntersectionType>(&placeholder->kind)) {
+        for (const auto& member : both->members) {
+            if (const auto* bound = std::get_if<ConstrainedType>(&resolve(member)->kind)) {
+                traits.push_back(bound->traitName);
+            }
+        }
+    }
+    const bool required = std::any_of(traits.begin(), traits.end(), [&](const std::string& name) {
+        const auto* trait = m_traits.get(name);
+        return trait && std::any_of(
+                            trait->requiredMethods.begin(), trait->requiredMethods.end(),
+                            [&](const Signature& r) {
+                                return r.name == call.method &&
+                                       requirementArity(r) == values.size();
+                            });
+    });
+    if (!required) {
+        return nullptr;
+    }
+    std::vector<TypePtr> argTypes;
+    for (const auto* value : values) {
+        argTypes.push_back(inferExpr(*value));
+    }
+    // The receiver is a value of the letter's type, whose implementation the
+    // call goes through: `T.combine(1, 2)` would dispatch on the Integer.
+    if (std::holds_alternative<TypeVar>(resolve(argTypes.front())->kind)) {
+        unify(argTypes.front(), letter);
+    }
+    // A T, or for a trait over constructors an M applied (`m: M<Integer>`).
+    const auto receiver = resolve(argTypes.front());
+    const auto* applied = std::get_if<TypeApp>(&receiver->kind);
+    if (!typesEqual(receiver, placeholder) &&
+        !(applied && typesEqual(resolve(applied->head), placeholder))) {
+        typeMismatch(values.front()->location, placeholder, resolve(argTypes.front()));
+        return Type::unknown();
+    }
+    constexpr const char* kSelf = "__letterSelf";
+    constexpr const char* kArgument = "__letterArg";
+    const auto name = [&](const ast::Expr& at, std::string written) {
+        auto identifier = std::make_unique<ast::Expr>();
+        identifier->location = at.location;
+        identifier->kind = ast::Identifier{std::move(written)};
+        return identifier;
+    };
+    ast::MethodCall method;
+    method.receiver = name(*values.front(), kSelf);
+    method.method = call.method;
+    method.parenthesized = true;
+    for (std::size_t i = 1; i < values.size(); ++i) {
+        method.args.push_back(name(*values[i], kArgument + std::to_string(i)));
+    }
+    auto decided = std::make_unique<ast::Expr>();
+    decided->location = expr.location;
+    decided->kind = std::move(method);
+    // Checked aside, as a capture's call is (decideCaptureAsOwnerCall), its
+    // errors then reported as the call's own.
+    std::vector<Diagnostic> aside;
+    auto* reported = m_diagnostics;
+    m_diagnostics = &aside;
+    pushScope();
+    defineVar(kSelf, argTypes.front());
+    for (std::size_t i = 1; i < argTypes.size(); ++i) {
+        defineVar(kArgument + std::to_string(i), argTypes[i]);
+    }
+    const auto result = inferExpr(*decided);
+    popScope();
+    m_diagnostics = reported;
+    const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
+        return diagnostic.level == Diagnostic::Level::Error;
+    });
+    if (!clean) {
+        for (auto& diagnostic : aside) {
+            m_diagnostics->push_back(std::move(diagnostic));
+        }
+        m_letterReceiverCallNodes.push_back(std::move(decided));
+        return Type::unknown();
+    }
+    m_letterReceiverCalls[&expr] = decided.get();
+    m_letterReceiverCallNodes.push_back(std::move(decided));
+    return result;
 }
 
 } // namespace kex::semantic
@@ -12785,6 +12892,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_referencedConstants, nodes);
     forget(m_floatLiterals, nodes);
     forget(m_typeVariableReceivers, nodes);
+    forget(m_letterReceiverCalls, nodes);
     forget(m_typeArguments, nodes);
     forget(m_importedTypeBindings, nodes);
     forget(m_successWrappers, nodes);
