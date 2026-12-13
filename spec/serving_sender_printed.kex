@@ -1,0 +1,21 @@
+# A slot's `sender` prints as `Sender { pid: ..., ref: ... }` on both
+# backends; on BEAM printing it crashed the server (kexhq/kex#1019).
+
+record Probe do
+  count : Integer = 0
+end
+
+serving Probe do
+  foul slot go -> Reply<Integer> do
+    let shown = "${sender}"
+    IO.printLine(shown.startsWith?("Sender { pid: #Process<"))
+    IO.printLine(shown.contains?(", ref: "))
+    sender.reply(1)
+    Deferred
+  end
+end
+
+main do
+  let probe = Process.spawn(Probe {})
+  IO.printLine(probe.go(within: 1000).or(0))
+end

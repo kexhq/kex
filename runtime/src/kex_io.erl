@@ -590,6 +590,12 @@ inspect_string(X) when is_binary(X) ->
     ?GREEN ++ "\"" ++ escape_literal(unicode:characters_to_list(X), $") ++ "\"" ++ ?RESET;
 %% `()`, the value a `Void` function answers, as the walker writes it; without
 %% this it reached the atom clause and showed as `:"Kex.Unit"`.
+%% A slot's `sender` holds gen_server's reply tag, an improper `[alias | Ref]`
+%% list on OTP 24+ that the list clause below cannot walk: printing one
+%% crashed the server (kexhq/kex#1019). Shown as the walker shows it.
+inspect_string({'Sender', Pid, Tag}) when is_pid(Pid) ->
+    "Sender { pid: " ++ ?GRAY ++ "#Process" ++ pid_to_list(Pid) ++ ?RESET ++
+        ", ref: " ++ ?GRAY ++ ref_text(Tag) ++ ?RESET ++ " }";
 inspect_string('Kex.Unit') -> ?GRAY ++ "()" ++ ?RESET;
 inspect_string(X) when is_integer(X) -> ?YELL ++ integer_to_list(X) ++ ?RESET;
 inspect_string(true) -> ?YELL ++ "true" ++ ?RESET;
@@ -753,6 +759,7 @@ value_type_name(X) when is_integer(X) -> "Integer";
 value_type_name(X) when is_float(X) -> "Float";
 value_type_name(true) -> "Bool";
 value_type_name(false) -> "Bool";
+value_type_name({'Sender', Pid, _Tag}) when is_pid(Pid) -> "Sender";
 value_type_name({'Range', _, _}) -> "Range";
 value_type_name({'Range', _, _, _}) -> "Range";
 value_type_name({'Char', _}) -> "Char";
@@ -1000,3 +1007,9 @@ escape_literal([C | T], Q, Acc) when C < 16#20; C =:= 16#7F ->
     Hex = string:right(integer_to_list(C, 16), 2, $0),
     escape_literal(T, Q, lists:reverse("\\x" ++ Hex) ++ Acc);
 escape_literal([C | T], Q, Acc) -> escape_literal(T, Q, [C | Acc]).
+
+%% The reference in a sender's tag: `[alias | Ref]` on OTP 24+, else the bare
+%% reference.
+ref_text([_ | Ref]) when is_reference(Ref) -> ref_to_list(Ref);
+ref_text(Ref) when is_reference(Ref) -> ref_to_list(Ref);
+ref_text(Other) -> lists:flatten(io_lib:format("~p", [Other])).
