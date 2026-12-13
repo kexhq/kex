@@ -304,6 +304,29 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // What the operator is, the checker decided (decideOperators):
                 // the left type's own overload, dispatch on a value whose type is
                 // known only when it runs, or the built-in operator.
+                // A plain number lifted into a `Numeric` type (`2 - z`, kexhq/kex#894):
+                // the operands taken left first, then what the checker decided the
+                // operator stands for, `__liftRight.fromNumber(__liftLeft) - __liftRight`.
+                const auto* lifted = hir->liftedOperatorOf(*e);
+                if (lifted && hir->targetOf(std::get<ast::BinaryOp>(lifted->kind)).kind !=
+                                  hir::TargetKind::Operator) {
+                    lifted = nullptr;
+                }
+                if (lifted) {
+                    std::vector<Binding> binds;
+                    const auto left = fresh("Lift");
+                    binds.push_back({left, lower(n.left)});
+                    const auto right = fresh("Lift");
+                    binds.push_back({right, lower(n.right)});
+                    auto saved = subst;
+                    subst["__liftLeft"] = left;
+                    subst["__liftRight"] = right;
+                    // Two values of the type: its own operator, as decided.
+                    const auto& applied = std::get<ast::BinaryOp>(lifted->kind);
+                    auto body = lowerDecidedOperator(applied, hir->targetOf(applied));
+                    subst = std::move(saved);
+                    return wrapLets(binds, std::move(body));
+                }
                 const auto& decision = hir->targetOf(n);
                 if (decision.kind == hir::TargetKind::Operator) {
                     return lowerDecidedOperator(n, decision);

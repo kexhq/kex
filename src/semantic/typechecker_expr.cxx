@@ -1678,6 +1678,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 operatorName, {rightType, leftType}, expr.location,
                                 /*isMethodCall=*/true);
                         }
+                        // A plain number meeting a `Numeric` type is lifted into it:
+                        // `2 - z` is `z.fromNumber(2) - z` (kexhq/kex#894).
+                        if (auto lifted = liftedOperator(expr, node.op, leftType, rightType)) {
+                            return lifted;
+                        }
                         // `!=` with no overload of its own negates an overloaded
                         // `==`, which is only possible when that `==` answers a
                         // Bool (kexhq/kex#486).
@@ -11745,6 +11750,75 @@ auto TypeChecker::namesKnownType(const std::string& name) const -> bool {
 
 namespace kex::semantic {
 
+// A plain number on the left of an operator whose right operand's type is
+// `Numeric` (`2 - z`, `Math.E ^ w`): the number lifted into that type with
+// `fromNumber`, then the type's own operator, as one expression checked
+// aside, `__liftRight.fromNumber(__liftLeft) op __liftRight`. Its type, or
+// null when the operands are no such pair or the expression does not check.
+// A general rule: no type is named here (kexhq/kex#894).
+auto TypeChecker::liftedOperator(
+    const ast::Expr& expr, TokenType op, const TypePtr& leftType, const TypePtr& rightType)
+    -> TypePtr {
+    if (op != TokenType::Plus && op != TokenType::Minus && op != TokenType::Star &&
+        op != TokenType::Slash && op != TokenType::Caret) {
+        return nullptr;
+    }
+    const auto left = resolve(leftType);
+    const auto right = resolve(rightType);
+    if (!knownWhenChecked(left) || !knownWhenChecked(right) ||
+        std::holds_alternative<ConstrainedType>(right->kind) ||
+        !m_traits.satisfies(left, kex::names::kNumberTrait) ||
+        m_traits.satisfies(right, kex::names::kNumberTrait) ||
+        !m_traits.satisfies(right, kex::names::kNumericTrait)) {
+        return nullptr;
+    }
+    constexpr const char* kLeft = "__liftLeft";
+    constexpr const char* kRight = "__liftRight";
+    const auto name = [&](const char* written) {
+        auto identifier = std::make_unique<ast::Expr>();
+        identifier->location = expr.location;
+        identifier->kind = ast::Identifier{written};
+        return identifier;
+    };
+    ast::MethodCall lift;
+    lift.receiver = name(kRight);
+    lift.method = "fromNumber";
+    lift.args.push_back(name(kLeft));
+    lift.parenthesized = true;
+    auto lifted = std::make_unique<ast::Expr>();
+    lifted->location = expr.location;
+    lifted->kind = std::move(lift);
+    auto applied = std::make_unique<ast::Expr>();
+    applied->location = expr.location;
+    applied->kind = ast::BinaryOp{std::move(lifted), op, name(kRight)};
+    // Checked aside: what it would report is not the program's to hear, and
+    // an expression that does not check is simply no lift.
+    std::vector<Diagnostic> aside;
+    auto* reported = m_diagnostics;
+    m_diagnostics = &aside;
+    const auto unresolved = m_unresolvedMethods;
+    const auto unresolvedImports = m_unresolvedMethodImports;
+    pushScope();
+    defineVar(kLeft, left);
+    defineVar(kRight, right);
+    const auto result = inferExpr(*applied);
+    popScope();
+    m_diagnostics = reported;
+    m_unresolvedMethods = unresolved;
+    m_unresolvedMethodImports = unresolvedImports;
+    const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
+        return diagnostic.level == Diagnostic::Level::Error;
+    });
+    const auto* decided = applied.get();
+    // Kept either way: the checker's tables may point into it.
+    m_liftedOperatorNodes.push_back(std::move(applied));
+    if (!clean) {
+        return nullptr;
+    }
+    m_liftedOperators[&expr] = decided;
+    return resolve(result);
+}
+
 // The overload of `op` the right operand's type declares for the left
 // operand, when the left one's type has none taking the right: what a
 // commuting `+` or `*` applies to the two swapped (kexhq/kex#894). Only for
@@ -12098,6 +12172,11 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
         });
     };
     ast::forEachBodyExpr(program, [&](const ast::Expr& expr) { visit(visit, expr); });
+    // What a lifted operator stands for (`z.fromNumber(2) - z`) is decided as
+    // any operator is: the backends run it in the written one's place.
+    for (const auto& [_, lifted] : m_liftedOperators) {
+        visit(visit, *lifted);
+    }
 }
 
 } // namespace kex::semantic

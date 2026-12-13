@@ -1503,6 +1503,21 @@ private:
     // may apply to the operands swapped (`2 * z`, kexhq/kex#894).
     std::unordered_map<const ast::Expr*, std::vector<const ImportedFunction*>>
         m_swappedOperatorImports;
+    // A plain number meeting a `Numeric` type (`2 - z`), decided as the expression
+    // it stands for: `__liftRight.fromNumber(__liftLeft) - __liftRight`, the
+    // operands bound by those names (kexhq/kex#894). The checker's own nodes.
+    std::unordered_map<const ast::Expr*, const ast::Expr*> m_liftedOperators;
+    std::vector<std::unique_ptr<ast::Expr>> m_liftedOperatorNodes;
+    auto liftedOperator(
+        const ast::Expr& expr, TokenType op, const TypePtr& leftType, const TypePtr& rightType)
+        -> TypePtr;
+
+public:
+    auto liftedOperators() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+        return m_liftedOperators;
+    }
+
+private:
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;

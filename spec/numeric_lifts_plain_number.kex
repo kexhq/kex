@@ -1,0 +1,40 @@
+# A plain number on the left of an operator whose right operand is `Numeric`
+# is lifted into that type with `fromNumber`, then the type's own operator
+# applies (kexhq/kex#894). A rule for every `Numeric` type: Complex and a
+# program's own record go the same way. `Number` sits under `Numeric`, so a
+# function over `N is Numeric` takes an Integer too.
+
+using Complex
+
+record Cents do
+  amount : Integer
+end
+
+make Cents, implement: Numeric do
+  let fromNumber(n: Number) -> Cents = Cents { amount: n.to(Integer).or(0) * 100 }
+  let +(other: Cents) -> Cents = New { amount: @amount + other.amount }
+  let -(other: Cents) -> Cents = New { amount: @amount - other.amount }
+  let *(other: Cents) -> Cents = New { amount: @amount * other.amount }
+  let /(other: Cents) -> Cents = New { amount: @amount / other.amount }
+end
+
+let difference(N is Numeric => a: N, b: N) -> N = a - b
+
+foul traced(label: String, value: Integer) -> Integer do
+  IO.printLine(label)
+  value
+end
+
+main do
+  IO.printLine(2 - Complex.I)
+  IO.printLine(1 / Complex.I)
+  IO.printLine(Math.E ^ (Complex.I * Math.PI) + 1)
+  IO.printLine(Complex.fromNumber(3))
+  IO.printLine((5 - Cents { amount: 120 }).amount)
+  IO.printLine((3 * Cents { amount: 2 }).amount)
+  IO.printLine(difference(5, 3))
+  IO.printLine(difference(Complex.I, Complex.ONE))
+  IO.printLine(difference(Cents { amount: 900 }, Cents { amount: 400 }).amount)
+  # The operands are still taken left first.
+  IO.printLine(traced("left", 2) - Complex.from(traced("right", 1), 1))
+end

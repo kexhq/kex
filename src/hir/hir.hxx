@@ -140,6 +140,9 @@ public:
     // The call a bare method capture stands for, as the checker decided it
     // (`~digit?` is `__capture.digit?`), or null.
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    // What an operator lifting a plain number into a `Numeric` type stands for
+    // (`__liftRight.fromNumber(__liftLeft) - __liftRight`), or null.
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     // Whether the checker ran over this program and found no error, so that
     // it decided every call: lowering then reads each decision and makes none
     // of its own (kexhq/kex#667).
@@ -310,6 +313,7 @@ public:
     // The call a method or requirement capture stands for, as the checker
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
