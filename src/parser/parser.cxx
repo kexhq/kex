@@ -1434,6 +1434,7 @@ auto Parser::parseParam() -> ast::Param {
     if (check(TokenType::Integer) || check(TokenType::Float) || check(TokenType::String) ||
         check(TokenType::RawString) || check(TokenType::Char) || check(TokenType::True) ||
         check(TokenType::False) || check(TokenType::None) || check(TokenType::Atom) ||
+        (check(TokenType::Colon) && peekNext().type == TokenType::UpperIdent) ||
         (check(TokenType::Minus) &&
          (peekNext().type == TokenType::Integer || peekNext().type == TokenType::Float))) {
         param.pattern = parsePattern();
@@ -4592,6 +4593,16 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
         check(TokenType::RawString) || check(TokenType::Char) || check(TokenType::True) ||
         check(TokenType::False) || check(TokenType::None) || check(TokenType::Atom)) {
         pattern->kind = ast::LiteralPattern{advance()};
+        return complete(std::move(pattern));
+    }
+    // `:DOWN`: an uppercase atom is lexed as ':' + UpperIdent (see the
+    // expression form in parsePrimary), and is an atom here too, as in a
+    // monitor's `(:DOWN, ...)` message (kexhq/kex#885).
+    if (check(TokenType::Colon) && peekNext().type == TokenType::UpperIdent) {
+        advance();
+        auto atom = advance();
+        atom.type = TokenType::Atom;
+        pattern->kind = ast::LiteralPattern{std::move(atom)};
         return complete(std::move(pattern));
     }
 
