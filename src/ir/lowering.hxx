@@ -694,6 +694,8 @@ struct Lowering {
     void collectRecordBindings(const ast::RecordPattern& rp, std::vector<std::string>& names);
     auto wrapRecordPattern(const std::string& baseVar, const ast::RecordPattern& rp, ExprPtr body)
         -> ExprPtr;
+    // The test a function head puts in its guard for `rp`'s refutable fields.
+    auto recordFieldTest(const ast::RecordPattern& rp, const Expr& base) -> ExprPtr;
     auto anonymousRecordCandidates(const ast::RecordPattern& rp) -> std::vector<std::string>;
     auto anonymousRecordTest(const std::string& subject, const ast::RecordPattern& rp) -> ExprPtr;
     auto anonymousFieldRead(

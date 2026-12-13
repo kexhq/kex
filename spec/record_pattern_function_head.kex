@@ -1,0 +1,50 @@
+# A function clause whose head matches a record with a literal (or another
+# refutable) field falls through to the next clause when the field does not
+# match, on both backends (kexhq/kex#883).
+
+record Hero do
+  name : String
+  level : Integer
+end
+
+record Party do
+  leader : Hero
+  size : Integer
+end
+
+record Pin do
+  at : (Integer, Integer)
+  note : String?
+end
+
+let rank(Hero { level: 1 }) = "novice"
+let rank(Hero { name: "boss", level }) = "boss at ${level}"
+let rank(_) = "veteran"
+
+let describe(Party { leader: Hero { level: 1 }, size }) = "new party of ${size}"
+let describe(Party { size: 1 }) = "alone"
+let describe(_) = "party"
+
+let place(Pin { at: (0, 0) }) = "origin"
+let place(Pin { at: (x, _), note: Just(text) }) = "${text} at ${x}"
+let place(Pin { at: (x, y) }) = "${x},${y}"
+
+main do
+  IO.inspect([
+    rank(Hero { name: "a", level: 1 }),
+    rank(Hero { name: "a", level: 9 }),
+    rank(Hero { name: "boss", level: 50 })
+  ])
+  let novice = Hero { name: "n", level: 1 }
+  let old = Hero { name: "o", level: 7 }
+  IO.inspect([
+    describe(Party { leader: novice, size: 3 }),
+    describe(Party { leader: old, size: 1 }),
+    describe(Party { leader: old, size: 4 })
+  ])
+  IO.inspect([
+    place(Pin { at: (0, 0), note: None }),
+    place(Pin { at: (2, 3), note: Just("home") }),
+    place(Pin { at: (2, 3), note: None })
+  ])
+end
