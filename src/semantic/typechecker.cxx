@@ -100,6 +100,8 @@ auto TypeChecker::check(
     m_letterReceiverCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
+    m_letterPlaceholders.clear();
+    m_pendingLetters.clear();
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
     m_threadedBlocks.clear();
@@ -1031,6 +1033,7 @@ auto TypeChecker::check(
     }
     decideOperators(program);
 
+    reportUninferredLetters();
     checkClauseCoverage();
     reportUnknownMethods();
     reportUnmetDemands();
@@ -8227,6 +8230,13 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 noteFloatLiteral(*result, effectiveReturnType);
             }
         }
+        // What the body leaves open is the written return type's, as a `let`
+        // annotation's (declaredBindingType): `let wrapped() -> Integer? =
+        // pure(7)` makes that call's `M` an Optional.
+        if (effectiveReturnType && clause.returnAnnotation &&
+            isFullyConcrete(resolve(effectiveReturnType)) && containsTypeVariable(bodyType)) {
+            unify(bodyType, effectiveReturnType, /*bindRight=*/false);
+        }
         // A result written as a type variable promises any type the caller
         // asks for: a body that answers one concrete type, which the
         // variable never became, breaks it (`let same(a: A) -> A = 1`,
@@ -12042,6 +12052,7 @@ auto TypeChecker::boundedPlaceholder(const ast::TypeExpr& node, const std::strin
     std::vector<TypePtr> bounds;
     for (const auto& trait : found->second) {
         bounds.push_back(Type::constrained(letter, trait));
+        m_letterPlaceholders.insert(bounds.back().get());
     }
     return bounds.size() == 1 ? bounds.front() : Type::intersection(std::move(bounds));
 }
@@ -13203,6 +13214,34 @@ auto senderSignature(
     }
     remote.result = Type::named(kex::names::kResultType, {answer, Type::named("MessageError")});
     return remote;
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+// Each call's letter only its result mentions (applyGenerics, checkCall): how
+// the result was used must have said what it is, and that must implement the
+// letter's bound. Left unknown, the backends would have nothing to pass for it.
+auto TypeChecker::reportUninferredLetters() -> void {
+    for (const auto& pending : m_pendingLetters) {
+        const auto type = resolve(pending.variable);
+        if (std::holds_alternative<TypeVar>(type->kind)) {
+            error(
+                diag::Code::UninferredTypeLetter, pending.location,
+                {{"letter", pending.letter}, {"name", pending.callee}});
+            continue;
+        }
+        if (!satisfiesTrait(type, pending.trait)) {
+            error(
+                diag::Code::InferredLetterUnmet, pending.location,
+                {{"letter", pending.letter},
+                 {"name", pending.callee},
+                 {"trait", pending.trait},
+                 {"type", typeToString(type)}});
+        }
+    }
+    m_pendingLetters.clear();
 }
 
 } // namespace kex::semantic
