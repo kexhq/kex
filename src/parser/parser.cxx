@@ -217,7 +217,10 @@ auto Parser::rejectReservedBindingName() -> void {
         return;
     }
     advance(); // let
-    rejectReservedName(diag::Code::ReservedWordAsFunctionName);
+    // `let match = 1` names a value, `let match(x)` a function (kexhq/kex#832).
+    rejectReservedName(
+        after == TokenType::Equals ? diag::Code::ReservedWordAsVariableName
+                                   : diag::Code::ReservedWordAsFunctionName);
 }
 
 // At `if` right after `return`: is this the if EXPRESSION (a returned value)
