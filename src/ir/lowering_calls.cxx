@@ -382,6 +382,17 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     // arity here, a type with `shown()` and `shown(suffix)` sent
     // `shown("!")` to the first, with the String as its receiver.
     else if (hir->targetOf(n).onThis && subst.count("this")) {
+        // A trailing defaulted parameter left out arrives as the sentinel,
+        // which the definition replaces with its default: `tick()` for
+        // `tick(by: Integer = 1)` (kexhq/kex#790).
+        if (const auto* signature = hir->selectedSignatureOf(n);
+            signature && signature->clause && !n.block) {
+            const auto& params = signature->clause->params;
+            for (size_t i = args.size(); i < params.size(); ++i) {
+                args.push_back(
+                    params[i].defaultValue ? defaultArgument() : lit(LitKind::None, "none"));
+            }
+        }
         args.insert(args.begin(), var(currentName("this")));
         ex->node = localCall(n.name, std::move(args));
     }
