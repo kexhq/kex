@@ -511,12 +511,16 @@ int main() {
             assertFalse(callsRemote(out, "'divide'"), out);
         });
 
-        it("tests an integer divisor for zero before div", []() {
+        it("divides inline only a small dividend by a nonzero divisor", []() {
             auto out = emit(
                 "let ratio(a: Integer, b: Integer) -> Integer = a / b\n"
                 "main do\n  ratio(4, 2)\nend\n");
-            assertTrue(callsRemote(out, "call 'erlang':'div'(A, B)"), out);
-            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'divide'(A, B, "), out);
+            assertTrue(callsRemote(out, "case <A, B> of"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'=<'(-576460752303423488, _Wc"), out);
+            assertTrue(callsRemote(out, ", 576460752303423487)"), out);
+            assertTrue(callsRemote(out, "call 'erlang':'div'(_Wc"), out);
+            // A zero divisor or a big dividend takes the runtime division.
+            assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'divide'(_Wc"), out);
         });
 
         it("divides a Float by an Integer with the BIF", []() {
