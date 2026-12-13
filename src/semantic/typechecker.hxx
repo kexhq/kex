@@ -953,6 +953,8 @@ private:
     // `==` or `!=` between an Optional (or a Result) and a settled plain
     // value, which is never equal: refused.
     auto checkNeverEqual(const TypePtr& lhs, const TypePtr& rhs, SourceLocation loc) -> void;
+    // Whether a value of `lhs` could equal one of `rhs` (checkNeverEqual).
+    auto mayEqual(const TypePtr& lhs, const TypePtr& rhs) const -> bool;
     // Whether `value` is an atom literal that `expected`, a set of atoms
     // (`:ok | :error`), does not admit (kexhq/kex#641).
     auto literalOutsideSet(const ast::Expr& value, const TypePtr& expected) const -> bool;

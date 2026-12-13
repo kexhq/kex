@@ -18,8 +18,7 @@ main do
 
   let letters = ['h', 'i']
   IO.printLine(letters)         # a list, so it displays as one
-  IO.printLine(letters == "hi") # false — a [Char] is not a String
-  IO.printLine("hi" == letters)
+  # `letters == "hi"` is a type error: a [Char] is never a String.
   IO.printLine(letters.join("") == "hi")   # convert, then compare
   IO.printLine("hi".chars == letters)      # and the other direction
 

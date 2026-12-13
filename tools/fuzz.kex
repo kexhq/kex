@@ -342,8 +342,7 @@ let genInterp(given: Ctx, depth: Integer) -> (String, Ctx) do
 end
 
 # Collection literals: two-element tuples of any scalar tags, non-empty
-# homogeneous lists, and single-entry maps with simple string keys. Mixed-type
-# == is valid (and agreed-upon), so comparisons need no tag plumbing.
+# homogeneous lists, and single-entry maps with simple string keys.
 let genElems(ctx: Ctx, tag, n: Integer, acc: String) -> (String, Ctx) do
   if n == 0
     return (acc, ctx)
@@ -362,19 +361,10 @@ let genListLit(ctx: Ctx, tag, count: Integer) -> (String, Ctx) do
   return ("[${elems}]", ctx2)
 end
 
-# Map keys stay simple — a fresh literal or a bare live binding. A
-# parenthesized key mangles the parse, so computed keys are out.
-let genMapKey(ctx: Ctx) -> (String, Ctx) do
-  # A plain binding only: a call there (`{ f(x): 1 }`) reads as a block.
-  let names = namesFor(ctx.env, :string).filter { |name| name.chars.all? { |c| c.alpha? || c.digit? } }
-  let (useVar, ctx2) = draw(ctx, 2)
-  if useVar == 0 && names.length > 0
-    let (i, ctx3) = draw(ctx2, names.length)
-    return (names.at(i).or("\"k\""), ctx3)
-  else
-    return genStringLit(ctx2)
-  end
-end
+# Map keys are string literals: a bare name there (`{ name: 1 }`) is the atom
+# `:name`, not the binding's value, so two maps compared could have keys of
+# unrelated types (kexhq/kex#1100). A parenthesized key mangles the parse.
+let genMapKey(ctx: Ctx) -> (String, Ctx) = genStringLit(ctx)
 
 let genMapEntries(ctx: Ctx, vtag, n: Integer, acc: String) -> (String, Ctx) do
   if n == 0
@@ -396,26 +386,37 @@ let genMapLit(ctx: Ctx, vtag, count: Integer) -> (String, Ctx) do
   return ("{ ${entries} }", ctx2)
 end
 
-let genCollLit(ctx: Ctx) -> (String, Ctx) do
+# The shape of a collection literal: its kind (0 a tuple, 1 a list, 2 a map)
+# and the tags of its parts. Two literals compared share one, since values of
+# unrelated types never compare (kexhq/kex#1100).
+let pickCollShape(ctx: Ctx) do
   let (kind, ctx2) = draw(ctx, 3)
+  let (first, ctx3) = pickType(ctx2)
+  let (second, ctx4) = pickType(ctx3)
+  return ((kind, first, second), ctx4)
+end
+
+let genCollOf(ctx: Ctx, shape) -> (String, Ctx) do
+  let (kind, first, second) = shape
   if kind == 0
-    let (t1, ctx3) = pickType(ctx2)
-    let (t2, ctx4) = pickType(ctx3)
-    let (a, ctx5) = genTyped(ctx4, t1, 1)
-    let (b, ctx6) = genTyped(ctx5, t2, 1)
-    return ("(${a}, ${b})", ctx6)
+    let (a, ctx2) = genTyped(ctx, first, 1)
+    let (b, ctx3) = genTyped(ctx2, second, 1)
+    return ("(${a}, ${b})", ctx3)
   else
     if kind == 1
-      let (tag, ctx7) = pickType(ctx2)
-      let (n, ctx8) = draw(ctx7, 3)
-      return genListLit(ctx8, tag, n + 1)
+      let (n, ctx4) = draw(ctx, 3)
+      return genListLit(ctx4, first, n + 1)
     else
       # Single-entry only: multi-entry maps print in backend-dependent order,
       # which is an oracle gap, not a backend bug the fuzzer can judge.
-      let (vtag, ctx9) = pickType(ctx2)
-      return genMapLit(ctx9, vtag, 1)
+      return genMapLit(ctx, first, 1)
     end
   end
+end
+
+let genCollLit(ctx: Ctx) -> (String, Ctx) do
+  let (shape, ctx2) = pickCollShape(ctx)
+  return genCollOf(ctx2, shape)
 end
 
 let atomFor(k: Integer) -> String do
@@ -440,14 +441,15 @@ let genAtomCmp(ctx: Ctx) -> (String, Ctx) do
 end
 
 let genCollCmp(ctx: Ctx) -> (String, Ctx) do
-  let (l, ctx2) = genCollLit(ctx)
+  let (shape, ctx1) = pickCollShape(ctx)
+  let (l, ctx2) = genCollOf(ctx1, shape)
   let (same, ctx3) = draw(ctx2, 2)
   let (op, ctx4) = draw(ctx3, 2)
   let symbol = if op == 0 then "==" else "!=" end
   if same == 0
     return ("(${l} ${symbol} ${l})", ctx4)
   else
-    let (m, ctx5) = genCollLit(ctx4)
+    let (m, ctx5) = genCollOf(ctx4, shape)
     return ("(${l} ${symbol} ${m})", ctx5)
   end
 end

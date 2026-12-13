@@ -18,7 +18,7 @@ let c = "hello".at(1).try    # Char: 'e'
 c == 'e'                     # true (Char == Char)
 c == "e"                     # false — Char is not a String
 
-['h', 'i'] == "hi"           # false — a [Char] is not a String
+['h', 'i'] == "hi"           # type error: a [Char] is never a String
 "hi".chars                   # ['h', 'i'] — converts String -> [Char]
 ['h', 'i'].join("")          # "hi"       — converts [Char] -> String
 'a'.string                   # "a"        — converts Char   -> String
