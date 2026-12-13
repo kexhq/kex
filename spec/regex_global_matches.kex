@@ -1,0 +1,40 @@
+# Scan, replace and split across their edge cases: an empty match steps one
+# character on (never PCRE's retry at the same place, so `x*|b` on "b" is two
+# empty matches), offsets count characters, and a (*CRLF) pattern still walks.
+# The BEAM finds every match in one global run (#1103); this pins it to the walker.
+using Regex
+
+foul report(label: String, text: String, pattern: Regex) -> Void do
+  let found = text.scan(pattern).map { |m| "${m.offset}:${m.get(0).or("-")}" }.join(",")
+  let swapped = text.replace(pattern, "<>")
+  let marked = text.replace(pattern) { |m| "[${m.offset}]" }
+  let parts = text.split(pattern).join("|")
+  let two = text.split(pattern, 2).join("|")
+  IO.printLine("${label}: scan=${found} gsub=${swapped} fn=${marked} split=${parts} split2=${two}")
+end
+
+foul show(label: String, text: String, source: String) -> Void do
+  match Regex.regex(source) do
+    Ok(pattern) => report(label, text, pattern)
+    Error(_)    => IO.printLine("${label}: bad pattern")
+  end
+end
+
+main do
+  show("retry", "b", "x*|b")
+  show("retry2", "abab", "x*|ab")
+  show("empty", "héllo", "")
+  show("star", "baaac", "a*")
+  show("lookahead", "aaa", "(?=a)")
+  show("utf8", "naïve café ñ", "\\w+")
+  show("utf8 empty", "日本語", "x*")
+  show("utf8 retry", "日本", "x*|本")
+  show("anchors", "ab\ncd", "(?m)^")
+  show("crlf verb", "a\r\nb", "(*CRLF)(?m)$")
+  show("named", "k=v, a=b", "(?<key>\\w)=(?<val>\\w)")
+  show("groups split", "1-2_3", "([-_])")
+  show("none", "abc", "z")
+  show("whole", "abc", "abc")
+  show("end empty", "ab", "$")
+  show("boundary", "hi there", "\\b")
+end
