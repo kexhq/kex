@@ -54,6 +54,9 @@ struct Target {
     // A `serving` slot called on its running server: a message, where a
     // function of `make Server<X>` is an ordinary call.
     bool servingSlot = false;
+    // An Operator of the right operand's type, applied to the operands swapped
+    // (`2 * z` as `z * 2`): the operands are still evaluated left first.
+    bool swapped = false;
 };
 
 // The checker's answers a Program reads besides its call targets: borrowed

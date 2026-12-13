@@ -1499,6 +1499,10 @@ private:
         const ast::Expr*,
         std::unordered_map<std::string, std::vector<const ImportedFunction*>>>
         m_operatorImports;
+    // The same, through the right operand: for a `+` or `*` its type's overload
+    // may apply to the operands swapped (`2 * z`, kexhq/kex#894).
+    std::unordered_map<const ast::Expr*, std::vector<const ImportedFunction*>>
+        m_swappedOperatorImports;
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
@@ -1888,6 +1892,11 @@ private:
         const TypePtr& left,
         const std::string& op,
         const std::vector<const ImportedFunction*>& imported) -> std::vector<OperatorOverload>;
+    auto swappedOperatorOverload(
+        const std::string& op,
+        const TypePtr& leftType,
+        const TypePtr& rightType,
+        const std::vector<const ImportedFunction*>& imports) -> std::optional<OperatorOverload>;
     // Decides every binary operator of `program` once its operands are typed
     // (m_decidedCalls): the left type's own overload (Operator, naming the
     // implementation and, for an imported one, its backend function), dispatch
