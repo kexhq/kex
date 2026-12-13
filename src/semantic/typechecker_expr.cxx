@@ -2928,7 +2928,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                     : inferExpr(*arg);
                     if (serverSlotCall && name == "within") {
                         auto resolved = resolve(type);
+                        // `:infinity` is written as a literal; its type is a plain
+                        // Atom, so the name is read from what was written
+                        // (kexhq/kex#794).
                         const bool infinity = [&] {
+                            if (const auto* written =
+                                    arg ? std::get_if<ast::AtomLiteral>(&arg->kind) : nullptr) {
+                                return written->name == "infinity";
+                            }
                             auto* atom = std::get_if<PrimitiveType>(&resolved->kind);
                             return atom && atom->kind == PrimitiveType::Atom &&
                                    atom->literal == "infinity";

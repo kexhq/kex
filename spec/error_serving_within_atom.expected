@@ -1,0 +1,4 @@
+spec/error_serving_within_atom.kex:13:56: [KEXET-0437]: Error, `within:` expects a Duration, Integer milliseconds or :infinity, got Atom
+   |
+13 | foul bad(server: Server<Counter>) = server.get(within: :forever)
+   |                                                        ^^^^^^^^
