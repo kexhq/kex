@@ -544,6 +544,13 @@ inspect_real(X) when is_tuple(X) ->
               ++ " " ++ ?GRAY ++ ":" ++ ?RESET
               ++ " " ++ ?CYAN ++ "~ts" ++ ?RESET ++ "~n",
               [inspect_string(X), value_type_name(X)]), X;
+%% A Process has no structure to show: the walker's `#Process<n>`, with the
+%% pid's own numbers, and its type like every other result (kexhq/kex#744).
+inspect_real(X) when is_pid(X) ->
+    inspect_format("~ts"
+              ++ " " ++ ?GRAY ++ ":" ++ ?RESET
+              ++ " " ++ ?CYAN ++ "Process" ++ ?RESET ++ "~n",
+              [inspect_string(X)]), X;
 inspect_real(X) when is_map(X) ->
     inspect_format("~ts"
               ++ " " ++ ?GRAY ++ ":" ++ ?RESET
@@ -571,6 +578,10 @@ drop_until_m([_ | Rest]) -> drop_until_m(Rest).
 %% A Char renders as 'c' wherever it appears — on its own, inside a list, or
 %% nested in a Just. Without this clause it reached the generic tuple
 %% formatter and a [Char] printed as [(:Char, 104), (:Char, 105)].
+%% Opaque runtime values print as the walker prints them, not as the tuple or
+%% pid that implements them here (kexhq/kex#744).
+inspect_string({'Stream', F}) when is_function(F) -> ?GRAY ++ "<Stream>" ++ ?RESET;
+inspect_string(X) when is_pid(X) -> ?GRAY ++ "#Process" ++ pid_to_list(X) ++ ?RESET;
 inspect_string({'Char', C}) when is_integer(C) ->
     ?GREEN ++ "'" ++ escape_literal([C], $') ++ "'" ++ ?RESET;
 %% Escaped as a literal is written, so the text reads back as this String:
@@ -735,6 +746,8 @@ add_element_type(Name, Seen) ->
 
 type_base(Name) -> lists:takewhile(fun(C) -> C =/= $< end, Name).
 
+value_type_name({'Stream', F}) when is_function(F) -> "Stream";
+value_type_name(X) when is_pid(X) -> "Process";
 value_type_name(X) when is_binary(X) -> "String";
 value_type_name(X) when is_integer(X) -> "Integer";
 value_type_name(X) when is_float(X) -> "Float";
@@ -788,6 +801,8 @@ to_string_bin(X) -> unicode:characters_to_binary(to_string(X)).
 to_string_optional(X) -> {'Just', to_string_bin(X)}.
 
 %% Internal: convert any Kex value to a printable charlist.
+to_string({'Stream', F}) when is_function(F) -> "<Stream>";
+to_string(X) when is_pid(X) -> "#Process" ++ pid_to_list(X);
 to_string({'Range', {'Char', A}, {'Char', B}}) -> [$', A, $', $., $., $', B, $'];
 to_string({'Range', A, B}) -> to_string(A) ++ ".." ++ to_string(B);
 %% A stepped range shows as it is written: `(1..10).by(2)`.
