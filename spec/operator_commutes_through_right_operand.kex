@@ -1,0 +1,31 @@
+# `+` and `*` commute (kexhq/kex#894): when the left operand's type has no
+# overload taking the right one, `n op x` is `x op n`, through the overload the
+# right operand's type declares. A language rule for every type, not a case
+# for any one of them.
+
+using Complex
+
+record Money do
+  cents : Integer
+end
+
+make Money do
+  let *(factor: Integer) -> Money = New { cents: @cents * factor }
+  let +(extra: Integer) -> Money = New { cents: @cents + extra }
+end
+
+foul traced(label: String, value: Integer) -> Integer do
+  IO.printLine(label)
+  value
+end
+
+main do
+  IO.printLine(2 * Complex.I)
+  IO.printLine(2.5 * Complex.I)
+  IO.printLine(1 + Complex.I)
+  IO.printLine((3 * Money { cents: 50 }).cents)
+  IO.printLine((10 + Money { cents: 50 }).cents)
+  # The operands are still taken left first.
+  let swapped = traced("left", 2) * Complex.from(traced("right", 1), 0)
+  IO.printLine(swapped)
+end

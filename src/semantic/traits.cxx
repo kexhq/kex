@@ -238,6 +238,12 @@ auto TraitRegistry::satisfies(const TypePtr& type, const std::string& traitName)
                                                       ct->traitName == kex::names::kFloatType)) {
             return true;
         }
+        // Every Number is Numeric (kexhq/kex#894).
+        if (traitName == kex::names::kNumericTrait && (ct->traitName == kex::names::kNumberTrait ||
+                                                       ct->traitName == kex::names::kIntegerType ||
+                                                       ct->traitName == kex::names::kFloatType)) {
+            return true;
+        }
         return false;
     }
 
@@ -260,6 +266,12 @@ auto TraitRegistry::satisfies(const TypePtr& type, const std::string& traitName)
     if (traitName == kex::names::kNumberTrait || traitName == kex::names::kIntegerType ||
         traitName == kex::names::kFloatType) {
         return satisfiesStructurally(type, traitName);
+    }
+    // `Number` sits under `Numeric`: an Integer or a Float is Numeric with its
+    // operators built in, and needs no `fromNumber` of its own (kexhq/kex#894).
+    if (traitName == kex::names::kNumericTrait &&
+        satisfiesStructurally(type, kex::names::kNumberTrait)) {
+        return true;
     }
 
     // Compound types recurse into their component types for Equatable/

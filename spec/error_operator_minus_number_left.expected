@@ -1,0 +1,4 @@
+spec/error_operator_minus_number_left.kex:15:21: [KEXET-0415]: Error, `-` is not defined for Integer and Money
+   |
+15 |   IO.printLine((2 - Money { cents: 50 }).cents)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^

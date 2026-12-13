@@ -1,0 +1,54 @@
+# Numeric: the +Numeric+ trait for number-like types that contain the plain
+# numbers.
+#
+# A plain number on the left of an operator whose right operand is
+# +Numeric+ is lifted into that type with +fromNumber+, then the type's own
+# operator applies:
+#
+#   2 - Complex.I                        # => Complex.fromNumber(2) - Complex.I
+#   Math.E ^ (Complex.I * Math.PI) + 1   # => about 0+0i
+#
+# +Number+ (+Integer+ and +Float+) is +Numeric+ too, with the operators built
+# in: two plain numbers are never lifted.
+
+# Number-like types that contain the plain numbers, with arithmetic among
+# their own values.
+#
+# +Complex+ implements it. A plain number meeting one in +-+, +/+ or +^+ (or
+# in a +++ or +*+ the type declares only for its own values) is lifted with
+# +fromNumber+. A +++ or +*+ the type declares for a +Number+ applies with the
+# operands swapped, since both commute.
+trait Numeric do
+  # Returns +n+ as a value of this type.
+  #
+  # @param n [Number] the number to lift
+  # @return [This] the same number, as this type
+  #
+  # @example
+  #   Complex.fromNumber(2)   # => 2+0i
+  fromNumber : Number -> This
+
+  # Adds +other+ to this value.
+  #
+  # @param other [This] the value to add
+  # @return [This] the sum
+  + :> This -> This
+
+  # Subtracts +other+ from this value.
+  #
+  # @param other [This] the value to subtract
+  # @return [This] the difference
+  - :> This -> This
+
+  # Multiplies this value by +other+.
+  #
+  # @param other [This] the factor
+  # @return [This] the product
+  * :> This -> This
+
+  # Divides this value by +other+.
+  #
+  # @param other [This] the divisor
+  # @return [This] the quotient
+  / :> This -> This
+end
