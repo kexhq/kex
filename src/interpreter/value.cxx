@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <unordered_set>
 #include <optional>
 
 namespace kex::interpreter {
@@ -278,6 +279,7 @@ auto Value::boolean(bool v) -> ValuePtr {
 }
 
 auto Value::atom(std::string name) -> ValuePtr {
+    registerAtom(name);
     return std::make_shared<Value>(Value{AtomValue{std::move(name)}});
 }
 
@@ -383,6 +385,32 @@ auto registerRecordFieldOrder(const std::string& typeName, std::vector<std::stri
     auto& orders = recordFieldOrders();
     const std::lock_guard lock(orders.mutex);
     orders.byType[typeName] = std::move(fields);
+}
+
+namespace {
+
+struct AtomTable {
+    std::mutex mutex;
+    std::unordered_set<std::string> names;
+};
+
+auto atomTable() -> AtomTable& {
+    static AtomTable table;
+    return table;
+}
+
+} // namespace
+
+auto registerAtom(const std::string& name) -> void {
+    auto& table = atomTable();
+    const std::lock_guard lock(table.mutex);
+    table.names.insert(name);
+}
+
+auto atomExists(const std::string& name) -> bool {
+    auto& table = atomTable();
+    const std::lock_guard lock(table.mutex);
+    return table.names.contains(name);
 }
 
 auto recordFieldOrder(const RecordValue& record) -> std::vector<std::string> {

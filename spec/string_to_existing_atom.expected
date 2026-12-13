@@ -1,0 +1,5 @@
+None : Optional
+Just(:ready) : Optional<Atom>
+:freshmade : Atom
+Just(:freshmade) : Optional<Atom>
+:ready : Atom

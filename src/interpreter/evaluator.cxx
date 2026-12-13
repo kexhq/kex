@@ -40,6 +40,28 @@
 
 namespace kex::interpreter {
 
+namespace {
+
+// The atom literals `program` writes, into the atom table: on BEAM the atoms
+// of loaded code exist before it runs, so `"ready".to(Atom)` finds `:ready`
+// wherever it is written (kexhq/kex#797).
+auto registerWrittenAtoms(const ast::Program& program) -> void {
+    ast::forEachBodyExpr(program, [](const ast::Expr& body) {
+        ast::anyExpr(body, [](const ast::Expr& expr) {
+            if (const auto* atom = std::get_if<ast::AtomLiteral>(&expr.kind)) {
+                registerAtom(atom->name);
+            }
+            return false;
+        });
+    });
+}
+
+} // namespace
+
+} // namespace kex::interpreter
+
+namespace kex::interpreter {
+
 Evaluator::Evaluator() : Evaluator(&defaultPreludeInterfaces()) {}
 
 Evaluator::Evaluator(IntrinsicsOnly) : m_interfaces(nullptr) {
@@ -215,6 +237,7 @@ auto Evaluator::defineDual(const std::string& name, NativeFunc fn) -> void {
 }
 
 auto Evaluator::execute(const ast::Program& program) -> ValuePtr {
+    registerWrittenAtoms(program);
     for (const auto& item : program.items) {
         execTopLevel(item);
     }
@@ -1106,6 +1129,7 @@ auto Evaluator::loadPrelude() -> void {
         }
         return {prog, cachedPreludeCheck(*prog, files)};
     }();
+    registerWrittenAtoms(*prelude.program);
     // Read after the program's own: prelude functions run on what the
     // checker decided about them, as BEAM's prelude is lowered with it.
     m_programs.setBase(prelude.checked);
@@ -7379,11 +7403,12 @@ auto Evaluator::registerBuiltins() -> void {
                 return Value::none();
             }
 
-            // `"ok".to(Atom)`. The walker keeps no atom table, so every name
-            // already counts as an atom; the BEAM answers only for existing ones.
+            // `"ok".to(Atom)` finds an atom that already exists and never makes
+            // one, as on BEAM: `Atom.from` is the creating form (kexhq/kex#797).
             if (targetName == "Atom") {
                 if (auto* s = std::get_if<StringValue>(&val->data)) {
-                    return Value::just(Value::atom(s->value));
+                    return atomExists(s->value) ? Value::just(Value::atom(s->value))
+                                                : Value::none();
                 }
                 if (std::holds_alternative<AtomValue>(val->data)) {
                     return Value::just(val);

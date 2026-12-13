@@ -424,6 +424,12 @@ auto registerRecordFieldOrder(const std::string& typeName, std::vector<std::stri
 // then any others, sorted.
 auto recordFieldOrder(const RecordValue& record) -> std::vector<std::string>;
 
+// The walker's atom table: every atom it has made, and every atom literal of
+// the programs it loaded, as BEAM's table holds the atoms of loaded code.
+// `"text".to(Atom)` finds one here and never makes one (kexhq/kex#797).
+auto registerAtom(const std::string& name) -> void;
+auto atomExists(const std::string& name) -> bool;
+
 // How many elements an Integer or Char range enumerates, from its start
 // towards its end by its step.
 auto rangeLength(const RangeValue& range) -> int64_t;
