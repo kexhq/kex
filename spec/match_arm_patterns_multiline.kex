@@ -1,0 +1,27 @@
+# A match arm's comma-separated patterns may go on after a comma on the next
+# line, as a call's arguments do (kexhq/kex#804).
+
+type Tree = E | T(Bool, Tree, Integer, Tree)
+
+let rotated?(t: Tree) -> Bool do
+  match t do
+    T(false, T(true, T(true, _, _, _), _, _), _, _),
+    T(false, T(true, _, _, T(true, _, _, _)), _, _) => true
+    _ => false
+  end
+end
+
+let kind(n: Integer) -> String do
+  match n do
+    1,
+      2,
+      3 => "small"
+    _ => "large"
+  end
+end
+
+main do
+  let leaf = T(true, E, 1, E)
+  IO.inspect([rotated?(E), rotated?(T(false, T(true, leaf, 2, E), 3, E))])
+  IO.inspect([kind(2), kind(3), kind(9)])
+end
