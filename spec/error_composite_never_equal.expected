@@ -1,0 +1,63 @@
+[   0.0s]    Resolving spec/error_composite_never_equal.kex
+[   0.2s]     Checking 1 module
+spec/error_composite_never_equal.kex:14:23: [KEXET-0498]: Error, `[Integer]` and `Integer` are never equal: values of unrelated types
+   |
+14 |   IO.printLine([2] == 2)
+   |                ^^^^^^^^
+spec/error_composite_never_equal.kex:15:21: [KEXET-0498]: Error, `Integer` and `[Integer]` are never equal: values of unrelated types
+   |
+15 |   IO.printLine(2 == [2])
+   |                ^^^^^^^^
+spec/error_composite_never_equal.kex:16:23: [KEXET-0498]: Error, `[Integer]` and `Char` are never equal: values of unrelated types
+   |
+16 |   IO.printLine([2] == '2')
+   |                ^^^^^^^^^^
+spec/error_composite_never_equal.kex:17:23: [KEXET-0498]: Error, `String` and `[Integer]` are never equal: values of unrelated types
+   |
+17 |   IO.printLine("2" != [2])
+   |                ^^^^^^^^^^
+spec/error_composite_never_equal.kex:18:23: [KEXET-0498]: Error, `[Integer]` and `[String]` are never equal: values of unrelated types
+   |
+18 |   IO.printLine([2] == ["2"])
+   |                ^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:19:28: [KEXET-0498]: Error, `{String: Integer}` and `Integer` are never equal: values of unrelated types
+   |
+19 |   IO.printLine({"a": 1} == 1)
+   |                ^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:20:28: [KEXET-0498]: Error, `{String: Integer}` and `{Atom: Integer}` are never equal: values of unrelated types
+   |
+20 |   IO.printLine({"a": 1} == {a: 1})
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:21:23: [KEXET-0498]: Error, `[Integer]` and `(Integer, Atom)` are never equal: values of unrelated types
+   |
+21 |   IO.printLine([2] == (2, :a))
+   |                ^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:22:28: [KEXET-0498]: Error, `(Integer, String)` and `(Integer, Integer)` are never equal: values of unrelated types
+   |
+22 |   IO.printLine((1, "a") == (1, 2))
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:23:26: [KEXET-0498]: Error, `(Integer, Integer)` and `(Integer, Integer, Integer)` are never equal: values of unrelated types
+   |
+23 |   IO.printLine((1, 2) == (1, 2, 3))
+   |                ^^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:24:30: [KEXET-0498]: Error, `[Char]` and `String` are never equal: values of unrelated types
+   |
+24 |   IO.printLine(['h', 'i'] == "hi")
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:25:34: [KEXET-0498]: Error, `Point` and `Integer` are never equal: values of unrelated types
+   |
+25 |   IO.printLine(Point { x: 1 } == 1)
+   |                ^^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:26:34: [KEXET-0498]: Error, `Point` and `[Integer]` are never equal: values of unrelated types
+   |
+26 |   IO.printLine(Point { x: 1 } == [1])
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:27:27: [KEXET-0498]: Error, `Integer?` and `[Integer]` are never equal: values of unrelated types
+   |
+27 |   IO.printLine(Just(2) == [2])
+   |                ^^^^^^^^^^^^^^
+spec/error_composite_never_equal.kex:28:22: [KEXET-0498]: Error, `[Unknown]` and `Integer` are never equal: values of unrelated types
+   |
+28 |   IO.printLine([] == 2)
+   |                ^^^^^^^
+Aborted: 15 type errors. Fix them before compiling, or skip the check with --no-check.

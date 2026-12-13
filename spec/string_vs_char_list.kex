@@ -8,8 +8,7 @@ main do
 
   # --- conversion, both directions
   IO.printLine(cs)                      # a list, so it prints as one
-  IO.printLine(cs == s)                 # false — different types
-  IO.printLine(s == cs)
+  # `cs == s` is a type error: a [Char] is never a String
   IO.printLine(cs.join("") == s)        # [Char] -> String
   IO.printLine(s.chars == cs)           # String -> [Char]
 

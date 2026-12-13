@@ -1,0 +1,38 @@
+# kex: check-only
+# Values of unrelated types are never equal, for lists, maps, tuples and
+# records as much as for scalars: `[2] == 2` was accepted and always false
+# (kexhq/kex#1100). The parts are compared too, so `[2] == ["2"]` is refused,
+# while the numeric tower (`[1] == [1.0]`) and anything still open compare.
+
+record Point do
+  x: Integer
+end
+
+let same(a: A, b: A) -> Bool = a == b
+
+main do
+  IO.printLine([2] == 2)
+  IO.printLine(2 == [2])
+  IO.printLine([2] == '2')
+  IO.printLine("2" != [2])
+  IO.printLine([2] == ["2"])
+  IO.printLine({"a": 1} == 1)
+  IO.printLine({"a": 1} == {a: 1})
+  IO.printLine([2] == (2, :a))
+  IO.printLine((1, "a") == (1, 2))
+  IO.printLine((1, 2) == (1, 2, 3))
+  IO.printLine(['h', 'i'] == "hi")
+  IO.printLine(Point { x: 1 } == 1)
+  IO.printLine(Point { x: 1 } == [1])
+  IO.printLine(Just(2) == [2])
+  IO.printLine([] == 2)
+
+  IO.printLine([1] == [1.0])
+  IO.printLine((1, :a) == (1.0, :a))
+  IO.printLine([] == [1])
+  IO.printLine({"a": 1} == {"a": 1})
+  IO.printLine(Point { x: 1 } == Point { x: 1 })
+  IO.printLine([Just(1)] == [None])
+  IO.printLine("abc".at(1) == Just("b"))
+  IO.printLine(same([1], [1]))
+end

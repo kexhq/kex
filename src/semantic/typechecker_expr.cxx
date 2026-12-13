@@ -12486,32 +12486,6 @@ auto TypeChecker::unionOf(const TypePtr& a, const TypePtr& b) -> TypePtr {
 
 auto TypeChecker::checkNeverEqual(const TypePtr& lhs, const TypePtr& rhs, SourceLocation loc)
     -> void {
-    // Two primitives of different kinds are never equal: `1 == "1"` and
-    // `:kex == true` were accepted and always false (kexhq/kex#773). Integer
-    // and Float are one numeric tower (docs/language-spec.md §23.6), so
-    // `0 == 0.0` stays. So does a Char against a String: `c == "e"` is false
-    // by design, and spec/char_type.kex teaches it beside `letters == "hi"`
-    // (a `[Char]` and a String), which this rule does not reach.
-    const auto* leftPrimitive = std::get_if<PrimitiveType>(&lhs->kind);
-    const auto* rightPrimitive = std::get_if<PrimitiveType>(&rhs->kind);
-    const auto textual = [](const PrimitiveType* p) {
-        return p && (p->kind == PrimitiveType::Char || p->kind == PrimitiveType::String);
-    };
-    const auto number = [](const TypePtr& t) {
-        const auto* bound = std::get_if<ConstrainedType>(&t->kind);
-        return isNumericType(t) || (bound && primitiveNumberTrait(bound->traitName));
-    };
-    const auto scalar = [&](const TypePtr& t) {
-        return std::holds_alternative<PrimitiveType>(t->kind) || number(t);
-    };
-    if ((leftPrimitive || rightPrimitive) && scalar(lhs) && scalar(rhs) &&
-        !(number(lhs) && number(rhs)) && !(textual(leftPrimitive) && textual(rightPrimitive)) &&
-        !(leftPrimitive && rightPrimitive && leftPrimitive->kind == rightPrimitive->kind)) {
-        error(
-            diag::Code::UnrelatedNeverEqual, loc,
-            {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
-        return;
-    }
     const auto wrapper = [](const TypePtr& t) -> std::string {
         if (std::holds_alternative<OptionalType>(t->kind)) {
             return "Optional";
@@ -12530,15 +12504,142 @@ auto TypeChecker::checkNeverEqual(const TypePtr& lhs, const TypePtr& rhs, Source
                !std::holds_alternative<UnionType>(t->kind);
     };
     const auto left = wrapper(lhs), right = wrapper(rhs);
-    if (left.empty() == right.empty() || !settled(left.empty() ? lhs : rhs)) {
+    if (left.empty() != right.empty() && settled(left.empty() ? lhs : rhs)) {
+        // One side wraps a value the other is not: a hint to wrap or unwrap,
+        // unless what it wraps could not equal the other side either.
+        const auto& wrappedType = left.empty() ? rhs : lhs;
+        const auto& plain = left.empty() ? lhs : rhs;
+        const auto* optional = std::get_if<OptionalType>(&wrappedType->kind);
+        const auto* named = std::get_if<NamedType>(&wrappedType->kind);
+        const TypePtr inner = optional                            ? optional->inner
+                              : named && !named->typeArgs.empty() ? named->typeArgs.front()
+                                                                  : nullptr;
+        if (!inner || mayEqual(resolve(inner), plain)) {
+            const auto& wrapped = left.empty() ? right : left;
+            error(
+                diag::Code::WrappedNeverEqual, loc,
+                {{"left", typeToString(lhs)},
+                 {"right", typeToString(rhs)},
+                 {"constructor", wrapped == kex::names::kOptionalType ? "Just" : "Ok"}});
+            return;
+        }
+        error(
+            diag::Code::UnrelatedNeverEqual, loc,
+            {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
         return;
     }
-    const auto& wrapped = left.empty() ? right : left;
-    error(
-        diag::Code::WrappedNeverEqual, loc,
-        {{"left", typeToString(lhs)},
-         {"right", typeToString(rhs)},
-         {"constructor", wrapped == kex::names::kOptionalType ? "Just" : "Ok"}});
+    if (!mayEqual(lhs, rhs)) {
+        error(
+            diag::Code::UnrelatedNeverEqual, loc,
+            {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+    }
+}
+
+auto TypeChecker::mayEqual(const TypePtr& lhs, const TypePtr& rhs) const -> bool {
+    // Whether a value of `lhs` could equal one of `rhs` (kexhq/kex#773,
+    // kexhq/kex#1100). Anything open, a trait or a union a value of the other
+    // side could be, a function, and a type declaring its own `==` may; so
+    // may two scalars of the numeric tower (`0 == 0.0`) and a Char against a
+    // String (`c == "e"` is false by design). Otherwise the two must have the
+    // same shape, part by part: `[2] == 2`, `[1] == ["1"]` and a `[Char]`
+    // against a String never are.
+    const auto open = [&](const TypePtr& t) {
+        const auto* named = std::get_if<NamedType>(&t->kind);
+        const auto* bound = std::get_if<ConstrainedType>(&t->kind);
+        const auto* primitive = std::get_if<PrimitiveType>(&t->kind);
+        return std::holds_alternative<TypeVar>(t->kind) ||
+               std::holds_alternative<UnknownType>(t->kind) ||
+               std::holds_alternative<NeverType>(t->kind) ||
+               std::holds_alternative<UnionType>(t->kind) ||
+               std::holds_alternative<IntersectionType>(t->kind) ||
+               std::holds_alternative<FuncType>(t->kind) ||
+               std::holds_alternative<TypeApp>(t->kind) ||
+               (primitive && primitive->kind == PrimitiveType::Void) ||
+               (bound && !primitiveNumberTrait(bound->traitName)) ||
+               (named && isTrait(named->name)) || (named && declaresOperatorFor(t, "=="));
+    };
+    if (open(lhs) || open(rhs)) {
+        return true;
+    }
+    // An Optional against any other shape is the wrapper rule's to judge.
+    const auto optionalInner = [](const TypePtr& t) -> TypePtr {
+        if (const auto* optional = std::get_if<OptionalType>(&t->kind)) {
+            return optional->inner;
+        }
+        const auto* named = std::get_if<NamedType>(&t->kind);
+        return named && named->name == kex::names::kOptionalType && named->typeArgs.size() == 1
+                   ? named->typeArgs.front()
+                   : nullptr;
+    };
+    const auto leftInner = optionalInner(lhs), rightInner = optionalInner(rhs);
+    if (leftInner || rightInner) {
+        return !leftInner || !rightInner || mayEqual(resolve(leftInner), resolve(rightInner));
+    }
+    const auto number = [](const TypePtr& t) {
+        return isNumericType(t) || std::holds_alternative<ConstrainedType>(t->kind);
+    };
+    const auto* leftPrimitive = std::get_if<PrimitiveType>(&lhs->kind);
+    const auto* rightPrimitive = std::get_if<PrimitiveType>(&rhs->kind);
+    if (number(lhs) || number(rhs)) {
+        return number(lhs) && number(rhs);
+    }
+    if (leftPrimitive || rightPrimitive) {
+        const auto textual = [](const PrimitiveType* p) {
+            return p && (p->kind == PrimitiveType::Char || p->kind == PrimitiveType::String);
+        };
+        return leftPrimitive && rightPrimitive &&
+               (leftPrimitive->kind == rightPrimitive->kind ||
+                (textual(leftPrimitive) && textual(rightPrimitive)));
+    }
+    const auto part = [&](const TypePtr& a, const TypePtr& b) {
+        return !a || !b || mayEqual(resolve(a), resolve(b));
+    };
+    if (const auto* l = std::get_if<ListType>(&lhs->kind)) {
+        const auto* r = std::get_if<ListType>(&rhs->kind);
+        return r && part(l->element, r->element);
+    }
+    if (const auto* l = std::get_if<MapType>(&lhs->kind)) {
+        const auto* r = std::get_if<MapType>(&rhs->kind);
+        return r && part(l->key, r->key) && part(l->value, r->value);
+    }
+    if (const auto* l = std::get_if<TupleType>(&lhs->kind)) {
+        const auto* r = std::get_if<TupleType>(&rhs->kind);
+        if (!r || l->elements.size() != r->elements.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < l->elements.size(); ++i) {
+            if (!part(l->elements[i], r->elements[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (const auto* l = std::get_if<NamedType>(&lhs->kind)) {
+        const auto* r = std::get_if<NamedType>(&rhs->kind);
+        if (std::holds_alternative<RecordType>(rhs->kind)) {
+            return true;
+        }
+        if (!r) {
+            return false;
+        }
+        if (!sameNamedType(*l, *r)) {
+            return false;
+        }
+        if (l->typeArgs.size() != r->typeArgs.size()) {
+            return true;
+        }
+        for (std::size_t i = 0; i < l->typeArgs.size(); ++i) {
+            if (!part(l->typeArgs[i], r->typeArgs[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (std::holds_alternative<RecordType>(lhs->kind)) {
+        return std::holds_alternative<RecordType>(rhs->kind) ||
+               std::holds_alternative<NamedType>(rhs->kind);
+    }
+    return true;
 }
 
 } // namespace kex::semantic
