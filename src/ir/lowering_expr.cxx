@@ -1359,6 +1359,39 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
             }
         }
     }
+    // The checker decided the call the capture stands for: a method capture
+    // (`~digit?` as `__capture.digit?`, kexhq/kex#667; with more parameters
+    // `__capture.combine(__capture1)`), or a requirement with no receiver
+    // (`~Optional.wrap` as `Optional.wrap(__capture1)`, kexhq/kex#909). Lower
+    // that call, the fun's parameters standing for the names it binds,
+    // rather than one made up here that nothing decided.
+    if (!n.isOperator && n.argGroups.empty() && !subst.count(n.name)) {
+        if (const auto* decidedCall = hir->captureCallOf(e)) {
+            const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+            auto saved = subst;
+            Lambda lam;
+            const auto bind = [&](const ast::Expr& written) {
+                const auto& name = std::get<ast::Identifier>(written.kind).name;
+                const auto param = fresh("Sx");
+                subst[name] = param;
+                lam.params.push_back(param);
+            };
+            const auto* receiver = std::get_if<ast::Identifier>(&decided.receiver->kind);
+            if (receiver && receiver->name == "__capture") {
+                bind(*decided.receiver);
+            }
+            for (const auto& argument : decided.args) {
+                bind(*argument);
+            }
+            auto body = lowerMethodCall(decided);
+            subst = std::move(saved);
+            lam.body = std::move(body);
+            auto fun = std::make_unique<Expr>();
+            fun->node = std::move(lam);
+            return fun;
+        }
+    }
+
     // The module whose function the capture names, as the checker decided it
     // (`FunctionReference`): a bare `~name` inside a module is THAT module's
     // member, an imported one its module's, and `~Chat.show` names its module
@@ -1400,25 +1433,6 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // Emitting Call{name, 0} would be wrong; defer to the UFCS path, where
     // `String.upperCase(s)` and `s.upperCase` are the same call anyway.
     if (!n.isOperator && slots.empty() && arity < 0 && !qualifiedKnown) {
-        // The checker decided the call a method capture stands for
-        // (`~digit?` as `__capture.digit?`, kexhq/kex#667): lower that call,
-        // with its receiver the fun's parameter, rather than one made up here
-        // that nothing decided.
-        if (!subst.count(n.name)) {
-            if (const auto* decided = hir->captureCallOf(e)) {
-                const auto param = fresh("Sx");
-                auto saved = subst;
-                subst["__capture"] = param;
-                auto body = lowerMethodCall(*decided);
-                subst = std::move(saved);
-                Lambda lam;
-                lam.params = {param};
-                lam.body = std::move(body);
-                auto fun = std::make_unique<Expr>();
-                fun->node = std::move(lam);
-                return fun;
-            }
-        }
         return lowerNameAsUfcsFun(n.name, {});
     }
 

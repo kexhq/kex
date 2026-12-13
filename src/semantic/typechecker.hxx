@@ -316,8 +316,7 @@ public:
     // expected), decided as the call it stands for: `__capture.digit?` on
     // the expected parameter type, checked like any call so lowering reads
     // its target (kexhq/kex#667). The call is the checker's own.
-    auto captureCalls() const
-        -> const std::unordered_map<const ast::Expr*, const ast::MethodCall*>& {
+    auto captureCalls() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
         return m_captureCalls;
     }
     // What a `make` block's conformances are claimed for: the type name, or
@@ -1345,7 +1344,7 @@ private:
     // (`String`, a type parameter) asked it on every use.
     mutable std::unordered_map<std::string, std::vector<std::string>> m_recordSuffixes;
     std::unordered_map<const ast::MethodCall*, ResolvedCallTarget> m_resolvedCalls;
-    std::unordered_map<const ast::Expr*, const ast::MethodCall*> m_captureCalls;
+    std::unordered_map<const ast::Expr*, const ast::Expr*> m_captureCalls;
     std::vector<std::unique_ptr<ast::Expr>> m_captureCallNodes;
     // Method captures waiting for the end of the check, when the parameter
     // type they flowed into is as known as it will be: a generic function's
@@ -1357,8 +1356,22 @@ private:
         TypePtr receiver;
     };
     std::vector<PendingCaptureCall> m_pendingCaptureCalls;
+    // `extra`: the types of the arguments after the receiver, for a capture
+    // passed where a function of more than one parameter is expected
+    // (`reduce(0, ~Integer.combine)` is `__capture.combine(__capture1)`).
     auto decideCaptureAsCall(
-        const ast::Expr& value, const ast::CurryExpr& capture, const TypePtr& receiver) -> void;
+        const ast::Expr& value,
+        const ast::CurryExpr& capture,
+        const TypePtr& receiver,
+        const std::vector<TypePtr>& extra = {}) -> void;
+    // `~Optional.wrap`: a requirement with no receiver of its own, of a trait
+    // over constructors, captured on a type that implements it. Decided as
+    // the call `Optional.wrap(__capture1)`; answers the capture's type, or
+    // null when the capture is no such requirement.
+    auto decideCaptureAsOwnerCall(const ast::Expr& value, const ast::CurryExpr& capture) -> TypePtr;
+    auto constructorRequirementArity(const std::string& type, const std::string& method)
+        -> std::optional<std::size_t>;
+    std::unordered_set<const ast::Expr*> m_ownerCaptureCalls;
     // A call by name (`sqrt(x)`) that runs an imported function: its module.
     std::unordered_map<const ast::Expr*, std::string> m_calledModules;
     // `implement:` identities per make block, in written order — the

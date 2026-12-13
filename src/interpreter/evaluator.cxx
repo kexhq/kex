@@ -4796,6 +4796,50 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         "SlotMessage", {{"method", Value::string(node.name)},
                                         {"args", Value::list(std::move(slotArgs))}});
                 }
+                // `~Optional.wrap`: Monad's `wrap`, a requirement with no
+                // receiver, which no module binds. The checker decided the call
+                // it stands for, `Optional.wrap(__capture1)` (kexhq/kex#909):
+                // the capture is a function making that call.
+                if (const auto* decided =
+                        !node.isOperator && node.argGroups.empty() && !node.module.empty()
+                            ? m_programs.captureCallOf(expr)
+                            : nullptr) {
+                    const auto& call = std::get<ast::MethodCall>(decided->kind);
+                    const auto* receiver = std::get_if<ast::Identifier>(&call.receiver->kind);
+                    if (!receiver || receiver->name != "__capture") {
+                        std::vector<std::string> names;
+                        for (const auto& argument : call.args) {
+                            names.push_back(std::get<ast::Identifier>(argument->kind).name);
+                        }
+                        auto capturedEnv = m_env;
+                        auto capturedCapabilities = m_capabilityBindings;
+                        auto capturedModule = m_currentModule;
+                        auto function = std::make_shared<Value>();
+                        function->data = FunctionValue{
+                            "~" + node.module + "." + node.name,
+                            [this, decided, names, capturedEnv, capturedCapabilities,
+                             capturedModule](std::vector<ValuePtr> args) -> ValuePtr {
+                                CapabilityScope capabilityScope{
+                                    m_capabilityBindings, capturedCapabilities};
+                                struct Restore {
+                                    Evaluator& evaluator;
+                                    std::shared_ptr<Environment> env;
+                                    std::string module;
+                                    ~Restore() {
+                                        evaluator.m_env = std::move(env);
+                                        evaluator.m_currentModule = std::move(module);
+                                    }
+                                } restore{*this, m_env, m_currentModule};
+                                m_currentModule = capturedModule;
+                                m_env = std::make_shared<Environment>(capturedEnv);
+                                for (std::size_t i = 0; i < names.size() && i < args.size(); ++i) {
+                                    m_env->define(names[i], args[i]);
+                                }
+                                return eval(*decided);
+                            }};
+                        return function;
+                    }
+                }
                 struct Slot {
                     bool isOpen;
                     ValuePtr value;

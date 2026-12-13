@@ -96,6 +96,7 @@ auto TypeChecker::check(
     m_functionSignatures.clear();
     m_resolvedCalls.clear();
     m_captureCalls.clear();
+    m_ownerCaptureCalls.clear();
     m_pendingCaptureCalls.clear();
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
@@ -12691,6 +12692,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_scopeNames, nodes);
     forget(m_namespaceRoots, nodes);
     forget(m_captureCalls, nodes);
+    forget(m_ownerCaptureCalls, nodes);
     forget(m_calledModules, nodes);
     forget(m_selectedCallSignatures, nodes);
     forget(m_captureSignatures, nodes);
