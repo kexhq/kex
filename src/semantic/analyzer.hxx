@@ -281,6 +281,9 @@ public:
         -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
         return m_checker.letterReceiverCalls();
     }
+    auto liftedOperators() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+        return m_checker.liftedOperators();
+    }
     auto selectedCallSignatures() const -> const std::unordered_map<const ast::Expr*, Signature>& {
         return m_checker.selectedCallSignatures();
     }

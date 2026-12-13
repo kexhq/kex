@@ -304,6 +304,29 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // What the operator is, the checker decided (decideOperators):
                 // the left type's own overload, dispatch on a value whose type is
                 // known only when it runs, or the built-in operator.
+                // A plain number lifted into a `Numeric` type (`2 - z`, kexhq/kex#894):
+                // the operands taken left first, then what the checker decided the
+                // operator stands for, `__liftRight.fromNumber(__liftLeft) - __liftRight`.
+                const auto* lifted = hir->liftedOperatorOf(*e);
+                if (lifted && hir->targetOf(std::get<ast::BinaryOp>(lifted->kind)).kind !=
+                                  hir::TargetKind::Operator) {
+                    lifted = nullptr;
+                }
+                if (lifted) {
+                    std::vector<Binding> binds;
+                    const auto left = fresh("Lift");
+                    binds.push_back({left, lower(n.left)});
+                    const auto right = fresh("Lift");
+                    binds.push_back({right, lower(n.right)});
+                    auto saved = subst;
+                    subst["__liftLeft"] = left;
+                    subst["__liftRight"] = right;
+                    // Two values of the type: its own operator, as decided.
+                    const auto& applied = std::get<ast::BinaryOp>(lifted->kind);
+                    auto body = lowerDecidedOperator(applied, hir->targetOf(applied));
+                    subst = std::move(saved);
+                    return wrapLets(binds, std::move(body));
+                }
                 const auto& decision = hir->targetOf(n);
                 if (decision.kind == hir::TargetKind::Operator) {
                     return lowerDecidedOperator(n, decision);
@@ -1931,6 +1954,11 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
     std::vector<ExprPtr> args;
     args.push_back(atomize(n.left, binds));
     args.push_back(atomize(n.right, binds));
+    // `2 * z` as `z * 2` (kexhq/kex#894): the operands were taken left first,
+    // and go to the right type's overload swapped.
+    if (decision.swapped) {
+        std::swap(args[0], args[1]);
+    }
     auto call = std::make_unique<Expr>();
     // An imported implementation, as the checker named it; this unit's own
     // under the name it is emitted by: an erased distinct type's per-type

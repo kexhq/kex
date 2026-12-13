@@ -54,6 +54,9 @@ struct Target {
     // A `serving` slot called on its running server: a message, where a
     // function of `make Server<X>` is an ordinary call.
     bool servingSlot = false;
+    // An Operator of the right operand's type, applied to the operands swapped
+    // (`2 * z` as `z * 2`): the operands are still evaluated left first.
+    bool swapped = false;
 };
 
 // The checker's answers a Program reads besides its call targets: borrowed
@@ -140,6 +143,9 @@ public:
     // The call `T.combine(a, b)` through a type variable stands for, as the
     // checker decided it (`__letterSelf.combine(__letterArg1)`), or null.
     auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
+    // What an operator lifting a plain number into a `Numeric` type stands for
+    // (`__liftRight.fromNumber(__liftLeft) - __liftRight`), or null.
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     // Whether the checker ran over this program and found no error, so that
     // it decided every call: lowering then reads each decision and makes none
     // of its own (kexhq/kex#667).
@@ -311,6 +317,7 @@ public:
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const

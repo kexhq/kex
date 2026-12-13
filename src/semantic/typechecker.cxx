@@ -98,6 +98,7 @@ auto TypeChecker::check(
     m_captureCalls.clear();
     m_ownerCaptureCalls.clear();
     m_letterReceiverCalls.clear();
+    m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
@@ -7555,6 +7556,31 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 requirement = required;
             }
         }
+        // An overload beside the one implementing the requirement is the type's
+        // own: Complex's `+(other: Number)`, in another `make` block than the
+        // `+(other: Complex)` that Numeric requires, is held to nothing
+        // (kexhq/kex#894).
+        if (requirement && !answers(*requirement)) {
+            const auto implemented = [&](const Signature& signature) {
+                if (signature.params.size() != requirement->params.size() + 1 ||
+                    !typesEqual(resolve(signature.params.front()), resolve(m_currentMakeType))) {
+                    return false;
+                }
+                for (std::size_t i = 0; i < requirement->params.size(); ++i) {
+                    if (!argMatchesParam(
+                            resolve(bindThis(requirement->params[i], m_currentMakeType)),
+                            resolve(signature.params[i + 1]))) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            if (const auto own = m_methodSignatures.find(def.name);
+                own != m_methodSignatures.end() &&
+                std::any_of(own->second.begin(), own->second.end(), implemented)) {
+                requirement = nullptr;
+            }
+        }
     }
     TypePtr requiredResult;
     // A result the implementation writes is still the requirement's: `let area
@@ -12857,6 +12883,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_namespaceRoots, nodes);
     forget(m_captureCalls, nodes);
     forget(m_ownerCaptureCalls, nodes);
+    forget(m_liftedOperators, nodes);
     forget(m_calledModules, nodes);
     forget(m_selectedCallSignatures, nodes);
     forget(m_captureSignatures, nodes);

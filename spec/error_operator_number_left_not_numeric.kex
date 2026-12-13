@@ -1,0 +1,15 @@
+# kex: check-only
+# Only a `Numeric` type lifts a plain number: one with `-` over its own values
+# but no `fromNumber` leaves `2 - x` undefined (kexhq/kex#894).
+
+record Points do
+  value : Integer
+end
+
+make Points do
+  let -(other: Points) -> Points = New { value: @value - other.value }
+end
+
+main do
+  IO.printLine((2 - Points { value: 5 }).value)
+end

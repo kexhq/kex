@@ -3543,12 +3543,34 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 }
                 auto left = node.left ? eval(*node.left) : Value::none();
                 auto right = node.right ? eval(*node.right) : Value::none();
+                // A plain number lifted into a `Numeric` type (`2 - z`, kexhq/kex#894):
+                // the operands taken left first, then what the checker decided the
+                // operator stands for, `__liftRight.fromNumber(__liftLeft) - __liftRight`.
+                if (const auto* lifted = m_programs.liftedOperatorOf(expr)) {
+                    struct Restore {
+                        Evaluator& evaluator;
+                        std::shared_ptr<Environment> env;
+                        ~Restore() {
+                            evaluator.m_env = std::move(env);
+                        }
+                    } restore{*this, m_env};
+                    m_env = std::make_shared<Environment>(m_env);
+                    m_env->define("__liftLeft", left);
+                    m_env->define("__liftRight", right);
+                    return eval(*lifted);
+                }
                 // A distinct type's own operator, as the checker decided it
                 // (an Operator target): the value is the bare backing pair, so
                 // runtime dispatch found nothing and said "Cannot add Tuple and
                 // Tuple".
-                if (const auto& target = m_programs.targetOf(node);
-                    target.kind == hir::TargetKind::Operator &&
+                const auto& target = m_programs.targetOf(node);
+                // `2 * z` as `z * 2`, through the right type's overload, as the
+                // checker decided it (kexhq/kex#894): taken left first, applied
+                // swapped.
+                if (target.kind == hir::TargetKind::Operator && target.swapped) {
+                    std::swap(left, right);
+                }
+                if (target.kind == hir::TargetKind::Operator &&
                     m_erasedReceiverTypes.contains(target.owner)) {
                     const auto candidate =
                         ownMethodName(target.owner, std::string(tokenTypeName(node.op)));

@@ -95,6 +95,19 @@ module Complex do
   end
 end
 
+make Complex, implement: Numeric do
+  # Returns +n+ as a complex number with no imaginary part. A plain number
+  # on the left of an operator on a complex one is lifted with it, so
+  # +2 - Complex.I+ is +Complex.fromNumber(2) - Complex.I+.
+  #
+  # @param n [Number] the real part
+  # @return [Complex] +n+ + 0i
+  #
+  # @example
+  #   Complex.fromNumber(2)   # => 2+0i
+  let fromNumber(n: Number) -> Complex = Complex { re: n, im: 0 }
+end
+
 make Complex, implement: Showable do
   # Renders the number in rectangular form, such as +3+4i+.
   #
