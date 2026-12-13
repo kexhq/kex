@@ -1998,6 +1998,15 @@ private:
     std::unordered_map<std::string, TypePtr> m_bodyTypeVars;
     // Calls through a bounded type variable, and the letter each goes through.
     std::unordered_map<const ast::Expr*, std::string> m_typeVariableReceivers;
+    // `T.combine(a, b)` through `T is Monoid`: a requirement that takes a
+    // receiver, called through the letter. It is `a.combine(b)`, so the call
+    // decided is `__letterSelf.combine(__letterArg1)` with the arguments bound
+    // to those names, the first a T (kexhq/kex#907).
+    std::unordered_map<const ast::Expr*, const ast::Expr*> m_letterReceiverCalls;
+    std::vector<std::unique_ptr<ast::Expr>> m_letterReceiverCallNodes;
+    auto
+    letterReceiverCall(const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter)
+        -> TypePtr;
     // `method` through the type variable `variable` (its bound placeholder):
     // the bound trait's requirement at that type, or none.
     auto boundTypeCall(const TypePtr& variable, const ast::MethodCall& call) -> TypePtr;
@@ -2035,6 +2044,10 @@ public:
     }
     auto typeVariableReceivers() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_typeVariableReceivers;
+    }
+    auto letterReceiverCalls() const
+        -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+        return m_letterReceiverCalls;
     }
 
 private:

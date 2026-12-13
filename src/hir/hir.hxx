@@ -137,6 +137,9 @@ public:
     // The call a bare method capture stands for, as the checker decided it
     // (`~digit?` is `__capture.digit?`), or null.
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    // The call `T.combine(a, b)` through a type variable stands for, as the
+    // checker decided it (`__letterSelf.combine(__letterArg1)`), or null.
+    auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
     // Whether the checker ran over this program and found no error, so that
     // it decided every call: lowering then reads each decision and makes none
     // of its own (kexhq/kex#667).
@@ -307,6 +310,7 @@ public:
     // The call a method or requirement capture stands for, as the checker
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
+    auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const

@@ -2012,6 +2012,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             }
                             return answered;
                         }
+                        if (auto answered = letterReceiverCall(expr, node, bound->second)) {
+                            return answered;
+                        }
                     }
                     if (auto answered = namedConstructorCall(letter->name, expr, node)) {
                         return answered;

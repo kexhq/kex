@@ -250,6 +250,15 @@ auto Program::captureCallOf(const ast::Expr& capture) const -> const ast::Expr* 
     return found == calls.end() ? nullptr : found->second;
 }
 
+auto Program::letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr* {
+    if (!m_analysis) {
+        return nullptr;
+    }
+    const auto& calls = m_analysis->letterReceiverCalls();
+    const auto found = calls.find(&call);
+    return found == calls.end() ? nullptr : found->second;
+}
+
 auto Program::dictionaryTypeOf(const ast::Expr& value) const -> std::string {
     return m_analysis ? m_analysis->dictionaryTypeOf(value) : std::string{};
 }
@@ -601,6 +610,13 @@ auto ProgramSet::captureCallOf(const ast::Expr& capture) const -> const ast::Exp
         m_owners, &capture, m_base, nullptr,
         [&](const Program& p) { return p.captureCallOf(capture); },
         [](const auto* call) { return call != nullptr; });
+}
+
+auto ProgramSet::letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr* {
+    return newestAnswer<const ast::Expr*>(
+        m_owners, &call, m_base, nullptr,
+        [&](const Program& p) { return p.letterReceiverCallOf(call); },
+        [](const auto* found) { return found != nullptr; });
 }
 
 auto ProgramSet::selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature* {

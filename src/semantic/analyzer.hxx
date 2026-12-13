@@ -277,6 +277,10 @@ public:
     auto captureCalls() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
         return m_checker.captureCalls();
     }
+    auto letterReceiverCalls() const
+        -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+        return m_checker.letterReceiverCalls();
+    }
     auto selectedCallSignatures() const -> const std::unordered_map<const ast::Expr*, Signature>& {
         return m_checker.selectedCallSignatures();
     }
