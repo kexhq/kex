@@ -10248,9 +10248,13 @@ auto TypeChecker::ownFunctionOnThis(
         return nullptr;
     }
     const auto* wanted = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
+    // `this` and the arguments, with any trailing defaulted parameters left
+    // for their defaults: `tick()` for `tick(by: Integer = 1)` (kexhq/kex#790).
+    const auto given = argTypes.size() + 1;
     const bool takesThis = std::any_of(
         functions->second.begin(), functions->second.end(), [&](const Signature& function) {
-            if (function.params.size() != argTypes.size() + 1) {
+            const auto required = function.requiredParams.value_or(function.params.size());
+            if (given < required || given > function.params.size()) {
                 return false;
             }
             const auto* own = std::get_if<NamedType>(&resolve(function.params.front())->kind);

@@ -1,0 +1,20 @@
+# A bare call inside a `make` block to a function of the same block fills in
+# its defaulted parameters, as `this.tick()` does (kexhq/kex#790).
+
+record Timer do
+  ticks : Integer
+end
+
+make Timer do
+  let tick(by: Integer = 1) -> Integer = @ticks + by
+  let done() -> Integer = tick()
+  let jump() -> Integer = tick(10)
+  let scaled(by: Integer = 2, times: Integer = 3) -> Integer = @ticks + by * times
+  let halfway() -> Integer = scaled(5)
+  let start() -> Integer = scaled()
+end
+
+main do
+  let timer = Timer { ticks: 1 }
+  IO.inspect([timer.done, timer.jump, timer.halfway, timer.start])
+end
