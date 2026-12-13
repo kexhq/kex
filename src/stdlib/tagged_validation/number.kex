@@ -13,8 +13,5 @@ module TaggedValidation.Number
 # @param source [String] the pattern
 # @return [[TaggedValidation.Issue]] the problem found, if any
 let validateFormat(source: String) -> [TaggedValidation.Issue] do
-  match NumberFormat.parse(source) do
-    Ok(_) => return []
-    Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
-  end
+  return TaggedValidation.patternIssues(source, NumberFormat.parse(source))
 end

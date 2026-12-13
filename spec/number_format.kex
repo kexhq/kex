@@ -1,8 +1,10 @@
 # `Number.format` builds a digit pattern for `to(String, format)`, checked
 # during compilation: `0` is a required digit, `#` an optional one, `.`
-# starts the decimals. Every `to(String…)` answers `String?`.
+# starts the decimals, `,` separates groups. Every `to(String…)` answers
+# `String?`.
 using Units.SI
 using Units.Data
+using Culture
 
 main do
   # Floats: fixed, at most, and whole.
@@ -20,6 +22,17 @@ main do
   IO.inspect((-7).to(String, Number.format`000`))
   IO.inspect(42.to(String, Number.format`#.00`))
   IO.inspect(123456789012345678901234567890.to(String, Number.format`#.0`))
+
+  # Groups (kexhq/kex#1145): the digits after the last `,` set their size, and
+  # a culture swaps in its own separators.
+  IO.inspect(1234567.891.to(String, Number.format`#,##0.00`))
+  IO.inspect((-1234567).to(String, Number.format`#,###`))
+  IO.inspect(999.996.to(String, Number.format`#,##0.00`))
+  IO.inspect(2.pow(64).to(String, Number.format`#,##,##0`))
+  IO.inspect(1234567.891.to(String, Number.format`#,##0.00`, culture: Culture.of("DE_DE").or(Culture.DEFAULT)))
+  IO.inspect(1234567.891.to(String, Number.format`#,##0.00`, culture: Culture.DEFAULT))
+  IO.inspect(1234567.891.to(String, Number.format`#.00`, culture: Culture.DEFAULT))
+  IO.inspect(1234567.gram.to(String, Number.format`#,##0`))
 
   # Measures: the value by the pattern, then the unit.
   IO.inspect(1.125.second.to(String, Number.format`#.00`))
@@ -39,6 +52,9 @@ main do
   match NumberFormat.parse("##.0.0") do
     Ok(_) => IO.inspect("unexpected")
     Error(problem) => IO.inspect("${problem.position}: ${problem.message}")
+  end
+  ["#,", ",#", "#,,#", "#.0,0"].each do |pattern|
+    IO.inspect(NumberFormat.parse(pattern).mapError { |problem| "${problem.position}: ${problem.message}" })
   end
 
   # An interpolated tag is not checked during compilation; an invalid one

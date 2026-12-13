@@ -1,0 +1,21 @@
+module Format
+
+# What the format patterns share: +NumberFormat+ (built by +Number.format+)
+# and +DateFormat+ (built by +Date.format+) both report a pattern they cannot
+# read with a +Format.PatternError+.
+
+# The error +NumberFormat.parse+ and +DateFormat.parse+ return for a pattern
+# they cannot read. It says where the pattern goes wrong and why, for the
+# pattern's author to fix.
+#
+#   match NumberFormat.parse(pattern) do
+#     Ok(format) => 1.5.to(String, format)
+#     Error(e) => die("bad pattern at ${e.position}: ${e.message}")
+#   end
+record PatternError do
+  # The character index of the first problem.
+  position : Integer
+
+  # What is wrong there.
+  message  : String
+end
