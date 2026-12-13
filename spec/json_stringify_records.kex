@@ -1,0 +1,58 @@
+# `JSON.stringify` writes a record as an object of its fields in declaration
+# order, wherever it sits in the value. On BEAM the encoder used to give up on
+# any record and walk the whole value in Kex instead, about four times slower
+# (kexhq/kex#1102); both runs must print exactly this.
+using JSON
+
+type Color = Red | Green | Rgb(Integer, Integer, Integer)
+
+record Point do
+  x : Integer
+  y : Float
+end
+
+record Box do
+  label  : String
+  corner : Point
+  points : [Point]
+  note   : String?
+  meta   : Map<String, Integer>
+end
+
+record Painted do
+  name  : String
+  color : Color
+end
+
+record Pair do
+  left  : (Integer, String)
+  right : Char
+end
+
+module Shop do
+  record Item do
+    id   : Integer
+    tags : [String]
+  end
+end
+
+main do
+  let p = Point { x: -3, y: 2.5 }
+  let box = Box { label: "a\"b\\c\n\t\u{1}\u{1f} é ✓ 😀 /", corner: p, points: [p, Point { x: 0, y: 0.1 }], note: None, meta: { "z": 1, "a": 2 } }
+  IO.printLine(JSON.stringify(p))
+  IO.printLine(JSON.stringify(box))
+  IO.printLine(JSON.stringify(Box { ...box, note: Just("x"), points: [] }))
+  IO.printLine(JSON.stringify([box, box]))
+  IO.printLine(JSON.stringify({ "items": [p], "k": Just(p) }))
+  # Fields the fast path cannot name send the value to the Kex walk.
+  IO.printLine(JSON.stringify(Painted { name: "n", color: Red }))
+  IO.printLine(JSON.stringify(Painted { name: "n", color: Rgb(1, 2, 3) }))
+  IO.printLine(JSON.stringify(Pair { left: (1, "x"), right: 'q' }))
+  IO.printLine(JSON.stringify(Shop.Item { id: 1, tags: ["a"] }))
+  IO.printLine(JSON.stringify([Shop.Item { id: 2, tags: [] }]))
+  # Escaping, which copies unescaped runs whole.
+  IO.printLine(JSON.stringify(""))
+  IO.printLine(JSON.stringify("\"\"\\"))
+  IO.printLine(JSON.stringify("plain"))
+  IO.printLine(JSON.stringify("\u{8}\u{c}\rend"))
+end
