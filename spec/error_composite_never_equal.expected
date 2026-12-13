@@ -1,5 +1,3 @@
-[   0.0s]    Resolving spec/error_composite_never_equal.kex
-[   0.2s]     Checking 1 module
 spec/error_composite_never_equal.kex:14:23: [KEXET-0498]: Error, `[Integer]` and `Integer` are never equal: values of unrelated types
    |
 14 |   IO.printLine([2] == 2)
@@ -60,4 +58,3 @@ spec/error_composite_never_equal.kex:28:22: [KEXET-0498]: Error, `[Unknown]` and
    |
 28 |   IO.printLine([] == 2)
    |                ^^^^^^^
-Aborted: 15 type errors. Fix them before compiling, or skip the check with --no-check.
