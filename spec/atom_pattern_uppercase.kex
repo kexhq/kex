@@ -23,7 +23,7 @@ main do
     (:DOWN, n) => n
     _ => 0
   end
-  IO.printLine(r)
+  IO.inspect(r)
   IO.inspect([tag(:DOWN), tag(:Up), tag(:down)])
   IO.inspect([total(Event { kind: :Hit, count: 3 }), total(Event { kind: :Miss, count: 4 })])
   let state = match :Ready do
@@ -31,5 +31,5 @@ main do
     :Ready => "ready"
     _ => "unknown"
   end
-  IO.printLine(state)
+  IO.inspect(state)
 end
