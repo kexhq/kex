@@ -246,8 +246,10 @@ auto Lowering::lowerFunctionGroup(
             // against the fresh var substituted for the pattern, since
             // there is no `p.name` to test against directly.
             std::vector<std::pair<std::string, std::string>> recordDispatchTargets;
-            // The membership tests of range-pattern params with literal bounds.
-            std::vector<ExprPtr> rangeTests;
+            // The tests of params matched by more than their type: range
+            // patterns with literal bounds, record patterns with a literal (or
+            // other refutable) field. A failed one moves on to the next clause.
+            std::vector<ExprPtr> patternTests;
             // A make function whose receiver is matched by its shape
             // (`let handle({ routes }, request)`, `let f(@B(n))`) still has
             // `this` in the body, and a bare call to a sibling passes it
@@ -271,6 +273,18 @@ auto Lowering::lowerFunctionGroup(
                         }
                         if (!rp->typeName.empty()) {
                             recordDispatchTargets.push_back({hir->recordOfPattern(*rp), rv});
+                        }
+                        if (auto fields = recordFieldTest(*rp, *var(rv))) {
+                            // Read only from a record of the written type: the
+                            // tag test is not joined in yet here.
+                            const auto written =
+                                rp->typeName.empty() ? std::string{} : hir->recordOfPattern(*rp);
+                            patternTests.push_back(
+                                !written.empty() && discriminatingType(written)
+                                    ? matchBool(
+                                          typeGuard(written, var(rv)), std::move(fields),
+                                          litBool(false))
+                                    : std::move(fields));
                         }
                         std::vector<std::string> names;
                         collectRecordBindings(*rp, names);
@@ -298,7 +312,7 @@ auto Lowering::lowerFunctionGroup(
                         if (auto within = literalBound(rgp->start) || literalBound(rgp->end)
                                               ? rangeMembershipTest(*rgp, rv)
                                               : nullptr) {
-                            rangeTests.push_back(matchBool(
+                            patternTests.push_back(matchBool(
                                 callE("erlang", "is_number", 1, one(var(rv))), std::move(within),
                                 litBool(false)));
                         }
@@ -440,7 +454,7 @@ auto Lowering::lowerFunctionGroup(
                     fc.guard = std::move(guard);
                 }
             }
-            for (auto& test : rangeTests) {
+            for (auto& test : patternTests) {
                 fc.guard = fc.guard ? intrin(Op::And, two(std::move(*fc.guard), std::move(test)))
                                     : std::move(test);
             }

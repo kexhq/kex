@@ -1,5 +1,6 @@
 // Patterns methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "clone.hxx"
 #include "../common/stack_guard.hxx"
 
 #include <algorithm>
@@ -147,6 +148,71 @@ auto Lowering::wrapRecordPattern(
         }
     }
     return body;
+}
+
+namespace {
+
+// The pattern as a test only: what it would bind is not wanted, and the body
+// binds those names again (wrapRecordPattern).
+auto forgetBindings(Pattern& p) -> void {
+    if (p.kind == PatKind::Var) {
+        p.kind = PatKind::Wild;
+        p.name.clear();
+    }
+    p.alias.clear();
+    for (auto& arg : p.args) {
+        if (arg) {
+            forgetBindings(*arg);
+        }
+    }
+    if (p.rest) {
+        forgetBindings(*p.rest);
+    }
+}
+
+} // namespace
+
+// Whether the record in `base` has what `rp`'s fields ask for: a literal, a
+// tuple or a constructor in a field (`Hero { level: 1 }`). Null when every
+// field only binds a name. A function head tests this in its guard, so a
+// record that does not match goes on to the next clause, where checking it
+// in the body raised a mismatch (kexhq/kex#883).
+auto Lowering::recordFieldTest(const ast::RecordPattern& rp, const Expr& base) -> ExprPtr {
+    ExprPtr test;
+    const auto conjoin = [&](ExprPtr more) {
+        test = test ? intrin(Op::And, two(std::move(test), std::move(more))) : std::move(more);
+    };
+    for (const auto& field : rp.fields) {
+        if (!field.pattern || std::holds_alternative<ast::VarPattern>((*field.pattern)->kind) ||
+            std::holds_alternative<ast::WildcardPattern>((*field.pattern)->kind)) {
+            continue;
+        }
+        auto value = fieldAccessIn(hir->recordOfPattern(rp), field.name, cloneExpr(base));
+        if (auto* nested = std::get_if<ast::RecordPattern>(&(*field.pattern)->kind)) {
+            if (auto inner = recordFieldTest(*nested, *value)) {
+                conjoin(std::move(inner));
+            }
+            continue;
+        }
+        auto pattern = lowerPattern(*field.pattern);
+        forgetBindings(*pattern);
+        Match m;
+        m.subjects.push_back(std::move(value));
+        MatchClause matched;
+        matched.patterns.push_back(std::move(pattern));
+        matched.body = litBool(true);
+        m.clauses.push_back(std::move(matched));
+        MatchClause other;
+        auto any = std::make_unique<Pattern>();
+        any->kind = PatKind::Wild;
+        other.patterns.push_back(std::move(any));
+        other.body = litBool(false);
+        m.clauses.push_back(std::move(other));
+        auto e = std::make_unique<Expr>();
+        e->node = std::move(m);
+        conjoin(std::move(e));
+    }
+    return test;
 }
 
 // The anonymous `{ a, b }` pattern is STRUCTURAL: it matches any record
