@@ -195,6 +195,25 @@ make Rational do
   #   Rational.from(1, 2).to(String)   # => Just("1/2")
   let to(String) -> String? = Just(this.showValue)
 
+  # Writes the fraction as a decimal by a digit pattern, described at
+  # +Number.format+. It is rounded exactly, with ties away from zero, so
+  # +1/8+ at two decimals is +0.13+: no +Float+ comes in between.
+  #
+  # @param String [Type] the target type
+  # @param format [NumberFormat] the pattern
+  # @return [String?] the text, or +None+ when the pattern is not valid
+  #
+  # @example
+  #   Rational.from(1, 3).to(String, Number.format`#.00`)      # => Just("0.33")
+  #   Rational.from(1, 8).to(String, Number.format`#.00`)      # => Just("0.13")
+  #   Rational.from(-201, 2).to(String, Number.format`#,##0`)  # => Just("-101")
+  let to(String, format: NumberFormat) -> String? do
+    match NumberFormat.layout(format.pattern) do
+      Error(_) => return None
+      Ok(layout) => return Just(NumberFormat.layOut(this.decimal(layout.mostDecimals), layout))
+    end
+  end
+
   # Returns +true+ when the fraction is a whole number.
   #
   # @return [Bool] whether the denominator is one
@@ -387,6 +406,16 @@ make Rational do
     let atDigits(digits: Integer, rounding: Rational -> Integer) -> Rational do
       let unit = Rational.from(10) ^ -digits
       return Rational.from(rounding(this / unit)) * unit
+    end
+
+    # This fraction as a plain decimal rounded to +places+ decimals, ties
+    # away from zero: +"-0.13"+ for +-1/8+ at two places.
+    let decimal(places: Integer) -> String do
+      let scaled = (this * (Rational.from(10) ^ places)).round
+      let digits = "${scaled.abs}".padLeft(places + 1, "0")
+      let point = digits.count - places
+      let sign = scaled < 0 then "-" else ""
+      return places == 0 then "${sign}${digits}" else "${sign}${digits.take(point)}.${digits.drop(point)}"
     end
   end
 

@@ -68,6 +68,26 @@ let fatal(message) = Fatal(None, message)
 fatalAt : Integer -> String -> Issue
 let fatalAt(offset, message) = Fatal(Just(At(offset)), message)
 
+# Returns the issue for a format pattern that a +parse+ function checked,
+# such as +NumberFormat.parse+ or +DateFormat.parse+: none when it read the
+# pattern, and a fatal one where it went wrong when it did not. The caret
+# lands on the character the error names.
+#
+# @param source [String] the pattern
+# @param checked [Result<X, Format.PatternError>] what +parse+ returned for it
+# @return [[Issue]] the problem found, if any
+#
+# @example
+#   let validateFormat(source: String) -> [TaggedValidation.Issue] do
+#     return TaggedValidation.patternIssues(source, DateFormat.parse(source))
+#   end
+let patternIssues(source: String, checked: Result<X, Format.PatternError>) -> [Issue] do
+  match checked do
+    Ok(_) => return []
+    Error(problem) => return [fatalAt(source.take(problem.position).byteSize, problem.message)]
+  end
+end
+
 # Returns a fatal issue covering a range of the literal.
 #
 # @param start [Integer] the first byte offset of the span

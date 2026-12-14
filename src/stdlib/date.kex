@@ -50,7 +50,8 @@ end
 # in +'at'+, and write +''+ for a quote itself. Anything else is written as
 # it stands.
 #
-# - +yyyy+ the year, +yy+ its last two digits
+# - +yyyy+ the year, +yy+ its last two digits (with the sign of a negative
+#   year: -5 is +-05+)
 # - +M+ / +MM+ the month number, +MMM+ / +MMMM+ its short / full name
 # - +d+ / +dd+ the day of the month
 # - +EEE+ / +EEEE+ the short / full weekday name
@@ -85,10 +86,7 @@ end
 # @param source [String] the pattern
 # @return [[TaggedValidation.Issue]] the problem found, if any
 let validateFormat(source: String) -> [TaggedValidation.Issue] do
-  match DateFormat.parse(source) do
-    Ok(_) => return []
-    Error(problem) => return [TaggedValidation.fatalAt(source.take(problem.position).byteSize, problem.message)]
-  end
+  return TaggedValidation.patternIssues(source, DateFormat.parse(source))
 end
 
 # Builds a calendar date, checking that the day exists.

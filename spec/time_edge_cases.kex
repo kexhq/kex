@@ -32,6 +32,8 @@ main do
   IO.printLine("parsed back ${Date.parse(ancient.iso).map { |d| d.year }}")
   IO.printLine("instant ${DateTime.parse("-0005-01-01T00:00:00Z").map { |m| m.iso }}")
   IO.printLine("pattern ${ancient.to(String, Date.format`yyyy-MM-dd`)}")
+  # `yy` keeps the sign too, as `yyyy` does (kexhq/kex#1146).
+  IO.printLine("short ${ancient.to(String, Date.format`yy`)}")
   IO.printLine("still rejects ${Date.parse("-5-01-01")}")
 
   # Whole seconds in the nanosecond part carry, so the time stays valid.

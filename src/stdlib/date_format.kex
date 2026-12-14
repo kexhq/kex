@@ -49,17 +49,14 @@ let ENGLISH_NAMES = TimeNames {
 # +DateFormat+. +Date.format+ describes the patterns.
 #
 # @param pattern [String] the pattern
-# @return [Result<DateFormat, NumberFormat.PatternError>] the format, or
-#   where the pattern goes wrong
+# @return [Result<DateFormat, Format.PatternError>] the format, or where the
+#   pattern goes wrong
 #
 # @example
 #   DateFormat.parse("yyyy-MM-dd")   # => Ok(DateFormat { pattern: "yyyy-MM-dd" })
-#   DateFormat.parse("yyyy-QQ")      # => Error(NumberFormat.PatternError { message: "...", position: 5 })
-let parse(pattern: String) -> Result<DateFormat, NumberFormat.PatternError> do
-  match pieces(pattern) do
-    Ok(_) => return Ok(DateFormat { pattern: pattern })
-    Error((index, message)) => return Error(NumberFormat.PatternError { position: index, message: message })
-  end
+#   DateFormat.parse("yyyy-QQ")      # => Error(Format.PatternError { position: 5, message: "..." })
+let parse(pattern: String) -> Result<DateFormat, Format.PatternError> do
+  return pieces(pattern).map { |_| DateFormat { pattern: pattern } }
 end
 
 # Writes whichever of +date+, +time+ and +offset+ are given by a pattern,
@@ -92,12 +89,12 @@ private do
   type Piece = PatternField(Char, Integer) | PatternText(String)
 
   # Splits a pattern into its fields and its literal text. For a bad
-  # pattern it returns the index of the first problem and a message.
-  let pieces(pattern: String) -> Result<[Piece], (Integer, String)> = scanPattern(pattern.chars, 0, [])
+  # pattern it returns where it goes wrong.
+  let pieces(pattern: String) -> Result<[Piece], Format.PatternError> = scanPattern(pattern.chars, 0, [])
 
   # Letters are fields, a quote starts literal text, and anything else is
   # written as it stands.
-  let scanPattern(chars: [Char], index: Integer, acc: [Piece]) -> Result<[Piece], (Integer, String)> do
+  let scanPattern(chars: [Char], index: Integer, acc: [Piece]) -> Result<[Piece], Format.PatternError> do
     match chars.first do
       None => return Ok(acc.reverse)
       Just(c) => do
@@ -105,7 +102,7 @@ private do
         if c.in?('a'..'z') || c.in?('A'..'Z')
           let width = chars.takeWhile { |x| x == c }.count
           if let Just(problem) = fieldProblem(c, width)
-            return Error((index, problem))
+            return Error(Format.PatternError { position: index, message: problem })
           end
           return scanPattern(chars.drop(width), index + width, [PatternField(c, width) | acc])
         end
@@ -116,9 +113,9 @@ private do
 
   # Inside +'...'+: +''+ is one quote, and a lone +'+ closes the text. An
   # empty +''+ outside any text is a quote of its own.
-  let quotedText(chars: [Char], index: Integer, start: Integer, text: String, acc: [Piece]) -> Result<[Piece], (Integer, String)> do
+  let quotedText(chars: [Char], index: Integer, start: Integer, text: String, acc: [Piece]) -> Result<[Piece], Format.PatternError> do
     match chars.first do
-      None => return Error((start, "quoted text needs its closing `'`"))
+      None => return Error(Format.PatternError { position: start, message: "quoted text needs its closing `'`" })
       Just(c) => do
         if c == '\''
           if chars.second == Just('\'')
@@ -167,7 +164,8 @@ private do
   end
 
   let dateField(c: Char, width: Integer, date: Date, names: TimeNames) -> String do
-    return (width == 2 then digits(date.year.modulo(100), 2) else digits(date.year, width)) if c == 'y'
+    # +yy+ keeps a negative year's sign, as +yyyy+ does: -5 is "-05", not "95".
+    return (width == 2 then digits(date.year % 100, 2) else digits(date.year, width)) if c == 'y'
     return digits(date.day, width) if c == 'd'
     if c == 'M'
       return names.months.get(date.month - 1, "") if width == 4

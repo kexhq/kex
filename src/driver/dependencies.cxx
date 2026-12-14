@@ -280,7 +280,7 @@ static std::unordered_map<std::string, ExpandedDependency> g_expandedDependencie
 
 // Whether the prelude imports `module` into every program: its interface is
 // already known, so its source is never merged in. So is a declaration of
-// one (`NumberFormat.PatternError`), which is no module of its own: the
+// one (`NumberFormat.Layout`), which is no module of its own: the
 // resolver would otherwise fall back to its first segment and merge in
 // whatever `number_format.kex` a source root holds.
 auto isAutomaticImport(

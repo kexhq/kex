@@ -40,6 +40,8 @@ to : Number -> Type<String> -> Integer -> String?
 
 to : Number -> Type<String> -> NumberFormat -> String?
 
+to : Rational.Rational -> Type<String> -> NumberFormat -> String?
+
 to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
   |
 6 |   IO.printLine(90.minute.to(String, in: 5).or(""))

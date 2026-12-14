@@ -42,6 +42,8 @@ to : Number -> Type<String> -> Integer -> String?
 
 to : Number -> Type<String> -> NumberFormat -> String?
 
+to : Rational.Rational -> Type<String> -> NumberFormat -> String?
+
 to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
    |
 15 |   IO.inspect(255.to(String, radix: "kex"))

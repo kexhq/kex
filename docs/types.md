@@ -240,14 +240,21 @@ r.map { |x| x * 2 }
 2.0.to(String, Number.format`#.##`)       # Just("2")
 2.5.to(String, Number.format`#`)          # Just("3")      whole, ties away from zero
 7.to(String, Number.format`000`)          # Just("007")    at least three digits
+1234567.to(String, Number.format`#,##0`)  # Just("1,234,567")   grouped by thousands
 1.125.second.to(String, Number.format`#.00`)   # Just("1.13 s")
+Rational.from(1, 8).to(String, Number.format`#.00`)   # Just("0.13")   rounded exactly
 ```
 
 - `0` is a required digit and `#` an optional one. Optional digits come
   before required ones in the integer part (`#0`) and after them in the
   decimals (`.0#`).
+- `,` separates groups in the integer part; the digits between the last `,`
+  and the point set the group size. With `culture:`, the culture's group
+  separator replaces it.
 - `.` starts the decimals, at most 15. The value is rounded to as many as the
-  pattern allows; a value that rounds to zero has no minus sign.
+  pattern allows; a value that rounds to zero has no minus sign. A `Float`
+  holds most decimals only approximately (the float nearest `1.005` is a
+  little below it, so `#.00` writes `1.00`); a `Rational` rounds exactly.
 - The integer part always has at least one digit: `#.00` writes `0.50`.
 - Integers stay exact however large; their decimals are zeros.
 
@@ -259,7 +266,7 @@ Number.format`#.#0`   # error: a required decimal cannot follow an optional one;
 ```
 
 A pattern known only at run time goes through `NumberFormat.parse`, which
-answers a `Result` (`Error(NumberFormat.PatternError { position, message })` says where the
+answers a `Result` (`Error(Format.PatternError { position, message })` says where the
 pattern goes wrong).
 An interpolating tag (`` Number.format$`#.${zeros}` ``) is not checked during
 compilation; an invalid one renders as `None`.

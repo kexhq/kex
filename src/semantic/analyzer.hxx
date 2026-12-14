@@ -179,6 +179,8 @@ public:
 
     // Presentation-widened `typeOf` — see TypeChecker::displayTypeOf.
     auto displayTypeOf(const ast::Expr* expr) const -> TypePtr;
+    // A binding's type, widened alike — see TypeChecker::displayBindingTypeOf.
+    auto displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr;
     auto typeMap() const -> const std::unordered_map<const ast::Expr*, TypePtr>&;
     auto assignmentTargetTypeOf(const ast::Expr* expr) const -> TypePtr;
     // Why a function needs a capability: the callee that carried the

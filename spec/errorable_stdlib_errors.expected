@@ -8,7 +8,7 @@ error: the read failed
 error: the write failed: enospc
 error: the server process is not running
 error: the server did not answer in time
-Error("`,` is not part of a number format: `0` is a required digit, `#` an optional one, and `.` the decimal point")
+Error("a number format has one decimal point")
 error: cannot read nowhere.txt: no such file or directory
 error: cannot copy a to b: exdev
 error: data.bin is not valid UTF-8 at byte 7

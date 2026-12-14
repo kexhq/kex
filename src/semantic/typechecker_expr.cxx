@@ -2046,11 +2046,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         if (auto answered = boundTypeCall(bound->second, node)) {
                             m_typeVariableReceivers[&expr] = letter->name;
                             answerThroughTypeDispatcher(expr, node);
-                            for (const auto& arg : node.args) {
-                                if (arg) {
-                                    inferExpr(*arg);
-                                }
-                            }
                             return answered;
                         }
                         if (auto answered = letterReceiverCall(expr, node, bound->second)) {
@@ -5710,6 +5705,26 @@ auto TypeChecker::declaredConstantType(
 }
 
 auto TypeChecker::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
+    return widenForDisplay(typeOf(expr));
+}
+
+auto TypeChecker::displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr {
+    if (!std::holds_alternative<ast::VarPattern>(pattern.kind)) {
+        return nullptr;
+    }
+    // Recorded at the name as written, the pattern's own location.
+    const auto& at = pattern.location;
+    for (const auto& binding : m_patternBindings) {
+        const auto& where = binding.location;
+        if (where.file == at.file && where.startOffset == at.startOffset &&
+            where.endOffset == at.endOffset && where.line == at.line && where.column == at.column) {
+            return widenForDisplay(binding.type);
+        }
+    }
+    return nullptr;
+}
+
+auto TypeChecker::widenForDisplay(const TypePtr& shown) const -> TypePtr {
     std::function<TypePtr(const TypePtr&)> widen = [&](const TypePtr& type) -> TypePtr {
         if (!type) {
             return type;
@@ -5752,7 +5767,7 @@ auto TypeChecker::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
         }
         return type;
     };
-    return widen(typeOf(expr));
+    return widen(shown);
 }
 
 auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitName) const -> bool {
@@ -6092,8 +6107,19 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         const auto paramHead = resolve(param->head);
         const auto argHead = resolve(arg->head);
         bool heads = false;
+        // The checked body's own letter (`M` in `inc(M is Monad => …)`'s body)
+        // is one type the caller picks, not any that implements the bound:
+        // only that letter is it (`m.into { |x| Just(x) }` is no M).
+        const bool ownLetter =
+            std::any_of(m_bodyTypeVars.begin(), m_bodyTypeVars.end(), [&](const auto& letter) {
+                return resolve(letter.second) == paramHead;
+            });
         if (const auto* bound = std::get_if<ConstrainedType>(&paramHead->kind)) {
-            heads = paramHead == argHead || satisfiesTrait(argHead, bound->traitName);
+            // An open argument head (a call's letter only its result mentions,
+            // `pure(1)` as `T0<Integer>`) is whatever is expected, the body's
+            // own letter too.
+            heads = paramHead == argHead || std::holds_alternative<TypeVar>(argHead->kind) ||
+                    (!ownLetter && satisfiesTrait(argHead, bound->traitName));
         } else if (
             std::holds_alternative<TypeVar>(paramHead->kind) ||
             std::holds_alternative<TypeVar>(argHead->kind)) {
