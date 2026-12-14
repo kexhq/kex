@@ -42,9 +42,11 @@ inline auto unmarked(std::string text) -> std::string {
     return text;
 }
 
-// The stdlib's exact fraction, `Rational.Rational`: both backends inspect it
-// as `n/d`, nested in another value too, as its own `inspectValue` does.
+// The stdlib's exact fraction, `Rational.Rational`, and its complex number,
+// `Complex.Complex`: both backends inspect them as `(n/d)` and `(re+imi)`,
+// nested in another value too, as their own `inspectValue` does.
 inline const std::string kRationalRecord = "Rational.Rational";
+inline const std::string kComplexRecord = "Complex.Complex";
 
 // `value.try`: a postfix keyword, not a function, offered after a dot where
 // it applies (TypeChecker::memberCompletions).

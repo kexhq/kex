@@ -1,7 +1,8 @@
 # Rational is in the prelude, as the type `pow` can answer: it is named
-# without a `using`, and inspects as `n/d`, nested in another value too. A
-# whole Rational keeps its denominator, `2/1`, so it never inspects like an
-# Integer; shown, it is `2`.
+# without a `using`, and inspects as `(n/d)`, nested in another value too, so
+# it never reads as an integer division (kexhq/kex#1140). A whole Rational
+# keeps its denominator, `(2/1)`, so it never inspects like an Integer; shown,
+# it is `2`.
 
 main do
   let half = Rational.from(1, 2)
