@@ -119,6 +119,9 @@ end
   module named after the type, beside its `record`: `Culture.Culture.of` in
   full, `Culture.of` under `using Culture`. A module and a type may share a
   name, and the `using` never brings `of` in bare.
+  `of` builds a value from its own parts or looks one up by a key
+  (`Rational.of(1, 2)`, `Culture.of("HU_HU")`); `from` converts from another
+  type or a collection (`Set.from(items)`, `Rational.from(5)`).
   A tagged-literal tag stays at the module's top level instead: `re` under
   `using Regex`, as in `` re`\d+` ``.
 - Standard-library modules outside the prelude work the same way: write

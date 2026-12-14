@@ -318,9 +318,9 @@ module Status do
   #
   # @example Validating a configurable health-check success code
   #   let code = ENV.get("HEALTH_STATUS").to(Integer).or(204)
-  #   let expected = Status.from(code).try
-  from : Integer -> Result<Status, NetError>
-  let from(code) = Kex.Intrinsic.NetHTTP.status(code)
+  #   let expected = Status.of(code).try
+  of : Integer -> Result<Status, NetError>
+  let of(code) = Kex.Intrinsic.NetHTTP.status(code)
 end
 
 # Builds the responses a route handler returns.

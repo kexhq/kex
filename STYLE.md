@@ -138,6 +138,23 @@ effects: `write`, `send`, `close`.
 `idx`). Single-letter names are for type parameters, block parameters in short
 lambdas, and mathematical arguments.
 
+**[A]** A type's module names its constructors by what they take, as
+java.time does:
+
+- `of` builds a value from its own parts, or looks one up by a key:
+  `Date.of(2026, 12, 14)`, `Rational.of(1, 2)`, `Complex.of(3, 4)`,
+  `Culture.of("HU_HU")`, `Status.of(404)`.
+- `from` converts from another type or a collection: `Set.from(items)`,
+  `Map.from(entries)`, `Rational.from(5)`, `Complex.from((3, 4))`.
+- `fromX` converts from a named form when the argument's type does not say
+  which: `Complex.fromPolar(radius, theta)`.
+
+```kex
+let half = Rational.of(1, 2)        # yes — the value's own parts
+let half = Rational.from(1, 2)      # no — `from` is for converting
+let tags = Set.from(["a", "b"])     # yes — from another collection
+```
+
 ---
 
 ## 6. Functions: signatures and declarations

@@ -247,7 +247,7 @@ make Integer do
   #   (-2).pow(-3).showValue   # => "-1/8"
   pow :> Integer -> (Integer | Rational)
   let pow(exponent) do
-    return Rational.Rational.from(1, this.power(0 - exponent)) if exponent < 0
+    return Rational.Rational.of(1, this.power(0 - exponent)) if exponent < 0
     this.power(exponent)
   end
 

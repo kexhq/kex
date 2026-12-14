@@ -60,7 +60,7 @@ Prefix `-` binds more tightly than a call on its operand, so `-7.div(2)` is
 result of a call. `^` keeps its mathematical reading: `-2 ^ 2` is `-(2 ^ 2)`,
 which is -4. Prefix `!` is different: it applies to the whole chain, so
 `!xs.empty?` is `!(xs.empty?)`. A qualified name is not a value to negate, so
-`-Math.PI` and `-Complex.Complex.from(1, 2)` negate the whole call.
+`-Math.PI` and `-Complex.Complex.of(1, 2)` negate the whole call.
 
 A `Float` operand makes `/` an ordinary float division: `7 / 2.0` is 3.5.
 

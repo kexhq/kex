@@ -5,11 +5,11 @@
 # it is `2`.
 
 main do
-  let half = Rational.from(1, 2)
+  let half = Rational.of(1, 2)
   IO.printLine(half.inspected)
-  IO.printLine([half, Rational.from(4, 2)].inspected)
-  IO.printLine(Just(Rational.from(-3, 4)).inspected)
-  IO.printLine("${Rational.from(4, 2)}")
+  IO.printLine([half, Rational.of(4, 2)].inspected)
+  IO.printLine(Just(Rational.of(-3, 4)).inspected)
+  IO.printLine("${Rational.of(4, 2)}")
   match 2.pow(-2) do
     r: Rational => IO.printLine("a Rational: ${r}")
     i: Integer => IO.printLine("an Integer: ${i}")

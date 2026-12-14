@@ -678,7 +678,7 @@ make Rational do
   #
   # @example
   #   let de = Culture.of("DE_DE").or(Culture.DEFAULT)
-  #   Rational.from(10001, 8).to(String, Number.format`#,##0.00`, culture: de)   # => Just("1.250,13")
+  #   Rational.of(10001, 8).to(String, Number.format`#,##0.00`, culture: de)   # => Just("1.250,13")
   let to(String, format: NumberFormat, culture: Culture) -> String? do
     return this.to(String, format).into { |text| Culture.renderFormatted(text, format, culture) }
   end
