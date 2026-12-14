@@ -4048,6 +4048,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                 }
                 decideCapture(expr, node);
+                // `~M.wrap`, `~T.combine`: a requirement through a bounded type
+                // letter is the call `M.wrap(x)` / `T.combine(a, b)` is, never
+                // a function found by its name (kexhq/kex#902).
+                if (!node.isOperator && !node.module.empty() && node.argGroups.empty() &&
+                    m_bodyTypeVars.contains(node.module) && !lookupVar(node.module)) {
+                    if (auto owned = decideCaptureAsOwnerCall(expr, node)) {
+                        return owned;
+                    }
+                }
                 std::vector<Signature> candidates;
                 if (node.isOperator) {
                     Signature signature;
@@ -6997,14 +7006,28 @@ auto TypeChecker::decideCaptureAsOwnerCall(const ast::Expr& value, const ast::Cu
     if (capture.isOperator || capture.module.empty() || !capture.argGroups.empty()) {
         return nullptr;
     }
-    const auto arity = constructorRequirementArity(capture.module, capture.name);
+    // `~M.wrap` with `M is Monad`, `~T.combine` with `T is Monoid`: the
+    // requirement through the bounded type letter, the call it stands for
+    // `M.wrap(x)` / `T.combine(a, b)` as written (kexhq/kex#902).
+    const auto letter =
+        lookupVar(capture.module) ? m_bodyTypeVars.end() : m_bodyTypeVars.find(capture.module);
+    const bool throughLetter = letter != m_bodyTypeVars.end();
+    // Its receiver, when it takes one first, is a value of the letter's type.
+    bool receiverFirst = false;
+    const auto arity = throughLetter
+                           ? letterRequirementArity(letter->second, capture.name, receiverFirst)
+                           : constructorRequirementArity(capture.module, capture.name);
     if (!arity) {
         return nullptr;
     }
     constexpr const char* kArgument = "__capture";
     auto owner = std::make_unique<ast::Expr>();
     owner->location = value.location;
-    owner->kind = ast::Identifier{capture.module};
+    if (throughLetter) {
+        owner->kind = ast::UpperIdentifier{capture.module};
+    } else {
+        owner->kind = ast::Identifier{capture.module};
+    }
     ast::MethodCall method;
     method.receiver = std::move(owner);
     method.method = capture.name;
@@ -7015,7 +7038,7 @@ auto TypeChecker::decideCaptureAsOwnerCall(const ast::Expr& value, const ast::Cu
         argument->location = value.location;
         argument->kind = ast::Identifier{std::string(kArgument) + std::to_string(i + 1)};
         method.args.push_back(std::move(argument));
-        params.push_back(freshTypeVar());
+        params.push_back(i == 0 && receiverFirst ? letter->second : freshTypeVar());
     }
     auto call = std::make_unique<ast::Expr>();
     call->location = value.location;
@@ -7038,7 +7061,11 @@ auto TypeChecker::decideCaptureAsOwnerCall(const ast::Expr& value, const ast::Cu
     const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
         return diagnostic.level == Diagnostic::Level::Error;
     });
-    const bool decided = clean && m_decidedCalls.count(call.get());
+    // A call through a letter is decided as one: dispatched on the type it
+    // is passed, or the receiver requirement called on its first value.
+    const bool decided =
+        clean && (m_decidedCalls.count(call.get()) || m_typeVariableReceivers.count(call.get()) ||
+                  m_letterReceiverCalls.count(call.get()));
     if (decided) {
         m_captureCalls[&value] = call.get();
         m_ownerCaptureCalls.insert(&value);
@@ -7051,6 +7078,44 @@ auto TypeChecker::decideCaptureAsOwnerCall(const ast::Expr& value, const ast::Cu
         param = resolve(param);
     }
     return Type::func(std::move(params), resolve(result));
+}
+
+auto TypeChecker::letterRequirementArity(
+    const TypePtr& variable, const std::string& method, bool& receiverFirst)
+    -> std::optional<std::size_t> {
+    const auto placeholder = resolve(variable);
+    std::vector<std::string> traits;
+    if (const auto* bound = std::get_if<ConstrainedType>(&placeholder->kind)) {
+        traits.push_back(bound->traitName);
+    } else if (const auto* both = std::get_if<IntersectionType>(&placeholder->kind)) {
+        for (const auto& member : both->members) {
+            if (const auto* bound = std::get_if<ConstrainedType>(&resolve(member)->kind)) {
+                traits.push_back(bound->traitName);
+            }
+        }
+    }
+    for (const auto& name : traits) {
+        const auto* trait = m_traits.get(name);
+        if (!trait) {
+            continue;
+        }
+        for (const auto& required : trait->requiredMethods) {
+            if (required.name != method) {
+                continue;
+            }
+            // A trait over constructors' requirement that writes no receiver
+            // takes none (`wrap : A -> F<A>`, `M.wrap(x)`), as
+            // constructorRequirementArity counts it; any other takes its
+            // receiver first (`combine :> This -> This`, `T.combine(a, b)`).
+            const bool overConstructors = !trait->paramKinds.empty() && trait->paramKinds[0] > 0;
+            if (overConstructors && implicitReceivers(required) == 1) {
+                return requirementParams(required).size();
+            }
+            receiverFirst = implicitReceivers(required) == 1;
+            return requirementArity(required);
+        }
+    }
+    return std::nullopt;
 }
 
 auto TypeChecker::decideCapture(const ast::Expr& expr, const ast::CurryExpr& capture) -> void {

@@ -1403,6 +1403,12 @@ private:
     // the call `Optional.wrap(__capture1)`; answers the capture's type, or
     // null when the capture is no such requirement.
     auto decideCaptureAsOwnerCall(const ast::Expr& value, const ast::CurryExpr& capture) -> TypePtr;
+    // The values `P.method(...)` takes through the bounded type letter whose
+    // placeholder is `variable`: its bound trait's requirement of that name,
+    // receiver included (`T.combine(a, b)`, then `receiverFirst`), or none.
+    auto
+    letterRequirementArity(const TypePtr& variable, const std::string& method, bool& receiverFirst)
+        -> std::optional<std::size_t>;
     auto constructorRequirementArity(const std::string& type, const std::string& method)
         -> std::optional<std::size_t>;
     std::unordered_set<const ast::Expr*> m_ownerCaptureCalls;

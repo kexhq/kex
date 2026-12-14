@@ -12512,6 +12512,13 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
             if (def && m_typeVariableReceivers.contains(&e)) {
                 needs.insert(def);
             }
+            // ...and so does a capture of one, `~M.wrap`, through the call it
+            // stands for (kexhq/kex#902).
+            if (const auto capture = m_captureCalls.find(&e);
+                def && capture != m_captureCalls.end() &&
+                m_typeVariableReceivers.contains(capture->second)) {
+                needs.insert(def);
+            }
             if (const auto selected = m_selectedCallSignatures.find(&e);
                 selected != m_selectedCallSignatures.end()) {
                 const ast::FunctionDef* callee = nullptr;

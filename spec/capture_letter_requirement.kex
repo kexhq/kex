@@ -1,0 +1,16 @@
+# A trait requirement captured through a bounded type letter is the call it
+# stands for (kexhq/kex#902): `~M.wrap` with `M is Monad` is `{ |x| M.wrap(x) }`,
+# answered by the type M is passed, and `~T.combine` with `T is Monoid` is
+# `{ |a, b| T.combine(a, b) }`, that is `a.combine(b)`. Both used to check and
+# then fail on both backends (`M.wrap` is not a function, or the call left
+# undecided).
+
+let rightIdentity(M is Monad => m: M<Integer>) -> Bool = m.into(~M.wrap) == m
+let total(T is Monoid => xs: [T]) -> T = xs.reduce(T.identity, ~T.combine)
+
+main do
+  IO.printLine(rightIdentity([1, 2]) && rightIdentity(Just(3)) && rightIdentity(None))
+  IO.printLine(rightIdentity(Ok(4)))
+  IO.printLine(total([1, 2, 3]))
+  IO.printLine(total(["a", "b", "c"]))
+end
