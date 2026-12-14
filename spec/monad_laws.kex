@@ -2,7 +2,7 @@
 # each stdlib implementation (List, Optional, Result):
 #
 #   left identity   M.wrap(a).into(f)  ==  f(a)
-#   right identity  m.into(M.wrap)     ==  m
+#   right identity  m.into(~M.wrap)    ==  m
 #   associativity   m.into(f).into(g)  ==  m.into { |x| f(x).into(g) }
 #
 # Every container is tried in each shape it has (empty and not, failing and
@@ -11,7 +11,7 @@
 
 let leftIdentity(M is Monad => a: Integer, f: Integer -> M<Integer>) -> Bool = M.wrap(a).into(f) == f(a)
 
-let rightIdentity(M is Monad => m: M<Integer>) -> Bool = m.into { |x| M.wrap(x) } == m
+let rightIdentity(M is Monad => m: M<Integer>) -> Bool = m.into(~M.wrap) == m
 
 let associative(M is Monad => m: M<Integer>, f: Integer -> M<Integer>, g: Integer -> M<Integer>) -> Bool do
   return m.into(f).into(g) == m.into { |x| f(x).into(g) }

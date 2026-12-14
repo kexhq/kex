@@ -605,6 +605,7 @@ struct Lowering {
     static auto modulePath(const ast::Expr& e, std::vector<std::string>& out) -> bool;
 
     auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
+    auto lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall& n) -> ExprPtr;
 
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
     // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
