@@ -1137,8 +1137,10 @@ foul runnableSpec?(name: String) -> Bool do
   let source = FS.File.read("spec/${name}").or("# kex:")
   # One reading the process environment prints what each backend's process
   # was started with, which differ (a mutation printing all of `ENV` was a
-  # "disagreement" in CI).
-  !source.contains?("# kex:") && !source.contains?("ENV.")
+  # "disagreement" in CI). One reading `Kex.BACKEND` differs by design: a
+  # mutation turning `Kex.BACKEND == Kex.Beam` into `!=` was another.
+  let perBackend = source.contains?("ENV.") || source.contains?("Kex.BACKEND")
+  !source.contains?("# kex:") && !perBackend
 end
 
 record MutationCase do
