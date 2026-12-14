@@ -13375,8 +13375,11 @@ auto TypeChecker::qualifiedFunctionArguments(
     -> std::optional<std::size_t> {
     std::optional<std::size_t> fewest;
     const auto count = [&](const Signature& signature) {
-        const auto declared = signature.params.size();
-        fewest = fewest ? std::min(*fewest, declared) : declared;
+        // Unlike a bare name of the program's own, a qualified one with every
+        // parameter defaulted was a call already (`Random.token`), on both
+        // backends: only the values it cannot do without count.
+        const auto required = signature.requiredParams.value_or(signature.params.size());
+        fewest = fewest ? std::min(*fewest, required) : required;
     };
     if (local) {
         if (const auto found = m_userSignatures.find(kex::mangle::qualify(module, name));
@@ -13395,7 +13398,19 @@ auto TypeChecker::qualifiedFunctionArguments(
     if (const auto exported = imported->second.exports.find(name);
         exported != imported->second.exports.end()) {
         for (const auto& function : exported->second) {
-            count(function.signature);
+            // An interface records no `requiredParams`, but says which
+            // parameters have a default (`defaultSources`).
+            auto signature = function.signature;
+            if (!signature.requiredParams) {
+                auto required = signature.params.size();
+                for (auto source = function.defaultSources.rbegin();
+                     source != function.defaultSources.rend() && !source->empty() && required > 0;
+                     ++source) {
+                    --required;
+                }
+                signature.requiredParams = required;
+            }
+            count(signature);
         }
     }
     return fewest;
