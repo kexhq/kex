@@ -169,7 +169,7 @@ operator's there included, never names a stdlib file:
 
 ```
 app.kex:13:27: runtime error: Math.sqrt: undefined result (NaN)
-app.kex:15:5: runtime error: division by zero   # from Rational.from(1, 0)
+app.kex:15:5: runtime error: division by zero   # from Rational.of(1, 0)
 ```
 
 A failed `assert` is not given a place: the test that ran it reports it.

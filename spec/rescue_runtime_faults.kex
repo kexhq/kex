@@ -72,7 +72,7 @@ main do
     reason => IO.printLine("rescued in a block: ${reason}")
   end
   trying do
-    IO.printLine(Rational.from(1, 0))
+    IO.printLine(Rational.of(1, 0))
   rescue
     reason => IO.printLine("rescued in the stdlib: ${reason}")
   end

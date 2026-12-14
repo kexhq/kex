@@ -242,7 +242,7 @@ r.map { |x| x * 2 }
 7.to(String, Number.format`000`)          # Just("007")    at least three digits
 1234567.to(String, Number.format`#,##0`)  # Just("1,234,567")   grouped by thousands
 1.125.second.to(String, Number.format`#.00`)   # Just("1.13 s")
-Rational.from(1, 8).to(String, Number.format`#.00`)   # Just("0.13")   rounded exactly
+Rational.of(1, 8).to(String, Number.format`#.00`)   # Just("0.13")   rounded exactly
 ```
 
 - `0` is a required digit and `#` an optional one. Optional digits come

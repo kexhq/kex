@@ -2137,7 +2137,7 @@ auto Parser::parseNegation() -> ast::ExprPtr {
     advance();
     // Each `-` is one level more (`- - x`).
     const NestingGuard nested(*this);
-    // A qualified name is not a value to negate: in `-Complex.Complex.from(1,
+    // A qualified name is not a value to negate: in `-Complex.Complex.of(1,
     // 2)` and `-Math.PI` the `-` takes the whole call.
     if (check(TokenType::UpperIdent) && peekNext().type == TokenType::Dot) {
         auto expr = std::make_unique<ast::Expr>();

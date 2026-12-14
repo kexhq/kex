@@ -5017,11 +5017,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             arity = static_cast<int>(firstDef.clauses[0].params.size());
                         }
                         // A plain capture of overloads that take different
-                        // counts (`Complex.from(re, im)` and `from(parts)`)
+                        // counts (`Complex.fromPolar(radius, theta)` and `fromPolar(parts)`)
                         // has no one arity: called, it passes on what it is
                         // given and the call picks the overload. The first
-                        // one's arity made `~Complex.from` given a pair a
-                        // partial application of `from(re, im)`.
+                        // one's arity made `~Complex.fromPolar` given a pair a
+                        // partial application of `fromPolar(radius, theta)`.
                         const bool mixedArities =
                             std::ranges::any_of(it->second, [&](const auto& def) {
                                 return !def->clauses.empty() &&

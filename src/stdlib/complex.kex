@@ -9,15 +9,15 @@ module Complex
 #
 #   using Complex
 #
-#   let z = Complex.from(3, 4)
+#   let z = Complex.of(3, 4)
 #   z.abs            # => 5.0
 #   z.polar          # => (5.0, 0.9272952180016122)
 #   Complex.fromPolar(2, Math.PI / 2).im   # approximately 2.0
 
 # A complex number, stored by its real part +re+ and imaginary part +im+.
 #
-# Write one literally as +Complex { re: 3, im: 4 }+, or with +Complex.from+ and
-# +Complex.fromPolar+.
+# Write one literally as +Complex { re: 3, im: 4 }+, or with +Complex.of+ (from its
+# parts), +Complex.from+ (from a pair) and +Complex.fromPolar+.
 record Complex do
   # The real part.
   re : Number
@@ -26,7 +26,7 @@ record Complex do
   im : Number
 end
 
-# The type's own functions: +Complex.Complex.from+, or +Complex.from+ under
+# The type's own functions: +Complex.Complex.of+, or +Complex.of+ under
 # +using Complex+.
 module Complex do
   # The additive identity, +0+0i+.
@@ -48,8 +48,8 @@ module Complex do
   # @return [Complex] +re + im·i+
   #
   # @example
-  #   Complex.from(3, 4).showValue   # => "3+4i"
-  let from(re: Number, im: Number) -> Complex = Complex { re: re, im: im }
+  #   Complex.of(3, 4).showValue   # => "3+4i"
+  let of(re: Number, im: Number) -> Complex = Complex { re: re, im: im }
 
   # Builds a complex number from a +(re, im)+ pair, as +rectangular+ returns,
   # so +Complex.from(z.rectangular)+ is +z+.
@@ -129,7 +129,7 @@ make Complex, implement: Showable do
   # @return [String] the real and signed imaginary components
   #
   # @example
-  #   Complex.from(3, -4).showValue   # => "3-4i"
+  #   Complex.of(3, -4).showValue   # => "3-4i"
   let showValue -> String = Complex.joinParts("${@re}", "${@im}")
 
   # Writes the number in rectangular form with both parts by a digit
@@ -140,7 +140,7 @@ make Complex, implement: Showable do
   # @return [String?] the text, or +None+ when the pattern is not valid
   #
   # @example
-  #   Complex.from(1, 2).sqrt.to(String, Number.format`#.000`)   # => Just("1.272+0.786i")
+  #   Complex.of(1, 2).sqrt.to(String, Number.format`#.000`)   # => Just("1.272+0.786i")
   let to(String, format: NumberFormat) -> String? do
     return @re.to(String, format).mapWith(@im.to(String, format)) { |re, im| Complex.joinParts(re, im) }
   end
@@ -151,7 +151,7 @@ make Complex, implement: Showable do
   # @return [String] the rectangular form in parentheses
   #
   # @example
-  #   Complex.from(3, 4).inspected        # => "(3+4i)"
+  #   Complex.of(3, 4).inspected        # => "(3+4i)"
   #   [Complex.I].inspected               # => "[(0+1i)]"
   let inspectValue(_: Bool) -> String = "(${this.showValue})"
 
@@ -160,7 +160,7 @@ make Complex, implement: Showable do
   # @return [(Number, Number)] +(re, im)+
   #
   # @example
-  #   Complex.from(3, 4).rectangular   # => (3, 4)
+  #   Complex.of(3, 4).rectangular   # => (3, 4)
   let rectangular -> (Number, Number) = (@re, @im)
 
   # Returns the distance from the origin and the angle in radians as a pair.
@@ -168,7 +168,7 @@ make Complex, implement: Showable do
   # @return [(Float, Float)] +(abs, arg)+
   #
   # @example
-  #   Complex.from(3, 4).polar   # => (5.0, 0.9272952180016122)
+  #   Complex.of(3, 4).polar   # => (5.0, 0.9272952180016122)
   let polar -> (Float, Float) = (this.abs, this.arg)
 
   # Returns the magnitude, the distance from the origin.
@@ -176,7 +176,7 @@ make Complex, implement: Showable do
   # @return [Float] the distance from the origin
   #
   # @example
-  #   Complex.from(3, 4).abs   # => 5.0
+  #   Complex.of(3, 4).abs   # => 5.0
   let abs -> Float = Math.hypot(@re, @im)
 
   # Returns the square of the magnitude. It needs no square root, so it stays
@@ -185,7 +185,7 @@ make Complex, implement: Showable do
   # @return [Number] +re² + im²+
   #
   # @example
-  #   Complex.from(3, 4).absSquared   # => 25
+  #   Complex.of(3, 4).absSquared   # => 25
   let absSquared -> Number = @re * @re + @im * @im
 
   # Returns the argument, the angle from the positive real axis, in the range
@@ -203,7 +203,7 @@ make Complex, implement: Showable do
   # @return [Complex] the sum
   #
   # @example
-  #   (Complex.from(1, 2) + Complex.I).im   # => 3
+  #   (Complex.of(1, 2) + Complex.I).im   # => 3
   let +(other: Complex) -> Complex do
     return New {
       re: @re + other.re,
@@ -217,7 +217,7 @@ make Complex, implement: Showable do
   # @return [Complex] the difference
   #
   # @example
-  #   (Complex.from(1, 2) - Complex.I).im   # => 1
+  #   (Complex.of(1, 2) - Complex.I).im   # => 1
   let -(other: Complex) -> Complex do
     return New {
       re: @re - other.re,
@@ -230,7 +230,7 @@ make Complex, implement: Showable do
   # @return [Complex] the negated number
   #
   # @example
-  #   (-Complex.from(1, 2)).im   # => -2
+  #   (-Complex.of(1, 2)).im   # => -2
   let -() -> Complex = New { re: -@re, im: -@im }
 
   # Multiplies two complex numbers.
@@ -319,8 +319,8 @@ make Complex, implement: Showable do
   # @return [Complex] the square root
   #
   # @example
-  #   Complex.from(-4, 0).sqrt   # => 0.0+2.0i
-  #   Complex.from(3, 4).sqrt    # => 2.0+1.0i
+  #   Complex.of(-4, 0).sqrt   # => 0.0+2.0i
+  #   Complex.of(3, 4).sqrt    # => 2.0+1.0i
   let sqrt -> Complex do
     let radius = this.abs
     return Complex { re: 0.0, im: 0.0 } if radius == 0
@@ -399,8 +399,8 @@ make Complex, implement: Showable do
   #
   # @example
   #   Complex.I ^ 2                 # => -1+0i
-  #   Complex.from(1, 1) ^ 2        # => 0+2i
-  #   (Complex.from(-1, 0) ^ 0.5).im   # approximately 1.0
+  #   Complex.of(1, 1) ^ 2        # => 0+2i
+  #   (Complex.of(-1, 0) ^ 0.5).im   # approximately 1.0
   let ^(exponent: Number) -> Complex do
     return match exponent do
       whole: Integer => this.wholePower(whole)
@@ -426,6 +426,6 @@ make Complex, implement: Showable do
   # @return [Complex] the result
   #
   # @example
-  #   (Complex.I ^ Complex.from(2, 0)).re   # approximately -1.0
+  #   (Complex.I ^ Complex.of(2, 0)).re   # approximately -1.0
   let ^(exponent: Complex) -> Complex = (exponent * this.log).exp
 end

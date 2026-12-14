@@ -26,6 +26,6 @@ main do
   IO.printLine((3 * Money { cents: 50 }).cents)
   IO.printLine((10 + Money { cents: 50 }).cents)
   # The operands are still taken left first.
-  let swapped = traced("left", 2) * Complex.from(traced("right", 1), 0)
+  let swapped = traced("left", 2) * Complex.of(traced("right", 1), 0)
   IO.printLine(swapped)
 end

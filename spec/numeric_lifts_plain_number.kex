@@ -36,5 +36,5 @@ main do
   IO.printLine(difference(Complex.I, Complex.ONE))
   IO.printLine(difference(Cents { amount: 900 }, Cents { amount: 400 }).amount)
   # The operands are still taken left first.
-  IO.printLine(traced("left", 2) - Complex.from(traced("right", 1), 1))
+  IO.printLine(traced("left", 2) - Complex.of(traced("right", 1), 1))
 end

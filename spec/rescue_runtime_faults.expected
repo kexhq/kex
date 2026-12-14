@@ -6,7 +6,7 @@ rescued match: spec/rescue_runtime_faults.kex:54:5: runtime error: pattern misma
 rescued overflow: spec/rescue_runtime_faults.kex:60:39: runtime error: Float multiplication: result overflowed (Infinity)
 rescued inner call: spec/rescue_runtime_faults.kex:30:44: runtime error: Math.sqrt: undefined result (NaN)
 rescued in a block: spec/rescue_runtime_faults.kex:70:49: runtime error: Math.sqrt: undefined result (NaN)
-rescued in the stdlib: spec/rescue_runtime_faults.kex:75:31: runtime error: division by zero
+rescued in the stdlib: spec/rescue_runtime_faults.kex:75:29: runtime error: division by zero
 rescued function value: spec/rescue_runtime_faults.kex:81:18: runtime error: Math.sqrt: undefined result (NaN)
 5
 safeRatio rescued: spec/rescue_runtime_faults.kex:14:52: runtime error: division by zero

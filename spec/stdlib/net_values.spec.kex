@@ -56,8 +56,8 @@ describe("network value APIs") do
   end
 
   it("validates status and port ranges") do
-    assert(Status.from(204).try.success?)
-    assert(Status.from(99).error?)
+    assert(Status.of(204).try.success?)
+    assert(Status.of(99).error?)
     assert(Net.Port.from(65535).try.value == 65535)
     assert(Net.Port.from(65536).error?)
   end

@@ -25,7 +25,7 @@ main do
   IO.printLine(1.pow(-5).showValue)
   IO.printLine((-1).pow(-5).showValue)
   IO.printLine(2.pow(-64).showValue)
-  IO.printLine(2.pow(-1) == Rational.from(1, 2))
+  IO.printLine(2.pow(-1) == Rational.of(1, 2))
   IO.printLine(power(3, 4))
   IO.printLine(power(3, -4))
   IO.printLine(power(-10, -3))

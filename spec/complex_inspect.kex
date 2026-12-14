@@ -4,9 +4,9 @@
 using Complex
 
 main do
-  let z = Complex.from(3, -4)
+  let z = Complex.of(3, -4)
   IO.printLine(z.inspected)
   IO.printLine([z, Complex.I].inspected)
-  IO.printLine(Just(Complex.from(1.5, -0.0)).inspected)
-  IO.printLine("${z} ${Complex.from(1.0e20, 2)}")
+  IO.printLine(Just(Complex.of(1.5, -0.0)).inspected)
+  IO.printLine("${z} ${Complex.of(1.0e20, 2)}")
 end
