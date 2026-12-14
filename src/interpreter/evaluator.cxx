@@ -4934,11 +4934,24 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // function rather than a same-named global.
                 std::string defKey = fnName;
                 if (!node.module.empty()) {
+                    // `~Mod.fn` names the function the checker resolved it to
+                    // (`FunctionReference`, owner its qualified name), as BEAM
+                    // lowering takes it. The spelling is not that name: under
+                    // `using Complex`, `~Complex.from` is `Complex.Complex.from`
+                    // (the module's own `module Complex do`), and gluing the
+                    // written `Complex` to `from` found nothing (kexhq/kex#1147).
+                    const auto& target = m_programs.targetOf(expr);
+                    const auto boundOwner = [&]() {
+                        return target.kind == hir::TargetKind::FunctionReference &&
+                               m_env->get(target.owner);
+                    };
                     auto ns = node.module;
-                    // `using App.Controllers.Chat, as: Chat` binds `Chat` to the
-                    // module, and `~Chat.show` names its function exactly as
-                    // `Chat.show(...)` calls it.
-                    if (!m_moduleRegistry.contains(ns)) {
+                    // Unchecked (`--no-check`), or the owner's module not loaded
+                    // yet: the written module, through an alias, loaded if it
+                    // must be. `using App.Controllers.Chat, as: Chat` binds
+                    // `Chat` to the module, and `~Chat.show` names its function
+                    // exactly as `Chat.show(...)` calls it.
+                    if (!boundOwner() && !m_moduleRegistry.contains(ns)) {
                         const auto firstDot = ns.find('.');
                         const auto head = ns.substr(0, firstDot);
                         auto bound = m_currentModule.empty()
@@ -4956,13 +4969,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                         }
                     }
-                    if (!m_moduleRegistry.contains(ns)) {
+                    if (!boundOwner() && !m_moduleRegistry.contains(ns)) {
                         module::Resolver resolver(m_moduleRoots);
                         if (resolver.resolve(ns, m_currentModule)) {
                             ns = ensureModuleLoaded(ns, expr.location, m_currentModule);
                         }
                     }
-                    const auto mangled = kex::mangle::qualify(ns, node.name);
+                    const auto mangled =
+                        boundOwner() ? target.owner : kex::mangle::qualify(ns, node.name);
                     if (!m_env->get(mangled)) {
                         throw RuntimeError(
                             "`" + node.module + "." + node.name + "` is not a function",
@@ -4994,6 +5008,20 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         const auto& firstDef = *it->second[0];
                         if (!firstDef.clauses.empty()) {
                             arity = static_cast<int>(firstDef.clauses[0].params.size());
+                        }
+                        // A plain capture of overloads that take different
+                        // counts (`Complex.from(re, im)` and `from(parts)`)
+                        // has no one arity: called, it passes on what it is
+                        // given and the call picks the overload. The first
+                        // one's arity made `~Complex.from` given a pair a
+                        // partial application of `from(re, im)`.
+                        const bool mixedArities =
+                            std::ranges::any_of(it->second, [&](const auto& def) {
+                                return !def->clauses.empty() &&
+                                       static_cast<int>(def->clauses[0].params.size()) != arity;
+                            });
+                        if (node.argGroups.empty() && mixedArities) {
+                            arity = -1;
                         }
                     }
                 }
