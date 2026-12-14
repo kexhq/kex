@@ -1241,14 +1241,27 @@ auto Value::inspect(bool shown) const -> std::string {
                     if (auto redacted = redactedNetworkValue(node)) {
                         return *redacted;
                     }
-                    // A Rational inspects as `n/d`, as its inspectValue does,
-                    // nested in another value too.
+                    // A Rational inspects as `(n/d)` and a Complex as
+                    // `(re+imi)`, as their inspectValue does, nested in
+                    // another value too; BEAM's inspect_string does the same.
                     if (node.typeName == kex::names::kRationalRecord) {
                         const auto numerator = node.fields.find("numerator");
                         const auto denominator = node.fields.find("denominator");
                         if (numerator != node.fields.end() && denominator != node.fields.end()) {
-                            return std::string(c(yellow)) + numerator->second->toString() + "/" +
-                                   denominator->second->toString() + c(reset);
+                            return std::string(c(yellow)) + "(" + numerator->second->toString() +
+                                   "/" + denominator->second->toString() + ")" + c(reset);
+                        }
+                    }
+                    if (node.typeName == kex::names::kComplexRecord) {
+                        const auto re = node.fields.find("re");
+                        const auto im = node.fields.find("im");
+                        if (re != node.fields.end() && im != node.fields.end()) {
+                            // By the text, as Complex.showValue: a negative
+                            // zero keeps its sign.
+                            const auto imText = im->second->toString();
+                            const auto* sign = imText.starts_with('-') ? "" : "+";
+                            return std::string(c(yellow)) + "(" + re->second->toString() + sign +
+                                   imText + "i)" + c(reset);
                         }
                     }
                     bool positional = !node.fields.empty();

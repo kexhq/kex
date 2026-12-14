@@ -1800,7 +1800,7 @@ int main() {
             assertTrue(out.find("=> using Com\n") == std::string::npos, out);
             // Refused, it is not replayed: the next inputs still run.
             assertTrue(out.find("=> using Complex") != std::string::npos, out);
-            assertTrue(out.find("Complex { re: 0, im: 2 }") != std::string::npos, out);
+            assertTrue(out.find("(0+2i)") != std::string::npos, out);
         });
 
         it("retains argument-type dispatch under BEAM --no-check", []() {

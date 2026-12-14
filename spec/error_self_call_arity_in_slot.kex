@@ -1,0 +1,37 @@
+# kex: check-only
+# A call through `self` in a slot is held to its arity (kexhq/kex#1158).
+# Inside a `make` block, calls that no signature takes at their argument
+# count were let through, for fear the block's own type had functions not yet
+# registered. That leniency covered every receiver, so `self`, a
+# `Server<Guard>` inside `make Guard`, was let through too:
+# `self.watch(worker, ~ended, 7)` checked clean and then failed to lower
+# ("the checker left `watch/4` undecided"). The correct
+# `self.watch(worker, ~ended)` still checks.
+type Signal = | Stop
+
+record Guard do
+  gone : Integer = 0
+end
+
+serving Guard do
+  foul async slot follow(worker: Process<Signal>) do
+    self.watch(worker, ~ended)
+  end
+
+  foul async slot followTwice(worker: Process<Signal>) do
+    self.watch(worker, ~ended, 7)
+  end
+
+  foul async slot followNothing(worker: Process<Signal>) do
+    self.watch(worker)
+  end
+
+  async slot ended do
+    new.gone = @gone + 1
+  end
+end
+
+main do
+  let guard = Process.spawn(Guard {})
+  IO.printLine(guard.alive?)
+end

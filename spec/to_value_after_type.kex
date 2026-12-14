@@ -1,0 +1,16 @@
+# Only the first positional argument of `to` is a type (kexhq/kex#1138): a
+# constructor call or a record literal after it is a value, not a type
+# spelling. Both used to be syntax errors.
+type Problem = NotFound(String) | Gone
+
+record Reason do
+  why : String
+end
+
+main do
+  let missing: Integer? = None
+  IO.inspect(missing.to(Result, Gone))
+  IO.inspect(missing.to(Result, NotFound("x")))
+  IO.inspect(missing.to(Result, Reason { why: "absent" }))
+  IO.inspect(Just(3).to(Result, NotFound("unused")))
+end

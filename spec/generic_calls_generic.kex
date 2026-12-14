@@ -1,0 +1,23 @@
+# A function with a bounded letter that calls another with the same bound
+# hands on the implementation it was given, also to a call nested in another
+# call's arguments (kexhq/kex#904).
+
+let inc(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| M.wrap(x + 1) }
+
+let inc2(M is Monad => m: M<Integer>) -> M<Integer> = inc(inc(m))
+
+let inc3(N is Monad => n: N<Integer>) -> N<Integer> = n.inc.inc.inc
+
+let incEach(M is Monad => ms: [M<Integer>]) -> [M<Integer>] = ms.map { |m| inc(inc(m)) }
+
+let total(T is Monoid => xs: [T]) -> T = xs.reduce(T.identity) { |a, b| a.combine(b) }
+
+let doubled(T is Monoid => xs: [T]) -> T = total([total(xs), total(xs)])
+
+main do
+  IO.printLine(inc2([1, 2]))
+  IO.printLine(inc2(Just(1)).inspected)
+  IO.printLine(inc3([10]))
+  IO.printLine(incEach([Just(1), None]).inspected)
+  IO.printLine(doubled(["a", "b"]))
+end

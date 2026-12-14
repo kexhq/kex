@@ -2527,6 +2527,17 @@ auto Evaluator::execFunctionDef(
                             }
                         } frameGuard{returnFrame};
                         const auto bodyScope = faultScope();
+                        // The frame this call pushed, if any, is the one its
+                        // body's letters read (m_visibleTypeFrames).
+                        struct VisibleTypes {
+                            std::size_t& visible;
+                            std::size_t outer;
+                            ~VisibleTypes() {
+                                visible = outer;
+                            }
+                        } visibleTypes{
+                            m_visibleTypeFrames,
+                            std::exchange(m_visibleTypeFrames, m_typeFrames.size())};
                         auto rescueWith = [&](const ValuePtr& reason) -> ValuePtr {
                             try {
                                 auto result = evalRescue(*clause.rescue, reason, funcDef->location);
@@ -3807,13 +3818,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         // (no type is named with one), so a prelude function's
                         // `F.wrap`, whose program decided it apart, reads its
                         // frame too.
-                        if (!m_typeFrames.empty() &&
-                            (m_programs.typeVariableReceiverOf(expr) == upperIdent->name ||
-                             upperIdent->name.size() == 1)) {
-                            if (const auto passed = m_typeFrames.back().find(upperIdent->name);
-                                passed != m_typeFrames.back().end()) {
-                                existing = passed->second;
-                            }
+                        if (m_programs.typeVariableReceiverOf(expr) == upperIdent->name ||
+                            upperIdent->name.size() == 1) {
+                            existing = passedType(upperIdent->name);
                         }
                         if (!existing) {
                             existing = m_env->get(upperIdent->name);
@@ -4934,11 +4941,24 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // function rather than a same-named global.
                 std::string defKey = fnName;
                 if (!node.module.empty()) {
+                    // `~Mod.fn` names the function the checker resolved it to
+                    // (`FunctionReference`, owner its qualified name), as BEAM
+                    // lowering takes it. The spelling is not that name: under
+                    // `using Complex`, `~Complex.from` is `Complex.Complex.from`
+                    // (the module's own `module Complex do`), and gluing the
+                    // written `Complex` to `from` found nothing (kexhq/kex#1147).
+                    const auto& target = m_programs.targetOf(expr);
+                    const auto boundOwner = [&]() {
+                        return target.kind == hir::TargetKind::FunctionReference &&
+                               m_env->get(target.owner);
+                    };
                     auto ns = node.module;
-                    // `using App.Controllers.Chat, as: Chat` binds `Chat` to the
-                    // module, and `~Chat.show` names its function exactly as
-                    // `Chat.show(...)` calls it.
-                    if (!m_moduleRegistry.contains(ns)) {
+                    // Unchecked (`--no-check`), or the owner's module not loaded
+                    // yet: the written module, through an alias, loaded if it
+                    // must be. `using App.Controllers.Chat, as: Chat` binds
+                    // `Chat` to the module, and `~Chat.show` names its function
+                    // exactly as `Chat.show(...)` calls it.
+                    if (!boundOwner() && !m_moduleRegistry.contains(ns)) {
                         const auto firstDot = ns.find('.');
                         const auto head = ns.substr(0, firstDot);
                         auto bound = m_currentModule.empty()
@@ -4956,13 +4976,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                         }
                     }
-                    if (!m_moduleRegistry.contains(ns)) {
+                    if (!boundOwner() && !m_moduleRegistry.contains(ns)) {
                         module::Resolver resolver(m_moduleRoots);
                         if (resolver.resolve(ns, m_currentModule)) {
                             ns = ensureModuleLoaded(ns, expr.location, m_currentModule);
                         }
                     }
-                    const auto mangled = kex::mangle::qualify(ns, node.name);
+                    const auto mangled =
+                        boundOwner() ? target.owner : kex::mangle::qualify(ns, node.name);
                     if (!m_env->get(mangled)) {
                         throw RuntimeError(
                             "`" + node.module + "." + node.name + "` is not a function",
@@ -4994,6 +5015,20 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         const auto& firstDef = *it->second[0];
                         if (!firstDef.clauses.empty()) {
                             arity = static_cast<int>(firstDef.clauses[0].params.size());
+                        }
+                        // A plain capture of overloads that take different
+                        // counts (`Complex.from(re, im)` and `from(parts)`)
+                        // has no one arity: called, it passes on what it is
+                        // given and the call picks the overload. The first
+                        // one's arity made `~Complex.from` given a pair a
+                        // partial application of `from(re, im)`.
+                        const bool mixedArities =
+                            std::ranges::any_of(it->second, [&](const auto& def) {
+                                return !def->clauses.empty() &&
+                                       static_cast<int>(def->clauses[0].params.size()) != arity;
+                            });
+                        if (node.argGroups.empty() && mixedArities) {
+                            arity = -1;
                         }
                     }
                 }
@@ -5141,10 +5176,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
             } else if constexpr (std::is_same_v<T, ast::UpperIdentifier>) {
                 // A single capital is a type variable: the type its call passed
                 // (`A` in `A.identity`, §12 step 7).
-                if (node.name.size() == 1 && !m_typeFrames.empty()) {
-                    if (const auto passed = m_typeFrames.back().find(node.name);
-                        passed != m_typeFrames.back().end()) {
-                        return passed->second;
+                if (node.name.size() == 1) {
+                    if (auto passed = passedType(node.name)) {
+                        return passed;
                     }
                 }
                 // A type named as a value is its `Type` record, as the checker typed
@@ -7870,11 +7904,7 @@ namespace kex::interpreter {
 // type value), what `Purse.identity` evaluates its receiver to.
 auto Evaluator::typeArgumentValue(const semantic::TypeArgument& argument) -> ValuePtr {
     if (!argument.via.empty()) {
-        if (m_typeFrames.empty()) {
-            return nullptr;
-        }
-        const auto passed = m_typeFrames.back().find(argument.via);
-        return passed == m_typeFrames.back().end() ? nullptr : passed->second;
+        return passedType(argument.via);
     }
     if (!argument.type) {
         return nullptr;
@@ -7910,6 +7940,19 @@ auto Evaluator::evalTypeTest(const ValuePtr& value, const std::string& tested) c
         start = end + 1;
     }
     return Value::boolean(false);
+}
+
+} // namespace kex::interpreter
+
+namespace kex::interpreter {
+
+auto Evaluator::passedType(const std::string& letter) const -> ValuePtr {
+    if (m_visibleTypeFrames == 0 || m_visibleTypeFrames > m_typeFrames.size()) {
+        return nullptr;
+    }
+    const auto& frame = m_typeFrames[m_visibleTypeFrames - 1];
+    const auto passed = frame.find(letter);
+    return passed == frame.end() ? nullptr : passed->second;
 }
 
 } // namespace kex::interpreter
