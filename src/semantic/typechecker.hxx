@@ -606,6 +606,14 @@ private:
     // parameters is an error (BareFunctionValue): the function as a value is
     // `~name`, and a call with every default is `name()`.
     auto bareFunctionArguments(const std::string& name) const -> std::optional<std::size_t>;
+    // The same for `module.name`, the function a qualified name resolved to:
+    // a local module's (`local`) or an imported one's export.
+    auto
+    qualifiedFunctionArguments(const std::string& module, const std::string& name, bool local) const
+        -> std::optional<std::size_t>;
+    // The same for a bare `name` a `using` brings in from a module compiled
+    // apart, which only its interface describes.
+    auto apartFunctionArguments(const std::string& name) const -> std::optional<std::size_t>;
     // The result of a body with no declared result: its last value joined
     // with what each early `return` of it (`returns`) leaves with, as the
     // branches of an `if` are joined.

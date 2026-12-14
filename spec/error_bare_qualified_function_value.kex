@@ -1,0 +1,21 @@
+# kex: check-only
+# A qualified name is a call as a bare one is (kexhq/kex#1164): `Shapes.area`
+# with no `()` cannot call a function that takes values, and the function
+# itself is `~Shapes.area`. So is a function of a module compiled apart,
+# brought in bare by its `using` (`seeded`, from `Random`).
+using Random
+
+module Shapes do
+  let area(side: Integer) -> Integer = side * side
+  let unit() -> Integer = 1
+end
+
+main do
+  IO.printLine([1, 2].map(Shapes.area))
+  IO.printLine([1, 2].map(Random.seeded).count)
+  IO.printLine([1, 2].map(seeded).count)
+  IO.printLine([1, 2].map(~Shapes.area))
+  IO.printLine([1, 2].map(~Random.seeded).count)
+  IO.printLine([1, 2].map(~seeded).count)
+  IO.printLine(Shapes.unit + 1)
+end

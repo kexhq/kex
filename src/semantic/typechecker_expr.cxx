@@ -1100,6 +1100,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // A function of a module compiled apart, brought in bare by a
                 // `using`: declared, so not undefined, and that function.
                 if (!type && !boundLocally && bareNameDeclared(node.name)) {
+                    // A call there too (kexhq/kex#1164): `~name` is the function.
+                    if (const auto needed = apartFunctionArguments(node.name);
+                        needed && *needed > 0) {
+                        error(
+                            diag::Code::BareFunctionValue, expr.location,
+                            {{"name", node.name},
+                             {"count", std::to_string(*needed) +
+                                           (*needed == 1 ? " parameter" : " parameters")}});
+                        return Type::unknown();
+                    }
                     if (auto function = functionValueType(node.name)) {
                         return function;
                     }
@@ -2900,6 +2910,24 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             diag::Code::PrivateNameAccess, expr.location,
                             {{"name", node.method}, {"module", *importedPath}});
                         return Type::unknown();
+                    }
+                    // A qualified name is a call as a bare one is (kexhq/kex#1164):
+                    // `Geo.square` with no `()` cannot call a function that takes
+                    // values, and the function itself is `~Geo.square`. Left to
+                    // the call, it was an argument count, and its result was then
+                    // blamed where the function was meant.
+                    if (writtenPath && !node.parenthesized && !node.mutating && node.args.empty() &&
+                        node.namedArgs.empty() && !node.block) {
+                        if (const auto needed = qualifiedFunctionArguments(
+                                *importedPath, node.method, isLocalNamespace);
+                            needed && *needed > 0) {
+                            error(
+                                diag::Code::BareFunctionValue, expr.location,
+                                {{"name", *writtenPath + "." + node.method},
+                                 {"count", std::to_string(*needed) +
+                                               (*needed == 1 ? " parameter" : " parameters")}});
+                            return Type::unknown();
+                        }
                     }
                 } else if (
                     isNamespaceCall &&

@@ -13370,4 +13370,55 @@ auto TypeChecker::bareFunctionArguments(const std::string& name) const
     return fewest;
 }
 
+auto TypeChecker::qualifiedFunctionArguments(
+    const std::string& module, const std::string& name, bool local) const
+    -> std::optional<std::size_t> {
+    std::optional<std::size_t> fewest;
+    const auto count = [&](const Signature& signature) {
+        const auto declared = signature.params.size();
+        fewest = fewest ? std::min(*fewest, declared) : declared;
+    };
+    if (local) {
+        if (const auto found = m_userSignatures.find(kex::mangle::qualify(module, name));
+            found != m_userSignatures.end()) {
+            std::for_each(found->second.begin(), found->second.end(), count);
+        }
+        return fewest;
+    }
+    if (!m_importedInterfaces) {
+        return fewest;
+    }
+    const auto imported = m_importedInterfaces->modules.find(module);
+    if (imported == m_importedInterfaces->modules.end()) {
+        return fewest;
+    }
+    if (const auto exported = imported->second.exports.find(name);
+        exported != imported->second.exports.end()) {
+        for (const auto& function : exported->second) {
+            count(function.signature);
+        }
+    }
+    return fewest;
+}
+
+auto TypeChecker::apartFunctionArguments(const std::string& name) const
+    -> std::optional<std::size_t> {
+    std::optional<std::size_t> fewest;
+    if (!m_importedInterfaces) {
+        return fewest;
+    }
+    for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
+        if (!module.compiledApart || !moduleMemberImported(moduleName, name, true)) {
+            continue;
+        }
+        if (const auto exported = module.exports.find(name); exported != module.exports.end()) {
+            for (const auto& function : exported->second) {
+                const auto declared = function.signature.params.size();
+                fewest = fewest ? std::min(*fewest, declared) : declared;
+            }
+        }
+    }
+    return fewest;
+}
+
 } // namespace kex::semantic

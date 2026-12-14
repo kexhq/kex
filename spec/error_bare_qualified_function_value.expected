@@ -1,0 +1,12 @@
+spec/error_bare_qualified_function_value.kex:14:38: [KEXET-0570]: Error, `Shapes.area` takes 1 parameter, and a bare name is a call: write `~Shapes.area` for the function itself, or `Shapes.area(...)` to call it
+   |
+14 |   IO.printLine([1, 2].map(Shapes.area))
+   |                           ^^^^^^^^^^^
+spec/error_bare_qualified_function_value.kex:15:40: [KEXET-0570]: Error, `Random.seeded` takes 1 parameter, and a bare name is a call: write `~Random.seeded` for the function itself, or `Random.seeded(...)` to call it
+   |
+15 |   IO.printLine([1, 2].map(Random.seeded).count)
+   |                           ^^^^^^^^^^^^^
+spec/error_bare_qualified_function_value.kex:16:27: [KEXET-0570]: Error, `seeded` takes 1 parameter, and a bare name is a call: write `~seeded` for the function itself, or `seeded(...)` to call it
+   |
+16 |   IO.printLine([1, 2].map(seeded).count)
+   |                           ^^^^^^
