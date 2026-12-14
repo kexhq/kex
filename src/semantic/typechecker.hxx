@@ -1970,6 +1970,11 @@ private:
     auto sameNameModuleFitting(
         const std::string& written, const std::string& resolved, const ast::MethodCall& call) const
         -> std::optional<std::string>;
+    // The modules besides `resolved` that `written` also names, as one
+    // namespace with it (sameNameModuleFitting): a `using`'s module's child of
+    // that name, and the name itself when `resolved` is another module.
+    auto sameNameModules(const std::string& written, const std::string& resolved) const
+        -> std::vector<std::string>;
     auto resolveImportedModulePath(const std::string& name, const std::string& member) const
         -> std::string;
     // Whether an imported `module` may be named here by its last segment

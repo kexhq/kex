@@ -2209,6 +2209,24 @@ auto TypeChecker::sameNameModuleFitting(
         }
         return false;
     };
+    auto others = sameNameModules(written, resolved);
+    std::erase_if(others, [&](const std::string& other) { return signaturesOf(other).empty(); });
+    if (others.empty()) {
+        return std::nullopt;
+    }
+    if (fits(resolved)) {
+        return resolved;
+    }
+    for (const auto& other : others) {
+        if (fits(other)) {
+            return other;
+        }
+    }
+    return resolved;
+}
+
+auto TypeChecker::sameNameModules(const std::string& written, const std::string& resolved) const
+    -> std::vector<std::string> {
     // The others the name reaches: a `using`'s module's child of that name.
     std::vector<std::string> others;
     const auto consider = [&](const ImportSelection& import) {
@@ -2239,19 +2257,7 @@ auto TypeChecker::sameNameModuleFitting(
     if (written != resolved && std::find(others.begin(), others.end(), written) == others.end()) {
         others.push_back(written);
     }
-    std::erase_if(others, [&](const std::string& other) { return signaturesOf(other).empty(); });
-    if (others.empty()) {
-        return std::nullopt;
-    }
-    if (fits(resolved)) {
-        return resolved;
-    }
-    for (const auto& other : others) {
-        if (fits(other)) {
-            return other;
-        }
-    }
-    return resolved;
+    return others;
 }
 
 auto TypeChecker::resolveImportedModulePath(
@@ -10850,11 +10856,26 @@ auto TypeChecker::scopeContext() -> std::size_t {
     return found->second;
 }
 
-auto TypeChecker::memberCompletions(const TypePtr& receiver, const ast::Expr& at)
+auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
     -> std::vector<MemberCompletion> {
     std::vector<MemberCompletion> offered;
-    if (!receiver) {
+    if (!given) {
         return offered;
+    }
+    // A type written before a dot (`Rational.`) is not a value to call
+    // functions on: `Rational.floor(r)` calls the type's `floor` with a
+    // Rational, and `Rational.from(5)` its module's `from`. So the members
+    // asked about are those a value of the type takes, joined below by the
+    // members of the modules the name reaches; the `Type` value's own
+    // (`fields`, `name`) are not callable there (KEXET-0423).
+    auto receiver = given;
+    std::optional<std::string> namespacePath;
+    if (const auto* named = std::get_if<NamedType>(&resolve(given)->kind);
+        named && named->name == names::kTypeRecord && named->typeArgs.size() == 1) {
+        if (auto written = ast::writtenModulePath(at)) {
+            namespacePath = std::move(written);
+            receiver = named->typeArgs.front();
+        }
     }
     const auto names = m_scopeNames.find(&at);
     if (names == m_scopeNames.end() || names->second.context >= m_scopeContexts.size()) {
@@ -10954,7 +10975,7 @@ auto TypeChecker::memberCompletions(const TypePtr& receiver, const ast::Expr& at
         return accepted ? result : nullptr;
     };
     // `.try` is syntax, not a function, and applies where its rule does.
-    if (auto payload = tryPayload(receiver)) {
+    if (auto payload = namespacePath ? nullptr : tryPayload(receiver)) {
         Signature signature;
         signature.name = names::kTryKeyword;
         signature.params = {receiver};
@@ -10963,14 +10984,14 @@ auto TypeChecker::memberCompletions(const TypePtr& receiver, const ast::Expr& at
     }
     // So is `.is?(T)`, on any value: the checker's own call
     // (findCompileTimeIntrinsic), not a function anything declares.
-    {
+    if (!namespacePath) {
         Signature signature;
         signature.name = names::kTypeTestCall;
         signature.params = {receiver, Type::named(names::kTypeRecord)};
         signature.result = Type::boolean();
         offered.push_back({signature.name, signature, signature.result, false});
     }
-    for (const auto& field : fields) {
+    for (const auto& field : namespacePath ? std::set<std::string>{} : fields) {
         if (auto result = probe(field, 1)) {
             Signature signature;
             signature.name = field;
@@ -11025,6 +11046,67 @@ auto TypeChecker::memberCompletions(const TypePtr& receiver, const ast::Expr& at
                 }
                 offered.push_back({name, signature, std::move(result), false, slot, declaredFoul});
                 break;
+            }
+        }
+    }
+
+    // A type written before a dot (`Rational.`) also names the modules a
+    // qualified call there reaches (`Rational.from` is the nested
+    // `Rational.Rational`'s), so their members are offered beside the
+    // type's: the union of the two, as a call can reach either. An operator
+    // is not written after a type's dot, so it is left out.
+    if (namespacePath) {
+        std::erase_if(offered, [](const MemberCompletion& member) {
+            return member.name.empty() ||
+                   !(std::isalpha(static_cast<unsigned char>(member.name[0])) ||
+                     member.name[0] == '_');
+        });
+        if (const auto& written = namespacePath) {
+            const auto resolved = resolveModulePath(*written, "");
+            auto modules = sameNameModules(*written, resolved);
+            modules.insert(modules.begin(), resolved);
+            // The module declared beside the type shares its identity
+            // (`Rational.Rational` for the record and the module that holds
+            // `from`), and the prelude reaches it without a `using`.
+            if (const auto* type = std::get_if<NamedType>(&resolve(receiver)->kind);
+                type && std::find(modules.begin(), modules.end(), type->name) == modules.end()) {
+                modules.insert(modules.begin(), type->name);
+            }
+            std::set<std::string> seen;
+            for (const auto& member : offered) {
+                seen.insert(member.name);
+            }
+            const auto offer = [&](const std::string& name, const Signature& signature) {
+                if (name.empty() || !seen.insert(name).second) {
+                    return;
+                }
+                offered.push_back({name, signature, signature.result, false});
+            };
+            for (const auto& module : modules) {
+                if (m_localModules.contains(module)) {
+                    for (const auto& [_, signatures] : m_userSignatures) {
+                        for (const auto& signature : signatures) {
+                            if (signature.declaringModule == module &&
+                                signature.makeModule.empty()) {
+                                offer(signature.name, signature);
+                            }
+                        }
+                    }
+                }
+                if (!m_importedInterfaces) {
+                    continue;
+                }
+                for (const auto& key : {module, names::moduleAtom(module)}) {
+                    const auto interface = m_importedInterfaces->modules.find(key);
+                    if (interface == m_importedInterfaces->modules.end()) {
+                        continue;
+                    }
+                    for (const auto& [name, functions] : interface->second.exports) {
+                        if (!functions.empty()) {
+                            offer(name, functions.front().signature);
+                        }
+                    }
+                }
             }
         }
     }

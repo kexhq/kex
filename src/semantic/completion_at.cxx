@@ -600,8 +600,19 @@ auto completeAt(
     // answer for the receiver's type where it is written, as the language
     // server's (Analyzer::memberCompletions). Nothing is matched by name.
     if (const auto receiver = scanDotReceiver(source, cursor); receiver.valid) {
-        if (const auto found = checkedReceiver(check, source, path, receiver, cursor);
-            found && found->expression) {
+        auto found = checkedReceiver(check, source, path, receiver, cursor);
+        // A member half typed after a type's name (`Rational.f`) parses as a
+        // qualified call of an unknown `f`, which leaves the name itself
+        // untyped: ask again with what is typed taken out, as for a bare
+        // dot, and keep the members it starts.
+        if ((!found || !found->expression) && !word.empty()) {
+            auto bare = source;
+            bare.erase(wordStart, cursor - wordStart);
+            if (const auto again = scanDotReceiver(bare, wordStart); again.valid) {
+                found = checkedReceiver(check, bare, path, again, wordStart);
+            }
+        }
+        if (found && found->expression) {
             auto& analyzer = *found->checked.analyzer;
             const auto type = receiverTypeOf(analyzer, found->expression);
             result.qualifier = completionQualifierForType(type);
