@@ -13,7 +13,7 @@ namespace {
 // Compiled patterns are cached by source text and never freed: a program's
 // distinct pattern set is bounded by its source, and `Regex` values carry only
 // their source string: a compiled pattern bakes in the host's PCRE version and
-// must not be embeddable in a .kexo artifact, so the source is the identity. The mutex
+// must not be serialized with the program, so the source is the identity. The mutex
 // guards against concurrent access from scheduler fibers on separate threads.
 std::unordered_map<std::string, pcre2_code*> g_patternCache;
 std::mutex g_patternCacheMutex;

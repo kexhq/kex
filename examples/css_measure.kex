@@ -9,8 +9,8 @@
 #
 # Font- and viewport-relative units (`rem`, `em`, `%`, `vh`) have no fixed
 # factor. They resolve against a context, which here is an explicit root font
-# size; see "Extensibility example: CSS" in docs/units-design.md for the typed
-# expression layer a real CSS library would add for the unresolved form.
+# size. A real CSS library would add a typed expression layer for the
+# unresolved form.
 
 module Css do
   record Length do

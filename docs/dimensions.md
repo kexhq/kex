@@ -1,9 +1,13 @@
 # Dimension algebra
 
-The first part of the [typed measures redesign](units-design.md) is implemented
-in Kex, in the opt-in `Units.Dimensions` module at `src/stdlib/units/dimensions.kex`. This is the algebra foundation; existing
-`Measure`, `Unit`, and `Duration` APIs have not yet been migrated, and dimension
-mismatches are not yet compile-time errors.
+The opt-in `Units.Dimensions` module (`src/stdlib/units/dimensions.kex`)
+computes with dimensions at run time: a dimension maps base dimensions to
+integer exponents.
+
+The dimensions of `Measure` are checked at compile time, separately: a
+`Measure<D>` carries one of the `Quantity` types (`src/stdlib/units.kex`), so
+with `using Units.SI`, `let d: Duration = 3.meter` is KEXET-0001 (expected
+`Measure<Quantity.Time>`, got `Measure<Quantity.Length>`).
 
 ## Declare a base
 
