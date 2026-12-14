@@ -2315,7 +2315,8 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                             advance(); // :
                             namedArgs.push_back({name, parseExpr()});
                         } else if (
-                            (method == "to" || method == "as") && !toArgumentIsValue() &&
+                            (method == "to" || method == "as") && args.empty() &&
+                            !toArgumentIsValue() &&
                             (check(TokenType::UpperIdent) ||
                              (check(TokenType::LBracket) &&
                               peekNext().type == TokenType::UpperIdent))) {
