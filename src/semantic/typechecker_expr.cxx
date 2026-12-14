@@ -5687,6 +5687,26 @@ auto TypeChecker::declaredConstantType(
 }
 
 auto TypeChecker::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
+    return widenForDisplay(typeOf(expr));
+}
+
+auto TypeChecker::displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr {
+    if (!std::holds_alternative<ast::VarPattern>(pattern.kind)) {
+        return nullptr;
+    }
+    // Recorded at the name as written, the pattern's own location.
+    const auto& at = pattern.location;
+    for (const auto& binding : m_patternBindings) {
+        const auto& where = binding.location;
+        if (where.file == at.file && where.startOffset == at.startOffset &&
+            where.endOffset == at.endOffset && where.line == at.line && where.column == at.column) {
+            return widenForDisplay(binding.type);
+        }
+    }
+    return nullptr;
+}
+
+auto TypeChecker::widenForDisplay(const TypePtr& shown) const -> TypePtr {
     std::function<TypePtr(const TypePtr&)> widen = [&](const TypePtr& type) -> TypePtr {
         if (!type) {
             return type;
@@ -5729,7 +5749,7 @@ auto TypeChecker::displayTypeOf(const ast::Expr* expr) const -> TypePtr {
         }
         return type;
     };
-    return widen(typeOf(expr));
+    return widen(shown);
 }
 
 auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitName) const -> bool {

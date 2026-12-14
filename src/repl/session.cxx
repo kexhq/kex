@@ -58,6 +58,38 @@ static auto replErrorText(const std::exception& e) -> std::string {
     return kex::diagnostics::formatBriefException(e, "  ");
 }
 
+// The type the REPL echoes after an input whose last statement is `last`: a
+// `let` or `var` shows the type its name is bound to, the declared one when
+// written (`let o: Integer? = None` is an `Integer?`, though `None` alone
+// checks as a bare `Optional`), an assignment its value's, anything else its
+// own. Nothing when the checker's answer is not fully known; the value then
+// names its own type.
+static auto echoedTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Expr& last)
+    -> std::optional<std::string> {
+    // `LetExpr` and `VarExpr` alike: a pattern, a value.
+    const auto boundTypeOf = [&](const auto& binding) -> std::optional<std::string> {
+        if (binding.pattern) {
+            if (auto bound = displayBindingTypeOf(analyzer, *binding.pattern)) {
+                return bound;
+            }
+        }
+        return displayTypeOf(analyzer, binding.value.get());
+    };
+    if (const auto* binding = std::get_if<kex::ast::LetExpr>(&last.kind);
+        binding && binding->value) {
+        return boundTypeOf(*binding);
+    }
+    if (const auto* binding = std::get_if<kex::ast::VarExpr>(&last.kind);
+        binding && binding->value) {
+        return boundTypeOf(*binding);
+    }
+    if (const auto* assigned = std::get_if<kex::ast::AssignExpr>(&last.kind);
+        assigned && assigned->value) {
+        return displayTypeOf(analyzer, assigned->value.get());
+    }
+    return displayTypeOf(analyzer, &last);
+}
+
 // Why a /load failed, after "was not loaded: ": a diagnostic with its code,
 // otherwise the message as it is.
 static auto replLoadFailure(const std::exception& e) -> std::string {
@@ -731,19 +763,7 @@ auto BeamReplSession::evaluate(
         if (!main || !*main || (*main)->body.empty()) {
             continue;
         }
-        const auto* last = replLastStatement(**main);
-        const kex::ast::Expr* typedExpr = last;
-        if (const auto* binding = std::get_if<kex::ast::LetExpr>(&last->kind);
-            binding && binding->value) {
-            typedExpr = binding->value.get();
-        } else if (const auto* mutableBinding = std::get_if<kex::ast::VarExpr>(&last->kind);
-                   mutableBinding && mutableBinding->value) {
-            typedExpr = mutableBinding->value.get();
-        } else if (const auto* assigned = std::get_if<kex::ast::AssignExpr>(&last->kind);
-                   assigned && assigned->value) {
-            typedExpr = assigned->value.get();
-        }
-        beamSemanticType = displayTypeOf(semanticAnalyzer, typedExpr);
+        beamSemanticType = echoedTypeOf(semanticAnalyzer, *replLastStatement(**main));
         break;
     }
     // A pattern binds several names, each with a type of its own, and the
@@ -1719,18 +1739,7 @@ auto WalkerReplSession::evaluate(
             semanticError = checked->error;
             // The input's last statement, lent with the rest: the same node.
             if (const auto* last = inputLast; last && checked->program) {
-                const kex::ast::Expr* typedExpr = last;
-                if (const auto* binding = std::get_if<kex::ast::LetExpr>(&last->kind);
-                    binding && binding->value) {
-                    typedExpr = binding->value.get();
-                } else if (const auto* mutableBinding = std::get_if<kex::ast::VarExpr>(&last->kind);
-                           mutableBinding && mutableBinding->value) {
-                    typedExpr = mutableBinding->value.get();
-                } else if (const auto* assigned = std::get_if<kex::ast::AssignExpr>(&last->kind);
-                           assigned && assigned->value) {
-                    typedExpr = assigned->value.get();
-                }
-                semanticType = displayTypeOf(*checked->analysis, typedExpr);
+                semanticType = echoedTypeOf(*checked->analysis, *last);
             }
         } catch (...) {
             // Evaluation still works if an incomplete semantic history (for

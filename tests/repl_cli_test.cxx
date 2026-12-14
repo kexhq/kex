@@ -1645,6 +1645,21 @@ int main() {
             }
         });
 
+        it("echoes a binding with the type its name is bound to", []() {
+            // A `let` or `var` echoed the type of its initializer: `None`
+            // alone is a bare `Optional`, and `Ok(1)` knows nothing of its
+            // error half. The name is bound to the declared type
+            // (kexhq/kex#1142).
+            const std::string input = "let o: Integer? = None\n"
+                                      "let r: Result<Integer, String> = Ok(1)\n"
+                                      "var xs: [String] = []\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("None : Integer?") != std::string::npos, out);
+                assertTrue(out.find("Ok(1) : Result<Integer, String>") != std::string::npos, out);
+                assertTrue(out.find("[] : [String]") != std::string::npos, out);
+            }
+        });
+
         it("widens a nullary constructor to its ADT when showing a type", []() {
             // The checked type of `Red` is `Red`; what a reader wants is the
             // type it belongs to.

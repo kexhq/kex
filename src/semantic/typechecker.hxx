@@ -51,6 +51,10 @@ public:
     // to (`Colour`). Checking is unaffected — this is display only, and it is
     // the same constructor→owner relation `satisfiesTrait` uses.
     auto displayTypeOf(const ast::Expr* expr) const -> TypePtr;
+    // The type a `let` or `var` binds its name to (the declared one, when
+    // written), widened as `displayTypeOf` widens. Null when `pattern` binds
+    // no single name, or the checker recorded none for it.
+    auto displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr;
     auto typeMap() const -> const std::unordered_map<const ast::Expr*, TypePtr>&;
     // The type whose implementation answers a trait dictionary for `value`,
     // as printed: the ADT for a constructor's value; "" for a value known
@@ -480,6 +484,9 @@ public:
     }
 
 private:
+    // `shown` as a reader wants to see it: what `displayTypeOf` and
+    // `displayBindingTypeOf` show.
+    auto widenForDisplay(const TypePtr& shown) const -> TypePtr;
     // Top-level
     auto checkTopLevel(const ast::TopLevelItem& item) -> void;
     auto checkModule(const ast::ModuleDef& mod) -> void;
