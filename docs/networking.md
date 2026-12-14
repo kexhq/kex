@@ -284,7 +284,7 @@ using Net.HTTP.WebSocket
 let socket = WebSocket.connect("wss://example.com/events", ClientOptions {
   subprotocols: ["events.v1"]
 }).try
-socket.send(Text("hello"))
+socket.send(TextMessage("hello"))
 let message = socket.receiveMessage()
 IO.printLine("${message}")
 socket.close
@@ -305,7 +305,7 @@ argument: `None` waits exactly as long as the bare form does, and
 
 ```kex
 match connection.receiveMessage(timeout: Just(30.second)).try do
-  Text(text) => handleEvent(text)
+  TextMessage(text) => handleEvent(text)
   _          => sendPing(connection)   # nothing in 30s — check the peer is alive
 end
 ```
@@ -331,7 +331,7 @@ using Net.Socket
 
 foul serveChat(socket: Connection) -> Void do
   match socket.receiveMessage.try do
-    Text(text) => socket.send(Text(text)).try
+    TextMessage(text) => socket.send(TextMessage(text)).try
     _ => Void
   end
 end

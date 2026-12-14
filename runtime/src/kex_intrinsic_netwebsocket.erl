@@ -349,7 +349,7 @@ queue_reply(Reply, State = #{inbox := Inbox, inbox_bytes := Bytes}) ->
     Size = reply_size(Reply),
     State#{inbox := queue:in({Reply, Size}, Inbox), inbox_bytes := Bytes + Size}.
 
-reply_size({'Ok', {'Text', Text}}) -> byte_size(Text);
+reply_size({'Ok', {'TextMessage', Text}}) -> byte_size(Text);
 reply_size({'Ok', {'BinaryMessage', {'Binary', Data}}}) -> byte_size(Data);
 reply_size(_) -> 0.
 
@@ -529,7 +529,7 @@ await_bytes(Transport, Buffer, Wait) ->
         Error -> Error
     end.
 
-send_message(Transport, Role, {'Text', Text}, Maximum) when is_binary(Text) ->
+send_message(Transport, Role, {'TextMessage', Text}, Maximum) when is_binary(Text) ->
     case valid_utf8(Text) andalso byte_size(Text) =< Maximum of
         true -> result(send_frame(Transport, Role, 1, Text));
         false -> error_value('Protocol', <<"invalid or oversized WebSocket text">>)
@@ -579,7 +579,7 @@ handle_frame(Transport, Role, true, 8, Payload, Rest, _, _) ->
     end;
 handle_frame(_, _, true, 1, Payload, Rest, none, _) ->
     case valid_utf8(Payload) of
-        true -> {{'Ok', {'Text', Payload}}, Rest, none, continue};
+        true -> {{'Ok', {'TextMessage', Payload}}, Rest, none, continue};
         false -> {error_value('Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
     end;
 handle_frame(_, _, true, 2, Payload, Rest, none, _) ->
@@ -594,7 +594,7 @@ handle_frame(_, _, Fin, 0, Payload, Rest, {Opcode, Acc}, Maximum) ->
         true when Fin ->
             case Opcode of
                 1 -> case valid_utf8(Joined) of
-                         true -> {{'Ok', {'Text', Joined}}, Rest, none, continue};
+                         true -> {{'Ok', {'TextMessage', Joined}}, Rest, none, continue};
                          false -> {error_value('Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
                      end;
                 2 -> {{'Ok', {'BinaryMessage', {'Binary', Joined}}}, Rest, none, continue}

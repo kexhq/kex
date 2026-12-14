@@ -5,5 +5,5 @@ first receive: CloseMessage(1000, "")
 second receive: Closed
 send after the peer closed: Closed
 closed?: true
-two receivers got: Text(a), Text(b)
+two receivers got: TextMessage(a), TextMessage(b)
 done

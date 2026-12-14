@@ -31,7 +31,7 @@ end
 
 foul echo(socket: Connection) -> Void do
   match socket.receiveMessage.try do
-    Text(text) => socket.send(Text(text)).try
+    TextMessage(text) => socket.send(TextMessage(text)).try
     _ => Void
   end
 rescue return Void
@@ -62,9 +62,9 @@ main do
     Net.HTTP.WebSocket.ClientOptions { subprotocols: ["chat.v2"] }
   ).try
   assert(accepted.session.subprotocol == Just("chat.v2"), "the negotiated subprotocol should reach the client")
-  accepted.send(Text("hello")).try
+  accepted.send(TextMessage("hello")).try
   match accepted.receiveMessage.try do
-    Text(text) => assert(text == "hello", "the accepted handler should echo the message back")
+    TextMessage(text) => assert(text == "hello", "the accepted handler should echo the message back")
     _ => assert(false, "expected a text echo")
   end
   accepted.close

@@ -26,7 +26,7 @@ foul serveChat(socket: Connection) -> Void do
   let session = Process.spawn(ChatSession {})
   loop do
     match socket.receiveMessage.try do
-      Text(text) => socket.send(Text(session.handle(text).try)).try
+      TextMessage(text) => socket.send(TextMessage(session.handle(text).try)).try
       CloseMessage(_, _) => break
       _ => Void
     end
@@ -52,15 +52,15 @@ main do
     Net.HTTP.WebSocket.ClientOptions { subprotocols: ["chat.v2"] }
   ).try
 
-  socket.send(Text("hello")).try
+  socket.send(TextMessage("hello")).try
   match socket.receiveMessage.try do
-    Text(text) => IO.printLine(text)
+    TextMessage(text) => IO.printLine(text)
     _ => IO.printLine("unexpected message")
   end
 
-  socket.send(Text("again")).try
+  socket.send(TextMessage("again")).try
   match socket.receiveMessage.try do
-    Text(text) => IO.printLine(text)
+    TextMessage(text) => IO.printLine(text)
     _ => IO.printLine("unexpected message")
   end
 

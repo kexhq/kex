@@ -19,7 +19,7 @@ using Net.HTTP, except: [ClientOptions]
 foul serve(socket: Connection) -> Void do
   loop do
     match socket.receiveMessage(timeout: Just(1.millisecond)) do
-      Ok(Text(text)) => socket.send(Text(text)).try
+      Ok(TextMessage(text)) => socket.send(TextMessage(text)).try
       Ok(CloseMessage(_, _)) => break
       Ok(_) => Void
       Error(NetError { kind: Timeout }) => Void
@@ -44,9 +44,9 @@ main do
     break if i >= 300
     i = i + 1
     Task.sleep((i % 3).millisecond)
-    socket.send(Text("m${i}")).try
+    socket.send(TextMessage("m${i}")).try
     match socket.receiveMessage(timeout: Just(2.second)) do
-      Ok(Text(_)) => got = got + 1
+      Ok(TextMessage(_)) => got = got + 1
       _ => break
     end
   end

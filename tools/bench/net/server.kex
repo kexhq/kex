@@ -6,8 +6,8 @@ using Net.HTTP, except: [ClientOptions]
 
 foul echo(socket: Connection) -> Void do
   match socket.receiveMessage.try do
-    Text(text) => do
-      socket.send(Text(text)).try
+    TextMessage(text) => do
+      socket.send(TextMessage(text)).try
       echo(socket)
     end
     BinaryMessage(bytes) => do

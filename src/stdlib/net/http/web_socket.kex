@@ -7,7 +7,7 @@
 #   using Net.HTTP.WebSocket
 #
 #   let socket = WebSocket.connect("wss://example.test/events").try
-#   socket.send(Text("hello")).try
+#   socket.send(TextMessage("hello")).try
 #   let message = socket.receiveMessage.try
 #   socket.close
 module Net.HTTP.WebSocket
@@ -18,7 +18,7 @@ using Net.HTTP
 #
 # +CloseMessage+ carries the peer's status code and reason. It ends the
 # message stream, whatever the code, and later reads fail with +Closed+.
-type Message = Text(String) | BinaryMessage(Binary) | CloseMessage(Integer, String)
+type Message = TextMessage(String) | BinaryMessage(Binary) | CloseMessage(Integer, String)
 
 # Options for a client connection: the subprotocols to offer and the largest
 # message to accept.
@@ -75,7 +75,7 @@ module WebSocket do
   # @example Following a live event feed
   #   let socket = WebSocket.connect("wss://events.example.com/orders").try
   #   match socket.receiveMessage.try do
-  #     Text(json) => IO.printLine(json)
+  #     TextMessage(json) => IO.printLine(json)
   #     _          => IO.printError("unexpected non-text event")
   #   end
   foul connect(url: String) -> Result<Connection, NetError> = Kex.Intrinsic.NetWebSocket.connect(url, ClientOptions {})
@@ -150,7 +150,7 @@ make Connection do
   # @return [Result<Void, NetError>] nothing, or why the message was not sent
   #
   # @example Subscribing after connecting
-  #   connection.send(Text(JSON.stringify({ action: "subscribe", topic: topic }))).try
+  #   connection.send(TextMessage(JSON.stringify({ action: "subscribe", topic: topic }))).try
   foul send(message: Message) -> Result<Void, NetError> = Kex.Intrinsic.NetWebSocket.send(this, message)
   # Waits for the next message and returns it, for as long as the peer stays
   # connected.
@@ -165,7 +165,7 @@ make Connection do
   # @example Processing messages until the server closes the session
   #   loop do
   #     match connection.receiveMessage.try do
-  #       Text(text)                  => handleEvent(text)
+  #       TextMessage(text)                  => handleEvent(text)
   #       BinaryMessage(data)         => saveSnapshot(data)
   #       CloseMessage(code, reason)  => break
   #     end
@@ -185,7 +185,7 @@ make Connection do
   #
   # @example Prompting an otherwise-quiet client every 30 seconds
   #   match connection.receiveMessage(timeout: Just(30.second)).try do
-  #     Text(text) => handleEvent(text)
+  #     TextMessage(text) => handleEvent(text)
   #     _          => sendPing(connection)
   #   end
   #

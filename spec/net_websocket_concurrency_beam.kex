@@ -15,7 +15,7 @@ using Net.Socket
 # Pushes from another task, then stays busy for longer than the client
 # waits for the push.
 foul pushWhileBusy(socket: Connection) -> Void do
-  let pusher = Task.start do socket.send(Text("pushed")) end
+  let pusher = Task.start do socket.send(TextMessage("pushed")) end
   let _ = pusher.await(1000)
   Task.sleep(600.millisecond)
 rescue return Void
@@ -24,7 +24,7 @@ end
 foul echo(socket: Connection) -> Void do
   loop do
     match socket.receiveMessage do
-      Ok(Text(text)) => socket.send(Text(text)).try
+      Ok(TextMessage(text)) => socket.send(TextMessage(text)).try
       Ok(CloseMessage(_, _)) => break
       Ok(_) => Void
       Error(_) => break
@@ -46,9 +46,9 @@ end
 # Connects, echoes its own text once, closes; true if the echo matched.
 foul echoOnce(address: TCP.Endpoint, i: Integer) -> Bool do
   let client = WebSocket.connect("ws://${address}/echo").try
-  client.send(Text("m${i}")).try
+  client.send(TextMessage("m${i}")).try
   let matched = match client.receiveMessage(timeout: Just(5.second)) do
-    Ok(Text(text)) => text == "m${i}"
+    Ok(TextMessage(text)) => text == "m${i}"
     _ => false
   end
   client.close
@@ -64,7 +64,7 @@ main do
   let pushed = WebSocket.connect("ws://${address}/push").try
   let started = DateTime.epochNanos()
   let got = match pushed.receiveMessage(timeout: Just(500.millisecond)) do
-    Ok(Text(text)) => text
+    Ok(TextMessage(text)) => text
     _ => "nothing"
   end
   let quick = (DateTime.epochNanos() - started) < 500000000
@@ -86,7 +86,7 @@ main do
   # The block's `.try`s make each a Result.
   let live = (1..5).map do |i|
     let client = WebSocket.connect("ws://${fresh.localAddress}/echo").try
-    client.send(Text("live${i}")).try
+    client.send(TextMessage("live${i}")).try
     let _ = client.receiveMessage(timeout: Just(2.second))
     client
   end
