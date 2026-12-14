@@ -1,0 +1,33 @@
+# kex: check-only
+# A match on one type whose type-pattern arms all name other types matches no
+# value (kexhq/kex#1159). `2.pow(-2)` is a Rational (the exponent is a
+# literal), so a match with only `i: Integer` checked clean and failed at run
+# time with "no matching clause for 1/4". A union's members were already
+# checked; a single type had nothing to check against. An arm whose type the
+# subject fits still checks, as does narrowing a trait's or a union's value.
+let show(value: Showable) -> String do
+  match value do
+    i: Integer => "int ${i}"
+    _ => "other"
+  end
+end
+
+let half(n: Integer) -> Number do
+  match n do
+    whole: Number => whole / 2
+  end
+end
+
+main do
+  match 2.pow(-2) do
+    i: Integer => IO.printLine(i)
+  end
+  match "text" do
+    n: Integer => IO.printLine(n)
+  end
+  match 2.pow(-2) do
+    r: Rational => IO.printLine(r)
+  end
+  IO.printLine(show(1))
+  IO.printLine(half(4))
+end

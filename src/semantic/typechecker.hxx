@@ -743,6 +743,11 @@ private:
         -> std::optional<std::vector<bool>>;
     auto checkUnionCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> bool;
+    // A match on one type, no union, whose arms are type patterns: covered
+    // only when one of them takes the subject's type (kexhq/kex#1159).
+    auto
+    checkTypePatternCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
+        -> bool;
     auto checkPatternMatrix(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> void;
     // One arm of a coverage question: its pattern (null takes everything),

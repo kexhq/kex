@@ -3503,7 +3503,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     popScope();
                 }
                 if (!checkMatchExhaustiveness(node, subjectType, expr.location) &&
-                    !checkUnionCoverage(node, subjectType, expr.location)) {
+                    !checkUnionCoverage(node, subjectType, expr.location) &&
+                    !checkTypePatternCoverage(node, subjectType, expr.location)) {
                     checkPatternMatrix(node, subjectType, expr.location);
                 }
                 return joinBranches(arms, branchCheckTarget(expected));
