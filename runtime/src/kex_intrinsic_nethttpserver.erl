@@ -58,7 +58,7 @@ stop(_, _) -> net_error('Parse', <<"invalid graceful shutdown duration">>).
 
 stop_owner(Pid, Grace) ->
     case is_process_alive(Pid) of
-        false -> {'Ok', {'Net.HTTP.ShutdownReport', 0, 0, 0, 0}};
+        false -> {'Ok', {'Net.HTTP.ShutdownReport', 0, 0, 0, kex_intrinsic_time:seconds(0)}};
         true ->
             Monitor = erlang:monitor(process, Pid),
             Ref = make_ref(),
@@ -67,7 +67,7 @@ stop_owner(Pid, Grace) ->
                 {Ref, Report} -> await_exit(Monitor, Pid, Report);
                 {'DOWN', Monitor, process, Pid, _} ->
                     erlang:demonitor(Monitor, [flush]),
-                    {'Ok', {'Net.HTTP.ShutdownReport', 0, 0, 0, 0}}
+                    {'Ok', {'Net.HTTP.ShutdownReport', 0, 0, 0, kex_intrinsic_time:seconds(0)}}
             after Grace + 1000 ->
                 erlang:demonitor(Monitor, [flush]),
                 net_error('Timeout', <<"HTTP server operation timed out">>)
@@ -286,7 +286,7 @@ shutdown_loop(State = #{acceptors := Acceptors, active := Active}, From, Ref, St
 
 finish_shutdown(#{completed := Completed, failed := Failed}, Forced, From, Ref, Started) ->
     Elapsed = erlang:monotonic_time(millisecond) - Started,
-    From ! {Ref, {'Ok', {'Net.HTTP.ShutdownReport', Completed, Failed, Forced, Elapsed}}}.
+    From ! {Ref, {'Ok', {'Net.HTTP.ShutdownReport', Completed, Failed, Forced, kex_intrinsic_time:seconds(Elapsed / 1000)}}}.
 
 handle_connection(Socket, Service, Buffered, Owner) ->
     case next_request(Socket, Buffered, Service, Owner) of

@@ -97,7 +97,7 @@ record ShutdownReport do
   completed : Integer
   failed : Integer
   forced : Integer
-  elapsedMilliseconds : Integer
+  elapsed : Duration
 end
 
 # Server limits: concurrent handlers, the accept backlog, the default grace
@@ -145,10 +145,6 @@ record PoolOptions do
   queuedRequests : Integer = 256
   # How long an idle pooled connection is kept before it is closed.
   idleExpiry : Duration = 30.second
-  # The same in milliseconds, the field this was before it took a Duration,
-  # kept so existing code still works. Whichever of the two is changed from
-  # its default applies; +idleExpiry+ wins when both are.
-  idleExpiryMilliseconds : Integer = 30000
 end
 
 # Options owned by an explicit HTTP client.
@@ -655,12 +651,8 @@ serving Client do
       }
     end
 
-    # How long a connection may stay idle, in milliseconds. +idleExpiry+ applies
-    # once it is changed from its default; +idleExpiryMilliseconds+ until then.
-    let idleLifetime -> Integer do
-      let byDuration = @options.pool.idleExpiry.wholeMilliseconds
-      byDuration == 30000 then @options.pool.idleExpiryMilliseconds else byDuration
-    end
+    # How long a connection may stay idle, in milliseconds.
+    let idleLifetime -> Integer = @options.pool.idleExpiry.wholeMilliseconds
   end
 end
 

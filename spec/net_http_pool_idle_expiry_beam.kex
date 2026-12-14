@@ -1,0 +1,16 @@
+# kex: run-beam — the walker has no HTTP client (UnsupportedBackend)
+#
+# A pool's idle lifetime is a Duration (`idleExpiry`, kexhq/kex#849); the
+# Integer milliseconds field it had before is gone (kexhq/kex#854). Opening a
+# client checks the options, so a negative lifetime answers an Error here.
+
+using Net.HTTP
+
+main do
+  let byDuration = Client.open(ClientOptions { pool: PoolOptions { idleExpiry: 5.second } })
+  IO.printLine("Duration: ${byDuration.ok?}")
+  byDuration.map { |client| client.close }
+
+  let negative = Client.open(ClientOptions { pool: PoolOptions { idleExpiry: -1.second } })
+  IO.printLine("negative Duration: ${negative.error?}")
+end

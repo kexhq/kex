@@ -92,7 +92,7 @@ main do
   end
   let report = fresh.stop(300.millisecond).try
   IO.printLine("forced: ${report.forced}")
-  IO.printLine("within the grace period: ${report.elapsedMilliseconds < 2000}")
+  IO.printLine("within the grace period: ${report.elapsed < 2.second}")
   IO.printLine("running: ${fresh.running?}")
   live.each do |opened|
     match opened do

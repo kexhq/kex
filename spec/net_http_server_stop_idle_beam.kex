@@ -20,7 +20,7 @@ main do
   let report = server.stop.try
   IO.printLine("forced: ${report.forced}")
   IO.printLine("completed: ${report.completed}")
-  IO.printLine("within a second: ${report.elapsedMilliseconds < 1000}")
+  IO.printLine("within a second: ${report.elapsed < 1.second}")
   IO.printLine("running: ${server.running?}")
   client.close
 end
