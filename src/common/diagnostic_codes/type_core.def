@@ -126,3 +126,4 @@ KEX_DIAGNOSTIC(CapturedVarAssignmentLost, "KEXET-0563", "this assigns `{name}`, 
 KEX_DIAGNOSTIC(RescueMissesError, "KEXET-0564", "this `.try` can fail with {cases} ({type}), which no arm of the `rescue` takes: add an arm for each, or a catch-all `_ => ...`")
 KEX_DIAGNOSTIC(UninferredTypeLetter, "KEXET-0568", "cannot tell what `{letter}` is in this call to `{name}`: no argument mentions it, so its result must be used where its type is known, as in `let xs: [Integer] = {name}(...)`")
 KEX_DIAGNOSTIC(InferredLetterUnmet, "KEXET-0569", "`{letter}` of `{name}` must be {trait}, but this call makes it `{type}`")
+KEX_DIAGNOSTIC(BareFunctionValue, "KEXET-0570", "`{name}` takes {count}, and a bare name is a call: write `~{name}` for the function itself, or `{name}(...)` to call it")

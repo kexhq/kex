@@ -13313,3 +13313,26 @@ auto TypeChecker::reportUninferredLetters() -> void {
 }
 
 } // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto TypeChecker::bareFunctionArguments(const std::string& name) const
+    -> std::optional<std::size_t> {
+    std::vector<Signature> visible;
+    std::set<std::string> hidden;
+    const auto* reached = reachableFreeFunctions(name, false, visible, hidden);
+    if (!reached || reached->empty()) {
+        return std::nullopt;
+    }
+    std::optional<std::size_t> fewest;
+    for (const auto& signature : *reached) {
+        // Defaults or not: a bare name of one that has parameters is not
+        // called (`greet` with `name = "you"` was the function), so it is
+        // no call either.
+        const auto declared = signature.params.size();
+        fewest = fewest ? std::min(*fewest, declared) : declared;
+    }
+    return fewest;
+}
+
+} // namespace kex::semantic

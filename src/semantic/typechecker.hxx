@@ -594,6 +594,11 @@ private:
         -> void;
     // Whether a free function of the program named `name` is in reach here.
     auto bareFunctionReachable(const std::string& name) const -> bool;
+    // The fewest parameters the free functions a bare `name` reaches declare;
+    // none when it reaches none. A bare name is a call, so one that has
+    // parameters is an error (BareFunctionValue): the function as a value is
+    // `~name`, and a call with every default is `name()`.
+    auto bareFunctionArguments(const std::string& name) const -> std::optional<std::size_t>;
     // The result of a body with no declared result: its last value joined
     // with what each early `return` of it (`returns`) leaves with, as the
     // branches of an `if` are joined.
@@ -912,6 +917,11 @@ private:
     // types so the call site constrains the lambda's params before the body
     // is checked. Returns a FuncType wrapping inferred param and body types.
     auto inferBlock(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams) -> TypePtr;
+    // Its body: inferBlock records what it answers as the block's type, so a
+    // capture or block passed as an argument is typed like any other argument
+    // (recordTypeArguments reads `f: A -> M<B>` given `~spread` from it).
+    auto inferBlockAt(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams)
+        -> TypePtr;
 
     // Look up matching signatures for `name` with `nonBlockArgTypes` as the
     // non-block args, take those that have a FuncType as their last param,

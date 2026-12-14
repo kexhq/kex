@@ -6,6 +6,6 @@ let area(Circle(r)) = 3.0 * r * r
 let area(Square(s)) = s * s
 
 main do
-  let areas = [Circle(1.0), Square(2.0)].map(area)
+  let areas = [Circle(1.0), Square(2.0)].map(~area)
   IO.printLine(areas.sum)
 end

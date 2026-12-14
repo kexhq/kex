@@ -543,6 +543,13 @@ private:
 
 auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams)
     -> TypePtr {
+    auto type = inferBlockAt(blockExpr, hintParams);
+    m_typeMap[&blockExpr] = type;
+    return type;
+}
+
+auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams)
+    -> TypePtr {
     if (!hintParams.empty()) {
         m_blockHints[&blockExpr] = hintParams;
     }
@@ -1049,6 +1056,17 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // A function out of reach here (a `using ..., only:` left it
                     // out, or it is private to its module) is not this name.
                     if (bareFunctionReachable(node.name)) {
+                        // A bare name is a call (kexhq/kex#1164): one that needs
+                        // arguments cannot be, and the function as a value is
+                        // `~name`, whatever its parameter count.
+                        if (const auto needed = bareFunctionArguments(node.name);
+                            needed && *needed > 0) {
+                            error(
+                                diag::Code::BareFunctionValue, expr.location,
+                                {{"name", node.name},
+                                 {"count", std::to_string(*needed) +
+                                               (*needed == 1 ? " parameter" : " parameters")}});
+                        }
                         // Called, so its effects are this code's (kexhq/kex#877).
                         if (const auto* called = zeroParameterSignature(node.name)) {
                             m_bareCalls[&expr] = *called;

@@ -10,6 +10,6 @@ id : Integer -> Integer
 let id(x) = x
 
 main do
-  let inced = mk(id)
+  let inced = mk(~id)
   IO.printLine("${inced(10)}")
 end

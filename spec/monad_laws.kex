@@ -28,17 +28,17 @@ let checkedDecrement(n: Integer) -> Result<Integer, String> = n > 0 then Ok(n - 
 
 main do
   let lists = [[], [1], [2, 3, 4]]
-  IO.printLine("List left identity: ${[1, 2].all? { |a| leftIdentity(a, spread) && leftIdentity(a, dropOdd) }}")
+  IO.printLine("List left identity: ${[1, 2].all? { |a| leftIdentity(a, ~spread) && leftIdentity(a, ~dropOdd) }}")
   IO.printLine("List right identity: ${lists.all? { |m| rightIdentity(m) }}")
-  IO.printLine("List associativity: ${lists.all? { |m| associative(m, spread, dropOdd) && associative(m, dropOdd, spread) }}")
+  IO.printLine("List associativity: ${lists.all? { |m| associative(m, ~spread, ~dropOdd) && associative(m, ~dropOdd, ~spread) }}")
 
   let optionals = [None, Just(4), Just(3), Just(-2)]
-  IO.printLine("Optional left identity: ${[4, 3, -2].all? { |a| leftIdentity(a, halved) && leftIdentity(a, decremented) }}")
+  IO.printLine("Optional left identity: ${[4, 3, -2].all? { |a| leftIdentity(a, ~halved) && leftIdentity(a, ~decremented) }}")
   IO.printLine("Optional right identity: ${optionals.all? { |m| rightIdentity(m) }}")
-  IO.printLine("Optional associativity: ${optionals.all? { |m| associative(m, halved, decremented) && associative(m, decremented, halved) }}")
+  IO.printLine("Optional associativity: ${optionals.all? { |m| associative(m, ~halved, ~decremented) && associative(m, ~decremented, ~halved) }}")
 
   let results = [Error("given"), Ok(4), Ok(3), Ok(-2)]
-  IO.printLine("Result left identity: ${[4, 3, -2].all? { |a| leftIdentity(a, checkedHalf) && leftIdentity(a, checkedDecrement) }}")
+  IO.printLine("Result left identity: ${[4, 3, -2].all? { |a| leftIdentity(a, ~checkedHalf) && leftIdentity(a, ~checkedDecrement) }}")
   IO.printLine("Result right identity: ${results.all? { |m| rightIdentity(m) }}")
-  IO.printLine("Result associativity: ${results.all? { |m| associative(m, checkedHalf, checkedDecrement) && associative(m, checkedDecrement, checkedHalf) }}")
+  IO.printLine("Result associativity: ${results.all? { |m| associative(m, ~checkedHalf, ~checkedDecrement) && associative(m, ~checkedDecrement, ~checkedHalf) }}")
 end

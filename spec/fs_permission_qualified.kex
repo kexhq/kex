@@ -33,7 +33,7 @@ foul slurp(handle: Readable) -> Result<String, ReadError> = handle.read
 main do
   IO.printLine(permissionMode([Permission.Readable, Permission.Writable]))
   IO.printLine(FS.permissionMode([FS.Permission.Readable, FS.Permission.Executable]))
-  IO.printLine([Permission.Readable, Permission.Writable, Permission.Executable].map(letter).join)
+  IO.printLine([Permission.Readable, Permission.Writable, Permission.Executable].map(~letter).join)
   IO.printLine(Permission.Readable == FS.Permission.Readable)
   IO.printLine(Lights.advance(Lights.Signal.Red))
   IO.printLine(Lights.advance(Lights.advance(Lights.Signal.Red)))
