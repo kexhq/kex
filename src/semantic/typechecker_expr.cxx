@@ -9265,7 +9265,21 @@ auto TypeChecker::checkCallCore(
         // too: `this.add()` in `make Server<Tally>` for `slot add(by)` passed
         // the check, and failed at run time (kexhq/kex#1091).
         const bool slotCall = servingSlotWaits(argTypes[0], name).has_value();
-        const bool provableMismatch = (!m_inMakeBlock || ownBlockCall || slotCall) &&
+        // The leniency inside a `make` block is for its own type only, the
+        // one whose tables may still be filling: a receiver of another type
+        // is as known there as outside. `self.watch(worker, ~ended, 7)` in a
+        // slot, `self` a `Server<Guard>` inside `make Guard`, checked clean
+        // and failed to lower (kexhq/kex#1158).
+        const bool ownTypeReceiver = [&] {
+            if (!m_inMakeBlock || !m_currentMakeType) {
+                return false;
+            }
+            const auto* receiver = std::get_if<NamedType>(&resolve(argTypes[0])->kind);
+            const auto* own = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
+            return !receiver || !own ||
+                   ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
+        }();
+        const bool provableMismatch = (!ownTypeReceiver || ownBlockCall || slotCall) &&
                                       isFullyConcrete(headShapeOf(argTypes[0])) &&
                                       !receiverIsField && !traitProvides &&
                                       !anyUnknownParamCandidate;
