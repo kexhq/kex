@@ -9,7 +9,7 @@ let port(configured: Result<Integer, String>) -> Integer = configured.or { |_| 8
 
 let fallbackPort(reason: String) -> Integer = reason.count
 
-let namedPort(configured: Result<Integer, String>) -> Integer = configured.or(fallbackPort)
+let namedPort(configured: Result<Integer, String>) -> Integer = configured.or(~fallbackPort)
 
 let capturedPort(configured: Result<Integer, String>) -> Integer = configured.or(~fallbackPort)
 

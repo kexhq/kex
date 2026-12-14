@@ -98,6 +98,7 @@ auto TypeChecker::check(
     m_captureCalls.clear();
     m_ownerCaptureCalls.clear();
     m_letterReceiverCalls.clear();
+    m_defaultedCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
     m_letterPlaceholders.clear();
@@ -13089,6 +13090,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_floatLiterals, nodes);
     forget(m_typeVariableReceivers, nodes);
     forget(m_letterReceiverCalls, nodes);
+    forget(m_defaultedCalls, nodes);
     forget(m_typeArguments, nodes);
     forget(m_importedTypeBindings, nodes);
     forget(m_successWrappers, nodes);
@@ -13427,6 +13429,133 @@ auto TypeChecker::reportUninferredLetters() -> void {
         }
     }
     m_pendingLetters.clear();
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto TypeChecker::BareArity::add(std::size_t needed, std::size_t written) -> void {
+    required = std::min(required, needed);
+    declared = std::min(declared, written);
+}
+
+auto TypeChecker::BareArity::reached() const -> std::optional<BareArity> {
+    if (declared == std::numeric_limits<std::size_t>::max()) {
+        return std::nullopt;
+    }
+    return *this;
+}
+
+auto TypeChecker::importedRequired(const ImportedFunction& function) -> std::size_t {
+    if (function.signature.requiredParams) {
+        return *function.signature.requiredParams;
+    }
+    auto required = function.signature.params.size();
+    for (auto source = function.defaultSources.rbegin();
+         source != function.defaultSources.rend() && !source->empty() && required > 0; ++source) {
+        --required;
+    }
+    return required;
+}
+
+auto TypeChecker::bareFunctionArguments(const std::string& name) const -> std::optional<BareArity> {
+    std::vector<Signature> visible;
+    std::set<std::string> hidden;
+    const auto* reached = reachableFreeFunctions(name, false, visible, hidden);
+    if (!reached) {
+        return std::nullopt;
+    }
+    BareArity arity;
+    for (const auto& signature : *reached) {
+        arity.add(
+            signature.requiredParams.value_or(signature.params.size()), signature.params.size());
+    }
+    return arity.reached();
+}
+
+auto TypeChecker::qualifiedFunctionArguments(
+    const std::string& module, const std::string& name, bool local) const
+    -> std::optional<BareArity> {
+    BareArity arity;
+    if (local) {
+        if (const auto found = m_userSignatures.find(kex::mangle::qualify(module, name));
+            found != m_userSignatures.end()) {
+            for (const auto& signature : found->second) {
+                arity.add(
+                    signature.requiredParams.value_or(signature.params.size()),
+                    signature.params.size());
+            }
+        }
+        return arity.reached();
+    }
+    if (!m_importedInterfaces) {
+        return arity.reached();
+    }
+    const auto imported = m_importedInterfaces->modules.find(module);
+    if (imported == m_importedInterfaces->modules.end()) {
+        return arity.reached();
+    }
+    if (const auto exported = imported->second.exports.find(name);
+        exported != imported->second.exports.end()) {
+        for (const auto& function : exported->second) {
+            arity.add(importedRequired(function), function.signature.params.size());
+        }
+    }
+    return arity.reached();
+}
+
+auto TypeChecker::apartFunctionArguments(const std::string& name) const
+    -> std::optional<BareArity> {
+    BareArity arity;
+    if (!m_importedInterfaces) {
+        return arity.reached();
+    }
+    for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
+        if (!module.compiledApart || !moduleMemberImported(moduleName, name, true)) {
+            continue;
+        }
+        if (const auto exported = module.exports.find(name); exported != module.exports.end()) {
+            for (const auto& function : exported->second) {
+                arity.add(importedRequired(function), function.signature.params.size());
+            }
+        }
+    }
+    return arity.reached();
+}
+
+auto TypeChecker::defaultedBareCall(const ast::Expr& expr, const std::string& name) -> TypePtr {
+    auto call = std::make_unique<ast::Expr>();
+    call->location = expr.location;
+    call->kind = ast::FunctionCall{name, {}, {}, std::nullopt};
+    auto type = inferExpr(*call);
+    m_defaultedCalls[&expr] = call.get();
+    m_defaultedCallNodes.push_back(std::move(call));
+    return type;
+}
+
+auto TypeChecker::reportBareFunctionValue(
+    const ast::Expr& expr, const std::string& name, std::size_t count) -> void {
+    error(
+        diag::Code::BareFunctionValue, expr.location,
+        {{"name", name},
+         {"count", std::to_string(count) + (count == 1 ? " parameter" : " parameters")}});
+}
+
+auto TypeChecker::bareNameCall(
+    const ast::Expr& expr, const std::string& name, const std::optional<BareArity>& arity)
+    -> TypePtr {
+    if (!arity) {
+        return nullptr;
+    }
+    if (arity->required > 0) {
+        reportBareFunctionValue(expr, name, arity->required);
+        return Type::unknown();
+    }
+    if (arity->declared > 0) {
+        return defaultedBareCall(expr, name);
+    }
+    return nullptr;
 }
 
 } // namespace kex::semantic

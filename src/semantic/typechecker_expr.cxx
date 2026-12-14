@@ -543,6 +543,13 @@ private:
 
 auto TypeChecker::inferBlock(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams)
     -> TypePtr {
+    auto type = inferBlockAt(blockExpr, hintParams);
+    m_typeMap[&blockExpr] = type;
+    return type;
+}
+
+auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<TypePtr>& hintParams)
+    -> TypePtr {
     if (!hintParams.empty()) {
         m_blockHints[&blockExpr] = hintParams;
     }
@@ -1049,6 +1056,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // A function out of reach here (a `using ..., only:` left it
                     // out, or it is private to its module) is not this name.
                     if (bareFunctionReachable(node.name)) {
+                        // A bare name is a call (kexhq/kex#1164): one that needs
+                        // arguments cannot be, and the function as a value is
+                        // `~name`, whatever its parameter count.
+                        if (auto called =
+                                bareNameCall(expr, node.name, bareFunctionArguments(node.name))) {
+                            return called;
+                        }
                         // Called, so its effects are this code's (kexhq/kex#877).
                         if (const auto* called = zeroParameterSignature(node.name)) {
                             m_bareCalls[&expr] = *called;
@@ -1082,6 +1096,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // A function of a module compiled apart, brought in bare by a
                 // `using`: declared, so not undefined, and that function.
                 if (!type && !boundLocally && bareNameDeclared(node.name)) {
+                    // A call there too (kexhq/kex#1164): `~name` is the function.
+                    if (auto called =
+                            bareNameCall(expr, node.name, apartFunctionArguments(node.name))) {
+                        return called;
+                    }
                     if (auto function = functionValueType(node.name)) {
                         return function;
                     }
@@ -2882,6 +2901,23 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             diag::Code::PrivateNameAccess, expr.location,
                             {{"name", node.method}, {"module", *importedPath}});
                         return Type::unknown();
+                    }
+                    // A qualified name is a call as a bare one is (kexhq/kex#1164):
+                    // `Geo.square` with no `()` cannot call a function that takes
+                    // values, and the function itself is `~Geo.square`. Left to
+                    // the call, it was an argument count, and its result was then
+                    // blamed where the function was meant.
+                    if (writtenPath && !node.parenthesized && !node.mutating && node.args.empty() &&
+                        node.namedArgs.empty() && !node.block) {
+                        // One with every parameter defaulted is the call this
+                        // already is (`Random.token`).
+                        if (const auto arity = qualifiedFunctionArguments(
+                                *importedPath, node.method, isLocalNamespace);
+                            arity && arity->required > 0) {
+                            reportBareFunctionValue(
+                                expr, *writtenPath + "." + node.method, arity->required);
+                            return Type::unknown();
+                        }
                     }
                 } else if (
                     isNamespaceCall &&

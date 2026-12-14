@@ -1,0 +1,28 @@
+# kex: check-only
+# A bare function name is a call (kexhq/kex#1164). One that needs values
+# cannot be called bare, so it is an error wherever it stands; the function
+# itself, as a value, is always `~name`. One whose parameters all have
+# defaults is called with them, bare as with `()`
+# (spec/bare_defaulted_function_call.kex).
+
+let square(n: Integer) -> Integer = n * n
+let add(a: Integer, b: Integer) -> Integer = a + b
+let five() -> Integer = 5
+let greet(name: String = "you") -> String = "hi ${name}"
+
+let applyTwice(f: Integer -> Integer, x: Integer) -> Integer = f(f(x))
+
+# A parameter holding a function is a value, and stays one bare.
+let applyOnce(f: Integer -> Integer, x: Integer) -> Integer = applyTwice(f, x)
+
+main do
+  IO.printLine(applyTwice(square, 3))
+  IO.printLine([1, 2].map(square))
+  let f = square
+  IO.printLine([1, 2].reduce(0, add))
+  let held = ~square
+  IO.printLine(applyTwice(held, 2))
+  IO.printLine(applyOnce(~square, 2))
+  IO.printLine(five + 1)
+  IO.printLine(greet)
+end

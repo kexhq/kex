@@ -165,6 +165,12 @@ auto Analyzer::callsFoul(const ast::Expr& call) const -> bool {
     if (const auto found = bare.find(&call); found != bare.end() && found->second.isFoul) {
         return true;
     }
+    // ...and one whose parameters all have defaults, as the `name()` decided
+    // for it (kexhq/kex#1164).
+    if (const auto found = m_checker.defaultedCalls().find(&call);
+        found != m_checker.defaultedCalls().end()) {
+        return callsFoul(*found->second);
+    }
     // A module's function, by its module's record of its effects.
     std::string named;
     if (const auto found = m_checker.calledFunctions().find(&call);

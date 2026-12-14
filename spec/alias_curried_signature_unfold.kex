@@ -16,6 +16,6 @@ id : Integer -> Integer
 let id(x) = x
 
 main do
-  IO.printLine("${check(mk)}")
+  IO.printLine("${check(~mk)}")
   IO.printLine("${check(~mk)}")
 end
