@@ -251,6 +251,23 @@ make Integer do
     this.power(exponent)
   end
 
+  # Divides exactly: the fraction +this/other+ as a +Rational+, in lowest
+  # terms. +/+ truncates instead (+7 / 2+ is +3+), and +Float+ division
+  # rounds. A zero +other+ raises the division-by-zero error +1 / 0+ raises.
+  #
+  # @param other [Integer] the divisor, not zero
+  # @return [Rational] the exact quotient
+  #
+  # @example
+  #   7.per(2)           # => (7/2)
+  #   6.per(3).whole?    # => true
+  #   1.per(3) * 3       # => (1/1)
+  #
+  # @example An exact share
+  #   hits.per(shots).round(2)
+  per :> Integer -> Rational
+  let per(other) = Rational.Rational.from((this, other))
+
   # Divides and rounds toward negative infinity, the quotient that goes with
   # +modulo+. Plain +/+ truncates toward zero, so the two differ when the
   # signs differ. Ruby's +/+ on integers behaves like this one.

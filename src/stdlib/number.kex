@@ -296,4 +296,67 @@ make Number do
   # @example
   #   255.to(String, radix: 16)   # => Just("ff")
   let to(String, radix: Integer) -> String? = Kex.Intrinsic.Fun.convertTo(this, String, radix)
+
+  # Calls +block+ with this number, then every +by+ after it, up to and
+  # including +to+. A negative +by+ counts down. Nothing runs when +to+ lies
+  # the other way, and a +by+ of 0 is a run-time error.
+  #
+  # When all three are Integers, the values are exact Integers. Otherwise
+  # they are Floats: the n-th is computed as +this + n * by+, not by adding
+  # +by+ over and over, so rounding errors do not pile up. The count allows
+  # for rounding, so a +to+ the steps should reach is reached, and the last
+  # value never passes +to+.
+  #
+  # @param to [Number] the last value, if a step lands on it
+  # @param by [Number] the distance between values
+  # @return [Void]
+  #
+  # @example
+  #   1.step(10, 3) { |i| IO.printLine(i) }       # prints 1, 4, 7, 10
+  #   0.0.step(1, 0.25) { |x| IO.printLine(x) }   # prints 0.0, 0.25, 0.5, 0.75, 1.0
+  #   1.step(0, -0.5) { |x| IO.printLine(x) }     # prints 1.0, 0.5, 0.0
+  #
+  # @example Walking a grid of points
+  #   1.0.step(-1, -0.05) do |y|
+  #     -2.0.step(0.5, 0.0315) { |x| plot(x, y) }
+  #   end
+  step :> Number -> Number -> (Number -> Void) -> Void
+  let step(to, by, block) do
+    if by == 0
+      die("Number.step: by must not be 0")
+    end
+    match this do
+      first : Integer => match to do
+        last : Integer => match by do
+          step : Integer => (first..last).by(step).each(block)
+          _ => this.floatStep(to, by, block)
+        end
+        _ => this.floatStep(to, by, block)
+      end
+      _ => this.floatStep(to, by, block)
+    end
+  end
+
+  private do
+    # +step+ when one of the three is a Float: the count is computed first,
+    # allowing for rounding, then +stepFrom+ yields each value.
+    let floatStep(to: Number, by: Number, block: Number -> Void) do
+      let start = this + 0.0
+      let span = to - start
+      let slack = (Math.abs(start) + Math.abs(to) + Math.abs(span)) / Math.abs(by) * 2.220446049250313e-16
+      let last = Math.floor(span / by + (slack > 0.5 then 0.5 else slack))
+      start.stepFrom(0, last, to + 0.0, by, block)
+    end
+
+    # +step+'s loop from this start: the +i+-th through +last+-th values,
+    # the last one held at +to+ so rounding never carries it past.
+    let stepFrom(i: Integer, last: Integer, to: Float, by: Number, block: Number -> Void) do
+      if i <= last
+        let value = this + i * by
+        let held = by > 0 then (value > to then to else value) else (value < to then to else value)
+        block(held + 0.0)
+        this.stepFrom(i + 1, last, to, by, block)
+      end
+    end
+  end
 end
