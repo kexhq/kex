@@ -2,17 +2,11 @@
 #include "../common/well_known.hxx"
 // Kex in-memory lowering IR.
 //
-// This is the "desugar target" from docs/ir-format.md: a small,
-// normalized core calculus that sits between the (name-resolved, typed) AST
+// A small, normalized core calculus that sits between the (name-resolved, typed) AST
 // and the Core Erlang emitter. The point is to move ALL the desugaring —
 // UFCS resolution, operator lowering, loops→tail-recursion, mutable-variable
 // SSA, early-return lowering — OUT of the string emitter and into explicit
 // IR→IR passes, so the final IR→Core-Erlang step is mechanical.
-//
-// Node vocabulary intentionally mirrors docs/ir-format.md so the eventual
-// `.kexo` binary writer/reader can serialize this same in-memory shape. The
-// binary format itself is deliberately NOT built yet (a distribution concern,
-// separate from codegen quality).
 //
 // Invariants the lowering pass establishes (an ANF-ish normal form):
 //  - Call/Intrinsic arguments are ATOMIC (Lit or Var) — every compound
