@@ -1,20 +1,16 @@
-spec/error_bare_function_value.kex:18:27: [KEXET-0570]: Error, `square` takes 1 parameter, and a bare name is a call: write `~square` for the function itself, or `square(...)` to call it
-   |
-18 |   IO.printLine(applyTwice(square, 3))
-   |                           ^^^^^^
 spec/error_bare_function_value.kex:19:27: [KEXET-0570]: Error, `square` takes 1 parameter, and a bare name is a call: write `~square` for the function itself, or `square(...)` to call it
    |
-19 |   IO.printLine([1, 2].map(square))
+19 |   IO.printLine(applyTwice(square, 3))
    |                           ^^^^^^
-spec/error_bare_function_value.kex:20:11: [KEXET-0570]: Error, `square` takes 1 parameter, and a bare name is a call: write `~square` for the function itself, or `square(...)` to call it
+spec/error_bare_function_value.kex:20:27: [KEXET-0570]: Error, `square` takes 1 parameter, and a bare name is a call: write `~square` for the function itself, or `square(...)` to call it
    |
-20 |   let f = square
+20 |   IO.printLine([1, 2].map(square))
+   |                           ^^^^^^
+spec/error_bare_function_value.kex:21:11: [KEXET-0570]: Error, `square` takes 1 parameter, and a bare name is a call: write `~square` for the function itself, or `square(...)` to call it
+   |
+21 |   let f = square
    |           ^^^^^^
-spec/error_bare_function_value.kex:21:33: [KEXET-0570]: Error, `add` takes 2 parameters, and a bare name is a call: write `~add` for the function itself, or `add(...)` to call it
+spec/error_bare_function_value.kex:22:33: [KEXET-0570]: Error, `add` takes 2 parameters, and a bare name is a call: write `~add` for the function itself, or `add(...)` to call it
    |
-21 |   IO.printLine([1, 2].reduce(0, add))
+22 |   IO.printLine([1, 2].reduce(0, add))
    |                                 ^^^
-spec/error_bare_function_value.kex:26:16: [KEXET-0570]: Error, `greet` takes 1 parameter, and a bare name is a call: write `~greet` for the function itself, or `greet(...)` to call it
-   |
-26 |   IO.printLine(greet)
-   |                ^^^^^

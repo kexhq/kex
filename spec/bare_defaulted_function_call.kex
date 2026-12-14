@@ -1,0 +1,25 @@
+# A bare name is a call (kexhq/kex#1164), and so is one of a function whose
+# parameters all have defaults: it is called with them, as `name()` is. Bare
+# `greet` used to be the function itself (`<function>` when printed) while
+# `Shapes.label` and `Random.token` were calls. `~greet` is the function.
+using Random
+
+module Shapes do
+  let label(name: String = "shape") -> String = "a ${name}"
+  let describe() -> String = label
+end
+
+let greet(name: String = "you") -> String = "hi ${name}"
+let shout(text: String = "hey", times: Integer = 2) -> String = "${text.upperCase} x${times}"
+
+main do
+  IO.printLine(greet)
+  IO.printLine(greet.length)
+  IO.printLine(shout)
+  IO.printLine(Shapes.describe)
+  IO.printLine(Shapes.label)
+  IO.printLine(token.length)
+  IO.printLine(Random.token.length)
+  let held = ~greet
+  IO.printLine(held("me"))
+end

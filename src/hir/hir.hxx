@@ -143,6 +143,9 @@ public:
     // The call `T.combine(a, b)` through a type variable stands for, as the
     // checker decided it (`__letterSelf.combine(__letterArg1)`), or null.
     auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
+    // The call `name()` a bare name of a function whose parameters all have
+    // defaults stands for, as the checker decided it (kexhq/kex#1164), or null.
+    auto defaultedCallOf(const ast::Expr& name) const -> const ast::Expr*;
     // What an operator lifting a plain number into a `Numeric` type stands for
     // (`__liftRight.fromNumber(__liftLeft) - __liftRight`), or null.
     auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
@@ -317,6 +320,9 @@ public:
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;
+    // The call `name()` a bare name of a function whose parameters all have
+    // defaults stands for, as the checker decided it (kexhq/kex#1164), or null.
+    auto defaultedCallOf(const ast::Expr& name) const -> const ast::Expr*;
     auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;

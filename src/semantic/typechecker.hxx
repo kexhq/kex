@@ -601,19 +601,33 @@ private:
         -> void;
     // Whether a free function of the program named `name` is in reach here.
     auto bareFunctionReachable(const std::string& name) const -> bool;
-    // The fewest parameters the free functions a bare `name` reaches declare;
-    // none when it reaches none. A bare name is a call, so one that has
-    // parameters is an error (BareFunctionValue): the function as a value is
-    // `~name`, and a call with every default is `name()`.
-    auto bareFunctionArguments(const std::string& name) const -> std::optional<std::size_t>;
+    // What the functions a bare name reaches take: the fewest values one of
+    // them cannot do without (`required`), and the fewest parameters one
+    // declares (`declared`). A bare name is a call (kexhq/kex#1164), so one
+    // needing values is an error (BareFunctionValue), and one whose
+    // parameters all have defaults is called with them.
+    struct BareArity {
+        std::size_t required = std::numeric_limits<std::size_t>::max();
+        std::size_t declared = std::numeric_limits<std::size_t>::max();
+        auto add(std::size_t needed, std::size_t written) -> void;
+        // Itself, once a function was counted; none before.
+        auto reached() const -> std::optional<BareArity>;
+    };
+    // For the free functions of the program a bare `name` reaches; none when
+    // it reaches none.
+    auto bareFunctionArguments(const std::string& name) const -> std::optional<BareArity>;
     // The same for `module.name`, the function a qualified name resolved to:
     // a local module's (`local`) or an imported one's export.
     auto
     qualifiedFunctionArguments(const std::string& module, const std::string& name, bool local) const
-        -> std::optional<std::size_t>;
+        -> std::optional<BareArity>;
     // The same for a bare `name` a `using` brings in from a module compiled
     // apart, which only its interface describes.
-    auto apartFunctionArguments(const std::string& name) const -> std::optional<std::size_t>;
+    auto apartFunctionArguments(const std::string& name) const -> std::optional<BareArity>;
+    // The fewest values an imported function cannot do without: its
+    // interface records no `requiredParams`, but says which parameters have a
+    // default (`defaultSources`).
+    static auto importedRequired(const ImportedFunction& function) -> std::size_t;
     // The result of a body with no declared result: its last value joined
     // with what each early `return` of it (`returns`) leaves with, as the
     // branches of an `if` are joined.
@@ -2080,6 +2094,22 @@ private:
     // to those names, the first a T (kexhq/kex#907).
     std::unordered_map<const ast::Expr*, const ast::Expr*> m_letterReceiverCalls;
     std::vector<std::unique_ptr<ast::Expr>> m_letterReceiverCallNodes;
+    // A bare name of a function whose parameters all have defaults, in reach
+    // (`greet` for `greet(name = "you")`): a call, as every bare name is
+    // (kexhq/kex#1164), so the checker decided `greet()` for it, and both
+    // backends run that.
+    std::unordered_map<const ast::Expr*, const ast::Expr*> m_defaultedCalls;
+    std::vector<std::unique_ptr<ast::Expr>> m_defaultedCallNodes;
+    auto defaultedBareCall(const ast::Expr& expr, const std::string& name) -> TypePtr;
+    // A bare `name` reaching functions of `arity`: an error when they need
+    // values (BareFunctionValue, typed Unknown), the call with every default
+    // when they have parameters and all are defaulted, and null otherwise (a
+    // function of no parameters, or none at all), for the caller to go on.
+    auto bareNameCall(
+        const ast::Expr& expr, const std::string& name, const std::optional<BareArity>& arity)
+        -> TypePtr;
+    auto reportBareFunctionValue(const ast::Expr& expr, const std::string& name, std::size_t count)
+        -> void;
     auto
     letterReceiverCall(const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter)
         -> TypePtr;
@@ -2124,6 +2154,9 @@ public:
     auto letterReceiverCalls() const
         -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
         return m_letterReceiverCalls;
+    }
+    auto defaultedCalls() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+        return m_defaultedCalls;
     }
 
 private:

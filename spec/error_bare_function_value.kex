@@ -1,8 +1,9 @@
 # kex: check-only
-# A bare function name is a call (kexhq/kex#1164). One that has parameters
-# is not called bare, so it is an error wherever it stands; the function
-# itself, as a value, is always `~name`, and one whose parameters all have
-# defaults is called as `name()`.
+# A bare function name is a call (kexhq/kex#1164). One that needs values
+# cannot be called bare, so it is an error wherever it stands; the function
+# itself, as a value, is always `~name`. One whose parameters all have
+# defaults is called with them, bare as with `()`
+# (spec/bare_defaulted_function_call.kex).
 
 let square(n: Integer) -> Integer = n * n
 let add(a: Integer, b: Integer) -> Integer = a + b
@@ -24,5 +25,4 @@ main do
   IO.printLine(applyOnce(~square, 2))
   IO.printLine(five + 1)
   IO.printLine(greet)
-  IO.printLine(greet())
 end

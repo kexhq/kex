@@ -269,6 +269,15 @@ auto Program::letterReceiverCallOf(const ast::Expr& call) const -> const ast::Ex
     return found == calls.end() ? nullptr : found->second;
 }
 
+auto Program::defaultedCallOf(const ast::Expr& name) const -> const ast::Expr* {
+    if (!m_analysis) {
+        return nullptr;
+    }
+    const auto& calls = m_analysis->defaultedCalls();
+    const auto found = calls.find(&name);
+    return found == calls.end() ? nullptr : found->second;
+}
+
 auto Program::dictionaryTypeOf(const ast::Expr& value) const -> std::string {
     return m_analysis ? m_analysis->dictionaryTypeOf(value) : std::string{};
 }
@@ -632,6 +641,12 @@ auto ProgramSet::letterReceiverCallOf(const ast::Expr& call) const -> const ast:
     return newestAnswer<const ast::Expr*>(
         m_owners, &call, m_base, nullptr,
         [&](const Program& p) { return p.letterReceiverCallOf(call); },
+        [](const auto* found) { return found != nullptr; });
+}
+
+auto ProgramSet::defaultedCallOf(const ast::Expr& name) const -> const ast::Expr* {
+    return newestAnswer<const ast::Expr*>(
+        m_owners, &name, m_base, nullptr, [&](const Program& p) { return p.defaultedCallOf(name); },
         [](const auto* found) { return found != nullptr; });
 }
 

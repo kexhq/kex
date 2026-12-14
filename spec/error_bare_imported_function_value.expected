@@ -1,4 +1,0 @@
-spec/error_bare_imported_function_value.kex:12:16: [KEXET-0570]: Error, `token` takes 1 parameter, and a bare name is a call: write `~token` for the function itself, or `token(...)` to call it
-   |
-12 |   IO.printLine(token.length)
-   |                ^^^^^

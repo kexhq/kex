@@ -3388,6 +3388,12 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 }
                 return val;
             } else if constexpr (std::is_same_v<T, ast::Identifier>) {
+                // A function whose parameters all have defaults, named bare, is
+                // called with them: the `name()` the checker decided for it
+                // (kexhq/kex#1164).
+                if (const auto* decided = m_programs.defaultedCallOf(expr)) {
+                    return eval(*decided);
+                }
                 auto val = m_env->get(node.name);
                 // A module member is stored under `Module::name`. An unexported
                 // one is reachable no other way: a public binding only answered

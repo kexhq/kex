@@ -1059,13 +1059,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         // A bare name is a call (kexhq/kex#1164): one that needs
                         // arguments cannot be, and the function as a value is
                         // `~name`, whatever its parameter count.
-                        if (const auto needed = bareFunctionArguments(node.name);
-                            needed && *needed > 0) {
-                            error(
-                                diag::Code::BareFunctionValue, expr.location,
-                                {{"name", node.name},
-                                 {"count", std::to_string(*needed) +
-                                               (*needed == 1 ? " parameter" : " parameters")}});
+                        if (auto called =
+                                bareNameCall(expr, node.name, bareFunctionArguments(node.name))) {
+                            return called;
                         }
                         // Called, so its effects are this code's (kexhq/kex#877).
                         if (const auto* called = zeroParameterSignature(node.name)) {
@@ -1101,14 +1097,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // `using`: declared, so not undefined, and that function.
                 if (!type && !boundLocally && bareNameDeclared(node.name)) {
                     // A call there too (kexhq/kex#1164): `~name` is the function.
-                    if (const auto needed = apartFunctionArguments(node.name);
-                        needed && *needed > 0) {
-                        error(
-                            diag::Code::BareFunctionValue, expr.location,
-                            {{"name", node.name},
-                             {"count", std::to_string(*needed) +
-                                           (*needed == 1 ? " parameter" : " parameters")}});
-                        return Type::unknown();
+                    if (auto called =
+                            bareNameCall(expr, node.name, apartFunctionArguments(node.name))) {
+                        return called;
                     }
                     if (auto function = functionValueType(node.name)) {
                         return function;
@@ -2918,14 +2909,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // blamed where the function was meant.
                     if (writtenPath && !node.parenthesized && !node.mutating && node.args.empty() &&
                         node.namedArgs.empty() && !node.block) {
-                        if (const auto needed = qualifiedFunctionArguments(
+                        // One with every parameter defaulted is the call this
+                        // already is (`Random.token`).
+                        if (const auto arity = qualifiedFunctionArguments(
                                 *importedPath, node.method, isLocalNamespace);
-                            needed && *needed > 0) {
-                            error(
-                                diag::Code::BareFunctionValue, expr.location,
-                                {{"name", *writtenPath + "." + node.method},
-                                 {"count", std::to_string(*needed) +
-                                               (*needed == 1 ? " parameter" : " parameters")}});
+                            arity && arity->required > 0) {
+                            reportBareFunctionValue(
+                                expr, *writtenPath + "." + node.method, arity->required);
                             return Type::unknown();
                         }
                     }
