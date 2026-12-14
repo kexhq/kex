@@ -12172,7 +12172,42 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
                 }
                 return mapped;
             };
-            return applyVariable(substituteThis(required.result, variable));
+            // The requirement's own letters are this call's: `wrap : A -> F<A>`
+            // given an Integer answers an `M<Integer>`, which the body's return
+            // type and the step of an `into` are then held to.
+            std::unordered_map<int, TypePtr> fresh;
+            std::function<TypePtr(const TypePtr&)> instantiate =
+                [&](const TypePtr& type) -> TypePtr {
+                if (!type) {
+                    return type;
+                }
+                // A local trait's letters are inference variables, not
+                // generic letters: each is still the call's own.
+                if (const auto* var = std::get_if<TypeVar>(&resolve(type)->kind)) {
+                    auto [found, inserted] = fresh.try_emplace(var->id, nullptr);
+                    if (inserted) {
+                        found->second = freshTypeVar();
+                    }
+                    return found->second;
+                }
+                return mapTypeChildren(type, instantiate);
+            };
+            const auto shaped = [&](const TypePtr& type) {
+                return instantiate(applyVariable(substituteThis(type, variable)));
+            };
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                if (!call.args[i]) {
+                    continue;
+                }
+                const auto param = shaped(required.params[i]);
+                const auto given = inferExpr(*call.args[i]);
+                if (argMatchesParam(given, param)) {
+                    unify(param, given, /*bindRight=*/false);
+                } else {
+                    typeMismatch(call.args[i]->location, resolvedThroughout(param), given);
+                }
+            }
+            return resolvedThroughout(shaped(required.result));
         }
     }
     return nullptr;

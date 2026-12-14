@@ -1,0 +1,35 @@
+# kex: check-only
+# Through `M is Monad`, a requirement is instantiated at M and checked like
+# any other call (kexhq/kex#903): the step of `into` must give an M, its
+# result's element is what the step gives, and `M.wrap(a)` is an `M` of what
+# `a` is.
+
+record Box<X> do
+  value : X
+end
+
+trait Chain<F<_>> do
+  pure : A -> F<A>
+  bind : F<A> -> (A -> F<B>) -> F<B>
+end
+
+make Box<X>, implement: Chain do
+  let pure(a) -> Box<A> = Box { value: a }
+  let bind(f) -> Box<B> = f(@value)
+end
+
+let otherContainer(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| Just(x) }
+
+let wrongElement(M is Monad => m: M<Integer>) -> M<String> = m.into { |x| M.wrap(x + 1) }
+
+let wrongWrap(M is Monad => a: Integer) -> M<String> = M.wrap(a)
+
+let wrongStep(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| M.wrap("s${x}") }
+
+let chainElement(M is Chain => m: M<Integer>) -> M<String> = m.bind { |x| M.pure(x + 1) }
+
+let chainPure(M is Chain => a: Integer) -> M<String> = M.pure(a)
+
+main do
+  IO.printLine(otherContainer([1]).inspected)
+end
