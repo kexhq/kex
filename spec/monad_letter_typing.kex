@@ -1,0 +1,32 @@
+# What a requirement called through a bounded letter answers is the letter
+# applied to what the call gives it (kexhq/kex#903): each call's own, so two
+# calls in one body may wrap different types.
+
+record Box<X> do
+  value : X
+end
+
+trait Chain<F<_>> do
+  pure : A -> F<A>
+  bind : F<A> -> (A -> F<B>) -> F<B>
+end
+
+make Box<X>, implement: Chain do
+  let pure(a) -> Box<A> = Box { value: a }
+  let bind(f) -> Box<B> = f(@value)
+end
+
+let inc(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| M.wrap(x + 1) }
+
+let named(M is Monad => m: M<Integer>) -> M<String> = m.into { |x| M.wrap("n${x}") }
+
+let sums(M is Monad => m: M<Integer>, n: M<Integer>) -> M<Integer> = m.into { |a| n.into { |b| M.wrap(a + b) } }
+
+let both(M is Chain => m: M<Integer>) -> M<String> = m.bind { |x| M.pure(x * 2) }.bind { |y| M.pure("v${y}") }
+
+main do
+  IO.printLine(inc([1, 2]).inspected)
+  IO.printLine(named(Just(1)).inspected)
+  IO.printLine(sums([1, 2], [10]).inspected)
+  IO.printLine(both(Box { value: 4 }).value)
+end

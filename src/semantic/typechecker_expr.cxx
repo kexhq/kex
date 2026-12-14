@@ -2028,11 +2028,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         if (auto answered = boundTypeCall(bound->second, node)) {
                             m_typeVariableReceivers[&expr] = letter->name;
                             answerThroughTypeDispatcher(expr, node);
-                            for (const auto& arg : node.args) {
-                                if (arg) {
-                                    inferExpr(*arg);
-                                }
-                            }
                             return answered;
                         }
                         if (auto answered = letterReceiverCall(expr, node, bound->second)) {
@@ -6074,8 +6069,19 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         const auto paramHead = resolve(param->head);
         const auto argHead = resolve(arg->head);
         bool heads = false;
+        // The checked body's own letter (`M` in `inc(M is Monad => …)`'s body)
+        // is one type the caller picks, not any that implements the bound:
+        // only that letter is it (`m.into { |x| Just(x) }` is no M).
+        const bool ownLetter =
+            std::any_of(m_bodyTypeVars.begin(), m_bodyTypeVars.end(), [&](const auto& letter) {
+                return resolve(letter.second) == paramHead;
+            });
         if (const auto* bound = std::get_if<ConstrainedType>(&paramHead->kind)) {
-            heads = paramHead == argHead || satisfiesTrait(argHead, bound->traitName);
+            // An open argument head (a call's letter only its result mentions,
+            // `pure(1)` as `T0<Integer>`) is whatever is expected, the body's
+            // own letter too.
+            heads = paramHead == argHead || std::holds_alternative<TypeVar>(argHead->kind) ||
+                    (!ownLetter && satisfiesTrait(argHead, bound->traitName));
         } else if (
             std::holds_alternative<TypeVar>(paramHead->kind) ||
             std::holds_alternative<TypeVar>(argHead->kind)) {

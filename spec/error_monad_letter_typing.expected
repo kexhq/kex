@@ -1,0 +1,34 @@
+spec/error_monad_letter_typing.kex:21:72: [KEXET-0519]: Error, the block given to `into` must return M<Integer>, but it returns Integer?
+   |
+21 | let otherContainer(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| Just(x) }
+   |                                                                 ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_monad_letter_typing.kex:23:69: [KEXET-0127]: Error, `wrongElement` declared to return M<String> but body returns M<Integer>
+   |
+23 | let wrongElement(M is Monad => m: M<Integer>) -> M<String> = m.into { |x| M.wrap(x + 1) }
+   |                                                  ---------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type M<Integer>
+   |                                                  |
+   |                                                  expected because of this return type
+spec/error_monad_letter_typing.kex:25:62: [KEXET-0127]: Error, `wrongWrap` declared to return M<String> but body returns M<Integer>
+   |
+25 | let wrongWrap(M is Monad => a: Integer) -> M<String> = M.wrap(a)
+   |                                            ---------   ^^^^^^^^^ this has type M<Integer>
+   |                                            |
+   |                                            expected because of this return type
+spec/error_monad_letter_typing.kex:27:67: [KEXET-0127]: Error, `wrongStep` declared to return M<Integer> but body returns M<String>
+   |
+27 | let wrongStep(M is Monad => m: M<Integer>) -> M<Integer> = m.into { |x| M.wrap("s${x}") }
+   |                                               ----------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type M<String>
+   |                                               |
+   |                                               expected because of this return type
+spec/error_monad_letter_typing.kex:29:69: [KEXET-0127]: Error, `chainElement` declared to return M<String> but body returns M<Integer>
+   |
+29 | let chainElement(M is Chain => m: M<Integer>) -> M<String> = m.bind { |x| M.pure(x + 1) }
+   |                                                  ---------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type M<Integer>
+   |                                                  |
+   |                                                  expected because of this return type
+spec/error_monad_letter_typing.kex:31:62: [KEXET-0127]: Error, `chainPure` declared to return M<String> but body returns M<Integer>
+   |
+31 | let chainPure(M is Chain => a: Integer) -> M<String> = M.pure(a)
+   |                                            ---------   ^^^^^^^^^ this has type M<Integer>
+   |                                            |
+   |                                            expected because of this return type
