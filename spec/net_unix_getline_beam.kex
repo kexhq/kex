@@ -21,7 +21,7 @@ main do
     assert(peer.readLine.try == None)
     peer.close
   end
-  let client = Unix.connectTo(path).try
+  let client = Unix.connect(path).try
   client.sendAll("hello\n".to(Binary).try).try
   client.sendAll(" sp".to(Binary).try).try
   client.sendAll("aced \n".to(Binary).try).try

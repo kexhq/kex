@@ -6,7 +6,7 @@ using Net.Socket
 using Net.IP, only: [Address]
 
 main do
-  let listener = TCP.listen(
+  let listener = TCP.bind(
     TCP.Endpoint.loopback(Net.Port.from(0).try),
     TCP.ListenOptions { backlog: 16, reuseAddress?: true }
   ).try
@@ -30,7 +30,7 @@ main do
   tcpServer.await
   listener.close
 
-  let idleListener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let idleListener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   match idleListener.accept(0.second) do
     Error(error) => assert(error.kind == Net.Timeout)
     Ok(_) => assert(false, "zero-timeout accept must not block")

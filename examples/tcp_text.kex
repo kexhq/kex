@@ -16,7 +16,7 @@ main do
   end
 
   # The block's value comes back; the connection is closed for us.
-  let answer = TCP.connectTo("${address}") do |conn|
+  let answer = TCP.connect("${address}") do |conn|
     conn.printLine("hi")
     42
   end

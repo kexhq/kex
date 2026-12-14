@@ -25,7 +25,7 @@ main do
   IO.printLine(describe(IP.Address.parse("not an address")))
   IO.printLine(describe(IP.Network.parse("10.0.0.0/99")))
 
-  let listener = TCP.listen(TCP.Endpoint.loopback(Port.from(0).try)).try
+  let listener = TCP.bind(TCP.Endpoint.loopback(Port.from(0).try)).try
   let port = listener.localAddress.try.port
   listener.close
   let refused = TCP.connect(TCP.Endpoint.loopback(port))

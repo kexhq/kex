@@ -313,7 +313,7 @@ connection.close
 
 ```kex
 # Proposed high-level concurrent TCP server.
-let listener = TCP.listen(
+let listener = TCP.bind(
   TCP.Endpoint.any(7000),
   TCP.ListenOptions { backlog: 128, reuseAddress: true }
 ).try

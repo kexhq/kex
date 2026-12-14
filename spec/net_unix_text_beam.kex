@@ -20,7 +20,7 @@ main do
     peer.sendAll("back".to(Binary).try).try
     peer.close
   end
-  let client = Unix.connectTo(path).try
+  let client = Unix.connect(path).try
   client.sendAll("hello".to(Binary).try).try
   assert(client.receiveChunk(1024).try.to(String).or("") == "back")
   client.close

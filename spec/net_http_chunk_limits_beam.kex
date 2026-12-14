@@ -7,7 +7,7 @@ using Net.Socket
 using Net.HTTP
 
 foul chunked(body: String) -> Result<Response<Binary>, NetError> do
-  let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let listener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   let port = listener.localAddress.try.port.value
   let server = Task.start do
     let peer = listener.accept.try

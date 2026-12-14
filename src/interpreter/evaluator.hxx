@@ -816,7 +816,7 @@ private:
             const auto dot = scope.rfind('.');
             scope = dot == std::string::npos ? std::string() : scope.substr(0, dot);
         }
-        // A `using` import spells it bare too: `TCP.connectTo(...)` after
+        // A `using` import spells it bare too: `TCP.connect(...)` after
         // `using Net.Socket` is `Net.Socket.TCP`, and without that rewrite
         // the call misses the `with` binding and silently reaches the real
         // implementation — the fail-open `with` exists to prevent. BEAM

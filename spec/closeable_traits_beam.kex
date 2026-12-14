@@ -16,7 +16,7 @@ main do
   handle.printLine("hello")
   let listener = TCP.bind("127.0.0.1:0").try
   let port = listener.localAddress.try.port.string
-  let client = TCP.connectTo("127.0.0.1:${port}").try
+  let client = TCP.connect("127.0.0.1:${port}").try
   shutdown(handle, listener)
   shutdown(client, listener)
   assert(FS.File.read(path).or("") == "hello\n")
@@ -25,10 +25,10 @@ main do
   let sockPath = "/tmp/kex-closeable-spec.sock"
   FS.File.delete(sockPath)
   let unixListener = Unix.bind(sockPath).try
-  let unixClient = Unix.connectTo(sockPath).try
+  let unixClient = Unix.connect(sockPath).try
   shutdown(unixClient, unixListener)
   FS.File.delete(sockPath)
 
-  shutdown(UDP.bindTo("127.0.0.1:0").try, TCP.bind("127.0.0.1:0").try)
+  shutdown(UDP.bind("127.0.0.1:0").try, TCP.bind("127.0.0.1:0").try)
   IO.printLine("ok")
 end

@@ -15,7 +15,7 @@ foul tcpLines -> Result<Void, NetError> do
     peer.put("a\r\nb".to(Binary).try)
     peer.close
   end
-  let client = TCP.connectTo("127.0.0.1:${port}").try
+  let client = TCP.connect("127.0.0.1:${port}").try
   server.await
   IO.inspect(client.readLine)
   IO.inspect(client.readLine)
@@ -34,7 +34,7 @@ foul tcpReceiveLine -> Result<Void, NetError> do
     peer.put("tail".to(Binary).try)
     peer.close
   end
-  let client = TCP.connectTo("127.0.0.1:${port}").try
+  let client = TCP.connect("127.0.0.1:${port}").try
   server.await
   IO.inspect(client.receiveLine(64).map { |bytes| bytes.to(String).or("") })
   IO.inspect(client.receiveLine(64).mapError(&.kind))
@@ -52,7 +52,7 @@ foul unixLines -> Result<Void, NetError> do
     peer.put("one\ntwo".to(Binary).try)
     peer.close
   end
-  let client = Unix.connectTo(path).try
+  let client = Unix.connect(path).try
   server.await
   IO.inspect(client.readLine)
   IO.inspect(client.readLine)

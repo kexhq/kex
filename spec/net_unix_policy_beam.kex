@@ -6,7 +6,7 @@ using Net.Socket
 main do
   let protectedPath = "/tmp/kex-net-unix-protected.txt"
   FS.File.write(protectedPath, "keep me")
-  let protected = Unix.listen(
+  let protected = Unix.bind(
     Unix.Address.path(protectedPath).try,
     Unix.ListenOptions { removeStale?: true }
   )
@@ -19,7 +19,7 @@ main do
 
   let socketPath = "/tmp/kex-net-unix-policy.sock"
   let address = Unix.Address.path(socketPath).try
-  let listener = Unix.listen(address, Unix.ListenOptions {
+  let listener = Unix.bind(address, Unix.ListenOptions {
     backlog: 8,
     removeStale?: true,
     acceptTimeout: 0.second,

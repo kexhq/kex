@@ -12,7 +12,7 @@ using Net.HTTP.WebSocket
 using Net.HTTP, only: [Client]
 
 main do
-  let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let listener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   IO.printLine(listener.closed?)
   listener.close
   let client = Client.open.try

@@ -14,7 +14,7 @@ main do
     assert(peer.readLine.try == None)
     peer.close
   end
-  let result = TCP.connectTo("127.0.0.1:${port}") do |conn|
+  let result = TCP.connect("127.0.0.1:${port}") do |conn|
     conn.printLine("hi")
     42
   end
@@ -22,7 +22,7 @@ main do
   server.await
   listener.close
 
-  match TCP.connectTo("noport") { |conn| assert(false, "must not run") } do
+  match TCP.connect("noport") { |conn| assert(false, "must not run") } do
     Error(error) => assert(error.kind == Net.Parse)
     Ok(_) => assert(false, "bad address must fail")
   end
@@ -36,11 +36,11 @@ main do
     Ok(_) => assert(false, "bad address must fail")
   end
 
-  let udpPort = UDP.bindTo("127.0.0.1:0") do |socket|
+  let udpPort = UDP.bind("127.0.0.1:0") do |socket|
     socket.localAddress.map { |address| address.port.string }.or("")
   end
   assert(udpPort.or("") != "")
-  match UDP.bindTo("noport") { |socket| assert(false, "must not run") } do
+  match UDP.bind("noport") { |socket| assert(false, "must not run") } do
     Error(error) => assert(error.kind == Net.Parse)
     Ok(_) => assert(false, "bad address must fail")
   end
@@ -48,14 +48,14 @@ main do
   let sockPath = "/tmp/kex-block-forms-spec.sock"
   FS.File.delete(sockPath)
   let unixDone = Unix.bind(sockPath) do |listener|
-    let inner = Unix.connectTo(sockPath) do |conn|
+    let inner = Unix.connect(sockPath) do |conn|
       conn.printLine("hi")
       "done"
     end
     inner.or("")
   end
   assert(unixDone.or("") == "done")
-  match Unix.connectTo("relative.sock") { |conn| assert(false, "must not run") } do
+  match Unix.connect("relative.sock") { |conn| assert(false, "must not run") } do
     Error(error) => assert(error.kind == Net.Parse)
     Ok(_) => assert(false, "bad path must fail")
   end

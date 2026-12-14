@@ -11,7 +11,7 @@ using Net.Socket
 using Net.HTTP
 
 main do
-  let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let listener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   let client = Client.open().try
   let report = client.close.try
   listener.close
