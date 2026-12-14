@@ -254,6 +254,26 @@ int main() {
             auto r = completeAt("main do\n  IO.pr<|>\nend\n");
             assertTrue(has(r, "printLine"), "IO member missing");
         });
+        it("offers a type's functions and its module's members together", []() {
+            // `Rational.from` is the nested module `Rational.Rational`'s, and
+            // `Rational.floor` the type's: a type before a dot offers both.
+            auto r = completeAt("main do\n  Rational.<|>\nend\n");
+            assertTrue(has(r, "from") && has(r, "parse"), "module function missing");
+            assertTrue(has(r, "ZERO") && has(r, "ONE"), "module constant missing");
+            assertTrue(has(r, "floor") && has(r, "abs"), "type function missing");
+            assertFalse(has(r, "+") || has(r, "*"), "operator offered after a type");
+            auto f = completeAt("main do\n  Rational.f<|>\nend\n");
+            assertTrue(has(f, "from") && has(f, "floor"), "prefix lost a member");
+        });
+        it("offers a local type's module beside its make functions", []() {
+            auto r = completeAt(
+                "record Box do\n  size : Integer\nend\n"
+                "module Box do\n  let empty -> Box = Box { size: 0 }\nend\n"
+                "make Box do\n  let grown -> Box = Box { size: @size + 1 }\nend\n"
+                "main do\n  Box.<|>\nend\n");
+            assertTrue(has(r, "empty"), "module function missing");
+            assertTrue(has(r, "grown"), "make function missing");
+        });
         it("offers bindings in scope for a bare name", []() {
             auto r = completeAt("main do\n  let localValue = 1\n  loc<|>\nend\n");
             assertTrue(has(r, "localValue"), "local binding missing");
