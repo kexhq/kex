@@ -192,6 +192,22 @@ make Integer do
   downTo :> Integer -> Range<Integer>
   let downTo(last) = (this..last).by(-1)
 
+  # Calls +block+ with this integer, then every +by+ after it, up to and
+  # including +to+, as Ruby's +step+ does. A negative +by+ counts down.
+  # Nothing runs when +to+ lies the other way, and a +by+ of 0 is a run-time
+  # error. +Float.step+ steps by fractions.
+  #
+  # @param to [Integer] the last value, if a step lands on it
+  # @param by [Integer] the distance between values
+  # @return [Void]
+  #
+  # @example
+  #   1.step(10, 3) { |i| IO.printLine(i) }   # prints 1, 4, 7, 10
+  #   3.step(1, -1) { |i| IO.printLine(i) }   # prints 3, 2, 1
+  #   1.step(0, 1) { |i| IO.printLine(i) }    # prints nothing
+  step :> Integer -> Integer -> (Integer -> Void) -> Void
+  let step(to, by, block) = (this..to).by(by).each(block)
+
   # Returns the integer unchanged, so code that floors a +Number+ works on
   # integers too.
   #

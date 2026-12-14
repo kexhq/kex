@@ -374,7 +374,7 @@ describe("Integer arithmetic helpers") do
     assert(1.per(3) * 3 == Rational.ONE)
   end
 
-  it("Number.step counts by an exact Integer step, either way") do
+  it("Integer.step counts by an exact Integer step, either way") do
     var up = []
     1.step(10, 3) { |i| up = up.push(i) }
     assert(up == [1, 4, 7, 10])
@@ -384,14 +384,17 @@ describe("Integer arithmetic helpers") do
     var none = []
     1.step(0, 1) { |i| none = none.push(i) }
     assert(none == [])
+    var evens = 0
+    1.step(4, 1) { |i| evens = evens + (i.even? then 1 else 0) }
+    assert(evens == 2)
   end
 
-  it("Number.step yields Floats once one is a Float, and reaches its end") do
+  it("Float.step reaches its end despite rounding") do
     var xs = []
     0.0.step(1, 0.25) { |x| xs = xs.push(x) }
     assert(xs == [0.0, 0.25, 0.5, 0.75, 1.0])
     var mixed = []
-    1.step(0, -0.5) { |x| mixed = mixed.push(x) }
+    1.0.step(0, -0.5) { |x| mixed = mixed.push(x) }
     assert(mixed == [1.0, 0.5, 0.0])
     var count = 0
     var last = 0.0
@@ -406,7 +409,7 @@ describe("Integer arithmetic helpers") do
     assert(cols == 80)
   end
 
-  it("Number.step runs nothing when the end lies the other way") do
+  it("Float.step runs nothing when the end lies the other way") do
     var any = false
     0.0.step(-1, 0.5) { |_| any = true }
     assert(!any)

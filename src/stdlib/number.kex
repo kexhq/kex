@@ -296,47 +296,4 @@ make Number do
   # @example
   #   255.to(String, radix: 16)   # => Just("ff")
   let to(String, radix: Integer) -> String? = Kex.Intrinsic.Fun.convertTo(this, String, radix)
-
-  # Calls +block+ with this number, then every +by+ after it, up to and
-  # including +to+. A negative +by+ counts down. Nothing runs when +to+ lies
-  # the other way, and a +by+ of 0 is a run-time error.
-  #
-  # The n-th value is +this + n * by+, not +by+ added over and over, so
-  # rounding errors do not pile up. It is an Integer when +this+ and +by+
-  # are. With a Float among the three, the count allows for rounding, so a
-  # +to+ the steps should reach is reached, and the last value never passes
-  # +to+.
-  #
-  # @param to [Number] the last value, if a step lands on it
-  # @param by [Number] the distance between values
-  # @return [Void]
-  #
-  # @example
-  #   1.step(10, 3) { |i| IO.printLine(i) }       # prints 1, 4, 7, 10
-  #   0.0.step(1, 0.25) { |x| IO.printLine(x) }   # prints 0.0, 0.25, 0.5, 0.75, 1.0
-  #   1.step(0, -0.5) { |x| IO.printLine(x) }     # prints 1.0, 0.5, 0.0
-  #
-  # @example Walking a grid of points
-  #   1.0.step(-1, -0.05) do |y|
-  #     -2.0.step(0.5, 0.0315) { |x| plot(x, y) }
-  #   end
-  step :> Number -> Number -> (Number -> Void) -> Void
-  let step(to, by, block) do
-    die("Number.step: by must not be 0") if by == 0
-    let span = to - this
-    # A count of steps that rounding left just short of a whole number
-    # (39.999999999999996 for 1.0 down to -1 by 0.05) still reaches `to`:
-    # Ruby's allowance, the rounding error the three values can carry, at
-    # most half a step. Integers count exactly and need none.
-    let floats = this.is?(Float) || to.is?(Float) || by.is?(Float)
-    let error = (Math.abs(this) + Math.abs(to) + Math.abs(span)) / Math.abs(by) * Float64.EPSILON
-    let allowance = floats then error.min(0.5) else 0
-    let pointsAway = by > 0 then span < 0 else span > 0
-    if !pointsAway
-      (0..Math.floor(span / by + allowance)).each do |i|
-        let value = this + i * by
-        block(by > 0 then value.min(to) else value.max(to))
-      end
-    end
-  end
 end

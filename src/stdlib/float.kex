@@ -43,6 +43,47 @@ make Float do
   in? :> Range<Float> -> Bool
   let in?(range) = range.contains?(this)
 
+  # Calls +block+ with this float, then every +by+ after it, up to and
+  # including +to+, as Ruby's +step+ does. A negative +by+ counts down.
+  # Nothing runs when +to+ lies the other way, and a +by+ of 0 is a run-time
+  # error. +Integer.step+ counts Integers.
+  #
+  # The n-th value is +this + n * by+, not +by+ added over and over, so
+  # rounding errors do not pile up. The count allows for rounding, so a +to+
+  # the steps should reach is reached, and no value passes +to+.
+  #
+  # @param to [Number] the last value, if a step lands on it
+  # @param by [Float] the distance between values
+  # @return [Void]
+  #
+  # @example
+  #   0.0.step(1, 0.25) { |x| IO.printLine(x) }   # prints 0.0, 0.25, 0.5, 0.75, 1.0
+  #   1.0.step(0, -0.5) { |x| IO.printLine(x) }   # prints 1.0, 0.5, 0.0
+  #
+  # @example Walking a grid of points
+  #   1.0.step(-1, -0.05) do |y|
+  #     -2.0.step(0.5, 0.0315) { |x| plot(x, y) }
+  #   end
+  step :> Number -> Float -> (Float -> Void) -> Void
+  let step(to, by, block) do
+    die("Float.step: by must not be 0") if by == 0
+    let span = to - this
+    let limit = 0.0 + to  # `to` as a Float, the type the block takes
+    # A count that rounding left just short of a whole number
+    # (39.999999999999996 for 1.0 down to -1 by 0.05) still reaches `to`:
+    # Ruby's allowance, the rounding error the three values can carry, at
+    # most half a step.
+    let error = (this.abs + Math.abs(to) + Math.abs(span)) / Math.abs(by) * Float64.EPSILON
+    let pointsAway = by > 0 then span < 0 else span > 0
+    if !pointsAway
+      (0..Math.floor(span / by + error.min(0.5))).each do |i|
+        let value = this + i * by
+        let past = by > 0 then value > limit else value < limit
+        block(past then limit else value)
+      end
+    end
+  end
+
   # Returns the largest integer not greater than the float. It rounds toward
   # negative infinity, so for negative values it differs from +toInteger+.
   #
