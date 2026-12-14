@@ -5154,6 +5154,51 @@ auto TypeChecker::checkUnionCoverage(
     return true;
 }
 
+// A match on a single type whose unguarded arms are all type patterns, none
+// taking that type: no value of the subject reaches an arm. `match 2.pow(-2)`
+// (a Rational, the exponent being a literal) with only `i: Integer`, or
+// `match "s"` with `n: Integer`, checked clean and failed at run time with no
+// matching clause (kexhq/kex#1159). A union's members are checkUnionCoverage's;
+// an open subject (a type variable, `Any`) and a trait's values may be any of
+// several types, so the arms narrow rather than miss. Any other kind of arm
+// leaves the verdict to the other checks.
+auto TypeChecker::checkTypePatternCoverage(
+    const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc) -> bool {
+    const auto shape = expandTypeAliases(resolve(subject));
+    if (!isFullyConcrete(shape) || std::holds_alternative<UnionType>(shape->kind) ||
+        std::holds_alternative<NeverType>(shape->kind)) {
+        return false;
+    }
+    if (const auto* named = std::get_if<NamedType>(&shape->kind);
+        named && m_traits.get(named->name)) {
+        return false;
+    }
+    bool anyArm = false;
+    for (const auto& clause : node.clauses) {
+        if (clause.guard && *clause.guard) {
+            continue;
+        }
+        for (const auto& pattern : clause.patterns) {
+            const auto* typed = pattern ? std::get_if<ast::TypePattern>(&pattern->kind) : nullptr;
+            if (!typed || !typed->type) {
+                return false;
+            }
+            std::unordered_map<std::string, TypePtr> noGenerics;
+            if (argMatchesParam(shape, resolve(resolveTypeExpr(*typed->type, noGenerics)))) {
+                return false;
+            }
+            anyArm = true;
+        }
+    }
+    if (!anyArm) {
+        return false;
+    }
+    error(
+        diag::Code::NonExhaustiveMatchOn, loc,
+        {{"type", typeToString(subject)}, {"cases", typeToString(shape)}});
+    return true;
+}
+
 // The values a match's unguarded arms leave unmatched, through nested
 // patterns: a tuple's, a list's, a constructor's arguments, a literal, a
 // named record (exhaustiveness.hxx). checkMatchExhaustiveness answers for
