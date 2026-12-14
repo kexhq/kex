@@ -5990,10 +5990,12 @@ auto TypeChecker::resolveTypeExprNode(
                 if (last.size() == 1 && node.parts.size() == 1) {
                     auto it = genericVars.find(last);
                     if (it != genericVars.end()) {
+                        checkBareConstructorLetter(typeExpr, last, it->second);
                         return it->second;
                     }
                     auto var = boundedPlaceholder(typeExpr, last);
                     genericVars[last] = var;
+                    checkBareConstructorLetter(typeExpr, last, var);
                     return var;
                 }
                 if (node.parts.size() == 1) {
@@ -6365,10 +6367,12 @@ auto TypeChecker::resolveTypeExprNode(
             } else if constexpr (std::is_same_v<T, ast::GenericVar>) {
                 auto it = genericVars.find(node.name);
                 if (it != genericVars.end()) {
+                    checkBareConstructorLetter(typeExpr, node.name, it->second);
                     return it->second;
                 }
                 auto var = boundedPlaceholder(typeExpr, node.name);
                 genericVars[node.name] = var;
+                checkBareConstructorLetter(typeExpr, node.name, var);
                 return var;
             } else {
                 return Type::unknown();
@@ -12044,6 +12048,25 @@ auto TypeChecker::boundedPlaceholder(const ast::TypeExpr& node, const std::strin
         bounds.push_back(Type::constrained(letter, trait));
     }
     return bounds.size() == 1 ? bounds.front() : Type::intersection(std::move(bounds));
+}
+
+auto TypeChecker::checkBareConstructorLetter(
+    const ast::TypeExpr& node, const std::string& letter, const TypePtr& placeholder) -> void {
+    std::vector<TypePtr> bounds{placeholder};
+    if (const auto* both = std::get_if<IntersectionType>(&placeholder->kind)) {
+        bounds = both->members;
+    }
+    for (const auto& bound : bounds) {
+        const auto* constrained = std::get_if<ConstrainedType>(&bound->kind);
+        if (!constrained) {
+            continue;
+        }
+        const auto* trait = m_traits.get(constrained->traitName);
+        if (trait && !trait->paramKinds.empty() && trait->paramKinds[0] > 0) {
+            reportTypeArgumentCount(node, letter, trait->paramKinds[0], 0);
+            return;
+        }
+    }
 }
 
 } // namespace kex::semantic

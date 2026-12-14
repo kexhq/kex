@@ -844,6 +844,10 @@ private:
     // (`Tagged<_, E>`) keeps the rest in its head.
     auto reshapedApplication(Application application, std::size_t arity) const -> Application;
     auto boundedPlaceholder(const ast::TypeExpr& node, const std::string& letter) -> TypePtr;
+    // A letter bounded by a trait over constructors (`M is Monad`) written
+    // bare, as `m: M`: it stands for a constructor and needs its arguments.
+    auto checkBareConstructorLetter(
+        const ast::TypeExpr& node, const std::string& letter, const TypePtr& placeholder) -> void;
     auto makeReceiverBounds(const ast::MakeDef& def)
         -> std::vector<std::pair<std::size_t, std::string>>;
     // The first bound `receiver` fails, as (argument, trait); none when all hold.
