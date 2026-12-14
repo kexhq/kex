@@ -1,0 +1,8 @@
+spec/error_return_only_letter.kex:9:16: [KEXET-0568]: Error, cannot tell what `M` is in this call to `pure`: no argument mentions it, so its result must be used where its type is known, as in `let xs: [Integer] = pure(...)`
+  |
+9 |   IO.printLine(pure(1) == [1])
+  |                ^^^^^^^
+spec/error_return_only_letter.kex:10:25: [KEXET-0569]: Error, `M` of `pure` must be Monad, but this call makes it `Data.Set.Set`
+   |
+10 |   let s: Set<Integer> = pure(2)
+   |                         ^^^^^^^

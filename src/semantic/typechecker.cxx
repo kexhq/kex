@@ -100,6 +100,8 @@ auto TypeChecker::check(
     m_letterReceiverCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
+    m_letterPlaceholders.clear();
+    m_pendingLetters.clear();
     m_calledModules.clear();
     m_selectedCallSignatures.clear();
     m_threadedBlocks.clear();
@@ -1031,6 +1033,7 @@ auto TypeChecker::check(
     }
     decideOperators(program);
 
+    reportUninferredLetters();
     checkClauseCoverage();
     reportUnknownMethods();
     reportUnmetDemands();
@@ -5151,6 +5154,51 @@ auto TypeChecker::checkUnionCoverage(
     return true;
 }
 
+// A match on a single type whose unguarded arms are all type patterns, none
+// taking that type: no value of the subject reaches an arm. `match 2.pow(-2)`
+// (a Rational, the exponent being a literal) with only `i: Integer`, or
+// `match "s"` with `n: Integer`, checked clean and failed at run time with no
+// matching clause (kexhq/kex#1159). A union's members are checkUnionCoverage's;
+// an open subject (a type variable, `Any`) and a trait's values may be any of
+// several types, so the arms narrow rather than miss. Any other kind of arm
+// leaves the verdict to the other checks.
+auto TypeChecker::checkTypePatternCoverage(
+    const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc) -> bool {
+    const auto shape = expandTypeAliases(resolve(subject));
+    if (!isFullyConcrete(shape) || std::holds_alternative<UnionType>(shape->kind) ||
+        std::holds_alternative<NeverType>(shape->kind)) {
+        return false;
+    }
+    if (const auto* named = std::get_if<NamedType>(&shape->kind);
+        named && m_traits.get(named->name)) {
+        return false;
+    }
+    bool anyArm = false;
+    for (const auto& clause : node.clauses) {
+        if (clause.guard && *clause.guard) {
+            continue;
+        }
+        for (const auto& pattern : clause.patterns) {
+            const auto* typed = pattern ? std::get_if<ast::TypePattern>(&pattern->kind) : nullptr;
+            if (!typed || !typed->type) {
+                return false;
+            }
+            std::unordered_map<std::string, TypePtr> noGenerics;
+            if (argMatchesParam(shape, resolve(resolveTypeExpr(*typed->type, noGenerics)))) {
+                return false;
+            }
+            anyArm = true;
+        }
+    }
+    if (!anyArm) {
+        return false;
+    }
+    error(
+        diag::Code::NonExhaustiveMatchOn, loc,
+        {{"type", typeToString(subject)}, {"cases", typeToString(shape)}});
+    return true;
+}
+
 // The values a match's unguarded arms leave unmatched, through nested
 // patterns: a tuple's, a list's, a constructor's arguments, a literal, a
 // named record (exhaustiveness.hxx). checkMatchExhaustiveness answers for
@@ -8230,6 +8278,13 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             if (const ast::Expr* result = resultExpressionOf(clause)) {
                 noteFloatLiteral(*result, effectiveReturnType);
             }
+        }
+        // What the body leaves open is the written return type's, as a `let`
+        // annotation's (declaredBindingType): `let wrapped() -> Integer? =
+        // pure(7)` makes that call's `M` an Optional.
+        if (effectiveReturnType && clause.returnAnnotation &&
+            isFullyConcrete(resolve(effectiveReturnType)) && containsTypeVariable(bodyType)) {
+            unify(bodyType, effectiveReturnType, /*bindRight=*/false);
         }
         // A result written as a type variable promises any type the caller
         // asks for: a body that answers one concrete type, which the
@@ -12046,6 +12101,7 @@ auto TypeChecker::boundedPlaceholder(const ast::TypeExpr& node, const std::strin
     std::vector<TypePtr> bounds;
     for (const auto& trait : found->second) {
         bounds.push_back(Type::constrained(letter, trait));
+        m_letterPlaceholders.insert(bounds.back().get());
     }
     return bounds.size() == 1 ? bounds.front() : Type::intersection(std::move(bounds));
 }
@@ -13261,6 +13317,34 @@ auto senderSignature(
     }
     remote.result = Type::named(kex::names::kResultType, {answer, Type::named("MessageError")});
     return remote;
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+// Each call's letter only its result mentions (applyGenerics, checkCall): how
+// the result was used must have said what it is, and that must implement the
+// letter's bound. Left unknown, the backends would have nothing to pass for it.
+auto TypeChecker::reportUninferredLetters() -> void {
+    for (const auto& pending : m_pendingLetters) {
+        const auto type = resolve(pending.variable);
+        if (std::holds_alternative<TypeVar>(type->kind)) {
+            error(
+                diag::Code::UninferredTypeLetter, pending.location,
+                {{"letter", pending.letter}, {"name", pending.callee}});
+            continue;
+        }
+        if (!satisfiesTrait(type, pending.trait)) {
+            error(
+                diag::Code::InferredLetterUnmet, pending.location,
+                {{"letter", pending.letter},
+                 {"name", pending.callee},
+                 {"trait", pending.trait},
+                 {"type", typeToString(type)}});
+        }
+    }
+    m_pendingLetters.clear();
 }
 
 } // namespace kex::semantic

@@ -3498,7 +3498,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     popScope();
                 }
                 if (!checkMatchExhaustiveness(node, subjectType, expr.location) &&
-                    !checkUnionCoverage(node, subjectType, expr.location)) {
+                    !checkUnionCoverage(node, subjectType, expr.location) &&
+                    !checkTypePatternCoverage(node, subjectType, expr.location)) {
                     checkPatternMatrix(node, subjectType, expr.location);
                 }
                 return joinBranches(arms, branchCheckTarget(expected));
@@ -6036,15 +6037,31 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     if (isPermissive(argType) || isPermissive(paramType)) {
         return true;
     }
+    // An unknown constructor applied (`T0<Integer>`, a call's letter only its
+    // result mentions) is as open as an unknown where no application is
+    // expected: if nothing settles it, it is reported (reportUninferredLetters).
+    if (const auto* app = std::get_if<TypeApp>(&argType->kind)) {
+        if (const auto* head = std::get_if<TypeVar>(&resolve(app->head)->kind);
+            head && isInferenceVariable(*head) && !applicationOf(paramType)) {
+            return true;
+        }
+    }
     // A type applied to arguments, a variable as its head (`F<A>`, §8.2):
     // matched head to head, then argument by argument. A head still a
     // variable takes any constructor its bound allows; a known head names one.
     if (std::holds_alternative<TypeApp>(paramType->kind) ||
         std::holds_alternative<TypeApp>(argType->kind)) {
-        const auto param = applicationOf(paramType);
+        auto param = applicationOf(paramType);
         auto arg = applicationOf(argType);
         if (param && arg) {
             arg = reshapedApplication(std::move(*arg), param->args.size());
+            // An open head applied to fewer (`T0<Integer>` for a call's letter)
+            // takes the expected type as the constructor its holes leave
+            // (`Result<_, String>`).
+            if (std::holds_alternative<TypeApp>(argType->kind) &&
+                arg->args.size() < param->args.size()) {
+                param = reshapedApplication(std::move(*param), arg->args.size());
+            }
         }
         if (!param || !arg || param->args.size() != arg->args.size()) {
             return false;
@@ -6060,9 +6077,16 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                 return resolve(letter.second) == paramHead;
             });
         if (const auto* bound = std::get_if<ConstrainedType>(&paramHead->kind)) {
-            heads =
-                paramHead == argHead || (!ownLetter && satisfiesTrait(argHead, bound->traitName));
-        } else if (std::holds_alternative<TypeVar>(paramHead->kind)) {
+            // An open argument head (a call's letter only its result mentions,
+            // `pure(1)` as `T0<Integer>`) is whatever is expected, the body's
+            // own letter too.
+            heads = paramHead == argHead || std::holds_alternative<TypeVar>(argHead->kind) ||
+                    (!ownLetter && satisfiesTrait(argHead, bound->traitName));
+        } else if (
+            std::holds_alternative<TypeVar>(paramHead->kind) ||
+            std::holds_alternative<TypeVar>(argHead->kind)) {
+            // Either head still open: a call's letter only its result
+            // mentions (`pure(1)` as `T0<Integer>`) is whatever is expected.
             heads = true;
         } else {
             heads = typesEqual(paramHead, argHead);
@@ -9247,7 +9271,21 @@ auto TypeChecker::checkCallCore(
         // too: `this.add()` in `make Server<Tally>` for `slot add(by)` passed
         // the check, and failed at run time (kexhq/kex#1091).
         const bool slotCall = servingSlotWaits(argTypes[0], name).has_value();
-        const bool provableMismatch = (!m_inMakeBlock || ownBlockCall || slotCall) &&
+        // The leniency inside a `make` block is for its own type only, the
+        // one whose tables may still be filling: a receiver of another type
+        // is as known there as outside. `self.watch(worker, ~ended, 7)` in a
+        // slot, `self` a `Server<Guard>` inside `make Guard`, checked clean
+        // and failed to lower (kexhq/kex#1158).
+        const bool ownTypeReceiver = [&] {
+            if (!m_inMakeBlock || !m_currentMakeType) {
+                return false;
+            }
+            const auto* receiver = std::get_if<NamedType>(&resolve(argTypes[0])->kind);
+            const auto* own = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
+            return !receiver || !own ||
+                   ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
+        }();
+        const bool provableMismatch = (!ownTypeReceiver || ownBlockCall || slotCall) &&
                                       isFullyConcrete(headShapeOf(argTypes[0])) &&
                                       !receiverIsField && !traitProvides &&
                                       !anyUnknownParamCandidate;
@@ -10305,6 +10343,25 @@ auto TypeChecker::checkCallCore(
             bindGenerics(matched.params[i], selected ? selected : resolve(argTypes[i]));
         }
 
+        // Does a parameter mention the bound generic with this id?
+        const auto genericInParams = [&](int id) {
+            bool seen = false;
+            std::function<void(const TypePtr&)> look = [&](const TypePtr& type) {
+                if (seen || !type) {
+                    return;
+                }
+                if (const auto* bound = std::get_if<ConstrainedType>(&type->kind);
+                    bound && bound->genericId == id) {
+                    seen = true;
+                    return;
+                }
+                forEachTypeChild(type, look);
+            };
+            for (const auto& param : matched.params) {
+                look(param);
+            }
+            return seen;
+        };
         // Substitute INSIDE the result too, not only when the whole result is
         // a placeholder: `[X].dropWhile : ((X) -> Bool) -> [X]` on a [String]
         // receiver returns [String]. Leaking `[X]` instead was not merely
@@ -10334,8 +10391,23 @@ auto TypeChecker::checkCallCore(
             // A bound generic (`N: Number`) is bound by its id as well.
             if (auto* constrained = std::get_if<ConstrainedType>(&type->kind);
                 constrained && constrained->genericId < 0) {
-                auto found = genericSubst.find(constrained->genericId);
-                return found == genericSubst.end() ? type : found->second;
+                if (auto found = genericSubst.find(constrained->genericId);
+                    found != genericSubst.end()) {
+                    return found->second;
+                }
+                // One no parameter mentions (`pure(M is Monad => a: Integer)
+                // -> M<Integer>`) is this call's own, fixed by how its result
+                // is used (`let xs: [Integer] = pure(1)`); still unknown once
+                // the program is checked, it is reported there.
+                if (!genericInParams(constrained->genericId)) {
+                    auto fresh = freshTypeVar();
+                    genericSubst.emplace(constrained->genericId, fresh);
+                    m_pendingLetters.push_back(
+                        {fresh, constrained->varName, constrained->traitName, sourceName(name),
+                         loc});
+                    return fresh;
+                }
+                return type;
             }
             // A trait function's `This` is its receiver's type:
             // `"x".repeat(3)` (Monoid's default) is a String, and so is

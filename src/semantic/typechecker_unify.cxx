@@ -145,6 +145,26 @@ auto TypeChecker::generalizeSignature(
             placeholders.insert(type);
         }
     }
+    // A written letter only the result mentions (`M` of `M is Monad => a:
+    // Integer) -> M<Integer>`) is a type each call picks, as one a parameter
+    // mentions is: the call fills it from how its result is used.
+    std::unordered_set<const Type*> inParams;
+    std::function<void(const TypePtr&)> collectParams = [&](const TypePtr& type) {
+        if (!type) {
+            return;
+        }
+        const auto resolved = resolve(type);
+        inParams.insert(resolved.get());
+        forEachTypeChild(resolved, collectParams);
+    };
+    for (const auto& param : signature.params) {
+        collectParams(param);
+    }
+    for (const auto& [type, _] : occurrences) {
+        if (m_letterPlaceholders.contains(type) && !inParams.contains(type)) {
+            placeholders.insert(type);
+        }
+    }
 
     std::unordered_map<int, TypePtr> quantified;
     std::unordered_map<const Type*, TypePtr> quantifiedPlaceholders;
@@ -279,6 +299,37 @@ auto TypeChecker::unifyStep(const TypePtr& a, const TypePtr& b) -> bool {
             unifyVar(var->id, other);
             return true;
         }
+    }
+    // An unknown constructor applied (`T0<Integer>`, a call's letter only its
+    // result mentions) against a type that applies one (`[Integer]`): the
+    // head is that constructor, `List`, and the arguments pair up (§8.2).
+    for (const auto& [applied, other] : {std::pair{left, right}, std::pair{right, left}}) {
+        if (applied == right && !m_unifyBindsRight) {
+            continue;
+        }
+        const auto* app = std::get_if<TypeApp>(&applied->kind);
+        if (!app || std::holds_alternative<TypeApp>(other->kind)) {
+            continue;
+        }
+        const auto* head = std::get_if<TypeVar>(&resolve(app->head)->kind);
+        if (!head || !isInferenceVariable(*head)) {
+            continue;
+        }
+        auto given = applicationOf(other);
+        if (!given) {
+            continue;
+        }
+        const auto shaped = reshapedApplication(std::move(*given), app->args.size());
+        if (shaped.args.size() != app->args.size()) {
+            return false;
+        }
+        unifyVar(head->id, shaped.head);
+        for (std::size_t i = 0; i < app->args.size(); ++i) {
+            if (!unifyStep(app->args[i], shaped.args[i])) {
+                return false;
+            }
+        }
+        return true;
     }
     const auto open = [&](const TypePtr& type) {
         const auto* var = std::get_if<TypeVar>(&type->kind);

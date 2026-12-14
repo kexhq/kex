@@ -743,6 +743,11 @@ private:
         -> std::optional<std::vector<bool>>;
     auto checkUnionCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> bool;
+    // A match on one type, no union, whose arms are type patterns: covered
+    // only when one of them takes the subject's type (kexhq/kex#1159).
+    auto
+    checkTypePatternCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
+        -> bool;
     auto checkPatternMatrix(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> void;
     // One arm of a coverage question: its pattern (null takes everything),
@@ -824,6 +829,22 @@ private:
     // signature is a bound placeholder (boundedPlaceholder), shared by the
     // rest through the clause's variables: one `A`, bound, that a call binds.
     std::unordered_map<const ast::TypeExpr*, std::vector<std::string>> m_typeNodeBounds;
+    // The placeholders boundedPlaceholder made for a written letter (`M` of
+    // `M is Monad =>`), unlike a trait written as a type (`-> Showable`): a
+    // letter only the result mentions is still one type per call
+    // (generalizeSignature), which the call fills from how its result is used.
+    std::unordered_set<const Type*> m_letterPlaceholders;
+    // A call's letter only its result mentions, as a fresh variable: what it
+    // must implement, and where to report it if nothing fills it.
+    struct PendingLetter {
+        TypePtr variable;
+        std::string letter;
+        std::string trait;
+        std::string callee;
+        SourceLocation location;
+    };
+    std::vector<PendingLetter> m_pendingLetters;
+    auto reportUninferredLetters() -> void;
     // Each bound's trait where it is written, as resolved: what hover shows.
     std::vector<std::pair<SourceLocation, std::string>> m_boundTraitSites;
     auto collectTypeBounds(const ast::Program& program) -> void;

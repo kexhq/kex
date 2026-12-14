@@ -2527,6 +2527,17 @@ auto Evaluator::execFunctionDef(
                             }
                         } frameGuard{returnFrame};
                         const auto bodyScope = faultScope();
+                        // The frame this call pushed, if any, is the one its
+                        // body's letters read (m_visibleTypeFrames).
+                        struct VisibleTypes {
+                            std::size_t& visible;
+                            std::size_t outer;
+                            ~VisibleTypes() {
+                                visible = outer;
+                            }
+                        } visibleTypes{
+                            m_visibleTypeFrames,
+                            std::exchange(m_visibleTypeFrames, m_typeFrames.size())};
                         auto rescueWith = [&](const ValuePtr& reason) -> ValuePtr {
                             try {
                                 auto result = evalRescue(*clause.rescue, reason, funcDef->location);
@@ -3807,13 +3818,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         // (no type is named with one), so a prelude function's
                         // `F.wrap`, whose program decided it apart, reads its
                         // frame too.
-                        if (!m_typeFrames.empty() &&
-                            (m_programs.typeVariableReceiverOf(expr) == upperIdent->name ||
-                             upperIdent->name.size() == 1)) {
-                            if (const auto passed = m_typeFrames.back().find(upperIdent->name);
-                                passed != m_typeFrames.back().end()) {
-                                existing = passed->second;
-                            }
+                        if (m_programs.typeVariableReceiverOf(expr) == upperIdent->name ||
+                            upperIdent->name.size() == 1) {
+                            existing = passedType(upperIdent->name);
                         }
                         if (!existing) {
                             existing = m_env->get(upperIdent->name);
@@ -5169,10 +5176,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
             } else if constexpr (std::is_same_v<T, ast::UpperIdentifier>) {
                 // A single capital is a type variable: the type its call passed
                 // (`A` in `A.identity`, §12 step 7).
-                if (node.name.size() == 1 && !m_typeFrames.empty()) {
-                    if (const auto passed = m_typeFrames.back().find(node.name);
-                        passed != m_typeFrames.back().end()) {
-                        return passed->second;
+                if (node.name.size() == 1) {
+                    if (auto passed = passedType(node.name)) {
+                        return passed;
                     }
                 }
                 // A type named as a value is its `Type` record, as the checker typed
@@ -7898,11 +7904,7 @@ namespace kex::interpreter {
 // type value), what `Purse.identity` evaluates its receiver to.
 auto Evaluator::typeArgumentValue(const semantic::TypeArgument& argument) -> ValuePtr {
     if (!argument.via.empty()) {
-        if (m_typeFrames.empty()) {
-            return nullptr;
-        }
-        const auto passed = m_typeFrames.back().find(argument.via);
-        return passed == m_typeFrames.back().end() ? nullptr : passed->second;
+        return passedType(argument.via);
     }
     if (!argument.type) {
         return nullptr;
@@ -7938,6 +7940,19 @@ auto Evaluator::evalTypeTest(const ValuePtr& value, const std::string& tested) c
         start = end + 1;
     }
     return Value::boolean(false);
+}
+
+} // namespace kex::interpreter
+
+namespace kex::interpreter {
+
+auto Evaluator::passedType(const std::string& letter) const -> ValuePtr {
+    if (m_visibleTypeFrames == 0 || m_visibleTypeFrames > m_typeFrames.size()) {
+        return nullptr;
+    }
+    const auto& frame = m_typeFrames[m_visibleTypeFrames - 1];
+    const auto passed = frame.find(letter);
+    return passed == frame.end() ? nullptr : passed->second;
 }
 
 } // namespace kex::interpreter

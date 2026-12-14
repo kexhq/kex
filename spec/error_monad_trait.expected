@@ -1,6 +1,4 @@
-spec/error_monad_trait.kex:9:22: [KEXET-0001]: Error, type mismatch: expected [Integer], got M<Integer>
+spec/error_monad_trait.kex:9:11: [KEXET-0568]: Error, cannot tell what `M` is in this call to `unit`: no argument mentions it, so its result must be used where its type is known, as in `let xs: [Integer] = unit(...)`
   |
-9 |   let a: [Integer] = unit(1)
-  |          ---------   ^^^^^^^ this has type M<Integer>
-  |          |
-  |          expected because of this annotation
+9 |   let a = unit(1)
+  |           ^^^^^^^
