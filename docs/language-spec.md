@@ -2839,7 +2839,7 @@ end
 
 Not in the prelude: `using Errorable` brings it in. Every standard-library
 error type implements it (`NumberParseError<T>`, `TimeError`, `ReadError`,
-`WriteError`, `MessageError`, `Crash`, `NumberFormat.PatternError`, `FS.FileError`,
+`WriteError`, `MessageError`, `Crash`, `Format.PatternError`, `FS.FileError`,
 `JSON.JSONError`, `Parsing.ParseError`, `Template.TemplateError`,
 `OptionParser.OptionParseError`, `Units.Dynamic.UnitError`, `Regex.RegexError`,
 `URIError`, `NetError` and `Kex.AST.ParseError`), so `e.message` describes any

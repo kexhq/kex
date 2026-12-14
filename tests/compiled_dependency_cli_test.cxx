@@ -295,7 +295,7 @@ end
         });
     });
 
-    // A prelude module's declaration named qualified (`NumberFormat.PatternError`)
+    // A prelude module's declaration named qualified (`NumberFormat.Layout`)
     // is no module of its own. The resolver fell back to its first segment and
     // merged in a `number_format.kex` from the source root, a program with its
     // own `main`, so CI's fuzzer, which runs with `--source-root spec`, could
@@ -307,11 +307,11 @@ end
             std::ofstream(root / "number_format.kex")
                 << "main do\n  IO.printLine(\"wrong\")\nend\n";
             std::ofstream(root / "app.kex")
-                << "let position(p: NumberFormat.PatternError) -> Integer = p.position\n"
+                << "let decimals(l: NumberFormat.Layout) -> Integer = l.mostDecimals\n"
                    "main do\n"
-                   "  match NumberFormat.parse(\"#,##0\") do\n"
-                   "    Ok(_) => IO.printLine(0)\n"
-                   "    Error(problem) => IO.printLine(position(problem))\n"
+                   "  match NumberFormat.layout(\"#.0\") do\n"
+                   "    Ok(layout) => IO.printLine(decimals(layout))\n"
+                   "    Error(_) => IO.printLine(0)\n"
                    "  end\n"
                    "end\n";
             const auto output = root / "output";

@@ -178,8 +178,24 @@ describe("Rational comparison and conversion") do
   end
 end
 
-# kexhq/kex#1140: in parentheses, nested too.
-describe("Rational inspection") do
+# kexhq/kex#1141: a fraction writes by a digit pattern, rounded exactly.
+describe("Rational formatting") do
+  it("rounds exactly to the pattern's decimals, ties away from zero") do
+    let two = Number.format`#.00`
+    assert(Rational.from(1, 3).to(String, two) == Just("0.33"))
+    assert(Rational.from(1, 8).to(String, two) == Just("0.13"))
+    assert(Rational.from(-1, 8).to(String, two) == Just("-0.13"))
+    assert(Rational.from(201, 200).to(String, two) == Just("1.01"))
+    assert(Rational.from(-1, 300).to(String, two) == Just("0.00"))
+  end
+
+  it("lays out like a number: zeros, optional digits and groups") do
+    assert(Rational.from(5).to(String, Number.format`000.#`) == Just("005"))
+    assert(Rational.from(-201, 2).to(String, Number.format`#,##0`) == Just("-101"))
+    assert(Rational.from(2.pow(70), 3).to(String, Number.format`#,##0.0###`) == Just("393,530,540,239,137,101,141.3333"))
+    assert(Rational.from(1, 7).to(String, Number.format`0.###############`) == Just("0.142857142857143"))
+  end
+
   it("inspects in parentheses, so it never reads as a division") do
     assert(Rational.from(1, 2).inspected == "(1/2)")
     assert([Rational.from(4, 2)].inspected == "[(2/1)]")

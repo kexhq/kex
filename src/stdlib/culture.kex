@@ -517,6 +517,32 @@ let renderNumber(text, culture: Culture) do
   end
 end
 
+# Rewrites +text+, as +NumberFormat.layOut+ wrote it, with the culture's
+# separators. A pattern with groups, such as +#,##0.00+, keeps its own group
+# size and takes the culture's group separator, or +,+ from a culture that
+# does not group; a pattern without groups is grouped as the culture groups,
+# as +renderNumber+ does. Returns +None+ for an invalid culture.
+#
+# Most callers want +n.to(String, format, culture: culture)+, which uses it.
+#
+# @param text [String] the laid-out text, with +,+ groups and a +.+ point
+# @param format [NumberFormat] the pattern it was laid out by
+# @param culture [Culture] the culture to render with
+# @return [String?] the rendered text, or +None+ for an invalid culture
+#
+# @example
+#   let de = Culture.of("DE_DE").or(Culture.DEFAULT)
+#   Culture.renderFormatted("1,234.50", Number.format`#,##0.00`, de)
+#   # => Just("1.234,50")
+let renderFormatted(text: String, format: NumberFormat, culture: Culture) -> String? do
+  let groupSize = NumberFormat.layout(format.pattern).to(Optional).into(&.groupSize)
+  return renderNumber(text, culture) if !groupSize.set?
+  return None if !valid?(culture)
+  let group = culture.numbers.groups.map { |(separator, _)| separator }.or(',')
+  let decimal = culture.numbers.decimalSeparator
+  return Just(text.chars.map { |c| separatorIn(c, group, decimal) }.join)
+end
+
 # Reading numbers written in a culture. With +using Culture+, these
 # +parse+ functions join the prelude's +Integer.parse+, +Float.parse+ and
 # +Number.parse+: a call with +culture:+ reaches them, one without reaches
@@ -635,10 +661,26 @@ make Number do
   #   let hu = Culture.of("HU_HU").or(Culture.DEFAULT)
   #   (1234.5).to(String, Number.format`#.00`, culture: hu)              # => Just("1\u{A0}234,50")
   let to(String, format: NumberFormat, culture: Culture) -> String? do
-    match this.to(String, format) do
-      Just(text) => Culture.renderNumber(text, culture)
-      None => None
-    end
+    return this.to(String, format).into { |text| Culture.renderFormatted(text, format, culture) }
+  end
+end
+
+make Rational do
+  # Writes the fraction as a decimal by a digit pattern, then with a
+  # culture's separators, as +Number+'s +to(String, format, culture:)+ does.
+  # The fraction is rounded exactly. Returns +None+ for an invalid pattern or
+  # culture.
+  #
+  # @param String [Type] the target type
+  # @param format [NumberFormat] the pattern
+  # @param culture [Culture] the culture to render with
+  # @return [String?] the text, or +None+
+  #
+  # @example
+  #   let de = Culture.of("DE_DE").or(Culture.DEFAULT)
+  #   Rational.from(10001, 8).to(String, Number.format`#,##0.00`, culture: de)   # => Just("1.250,13")
+  let to(String, format: NumberFormat, culture: Culture) -> String? do
+    return this.to(String, format).into { |text| Culture.renderFormatted(text, format, culture) }
   end
 end
 
@@ -734,6 +776,16 @@ make DateTime do
 end
 
 private do
+    # +c+ from a laid-out number in a culture: +,+ becomes +group+, +.+ becomes
+    # +decimal+, and a digit or sign stays.
+    let separatorIn(c: Char, group: Char, decimal: Char) -> String do
+      return match c do
+        ',' => group.string
+        '.' => decimal.string
+        _ => c.string
+      end
+    end
+
     # A text piece safe to splice into a pattern: letters are quoted.
     let quoted(text: String) -> String do
       let special = text.chars.any? { |c| c.in?('a'..'z') || c.in?('A'..'Z') || c == '\'' }

@@ -1983,15 +1983,17 @@ auto lowerProgramTiered(
 
 namespace {
 
-// Where a bare call should be routed, and the arity that routing is valid
-// for. Name alone is not enough: two modules can define the same method name
-// at different arities, and redirecting on the name would send a call to a
-// module that has no such function.
+// Where a bare call should be routed. Name alone is not enough: two modules
+// can define the same function name at different arities, so a name keeps
+// every module that registered it, and a call goes to the one that defines
+// it at the call's arity (rewriteModuleCalls). `make Rational` in Rational
+// (`to/1`) and in Culture (`to/3`) both register `to/Rational.Rational`, and
+// remembering only the last one sent Rational's own conversions to Culture.
 struct ModuleTarget {
     std::string module;
     std::string sourceName;
 };
-using ModuleTargets = std::unordered_map<std::string, ModuleTarget>;
+using ModuleTargets = std::unordered_map<std::string, std::vector<ModuleTarget>>;
 // (module, name, arity) actually emitted, for the modules built in THIS unit.
 // A redirect to one of them is only valid if it lands on a function that
 // exists: `using Units.SI` publishes a `to` that exists ONLY at arity 3, and
@@ -2028,11 +2030,17 @@ auto rewriteModuleCalls(
             // Defined right here: stays a local call.
         } else if (node.module.empty()) {
             if (auto it = targets.find(node.name); it != targets.end()) {
-                auto built = defined.find(it->second.module);
-                if (built == defined.end() ||
-                    built->second.count({it->second.sourceName, node.arity})) {
-                    node.module = it->second.module;
-                    node.name = it->second.sourceName;
+                // The first module that defines it at this arity, or one
+                // compiled elsewhere, which is trusted.
+                const auto chosen =
+                    std::ranges::find_if(it->second, [&](const ModuleTarget& target) {
+                        auto built = defined.find(target.module);
+                        return built == defined.end() ||
+                               built->second.count({target.sourceName, node.arity});
+                    });
+                if (chosen != it->second.end()) {
+                    node.module = chosen->module;
+                    node.name = chosen->sourceName;
                 } else if (auto external = fallback.find({node.name, node.arity});
                            external != fallback.end()) {
                     node.module = external->second.module;
@@ -2132,6 +2140,10 @@ auto lowerModules(
         bool freeOverOwnType = false;
     };
     std::unordered_map<std::string, Definition> definitions;
+    // Every module path that registered a make function's `name/Owner`, in
+    // order. `definitions` keeps one of them; a call to another arity goes to
+    // the module that defines it (see ModuleTargets).
+    std::unordered_map<std::string, std::vector<std::string>> implementationPaths;
     if (externalRecords) {
         // Every field name this program's own records declare. Routing one of
         // those to the owner module would hand `myRecord.value` to the
@@ -2348,8 +2360,12 @@ auto lowerModules(
                 // otherwise module-local calls get mistaken for flat/global
                 // functions and point at `kex_<stem>` on BEAM.
                 if (!typeName.empty()) {
-                    definitions[mangleReceiverImplementation(fd->name, typeName)] = {
-                        path, mangleReceiverImplementation(fd->name, typeName), true};
+                    const auto implementation = mangleReceiverImplementation(fd->name, typeName);
+                    definitions[implementation] = {path, implementation, true};
+                    auto& paths = implementationPaths[implementation];
+                    if (std::ranges::find(paths, path) == paths.end()) {
+                        paths.push_back(path);
+                    }
                 }
                 if (!typeName.empty()) {
                     auto exact = mangleReceiverSignature(
@@ -2438,8 +2454,18 @@ auto lowerModules(
 
     ModuleTargets targets;
     for (const auto& [emitted, def] : definitions) {
-        targets[emitted] = {
-            def.beamModule.empty() ? names::moduleAtom(def.path) : def.beamModule, def.sourceName};
+        auto& candidates = targets[emitted];
+        candidates.push_back(
+            {def.beamModule.empty() ? names::moduleAtom(def.path) : def.beamModule,
+             def.sourceName});
+        if (const auto others = implementationPaths.find(emitted);
+            others != implementationPaths.end()) {
+            for (const auto& path : others->second) {
+                if (path != def.path) {
+                    candidates.push_back({names::moduleAtom(path), def.sourceName});
+                }
+            }
+        }
     }
 
     // Serving slots stay in the module that declares them. The distribution
@@ -2585,7 +2611,7 @@ auto lowerModules(
     // at the last minute is still a valid target for a call rewritten below.
     ModuleTargets globalTargets;
     for (const auto& fn : flat.functions) {
-        globalTargets[fn.name] = {flat.name, fn.name};
+        globalTargets[fn.name] = {{flat.name, fn.name}};
     }
     result.push_back(std::move(flat));
     for (auto& module : stdlibModules) {

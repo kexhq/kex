@@ -10,6 +10,14 @@ Just("007") : Optional<String>
 Just("-007") : Optional<String>
 Just("42.00") : Optional<String>
 Just("123456789012345678901234567890.0") : Optional<String>
+Just("1,234,567.89") : Optional<String>
+Just("-1,234,567") : Optional<String>
+Just("1,000.00") : Optional<String>
+Just("18,446,744,073,709,551,616") : Optional<String>
+Just("1.234.567,89") : Optional<String>
+Just("1,234,567.89") : Optional<String>
+Just("1234567.89") : Optional<String>
+Just("1,234,567 g") : Optional<String>
 Just("1.13 s") : Optional<String>
 Just("1.5 h") : Optional<String>
 Just("1.50 kW") : Optional<String>
@@ -20,6 +28,10 @@ Just("90.0 s") : Optional<String>
 Ok(Just("3.00")) : Result<Optional<String>, ?>
 "3: a required decimal cannot follow an optional one; write `.0#`" : String
 "4: a number format has one decimal point" : String
+Error("1: a `,` needs digits after it, up to the point") : Result<?, String>
+Error("0: a `,` goes between digits") : Result<?, String>
+Error("2: a `,` goes between digits") : Result<?, String>
+Error("3: a `,` separates groups only before the point") : Result<?, String>
 Just("1.50") : Optional<String>
 None : Optional
 Just("1") : Optional<String>

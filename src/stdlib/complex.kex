@@ -93,6 +93,21 @@ module Complex do
     let (radius, theta) = parts
     return Complex.fromPolar(radius, theta)
   end
+
+  # Joins a real and an imaginary part, each already written, in rectangular
+  # form: +"3"+ and +"-4"+ make +"3-4i"+.
+  #
+  # @param re [String] the text of the real part
+  # @param im [String] the text of the imaginary part
+  # @return [String] the two joined, with the imaginary part's sign
+  #
+  # @example
+  #   Complex.joinParts("3", "-4")   # => "3-4i"
+  let joinParts(re: String, im: String) -> String do
+    # By the text, not `im < 0`: a negative zero is not below zero, but it
+    # prints its sign (3.0-0.0i, never 3.0+-0.0i).
+    return im.startsWith?("-") then "${re}${im}i" else "${re}+${im}i"
+  end
 end
 
 make Complex, implement: Numeric do
@@ -115,11 +130,19 @@ make Complex, implement: Showable do
   #
   # @example
   #   Complex.from(3, -4).showValue   # => "3-4i"
-  let showValue -> String do
-    # By the text, not `@im < 0`: a negative zero is not below zero, but it
-    # prints its sign (3.0-0.0i, never 3.0+-0.0i).
-    let im = "${@im}"
-    return im.startsWith?("-") then "${@re}${im}i" else "${@re}+${im}i"
+  let showValue -> String = Complex.joinParts("${@re}", "${@im}")
+
+  # Writes the number in rectangular form with both parts by a digit
+  # pattern, described at +Number.format+.
+  #
+  # @param String [Type] the target type
+  # @param format [NumberFormat] the pattern for each part
+  # @return [String?] the text, or +None+ when the pattern is not valid
+  #
+  # @example
+  #   Complex.from(1, 2).sqrt.to(String, Number.format`#.000`)   # => Just("1.272+0.786i")
+  let to(String, format: NumberFormat) -> String? do
+    return @re.to(String, format).mapWith(@im.to(String, format)) { |re, im| Complex.joinParts(re, im) }
   end
 
   # Renders the number in parentheses as +(3+4i)+, as Ruby inspects a

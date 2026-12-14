@@ -66,6 +66,7 @@ using Integer
 using Float
 using SizedNumber
 using Number
+using Format
 using NumberFormat
 using String
 using Char

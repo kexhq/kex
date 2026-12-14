@@ -120,3 +120,13 @@ describe("Complex from pairs") do
     assert(Math.abs(back.re - 3.0) < 0.0000001 && Math.abs(back.im - 4.0) < 0.0000001)
   end
 end
+
+# kexhq/kex#1141: both parts by one digit pattern.
+describe("Complex formatting") do
+  it("writes both parts by a pattern, the imaginary part's sign between") do
+    let two = Number.format`#.00`
+    assert(Complex.from(3, -4).to(String, two) == Just("3.00-4.00i"))
+    assert(Complex.from(1, 2).sqrt.to(String, Number.format`#.000`) == Just("1.272+0.786i"))
+    assert(Complex.from(1.5, -0.001).to(String, two) == Just("1.50+0.00i"))
+  end
+end
