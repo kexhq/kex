@@ -301,11 +301,11 @@ make Number do
   # including +to+. A negative +by+ counts down. Nothing runs when +to+ lies
   # the other way, and a +by+ of 0 is a run-time error.
   #
-  # When all three are Integers, the values are exact Integers. Otherwise
-  # they are Floats: the n-th is computed as +this + n * by+, not by adding
-  # +by+ over and over, so rounding errors do not pile up. The count allows
-  # for rounding, so a +to+ the steps should reach is reached, and the last
-  # value never passes +to+.
+  # The n-th value is +this + n * by+, not +by+ added over and over, so
+  # rounding errors do not pile up. It is an Integer when +this+ and +by+
+  # are. With a Float among the three, the count allows for rounding, so a
+  # +to+ the steps should reach is reached, and the last value never passes
+  # +to+.
   #
   # @param to [Number] the last value, if a step lands on it
   # @param by [Number] the distance between values
@@ -322,40 +322,20 @@ make Number do
   #   end
   step :> Number -> Number -> (Number -> Void) -> Void
   let step(to, by, block) do
-    if by == 0
-      die("Number.step: by must not be 0")
-    end
-    match this do
-      first : Integer => match to do
-        last : Integer => match by do
-          step : Integer => (first..last).by(step).each(block)
-          _ => this.floatStep(to, by, block)
-        end
-        _ => this.floatStep(to, by, block)
-      end
-      _ => this.floatStep(to, by, block)
-    end
-  end
-
-  private do
-    # +step+ when one of the three is a Float: the count is computed first,
-    # allowing for rounding, then +stepFrom+ yields each value.
-    let floatStep(to: Number, by: Number, block: Number -> Void) do
-      let start = this + 0.0
-      let span = to - start
-      let slack = (Math.abs(start) + Math.abs(to) + Math.abs(span)) / Math.abs(by) * 2.220446049250313e-16
-      let last = Math.floor(span / by + (slack > 0.5 then 0.5 else slack))
-      start.stepFrom(0, last, to + 0.0, by, block)
-    end
-
-    # +step+'s loop from this start: the +i+-th through +last+-th values,
-    # the last one held at +to+ so rounding never carries it past.
-    let stepFrom(i: Integer, last: Integer, to: Float, by: Number, block: Number -> Void) do
-      if i <= last
+    die("Number.step: by must not be 0") if by == 0
+    let span = to - this
+    # A count of steps that rounding left just short of a whole number
+    # (39.999999999999996 for 1.0 down to -1 by 0.05) still reaches `to`:
+    # Ruby's allowance, the rounding error the three values can carry, at
+    # most half a step. Integers count exactly and need none.
+    let floats = this.is?(Float) || to.is?(Float) || by.is?(Float)
+    let error = (Math.abs(this) + Math.abs(to) + Math.abs(span)) / Math.abs(by) * Float64.EPSILON
+    let allowance = floats then error.min(0.5) else 0
+    let pointsAway = by > 0 then span < 0 else span > 0
+    if !pointsAway
+      (0..Math.floor(span / by + allowance)).each do |i|
         let value = this + i * by
-        let held = by > 0 then (value > to then to else value) else (value < to then to else value)
-        block(held + 0.0)
-        this.stepFrom(i + 1, last, to, by, block)
+        block(by > 0 then value.min(to) else value.max(to))
       end
     end
   end
