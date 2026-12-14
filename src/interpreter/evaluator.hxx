@@ -652,6 +652,13 @@ private:
     // `A` in `total(A is Monoid => …)` called with a `[Purse]` is Purse's type
     // value, which `A.identity` dispatches on (§12 step 7).
     std::vector<std::unordered_map<std::string, ValuePtr>> m_typeFrames;
+    // How many of them the code running now sees: a call's frame is pushed
+    // before its arguments are evaluated, and is the one seen only once its
+    // callee's body runs, so an argument (`inc(inc(n))`, `n.inc.inc`) still
+    // reads its caller's letters.
+    std::size_t m_visibleTypeFrames = 0;
+    // What the visible frame passed for `letter`; null when nothing did.
+    auto passedType(const std::string& letter) const -> ValuePtr;
     // The argument eval() is evaluating unwrapped, to pass as `Just(value)`
     // (hir::ProgramSet::passedAsJust): consumed as eval() enters it again.
     const ast::Expr* m_justUnwrapped = nullptr;
