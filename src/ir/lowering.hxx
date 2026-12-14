@@ -593,7 +593,9 @@ struct Lowering {
     // its arguments were atomized into.
     auto appendTypeArguments(ExprPtr& lowered, const std::vector<semantic::TypeArgument>& types)
         -> void;
-    bool m_passingTypes = false;
+    // The call whose types are being appended: lowered again without them,
+    // that call alone (not the calls among its arguments, `inc(inc(m))`).
+    const void* m_passingTypesFor = nullptr;
 
     auto makeTraitDictionaryFor(const std::string& trait, const std::string& concreteType)
         -> ExprPtr;

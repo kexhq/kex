@@ -1,0 +1,24 @@
+# A bounded letter only the result mentions is still one type per call: how
+# the call's result is used says what it is, and that is what the backends
+# pass for it (kexhq/kex#905).
+
+let pure(M is Monad => a: Integer) -> M<Integer> = M.wrap(a)
+
+let empty(T is Monoid => ) -> T = T.identity
+
+let firstOf(xs: [Integer]) -> Integer? = xs.first
+
+let wrapped() -> Integer? = pure(7)
+
+main do
+  let xs: [Integer] = pure(1)
+  IO.printLine(xs)
+  let o: Integer? = pure(2)
+  IO.printLine(o)
+  let r: Result<Integer, String> = pure(3)
+  IO.printLine(r)
+  IO.printLine(firstOf(pure(4)))
+  IO.printLine(wrapped())
+  let s: String = empty()
+  IO.printLine(s == "")
+end

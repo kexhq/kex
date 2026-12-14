@@ -9,10 +9,10 @@ namespace kex::ir {
 auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n) -> ExprPtr {
     // The types its callee needs passed (§12 step 7), after its arguments,
     // whichever way the call itself is lowered.
-    if (const auto* types = hir->typeArgumentsOf(e); types && !m_passingTypes) {
-        m_passingTypes = true;
+    if (const auto* types = hir->typeArgumentsOf(e); types && m_passingTypesFor != &e) {
+        const auto* outer = std::exchange(m_passingTypesFor, &e);
         auto lowered = lowerFunctionCall(e, n);
-        m_passingTypes = false;
+        m_passingTypesFor = outer;
         appendTypeArguments(lowered, *types);
         return lowered;
     }
@@ -668,10 +668,10 @@ auto Lowering::modulePath(const ast::Expr& e, std::vector<std::string>& out) -> 
 }
 
 auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
-    if (const auto* types = hir->typeArgumentsOf(n); types && !m_passingTypes) {
-        m_passingTypes = true;
+    if (const auto* types = hir->typeArgumentsOf(n); types && m_passingTypesFor != &n) {
+        const auto* outer = std::exchange(m_passingTypesFor, &n);
         auto lowered = lowerMethodCall(n);
-        m_passingTypes = false;
+        m_passingTypesFor = outer;
         appendTypeArguments(lowered, *types);
         return lowered;
     }

@@ -1,0 +1,7 @@
+fits: 34.5
+first rescued: spec/backend_float_run_overflow.kex:6:15: runtime error: Float multiplication: result overflowed (Infinity)
+second rescued: spec/backend_float_run_overflow.kex:7:15: runtime error: Float addition: result overflowed (Infinity)
+third rescued: spec/backend_float_run_overflow.kex:8:15: runtime error: Float multiplication: result overflowed (Infinity)
+mixed fits: 6.625
+mixed zero rescued: spec/backend_float_run_overflow.kex:12:56: runtime error: division by zero
+mixed overflow rescued: spec/backend_float_run_overflow.kex:12:48: runtime error: Float multiplication: result overflowed (Infinity)

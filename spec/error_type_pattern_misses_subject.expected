@@ -1,0 +1,8 @@
+spec/error_type_pattern_misses_subject.kex:22:3: [KEXET-0107]: Error, non-exhaustive match on Rational.Rational: missing case(s) Rational.Rational
+   |
+22 |   match 2.pow(-2) do
+   |   ^^^^^^^^^^^^^^^^^^
+spec/error_type_pattern_misses_subject.kex:25:3: [KEXET-0107]: Error, non-exhaustive match on String: missing case(s) String
+   |
+25 |   match "text" do
+   |   ^^^^^^^^^^^^^^^

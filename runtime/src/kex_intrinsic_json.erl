@@ -10,6 +10,10 @@
 -module(kex_intrinsic_json).
 -export([decode/1, decodeCommented/1, locateError/2, encode/1]).
 
+%% The process dictionary key `encode` keeps its record field names under
+%% while it runs.
+-define(FIELD_NAMES, kex_intrinsic_json_field_names).
+
 %% decode(Text) -> Just(Value) | None.
 %% Objects are maps with String (binary) keys, arrays lists, null None —
 %% the shapes json.kex's own parser builds. Any failure is None: the Kex parser
@@ -304,14 +308,15 @@ only_whitespace(<<C, Rest/binary>>) when C =:= $\s; C =:= $\t; C =:= $\n; C =:= 
 only_whitespace(_) -> false.
 
 %% encode(Value) -> Just(Text) | None. Mirrors json.kex's `stringify` rule for
-%% rule: object keys come out in canonical (sorted) order, strings escape
-%% exactly the characters `encodeString` does and nothing else. A value this
-%% fast path cannot name faithfully (a record, whose field names live in the
-%% type registry; a tuple; an atom; a char) answers None, and json.kex walks it
-%% with the Type API instead.
+%% rule: object keys come out in canonical (sorted) order, a record's fields
+%% in declaration order, and strings escape exactly the characters
+%% `encodeString` does and nothing else. A value this fast path cannot name
+%% faithfully (a plain tuple, an atom, a char, a constructor) answers None,
+%% and json.kex walks it with the Type API instead.
 encode(Value) ->
     try {'Just', iolist_to_binary(value(Value))}
     catch throw:unsupported -> 'None'
+    after erase(?FIELD_NAMES)
     end.
 
 value('None') -> <<"null">>;
@@ -326,7 +331,43 @@ value(V) when is_list(V) -> [$[, lists:join($,, [value(E) || E <- V]), $]];
 value(V) when is_map(V) ->
     Fields = [[string(key(K)), $:, value(Item)] || {K, Item} <- lists:sort(maps:to_list(V))],
     [${, lists:join($,, Fields), $}];
+%% A `Type` value is a record too, but `Type.of` answers the type it
+%% describes rather than `Type`, so json.kex finds other fields (or none) for
+%% it: left to json.kex.
+value({'Type', _, _, _}) -> throw(unsupported);
+value(V) when is_tuple(V), tuple_size(V) > 1, is_atom(element(1, V)) -> record(V);
 value(_) -> throw(unsupported).
+
+%% A record is an object of its fields, in declaration order: json.kex's
+%% `Type.fieldValues` zipped with `Type.of(value).fields`, which is what
+%% `recordValues` and `fieldLayoutsOf` answer. A record anywhere in a value
+%% used to send all of it down that walk (kexhq/kex#1102).
+record(V) ->
+    case kex_intrinsic_type:'recordValues'(V) of
+        {'Just', Values} ->
+            Names = field_names(element(1, V), length(Values)),
+            [${, lists:join($,, lists:zipwith(fun(Name, Item) -> [Name, $:, value(Item)] end,
+                                              Names, Values)), $}];
+        'None' -> throw(unsupported)
+    end.
+
+%% A record type's field names, encoded as JSON strings, looked up once per
+%% type per `encode` rather than once per value. A layout that does not name
+%% every field is left to json.kex.
+field_names(Tag, Arity) ->
+    Cache = case get(?FIELD_NAMES) of undefined -> #{}; Found -> Found end,
+    case Cache of
+        #{Tag := Names} when is_list(Names) -> Names;
+        #{Tag := unsupported} -> throw(unsupported);
+        _ ->
+            Layout = kex_intrinsic_type:'fieldLayoutsOf'(atom_to_binary(Tag, utf8)),
+            Names = case length(Layout) of
+                        Arity -> [iolist_to_binary(string(Name)) || {Name, _, _, _} <- Layout];
+                        _ -> unsupported
+                    end,
+            put(?FIELD_NAMES, Cache#{Tag => Names}),
+            field_names(Tag, Arity)
+    end.
 
 %% json.kex's objectKey: a String key as-is; anything else by its text, minus
 %% the leading colon an atom's text carries.
@@ -342,18 +383,26 @@ key(K) ->
 
 %% Byte-wise is exact: every byte escaped is ASCII, and no byte of a UTF-8
 %% multi-byte sequence is below 128.
-string(S) -> [$", escape(S, []), $"].
+string(S) -> [$", escape(S, S, 0, 0, []), $"].
 
-escape(<<>>, Acc) -> lists:reverse(Acc);
-escape(<<$", R/binary>>, Acc) -> escape(R, [<<"\\\"">> | Acc]);
-escape(<<$\\, R/binary>>, Acc) -> escape(R, [<<"\\\\">> | Acc]);
-escape(<<8, R/binary>>, Acc) -> escape(R, [<<"\\b">> | Acc]);
-escape(<<12, R/binary>>, Acc) -> escape(R, [<<"\\f">> | Acc]);
-escape(<<$\n, R/binary>>, Acc) -> escape(R, [<<"\\n">> | Acc]);
-escape(<<$\r, R/binary>>, Acc) -> escape(R, [<<"\\r">> | Acc]);
-escape(<<$\t, R/binary>>, Acc) -> escape(R, [<<"\\t">> | Acc]);
-escape(<<C, R/binary>>, Acc) when C < 32 ->
+%% Runs that need no escape are copied as slices of the original binary, the
+%% way OTP's json does; one list cell per byte made strings the slowest part
+%% of encoding. Start and Len are the run so far, Orig the whole string.
+escape(<<C, R/binary>>, Orig, Start, Len, Acc) when C >= 32, C =/= $", C =/= $\\ ->
+    escape(R, Orig, Start, Len + 1, Acc);
+escape(<<C, R/binary>>, Orig, Start, Len, Acc) ->
+    escape(R, Orig, Start + Len + 1, 0, [escaped(C), binary_part(Orig, Start, Len) | Acc]);
+escape(<<>>, Orig, 0, _, []) -> Orig;
+escape(<<>>, Orig, Start, Len, Acc) -> lists:reverse(Acc, [binary_part(Orig, Start, Len)]).
+
+escaped($") -> <<"\\\"">>;
+escaped($\\) -> <<"\\\\">>;
+escaped(8) -> <<"\\b">>;
+escaped(12) -> <<"\\f">>;
+escaped($\n) -> <<"\\n">>;
+escaped($\r) -> <<"\\r">>;
+escaped($\t) -> <<"\\t">>;
+escaped(C) ->
     Hex = string:lowercase(integer_to_binary(C, 16)),
     Pad = binary:copy(<<"0">>, 4 - byte_size(Hex)),
-    escape(R, [<<"\\u", Pad/binary, Hex/binary>> | Acc]);
-escape(<<C, R/binary>>, Acc) -> escape(R, [C | Acc]).
+    <<"\\u", Pad/binary, Hex/binary>>.

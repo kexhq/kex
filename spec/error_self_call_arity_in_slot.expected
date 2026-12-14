@@ -1,0 +1,8 @@
+spec/error_self_call_arity_in_slot.kex:22:15: [KEXET-0472]: Error, `watch` expects 3 argument(s), got 4
+   |
+22 |     self.watch(worker, ~ended, 7)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_self_call_arity_in_slot.kex:26:15: [KEXET-0472]: Error, `watch` expects 3 argument(s), got 2
+   |
+26 |     self.watch(worker)
+   |     ^^^^^^^^^^^^^^^^^^

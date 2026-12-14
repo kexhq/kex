@@ -1,0 +1,12 @@
+# kex: check-only
+# A letter only the result mentions must be settled by how the result is
+# used, and must then implement its bound (kexhq/kex#905).
+using Data.Set
+
+let pure(M is Monad => a: Integer) -> M<Integer> = M.wrap(a)
+
+main do
+  IO.printLine(pure(1) == [1])
+  let s: Set<Integer> = pure(2)
+  IO.printLine(s)
+end
