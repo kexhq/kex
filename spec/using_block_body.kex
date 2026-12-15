@@ -3,7 +3,9 @@
 # elaboration-time code, before any main-phase steps — on both
 # backends. BEAM used to drop these bodies while the walker ran them. The
 # file has no `main`: beside one, a top-level body is a second entry point.
-# In a module body one is an error (error_using_body_in_module).
+# In a module body one is an error (error_using_body_in_module). A `let` in
+# the body scopes over the rest of it; the BEAM lowered each statement alone
+# and failed on the `let` ("unimplemented expr node LetExpr").
 module M do
   let answer() = 42
 end
@@ -13,6 +15,8 @@ IO.printLine("bare before")
 using M do
   IO.printLine("top using body")
   IO.printLine(answer())
+  let doubled = answer() * 2
+  IO.printLine(doubled)
 end
 
 IO.printLine("bare after")
