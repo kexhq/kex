@@ -95,13 +95,10 @@ capability UDP do
   foul bind(endpoint, options) = Kex.Intrinsic.NetUDP.bindWith(endpoint, options)
   # Opens a datagram socket bound to a +"host:port"+ address.
   #
-  # It has its own name, not a +bind+ overload, because of kexhq/kex#619:
-  # mixing overloads by arity and by type breaks call resolution.
-  #
   # @example Receiving on an ephemeral port
-  #   let socket = UDP.bindTo("127.0.0.1:0").try
-  bindTo : String -> Result<Socket, NetError>
-  foul bindTo(address) do
+  #   let socket = UDP.bind("127.0.0.1:0").try
+  bind : String -> Result<Socket, NetError>
+  foul bind(address) do
     match Endpoint.parse(address) do
       Ok(endpoint) => bind(endpoint)
       Error(e) => Error(e)
@@ -119,12 +116,12 @@ capability UDP do
   # @return [Result<A, NetError>] the block's value, or the failure
   #
   # @example One exchange, closed afterwards
-  #   UDP.bindTo("127.0.0.1:0") do |socket|
+  #   UDP.bind("127.0.0.1:0") do |socket|
   #     socket.localAddress.try.port.string
   #   end
-  bindTo : String -> (Socket -> A) -> Result<A, NetError>
-  foul bindTo(address, block) do
-    match bindTo(address) do
+  bind : String -> (Socket -> A) -> Result<A, NetError>
+  foul bind(address, block) do
+    match bind(address) do
       Error(e) => Error(e)
       Ok(socket) => do
         let result = block(socket)

@@ -5,7 +5,7 @@
 using Net.Socket
 
 main do
-  match Unix.connectTo("/tmp/x.sock").try do
+  match Unix.connect("/tmp/x.sock").try do
     Error(e) => IO.printLine("refused")
     Ok(_) => IO.printLine("connected")
   end

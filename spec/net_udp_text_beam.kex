@@ -17,7 +17,7 @@ main do
   end
   assert(UDP.Endpoint.parse("127.0.0.1:99999").error?, "out-of-range port must fail")
 
-  let socket = UDP.bindTo("127.0.0.1:0").try
+  let socket = UDP.bind("127.0.0.1:0").try
   let address = socket.localAddress.try
   socket.sendTo(address, "hello".to(Binary).try).try
   let packet = socket.receiveFrom(1024).try

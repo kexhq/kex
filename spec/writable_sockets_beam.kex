@@ -29,7 +29,7 @@ main do
     assert(peer.receiveExactly(3).try.to(String).or("") == "raw")
     peer.close
   end
-  let client = TCP.connectTo("127.0.0.1:${port}").try
+  let client = TCP.connect("127.0.0.1:${port}").try
   client.printLine("l1")
   client.printLine("l2")
   client.print("p1")
@@ -52,7 +52,7 @@ main do
     assert(peer.receiveExactly(3).try.to(String).or("") == "raw")
     peer.close
   end
-  let unixClient = Unix.connectTo(sockPath).try
+  let unixClient = Unix.connect(sockPath).try
   unixClient.printLine("l1")
   unixClient.printLine("l2")
   unixClient.print("p1")

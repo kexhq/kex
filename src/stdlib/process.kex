@@ -476,9 +476,9 @@ end
 # and ends when the owner ends, closing what it holds, as an Erlang port does.
 # A connection that +accept+ returns belongs to the caller of +accept+.
 #
-#   let listener = TCP.listen(endpoint).try
+#   let listener = TCP.bind(endpoint).try
 #   listener.alive?                        # => true
-#   Supervisor.worker { TCP.listen(endpoint).try.process }
+#   Supervisor.worker { TCP.bind(endpoint).try.process }
 trait Linkable do
   # The process behind this value.
   #

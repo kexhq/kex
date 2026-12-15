@@ -21,7 +21,7 @@ end
 
 main do
   BEAM.logger.set_primary_config(:level, :critical)
-  let listener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let listener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   let port = listener.localAddress.try.port
   let address = TCP.Endpoint.loopback(port)
   IO.printLine("listener: ${listener.alive?} ${listener.process.alive?}")

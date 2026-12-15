@@ -6,7 +6,7 @@ capability Unix do
   # it created.
   #
   #   let address = Unix.Address.path("/tmp/my-service.sock").try
-  #   let listener = Unix.listen(address).try
+  #   let listener = Unix.bind(address).try
   #   let client = Unix.connect(address).try
   #   listener.close
   #
@@ -26,7 +26,7 @@ capability Unix do
     receiveTimeout : Duration = 30.second
   end
 
-  # Options for +Unix.listen+: the queue size, whether to remove a leftover
+  # Options for +Unix.bind+: the queue size, whether to remove a leftover
   # socket file, and the accept and receive timeouts.
   #
   # +removeStale?+ removes only a socket file at the path, never a regular
@@ -67,20 +67,20 @@ capability Unix do
   # Anything already at the path stays, and listening fails. That protects
   # regular files and avoids taking over a socket a running service may still
   # be using.
-  listen : Address -> Result<UnixListener, NetError>
-  foul listen(address) = Kex.Intrinsic.NetUnix.listen(address)
+  bind : Address -> Result<UnixListener, NetError>
+  foul bind(address) = Kex.Intrinsic.NetUnix.listen(address)
   # Starts listening at a path, with options.
   #
   # With +removeStale?+, a socket file already at the path is removed first.
   # Regular files, directories and anything else are left alone.
-  listen : Address -> ListenOptions -> Result<UnixListener, NetError>
-  foul listen(address, options) = Kex.Intrinsic.NetUnix.listenWith(address, options)
+  bind : Address -> ListenOptions -> Result<UnixListener, NetError>
+  foul bind(address, options) = Kex.Intrinsic.NetUnix.listenWith(address, options)
   # Connects to the listener at +path+ with the default options.
   #
   # @example Talking to a per-user background service
-  #   let daemon = Unix.connectTo("/tmp/my-app.sock").try
-  connectTo : String -> Result<UnixConnection, NetError>
-  foul connectTo(path) do
+  #   let daemon = Unix.connect("/tmp/my-app.sock").try
+  connect : String -> Result<UnixConnection, NetError>
+  foul connect(path) do
     match Address.path(path) do
       Ok(address) => connect(address)
       Error(e) => Error(e)
@@ -98,12 +98,12 @@ capability Unix do
   # @return [Result<A, NetError>] the block's value, or the failure
   #
   # @example One exchange, closed afterwards
-  #   Unix.connectTo("/tmp/my-app.sock") do |conn|
+  #   Unix.connect("/tmp/my-app.sock") do |conn|
   #     conn.printLine("hello")
   #   end
-  connectTo : String -> (UnixConnection -> A) -> Result<A, NetError>
-  foul connectTo(path, block) do
-    match connectTo(path) do
+  connect : String -> (UnixConnection -> A) -> Result<A, NetError>
+  foul connect(path, block) do
+    match connect(path) do
       Error(e) => Error(e)
       Ok(conn) => do
         let result = block(conn)
@@ -119,7 +119,7 @@ capability Unix do
   bind : String -> Result<UnixListener, NetError>
   foul bind(path) do
     match Address.path(path) do
-      Ok(address) => listen(address)
+      Ok(address) => bind(address)
       Error(e) => Error(e)
     end
   end

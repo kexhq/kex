@@ -106,7 +106,7 @@ listener successfully created.
 
 ```kex
 let address = Unix.Address.path("/tmp/my-service.sock").try
-let listener = Unix.listen(address, Unix.ListenOptions {
+let listener = Unix.bind(address, Unix.ListenOptions {
   removeStale?: true,
   acceptTimeout: 2.second,
   receiveTimeout: 100.millisecond

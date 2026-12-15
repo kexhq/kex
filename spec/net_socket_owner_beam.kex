@@ -25,9 +25,9 @@ foul stillTrue(tries: Integer, probe: Block<Bool>) -> Bool do
 end
 
 main do
-  let udp : UDP.Socket = Task.start { UDP.bindTo("127.0.0.1:0") }.await.try.try
+  let udp : UDP.Socket = Task.start { UDP.bind("127.0.0.1:0") }.await.try.try
   let path = "/tmp/kex-net-owner-spec.sock"
-  let unix : Unix.UnixListener = Task.start { Unix.listen(Unix.Address.path(path).try, Unix.ListenOptions { removeStale?: true }) }.await.try.try
+  let unix : Unix.UnixListener = Task.start { Unix.bind(Unix.Address.path(path).try, Unix.ListenOptions { removeStale?: true }) }.await.try.try
   let server : Server.Running = Task.start do
     HTTP.start("http://127.0.0.1:0", Router.build.get("/", ~echo))
   end.await.try.try

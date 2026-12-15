@@ -18,7 +18,7 @@ foul tcpRoundTrip -> Result<String, NetError> do
     peer.printLine("over ${peer.peerAddress.try.host}")
     peer.close
   end
-  let client = TCP.connectTo("[::1]:${port}").try
+  let client = TCP.connect("[::1]:${port}").try
   let line = client.readLine.try.or("")
   server.await
   client.close
@@ -27,9 +27,9 @@ foul tcpRoundTrip -> Result<String, NetError> do
 end
 
 foul udpRoundTrip -> Result<String, NetError> do
-  let receiver = UDP.bindTo("[::1]:0").try
+  let receiver = UDP.bind("[::1]:0").try
   let port = receiver.localAddress.try.port.string
-  let sender = UDP.bindTo("[::1]:0").try
+  let sender = UDP.bind("[::1]:0").try
   sender.sendTo(UDP.Endpoint.parse("[::1]:${port}").try, "datagram".to(Binary).or(Binary.empty)).try
   let text = receiver.receiveFrom(1024).try.data.to(String).or("")
   sender.close

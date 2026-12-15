@@ -4,21 +4,21 @@ using Net, except: [TCP, UDP, Unix, TLS]
 main do
   with Net.Socket.TCP = Mock.TCP {} do
     assert(TCP.Endpoint.parse("127.0.0.1:9").try.host == "127.0.0.1")
-    match TCP.connectTo("127.0.0.1:9") do
+    match TCP.connect("127.0.0.1:9") do
       Error(e) => do
         assert(e.kind == Net.MockEmpty)
         assert(e.message == "TCP refused to connect")
       end
       Ok(_) => assert(false, "mock must refuse")
     end
-    match TCP.connectTo("127.0.0.1:9") { |conn| assert(false, "must not run") } do
+    match TCP.connect("127.0.0.1:9") { |conn| assert(false, "must not run") } do
       Error(e) => assert(e.kind == Net.MockEmpty)
       Ok(_) => assert(false, "mock must refuse")
     end
   end
   let injected = NetError { kind: Net.MockEmpty, operation: DNS, message: "injected" }
   with Net.Socket.TCP = Mock.TCP { failure: Just(injected) } do
-    match TCP.connectTo("127.0.0.1:9") do
+    match TCP.connect("127.0.0.1:9") do
       Error(e) => assert(e.message == "injected")
       Ok(_) => assert(false, "mock must refuse")
     end
@@ -26,14 +26,14 @@ main do
 
   with Net.Socket.UDP = Mock.UDP {} do
     assert(UDP.Endpoint.parse("127.0.0.1:9").try.host == "127.0.0.1")
-    match UDP.bindTo("127.0.0.1:0") do
+    match UDP.bind("127.0.0.1:0") do
       Error(e) => assert(e.message == "UDP refused to bind")
       Ok(_) => assert(false, "mock must refuse")
     end
   end
 
   with Net.Socket.Unix = Mock.Unix {} do
-    match Unix.connectTo("/tmp/x.sock") do
+    match Unix.connect("/tmp/x.sock") do
       Error(e) => assert(e.message == "Unix refused to connect")
       Ok(_) => assert(false, "mock must refuse")
     end

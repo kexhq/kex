@@ -34,20 +34,20 @@ main do
   end
 
   with Net.Socket.TCP = Mock.TCP {} do
-    match TCP.connectTo("127.0.0.1:9") do
+    match TCP.connect("127.0.0.1:9") do
       Error(error) => IO.printLine("${error.kind == MockEmpty} ${error.operation == TCP}")
       Ok(_) => IO.printLine("the mock must refuse")
     end
   end
   let injected = NetError { kind: Connect, operation: TCP, message: "refused" }
   with Net.Socket.TCP = Mock.TCP { failure: Just(injected) } do
-    match TCP.connectTo("127.0.0.1:9") do
+    match TCP.connect("127.0.0.1:9") do
       Error(error) => IO.printLine(error.message)
       Ok(_) => IO.printLine("the mock must refuse")
     end
   end
   with Net.Socket.UDP = Mock.UDP {} do
-    match UDP.bindTo("127.0.0.1:0") do
+    match UDP.bind("127.0.0.1:0") do
       Error(error) => IO.printLine(error.message)
       Ok(_) => IO.printLine("the mock must refuse")
     end

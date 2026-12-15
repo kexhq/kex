@@ -6,7 +6,7 @@ using Net.Socket
 
 main do
   # UDP has no connection, so each datagram carries its own destination.
-  let socket = UDP.bindTo("127.0.0.1:0").try
+  let socket = UDP.bind("127.0.0.1:0").try
   let here = socket.localAddress.try
   let sent = UDP.sendTo(socket, here, "ping".to(Binary).try).try
   let datagram = UDP.receiveFrom(socket, 64).try
@@ -23,7 +23,7 @@ main do
       peer.close
       line
     end
-    Unix.connectTo(sockPath) do |conn|
+    Unix.connect(sockPath) do |conn|
       conn.printLine("hi over unix")
     end
     server.await

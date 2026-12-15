@@ -27,7 +27,7 @@ capability TCP do
     receiveBuffer : Integer = 0
   end
 
-  # Options for +TCP.listen+: the size of the queue of waiting connections,
+  # Options for +TCP.bind+: the size of the queue of waiting connections,
   # and socket settings that accepted connections inherit.
   #
   # +backlog+ limits how many connections can wait for +accept+. A buffer size
@@ -112,13 +112,10 @@ capability TCP do
   foul connect(endpoint, options) = Kex.Intrinsic.NetTCP.connectWith(endpoint, options)
   # Connects to a +"host:port"+ address with the default options.
   #
-  # It has its own name, not a +connect+ overload, because of kexhq/kex#619:
-  # mixing overloads by arity and by type breaks call resolution.
-  #
   # @example Talking to a local echo server
-  #   let connection = TCP.connectTo("127.0.0.1:12321").try
-  connectTo : String -> Result<TCPConnection, NetError>
-  foul connectTo(address) do
+  #   let connection = TCP.connect("127.0.0.1:12321").try
+  connect : String -> Result<TCPConnection, NetError>
+  foul connect(address) do
     match Endpoint.parse(address) do
       Ok(endpoint) => connect(endpoint)
       Error(e) => Error(e)
@@ -136,12 +133,12 @@ capability TCP do
   # @return [Result<A, NetError>] the block's value, or the failure
   #
   # @example One exchange, closed afterwards
-  #   TCP.connectTo("127.0.0.1:9000") do |conn|
+  #   TCP.connect("127.0.0.1:9000") do |conn|
   #     conn.printLine("hello")
   #   end
-  connectTo : String -> (TCPConnection -> A) -> Result<A, NetError>
-  foul connectTo(address, block) do
-    match connectTo(address) do
+  connect : String -> (TCPConnection -> A) -> Result<A, NetError>
+  foul connect(address, block) do
+    match connect(address) do
       Error(e) => Error(e)
       Ok(conn) => do
         let result = block(conn)
@@ -157,12 +154,12 @@ capability TCP do
   # @return [Result<TCPListener, NetError>] the listener, or a +Connect+ error
   #
   # @example Giving each integration test its own free port
-  #   let listener = TCP.listen(TCP.Endpoint.loopback(Port.from(0).try)).try
+  #   let listener = TCP.bind(TCP.Endpoint.loopback(Port.from(0).try)).try
   #   let port = listener.localAddress.try.port
-  listen : Endpoint -> Result<TCPListener, NetError>
-  foul listen(endpoint) = Kex.Intrinsic.NetTCP.listen(endpoint)
-  listen : Endpoint -> ListenOptions -> Result<TCPListener, NetError>
-  foul listen(endpoint, options) = Kex.Intrinsic.NetTCP.listenWith(endpoint, options)
+  bind : Endpoint -> Result<TCPListener, NetError>
+  foul bind(endpoint) = Kex.Intrinsic.NetTCP.listen(endpoint)
+  bind : Endpoint -> ListenOptions -> Result<TCPListener, NetError>
+  foul bind(endpoint, options) = Kex.Intrinsic.NetTCP.listenWith(endpoint, options)
   # Starts listening on a +"host:port"+ address.
   #
   # @example The socket for an echo server
@@ -170,7 +167,7 @@ capability TCP do
   bind : String -> Result<TCPListener, NetError>
   foul bind(address) do
     match Endpoint.parse(address) do
-      Ok(endpoint) => listen(endpoint)
+      Ok(endpoint) => bind(endpoint)
       Error(e) => Error(e)
     end
   end

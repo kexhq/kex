@@ -2083,7 +2083,7 @@ rules, and its type says so:
   process, `link`, `unlink`, `monitor` and `alive?`, and `handle.process` is
   the process itself.
   To keep one running, supervise the process that owns it, or start it in a
-  worker: `Supervisor.worker { TCP.listen(endpoint).try.process }`.
+  worker: `Supervisor.worker { TCP.bind(endpoint).try.process }`.
 - A `Feed`'s cursor belongs to the process that made the feed and ends with
   it. A feed is a value, not a service, and is not `Linkable`.
 

@@ -92,7 +92,7 @@ main do
   # A raw fixture sends an informational response and the final response in a
   # single write. The client must skip 100 Continue while retaining buffered
   # bytes for the final response parser.
-  let interimListener = TCP.listen(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let interimListener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
   let interimPort = TCP.localAddress(interimListener).try.port
   let interimServer = Task.start do
     let peer = interimListener.accept.try

@@ -15,7 +15,7 @@ module Mock do
   # path against a loopback listener (see +spec/net_socket_text_beam.kex+).
   #
   #   with Net.Socket.TCP = Mock.TCP {} do
-  #     TCP.connectTo("127.0.0.1:9")
+  #     TCP.connect("127.0.0.1:9")
   #   end
   record TCP do
     failure : NetError? = None
@@ -26,7 +26,7 @@ module Mock do
   # otherwise.
   #
   #   with Net.Socket.UDP = Mock.UDP {} do
-  #     UDP.bindTo("127.0.0.1:0")
+  #     UDP.bind("127.0.0.1:0")
   #   end
   record UDP do
     failure : NetError? = None
@@ -37,7 +37,7 @@ module Mock do
   # otherwise.
   #
   #   with Net.Socket.Unix = Mock.Unix {} do
-  #     Unix.connectTo("/tmp/app.sock")
+  #     Unix.connect("/tmp/app.sock")
   #   end
   record Unix do
     failure : NetError? = None
@@ -55,14 +55,14 @@ module Mock do
   end
 
   make TCP, implement: Net.Socket.TCP do
-    foul connect(endpoint) = refusing(@failure, Net.TCP, "TCP refused to connect")
-    foul connect(endpoint, options) = refusing(@failure, Net.TCP, "TCP refused to connect")
-    foul connectTo(address) = refusing(@failure, Net.TCP, "TCP refused to connect")
-    foul connectTo(address, block) = refusing(@failure, Net.TCP, "TCP refused to connect")
-    foul listen(endpoint) = refusing(@failure, Net.TCP, "TCP refused to listen")
-    foul listen(endpoint, options) = refusing(@failure, Net.TCP, "TCP refused to listen")
-    foul bind(address) = refusing(@failure, Net.TCP, "TCP refused to listen")
-    foul bind(address, block) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul connect(endpoint: Net.Socket.TCP.Endpoint) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connect(endpoint: Net.Socket.TCP.Endpoint, options: Net.Socket.TCP.ConnectOptions) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connect(address: String) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul connect(address: String, block) = refusing(@failure, Net.TCP, "TCP refused to connect")
+    foul bind(endpoint: Net.Socket.TCP.Endpoint) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul bind(endpoint: Net.Socket.TCP.Endpoint, options: Net.Socket.TCP.ListenOptions) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul bind(address: String) = refusing(@failure, Net.TCP, "TCP refused to listen")
+    foul bind(address: String, block) = refusing(@failure, Net.TCP, "TCP refused to listen")
     foul accept(listener) = refusing(@failure, Net.TCP, "TCP refused to accept")
     foul accept(listener, timeout) = refusing(@failure, Net.TCP, "TCP refused to accept")
     foul sendAll(connection, data) = refusing(@failure, Net.TCP, "TCP has no connection")
@@ -97,10 +97,10 @@ module Mock do
   end
 
   make UDP, implement: Net.Socket.UDP do
-    foul bind(endpoint) = refusing(@failure, Net.UDP, "UDP refused to bind")
-    foul bind(endpoint, options) = refusing(@failure, Net.UDP, "UDP refused to bind")
-    foul bindTo(address) = refusing(@failure, Net.UDP, "UDP refused to bind")
-    foul bindTo(address, block) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bind(endpoint: Net.Socket.UDP.Endpoint) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bind(endpoint: Net.Socket.UDP.Endpoint, options: Net.Socket.UDP.BindOptions) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bind(address: String) = refusing(@failure, Net.UDP, "UDP refused to bind")
+    foul bind(address: String, block) = refusing(@failure, Net.UDP, "UDP refused to bind")
     foul sendTo(socket, endpoint, data) = refusing(@failure, Net.UDP, "UDP has no socket")
     foul receiveFrom(socket, limit) = refusing(@failure, Net.UDP, "UDP has no socket")
     foul closed?(socket) = true
@@ -114,14 +114,14 @@ module Mock do
   end
 
   make Unix, implement: Net.Socket.Unix do
-    foul connect(address) = refusing(@failure, Net.Unix, "Unix refused to connect")
-    foul connect(address, options) = refusing(@failure, Net.Unix, "Unix refused to connect")
-    foul listen(address) = refusing(@failure, Net.Unix, "Unix refused to listen")
-    foul listen(address, options) = refusing(@failure, Net.Unix, "Unix refused to listen")
-    foul connectTo(path) = refusing(@failure, Net.Unix, "Unix refused to connect")
-    foul connectTo(path, block) = refusing(@failure, Net.Unix, "Unix refused to connect")
-    foul bind(path) = refusing(@failure, Net.Unix, "Unix refused to listen")
-    foul bind(path, block) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul connect(address: Net.Socket.Unix.Address) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul connect(address: Net.Socket.Unix.Address, options: Net.Socket.Unix.ConnectOptions) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul connect(path: String) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul connect(path: String, block) = refusing(@failure, Net.Unix, "Unix refused to connect")
+    foul bind(address: Net.Socket.Unix.Address) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul bind(address: Net.Socket.Unix.Address, options: Net.Socket.Unix.ListenOptions) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul bind(path: String) = refusing(@failure, Net.Unix, "Unix refused to listen")
+    foul bind(path: String, block) = refusing(@failure, Net.Unix, "Unix refused to listen")
     foul accept(listener) = refusing(@failure, Net.Unix, "Unix refused to accept")
     foul sendAll(connection, data) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul put(connection, content) = refusing(@failure, Net.Unix, "Unix has no connection")
