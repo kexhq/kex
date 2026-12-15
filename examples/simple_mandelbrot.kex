@@ -5,7 +5,7 @@ let mandelbrot(a: Complex) -> Complex
 
 1.0.step(-1, -0.05) do |y|
   -2.0.step(0.5, 0.0315) do |x|
-    IO.print(mandelbrot(Complex.from((x, y))).abs < 2 then '*' else ' ')
+    IO.print(mandelbrot(Complex.of(x, y)).abs < 2 then '*' else ' ')
   end
   IO.printLine
 end
