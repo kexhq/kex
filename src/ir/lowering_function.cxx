@@ -336,9 +336,14 @@ auto Lowering::lowerFunctionGroup(
                 auto lowered = lowerParam(p);
                 // `@B(n)` binds `this` beside its parts. Only the first
                 // parameter is the receiver; a later `@TimeUnit.Hour` is an
-                // argument's shape.
-                if (bindsReceiver(p) && p.pattern && *p.pattern &&
-                    std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) {
+                // argument's shape. In a make function that takes its receiver
+                // as its first parameter, a clause's `_` or name there is the
+                // receiver too, and `@name` in its body reads it (kexhq/kex#1135).
+                if (bindsReceiver(p) &&
+                    ((p.pattern && *p.pattern &&
+                      std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind)) ||
+                     (!currentMakeType.empty() &&
+                      (lowered->kind == PatKind::Wild || lowered->kind == PatKind::Var)))) {
                     if (lowered->kind == PatKind::Wild) {
                         lowered->kind = PatKind::Var;
                         lowered->name = "this";
