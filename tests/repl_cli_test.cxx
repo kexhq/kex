@@ -696,6 +696,43 @@ int main() {
             assertEqual(interpreterOutput, std::string("[1, 2]\n"));
             assertEqual(beamOutput, std::string("[1, 2]\n"));
         });
+
+        it("says a stale prebuilt stdlib is stale when a REPL starts", []() {
+            // The REPLs load the prebuilt standard library outside the file
+            // path's handler: one older than its sources crashed them with
+            // "This is a bug in the Kex compiler" instead of saying to rebuild.
+            namespace fs = std::filesystem;
+            char rootTemplate[] = "/tmp/kex_stale_repl_test_XXXXXX";
+            const auto root = fs::path(mkdtemp(rootTemplate));
+            const auto binDir = root / "bin";
+            const auto stdlibDir = root / "share/kex/stdlib";
+            const auto runtimeDir = root / "share/kex/runtime";
+            fs::create_directories(binDir);
+            fs::create_directories(runtimeDir);
+            fs::copy_file(KEX_BINARY_PATH, binDir / "kex");
+            fs::copy("src/stdlib", stdlibDir, fs::copy_options::recursive);
+            const auto buildRuntime = fs::path(KEX_BINARY_PATH).parent_path() / "runtime/beam";
+            for (const auto& artifact : fs::directory_iterator(buildRuntime)) {
+                if (artifact.path().extension() == ".beam") {
+                    fs::copy_file(artifact.path(), runtimeDir / artifact.path().filename());
+                }
+            }
+            // A prelude source edited after the runtime was built from it.
+            std::ofstream(stdlibDir / "list.kex", std::ios::app) << "\n# edited\n";
+
+            const auto kex = "env -u KEX_STDLIB_DIR -u KEX_RUNTIME_DIR " +
+                             (binDir / "kex").string() + " --no-colors";
+            const auto beamRepl = runCommand("echo '1 + 1' | " + kex + " 2>&1");
+            const auto walkerRepl = runCommand("echo '1 + 1' | " + kex + " -i 2>&1");
+            fs::remove_all(root);
+            for (const auto& out : {beamRepl, walkerRepl}) {
+                assertTrue(
+                    out.find("the prebuilt standard library does not match its sources") !=
+                        std::string::npos,
+                    out);
+                assertTrue(out.find("This is a bug") == std::string::npos, out);
+            }
+        });
     });
 
     describe("CLI — method on the wrong receiver", []() {

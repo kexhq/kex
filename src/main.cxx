@@ -1400,11 +1400,18 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (mode == Mode::BeamRepl) {
-        return runBeamRepl(skipPrelude, !options.noInspect);
-    }
-    if (mode == Mode::Repl) {
-        return runWalkerRepl(skipPrelude, !options.noInspect);
+    // A REPL loads the prebuilt standard library as it starts, outside the
+    // file path's handler below: a stale one is said as for a file.
+    try {
+        if (mode == Mode::BeamRepl) {
+            return runBeamRepl(skipPrelude, !options.noInspect);
+        }
+        if (mode == Mode::Repl) {
+            return runWalkerRepl(skipPrelude, !options.noInspect);
+        }
+    } catch (const kex::StaleStandardLibrary& stale) {
+        reportStaleStandardLibrary(stale);
+        return 1;
     }
 
     std::string filepath = argv[optind];
