@@ -1,0 +1,13 @@
+# A block's own `rescue return x` makes `x` the block call's value: the
+# failing element becomes 0 and `ages` carries on. The checker took it for a
+# return from `ages` and refused it against `-> [Integer]` (kexhq/kex#1137).
+let ages(texts: [String]) -> [Integer] do
+  texts.map do |text|
+    Integer.parse(text).try
+  rescue return 0
+  end
+end
+
+main do
+  IO.printLine(ages(["36", "seventeen", "42"]))
+end

@@ -698,7 +698,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
             bodyType = inferBody(lam->body);
         }
         if (lam->rescue) {
-            checkRescue(*lam->rescue, {}, &blockTries.tries);
+            checkRescue(*lam->rescue, {}, &blockTries.tries, true);
         }
         m_blockDepth--;
         auto resultType = resolve(bodyType);
@@ -11659,7 +11659,8 @@ namespace kex::semantic {
 auto TypeChecker::checkRescue(
     const ast::RescueBlock& rescue,
     const std::function<void(const TypePtr&, const ast::Expr&)>& onArm,
-    const std::vector<std::pair<SourceLocation, TypePtr>>* tries) -> void {
+    const std::vector<std::pair<SourceLocation, TypePtr>>* tries,
+    bool ownBlock) -> void {
     // Each error of a sum type a `.try` can fail with needs an arm, or it
     // crashes at run time as one no handler took (kexhq/kex#879). Checked
     // like a match on the error, one sum type at a time; an arm whose
@@ -11749,9 +11750,11 @@ auto TypeChecker::checkRescue(
     if (rescue.inlineReturnExpr) {
         // `rescue return x` leaves the function with `x`, wherever the
         // rescue is: checked as the clause's other `return`s are
-        // (kexhq/kex#876).
+        // (kexhq/kex#876). A block's own rescue is the exception: there `x`
+        // is the block call's value, and the function carries on
+        // (kexhq/kex#1137).
         auto returned = inferExpr(*rescue.inlineReturnExpr);
-        if (m_clauseReturns && m_blockDepth == m_clauseTriesDepth) {
+        if (m_clauseReturns && !ownBlock && m_blockDepth == m_clauseTriesDepth) {
             m_clauseReturns->push_back({rescue.inlineReturnExpr.get(), returned});
         }
     }
