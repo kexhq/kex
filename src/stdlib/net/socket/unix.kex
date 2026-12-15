@@ -195,16 +195,21 @@ capability Unix do
   #
   # Returns +Ok(None)+ at the end of the input, as +FileHandle.readLine+
   # does. A last line without a newline is still returned, and the end of
-  # the input comes on the next call. A line longer than 64 KiB is a
-  # +Limit+ error, and one that is not valid UTF-8 is a +Parse+ error.
+  # the input comes on the next call. A line longer than +limit+ bytes (64
+  # KiB unless given) is a +Limit+ error, and one that is not valid UTF-8 is a
+  # +Parse+ error.
   #
   # @example Echoing one line back to its sender
   #   match connection.readLine.try do
   #     Just(line) => connection.printLine(line)
   #     None => connection.close
   #   end
-  foul readLine(connection: UnixConnection) -> Result<String?, NetError> do
-    receivedLine(Kex.Intrinsic.NetUnix.receiveLine(connection, 65536), Net.Unix)
+  #
+  # @example Accepting longer lines from a peer that sends them
+  #   let record = connection.readLine(1024 * 1024).try
+  foul readLine(connection: UnixConnection) -> Result<String?, NetError> = readLine(connection, 65536)
+  foul readLine(connection: UnixConnection, limit: Integer) -> Result<String?, NetError> do
+    receivedLine(Kex.Intrinsic.NetUnix.receiveLine(connection, limit), Net.Unix)
   end
   # Receives whatever bytes are available, at most +limit+ of them. The end
   # of the stream is a +Closed+ error.

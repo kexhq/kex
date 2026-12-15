@@ -72,6 +72,7 @@ module Mock do
     foul print(connection, content) = ()
     foul printLine(connection, content) = ()
     foul readLine(connection) = refusing(@failure, Net.TCP, "TCP has no connection")
+    foul readLine(connection, limit) = refusing(@failure, Net.TCP, "TCP has no connection")
     foul receiveChunk(connection, limit) = refusing(@failure, Net.TCP, "TCP has no connection")
     foul receiveChunk(connection, limit, timeout) do
       refusing(@failure, Net.TCP, "TCP has no connection")
@@ -130,6 +131,7 @@ module Mock do
     foul print(connection, content) = ()
     foul printLine(connection, content) = ()
     foul readLine(connection) = refusing(@failure, Net.Unix, "Unix has no connection")
+    foul readLine(connection, limit) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul receiveChunk(connection, limit) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul receiveExactly(connection, count) = refusing(@failure, Net.Unix, "Unix has no connection")
     foul receiveUntil(connection, delimiter, limit) do
