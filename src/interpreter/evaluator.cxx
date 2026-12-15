@@ -4942,6 +4942,70 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         return function;
                     }
                 }
+                // `~startsWith?(s)` / `~s.startsWith?`: a function of a
+                // receiver with arguments written, which no binding of the
+                // name answers ("'this' used outside of a make function"). The
+                // checker decided the call it stands for, the first argument
+                // its receiver (`__capture.startsWith?(__capture1)`): each name
+                // is a position, a written argument bound now, a `_` and every
+                // position after the written ones the function's parameters.
+                if (const auto* decided = !node.isOperator && !node.argGroups.empty() &&
+                                                  node.module.empty() && !m_env->get(node.name)
+                                              ? m_programs.captureCallOf(expr)
+                                              : nullptr) {
+                    const auto& call = std::get<ast::MethodCall>(decided->kind);
+                    std::vector<const ast::Expr*> positions;
+                    for (const auto& group : node.argGroups) {
+                        for (const auto& argExpr : group) {
+                            positions.push_back(argExpr.get());
+                        }
+                    }
+                    std::vector<std::string> names{
+                        std::get<ast::Identifier>(call.receiver->kind).name};
+                    for (const auto& argument : call.args) {
+                        names.push_back(std::get<ast::Identifier>(argument->kind).name);
+                    }
+                    auto capturedEnv = std::make_shared<Environment>(m_env);
+                    std::vector<std::string> open;
+                    for (std::size_t i = 0; i < names.size(); ++i) {
+                        if (i < positions.size() &&
+                            !std::holds_alternative<ast::CurryPlaceholder>(positions[i]->kind)) {
+                            capturedEnv->define(names[i], eval(*positions[i]));
+                        } else {
+                            open.push_back(names[i]);
+                        }
+                    }
+                    const auto run =
+                        [this, decided](const std::shared_ptr<Environment>& env) -> ValuePtr {
+                        struct Restore {
+                            Evaluator& evaluator;
+                            std::shared_ptr<Environment> env;
+                            ~Restore() {
+                                evaluator.m_env = std::move(env);
+                            }
+                        } restore{*this, m_env};
+                        m_env = env;
+                        return eval(*decided);
+                    };
+                    if (open.empty()) {
+                        return run(capturedEnv);
+                    }
+                    auto capturedCapabilities = m_capabilityBindings;
+                    auto function = std::make_shared<Value>();
+                    function->data = FunctionValue{
+                        "~" + node.name,
+                        [this, run, open, capturedEnv,
+                         capturedCapabilities](std::vector<ValuePtr> args) -> ValuePtr {
+                            CapabilityScope capabilityScope{
+                                m_capabilityBindings, capturedCapabilities};
+                            auto env = std::make_shared<Environment>(capturedEnv);
+                            for (std::size_t i = 0; i < open.size() && i < args.size(); ++i) {
+                                env->define(open[i], args[i]);
+                            }
+                            return run(env);
+                        }};
+                    return function;
+                }
                 struct Slot {
                     bool isOpen;
                     ValuePtr value;

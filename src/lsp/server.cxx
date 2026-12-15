@@ -3940,11 +3940,15 @@ private:
                     completeDetail = true;
                 }
                 if (const auto* curry = std::get_if<ast::CurryExpr>(&expression->kind)) {
-                    location.column +=
-                        curry->isOperator
-                            ? 2
-                            : 1 + static_cast<int>(
-                                      curry->module.empty() ? 0 : curry->module.size() + 1);
+                    if (curry->nameLocation) {
+                        location = *curry->nameLocation;
+                    } else {
+                        location.column +=
+                            curry->isOperator
+                                ? 2
+                                : 1 + static_cast<int>(
+                                          curry->module.empty() ? 0 : curry->module.size() + 1);
+                    }
                     length = static_cast<unsigned int>(curry->name.size());
                     const auto displayName =
                         "~" + (curry->module.empty() ? std::string{} : curry->module + ".") +

@@ -4144,6 +4144,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         !lookupVar(node.name) && !bareNameDeclared(node.name)) {
                         reportUndefined("function", node.name, expr.location);
                     }
+                    // `~hello.matches?` with `hello` a String: the capture is of
+                    // `hello`, which no function answers, and the call after it
+                    // went on as Unknown, both backends failing when it ran.
+                    if (const auto local = lookupVar(node.name);
+                        candidates.empty() && local && !isOpenType(local) &&
+                        !std::holds_alternative<FuncType>(resolve(local)->kind)) {
+                        error(
+                            diag::Code::CaptureOfValue, expr.location,
+                            {{"name", node.name}, {"type", typeToString(resolve(local))}});
+                    }
                 } else {
                     // A qualified one names its module as a call would: through
                     // an alias, an enclosing module, or a module a `using` opened.
@@ -4315,6 +4325,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 auto resultType = instantiate(selected.result);
                 std::vector<TypePtr> remaining;
                 size_t position = 0;
+                // The type at each written position, bound or `_`, in order: the
+                // call decided below takes them as written.
+                std::vector<TypePtr> writtenTypes;
                 for (const auto& group : node.argGroups) {
                     for (const auto& arg : group) {
                         if (position >= params.size()) {
@@ -4325,10 +4338,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             continue;
                         }
                         if (std::holds_alternative<ast::CurryPlaceholder>(arg->kind)) {
+                            writtenTypes.push_back(params[position]);
                             remaining.push_back(params[position++]);
                             continue;
                         }
                         auto actual = resolve(inferExpr(*arg));
+                        writtenTypes.push_back(actual);
                         auto expected = resolve(params[position++]);
                         if (auto* variable = std::get_if<TypeVar>(&expected->kind)) {
                             unifyVar(variable->id, actual);
@@ -4348,6 +4363,20 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     param = resolve(param);
                 }
                 resultType = resolve(resultType);
+
+                // `~startsWith?(prefix)`: lowering knows no arity for a function
+                // of a receiver, and took `(prefix)` for a whole call of a local
+                // `startsWith?` (a BEAM compile error). The call it stands for is
+                // decided as a capture with no arguments is, the first written
+                // argument its receiver: `__capture.startsWith?(__capture1)`.
+                if (!node.isOperator && node.module.empty() && !writtenTypes.empty() &&
+                    writtenTypes.size() <= params.size() && !lookupVar(node.name)) {
+                    std::vector<TypePtr> extra(writtenTypes.begin() + 1, writtenTypes.end());
+                    for (auto i = writtenTypes.size(); i < params.size(); ++i) {
+                        extra.push_back(resolve(params[i]));
+                    }
+                    decideCaptureAsCall(expr, node, resolve(writtenTypes.front()), extra);
+                }
 
                 // `~banner` names the function, even one of no parameters: a
                 // `() -> String` to call later, not its result. Only arguments

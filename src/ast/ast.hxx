@@ -518,6 +518,10 @@ struct CurryExpr {
     bool isOperator;                             // true for ~(+), ~(*), etc.
     std::vector<std::vector<ExprPtr>> argGroups; // each (args) paren group
     std::string module;                          // namespace for ~Mod.fn; empty when unqualified
+    // Where the function's name is written, when a receiver comes before it:
+    // `startsWith?` of `~hello.startsWith?`, whose receiver is the first
+    // argument. Otherwise the name follows the `~` (and the module).
+    std::optional<SourceLocation> nameLocation;
 };
 
 struct BlockExpr {

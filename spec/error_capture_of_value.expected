@@ -1,0 +1,4 @@
+spec/error_capture_of_value.kex:6:18: [KEXET-0571]: Error, `~hello` captures a function, but `hello` is a value of type `String`: to fix it as a function's first argument, write `~hello.function` or `~function(hello)`
+  |
+6 |   let captured = ~hello
+  |                  ^^^^^^
