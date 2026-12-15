@@ -1,0 +1,5 @@
+Just(true) : Optional<Bool>
+Just(false) : Optional<Bool>
+None : Optional
+Just(true) : Optional<Bool>
+None : Optional
