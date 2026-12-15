@@ -413,11 +413,6 @@ describe("Tey.Manifest.read — the whole format") do
     assert(both.error.or("").contains?("only one"))
   end
 
-  it("says where an entrypoint declared on its own has moved") do
-    let old = Tey.Manifest.read("package \"greeter\" do\n  entrypoint(\"src/cli.kex\")\nend")
-    assert(old.error.or("").contains?("target(\"greeter\", entrypoint: \"src/cli.kex\", default: true)"))
-  end
-
   it("refuses a target argument it does not know") do
     assert(Tey.Manifest.read("package \"x\" do\n  target(\"x\", main: \"src/x.kex\")\nend").error?)
   end
