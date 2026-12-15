@@ -1,0 +1,18 @@
+# A make function with its own `:>` declaration takes its defaulted
+# parameters' defaults when a call leaves them out: the declaration names no
+# clause, and the BEAM called `tagged/3` with two arguments.
+record Box do
+  n : Integer = 0
+end
+
+make Box do
+  tagged :> String -> Atom -> String
+  let tagged(col: String, dir: Atom = :asc) -> String = "${col} ${dir}"
+end
+
+main do
+  let box = Box {}
+  IO.printLine(box.tagged("name"))
+  IO.printLine(box.tagged("name", :desc))
+  IO.printLine(box.tagged("name", dir: :desc))
+end
