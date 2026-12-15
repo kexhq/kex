@@ -164,16 +164,14 @@ capability Unix do
   # @example Sending a prompt without a newline
   #   connection.write("name? ").try
   foul write(connection: UnixConnection, content: Showable) -> Result<Void, NetError> do
-    let bytes = content.showValue.to(Binary).or(Binary.empty)
-    return Kex.Intrinsic.NetUnix.sendAll(connection, bytes).map { |_| () }
+    return Kex.Intrinsic.NetUnix.sendAll(connection, textBytes(content)).map { |_| () }
   end
   # Sends +content+ as text, followed by a newline.
   #
   # @example Answering a line-oriented peer
   #   connection.writeLine("hello").try
   foul writeLine(connection: UnixConnection, content: Showable) -> Result<Void, NetError> do
-    let bytes = "${content.showValue}\n".to(Binary).or(Binary.empty)
-    return Kex.Intrinsic.NetUnix.sendAll(connection, bytes).map { |_| () }
+    return Kex.Intrinsic.NetUnix.sendAll(connection, lineBytes(content)).map { |_| () }
   end
   # Sends +content+ as text, without a newline, and ignores a failure. Use
   # +write+ to find out about one.
@@ -181,7 +179,7 @@ capability Unix do
   # @example Sending a prompt without a newline
   #   connection.print("name? ")
   foul print(connection: UnixConnection, content: Showable) -> Void do
-    Kex.Intrinsic.NetUnix.sendAll(connection, content.showValue.to(Binary).or(Binary.empty))
+    Kex.Intrinsic.NetUnix.sendAll(connection, textBytes(content))
     return ()
   end
   # Sends +content+ as text, followed by a newline, and ignores a failure.
@@ -190,7 +188,7 @@ capability Unix do
   # @example Answering a line-oriented peer
   #   connection.printLine("hello")
   foul printLine(connection: UnixConnection, content: Showable) -> Void do
-    Kex.Intrinsic.NetUnix.sendAll(connection, "${content.showValue}\n".to(Binary).or(Binary.empty))
+    Kex.Intrinsic.NetUnix.sendAll(connection, lineBytes(content))
     return ()
   end
   # Reads the next line as text, without its line ending.
@@ -206,16 +204,7 @@ capability Unix do
   #     None => connection.close
   #   end
   foul readLine(connection: UnixConnection) -> Result<String?, NetError> do
-    match Kex.Intrinsic.NetUnix.receiveLine(connection, 65536) do
-      Ok(bytes) => match bytes.to(String) do
-        Just(text) => do
-          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
-          return Ok(Just(t.endsWith?("\r") then t.take(t.count - 1) else t))
-        end
-        None => return Error(NetError { kind: Net.Parse, operation: Net.Unix, message: "received line is not valid UTF-8" })
-      end
-      Error(e) => return e.kind == Net.Closed then Ok(None) else Error(e)
-    end
+    receivedLine(Kex.Intrinsic.NetUnix.receiveLine(connection, 65536), Net.Unix)
   end
   # Receives whatever bytes are available, at most +limit+ of them. The end
   # of the stream is a +Closed+ error.

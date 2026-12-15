@@ -88,10 +88,7 @@ capability TCP do
     # @example Connecting without a Port value in hand
     #   TCP.connect(TCP.Endpoint.parse("127.0.0.1:9000").try).try
     foul parse(address: String) -> Result<Endpoint, NetError> do
-      match splitHostPort(address) do
-        Ok(hostPort) => Ok(Endpoint { host: hostPort.host, port: hostPort.port })
-        Error(e) => Error(e)
-      end
+      splitHostPort(address, Net.TCP).map { |(host, port)| Endpoint { host: host, port: port } }
     end
   end
 
@@ -218,16 +215,14 @@ capability TCP do
   # @example Sending a prompt without a newline
   #   connection.write("name? ").try
   foul write(connection: TCPConnection, content: Showable) -> Result<Void, NetError> do
-    let bytes = content.showValue.to(Binary).or(Binary.empty)
-    return Kex.Intrinsic.NetTCP.sendAll(connection, bytes).map { |_| () }
+    return Kex.Intrinsic.NetTCP.sendAll(connection, textBytes(content)).map { |_| () }
   end
   # Sends +content+ as text, followed by a newline.
   #
   # @example Answering a line-oriented peer
   #   connection.writeLine("hello").try
   foul writeLine(connection: TCPConnection, content: Showable) -> Result<Void, NetError> do
-    let bytes = "${content.showValue}\n".to(Binary).or(Binary.empty)
-    return Kex.Intrinsic.NetTCP.sendAll(connection, bytes).map { |_| () }
+    return Kex.Intrinsic.NetTCP.sendAll(connection, lineBytes(content)).map { |_| () }
   end
   # Sends +content+ as text, without a newline, and ignores a failure. Use
   # +write+ to find out about one.
@@ -235,7 +230,7 @@ capability TCP do
   # @example Sending a prompt without a newline
   #   connection.print("name? ")
   foul print(connection: TCPConnection, content: Showable) -> Void do
-    Kex.Intrinsic.NetTCP.sendAll(connection, content.showValue.to(Binary).or(Binary.empty))
+    Kex.Intrinsic.NetTCP.sendAll(connection, textBytes(content))
     return ()
   end
   # Sends +content+ as text, followed by a newline, and ignores a failure.
@@ -244,7 +239,7 @@ capability TCP do
   # @example Answering a line-oriented peer
   #   connection.printLine("hello")
   foul printLine(connection: TCPConnection, content: Showable) -> Void do
-    Kex.Intrinsic.NetTCP.sendAll(connection, "${content.showValue}\n".to(Binary).or(Binary.empty))
+    Kex.Intrinsic.NetTCP.sendAll(connection, lineBytes(content))
     return ()
   end
   # Reads the next line as text, without its line ending.
@@ -260,16 +255,7 @@ capability TCP do
   #     None => connection.close
   #   end
   foul readLine(connection: TCPConnection) -> Result<String?, NetError> do
-    match Kex.Intrinsic.NetTCP.receiveLine(connection, 65536) do
-      Ok(bytes) => match bytes.to(String) do
-        Just(text) => do
-          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
-          return Ok(Just(t.endsWith?("\r") then t.take(t.count - 1) else t))
-        end
-        None => return Error(NetError { kind: Net.Parse, operation: Net.TCP, message: "received line is not valid UTF-8" })
-      end
-      Error(e) => return e.kind == Net.Closed then Ok(None) else Error(e)
-    end
+    receivedLine(Kex.Intrinsic.NetTCP.receiveLine(connection, 65536), Net.TCP)
   end
 
   # Receives whatever bytes are available, at most +limit+ of them.
@@ -368,43 +354,6 @@ make Net.Socket.TCP.TCPListener, implement: Closeable, Linkable do
   # listened, and closes the listener when that process ends.
   process :> Process<Any>
   let process = Kex.Intrinsic.Process.handleProcess(this)
-end
-
-private do
-  # A +"host:port"+ address split by +splitHostPort+.
-  record HostPort do
-    host : String
-    port : Net.Port
-  end
-
-  # Splits a +"host:port"+ address and checks both parts.
-  #
-  # An IPv6 literal is written in brackets, as in a URL (+"[::1]:8080"+), and
-  # the brackets are dropped from the host. Without brackets the port is
-  # whatever follows the last colon, so +"::1:8080"+ still means +::1+.
-  foul splitHostPort(address: String) -> Result<HostPort, NetError> do
-    let malformed = NetError { kind: Net.Parse, operation: Net.TCP, message: "expected host:port, got \"${address}\"" }
-    let (host, portText) = if address.startsWith?("[")
-      match address.indexOf("]:") do
-        Just(close) => (address.take(close).drop(1), address.drop(close + 2))
-        None => return Error(malformed)
-      end
-    else
-      let parts = address.split(":")
-      return Error(malformed) if parts.count < 2
-      (parts.take(parts.count - 1).join(":"), parts.last.or(""))
-    end
-    return Error(malformed) if host.empty?
-    let badPort = NetError { kind: Net.Parse, operation: Net.TCP, message: "bad port in \"${address}\"" }
-    return Error(badPort) if portText.empty? || !portText.all?(~digit?)
-    match Integer.parse(portText) do
-      Ok(n) => match Net.Port.from(n) do
-        Ok(port) => Ok(HostPort { host: host, port: port })
-        Error(e) => Error(e)
-      end
-      Error(_) => Error(badPort)
-    end
-  end
 end
 
 make Net.Socket.TCP.Endpoint, implement: Showable do
