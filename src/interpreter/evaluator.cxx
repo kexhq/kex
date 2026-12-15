@@ -2191,6 +2191,16 @@ auto Evaluator::execFunctionDef(
                                           withoutReceiver->second.count(candidate);
                 return receiver == receiverless ? isMethod : receiver;
             };
+            // Whether the function takes its receiver as its first parameter: its
+            // first clause matches it by a pattern (`@Hero { health: 0 }`).
+            // Lowering decides that for the whole function (lowerMake).
+            const auto receiverByPattern = [&](const ast::FunctionDef* candidate) {
+                const auto& defs = m_functionDefs.at(regName);
+                const auto first = std::find_if(defs.begin(), defs.end(), takesReceiver);
+                return takesReceiver(candidate) && first != defs.end() &&
+                       !(*first)->clauses.empty() &&
+                       ast::takesReceiverPattern((*first)->clauses.front());
+            };
             const bool anyTakesReceiver = isMethod || withReceiver != m_receiverDefs.end();
             if (anyTakesReceiver) {
                 std::stable_partition(
@@ -2410,9 +2420,12 @@ auto Evaluator::execFunctionDef(
                         m_env->define("new", args[0], /*isMutable=*/true);
                     } else if (
                         takesReceiver(funcDef) && argOffset == 0 && !args.empty() &&
-                        ast::takesReceiverPattern(clause)) {
+                        (ast::takesReceiverPattern(clause) || receiverByPattern(funcDef))) {
                         // A receiver matched by its shape (`let handle({ routes },
-                        // request)`) is still `this` in the body, as `@Pat` is.
+                        // request)`) is still `this` in the body, as `@Pat` is. So is
+                        // a later clause's first parameter, whatever it is (`_`), once
+                        // the first clause takes the receiver so: lowering decides it
+                        // for the whole function (lowerMake, kexhq/kex#1135).
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
                     }

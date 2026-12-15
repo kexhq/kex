@@ -1,0 +1,20 @@
+# A make function whose first clause takes the receiver by a pattern takes
+# it as its first parameter in every clause: a later `_` there is the
+# receiver, and `@name` in that clause reads it. BEAM failed IR verification
+# ("reads `this`, which nothing binds") and the walker had no `this`
+# (kexhq/kex#1135).
+record Hero do
+  name : String
+  health : Integer = 100
+end
+
+make Hero do
+  status :> String
+  let status(@Hero { health: 0 }) = "${@name} has fallen."
+  let status(_) = "${@name} is ready."
+end
+
+main do
+  IO.printLine(Hero { name: "Zsófi" }.status)
+  IO.printLine(Hero { name: "Ilona", health: 0 }.status)
+end
