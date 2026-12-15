@@ -6969,8 +6969,11 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     bindPatternVars(**node.rest, expected);
                 }
             } else if constexpr (std::is_same_v<T, ast::TuplePattern>) {
-                const TupleType* tuple =
-                    expected ? std::get_if<TupleType>(&expected->kind) : nullptr;
+                // A distinct type over a tuple comes apart as that tuple: `let (x,
+                // y) = position` gives the Integers, not unknowns (kexhq/kex#1136).
+                // Only a whole value of it is kept from standing in for another.
+                const auto shape = expected ? resolve(distinctBacking(expected)) : nullptr;
+                const TupleType* tuple = shape ? std::get_if<TupleType>(&shape->kind) : nullptr;
                 // `let (a, b) = (1, 2, 3)` matches nothing: BEAM raised a pattern
                 // mismatch, and the walker bound the first two and dropped the
                 // third (kexhq/kex#767).
