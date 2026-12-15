@@ -19,10 +19,9 @@
 
 %% Client.open: the options, checked, for the server's state.
 open(Options = {'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, Total, Queued,
-                                            {'Measure', IdleNanos, _, _}, IdleMs}, Request})
+                                            {'Measure', IdleNanos, _, _}}, Request})
   when is_integer(PerOrigin), PerOrigin > 0, is_integer(Total), Total > 0,
-       is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0,
-       is_integer(IdleMs), IdleMs >= 0 ->
+       is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0 ->
     case request_limits(Request) of
         {ok, _} -> {'Ok', Options};
         error -> error_value('Parse', <<"invalid HTTP request options">>)
