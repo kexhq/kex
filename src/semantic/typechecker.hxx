@@ -1133,10 +1133,13 @@ private:
     // `rescue return x` leaves it: `x` is one of the clause's `return`s.
     // `tries`, where given, are the `.try`s the rescue answers for: each
     // error a sum type of theirs can fail with needs an arm (kexhq/kex#879).
+    // `ownBlock`: the rescue of a `do ... end` block itself, where `rescue
+    // return x` makes `x` the block call's value and leaves no function.
     auto checkRescue(
         const ast::RescueBlock& rescue,
         const std::function<void(const TypePtr&, const ast::Expr&)>& onArm = {},
-        const std::vector<std::pair<SourceLocation, TypePtr>>* tries = nullptr) -> void;
+        const std::vector<std::pair<SourceLocation, TypePtr>>* tries = nullptr,
+        bool ownBlock = false) -> void;
     // Whether `trait`'s functions answer here: an opt-in module's trait
     // (`Blankable.Blankable`) only where that module is in scope.
     auto traitInReach(const std::string& trait) const -> bool;
