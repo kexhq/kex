@@ -15,7 +15,7 @@ tey new greet --lib      # a new directory
 tey init --lib           # or: adopt the directory you are already in
 ```
 
-`--lib` means no `entrypoint` and no `target`: a library is something other
+`--lib` means no `target`: a library is something other
 packages compile against, not something that runs. Both commands produce the
 same tree.
 

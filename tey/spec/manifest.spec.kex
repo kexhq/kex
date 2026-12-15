@@ -138,7 +138,7 @@ describe("Tey.Manifest.read") do
 
   it("keeps modules under src unless the package names its source folders") do
     assert(Tey.Manifest.read("package \"lib\" do\nend").try.sourceFolders == [])
-    let application = Tey.Manifest.read("package \"chat\" do\n  entrypoint(\"main.kex\")\n  sources([\"app\", \"config\", \"db\"])\nend").try
+    let application = Tey.Manifest.read("package \"chat\" do\n  target(\"chat\", entrypoint: \"main.kex\")\n  sources([\"app\", \"config\", \"db\"])\nend").try
     assert(application.sourceFolders == ["app", "config", "db"])
     assert(application.entrypoint == "main.kex")
   end
@@ -365,29 +365,61 @@ describe("Tey.Manifest.read — the whole format") do
     end
   end
 
-  it("reads an entrypoint and a target") do
+  it("reads a target and its entrypoint") do
     let package = Tey.Manifest.read(`
       package "greeter" do
         version("0.1.0")
-        entrypoint("src/main.kex")
 
-        target("greeter", entrypoint: "src/main.kex")
+        target("greeter", entrypoint: "src/cli.kex")
       end
     `).try
-    assert(package.entrypoint == "src/main.kex")
+    assert(package.entrypoint == "src/cli.kex")
     assert(package.targets.count == 1)
     assert(package.targets.first.try.name == "greeter")
-    assert(package.targets.first.try.entrypoint == "src/main.kex")
+    assert(package.targets.first.try.entrypoint == "src/cli.kex")
   end
 
-  it("lets a target default its entrypoint to the package's") do
+  it("gives a target src/main.kex when it names no entrypoint") do
+    let package = Tey.Manifest.read("package \"greeter\" do\n  target(\"greeter\")\nend").try
+    assert(package.targets.first.try.entrypoint == "src/main.kex")
+    assert(package.entrypoint == "src/main.kex")
+  end
+
+  it("runs the target marked default: true") do
     let package = Tey.Manifest.read(`
-      package "greeter" do
-        entrypoint("src/cli.kex")
-        target("greeter")
+      package "tools" do
+        target("build", entrypoint: "src/build.kex")
+        target("serve", entrypoint: "src/serve.kex", default: true)
       end
     `).try
-    assert(package.targets.first.try.entrypoint == "src/cli.kex")
+    assert(package.entrypoint == "src/serve.kex")
+  end
+
+  it("leaves tey run nothing to run when several targets have no default") do
+    let several = Tey.Manifest.read(`
+      package "tools" do
+        target("build", entrypoint: "src/build.kex")
+        target("serve", entrypoint: "src/serve.kex")
+      end
+    `).try
+    assert(several.targets.count == 2)
+    assert(several.entrypoint == "")
+    let both = Tey.Manifest.read(`
+      package "tools" do
+        target("build", entrypoint: "src/build.kex", default: true)
+        target("serve", entrypoint: "src/serve.kex", default: true)
+      end
+    `)
+    assert(both.error.or("").contains?("only one"))
+  end
+
+  it("says where an entrypoint declared on its own has moved") do
+    let old = Tey.Manifest.read("package \"greeter\" do\n  entrypoint(\"src/cli.kex\")\nend")
+    assert(old.error.or("").contains?("target(\"greeter\", entrypoint: \"src/cli.kex\", default: true)"))
+  end
+
+  it("refuses a target argument it does not know") do
+    assert(Tey.Manifest.read("package \"x\" do\n  target(\"x\", main: \"src/x.kex\")\nend").error?)
   end
 
   it("reads several targets") do
@@ -395,7 +427,7 @@ describe("Tey.Manifest.read — the whole format") do
     let package = Tey.Manifest.read(`
       package "tools" do
         target("build", entrypoint: "src/build.kex")
-        target("serve", entrypoint: "src/serve.kex")
+        target("serve", entrypoint: "src/serve.kex", default: true)
       end
     `).try
     assert(package.targets.count == 2)

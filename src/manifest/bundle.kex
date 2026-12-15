@@ -130,18 +130,15 @@ end
 let kex(requirement: String) -> Void do
 end
 
-# The source file `tey run` and `tey build` start from.
-let entrypoint(path: String) -> Void do
-end
-
 # The folders at the package's top that hold its modules, when it keeps them
 # there rather than in `src/`: `sources(["app", "config", "db"])` makes
 # `App.Models.User` the file `./app/models/user.kex`.
 let sources(folders: [String]) -> Void do
 end
 
-# A named build target. `entrypoint:` defaults to the package's own.
-let target(name: String, entrypoint: String = "") -> Void do
+# A program `tey build` makes, started from `entrypoint:`. The one marked
+# `default: true`, or the only one, is what `tey run` runs.
+let target(name: String, entrypoint: String = "src/main.kex", default: Bool = false) -> Void do
 end
 
 # A project-specific command, run as `tey <name>` and listed by
