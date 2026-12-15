@@ -1017,6 +1017,13 @@ target_compile_definitions(info_cli_test PRIVATE KEX_BINARY_PATH="$<TARGET_FILE:
 add_dependencies(info_cli_test kex)
 add_test(NAME info_cli_test COMMAND info_cli_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+add_executable(complete_cli_test tests/complete_cli_test.cxx)
+target_link_libraries(complete_cli_test PRIVATE kex_lib)
+target_include_directories(complete_cli_test PRIVATE tests)
+target_compile_definitions(complete_cli_test PRIVATE KEX_BINARY_PATH="$<TARGET_FILE:kex>")
+add_dependencies(complete_cli_test kex)
+add_test(NAME complete_cli_test COMMAND complete_cli_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 # `kex -s <Name>`: the standard library looked up by name. Mostly in-process,
 # on a source of the test's own; the binary is driven for the CLI contract.
 add_executable(api_help_test tests/api_help_test.cxx)

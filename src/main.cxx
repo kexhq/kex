@@ -392,24 +392,39 @@ enum Value {
 };
 } // namespace Option
 
+// A stale build, not a compiler bug: said as an error, with no report to
+// file (kexhq/kex#751).
+auto reportStaleStandardLibrary(const kex::StaleStandardLibrary& stale) -> void {
+    std::cerr << kex::color::apply(kex::color::bold) << kex::color::apply(kex::color::red)
+              << "Error:" << kex::color::apply(kex::color::reset) << " " << stale.what() << "\n";
+}
+
 // `--complete PREFIX [FILE]`: print the completions for PREFIX, one per line,
-// against the prelude and (when given) FILE.
+// each the whole prefix as completed. PREFIX is typed as the REPL types a
+// line: spliced into a program and checked, so a receiver means what the
+// checker resolves it to (`Rational.` offers the type's functions and its
+// module's members). The names FILE declares (when given) complete besides
+// the prelude's.
 auto printCompletions(const std::string& prefix, const char* file) -> int {
-    auto symbols = preludeCompletionSymbols();
-    if (file) {
-        for (auto& symbol : kex::semantic::symbolsOfFiles({file}, moduleRootsFor(file))) {
-            symbols.push_back(std::move(symbol));
+    try {
+        auto symbols = preludeCompletionSymbols();
+        if (file) {
+            for (auto& symbol : kex::semantic::symbolsOfFiles({file}, moduleRootsFor(file))) {
+                symbols.push_back(std::move(symbol));
+            }
         }
+        const auto completion = kex::semantic::completeReplInput(
+            symbols, checkForCompletion, "", "", prefix, prefix, prefix.size(), false,
+            &preludeSemanticInterfaces());
+        const auto typed = prefix.substr(0, std::min(completion.replaceFrom, prefix.size()));
+        for (const auto& match : completion.matches) {
+            std::cout << typed << match << "\n";
+        }
+        return 0;
+    } catch (const kex::StaleStandardLibrary& stale) {
+        reportStaleStandardLibrary(stale);
+        return 1;
     }
-    // Simulate readline not splitting: start=0, text=prefix
-    auto cq = kex::resolveCompletionQuery(prefix.c_str(), 0, prefix.c_str());
-    auto raw = kex::semantic::completionsFor(
-        {{"<base>", &symbols}}, cq.dbQuery, &preludeSemanticInterfaces());
-    auto completions = kex::rewriteCompletions(std::move(raw), cq.rewriteFrom, cq.rewriteTo);
-    for (const auto& c : completions) {
-        std::cout << c << "\n";
-    }
-    return 0;
 }
 
 auto parseCommandLine(int argc, char* argv[]) -> Options {
@@ -1667,10 +1682,7 @@ int main(int argc, char* argv[]) {
         }
         return checkEntry(options, filepath, program, parser.diagnostics());
     } catch (const kex::StaleStandardLibrary& stale) {
-        // A stale build, not a compiler bug: no report to file (kexhq/kex#751).
-        std::cerr << kex::color::apply(kex::color::bold) << kex::color::apply(kex::color::red)
-                  << "Error:" << kex::color::apply(kex::color::reset) << " " << stale.what()
-                  << "\n";
+        reportStaleStandardLibrary(stale);
         return 1;
     } catch (const std::exception& e) {
         // The program's own failure is an error of the program: said as one,
