@@ -2,10 +2,12 @@
 #
 # The other fuzzers write programs that are valid (tools/fuzz.kex) or broken
 # the way a type error breaks them (tools/metamorphic.kex). This one writes
-# what no one meant to: random runs of valid tokens, spec and example
-# programs truncated, spliced into each other or with a chunk doubled, and
-# raw bytes (invalid UTF-8, NUL, a line of thousands of characters, nesting
-# thousands deep, a string or `${` never closed), and REPL sessions:
+# what no one meant to: random runs of tokens, valid and stray; spec and
+# example programs damaged a byte at a time (bits flipped, bytes inserted,
+# deleted or overwritten), truncated, spliced into each other or with a
+# chunk doubled; random bytes, printable or not; hand-made hazards (invalid
+# UTF-8, NUL, a line of thousands of characters, nesting thousands deep, a
+# string or `${` never closed); and REPL sessions:
 # definitions, their uses, a definition typed over several entries, the
 # REPL's own commands and token soup, entered one after another.
 #
@@ -103,19 +105,31 @@ end
 
 # --- Random numbers ---------------------------------------------------------
 
-# A Lehmer generator: the same seed, the same input, on any machine.
+# SplitMix64: the same seed, the same input, on any machine. Each draw mixes
+# every bit of the state, so seeds a few apart (case i runs seed + i) give
+# unrelated inputs. A bare Lehmer step did not: its first draw was linear in
+# the seed, and the raw-bytes cases, four seeds apart, only ever reached two
+# of their shapes (kexhq/kex#1206).
 record Rng do
   state : Integer
 end
 
-let rngOf(seed: Integer) -> Rng = Rng { state: seed % 2147483646 + 1 }
+let width64 -> Integer = Bits.shiftLeft(1, 64)
 
-let advance(rng: Rng) -> Rng = Rng { state: rng.state * 48271 % 2147483647 }
+let rngOf(seed: Integer) -> Rng = Rng { state: Bits.and(seed, width64 - 1) }
 
-# A number in 0 ... bound - 1, and the generator after it.
+let advance(rng: Rng) -> Rng = Rng { state: (rng.state + 0x9E3779B97F4A7C15) % width64 }
+
+let mixed(z: Integer) -> Integer do
+  let a = Bits.xor(z, Bits.shiftRight(z, 30)) * 0xBF58476D1CE4E5B9 % width64
+  let b = Bits.xor(a, Bits.shiftRight(a, 27)) * 0x94D049BB133111EB % width64
+  Bits.xor(b, Bits.shiftRight(b, 31))
+end
+
+# A number in 0 ... bound - 1, from the high bits, and the generator after it.
 let draw(rng: Rng, bound: Integer) -> (Integer, Rng) do
   let after = advance(rng)
-  (after.state % (bound < 1 then 1 else bound), after)
+  (mixed(after.state) * (bound < 1 then 1 else bound) / width64, after)
 end
 
 # One of +items+, and the generator after it.
@@ -134,14 +148,27 @@ record Input do
   entries : [String] = []
 end
 
+type Kind = TokenSoup | Spliced | Mutated | RawShape | RandomBytes | Session
+
+# The kinds by turns, so every run of nine cases has each. Four in nine are
+# a real program damaged: the input that gets past the parser to the
+# checker and codegen.
+let schedule -> [Kind] = [
+  TokenSoup, Mutated, Spliced, Mutated, RawShape, Mutated, RandomBytes, Mutated, Session
+]
+
+let kindOf(seed: Integer) -> Kind = schedule.at(seed % schedule.count).or(TokenSoup)
+
 # The seed picks the kind of input, then everything about it.
 foul inputFor(run: Run, seed: Integer) -> Input do
   let rng = rngOf(seed)
-  match seed % 4 do
-    0 => tokenSoup(rng)
-    1 => spliced(rng, run.corpus)
-    2 => rawBytes(rng)
-    _ => replSession(rng)
+  match kindOf(seed) do
+    TokenSoup   => tokenSoup(rng)
+    Spliced     => spliced(rng, run.corpus)
+    Mutated     => mutated(rng, run.corpus)
+    RawShape    => rawBytes(rng)
+    RandomBytes => randomInput(rng)
+    Session     => replSession(rng)
   end
 end
 
@@ -166,40 +193,129 @@ let vocabulary -> [String] = [
   "this", "@x", "_", "\n", "\n", "\n"
 ]
 
+# What the lexer refuses or only half takes: stray quotes and sigils, a
+# number cut short, characters outside ASCII, invisible ones.
+let strayTokens -> [String] = [
+  "$", "$`", "`", "\"", "'", "\\", "\r", "\t", "#", ";", "^", "::", "@@",
+  "0x", "1e", "1_", "0b2", "'ab'", "λ", "é", "→", "\${", "#{x}", "\u{200B}",
+  "\u{FEFF}", "\u{7F}", "\u{1}"
+]
+
+# What goes between two tokens.
+let separators -> [String] = [" ", " ", " ", "", "\n", "\t", "  "]
+
 let tokenSoup(rng: Rng) -> Input do
   let (text, _) = tokenSoupText(rng, 60)
   textInput("token soup", text)
 end
 
-# Up to +most+ tokens joined, and the generator after them.
+# Up to +most+ tokens, one in five a stray, and the generator after them.
 let tokenSoupText(rng: Rng, most: Integer) -> (String, Rng) do
   let (length, start) = draw(rng, most)
   var state = start
-  var words: [String] = []
-  while words.count <= length do
-    let (word, after) = pick(state, vocabulary)
-    words = [...words, word]
-    state = after
+  var text = ""
+  var words = 0
+  while words <= length do
+    let (stray, r1) = draw(state, 5)
+    let (word, r2) = pick(r1, stray == 0 then strayTokens else vocabulary)
+    let (gap, r3) = pick(r2, separators)
+    text = words == 0 then word else text + gap + word
+    words += 1
+    state = r3
   end
-  (words.join(" "), state)
+  (text, state)
 end
 
 # A spec or example program cut short, spliced into another, or with a
-# chunk of it doubled.
+# chunk of it doubled. The cuts count bytes, so some fall inside a
+# character.
 foul spliced(rng: Rng, corpus: [String]) -> Input do
   let (first, r1) = pick(rng, corpus)
   let (second, r2) = pick(r1, corpus)
-  let a = FS.File.read(first).or("")
-  let b = FS.File.read(second).or("")
+  let a = FS.File.readBytes(first).or(Binary.empty)
+  let b = FS.File.readBytes(second).or(Binary.empty)
   let (how, r3) = draw(r2, 3)
   let (cut, r4) = draw(r3, a.count + 1)
   let (other, r5) = draw(r4, b.count + 1)
   let (width, _) = draw(r5, 200)
   match how do
-    0 => textInput("truncated ${first}", a.take(cut))
-    1 => textInput("${first} spliced into ${second}", a.take(cut) + b.drop(other))
-    _ => textInput("chunk of ${first} doubled", a.take(cut + width) + a.drop(cut))
+    0 => Input { kind: "truncated ${first}", bytes: a.take(cut) }
+    1 => Input { kind: "${first} spliced into ${second}", bytes: a.take(cut) + b.drop(other) }
+    _ => Input { kind: "chunk of ${first} doubled", bytes: a.take(cut + width) + a.drop(cut) }
   end
+end
+
+# A spec or example program damaged a byte at a time, a few places over:
+# bits flipped, bytes inserted, deleted or overwritten, a token dropped in,
+# a span doubled. Mostly real code, with real damage spread through it.
+foul mutated(rng: Rng, corpus: [String]) -> Input do
+  let (path, r1) = pick(rng, corpus)
+  let (edits, r2) = draw(r1, 8)
+  var bytes = FS.File.readBytes(path).or(Binary.empty)
+  var state = r2
+  var done = 0
+  while done <= edits do
+    let (changed, after) = mutation(state, bytes)
+    bytes = changed
+    state = after
+    done += 1
+  end
+  Input { kind: "${path} with ${edits + 1} mutations", bytes: bytes }
+end
+
+# One change at a random byte offset, and the generator after it.
+let mutation(rng: Rng, bytes: Binary) -> (Binary, Rng) do
+  let (how, r1) = draw(rng, 6)
+  let (at, r2) = draw(r1, bytes.count + 1)
+  let (width, r3) = draw(r2, 16)
+  let (bit, r4) = draw(r3, 8)
+  let (token, r5) = pick(r4, [...vocabulary, ...strayTokens])
+  let (printable, r6) = draw(r5, 2)
+  let (noise, r7) = noiseBytes(r6, width + 1, printable == 0)
+  let before = bytes.take(at)
+  let changed = match how do
+    0 => before + flipped(bytes, at, bit) + bytes.drop(at + 1)
+    1 => before + noise + bytes.drop(at)
+    2 => before + bytes.drop(at + width + 1)
+    3 => before + noise + bytes.drop(at + width + 1)
+    4 => before + Binary.fromBytes(token.bytes) + bytes.drop(at)
+    _ => bytes.take(at + width + 1) + bytes.drop(at)
+  end
+  (changed, r7)
+end
+
+# The byte at +at+ with one bit flipped; nothing past the end.
+let flipped(bytes: Binary, at: Integer, bit: Integer) -> Binary do
+  let byte = bytes.at(at).map { |b| Bits.xor(b, Bits.shiftLeft(1, bit)).to(Byte).or(0) }
+  Binary.fromBytes(byte.map { |b| [b] }.or([]))
+end
+
+# +count+ random bytes: any byte, or only printable ASCII, tab and newline.
+let noiseBytes(rng: Rng, count: Integer, printable: Bool) -> (Binary, Rng) do
+  var state = rng
+  var bytes: [Byte] = []
+  while bytes.count < count do
+    let (n, after) = draw(state, printable then 97 else 256)
+    bytes.push!(noiseByte(n, printable).to(Byte).or(0))
+    state = after
+  end
+  (Binary.fromBytes(bytes), state)
+end
+
+# Draw +n+ as a byte: itself, or for printable ones (0 ... 96) a character
+# from space to `~`, then tab and newline.
+let noiseByte(n: Integer, printable: Bool) -> Integer do
+  return n if !printable
+  n < 95 then n + 32 else (n == 95 then 9 else 10)
+end
+
+# Bytes from nowhere: up to 2000, any byte or printable only.
+let randomInput(rng: Rng) -> Input do
+  let (length, r1) = draw(rng, 2000)
+  let (printable, r2) = draw(r1, 2)
+  let (noise, _) = noiseBytes(r2, length + 1, printable == 0)
+  let kind = printable == 0 then "random printable characters" else "random bytes"
+  Input { kind: "${length + 1} ${kind}", bytes: noise }
 end
 
 # Bytes no editor writes on purpose.
