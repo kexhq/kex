@@ -1786,10 +1786,39 @@ auto Lowering::selectedMakeMethod(const ast::MethodCall& n) const -> const MakeM
 // forwards to the rest (see `nextExtendingModule`).
 auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod* {
     const auto* chosen = selectedMakeMethod(n);
+    const ast::FunctionClause* selectedClause =
+        chosen ? hir->selectedSignatureOf(n)->clause : nullptr;
+    // A function with its own `:>` declaration is selected by that
+    // declaration, which names no clause: the receiver type's own definition
+    // of it at the declared arity answers, so `box.tagged("name")` for
+    // `tagged :> String -> Atom -> String` fills `dir: Atom = :asc`.
     if (!chosen) {
-        return nullptr;
+        const auto* signature = hir->selectedSignatureOf(n);
+        const auto found = makeMethods.find(n.method);
+        const auto owner = receiverOwner(n);
+        if (!signature || signature->clause || owner.empty() || found == makeMethods.end()) {
+            return nullptr;
+        }
+        for (const auto& method : found->second) {
+            if (method.owner != owner || !method.def) {
+                continue;
+            }
+            for (const auto& clause : method.def->clauses) {
+                if (ast::methodArity(clause) != signature->params.size()) {
+                    continue;
+                }
+                if (chosen && chosen != &method) {
+                    return nullptr;
+                }
+                chosen = &method;
+                selectedClause = selectedClause ? selectedClause : &clause;
+            }
+        }
+        if (!chosen) {
+            return nullptr;
+        }
     }
-    const auto& selected = *hir->selectedSignatureOf(n)->clause;
+    const auto& selected = *selectedClause;
     // Every parameter given, in order: nothing to place.
     const auto positional = n.args.size() + (n.block ? 1 : 0);
     if (n.namedArgs.empty() && positional + 1 >= ast::methodArity(selected)) {
