@@ -366,4 +366,52 @@ describe("Integer arithmetic helpers") do
     assert(0.75.in?(0.0..1.0))
     assert(!1.5.in?(0.0..1.0))
   end
+
+  it("Integer.per divides exactly into a Rational") do
+    assert(7.per(2) == Rational.from((7, 2)))
+    assert(6.per(3) == Rational.from((2, 1)))
+    assert(6.per(-4) == Rational.from((-3, 2)))
+    assert(1.per(3) * 3 == Rational.ONE)
+  end
+
+  it("Integer.step counts by an exact Integer step, either way") do
+    var up = []
+    1.step(10, 3) { |i| up = up.push(i) }
+    assert(up == [1, 4, 7, 10])
+    var down = []
+    3.step(1, -1) { |i| down = down.push(i) }
+    assert(down == [3, 2, 1])
+    var none = []
+    1.step(0, 1) { |i| none = none.push(i) }
+    assert(none == [])
+    var evens = 0
+    1.step(4, 1) { |i| evens = evens + (i.even? then 1 else 0) }
+    assert(evens == 2)
+  end
+
+  it("Float.step reaches its end despite rounding") do
+    var xs = []
+    0.0.step(1, 0.25) { |x| xs = xs.push(x) }
+    assert(xs == [0.0, 0.25, 0.5, 0.75, 1.0])
+    var mixed = []
+    1.0.step(0, -0.5) { |x| mixed = mixed.push(x) }
+    assert(mixed == [1.0, 0.5, 0.0])
+    var count = 0
+    var last = 0.0
+    1.0.step(-1, -0.05) do |y|
+      count = count + 1
+      last = y
+    end
+    assert(count == 41)
+    assert(last == -1.0)
+    var cols = 0
+    -2.0.step(0.5, 0.0315) { |_| cols = cols + 1 }
+    assert(cols == 80)
+  end
+
+  it("Float.step runs nothing when the end lies the other way") do
+    var any = false
+    0.0.step(-1, 0.5) { |_| any = true }
+    assert(!any)
+  end
 end
