@@ -3932,10 +3932,39 @@ auto Parser::parseLetExpr() -> ast::ExprPtr {
                 std::move(nameExpr), std::shared_ptr<ast::FunctionDef>(std::move(funcDef))};
             return expr;
         }
-        // Represent as a let binding of a lambda with the function name
         ast::PatternPtr pat = std::make_unique<ast::Pattern>();
         pat->location = loc;
         pat->kind = ast::VarPattern{funcDef->name};
+
+        // `let total -> Integer = a + b` or `let total -> Integer do ... end`,
+        // without a parameter list, binds a value inside a body, typed by its
+        // annotation as `let total: Integer = a + b` is. Made a nullary
+        // function, nothing ever called it, and the name read as one: `total +
+        // 1` was `() -> Integer` plus Integer (kexhq/kex#1192). At the top
+        // level and in a `make` block the same form is a constant read bare,
+        // which parseFunctionDef keeps.
+        if (funcDef->clauses.size() == 1 && !funcDef->clauses[0].hasParamList &&
+            funcDef->clauses[0].params.empty() && !funcDef->name.empty() &&
+            std::islower(static_cast<unsigned char>(funcDef->name.front()))) {
+            auto& clause = funcDef->clauses[0];
+            ast::ExprPtr value;
+            if (clause.rescue) {
+                value = std::make_unique<ast::Expr>();
+                value->location = loc;
+                value->kind = ast::TryingExpr{std::move(clause.body), std::move(*clause.rescue)};
+            } else if (clause.body.size() == 1) {
+                value = std::move(clause.body.front());
+            } else {
+                value = std::make_unique<ast::Expr>();
+                value->location = loc;
+                value->kind = ast::BlockExpr{std::move(clause.body)};
+            }
+            expr->kind =
+                ast::LetExpr{std::move(pat), std::move(value), std::move(clause.returnAnnotation)};
+            return expr;
+        }
+
+        // Represent as a let binding of a lambda with the function name
 
         auto lambda = std::make_unique<ast::Expr>();
         lambda->location = loc;

@@ -1,0 +1,27 @@
+# Inside a body, a typed `let` without a parameter list binds a value, as
+# `let n: Integer = 41` does; a name with parameters is still a local
+# function (kexhq/kex#1192). Each form once bound a nullary function nothing
+# called, so `n + 1` was `() -> Integer` plus Integer.
+main do
+  let n -> Integer = 41
+  IO.printLine(n + 1)
+
+  let r -> Result<String, String> = Ok("x")
+  IO.printLine(r.ok?)
+
+  let scaled -> Integer do
+    let factor = 2
+    n * factor
+  end
+  IO.printLine(scaled)
+
+  let parsed -> Integer do
+    Integer.parse("zz").try
+  rescue
+    _ => -1
+  end
+  IO.printLine(parsed)
+
+  let twice(x: Integer) -> Integer = x * 2
+  IO.printLine(twice(n))
+end
