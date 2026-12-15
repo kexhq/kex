@@ -64,6 +64,9 @@ convertTo({'Binary', V}, 'String') ->
 convertTo(V, 'String') -> kex_io:to_string_optional(V);
 convertTo(V, 'Integer') -> kex_intrinsic_number:to_integer(V);
 convertTo(V, 'Float') -> kex_intrinsic_number:to_float(V);
+%% A Bool is its own; nothing else is one (no text is read as a Bool).
+convertTo(V, 'Bool') when is_boolean(V) -> {'Just', V};
+convertTo(_, 'Bool') -> 'None';
 %% A sized integer takes an Integer inside its range and answers None for
 %% anything else, alike for every width (the walker's sizedIntegerRange).
 convertTo(V, T) when T =:= 'Byte'; T =:= 'UInt8'; T =:= 'UInt16'; T =:= 'UInt32';
