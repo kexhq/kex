@@ -1,0 +1,377 @@
+# OpenGL from Kex, through Erlang's `wx` and `gl` bindings.
+#
+# A Kex biscuit cube with a ring of little Kex biscuits orbiting it. Drag
+# with the mouse to spin it (let go mid-drag and it keeps the momentum), and
+# scroll to zoom. Close the window to quit.
+#
+# There is no render callback. A separate process is the frame clock: it
+# sends `Tick` sixty times a second to the window's process, and the same
+# `receive` that takes those ticks takes the mouse and window events wx
+# delivers as messages. Each frame is a pure step from one `View` to the
+# next, then a draw: the geometry is plain data, and the only calls with
+# effects are the `BEAM.gl.*` ones that send it to the GPU.
+#
+# The biscuits are the Kex logos, loaded with wx's image reader and handed
+# to OpenGL as textures. Their transparent pixels are cut away by the alpha
+# test, so the scalloped edges and the bite in the K stay biscuit-shaped.
+#
+# `BEAM.gl.rotatef(...)` is the Erlang call `gl:rotatef(...)`; any BEAM
+# module is reachable this way (see erlang_interop.kex). This uses the fixed
+# function pipeline (glBegin/glEnd), which every desktop OpenGL still runs,
+# to keep the drawing short.
+#
+# Needs Erlang built with wx (Homebrew's is). Run it from the repository
+# root, where it finds the logos.
+#
+# kex: run-beam
+# kex: needs-display
+
+using FS
+
+# wx and OpenGL constants are macros in wx.hrl and gl.hrl, so they are
+# written out here.
+let wxIdAny          = -1
+let wxGlRgba         = 1
+let wxGlDoubleBuffer = 4
+let wxGlDepthSize    = 11
+
+let glColorBufferBit     = 16384
+let glDepthBufferBit     = 256
+let glDepthTest          = 2929
+let glAlphaTest          = 3008
+let glGreater            = 516
+let glQuads              = 7
+let glProjection         = 5889
+let glModelView          = 5888
+let glTexture2d          = 3553
+let glTextureMinFilter   = 10241
+let glTextureMagFilter   = 10240
+let glLinear             = 9729
+let glLinearMipmapLinear = 9987
+let glGenerateMipmap     = 33169
+let glRgba               = 6408
+let glUnsignedByte       = 5121
+
+let frameMillis   = 16
+let friction      = 0.95
+let orbiterCount  = 8
+let biscuitLayers = 6                          # stacked slices give a biscuit its thickness
+
+let cubeLogo     = "tools/docs-assets/icon.png"
+let wordmarkLogo = "docs/assets/logo.png"
+
+type Vertex = (Float, Float, Float)
+
+# One side of the cube. Its corners go bottom left, bottom right, top right,
+# top left, seen from outside, so the logo stands upright on every side.
+record Face do
+  shade   : Float                              # a little darker or lighter per side, so the edges show
+  corners : [Vertex]
+end
+
+# An image uploaded to the GPU.
+record Texture do
+  id     : Integer
+  aspect : Float                               # width / height
+end
+
+# Everything that changes from frame to frame. The event loop threads it
+# through: no variable here is ever reassigned.
+record View do
+  yaw       : Float = 30.0
+  pitch     : Float = 20.0
+  spinYaw   : Float = 0.6                      # degrees per frame
+  spinPitch : Float = 0.0
+  distance  : Float = 8.0
+  dragFrom  : (Integer, Integer)? = None
+  frame     : Integer = 0
+end
+
+record Gl do
+  canvas   : Any
+  context  : Any
+  window   : Any
+  cube     : Texture
+  wordmark : Texture
+end
+
+type FrameClock = | Tick
+
+# ---------------------------------------------------------------------------
+# Geometry: plain data, made once.
+# ---------------------------------------------------------------------------
+
+let unitCube -> [Face] = [
+  Face { shade: 1.00, corners: [(-1.0, -1.0,  1.0), ( 1.0, -1.0,  1.0), ( 1.0,  1.0,  1.0), (-1.0,  1.0,  1.0)] },
+  Face { shade: 0.80, corners: [( 1.0, -1.0, -1.0), (-1.0, -1.0, -1.0), (-1.0,  1.0, -1.0), ( 1.0,  1.0, -1.0)] },
+  Face { shade: 0.90, corners: [( 1.0, -1.0,  1.0), ( 1.0, -1.0, -1.0), ( 1.0,  1.0, -1.0), ( 1.0,  1.0,  1.0)] },
+  Face { shade: 0.85, corners: [(-1.0, -1.0, -1.0), (-1.0, -1.0,  1.0), (-1.0,  1.0,  1.0), (-1.0,  1.0, -1.0)] },
+  Face { shade: 0.95, corners: [(-1.0,  1.0,  1.0), ( 1.0,  1.0,  1.0), ( 1.0,  1.0, -1.0), (-1.0,  1.0, -1.0)] },
+  Face { shade: 0.75, corners: [(-1.0, -1.0, -1.0), ( 1.0, -1.0, -1.0), ( 1.0, -1.0,  1.0), (-1.0, -1.0,  1.0)] },
+]
+
+# Where each corner of a face sits on the image. An image's first row is
+# its top, so the bottom of a face is the image's last row.
+let imageCorners -> [(Float, Float)] = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+
+# ---------------------------------------------------------------------------
+# Stepping the view: pure functions, no wx and no GL.
+# ---------------------------------------------------------------------------
+
+# Free spinning: the momentum carries on, slowly fading, unless the mouse
+# is holding the cube.
+let advance(view: View) -> View do
+  return View { ...view, frame: view.frame + 1 } if view.dragFrom.set?
+
+  View {
+    ...view,
+    yaw: view.yaw + view.spinYaw,
+    pitch: view.pitch + view.spinPitch,
+    spinYaw: view.spinYaw * friction + 0.6 * (1.0 - friction),
+    spinPitch: view.spinPitch * friction,
+    frame: view.frame + 1
+  }
+end
+
+# The cube follows the pointer while the button is down, and remembers how
+# fast it was moving, so letting go throws it.
+let dragTo(view: View, x: Integer, y: Integer) -> View do
+  match view.dragFrom do
+    Just((fromX, fromY)) => do
+      let dx = (x - fromX).to(Float).or(0.0) * 0.5
+      let dy = (y - fromY).to(Float).or(0.0) * 0.5
+      View { ...view, yaw: view.yaw + dx, pitch: view.pitch + dy, spinYaw: dx, spinPitch: dy, dragFrom: Just((x, y)) }
+    end
+    None => view
+  end
+end
+
+let zoom(view: View, wheel: Integer) -> View do
+  let step = wheel > 0 then -0.5 else 0.5
+  View { ...view, distance: (view.distance + step).clamp(4.0, 20.0) }
+end
+
+# ---------------------------------------------------------------------------
+# Textures: the logos, from PNG files to the GPU.
+# ---------------------------------------------------------------------------
+
+# wx reads a PNG as two planes, the colours (three bytes a pixel) and the
+# transparency (one byte a pixel). OpenGL wants them together.
+let rgbaPixels(rgb: [Integer], alpha: [Integer]) -> [Integer] do
+  rgb.slices(3).zip(alpha).map { |(colour, opacity)| [...colour, opacity] }.flatten
+end
+
+foul loadTexture(path: String) -> Texture do
+  let image = BEAM.wxImage.new(path)
+  let width: Integer = BEAM.wxImage.getWidth(image)
+  let height: Integer = BEAM.wxImage.getHeight(image)
+  # wx hands over the planes as Erlang binaries, and gl takes one back: the
+  # bytes go through Erlang lists, which are Kex lists.
+  let rgb: [Integer] = BEAM.erlang.binary_to_list(BEAM.wxImage.getData(image))
+  let alpha: [Integer] = BEAM.erlang.binary_to_list(BEAM.wxImage.getAlpha(image))
+  let pixels = BEAM.erlang.list_to_binary(rgbaPixels(rgb, alpha))
+  BEAM.wxImage.destroy(image)
+
+  let ids: [Integer] = BEAM.gl.genTextures(1)
+  let id = ids.first.or(0)
+  BEAM.gl.bindTexture(glTexture2d, id)
+  BEAM.gl.texParameteri(glTexture2d, glTextureMinFilter, glLinearMipmapLinear)
+  BEAM.gl.texParameteri(glTexture2d, glTextureMagFilter, glLinear)
+  BEAM.gl.texParameteri(glTexture2d, glGenerateMipmap, 1)   # smaller copies, for a biscuit far away
+  BEAM.gl.texImage2D(glTexture2d, 0, glRgba, width, height, 0, glRgba, glUnsignedByte, pixels)
+
+  Texture { id: id, aspect: width.to(Float).or(1.0) / height.to(Float).or(1.0) }
+end
+
+# ---------------------------------------------------------------------------
+# Drawing: the only part that talks to OpenGL.
+# ---------------------------------------------------------------------------
+
+foul corner(vertex: Vertex, point: (Float, Float)) do
+  let (x, y, z) = vertex
+  let (u, v) = point
+  BEAM.gl.texCoord2f(u, v)
+  BEAM.gl.vertex3f(x, y, z)
+end
+
+foul drawFace(face: Face) do
+  BEAM.gl.color3f(face.shade, face.shade, face.shade)
+  face.corners.zip(imageCorners).each { |(vertex, point)| corner(vertex, point) }
+end
+
+# The big biscuit cube: the K logo on all six sides, around a block of
+# plain dough that fills in behind the logo's scallops and its bite.
+foul drawCube(texture: Texture) do
+  BEAM.gl.disable(glTexture2d)
+  BEAM.gl.pushMatrix()
+  BEAM.gl.scalef(0.9, 0.9, 0.9)
+  BEAM.gl.begin(glQuads)
+  unitCube.each do |face|
+    BEAM.gl.color3f(0.78 * face.shade, 0.50 * face.shade, 0.22 * face.shade)
+    face.corners.each { |(x, y, z)| BEAM.gl.vertex3f(x, y, z) }
+  end
+  BEAM.gl.end()
+  BEAM.gl.popMatrix()
+  BEAM.gl.enable(glTexture2d)
+
+  BEAM.gl.bindTexture(glTexture2d, texture.id)
+  BEAM.gl.begin(glQuads)
+  unitCube.each(~drawFace)
+  BEAM.gl.end()
+end
+
+# A flat biscuit with the Kex wordmark, `size` high. It is a stack of thin
+# slices of the logo: the alpha test trims each slice to the biscuit's
+# outline, so together they make an edge that follows the scallops. The
+# inner slices are darker, like a baked edge, and the back slice is
+# mirrored, so the word reads the right way round from behind too.
+foul drawBiscuit(texture: Texture, size: Float) do
+  let halfHeight = size / 2.0
+  let halfWidth = halfHeight * texture.aspect
+  let thickness = size * 0.12
+  BEAM.gl.bindTexture(glTexture2d, texture.id)
+  BEAM.gl.begin(glQuads)
+  (0..biscuitLayers - 1).each do |layer|
+    let z = thickness * (layer.to(Float).or(0.0) / (biscuitLayers - 1).to(Float).or(1.0) - 0.5)
+    let outside = layer == 0 || layer == biscuitLayers - 1
+    let shade = outside then 1.0 else 0.7
+    let (left, right) = layer == 0 then (1.0, 0.0) else (0.0, 1.0)
+    BEAM.gl.color3f(shade, shade, shade)
+    corner((0.0 - halfWidth, 0.0 - halfHeight, z), (left, 1.0))
+    corner((halfWidth, 0.0 - halfHeight, z), (right, 1.0))
+    corner((halfWidth, halfHeight, z), (right, 0.0))
+    corner((0.0 - halfWidth, halfHeight, z), (left, 0.0))
+  end
+  BEAM.gl.end()
+end
+
+# Little biscuits on a tilted ring, each tumbling as it goes.
+foul drawOrbiters(texture: Texture, frame: Integer) do
+  let turn = frame.to(Float).or(0.0)
+  (0..orbiterCount - 1).each do |i|
+    let angle = 360.0 * i.to(Float).or(0.0) / orbiterCount.to(Float).or(1.0) + turn * 0.8
+    BEAM.gl.pushMatrix()
+    BEAM.gl.rotatef(25.0, 1.0, 0.0, 0.0)
+    BEAM.gl.rotatef(angle, 0.0, 1.0, 0.0)
+    BEAM.gl.translatef(2.8, 0.0, 0.0)
+    BEAM.gl.rotatef(turn * 2.0, 0.3, 1.0, 0.0)
+    drawBiscuit(texture, 0.5)
+    BEAM.gl.popMatrix()
+  end
+end
+
+# The canvas size comes in points; on a high-density screen a point is
+# several pixels, and the viewport is counted in pixels.
+foul pixelSize(canvas: Any) -> (Integer, Integer) do
+  let (width, height) = BEAM.wxWindow.getClientSize(canvas)
+  let scale: Float = BEAM.wxWindow.getContentScaleFactor(canvas)
+  ((width * scale).round, (height * scale).round.max(1))
+end
+
+foul draw(gl: Gl, view: View) do
+  # Making the context current again each frame also refits its surface to
+  # the screen the window is on now: without it, a window dragged from a
+  # Retina screen to an ordinary one keeps its Retina-sized surface, and the
+  # drawing shrinks into one corner.
+  BEAM.wxGLCanvas.setCurrent(gl.canvas, gl.context)
+
+  let (width, height) = pixelSize(gl.canvas)
+  let aspect = width.to(Float).or(1.0) / height.to(Float).or(1.0)
+  BEAM.gl.viewport(0, 0, width, height)
+
+  BEAM.gl.matrixMode(glProjection)
+  BEAM.gl.loadIdentity()
+  BEAM.gl.frustum(-0.5 * aspect, 0.5 * aspect, -0.5, 0.5, 1.0, 50.0)
+
+  BEAM.gl.matrixMode(glModelView)
+  BEAM.gl.loadIdentity()
+  BEAM.gl.translatef(0.0, 0.0, 0.0 - view.distance)
+  BEAM.gl.rotatef(view.pitch, 1.0, 0.0, 0.0)
+  BEAM.gl.rotatef(view.yaw, 0.0, 1.0, 0.0)
+
+  BEAM.gl.clearColor(0.08, 0.09, 0.12, 1.0)
+  BEAM.gl.clear(glColorBufferBit + glDepthBufferBit)
+  drawCube(gl.cube)
+  drawOrbiters(gl.wordmark, view.frame)
+
+  BEAM.wxGLCanvas.swapBuffers(gl.canvas)
+end
+
+# ---------------------------------------------------------------------------
+# The window, the frame clock and the event loop.
+# ---------------------------------------------------------------------------
+
+foul openWindow -> Gl do
+  let wx = BEAM.wx.new()
+  let window = BEAM.wxFrame.new(wx, wxIdAny, "Kex + OpenGL: drag to spin, scroll to zoom", [(:size, (640, 480))])
+  let attributes = [wxGlRgba, wxGlDoubleBuffer, wxGlDepthSize, 24, 0]
+  let canvas = BEAM.wxGLCanvas.new(window, [(:attribList, attributes)])
+  BEAM.wxFrame.show(window)
+
+  let context = BEAM.wxGLContext.new(canvas)
+  BEAM.wxGLCanvas.setCurrent(canvas, context)
+  BEAM.gl.enable(glDepthTest)
+  BEAM.gl.enable(glTexture2d)
+  BEAM.gl.enable(glAlphaTest)
+  BEAM.gl.alphaFunc(glGreater, 0.5)            # see-through pixels are not drawn at all
+
+  BEAM.wxFrame.connect(window, :close_window)
+  [:left_down, :left_up, :motion, :mousewheel].each { |event| BEAM.wxGLCanvas.connect(canvas, event) }
+
+  Gl {
+    canvas: canvas,
+    context: context,
+    window: window,
+    cube: loadTexture(cubeLogo),
+    wordmark: loadTexture(wordmarkLogo)
+  }
+end
+
+# The frame clock is a process of its own: it has nothing to do but wait
+# and send.
+foul tick(window: Process<FrameClock>) do
+  receive do
+  after timeout: frameMillis
+    window.send(Tick)
+    tick(window)
+  end
+end
+
+foul eventLoop(gl: Gl, view: View, clock: Process<Any>) do
+  receive do
+    Tick => do
+      let stepped = advance(view)
+      draw(gl, stepped)
+      eventLoop(gl, stepped, clock)
+    end
+
+    (:wx, _, _, _, (:wxMouse, :left_down, x, y, _, _, _, _, _, _, _, _, _, _)) =>
+      eventLoop(gl, View { ...view, dragFrom: Just((x, y)) }, clock)
+
+    (:wx, _, _, _, (:wxMouse, :left_up, _, _, _, _, _, _, _, _, _, _, _, _)) =>
+      eventLoop(gl, View { ...view, dragFrom: None }, clock)
+
+    (:wx, _, _, _, (:wxMouse, :motion, x, y, _, _, _, _, _, _, _, _, _, _)) =>
+      eventLoop(gl, dragTo(view, x, y), clock)
+
+    (:wx, _, _, _, (:wxMouse, :mousewheel, _, _, _, _, _, _, _, _, _, wheel, _, _)) =>
+      eventLoop(gl, zoom(view, wheel), clock)
+
+    (:wx, _, _, _, (:wxClose, :close_window)) => do
+      Process.exit(clock, :kill)
+      BEAM.wxFrame.destroy(gl.window)
+      BEAM.wx.destroy()
+    end
+  end
+end
+
+main do
+  [cubeLogo, wordmarkLogo].each do |path|
+    die("${path} not found: run this example from the repository root") if !FS.File.exists?(path)
+  end
+
+  let gl = openWindow()
+  let window = Process.self
+  let clock = spawn do tick(window) end
+  eventLoop(gl, View {}, clock)
+end
