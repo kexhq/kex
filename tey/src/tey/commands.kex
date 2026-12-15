@@ -903,6 +903,20 @@ foul runPackage(extra: [String], interpret?: Bool,
     Ok(value) => value
   end
   let package: ManifestPackage = member.memberManifest
+  # On the BEAM, what runs is what `tey build` put in `ebin/`, built again
+  # first only when something it was built from has changed since: the
+  # program that ships, not a fresh compile of it on every run.
+  let entrypointAbsolute = FS.Path.join(member.memberRoot, package.entrypoint)
+  if !interpret? && FS.File.file?(entrypointAbsolute)
+    if Tey.Commands.buildStale?(member)
+      let status = Tey.Commands.buildProgramAt(member)
+      return status if status != 0
+    end
+    return Tey.Commands.report(Tey.Commands.streamAt(
+      member.memberRoot, Tey.Toolchain.kex,
+      [Tey.Commands.builtProgram, "--", ...extra]
+    ))
+  end
   # The literal `--` stops kex's own option parsing: without it, program
   # arguments that look like flags (`--source`, `--out`) are permuted into
   # kex's options and rejected as unrecognized.
@@ -1038,6 +1052,14 @@ foul buildSelected(packageName: String, workspace?: Bool,
 end
 
 foul buildMember(member: Member) -> Integer do
+  let status = Tey.Commands.buildProgramAt(member)
+  return status if status != 0
+  Tey.Commands.buildTargetsAt(member.memberManifest, member.memberRoot)
+end
+
+# Compiles the package into +ebin/+: its entrypoint and every module that
+# reaches, or, for a library, each of its modules. Targets are not built.
+foul buildProgramAt(member: Member) -> Integer do
   let package: ManifestPackage = member.memberManifest
   let packageRoot = member.memberRoot
   # A library declares no entrypoint, so there is no `src/main.kex` to reach
@@ -1059,12 +1081,10 @@ foul buildMember(member: Member) -> Integer do
   if !FS.Directory.create(output).ok?
     return Tey.Commands.fail("could not create ${output}")
   end
-  let status = Tey.Commands.report(
+  Tey.Commands.report(
     Tey.Commands.streamAt(packageRoot, Tey.Toolchain.kex,
       ["--compile", "-o", output,
        ...Tey.Commands.sourceRootsAt(packageRoot), ...units]))
-  return status if status != 0
-  Tey.Commands.buildTargetsAt(package, packageRoot)
 end
 
 # Returns the compiler flags for how +tey test+ reports (kexhq/kex#199).
@@ -1187,24 +1207,27 @@ foul setupMergeDriver(remove?: Bool) -> Integer do
   end
 end
 
-# +tey new <directory>+: creates the directory and a package in it, named
-# after the directory's last component, so +tey new /tmp/ooo+ makes +ooo+.
-# Like +cargo new+, it makes the directory; +init+ uses the current one.
-foul new(directory: String, library: Bool, agentFiles: Bool) -> Integer do
-  # The argument is a DIRECTORY, and the package is named after its last
-  # component: `tey new /tmp/ooo` makes `ooo` in `/tmp/ooo`.
-  let name = Tey.Commands.packageNameIn(directory)
-  if name == ""
+# +tey new <name> [<directory>]+: creates the directory and a package in it.
+# With one argument, that is the directory, and the package is named after its
+# last component: +tey new /tmp/ooo+ makes +ooo+ in +/tmp/ooo+. With two, the
+# first names the package and the second is where it goes: +tey new hello
+# /tmp/hello-main+. Like +cargo new+, it makes the directory; +init+ uses the
+# current one.
+#
+# +name+ is empty when only the directory was given.
+foul new(name: String, directory: String, library: Bool, agentFiles: Bool) -> Integer do
+  let chosen = name != "" then name else Tey.Commands.packageNameIn(directory)
+  if chosen == ""
     return Tey.Commands.fail("'${directory}' names no package; pass a directory with a name in it")
   end
   if FS.File.file?("${directory}/package.kex")
     return Tey.Commands.fail("'${directory}' already holds a package.kex")
   end
   if !FS.Directory.create(directory).ok?
-    return Tey.Commands.fail("could not create project '${name}'")
+    return Tey.Commands.fail("could not create project '${chosen}'")
   end
-  IO.printLine(Tey.Commands.creating(name, library, directory))
-  let status = Tey.Commands.scaffold(directory, name, library, agentFiles)
+  IO.printLine(Tey.Commands.creating(chosen, library, directory))
+  let status = Tey.Commands.scaffold(directory, chosen, library, agentFiles)
   return status if status != 0
   0
 end
@@ -1226,6 +1249,31 @@ foul init(name: String, library: Bool, agentFiles: Bool) -> Integer do
   let status = Tey.Commands.scaffold(".", chosen, library, agentFiles)
   return status if status != 0
   0
+end
+
+# Whether +ebin/+ needs building again for +tey run+: its program missing, or
+# older than something it is built from (a source file of the package or of a
+# dependency, the manifest, the lock or the compiler). Times are to the whole
+# second, so a change in the same second as the build counts as newer.
+foul buildStale?(member: Member) -> Bool do
+  let root = member.memberRoot
+  let built = match FS.File.info(FS.Path.join(root, Tey.Commands.builtProgram)) do
+    Error(_) => return true
+    Ok(info) => info.modified.epochSeconds
+  end
+  # The roots come as `--source-root <dir>` pairs.
+  let sourceDirectories = Tey.Commands.sourceRootsAt(root).slices(2).map { |pair| pair.last.or("") }
+  let sources = sourceDirectories.into do |directory|
+    Tey.Snapshot.sourceFiles(directory).map { |file| FS.Path.join(directory, file) }
+  end
+  let inputs = [FS.Path.join(root, "package.kex"), FS.Path.join(root, "tey.lock"),
+                Tey.Toolchain.kex, ...sources]
+  inputs.any? do |path|
+    match FS.File.info(path) do
+      Ok(info) => info.modified.epochSeconds >= built
+      Error(_) => false
+    end
+  end
 end
 
 private do
@@ -1558,6 +1606,12 @@ private do
   # to ignore.
   let outputDirectory -> String do
     return "ebin"
+  end
+
+  # The entry module `tey build` compiles, relative to the package root: the
+  # compiler names every entry module `kex_main`.
+  let builtProgram -> String do
+    return "${Tey.Commands.outputDirectory}/kex_main.beam"
   end
 
   # An executable per `target(...)`, written next to the beams.
