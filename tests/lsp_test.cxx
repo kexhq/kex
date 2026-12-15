@@ -1666,7 +1666,7 @@ int main() {
             messages += frame(
                 R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":1,"character":4}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":8,"character":4}}})");
+                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":7,"character":4}}})");
             messages += frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})");
             messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
 
