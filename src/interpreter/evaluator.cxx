@@ -7554,7 +7554,7 @@ auto Evaluator::registerBuiltins() -> void {
 
             // A Bool is its own; nothing else is one (no text is read as a
             // Bool). The BEAM twin is kex_intrinsic_fun:convertTo/2.
-            if (targetName == "Bool") {
+            if (targetName == names::kBoolType) {
                 return std::holds_alternative<BoolValue>(val->data) ? Value::just(val)
                                                                     : Value::none();
             }
