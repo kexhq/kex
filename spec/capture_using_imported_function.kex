@@ -1,0 +1,11 @@
+# A capture of a function `using` brings in from a module compiled apart is
+# typed as a call of it is: `~matches?` under `using Regex` went untyped, so a
+# list of strings passed where the regexes go checked and answered false.
+using Regex
+
+main do
+  let hello = "hello"
+  IO.printLine([re`^he`, re`x`].map(~hello.matches?))
+  let matcher : String -> Regex -> Bool = ~matches?
+  IO.printLine(matcher("abc", re`b`))
+end

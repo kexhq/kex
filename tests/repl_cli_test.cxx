@@ -848,6 +848,25 @@ int main() {
             }
         });
 
+        it("calls an opt-in stdlib module's functions on a value bound earlier", []() {
+            // The BEAM REPL merged a standard library module's source into
+            // the session, which gave `Stream` a second type no value of the
+            // prelude's matched: `naturals.take(3)` failed with "undefined
+            // function: take for Stream".
+            const std::string input = "let naturals = Stream.from(0) { |n| n + 1 }\n"
+                                      "naturals.take(3)\n"
+                                      "using Data.Set\n"
+                                      "Set.from([1, 2, 2]).count\n"
+                                      "using Regex\n"
+                                      "\"ab\".matches?(re`a`)\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("rror") == std::string::npos, out);
+                assertTrue(out.find("=> [0, 1, 2]") != std::string::npos, out);
+                assertTrue(out.find("=> 2 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> true : Bool") != std::string::npos, out);
+            }
+        });
+
         it("prints nothing for a comment-only or blank line", []() {
             // A lone comment was wrapped as an expression: on BEAM it ate the
             // wrapper's closing line ("unexpected token: end"), and the

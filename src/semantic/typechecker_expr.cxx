@@ -4139,6 +4139,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (candidates.empty()) {
                         candidates = importedCandidateSignatures(node.name);
                     }
+                    // Or one a `using` brings in from a module compiled apart
+                    // (`~matches?` under `using Regex`), which a bare call of
+                    // the name reaches too; it went untyped.
+                    if (candidates.empty()) {
+                        for (const auto* function : usingImportedMethods(node.name, false)) {
+                            candidates.push_back(function->signature);
+                        }
+                    }
                     if (candidates.empty() && m_importedInterfaces && !node.name.empty() &&
                         std::islower(static_cast<unsigned char>(node.name.front())) &&
                         !lookupVar(node.name) && !bareNameDeclared(node.name)) {
