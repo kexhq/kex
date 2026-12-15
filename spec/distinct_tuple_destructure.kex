@@ -1,0 +1,17 @@
+# A distinct type over a tuple comes apart as that tuple: `x`, `y`, `ox` and
+# `oy` are Integers. They were left unknown, and `(ox - x).abs` failed to
+# type-check, though both backends ran it (kexhq/kex#1136).
+distinct type Position = (Integer, Integer)
+
+make Position do
+  let distanceTo(other: This) -> Integer do
+    let (x, y) = this
+    let (ox, oy) = other
+    (ox - x).abs + (oy - y).abs
+  end
+end
+
+main do
+  let hero = (2, 3).as(Position)
+  IO.printLine(hero.distanceTo((7, 1).as(Position)))
+end
