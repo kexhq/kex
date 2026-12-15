@@ -1092,6 +1092,18 @@ auto applicationOf(const TypePtr& type) -> std::optional<Application> {
     return std::nullopt;
 }
 
+auto passedTypeName(const TypePtr& type) -> std::string {
+    if (const auto* named = std::get_if<NamedType>(&type->kind)) {
+        return named->name;
+    }
+    if (const auto application = applicationOf(type)) {
+        if (const auto* head = std::get_if<NamedType>(&application->head->kind)) {
+            return head->name;
+        }
+    }
+    return typeToString(type);
+}
+
 } // namespace kex::semantic
 
 namespace kex::semantic {

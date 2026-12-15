@@ -761,8 +761,7 @@ auto Lowering::typeArgumentExpr(const semantic::TypeArgument& argument) -> ExprP
     if (!argument.type) {
         return lit(LitKind::Atom, "undefined");
     }
-    const auto* named = std::get_if<semantic::NamedType>(&argument.type->kind);
-    return lit(LitKind::Atom, named ? named->name : semantic::typeToString(argument.type));
+    return lit(LitKind::Atom, semantic::passedTypeName(argument.type));
 }
 
 } // namespace kex::ir

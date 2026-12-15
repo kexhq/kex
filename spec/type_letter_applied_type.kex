@@ -1,0 +1,12 @@
+# A type letter bound to an applied type passes its constructor, as
+# `List.identity` names it: `T.identity` with `T` a list of Integers is the
+# empty list, and with `T` a Map the empty Map. Only a named type got
+# through; a list one reached the backends as the text `[Integer]`.
+let concatAll(T is Monoid => items: [T]) -> T = items.reduce(T.identity) { |acc, x| acc.combine(x) }
+
+main do
+  IO.printLine(concatAll([1, 2, 3]))
+  IO.printLine(concatAll(["a", "b"]))
+  IO.inspect(concatAll([[1], [2, 3]]))
+  IO.inspect(concatAll([{"a": 1}, {"b": 2}]))
+end

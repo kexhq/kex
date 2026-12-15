@@ -7915,9 +7915,7 @@ auto Evaluator::typeArgumentValue(const semantic::TypeArgument& argument) -> Val
     if (!argument.type) {
         return nullptr;
     }
-    const auto* named = std::get_if<semantic::NamedType>(&argument.type->kind);
-    const auto name = named ? named->name : semantic::typeToString(argument.type);
-    return m_env->get(name);
+    return m_env->get(semantic::passedTypeName(argument.type));
 }
 
 } // namespace kex::interpreter
