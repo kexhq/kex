@@ -23,3 +23,56 @@ module Net.Socket
 # headed +module Net.Socket+: tcp.kex, udp.kex, unix.kex and tls.kex, with
 # the +Net.Socket.Mock+ stand-ins in mock.kex. Every backend loads them with
 # this file, so +using Net.Socket+ brings in all of them.
+
+# What the transports share: TCP and UDP read a +"host:port"+ address the
+# same way, and TCP and Unix connections send and read text the same way.
+# Each passes its +NetOperation+ for the errors to name.
+private do
+  # Splits a +"host:port"+ address and checks both parts.
+  #
+  # An IPv6 literal is written in brackets, as in a URL (+"[::1]:8080"+), and
+  # the brackets are dropped from the host. Without brackets the port is
+  # whatever follows the last colon, so +"::1:8080"+ still means +::1+.
+  let splitHostPort(address: String, operation: Net.NetOperation) -> Result<(String, Net.Port), NetError> do
+    let malformed = NetError { kind: Net.Parse, operation: operation, message: "expected host:port, got \"${address}\"" }
+    let (host, portText) = if address.startsWith?("[")
+      match address.indexOf("]:") do
+        Just(close) => (address.take(close).drop(1), address.drop(close + 2))
+        None => return Error(malformed)
+      end
+    else
+      let parts = address.split(":")
+      return Error(malformed) if parts.count < 2
+      (parts.take(parts.count - 1).join(":"), parts.last.or(""))
+    end
+    return Error(malformed) if host.empty?
+    let badPort = NetError { kind: Net.Parse, operation: operation, message: "bad port in \"${address}\"" }
+    return Error(badPort) if portText.empty? || !portText.all?(~digit?)
+    match Integer.parse(portText) do
+      Ok(n) => Net.Port.from(n).map { |port| (host, port) }
+      Error(_) => Error(badPort)
+    end
+  end
+
+  # +content+ as the bytes +write+ and +print+ send.
+  let textBytes(content: Showable) -> Binary = content.showValue.to(Binary).or(Binary.empty)
+
+  # +content+ and a newline, as the bytes +writeLine+ and +printLine+ send.
+  let lineBytes(content: Showable) -> Binary = "${content.showValue}\n".to(Binary).or(Binary.empty)
+
+  # A line +receiveLine+ answered, as +readLine+ returns it: without its line
+  # ending (+\n+ or +\r\n+), +None+ once the stream has ended, and a +Parse+
+  # error for bytes that are not UTF-8.
+  let receivedLine(received: Result<Binary, NetError>, operation: Net.NetOperation) -> Result<String?, NetError> do
+    match received do
+      Ok(bytes) => match bytes.to(String) do
+        Just(text) => do
+          let t = text.endsWith?("\n") then text.take(text.count - 1) else text
+          Ok(Just(t.endsWith?("\r") then t.take(t.count - 1) else t))
+        end
+        None => Error(NetError { kind: Net.Parse, operation: operation, message: "received line is not valid UTF-8" })
+      end
+      Error(e) => e.kind == Net.Closed then Ok(None) else Error(e)
+    end
+  end
+end

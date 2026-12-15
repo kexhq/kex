@@ -43,6 +43,29 @@ foul tcpReceiveLine -> Result<Void, NetError> do
   Ok(())
 end
 
+# A line longer than the limit readLine is given is a Limit error; given room
+# enough, the same line reads.
+foul tcpLineLimit -> Result<Void, NetError> do
+  let listener = TCP.bind("127.0.0.1:0").try
+  let port = listener.localAddress.try.port.string
+  let server = Task.start do
+    2.times do
+      let peer = listener.accept.try
+      peer.put("0123456789\n".to(Binary).try)
+      peer.close
+    end
+  end
+  let tight = TCP.connect("127.0.0.1:${port}").try
+  IO.inspect(tight.readLine(4).mapError(&.kind))
+  tight.close
+  let roomy = TCP.connect("127.0.0.1:${port}").try
+  IO.inspect(roomy.readLine(64))
+  roomy.close
+  server.await
+  listener.close
+  Ok(())
+end
+
 foul unixLines -> Result<Void, NetError> do
   let path = "/tmp/kex-last-line-spec.sock"
   FS.File.delete(path)
@@ -67,5 +90,6 @@ end
 main do
   tcpLines.try
   tcpReceiveLine.try
+  tcpLineLimit.try
   unixLines.try
 end
