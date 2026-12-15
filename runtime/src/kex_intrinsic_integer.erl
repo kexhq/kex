@@ -6,6 +6,9 @@
 
 %% Mathematical modulo: the result has the divisor's sign, matching the Kex
 %% interpreter rather than Erlang's dividend-signed rem/2.
+%% A zero divisor is the fault `%` raises, named as the walker names it rather
+%% than as `badarith`; the call the program wrote gives it its place.
+modulo(A, 0) when is_integer(A) -> erlang:error(<<"runtime error: modulo by zero">>);
 modulo(A, B) when is_integer(A), is_integer(B) -> ((A rem B) + B) rem B;
 %% `modulo` belongs to `make Integer`, so a non-integer receiver reaches here
 %% only because the call had a single owner and needed no dispatcher. Report it
