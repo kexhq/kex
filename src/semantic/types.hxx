@@ -274,6 +274,11 @@ struct Application {
     std::vector<TypePtr> args;
 };
 auto applicationOf(const TypePtr& type) -> std::optional<Application>;
+// The name a type is passed by, to a function that takes its bounded types
+// (`T.identity` with `T` bound): its own, or for a constructor applied to
+// arguments its constructor's, as `List.identity` names it (`List` for
+// `[Integer]`, `Map` for `{String: Integer}`).
+auto passedTypeName(const TypePtr& type) -> std::string;
 // `head` applied to `args`: a constructor's holes filled (`Result<_, E>`), or
 // its arguments given, as the type that names (`[X]` for `List`). A head that
 // is still a variable stays a TypeApp.
