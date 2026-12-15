@@ -1134,9 +1134,7 @@ auto lowerProgram(
                                     // used to drop it entirely.
                                     auto savedSubst = L.subst;
                                     L.subst.clear();
-                                    for (const auto& e : (*ub)->body) {
-                                        usingBodySteps.push_back(L.lower(e));
-                                    }
+                                    usingBodySteps.push_back(L.lowerBody((*ub)->body));
                                     L.subst = std::move(savedSubst);
                                     continue;
                                 } else if (
@@ -1199,9 +1197,7 @@ auto lowerProgram(
                     // elaboration phase. BEAM used to drop it entirely.
                     auto savedSubst = L.subst;
                     L.subst.clear();
-                    for (const auto& e : node->body) {
-                        usingBodySteps.push_back(L.lower(e));
-                    }
+                    usingBodySteps.push_back(L.lowerBody(node->body));
                     L.subst = std::move(savedSubst);
                 } else {
                     throw LowerError(
