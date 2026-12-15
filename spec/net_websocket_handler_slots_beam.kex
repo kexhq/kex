@@ -13,13 +13,13 @@ using Net.Socket
 
 foul echoUntilClosed(socket: Connection) -> Void do
   match socket.receiveMessage do
-    Ok(Text(text)) => echoAndContinue(socket, text)
+    Ok(TextMessage(text)) => echoAndContinue(socket, text)
     _ => Void
   end
 end
 
 foul echoAndContinue(socket: Connection, text: String) -> Void do
-  socket.send(Text(text)).try
+  socket.send(TextMessage(text)).try
   echoUntilClosed(socket)
 rescue return Void
 end
@@ -39,9 +39,9 @@ rescue return []
 end
 
 foul echoed?(socket: Connection, text: String) -> Bool do
-  socket.send(Text(text)).try
+  socket.send(TextMessage(text)).try
   match socket.receiveMessage.try do
-    Text(reply) => reply == text
+    TextMessage(reply) => reply == text
     _ => false
   end
 rescue return false

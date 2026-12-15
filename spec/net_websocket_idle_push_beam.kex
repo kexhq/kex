@@ -26,7 +26,7 @@ serving Registry do
   slot socketCount -> Integer = @sockets.length
 
   foul async slot pingAll do
-    @sockets.each { |socket| socket.send(Text("ping")).try }
+    @sockets.each { |socket| socket.send(TextMessage("ping")).try }
   end
 end
 
@@ -68,7 +68,7 @@ main do
   registry.pingAll
 
   match socket.receiveMessage.try do
-    Text(text) => assert(text == "ping", "the registry's push should reach the idle client")
+    TextMessage(text) => assert(text == "ping", "the registry's push should reach the idle client")
     other => assert(false, "expected the pushed ping, got ${other}")
   end
 

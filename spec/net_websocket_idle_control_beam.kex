@@ -26,7 +26,7 @@ foul skipHeaders(connection: TCP.TCPConnection) -> Void do
 end
 
 foul describe(result: Result<Message, NetError>) -> String = match result do
-  Ok(Text(text)) => "Text(${text})"
+  Ok(TextMessage(text)) => "TextMessage(${text})"
   Ok(CloseMessage(code, reason)) => "CloseMessage(${code}, \"${reason}\")"
   Ok(_) => "another message"
   Error(error) => "${error.kind}"
@@ -37,7 +37,7 @@ foul busyThenReceive(socket: Connection) -> Void do
   Task.sleep(700.millisecond)
   IO.printLine("first receive: ${describe(socket.receiveMessage)}")
   IO.printLine("second receive: ${describe(socket.receiveMessage)}")
-  let sent = match socket.send(Text("late")) do
+  let sent = match socket.send(TextMessage("late")) do
     Ok(_) => "sent"
     Error(error) => "${error.kind}"
   end
@@ -93,8 +93,8 @@ main do
   raw.close
 
   let client = WebSocket.connect("ws://${server.localAddress}/twice").try
-  client.send(Text("a")).try
-  client.send(Text("b")).try
+  client.send(TextMessage("a")).try
+  client.send(TextMessage("b")).try
   Task.sleep(500.millisecond)
   client.close
 
