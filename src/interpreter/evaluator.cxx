@@ -569,8 +569,11 @@ auto Evaluator::ensureModuleLoaded(
     // A part of a module split over a directory (`Time.Clock` in
     // time/clock.kex, headed `module Time`) loads with that module, as
     // `using Time` would: on its own, its calls into the rest of `Time` find
-    // nothing.
-    if (!throughEnclosing) {
+    // nothing. So does a module nested in such a part, found through it
+    // (`Net.Socket.TCP.Endpoint` in net/socket/tcp.kex, headed `module
+    // Net.Socket`): its functions call the `private do` helpers of the other
+    // files of `Net.Socket`.
+    {
         const auto owner = module::partOwner(canonicalName, resolved->path);
         if (!owner.empty() && !m_loadingModules.contains(owner) && !loaded(owner)) {
             ensureModuleLoaded(owner, loc, "");
