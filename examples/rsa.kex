@@ -55,14 +55,17 @@ module RSA do
   end
 
   # Anyone with the public key can lock a message...
-  let encrypt(m: Integer, key: PublicKey) -> Integer = modPow(m, key.exponent, key.modulus)
+  let encrypt(m: Integer, key: PublicKey) -> Integer
+    = modPow(m, key.exponent, key.modulus)
 
   # ...only the private key unlocks it.
-  let decrypt(c: Integer, key: PrivateKey) -> Integer = modPow(c, key.exponent, key.modulus)
+  let decrypt(c: Integer, key: PrivateKey) -> Integer
+    = modPow(c, key.exponent, key.modulus)
 
   # Signing runs the same arithmetic the other way round: only the private
   # key can produce the signature, anyone can check it with the public key.
-  let sign(m: Integer, key: PrivateKey) -> Integer = modPow(m, key.exponent, key.modulus)
+  let sign(m: Integer, key: PrivateKey) -> Integer
+    = modPow(m, key.exponent, key.modulus)
 
   let verify?(m: Integer, signature: Integer, key: PublicKey) -> Bool do
     modPow(signature, key.exponent, key.modulus) == m
