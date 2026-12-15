@@ -135,6 +135,11 @@ auto Evaluator::registerNumberBuiltins() -> void {
             }
             return integerResult(result);
         }
+        // A zero divisor fails, as `%` does and as BEAM's `rem` does, rather
+        // than answering 0: the two backends disagreed (metamorphic fuzzing).
+        if (b && *b == 0) {
+            throw ProgramError("modulo by zero");
+        }
         return Value::integer(0);
     });
 

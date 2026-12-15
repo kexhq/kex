@@ -1,0 +1,7 @@
+# Integer.modulo by zero is a runtime error on both backends, as +%+ is. The
+# walker once answered 0, where BEAM failed (metamorphic fuzzing found it).
+# The divisor is computed, so no warning comes before the error.
+main do
+  let n = Integer.parse("0").or(1)
+  IO.printLine(7.modulo(n))
+end
