@@ -903,6 +903,9 @@ foul runPackage(extra: [String], interpret?: Bool,
     Ok(value) => value
   end
   let package: ManifestPackage = member.memberManifest
+  if package.entrypoint == ""
+    return Tey.Commands.fail("${package.name} has several targets: mark the one `tey run` runs with default: true")
+  end
   # On the BEAM, what runs is what `tey build` put in `ebin/`, built again
   # first only when something it was built from has changed since: the
   # program that ships, not a fresh compile of it on every run.

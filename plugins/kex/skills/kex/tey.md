@@ -49,15 +49,14 @@ package "shop" do
   description("A Kex package")
   kex(">= 0.3.0")
 
-  entrypoint("src/main.kex")
-
-  target("shop", entrypoint: "src/main.kex")
+  target("shop", entrypoint: "src/main.kex", default: true)
 end
 ```
 
 - `kex(">= 0.3.0")` is the compiler version the package needs.
-- `entrypoint` is what `tey run` runs; a library has none.
-- `target("shop", ...)` names a program `tey build` produces in `ebin/`.
+- `target("shop", entrypoint: ...)` names a program `tey build` produces in
+  `ebin/` and the file it starts from. `tey run` runs the one marked
+  `default: true`, or the only one. A library has no target.
 - `command(...)` adds a command of your own; see below.
 
 ## The package's own commands
