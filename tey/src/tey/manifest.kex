@@ -183,10 +183,6 @@ let read(text: String) -> ManifestPackage or! String do
         kexRequirement = Tey.Manifest.argument(arguments).or(kexRequirement)
       elif declaration == "otp"
         otpRequirement = Tey.Manifest.argument(arguments).or(otpRequirement)
-      elif declaration == "entrypoint"
-        let path = Tey.Manifest.argument(arguments).or("src/main.kex")
-        failures.push!("entrypoint(...) moved onto the target: target(\"${name}\", entrypoint: \"${path}\", default: true)")
-        ()
       elif declaration == "sources"
         # Named one by one: a folder is a source folder because the package
         # says so, not because it happens to sit at the top.
