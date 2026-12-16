@@ -10404,11 +10404,23 @@ auto TypeChecker::checkCallCore(
         // Only a fully known type fills them, and a known answer stands:
         // `optionalByte.or(0)` stays a Byte, the literal is no reason to
         // widen it, and a block's own result does not settle the type it is
-        // checked against.
+        // checked against. A written `Any` is known too, not a hole:
+        // `json["name"].or("?")` on a `Map<String, Any>` stays an Any, as
+        // the map may hold anything there.
+        const auto hasHole = [&](const TypePtr& type) {
+            return anyType(
+                resolvedThroughout(type),
+                [](const TypePtr& part) {
+                    const auto* unknown = std::get_if<UnknownType>(&part->kind);
+                    return std::holds_alternative<TypeVar>(part->kind) ||
+                           (unknown && !unknown->written);
+                },
+                NullType::Unknown);
+        };
         const auto bindLetter = [&](int id, const TypePtr& actual) {
             auto type = resolve(actual);
             auto [entry, inserted] = genericSubst.try_emplace(id, type);
-            if (!inserted && containsUnsolved(resolvedThroughout(entry->second)) &&
+            if (!inserted && hasHole(entry->second) &&
                 !containsUnsolved(resolvedThroughout(type)) &&
                 typesEqual(resolve(joinBranchType(entry->second, type)), type)) {
                 entry->second = std::move(type);
