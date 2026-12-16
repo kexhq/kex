@@ -1,0 +1,8 @@
+spec/error_later_argument_fills_letter.kex:9:39: [KEXET-0491]: Error, `upperCase` expects argument 1 to be Char, but got Integer
+
+upperCase : Char -> Char
+
+upperCase : String -> String
+  |
+9 |   IO.printLine(inc(None, 1).map { |n| n.upperCase })
+  |                                       ^ this has type Integer

@@ -10398,18 +10398,46 @@ auto TypeChecker::checkCallCore(
         // must return Regex; leaking the table placeholder made a following
         // overloaded call silently select a same-arity target for any type.
         std::unordered_map<int, TypePtr> genericSubst;
+        // A letter met again in a later argument has the holes the first one
+        // left filled by it: `wrapBy(None, 1)` is an `Integer?`, and
+        // `inc(Error("x"), 1)` a `Result<Integer, String>` (kexhq/kex#1165).
+        // Only a fully known type fills them, and a known answer stands:
+        // `optionalByte.or(0)` stays a Byte, the literal is no reason to
+        // widen it, and a block's own result does not settle the type it is
+        // checked against. A written `Any` is known too, not a hole:
+        // `json["name"].or("?")` on a `Map<String, Any>` stays an Any, as
+        // the map may hold anything there.
+        const auto hasHole = [&](const TypePtr& type) {
+            return anyType(
+                resolvedThroughout(type),
+                [](const TypePtr& part) {
+                    const auto* unknown = std::get_if<UnknownType>(&part->kind);
+                    return std::holds_alternative<TypeVar>(part->kind) ||
+                           (unknown && !unknown->written);
+                },
+                NullType::Unknown);
+        };
+        const auto bindLetter = [&](int id, const TypePtr& actual) {
+            auto type = resolve(actual);
+            auto [entry, inserted] = genericSubst.try_emplace(id, type);
+            if (!inserted && hasHole(entry->second) &&
+                !containsUnsolved(resolvedThroughout(type)) &&
+                typesEqual(resolve(joinBranchType(entry->second, type)), type)) {
+                entry->second = std::move(type);
+            }
+        };
         std::function<void(const TypePtr&, const TypePtr&)> bindGenerics =
             [&](const TypePtr& pattern, const TypePtr& actual) {
                 if (!pattern || !actual) {
                     return;
                 }
                 if (auto* tv = std::get_if<TypeVar>(&pattern->kind); tv && isGenericLetter(*tv)) {
-                    genericSubst.try_emplace(tv->id, resolve(actual));
+                    bindLetter(tv->id, actual);
                     return;
                 }
                 if (auto* constrained = std::get_if<ConstrainedType>(&pattern->kind);
                     constrained && constrained->genericId < 0) {
-                    genericSubst.try_emplace(constrained->genericId, resolve(actual));
+                    bindLetter(constrained->genericId, actual);
                     return;
                 }
                 // `F<A>` against `Box<Integer>` binds F to the constructor `Box`
