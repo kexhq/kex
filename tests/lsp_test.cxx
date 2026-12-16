@@ -393,6 +393,20 @@ int main() {
                 "the binding took FS.Directory.list's documentation: " + list);
         });
 
+        it("hovers a branch as the type its conditional came to, not its holes", []() {
+            // `Ok(n / 2)` alone is `Result<Integer, T>` and `None` is `T?`:
+            // the other branch, or the declared result, fills the letter
+            // (kexhq/kex#1166).
+            const std::string text =
+                "let checkedHalf(n: Integer) -> Result<Integer, String> = "
+                "n.even? then Ok(n / 2) else Error(\"odd\")\n"
+                "let picked(n: Integer) = n.even? then Just(n / 2) else None\n";
+            const auto ok = askAt("file:///tmp/kex-lsp-branch-holes.kex", text, "hover", 0, 71);
+            assertTrue(ok.find("Result<Integer, String>") != std::string::npos, ok);
+            const auto none = askAt("file:///tmp/kex-lsp-branch-holes.kex", text, "hover", 1, 56);
+            assertTrue(none.find("Integer?") != std::string::npos, none);
+        });
+
         it("navigates from a record pattern and a constructor to the checker's declaration", []() {
             // Two modules declare `Point` and `Shade`. Inside B, the pattern
             // `Point { x }` and the constructor `Tint(3)` are B's.

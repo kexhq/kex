@@ -3268,6 +3268,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     return Type::list(Type::unknown());
                 }
                 TypePtr elemType = Type::unknown();
+                const int firstOwnVar = m_nextTypeVar;
                 std::vector<std::pair<const ast::Expr*, TypePtr>> written;
                 for (const auto& elem : node.elements) {
                     if (elem) {
@@ -3275,6 +3276,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         written.emplace_back(elem.get(), type);
                         elemType = joinElementType(elemType, type);
                     }
+                }
+                for (const auto& [element, type] : written) {
+                    fillBranchHoles(type, elemType, firstOwnVar);
                 }
                 // An element of a distinct type held as a trait it implements
                 // itself (`[Labeled]` holding a `BookId`): what dispatches on it
@@ -3437,6 +3441,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 const auto valueOf = [&](const std::vector<ast::ExprPtr>& body) {
                     return !body.empty() && body.back() ? body.back()->location : expr.location;
                 };
+                // Variables made from here on are the branches' own (fillBranchHoles).
+                const int firstOwnVar = m_nextTypeVar;
                 std::vector<Branch> branches;
                 branches.push_back(
                     {branchBodyType(node.thenBody, !node.letPattern), valueOf(node.thenBody)});
@@ -3462,10 +3468,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (!node.elseBody) {
                     return Type::voidType();
                 }
-                return joinBranches(branches, branchCheckTarget(expected));
+                return joinBranches(branches, branchCheckTarget(expected), firstOwnVar);
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 const auto expected = std::exchange(m_branchExpectation, nullptr);
                 TypePtr subjectType = node.subject ? inferExpr(*node.subject) : Type::unknown();
+                // Variables made from here on are the branches' own (fillBranchHoles).
+                const int firstOwnVar = m_nextTypeVar;
                 std::vector<Branch> arms;
                 // A later arm's variable takes only what the earlier unguarded
                 // arms left: after `Request { path } => …`, `text` on a
@@ -3538,7 +3546,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     !checkTypePatternCoverage(node, subjectType, expr.location)) {
                     checkPatternMatrix(node, subjectType, expr.location);
                 }
-                return joinBranches(arms, branchCheckTarget(expected));
+                return joinBranches(arms, branchCheckTarget(expected), firstOwnVar);
             } else if constexpr (std::is_same_v<T, ast::ReceiveExpr>) {
                 TypePtr resultType = Type::unknown();
                 for (const auto& clause : node.clauses) {
@@ -4026,6 +4034,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (node.condition) {
                     checkCondition(*node.condition, diag::Code::ThenElseConditionNotBool);
                 }
+                // Variables made from here on are the branches' own (fillBranchHoles).
+                const int firstOwnVar = m_nextTypeVar;
                 std::vector<Branch> branches;
                 if (node.thenExpr) {
                     branches.push_back(
@@ -4035,7 +4045,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     branches.push_back(
                         {inferExpr(*node.elseExpr), node.elseExpr->location, node.elseExpr.get()});
                 }
-                return joinBranches(branches, branchCheckTarget(expected));
+                return joinBranches(branches, branchCheckTarget(expected), firstOwnVar);
             } else if constexpr (std::is_same_v<T, ast::ShorthandLambda>) {
                 return inferExpr(*node.lambda);
             } else if constexpr (std::is_same_v<T, ast::CurryPlaceholder>) {
@@ -12821,8 +12831,8 @@ auto TypeChecker::branchCheckTarget(const TypePtr& expected) const -> TypePtr {
     return expected;
 }
 
-auto TypeChecker::joinBranches(const std::vector<Branch>& branches, const TypePtr& expected)
-    -> TypePtr {
+auto TypeChecker::joinBranches(
+    const std::vector<Branch>& branches, const TypePtr& expected, int firstOwnVar) -> TypePtr {
     if (expected) {
         for (const auto& branch : branches) {
             const auto type = resolve(branch.type);
@@ -12834,6 +12844,8 @@ auto TypeChecker::joinBranches(const std::vector<Branch>& branches, const TypePt
             if (!argMatchesParam(type, expected) &&
                 !(branch.value && literalCoercesTo(*branch.value, expected))) {
                 typeMismatch(branch.location, expected, type);
+            } else {
+                fillBranchHoles(type, expected, firstOwnVar);
             }
         }
         return expected;
@@ -12845,7 +12857,35 @@ auto TypeChecker::joinBranches(const std::vector<Branch>& branches, const TypePt
     if (!branches.empty()) {
         reportIndistinguishable(joined, branches.front().location);
     }
+    for (const auto& branch : branches) {
+        fillBranchHoles(branch.type, joined, firstOwnVar);
+    }
     return joined;
+}
+
+auto TypeChecker::fillBranchHoles(const TypePtr& branch, const TypePtr& result, int firstOwnVar)
+    -> void {
+    const auto type = resolve(branch);
+    if (!result || std::holds_alternative<TypeVar>(type->kind)) {
+        return;
+    }
+    const auto through = resolvedThroughout(type);
+    if (!containsUnsolved(through)) {
+        return;
+    }
+    // A variable from before the branch is someone else's: a callee's letter
+    // reached before its signature was generalized, a parameter still being
+    // inferred. Binding it here would decide that for every other use.
+    const bool borrowed = anyType(
+        through,
+        [&](const TypePtr& part) {
+            const auto* var = std::get_if<TypeVar>(&part->kind);
+            return var && isInferenceVariable(*var) && var->id < firstOwnVar;
+        },
+        NullType::Unknown);
+    if (!borrowed) {
+        unify(type, result, /*bindRight=*/false);
+    }
 }
 
 auto TypeChecker::unionOf(const TypePtr& a, const TypePtr& b) -> TypePtr {
