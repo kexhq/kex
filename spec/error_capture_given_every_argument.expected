@@ -1,0 +1,23 @@
+spec/error_capture_given_every_argument.kex:6:16: [KEXET-0572]: Error, `~String.length` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`
+  |
+6 |   IO.printLine(~String.length("abc"))
+  |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_capture_given_every_argument.kex:7:16: [KEXET-0572]: Error, `~add` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`
+  |
+7 |   IO.printLine(~add(1, 2))
+  |                ^^^^^^^^^^
+spec/error_capture_given_every_argument.kex:8:16: [KEXET-0572]: Error, `~add` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`
+  |
+8 |   IO.printLine(~add(1)(2))
+  |                ^^^^^^^^^^
+spec/error_capture_given_every_argument.kex:9:16: [KEXET-0573]: Error, `~String.split` with 2 argument(s) leaves open one of several forms:
+
+split : String -> String -> Integer -> [String]
+
+split : String -> String -> Bool -> [String]
+
+write a block that calls the one you mean
+  |
+9 |   IO.printLine(~String.split("a b", " "))
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

@@ -218,9 +218,10 @@ let double = ~multiply(2)      # {|b| multiply(2, b)}
 let sub5 = ~(-)(_, 5)                  # {|a| a - 5}
 sub5(20)                               # 15
 
-~(+)(2)(3)                             # 5 — chained, fully applied inline
-~add(3)(4)                             # 7
 ```
+
+A capture is always a function: `~add(3, 4)` and `~add(3)(4)` fill every
+parameter, so they are errors. Write the call, `add(3, 4)`.
 
 `_` can appear multiple times; each one becomes a positional parameter filled left-to-right.
 

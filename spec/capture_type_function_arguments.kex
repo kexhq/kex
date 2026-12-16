@@ -1,15 +1,11 @@
-# A capture through the type a function is of, with arguments written: the
-# first is the receiver. Every parameter filled, it is the call itself
-# (`~String.split("sm")` is `"sm".split`); otherwise a function of the rest.
-# The checker took the first `split` whatever was written, and decided no
-# call for it: the BEAM failed to compile any of these, and the walker ran a
-# partial one without its receiver ("'this' used outside of a make function").
+# A capture through a type, with arguments, is a function of what is left
+# open: of the form taking the fewest more, or of the `_` written.
 main do
-  IO.printLine(~String.split("sm"))
-  IO.printLine(~String.split("a b", " "))
-  IO.printLine(~String.length("abc"))
+  let pieces = ~String.split("a,b;c")
+  IO.printLine(pieces(","))
+  IO.printLine(pieces(";"))
   let byComma = ~String.split(_, ",")
   IO.printLine(byComma("a,b"))
-  let startsAb = ~String.startsWith?("abc")
-  IO.printLine(["ab", "x"].map(startsAb))
+  let abc = ~String.startsWith?("abc")
+  IO.printLine(["ab", "x"].map(abc))
 end

@@ -1085,8 +1085,14 @@ let add(a, b) = a + b
 [1, 2, 3].map(~double)           # { |x| double(x) }  — plain capture
 let inc = ~add(1)                # { |b| add(1, b) }
 [1, 2, 3].map(~add(10))          # [11, 12, 13]
-~add(3)(4)                       # 7 — groups chain
 ```
+
+A capture is always a function. Arguments that fill every parameter leave
+none, so `~add(3, 4)` and `~add(3)(4)` are errors: write the call, `add(3, 4)`.
+Where a function has several forms, the arguments partially apply the form that
+takes the fewest more of them, as a defaulted parameter stays open:
+`~String.split("a b")` is a function of the separator. A `_` gives the shape
+itself: `~String.split(_, ",")` is `split(sep)` with the text left open.
 
 Use `_` as a placeholder to fix a non-leading argument:
 
@@ -1100,7 +1106,7 @@ as a call written the same way would:
 ```kex
 let s = "hello"
 ["he", "lo"].map(~s.startsWith?) # ~startsWith?(s): { |p| s.startsWith?(p) }
-~s.contains?("ell")              # true: every argument given, so the call itself
+["el", "x"].map(~s.contains?)    # [true, false]
 ```
 
 Every binary operator can be captured with `~(op)` — `~(+)`, `~(-)`, `~(*)`,

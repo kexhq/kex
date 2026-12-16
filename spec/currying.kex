@@ -43,10 +43,6 @@ main do
   let product = [1, 2, 3, 4, 5].reduce(1, ~(*))
   IO.printLine(product)
 
-  # chained — fully applied inline
-  IO.printLine(~(+)(2)(3))
-  IO.printLine(~add(3)(4))
-
   # strings
   let hello = ~greet("Hello")
   IO.printLine(hello("Alice"))
@@ -64,7 +60,6 @@ main do
 
   # `!` is the unary capture — `-` in this position stays binary subtraction
   IO.printLine([true, false].map(~(!)))
-  IO.printLine(~(!)(false))
 
   # module-qualified capture
   IO.printLine(["x", "y"].map(~String.upperCase))
@@ -73,7 +68,6 @@ main do
   # nested submodules, bare and partially applied
   IO.printLine(["hi"].map(~Outer.Inner.Deep.shout))
   IO.printLine([1, 2].map(~Outer.Inner.Deep.add(10)))
-  IO.printLine(~Outer.Inner.Deep.add(3)(4))
 
   # named-arg call through a bare `~name` capture must match by NAME, not by
   # the call site's written order (kexhq/kex#309)

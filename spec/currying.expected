@@ -6,8 +6,6 @@
 5
 15
 120
-5
-7
 Hello, Alice!
 Hello, Bob!
 [2, 4]
@@ -17,13 +15,11 @@ Hello, Bob!
 true
 true
 [false, true]
-true
 ["X", "Y"]
 a
 b
 ["HI"]
 [11, 12]
-7
 HI Ada!
 hi Bea
 hi

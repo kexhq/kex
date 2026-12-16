@@ -12,8 +12,6 @@ main do
   IO.printLine(starts("he"))
   IO.printLine(["he", "lo"].map(~startsWith?(s)))
   IO.printLine(["he", "lo"].map(~s.startsWith?))
-  IO.printLine(~startsWith?(s, "x"))
-  IO.printLine(~s.startsWith?("h"))
   IO.printLine(["a", "b"].map(~padLeft(_, 3)))
   let user = User { name: "ada" }
   IO.printLine(["a", "b"].map(~user.name.startsWith?))
