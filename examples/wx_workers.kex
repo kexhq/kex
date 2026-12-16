@@ -2,18 +2,18 @@
 #
 # Four worker processes hunt for primes, each in its own slice of the
 # numbers. The window shows each one's progress, and every row has a button
-# that kills its worker mid-count. Nothing here polls and there are no
-# callbacks: wx delivers every click and the close button as an ordinary
-# message to the process that asked for it, so the one `receive` in
-# `eventLoop` takes button clicks, progress reports from the workers and
-# `:DOWN` notices from their monitors, in whatever order they arrive.
+# that kills its worker mid-count.
+#
+# The window is a `serving`: every row, button and log line belongs to one
+# server, and everything that happens to it arrives as one of its slots. A
+# click is a slot, because each button's wx callback does nothing but send
+# one (`self.kill(lane)`). A worker's progress is a slot the worker sends. A
+# worker ending is a slot its watch sends, and the process count refreshes
+# on a slot the server sends itself a second later. There is no event loop
+# to write and no message tuples to take apart.
 #
 # `BEAM.wxFrame.new(...)` is the Erlang call `wxFrame:new(...)`: any BEAM
-# module is reachable this way (see erlang_interop.kex). A wx event is the
-# Erlang record `#wx{id, obj, userData, event}`, which is a plain tuple, so
-# a tuple pattern takes it apart:
-#
-#   (:wx, buttonId, _, _, (:wxCommand, :command_button_clicked, _, _, _))
+# module is reachable this way (see erlang_interop.kex).
 #
 # Needs Erlang built with wx (Homebrew's is). Close the window to quit.
 #
@@ -35,32 +35,27 @@ let workerCount = 4
 let sliceSize   = 3_000_000
 let chunkSize   = 30_000
 
-# Button ids: one range per kind of button, so the id alone says which row
-# and which action a click was for.
-let startAllId = 10
-let killBaseId = 100
-
-# What a worker tells the window. The window's own process receives these
-# alongside the raw wx tuples.
-type WorkerReport = Progress(Integer, Integer, Integer)   # lane, percent, primes so far
-                  | Finished(Integer, Integer)            # lane, primes found
-
 # One row of the window: the wx widgets that show it, and the worker that
 # is running for it, if one is.
 record Lane do
   gauge  : Any
   status : Any
+  kill   : Any                                # its Kill button
   worker : Process<Any>? = None
 end
 
-record Ui do
-  frame : Any
-  log   : Any
-  lanes : [Lane]
+# The window, as a server's state.
+record PrimeHunters do
+  env      : Any                              # wx's environment, from the process that started wx
+  frame    : Any
+  startAll : Any                              # the Start all button
+  log      : Any
+  lanes    : [Lane]
 end
 
 # ---------------------------------------------------------------------------
-# The workers: plain Kex, nothing here knows about wx.
+# The workers: plain Kex, nothing here knows about wx. They report by
+# sending the window its own slots.
 # ---------------------------------------------------------------------------
 
 let prime?(n: Integer) -> Bool do
@@ -70,33 +65,22 @@ end
 
 let countPrimes(first: Integer, last: Integer) -> Integer = (first..last).count(&.prime?)
 
-foul hunt(window: Process<WorkerReport>, lane: Integer, from: Integer, done: Integer, found: Integer) do
+foul hunt(window: Server<PrimeHunters>, lane: Integer, from: Integer, done: Integer, found: Integer) do
   if done >= sliceSize
-    window.send(Finished(lane, found))
+    window.finished(lane, found)
   else
     let chunkFrom = from + done
     let total = found + countPrimes(chunkFrom, chunkFrom + chunkSize - 1)
     let advanced = done + chunkSize
-    window.send(Progress(lane, advanced * 100 / sliceSize, total))
+    window.progress(lane, advanced * 100 / sliceSize, total)
     hunt(window, lane, from, advanced, total)
   end
 end
 
-foul startWorker(window: Process<WorkerReport>, lane: Integer) -> Process<Any> do
-  let worker = spawn do hunt(window, lane, lane * sliceSize, 0, 0) end
-  worker.monitor
-  worker
-end
-
 # ---------------------------------------------------------------------------
-# Building the window.
+# Building the window. wx's widgets belong to the process that started wx,
+# here `main`'s; the server borrows them through `env`.
 # ---------------------------------------------------------------------------
-
-foul button(parent: Any, id: Integer, label: String) -> Any do
-  let made = BEAM.wxButton.new(parent, id, [(:label, label)])
-  BEAM.wxButton.connect(made, :command_button_clicked)
-  made
-end
 
 foul addTo(sizer: Any, widget: Any, proportion: Integer, flags: Integer) do
   BEAM.wxSizer.add(sizer, widget, [(:proportion, proportion), (:flag, flags), (:border, 6)])
@@ -107,7 +91,7 @@ foul buildRow(panel: Any, column: Any, lane: Integer) -> Lane do
   let label = BEAM.wxStaticText.new(panel, wxIdAny, "Worker ${lane + 1}")
   let gauge = BEAM.wxGauge.new(panel, wxIdAny, 100, [(:size, (220, 20))])
   let status = BEAM.wxStaticText.new(panel, wxIdAny, "idle", [(:size, (160, -1))])
-  let kill = button(panel, killBaseId + lane, "Kill")
+  let kill = BEAM.wxButton.new(panel, wxIdAny, [(:label, "Kill")])
 
   addTo(row, label, 0, wxAll + wxAlignCenterV)
   addTo(row, gauge, 1, wxAll + wxAlignCenterV)
@@ -115,18 +99,18 @@ foul buildRow(panel: Any, column: Any, lane: Integer) -> Lane do
   addTo(row, kill, 0, wxAll)
   addTo(column, row, 0, wxExpand)
 
-  Lane { gauge: gauge, status: status }
+  Lane { gauge: gauge, status: status, kill: kill }
 end
 
-foul buildUi -> Ui do
-  let wx = BEAM.wx.new()
+foul buildWindow(wx: Any) -> PrimeHunters do
   let frame = BEAM.wxFrame.new(wx, wxIdAny, "Kex on the BEAM: prime hunters", [(:size, (640, 460))])
   let panel = BEAM.wxPanel.new(frame)
   let column = BEAM.wxBoxSizer.new(wxVertical)
 
-  let intro = "Each row is its own BEAM process. Kill one and the window hears about it from a monitor."
+  let intro = "Each row is its own BEAM process. Kill one and the window hears about it from a watch."
   addTo(column, BEAM.wxStaticText.new(panel, wxIdAny, intro), 0, wxAll)
-  addTo(column, button(panel, startAllId, "Start all"), 0, wxAll)
+  let startAll = BEAM.wxButton.new(panel, wxIdAny, [(:label, "Start all")])
+  addTo(column, startAll, 0, wxAll)
 
   let lanes = (0..workerCount - 1).map { |lane| buildRow(panel, column, lane) }
 
@@ -135,112 +119,115 @@ foul buildUi -> Ui do
 
   BEAM.wxPanel.setSizer(panel, column)
   BEAM.wxFrame.createStatusBar(frame)
-  BEAM.wxFrame.connect(frame, :close_window)
-  BEAM.wxFrame.show(frame)
 
-  Ui { frame: frame, log: log, lanes: lanes }
+  PrimeHunters { env: BEAM.wx.get_env(), frame: frame, startAll: startAll, log: log, lanes: lanes }
+end
+
+# wx calls `handler` with the event and the widget, from a process of its
+# own; every handler here just sends the server one of its slots.
+foul onEvent(widget: Any, kind: Atom, handler: (Any, Any) -> Void) do
+  BEAM.wxEvtHandler.connect(widget, kind, [(:callback, handler)])
+end
+
+# The lanes, with `worker` as the one running for `lane`.
+let assign(lanes: [Lane], lane: Integer, worker: Process<Any>?) -> [Lane] do
+  lanes.mapIndexed { |row, i| i == lane then Lane { ...row, worker: worker } else row }
 end
 
 # ---------------------------------------------------------------------------
-# Updating it.
+# Showing things: functions of the window's state.
 # ---------------------------------------------------------------------------
 
-foul say(ui: Ui, line: String) do
-  BEAM.wxTextCtrl.appendText(ui.log, line + "\n")
-end
-
-foul showLane(ui: Ui, lane: Integer, percent: Integer, text: String) do
-  if let Just(row) = ui.lanes.at(lane)
-    BEAM.wxGauge.setValue(row.gauge, percent)
-    BEAM.wxStaticText.setLabel(row.status, text)
+make PrimeHunters do
+  foul say(line: String) do
+    BEAM.wxTextCtrl.appendText(@log, line + "\n")
   end
-end
 
-foul showProcessCount(ui: Ui) do
-  let count: Integer = BEAM.erlang.system_info(:process_count)
-  BEAM.wxFrame.setStatusText(ui.frame, "BEAM processes alive: ${count}")
-end
-
-let withWorker(ui: Ui, lane: Integer, worker: Process<Any>?) -> Ui do
-  let lanes = ui.lanes.mapIndexed { |row, i| i == lane then Lane { ...row, worker: worker } else row }
-  Ui { ...ui, lanes: lanes }
-end
-
-let workerOf(ui: Ui, lane: Integer) -> Process<Any>? = ui.lanes.at(lane).into(&.worker)
-
-let laneOf(ui: Ui, pid: Process<Any>) -> Integer? = ui.lanes.findIndex { |row| row.worker == Just(pid) }
-
-foul startAll(ui: Ui, window: Process<WorkerReport>) -> Ui do
-  (0..workerCount - 1).reduce(ui) do |current, lane|
-    if workerOf(current, lane).set?           # already running
-      current
-    else
-      showLane(current, lane, 0, "starting")
-      withWorker(current, lane, Just(startWorker(window, lane)))
+  foul show(lane: Integer, percent: Integer, text: String) do
+    if let Just(row) = @lanes.at(lane)
+      BEAM.wxGauge.setValue(row.gauge, percent)
+      BEAM.wxStaticText.setLabel(row.status, text)
     end
   end
+
+  let worker(lane: Integer) -> Process<Any>? = @lanes.at(lane).into(&.worker)
 end
 
-foul kill(ui: Ui, lane: Integer) do
-  match workerOf(ui, lane) do
-    Just(worker) => Process.exit(worker, :kill)
-    None         => say(ui, "Worker ${lane + 1} is not running.")
+# ---------------------------------------------------------------------------
+# The window's server.
+# ---------------------------------------------------------------------------
+
+serving PrimeHunters do
+  foul starting do
+    BEAM.wx.set_env(@env)
+    onEvent(@frame, :close_window) { |_, _| self.close }
+    onEvent(@startAll, :command_button_clicked) { |_, _| self.startWorkers }
+    @lanes.eachIndexed do |row, lane|
+      onEvent(row.kill, :command_button_clicked) { |_, _| self.kill(lane) }
+    end
+    BEAM.wxFrame.show(@frame)
+    this.say("Press Start all. Workers report back by sending the window its slots.")
+    self.refresh
   end
-end
 
-foul clicked(ui: Ui, window: Process<WorkerReport>, id: Integer) -> Ui do
-  if id == startAllId
-    say(ui, "Starting workers.")
-    startAll(ui, window)
-  else
-    kill(ui, id - killBaseId)
-    ui
-  end
-end
-
-# The one place everything arrives. Each clause returns, and recursion
-# carries the new state forward: the loop itself has no mutable state.
-foul eventLoop(ui: Ui, window: Process<WorkerReport>) do
-  showProcessCount(ui)
-  receive do
-    (:wx, _, _, _, (:wxClose, :close_window)) => do
-      ui.lanes.filterMap(&.worker).each { |worker| Process.exit(worker, :kill) }
-      BEAM.wxFrame.destroy(ui.frame)
-      BEAM.wx.destroy()
-    end
-
-    (:wx, id, _, _, (:wxCommand, :command_button_clicked, _, _, _)) =>
-      eventLoop(clicked(ui, window, id), window)
-
-    Progress(lane, percent, found) => do
-      showLane(ui, lane, percent, "${percent}%, ${found} primes")
-      eventLoop(ui, window)
-    end
-
-    Finished(lane, found) => do
-      say(ui, "Worker ${lane + 1} found ${found} primes.")
-      eventLoop(ui, window)
-    end
-
-    (:DOWN, _, :process, pid, reason) => do
-      match laneOf(ui, pid) do
-        Just(lane) => do
-          if reason != :normal
-            showLane(ui, lane, 0, "killed")
-            say(ui, "Worker ${lane + 1} went down: ${reason}.")
-          end
-          eventLoop(withWorker(ui, lane, None), window)
-        end
-        None => eventLoop(ui, window)
+  foul async slot startWorkers do
+    this.say("Starting workers.")
+    new.lanes = (0..workerCount - 1).reduce(@lanes) do |lanes, lane|
+      if this.worker(lane).set?                # already running
+        lanes
+      else
+        this.show(lane, 0, "starting")
+        let worker = spawn do hunt(self, lane, lane * sliceSize, 0, 0) end
+        self.watch(worker, ~ended(lane))
+        assign(lanes, lane, Just(worker))
       end
     end
-  after timeout: 1000
-    eventLoop(ui, window)                      # refresh the process count
+  end
+
+  foul async slot kill(lane: Integer) do
+    match this.worker(lane) do
+      Just(worker) => Process.exit(worker, :kill)
+      None         => this.say("Worker ${lane + 1} is not running.")
+    end
+  end
+
+  foul async slot progress(lane: Integer, percent: Integer, found: Integer) do
+    this.show(lane, percent, "${percent}%, ${found} primes")
+  end
+
+  foul async slot finished(lane: Integer, found: Integer) do
+    this.say("Worker ${lane + 1} found ${found} primes.")
+    new.lanes = assign(@lanes, lane, None)
+  end
+
+  # A worker that finished has already left its lane; one still in it was
+  # killed.
+  foul async slot ended(lane: Integer) do
+    if this.worker(lane).set?
+      this.show(lane, 0, "killed")
+      this.say("Worker ${lane + 1} was killed.")
+      new.lanes = assign(@lanes, lane, None)
+    end
+  end
+
+  foul async slot refresh do
+    let count: Integer = BEAM.erlang.system_info(:process_count)
+    BEAM.wxFrame.setStatusText(@frame, "BEAM processes alive: ${count}")
+    self.after(1.second).refresh
+  end
+
+  foul async slot close -> Async do
+    @lanes.filterMap(&.worker).each { |worker| Process.exit(worker, :kill) }
+    BEAM.wxFrame.destroy(@frame)
+    Done
   end
 end
 
 main do
-  let ui = buildUi()
-  say(ui, "Press Start all. Workers report back as plain messages.")
-  eventLoop(ui, Process.self)
+  let wx = BEAM.wx.new()
+  let window = Process.spawn(buildWindow(wx))
+  window.monitor
+  receive do
+    (:DOWN, _, _, _, _) => BEAM.wx.destroy()
+  end
 end

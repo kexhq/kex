@@ -4,12 +4,12 @@
 # with the mouse to spin it (let go mid-drag and it keeps the momentum), and
 # scroll to zoom. Close the window to quit.
 #
-# There is no render callback. A separate process is the frame clock: it
-# sends `Tick` sixty times a second to the window's process, and the same
-# `receive` that takes those ticks takes the mouse and window events wx
-# delivers as messages. Each frame is a pure step from one `View` to the
-# next, then a draw: the geometry is plain data, and the only calls with
-# effects are the `BEAM.gl.*` ones that send it to the GPU.
+# The window is a `serving`. There is no render callback: the server sends
+# itself a `tick` slot sixty times a second, and every wx mouse callback
+# just sends it another slot (`press`, `drag`, `release`, `zoomBy`). Each
+# tick is a pure step from one `View` to the next, then a draw: the geometry
+# is plain data, and the only calls with effects are the `BEAM.gl.*` ones
+# that send it to the GPU.
 #
 # The biscuits are the Kex logos, loaded with wx's image reader and handed
 # to OpenGL as textures. Their transparent pixels are cut away by the alpha
@@ -95,8 +95,6 @@ record Gl do
   wordmark : Texture
 end
 
-type FrameClock = | Tick
-
 # ---------------------------------------------------------------------------
 # Geometry: plain data, made once.
 # ---------------------------------------------------------------------------
@@ -135,7 +133,8 @@ end
 
 # The cube follows the pointer while the button is down, and remembers how
 # fast it was moving, so letting go throws it.
-let dragTo(view: View, x: Integer, y: Integer) -> View do
+let dragTo(view: View, to: (Integer, Integer)) -> View do
+  let (x, y) = to
   match view.dragFrom do
     Just((fromX, fromY)) => do
       let dx = (x - fromX).to(Float).or(0.0) * 0.5
@@ -298,11 +297,10 @@ foul draw(gl: Gl, view: View) do
 end
 
 # ---------------------------------------------------------------------------
-# The window, the frame clock and the event loop.
+# The window, and the server that runs it.
 # ---------------------------------------------------------------------------
 
-foul openWindow -> Gl do
-  let wx = BEAM.wx.new()
+foul openWindow(wx: Any) -> Gl do
   let window = BEAM.wxFrame.new(wx, wxIdAny, "Kex + OpenGL: drag to spin, scroll to zoom", [(:size, (640, 480))])
   let attributes = [wxGlRgba, wxGlDoubleBuffer, wxGlDepthSize, 24, 0]
   let canvas = BEAM.wxGLCanvas.new(window, [(:attribList, attributes)])
@@ -315,9 +313,6 @@ foul openWindow -> Gl do
   BEAM.gl.enable(glAlphaTest)
   BEAM.gl.alphaFunc(glGreater, 0.5)            # see-through pixels are not drawn at all
 
-  BEAM.wxFrame.connect(window, :close_window)
-  [:left_down, :left_up, :motion, :mousewheel].each { |event| BEAM.wxGLCanvas.connect(canvas, event) }
-
   Gl {
     canvas: canvas,
     context: context,
@@ -327,41 +322,71 @@ foul openWindow -> Gl do
   }
 end
 
-# The frame clock is a process of its own: it has nothing to do but wait
-# and send.
-foul tick(window: Process<FrameClock>) do
-  receive do
-  after timeout: frameMillis
-    window.send(Tick)
-    tick(window)
-  end
+# wx calls `handler` with the event and the widget, from a process of its
+# own; every handler here just sends the server one of its slots.
+foul onEvent(widget: Any, kind: Atom, handler: (Any, Any) -> Void) do
+  BEAM.wxEvtHandler.connect(widget, kind, [(:callback, handler)])
 end
 
-foul eventLoop(gl: Gl, view: View, clock: Process<Any>) do
-  receive do
-    Tick => do
-      let stepped = advance(view)
-      draw(gl, stepped)
-      eventLoop(gl, stepped, clock)
-    end
+# A wx mouse event is the Erlang record `#wxMouse{}` inside `#wx{}`, plain
+# tuples: where the pointer is, and how far the wheel turned.
+let pointer(event: Any) -> (Integer, Integer) = match event do
+  (:wx, _, _, _, (:wxMouse, _, x, y, _, _, _, _, _, _, _, _, _, _)) => (x, y)
+  _ => (0, 0)
+end
 
-    (:wx, _, _, _, (:wxMouse, :left_down, x, y, _, _, _, _, _, _, _, _, _, _)) =>
-      eventLoop(gl, View { ...view, dragFrom: Just((x, y)) }, clock)
+let wheel(event: Any) -> Integer = match event do
+  (:wx, _, _, _, (:wxMouse, _, _, _, _, _, _, _, _, _, _, turned, _, _)) => turned
+  _ => 0
+end
 
-    (:wx, _, _, _, (:wxMouse, :left_up, _, _, _, _, _, _, _, _, _, _, _, _)) =>
-      eventLoop(gl, View { ...view, dragFrom: None }, clock)
+# The window's state: what to draw with, and the view it shows now. Every
+# slot steps the view; only `tick` draws.
+record Spinner do
+  env  : Any                                   # wx's environment, from the process that started wx
+  gl   : Gl
+  view : View = View {}
+end
 
-    (:wx, _, _, _, (:wxMouse, :motion, x, y, _, _, _, _, _, _, _, _, _, _)) =>
-      eventLoop(gl, dragTo(view, x, y), clock)
+serving Spinner do
+  foul starting do
+    BEAM.wx.set_env(@env)
+    let canvas = @gl.canvas
+    onEvent(@gl.window, :close_window) { |_, _| self.close }
+    onEvent(canvas, :left_down) { |event, _| self.press(pointer(event)) }
+    onEvent(canvas, :left_up) { |_, _| self.release }
+    onEvent(canvas, :motion) { |event, _| self.drag(pointer(event)) }
+    onEvent(canvas, :mousewheel) { |event, _| self.zoomBy(wheel(event)) }
+    self.tick
+  end
 
-    (:wx, _, _, _, (:wxMouse, :mousewheel, _, _, _, _, _, _, _, _, _, wheel, _, _)) =>
-      eventLoop(gl, zoom(view, wheel), clock)
+  # The frame clock: each frame asks for the next one.
+  foul async slot tick do
+    let stepped = advance(@view)
+    draw(@gl, stepped)
+    new.view = stepped
+    self.after(frameMillis).tick
+  end
 
-    (:wx, _, _, _, (:wxClose, :close_window)) => do
-      Process.exit(clock, :kill)
-      BEAM.wxFrame.destroy(gl.window)
-      BEAM.wx.destroy()
-    end
+  async slot press(at: (Integer, Integer)) do
+    new.view = View { ...@view, dragFrom: Just(at) }
+  end
+
+  async slot release do
+    new.view = View { ...@view, dragFrom: None }
+  end
+
+  async slot drag(to: (Integer, Integer)) do
+    new.view = dragTo(@view, to)
+  end
+
+  async slot zoomBy(steps: Integer) do
+    new.view = zoom(@view, steps)
+  end
+
+  foul async slot close -> Async do
+    BEAM.wxFrame.destroy(@gl.window)
+    Done
   end
 end
 
@@ -370,8 +395,10 @@ main do
     die("${path} not found: run this example from the repository root") if !FS.File.exists?(path)
   end
 
-  let gl = openWindow()
-  let window = Process.self
-  let clock = spawn do tick(window) end
-  eventLoop(gl, View {}, clock)
+  let wx = BEAM.wx.new()
+  let spinner = Process.spawn(Spinner { env: BEAM.wx.get_env(), gl: openWindow(wx) })
+  spinner.monitor
+  receive do
+    (:DOWN, _, _, _, _) => BEAM.wx.destroy()
+  end
 end
