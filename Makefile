@@ -665,6 +665,8 @@ check-examples: build
 #   # kex: interpreter-only  the walker only
 #   # kex: runs-forever      a server or clock: passes if still running after
 #                            RUN_FOREVER_SECONDS (needs `timeout`)
+#   # kex: needs-display     opens a window: type-checked by check-examples,
+#                            never run here (CI has no display)
 #   # kex: allow-mocks       uses Mock.* outside a spec
 #   # kex: args 1 2 3        the program's arguments
 RUN_EXAMPLE_TIMEOUT ?= 60
@@ -680,6 +682,7 @@ run-examples run-examples-beam: build
 	@failed=0; passed=0; skipped=0; \
 	for f in $$(find examples -name '*.kex' ! -name '*.spec.kex' | sort); do \
 		if grep -q "# kex: $(BACKEND_SKIP)" "$$f"; then skipped=$$((skipped + 1)); continue; fi; \
+		if grep -q "# kex: needs-display" "$$f"; then skipped=$$((skipped + 1)); continue; fi; \
 		flags="$(BACKEND_FLAGS) --no-colors"; \
 		if grep -q "# kex: allow-mocks" "$$f"; then flags="$$flags --allow-mocks"; fi; \
 		args=$$(sed -n 's/^# kex: args //p' "$$f" | head -1); \

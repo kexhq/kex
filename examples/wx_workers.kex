@@ -1,0 +1,246 @@
+# A desktop window driving BEAM processes, through Erlang's `wx` bindings.
+#
+# Four worker processes hunt for primes, each in its own slice of the
+# numbers. The window shows each one's progress, and every row has a button
+# that kills its worker mid-count. Nothing here polls and there are no
+# callbacks: wx delivers every click and the close button as an ordinary
+# message to the process that asked for it, so the one `receive` in
+# `eventLoop` takes button clicks, progress reports from the workers and
+# `:DOWN` notices from their monitors, in whatever order they arrive.
+#
+# `BEAM.wxFrame.new(...)` is the Erlang call `wxFrame:new(...)`: any BEAM
+# module is reachable this way (see erlang_interop.kex). A wx event is the
+# Erlang record `#wx{id, obj, userData, event}`, which is a plain tuple, so
+# a tuple pattern takes it apart:
+#
+#   (:wx, buttonId, _, _, (:wxCommand, :command_button_clicked, _, _, _))
+#
+# Needs Erlang built with wx (Homebrew's is). Close the window to quit.
+#
+# kex: run-beam
+# kex: needs-display
+
+# wx's constants are Erlang macros in wx.hrl, not functions, so they are
+# written out here.
+let wxIdAny        = -1
+let wxHorizontal   = 4
+let wxVertical     = 8
+let wxAll          = 240                      # wxLEFT bor wxRIGHT bor wxUP bor wxDOWN
+let wxExpand       = 8192
+let wxAlignCenterV = 2048
+let wxTeMultiline  = 32
+let wxTeReadonly   = 16
+
+let workerCount = 4
+let sliceSize   = 3_000_000
+let chunkSize   = 30_000
+
+# Button ids: one range per kind of button, so the id alone says which row
+# and which action a click was for.
+let startAllId = 10
+let killBaseId = 100
+
+# What a worker tells the window. The window's own process receives these
+# alongside the raw wx tuples.
+type WorkerReport = Progress(Integer, Integer, Integer)   # lane, percent, primes so far
+                  | Finished(Integer, Integer)            # lane, primes found
+
+# One row of the window: the wx widgets that show it, and the worker that
+# is running for it, if one is.
+record Lane do
+  gauge  : Any
+  status : Any
+  worker : Process<Any>? = None
+end
+
+record Ui do
+  frame : Any
+  log   : Any
+  lanes : [Lane]
+end
+
+# ---------------------------------------------------------------------------
+# The workers: plain Kex, nothing here knows about wx.
+# ---------------------------------------------------------------------------
+
+let prime?(n: Integer) -> Bool do
+  return n == 2 || n == 3 if n < 4 || n % 2 == 0
+  (3..n.sqrt.floor).by(2).all? { |d| n % d != 0 }
+end
+
+let countPrimes(first: Integer, last: Integer) -> Integer = (first..last).count(&.prime?)
+
+foul hunt(window: Process<WorkerReport>, lane: Integer, from: Integer, done: Integer, found: Integer) do
+  if done >= sliceSize
+    window.send(Finished(lane, found))
+  else
+    let chunkFrom = from + done
+    let total = found + countPrimes(chunkFrom, chunkFrom + chunkSize - 1)
+    let advanced = done + chunkSize
+    window.send(Progress(lane, advanced * 100 / sliceSize, total))
+    hunt(window, lane, from, advanced, total)
+  end
+end
+
+foul startWorker(window: Process<WorkerReport>, lane: Integer) -> Process<Any> do
+  let worker = spawn do hunt(window, lane, lane * sliceSize, 0, 0) end
+  worker.monitor
+  worker
+end
+
+# ---------------------------------------------------------------------------
+# Building the window.
+# ---------------------------------------------------------------------------
+
+foul button(parent: Any, id: Integer, label: String) -> Any do
+  let made = BEAM.wxButton.new(parent, id, [(:label, label)])
+  BEAM.wxButton.connect(made, :command_button_clicked)
+  made
+end
+
+foul addTo(sizer: Any, widget: Any, proportion: Integer, flags: Integer) do
+  BEAM.wxSizer.add(sizer, widget, [(:proportion, proportion), (:flag, flags), (:border, 6)])
+end
+
+foul buildRow(panel: Any, column: Any, lane: Integer) -> Lane do
+  let row = BEAM.wxBoxSizer.new(wxHorizontal)
+  let label = BEAM.wxStaticText.new(panel, wxIdAny, "Worker ${lane + 1}")
+  let gauge = BEAM.wxGauge.new(panel, wxIdAny, 100, [(:size, (220, 20))])
+  let status = BEAM.wxStaticText.new(panel, wxIdAny, "idle", [(:size, (160, -1))])
+  let kill = button(panel, killBaseId + lane, "Kill")
+
+  addTo(row, label, 0, wxAll + wxAlignCenterV)
+  addTo(row, gauge, 1, wxAll + wxAlignCenterV)
+  addTo(row, status, 0, wxAll + wxAlignCenterV)
+  addTo(row, kill, 0, wxAll)
+  addTo(column, row, 0, wxExpand)
+
+  Lane { gauge: gauge, status: status }
+end
+
+foul buildUi -> Ui do
+  let wx = BEAM.wx.new()
+  let frame = BEAM.wxFrame.new(wx, wxIdAny, "Kex on the BEAM: prime hunters", [(:size, (640, 460))])
+  let panel = BEAM.wxPanel.new(frame)
+  let column = BEAM.wxBoxSizer.new(wxVertical)
+
+  let intro = "Each row is its own BEAM process. Kill one and the window hears about it from a monitor."
+  addTo(column, BEAM.wxStaticText.new(panel, wxIdAny, intro), 0, wxAll)
+  addTo(column, button(panel, startAllId, "Start all"), 0, wxAll)
+
+  let lanes = (0..workerCount - 1).map { |lane| buildRow(panel, column, lane) }
+
+  let log = BEAM.wxTextCtrl.new(panel, wxIdAny, [(:style, wxTeMultiline + wxTeReadonly)])
+  addTo(column, log, 1, wxAll + wxExpand)
+
+  BEAM.wxPanel.setSizer(panel, column)
+  BEAM.wxFrame.createStatusBar(frame)
+  BEAM.wxFrame.connect(frame, :close_window)
+  BEAM.wxFrame.show(frame)
+
+  Ui { frame: frame, log: log, lanes: lanes }
+end
+
+# ---------------------------------------------------------------------------
+# Updating it.
+# ---------------------------------------------------------------------------
+
+foul say(ui: Ui, line: String) do
+  BEAM.wxTextCtrl.appendText(ui.log, line + "\n")
+end
+
+foul showLane(ui: Ui, lane: Integer, percent: Integer, text: String) do
+  if let Just(row) = ui.lanes.at(lane)
+    BEAM.wxGauge.setValue(row.gauge, percent)
+    BEAM.wxStaticText.setLabel(row.status, text)
+  end
+end
+
+foul showProcessCount(ui: Ui) do
+  let count: Integer = BEAM.erlang.system_info(:process_count)
+  BEAM.wxFrame.setStatusText(ui.frame, "BEAM processes alive: ${count}")
+end
+
+let withWorker(ui: Ui, lane: Integer, worker: Process<Any>?) -> Ui do
+  let lanes = ui.lanes.mapIndexed { |row, i| i == lane then Lane { ...row, worker: worker } else row }
+  Ui { ...ui, lanes: lanes }
+end
+
+let workerOf(ui: Ui, lane: Integer) -> Process<Any>? = ui.lanes.at(lane).into(&.worker)
+
+let laneOf(ui: Ui, pid: Process<Any>) -> Integer? = ui.lanes.findIndex { |row| row.worker == Just(pid) }
+
+foul startAll(ui: Ui, window: Process<WorkerReport>) -> Ui do
+  (0..workerCount - 1).reduce(ui) do |current, lane|
+    if workerOf(current, lane).set?           # already running
+      current
+    else
+      showLane(current, lane, 0, "starting")
+      withWorker(current, lane, Just(startWorker(window, lane)))
+    end
+  end
+end
+
+foul kill(ui: Ui, lane: Integer) do
+  match workerOf(ui, lane) do
+    Just(worker) => Process.exit(worker, :kill)
+    None         => say(ui, "Worker ${lane + 1} is not running.")
+  end
+end
+
+foul clicked(ui: Ui, window: Process<WorkerReport>, id: Integer) -> Ui do
+  if id == startAllId
+    say(ui, "Starting workers.")
+    startAll(ui, window)
+  else
+    kill(ui, id - killBaseId)
+    ui
+  end
+end
+
+# The one place everything arrives. Each clause returns, and recursion
+# carries the new state forward: the loop itself has no mutable state.
+foul eventLoop(ui: Ui, window: Process<WorkerReport>) do
+  showProcessCount(ui)
+  receive do
+    (:wx, _, _, _, (:wxClose, :close_window)) => do
+      ui.lanes.filterMap(&.worker).each { |worker| Process.exit(worker, :kill) }
+      BEAM.wxFrame.destroy(ui.frame)
+      BEAM.wx.destroy()
+    end
+
+    (:wx, id, _, _, (:wxCommand, :command_button_clicked, _, _, _)) =>
+      eventLoop(clicked(ui, window, id), window)
+
+    Progress(lane, percent, found) => do
+      showLane(ui, lane, percent, "${percent}%, ${found} primes")
+      eventLoop(ui, window)
+    end
+
+    Finished(lane, found) => do
+      say(ui, "Worker ${lane + 1} found ${found} primes.")
+      eventLoop(ui, window)
+    end
+
+    (:DOWN, _, :process, pid, reason) => do
+      match laneOf(ui, pid) do
+        Just(lane) => do
+          if reason != :normal
+            showLane(ui, lane, 0, "killed")
+            say(ui, "Worker ${lane + 1} went down: ${reason}.")
+          end
+          eventLoop(withWorker(ui, lane, None), window)
+        end
+        None => eventLoop(ui, window)
+      end
+    end
+  after timeout: 1000
+    eventLoop(ui, window)                      # refresh the process count
+  end
+end
+
+main do
+  let ui = buildUi()
+  say(ui, "Press Start all. Workers report back as plain messages.")
+  eventLoop(ui, Process.self)
+end
