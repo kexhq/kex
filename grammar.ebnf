@@ -527,13 +527,17 @@ shorthand_lambda
 
 (* `~f` captures a named function; every trailing (args) group partially
    applies it, so `~f` alone is just f. `_` fixes a non-leading argument.
-   The name may be module-qualified to any depth: `~Math.Vec2.add`. *)
+   The name may be module-qualified to any depth: `~Math.Vec2.add`.
+   Written after a value, the function takes that value as its first
+   argument: `~s.startsWith?` is `~startsWith?(s)`, `~user.name.size` is
+   `~size(user.name)`. *)
 curry_expr
   = TILDE curry_target { LPAREN curry_args RPAREN }
   ;
 
 curry_target
   = LOWER_IDENT                                   (* ~function *)
+  | LOWER_IDENT { DOT LOWER_IDENT } DOT LOWER_IDENT  (* ~value.function *)
   | UPPER_IDENT { DOT UPPER_IDENT } DOT LOWER_IDENT  (* ~Mod.Sub.function *)
   | LPAREN operator RPAREN                        (* ~(+), ~(<=), ~(&&) *)
   | LPAREN BANG RPAREN                            (* ~(!) — the unary one *)

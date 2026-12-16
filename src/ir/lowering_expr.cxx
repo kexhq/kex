@@ -1472,6 +1472,48 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
          (externalModules && externalModules->exportToBeamFn.count(qualKey) &&
           externalModules->nameToAtom.count(owningModule)));
 
+    // `~startsWith?(prefix)`: a function of a receiver, whose arity is not
+    // known here, with arguments written. The checker decided the call it
+    // stands for, the first argument its receiver
+    // (`__capture.startsWith?(__capture1)`): each name stands for its
+    // position, a written argument bound to it, and the fun takes a `_` and
+    // every position after the written ones. Without this, `(prefix)` counted
+    // as a whole call of a local `startsWith?`.
+    if (!n.isOperator && !n.argGroups.empty() && arity < 0 && !qualifiedKnown &&
+        !subst.count(n.name)) {
+        if (const auto* decidedCall = hir->captureCallOf(e)) {
+            const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+            auto saved = subst;
+            Lambda lam;
+            std::size_t position = 0;
+            const auto bind = [&](const ast::Expr& name) {
+                const auto& bound = std::get<ast::Identifier>(name.kind).name;
+                const bool given = position < slots.size() && !slots[position].open;
+                const auto param = fresh(given ? "Cb" : "Sx");
+                subst[bound] = param;
+                if (given) {
+                    binds.push_back({param, std::move(slots[position].val)});
+                } else {
+                    lam.params.push_back(param);
+                }
+                ++position;
+            };
+            bind(*decided.receiver);
+            for (const auto& argument : decided.args) {
+                bind(*argument);
+            }
+            auto body = lowerMethodCall(decided);
+            subst = std::move(saved);
+            if (lam.params.empty()) {
+                return wrapLets(binds, std::move(body));
+            }
+            lam.body = std::move(body);
+            auto fun = std::make_unique<Expr>();
+            fun->node = std::move(lam);
+            return wrapLets(binds, std::move(fun));
+        }
+    }
+
     // A bare reference whose arity isn't known here: an unqualified
     // builtin/module-local/local binding, or a qualified name belonging to
     // a prelude module, which is an intrinsic rather than a BEAM module.

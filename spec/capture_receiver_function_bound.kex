@@ -1,0 +1,20 @@
+# A capture fixing the receiver of a function of `String`, written either way:
+# `~startsWith?(s)` or `~s.startsWith?`. The BEAM took `(s)` for a whole call
+# of a local `startsWith?` and failed to compile, and `~s.startsWith?` was a
+# capture of `s` itself.
+record User do
+  name : String
+end
+
+main do
+  let s = "hello"
+  let starts = ~startsWith?(s)
+  IO.printLine(starts("he"))
+  IO.printLine(["he", "lo"].map(~startsWith?(s)))
+  IO.printLine(["he", "lo"].map(~s.startsWith?))
+  IO.printLine(~startsWith?(s, "x"))
+  IO.printLine(~s.startsWith?("h"))
+  IO.printLine(["a", "b"].map(~padLeft(_, 3)))
+  let user = User { name: "ada" }
+  IO.printLine(["a", "b"].map(~user.name.startsWith?))
+end

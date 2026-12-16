@@ -132,7 +132,8 @@ end
 - **A long parameter list** breaks after `(`, one parameter per line, with
   `) -> RetType do` on a line of its own.
 - **Functions as values.** `~square` is the function; `~add(10)` fixes its
-  first argument. A bare name is always a call: `five` calls a function with
+  first argument, and so does a value written before the name:
+  `~s.startsWith?` is `~startsWith?(s)`. A bare name is always a call: `five` calls a function with
   no parameters, and `greet` one whose parameters all have defaults. A bare
   `square` (one that needs a value) is an error, so pass `~square`
   (`~Math.sqrt` for a module's); `{ |n| n + 1 }` is a lambda;

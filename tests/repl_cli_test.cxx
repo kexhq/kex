@@ -696,6 +696,43 @@ int main() {
             assertEqual(interpreterOutput, std::string("[1, 2]\n"));
             assertEqual(beamOutput, std::string("[1, 2]\n"));
         });
+
+        it("says a stale prebuilt stdlib is stale when a REPL starts", []() {
+            // The REPLs load the prebuilt standard library outside the file
+            // path's handler: one older than its sources crashed them with
+            // "This is a bug in the Kex compiler" instead of saying to rebuild.
+            namespace fs = std::filesystem;
+            char rootTemplate[] = "/tmp/kex_stale_repl_test_XXXXXX";
+            const auto root = fs::path(mkdtemp(rootTemplate));
+            const auto binDir = root / "bin";
+            const auto stdlibDir = root / "share/kex/stdlib";
+            const auto runtimeDir = root / "share/kex/runtime";
+            fs::create_directories(binDir);
+            fs::create_directories(runtimeDir);
+            fs::copy_file(KEX_BINARY_PATH, binDir / "kex");
+            fs::copy("src/stdlib", stdlibDir, fs::copy_options::recursive);
+            const auto buildRuntime = fs::path(KEX_BINARY_PATH).parent_path() / "runtime/beam";
+            for (const auto& artifact : fs::directory_iterator(buildRuntime)) {
+                if (artifact.path().extension() == ".beam") {
+                    fs::copy_file(artifact.path(), runtimeDir / artifact.path().filename());
+                }
+            }
+            // A prelude source edited after the runtime was built from it.
+            std::ofstream(stdlibDir / "list.kex", std::ios::app) << "\n# edited\n";
+
+            const auto kex = "env -u KEX_STDLIB_DIR -u KEX_RUNTIME_DIR " +
+                             (binDir / "kex").string() + " --no-colors";
+            const auto beamRepl = runCommand("echo '1 + 1' | " + kex + " 2>&1");
+            const auto walkerRepl = runCommand("echo '1 + 1' | " + kex + " -i 2>&1");
+            fs::remove_all(root);
+            for (const auto& out : {beamRepl, walkerRepl}) {
+                assertTrue(
+                    out.find("the prebuilt standard library does not match its sources") !=
+                        std::string::npos,
+                    out);
+                assertTrue(out.find("This is a bug") == std::string::npos, out);
+            }
+        });
     });
 
     describe("CLI — method on the wrong receiver", []() {
@@ -808,6 +845,25 @@ int main() {
                 assertTrue(out.find("unimplemented expr node") == std::string::npos, out);
                 assertTrue(out.find("=> \"hela\" : String") != std::string::npos, out);
                 assertTrue(out.find("=> 6 : Int") != std::string::npos, out);
+            }
+        });
+
+        it("calls an opt-in stdlib module's functions on a value bound earlier", []() {
+            // The BEAM REPL merged a standard library module's source into
+            // the session, which gave `Stream` a second type no value of the
+            // prelude's matched: `naturals.take(3)` failed with "undefined
+            // function: take for Stream".
+            const std::string input = "let naturals = Stream.from(0) { |n| n + 1 }\n"
+                                      "naturals.take(3)\n"
+                                      "using Data.Set\n"
+                                      "Set.from([1, 2, 2]).count\n"
+                                      "using Regex\n"
+                                      "\"ab\".matches?(re`a`)\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("rror") == std::string::npos, out);
+                assertTrue(out.find("=> [0, 1, 2]") != std::string::npos, out);
+                assertTrue(out.find("=> 2 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> true : Bool") != std::string::npos, out);
             }
         });
 

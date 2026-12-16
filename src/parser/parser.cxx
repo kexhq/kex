@@ -5124,6 +5124,8 @@ auto Parser::parseCurryExpr() -> ast::ExprPtr {
     std::string name;
     std::string module;
     bool isOperator = false;
+    ast::ExprPtr receiver;
+    std::optional<SourceLocation> nameLocation;
 
     if (check(TokenType::UpperIdent) && peekNext().type == TokenType::Dot) {
         // ~Mod.fn — a module-qualified capture. Nested namespaces (~A.B.fn)
@@ -5162,6 +5164,29 @@ auto Parser::parseCurryExpr() -> ast::ExprPtr {
     } else if (check(TokenType::LowerIdent)) {
         name = advance().value;
         isOperator = false;
+        // `~hello.startsWith?("he")` is `~startsWith?(hello, "he")`: the last
+        // name is the function, and what comes before it its receiver, the
+        // first argument (`~user.name.startsWith?` takes `user.name`).
+        while (check(TokenType::Dot) && peekNext().type == TokenType::LowerIdent) {
+            const auto segmentLocation = currentLocation();
+            advance(); // '.'
+            nameLocation = currentLocation();
+            auto segment = advance().value;
+            if (!receiver) {
+                receiver = std::make_unique<ast::Expr>();
+                receiver->location = loc;
+                receiver->kind = ast::Identifier{std::move(name)};
+            } else {
+                auto access = std::make_unique<ast::Expr>();
+                access->location = segmentLocation;
+                ast::MethodCall call;
+                call.receiver = std::move(receiver);
+                call.method = std::move(name);
+                access->kind = std::move(call);
+                receiver = std::move(access);
+            }
+            name = std::move(segment);
+        }
     } else {
         error(diag::Code::ExpectedFunctionNameOrOperatorAfterTilde);
     }
@@ -5191,8 +5216,15 @@ auto Parser::parseCurryExpr() -> ast::ExprPtr {
     while (check(TokenType::LParen)) {
         argGroups.push_back(parseCurryArgGroup());
     }
+    if (receiver) {
+        if (argGroups.empty()) {
+            argGroups.emplace_back();
+        }
+        argGroups.front().insert(argGroups.front().begin(), std::move(receiver));
+    }
 
-    expr->kind = ast::CurryExpr{name, isOperator, std::move(argGroups), std::move(module)};
+    expr->kind =
+        ast::CurryExpr{name, isOperator, std::move(argGroups), std::move(module), nameLocation};
     return expr;
 }
 

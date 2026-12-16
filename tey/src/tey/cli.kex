@@ -44,7 +44,7 @@ foul parser -> OptionConfig do
     .flag("list", None, "List `tey test` cases as JSON without running any of them")
     .string("only", None, "Run one `tey test` case, or one describe, by name", None, false)
     .flag("interpret", None, "Run `tey run`, `tey test` and package commands on the interpreter, not the BEAM")
-    .command("new", "<name>", "create a Kex package in a new directory") do |options|
+    .command("new", "<name> [<directory>]", "create a Kex package in a new directory") do |options|
       Tey.Cli.newPackage(options)
     end
     # Bare `tey init` names the package after the directory it is standing in;
@@ -79,7 +79,7 @@ foul parser -> OptionConfig do
     .command("list", "", "show locked dependencies and installed programs") do |_|
       Tey.Commands.list
     end
-    .command("run", "[args...]", "run the package entrypoint on the BEAM") do |options|
+    .command("run", "[args...]", "build ebin/ if out of date and run it on the BEAM") do |options|
       Tey.Commands.runPackage(options.arguments,
                               options.flagEnabled?("interpret"),
                               options.value("package", ""))
@@ -469,12 +469,18 @@ private do
   rescue return false
   end
 
+  # One argument is the directory, named after its last component; two are
+  # the package's name and then its directory.
   foul newPackage(options: ParsedOptions) -> Integer do
-    match options.arguments.first do
-      None => Tey.Cli.incomplete("new", "<name>")
-      Just(name) => Tey.Commands.new(name, Tey.Cli.library?(options),
-                                     !options.flagEnabled?("skip-agent"))
+    let (name, directory) = match options.arguments do
+      [] => return Tey.Cli.incomplete("new", "<name>")
+      [directory] => ("", directory)
+      [name, directory] => (name, directory)
+      _ => return Tey.Cli.tooMany("new", "<name> [<directory>]")
     end
+    # Asked only once the arguments are right: it may prompt.
+    Tey.Commands.new(name, directory, Tey.Cli.library?(options),
+                     !options.flagEnabled?("skip-agent"))
   end
 
   foul installCommand(options: ParsedOptions) -> Integer do
@@ -825,6 +831,11 @@ private do
 
   foul incomplete(command: String, missing: String) -> Integer do
     IO.printError("${Console.RED}error:${Console.RESET} `tey ${command}` needs ${missing}")
+    1
+  end
+
+  foul tooMany(command: String, usage: String) -> Integer do
+    IO.printError("${Console.RED}error:${Console.RESET} too many arguments: `tey ${command} ${usage}`")
     1
   end
 

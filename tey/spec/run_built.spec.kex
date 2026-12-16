@@ -1,0 +1,37 @@
+# `tey run` runs what `tey build` put in `ebin/`, building it again first only
+# when something it was built from is newer: it used to compile the
+# entrypoint afresh every time and never run the built program.
+describe("Tey run: whether ebin/ is out of date") do
+  let root = "/tmp/tey_run_built_spec_${DateTime.epochNanos()}"
+  let packageRoot = "${root}/app"
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create(root)
+    Tey.Commands.new("app", packageRoot, false, false)
+  end
+
+  after do
+    FS.Directory.deleteAll(root)
+  end
+
+  it("builds again after a source changes, and not before") do
+    let member = Tey.Workspace.Member {
+      memberRoot: packageRoot,
+      memberManifest: Tey.Manifest.ManifestPackage { name: "app" }
+    }
+    assert(Tey.Commands.buildStale?(member))
+    # Modification times are whole seconds; a time equal to the build's
+    # counts as newer.
+    Task.sleep(1100.millisecond)
+    FS.Directory.create("${packageRoot}/ebin")
+    FS.File.write("${packageRoot}/ebin/kex_main.beam", "built")
+    assert(!Tey.Commands.buildStale?(member))
+    Task.sleep(1100.millisecond)
+    let entry = FS.Directory.list("${packageRoot}/src").or([]).find { |file| file.endsWith?(".kex") }
+    assert(entry.present?)
+    let path = "${packageRoot}/src/${entry.or("")}"
+    FS.File.write(path, FS.File.read(path).or("") + "\n")
+    assert(Tey.Commands.buildStale?(member))
+  end
+end

@@ -10,6 +10,9 @@ Kex toolchain itself. A program of more than a few files should be a package.
 ```text
 tey new shop --app        an application: has an entrypoint, `tey run` works
 tey new textkit --lib     a library: modules for other packages to use
+tey new shop ~/src/shop-main --app
+                          named shop, in that directory (alone, a path names
+                          the package after its last part: `tey new ~/src/shop`)
 tey init                  the same, in the directory you are already in
 ```
 
@@ -46,15 +49,14 @@ package "shop" do
   description("A Kex package")
   kex(">= 0.3.0")
 
-  entrypoint("src/main.kex")
-
-  target("shop", entrypoint: "src/main.kex")
+  target("shop", entrypoint: "src/main.kex", default: true)
 end
 ```
 
 - `kex(">= 0.3.0")` is the compiler version the package needs.
-- `entrypoint` is what `tey run` runs; a library has none.
-- `target("shop", ...)` names a program `tey build` produces in `ebin/`.
+- `target("shop", entrypoint: ...)` names a program `tey build` produces in
+  `ebin/` and the file it starts from. `tey run` runs the one marked
+  `default: true`, or the only one. A library has no target.
 - `command(...)` adds a command of your own; see below.
 
 ## The package's own commands
@@ -152,7 +154,7 @@ not look in directories below it.
 ## Working in a package
 
 ```text
-tey run                   run the entrypoint
+tey run                   build ebin/ if out of date, then run it
 tey run a b               ...with arguments, which arrive in main(args)
 tey test                  run every spec/*.spec.kex
 tey test spec/cart.spec.kex

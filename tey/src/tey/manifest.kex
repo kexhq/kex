@@ -99,6 +99,8 @@ record ManifestPackage do
   # own minimum (see +Tey.Toolchain.runtimeOtpFloor+), since the runtime beams
   # cannot load on an older OTP than the one that compiled them.
   packageOtpRequirement : String = ""
+  # What +tey run+ runs: the entrypoint of the target marked +default: true+,
+  # or of the only target; empty when several targets name no default.
   entrypoint : String = "src/main.kex"
   # The top-level folders that hold the package's modules, when they are not
   # under +src/+. With +sources(["app", "config", "db"])+, +App.Models.User+
@@ -146,10 +148,10 @@ let read(text: String) -> ManifestPackage or! String do
   var license = ""
   var kexRequirement = ">= 0.3.0"
   var otpRequirement = ""
-  var entrypoint = "src/main.kex"
   var sourceFolders: [String] = []
   var dependencies: [Dependency] = []
   var targets: [Target] = []
+  var defaultTargets: [Target] = []
   var commands: [Command] = []
   var toolchain: Toolchain? = None
   var workspace: ManifestWorkspace? = None
@@ -181,8 +183,6 @@ let read(text: String) -> ManifestPackage or! String do
         kexRequirement = Tey.Manifest.argument(arguments).or(kexRequirement)
       elif declaration == "otp"
         otpRequirement = Tey.Manifest.argument(arguments).or(otpRequirement)
-      elif declaration == "entrypoint"
-        entrypoint = Tey.Manifest.argument(arguments).or(entrypoint)
       elif declaration == "sources"
         # Named one by one: a folder is a source folder because the package
         # says so, not because it happens to sit at the top.
@@ -202,11 +202,23 @@ let read(text: String) -> ManifestPackage or! String do
           end
         end
       elif declaration == "target"
-      targets.push!(Target {
-        name: Tey.Manifest.argument(arguments).or("default"),
-        entrypoint: Tey.Manifest.named(named, "entrypoint").or(entrypoint)
-      })
-      ()
+      match Tey.Manifest.validateNamed(named, ["entrypoint", "default"], "target") do
+        Error(error) => do
+          failures.push!(error)
+          ()
+        end
+        Ok(_) => do
+          let target = Target {
+            name: Tey.Manifest.argument(arguments).or("default"),
+            entrypoint: Tey.Manifest.named(named, "entrypoint").or("src/main.kex")
+          }
+          targets.push!(target)
+          if Tey.Manifest.namedBool(named, "default") == Just(true)
+            defaultTargets.push!(target)
+          end
+          ()
+        end
+      end
       elif declaration == "command"
       let commandName = Tey.Manifest.argument(arguments).or("")
       let commandRun = Tey.Manifest.named(named, "run").or("")
@@ -346,6 +358,16 @@ let read(text: String) -> ManifestPackage or! String do
     return Error(failure)
   end
   return Error("package.kex must declare package \"name\"") if name == ""
+  # What +tey run+ runs: the target marked +default: true+, or the only one.
+  # Without targets it is +src/main.kex+ when there is one (a library has none);
+  # among several targets and no default, nothing, which +tey run+ reports.
+  let entrypoint = match (defaultTargets, targets) do
+    ([target], _) => target.entrypoint
+    ([], [target]) => target.entrypoint
+    ([], []) => "src/main.kex"
+    ([], _) => ""
+    _ => return Error("only one target can be default: true")
+  end
   Ok(ManifestPackage { name: name, version: version, description: description, license: license,
                      packageKexRequirement: kexRequirement,
                      packageOtpRequirement: otpRequirement,

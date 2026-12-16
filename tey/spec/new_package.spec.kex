@@ -1,0 +1,38 @@
+# `tey new` takes the directory alone, naming the package after its last
+# component, or a name and then the directory it goes in.
+describe("Tey new: name and directory") do
+  let root = "/tmp/tey_new_package_spec_${DateTime.epochNanos()}"
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create(root)
+  end
+
+  after do
+    FS.Directory.deleteAll(root)
+  end
+
+  it("names the package after the directory it is given alone") do
+    Assert.equal(Tey.Commands.new("", "${root}/shop", false, false), 0)
+    assert(FS.File.read("${root}/shop/package.kex").or("").contains?("\"shop\""))
+  end
+
+  it("puts a named package in the directory given after the name") do
+    Assert.equal(Tey.Commands.new("hello", "${root}/hello-main", false, false), 0)
+    assert(FS.File.read("${root}/hello-main/package.kex").or("").contains?("\"hello\""))
+    assert(!FS.File.file?("${root}/hello/package.kex"))
+  end
+
+  it("names the entrypoint once, and its target runs it") do
+    Tey.Commands.new("hello", "${root}/hello", false, false)
+    let text = FS.File.read("${root}/hello/package.kex").or("")
+    Assert.equal(text.occurrences("src/main.kex"), 1)
+    let package = Tey.Manifest.read(text).try
+    Assert.equal(package.targets.map { |target| (target.name, target.entrypoint) }, [("hello", "src/main.kex")])
+  end
+
+  it("refuses a directory that already holds a package") do
+    Tey.Commands.new("", "${root}/shop", false, false)
+    Assert.equal(Tey.Commands.new("other", "${root}/shop", false, false), 1)
+  end
+end

@@ -400,6 +400,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                     copy.argGroups.push_back(cloneVec(group));
                 }
                 copy.module = node.module;
+                copy.nameLocation = node.nameLocation;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, TryExpr>) {
                 out->kind = TryExpr{clone(node.operand)};

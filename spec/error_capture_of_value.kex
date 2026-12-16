@@ -1,0 +1,8 @@
+# kex: check-only
+# `~` captures a function, and a value bound to the name is none. It checked
+# as Unknown and failed only when it ran.
+main do
+  let hello = "hello"
+  let captured = ~hello
+  IO.printLine(captured)
+end

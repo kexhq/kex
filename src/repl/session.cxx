@@ -41,7 +41,11 @@
 #include "../help/describe.hxx"
 #include "../semantic/completion_at.hxx"
 #include <functional>
+#include "../driver/build_ir.hxx"
 #include "../driver/build_support.hxx"
+#include "../module/resolver.hxx"
+#include "../pass/options.hxx"
+#include <set>
 #include "input.hxx"
 #include "session.hxx"
 
@@ -194,11 +198,18 @@ struct ReplProbe {
 
 // `source` is the session program with the input last in its `main`;
 // `prepare` merges in what the session reads from disk, as an input's check
-// does. Throws on a syntax error in the input.
+// does, and answers what the session checks against. Throws on a syntax
+// error in the input.
+struct ReplCheckContext {
+    const kex::semantic::ImportedInterfaces* interfaces;
+    // The providers lowering would see (`setLinkedModules`), when the session
+    // has its own.
+    std::optional<std::set<std::string>> providers;
+};
 static auto checkReplProbe(
     const std::string& input,
     const std::string& source,
-    const std::function<void(kex::ast::Program&)>& prepare) -> ReplProbe {
+    const std::function<ReplCheckContext(kex::ast::Program&)>& prepare) -> ReplProbe {
     {
         // The input on its own first, so its syntax error is reported as an
         // evaluated line's would be.
@@ -212,8 +223,11 @@ static auto checkReplProbe(
     kex::Parser parser(lexer.tokenizeAll(), "<repl>");
     probe.program = std::make_unique<kex::ast::Program>(parser.parseProgram());
     throwOnParseErrors(parser);
-    prepare(*probe.program);
-    probe.analyzer = std::make_unique<kex::semantic::Analyzer>(&preludeSemanticInterfaces());
+    const auto context = prepare(*probe.program);
+    probe.analyzer = std::make_unique<kex::semantic::Analyzer>(context.interfaces);
+    if (context.providers) {
+        probe.analyzer->setLinkedModules(*context.providers);
+    }
     // The names each expression uses, which tell a binding from a function.
     probe.analyzer->setIndexesNames(true);
     probe.analyzer->analyze(*probe.program);
@@ -319,6 +333,44 @@ private:
     std::vector<std::string> m_replRoots;
     std::vector<std::string> m_replProjectRoots;
     kex::beam::KexiRegistry m_kexiRegistry;
+    // The opt-in standard library modules the session has used, each
+    // compiled apart as a build of a file compiles it, loaded into the VM and
+    // described to the checker by its own interface (`buildStdlibUnits`).
+    std::set<std::string> m_stdlibModules;
+    // Those units as one package, every module of them a provider, as a
+    // build declares its own units: a type's `make` functions reach the
+    // session only through a package that says so.
+    kex::module::PackageMetadata m_stdlibPackage{.id = "kex.repl.stdlib"};
+    // The prelude's interfaces with those units' laid over them, once there
+    // are any.
+    std::optional<kex::semantic::ImportedInterfaces> m_sessionInterfaces;
+    // The providers those units and the prelude offer, which the checker
+    // counts a call's among as lowering will (`setLinkedModules`).
+    std::optional<std::set<std::string>> m_sessionProviders;
+    auto linkSession(kex::semantic::Analyzer& analyzer) const -> void {
+        if (m_sessionProviders) {
+            analyzer.setLinkedModules(*m_sessionProviders);
+        }
+    }
+
+    auto sessionInterfaces() const -> const kex::semantic::ImportedInterfaces* {
+        return m_sessionInterfaces ? &*m_sessionInterfaces : &preludeSemanticInterfaces();
+    }
+    // The providers an input lowers against: the prebuilt prelude's, and the
+    // units loaded into the session.
+    auto sessionExternals() const -> kex::ir::ExternalModules {
+        if (m_stdlibModules.empty()) {
+            return kex::ir::mergeExternalModules(
+                preludeExternalModules(), m_kexiRegistry.buildExternalModules());
+        }
+        return kex::build::unitExternalModules(m_kexiRegistry);
+    }
+    // Compiles the opt-in standard library modules `program` names that the
+    // session has not compiled yet, and loads them.
+    auto buildStdlibUnits(const kex::ast::Program& program) -> void;
+    // Compiles one emitted module in the VM and loads it; false when it did
+    // not build, having said why.
+    auto compileInVm(const kex::ir::EmitResult& module) -> bool;
 
     auto isMutableBind(const std::string& name) const -> bool {
         return std::find(m_mutableBinds.begin(), m_mutableBinds.end(), name) !=
@@ -326,17 +378,18 @@ private:
     }
     // Prepends the loaded files' declarations (and `extra`, a file being
     // `/load`-ed) to a checker program, then the project modules they and the
-    // input use. Installed stdlib modules stay external: their source would
-    // shadow their typed interface (see the expression check in `evaluate`).
+    // input use. Installed stdlib modules stay external: each is compiled
+    // apart and checked against by its interface, as in a build of a file;
+    // their source would shadow that interface.
     auto mergeLoadedForCheck(kex::ast::Program& program, const std::string& extra = {}) -> void {
         auto files = m_loadedBeamFiles;
         if (!extra.empty()) {
             files.push_back(extra);
         }
         prependDeclarationsOf(program, files);
+        buildStdlibUnits(program);
         resolveBeamDeps(
-            program, m_replProjectRoots, &preludeSemanticInterfaces(),
-            sourceModulesNamedBy(program));
+            program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program));
     }
     auto topDefsStr() const -> std::string {
         std::string s;
@@ -449,7 +502,8 @@ auto BeamReplSession::load(const std::string& filePath) -> ReplStep {
         auto checkProgram = checkParser.parseProgram();
         expandReplProgram(checkProgram);
         mergeLoadedForCheck(checkProgram, filePath);
-        kex::semantic::Analyzer checkAnalyzer(&preludeSemanticInterfaces());
+        kex::semantic::Analyzer checkAnalyzer(sessionInterfaces());
+        linkSession(checkAnalyzer);
         if (!checkAnalyzer.analyze(checkProgram)) {
             for (const auto& diagnostic : checkAnalyzer.diagnostics()) {
                 if (diagnostic.level == kex::semantic::Diagnostic::Level::Error) {
@@ -539,7 +593,8 @@ auto BeamReplSession::define(const std::string& source) -> void {
         auto checkProgram = checkParser.parseProgram();
         expandReplProgram(checkProgram);
         mergeLoadedForCheck(checkProgram);
-        kex::semantic::Analyzer checkAnalyzer(&preludeSemanticInterfaces());
+        kex::semantic::Analyzer checkAnalyzer(sessionInterfaces());
+        linkSession(checkAnalyzer);
         if (!checkAnalyzer.analyze(checkProgram)) {
             for (const auto& diagnostic : checkAnalyzer.diagnostics()) {
                 if (diagnostic.level == kex::semantic::Diagnostic::Level::Error) {
@@ -554,7 +609,7 @@ auto BeamReplSession::define(const std::string& source) -> void {
         // are not named as such: `using Com` was kept, and replayed with
         // every later input (kexhq/kex#892).
         for (const auto& diagnostic : kex::semantic::findModuleRuleViolations(
-                 checkProgram, &preludeSemanticInterfaces(), nullptr, {"<repl>"})) {
+                 checkProgram, sessionInterfaces(), nullptr, {"<repl>"})) {
             if (diagnostic.code == kex::diag::Code::ModuleNotFoundInSourceRoots) {
                 throw kex::semantic::DiagnosticError(diagnostic);
             }
@@ -598,7 +653,8 @@ auto BeamReplSession::typesOfPatternNames(
     auto probeProgram = probeParser.parseProgram();
     expandReplProgram(probeProgram);
     mergeLoadedForCheck(probeProgram);
-    kex::semantic::Analyzer probeAnalyzer(&preludeSemanticInterfaces());
+    kex::semantic::Analyzer probeAnalyzer(sessionInterfaces());
+    linkSession(probeAnalyzer);
     if (!probeAnalyzer.analyze(probeProgram)) {
         return types;
     }
@@ -680,6 +736,112 @@ auto BeamReplSession::loadModules(const std::vector<kex::ir::EmitResult>& result
     return loaded;
 }
 
+auto BeamReplSession::compileInVm(const kex::ir::EmitResult& module) -> bool {
+    const auto corePath = m_beamDir + "/" + module.moduleName + ".core";
+    {
+        std::ofstream out(corePath);
+        if (!out) {
+            std::cerr << "  error: cannot write " << corePath << "\n";
+            return false;
+        }
+        out << module.source;
+    }
+    auto compiled = vmRequest(m_vm, "compile", corePath);
+    std::filesystem::remove(corePath);
+    if (!compiled.ok()) {
+        std::cerr << compiled.output;
+        return false;
+    }
+    std::cout << compiled.output;
+    return true;
+}
+
+// The standard library modules an input names are compiled as a build of a
+// file compiles them: each unit apart, against the prelude's interface and
+// the units below it, and from the unit cache when it holds them. Merging
+// their source into the session instead gave them a second copy of every
+// prelude type they use, which no value of the prelude's matched
+// (`Stream.from(0) { ... }.take(5)`).
+auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void {
+    const kex::module::Resolver stdlib(kex::standardLibraryModuleRoots());
+    std::string usings;
+    // What it imports, and what it names qualified, as a build loads both.
+    auto named = sourceModulesNamedBy(program);
+    for (auto& name : kex::module::collectUsingModules(program)) {
+        named.insert(std::move(name));
+    }
+    for (const auto& name : named) {
+        if (!m_stdlibModules.contains(name) && stdlib.resolve(name)) {
+            usings += "using " + name + "\n";
+        }
+    }
+    if (usings.empty()) {
+        return;
+    }
+    // A program of those `using`s alone, built as a file is: its units below
+    // the entry are the modules and everything they reach.
+    const auto entryPath = (std::filesystem::path(m_beamDir) / "stdlib_units.kex").string();
+    kex::Lexer lexer(usings + "main do\nend\n", entryPath);
+    kex::Parser parser(lexer.tokenizeAll(), entryPath);
+    auto entry = parser.parseProgram();
+    throwOnParseErrors(parser);
+    kex::build::Program build(
+        entry, {entryPath, m_replRoots, &preludeSemanticInterfaces(), /*checkGates=*/true});
+    auto pipeline = kex::build::buildProgramPipeline();
+    if (!kex::build::runBuild(build, pipeline, kex::pass::standardCallbacks())) {
+        throw std::runtime_error("the standard library modules it uses did not build");
+    }
+    bool added = false;
+    for (auto& unit : build.units) {
+        if (unit->isEntry() || !unit->described) {
+            continue;
+        }
+        if (!unit->lowered) {
+            throw std::runtime_error(
+                "the standard library module " + kex::build::unitName(*unit) + " did not build");
+        }
+        auto& described = unit->described->unit;
+        for (const auto& name : unit->described->names) {
+            m_stdlibModules.insert(name);
+        }
+        if (m_kexiRegistry.isLoaded(described.entryBeamAtom)) {
+            continue;
+        }
+        // Its own module first: its `on_load` registers the record layouts
+        // its companions' functions build.
+        for (const auto& module : unit->emitted) {
+            if (!compileInVm(module)) {
+                throw std::runtime_error(
+                    "the standard library module " + module.moduleName + " did not load");
+            }
+        }
+        m_stdlibPackage.unitIds.push_back(described.modules.front().chunk.metadata.unitId);
+        for (const auto& name : unit->described->names) {
+            if (std::find(
+                    m_stdlibPackage.receiverProviders.begin(),
+                    m_stdlibPackage.receiverProviders.end(),
+                    name) == m_stdlibPackage.receiverProviders.end()) {
+                m_stdlibPackage.receiverProviders.push_back(name);
+            }
+        }
+        const auto display = m_kexiRegistry.generateDisplayRegistration(described);
+        m_kexiRegistry.registerUnit(described);
+        if (!display.empty()) {
+            vmRequest(m_vm, "exec", display);
+        }
+        added = true;
+    }
+    if (added) {
+        for (const auto& error : m_kexiRegistry.declarePackage(m_stdlibPackage)) {
+            throw std::runtime_error(error.message);
+        }
+        m_sessionInterfaces = kex::build::overlayDescribedInterfaces(
+            &preludeSemanticInterfaces(), m_kexiRegistry.buildSemanticInterfaces(),
+            /*reached=*/true);
+        m_sessionProviders = providerModules(sessionExternals());
+    }
+}
+
 auto BeamReplSession::evaluate(
     const std::string& source,
     const ReplInput& shape,
@@ -726,7 +888,8 @@ auto BeamReplSession::evaluate(
     // Keep them external here: merging their source into the replay
     // would make the local module shell shadow that interface and erase
     // refined results such as FileHandle<CannotRead, CanWrite>.
-    kex::semantic::Analyzer semanticAnalyzer(&preludeSemanticInterfaces());
+    kex::semantic::Analyzer semanticAnalyzer(sessionInterfaces());
+    linkSession(semanticAnalyzer);
     if (!semanticAnalyzer.analyze(semanticProgram)) {
         for (const auto& diagnostic : semanticAnalyzer.diagnostics()) {
             if (diagnostic.level == kex::semantic::Diagnostic::Level::Error) {
@@ -747,7 +910,8 @@ auto BeamReplSession::evaluate(
         auto withProgram = withParser.parseProgram();
         expandReplProgram(withProgram);
         mergeLoadedForCheck(withProgram);
-        kex::semantic::Analyzer withAnalyzer(&preludeSemanticInterfaces());
+        kex::semantic::Analyzer withAnalyzer(sessionInterfaces());
+        linkSession(withAnalyzer);
         if (!withAnalyzer.analyze(withProgram)) {
             for (const auto& diagnostic : withAnalyzer.diagnostics()) {
                 if (diagnostic.level == kex::semantic::Diagnostic::Level::Error) {
@@ -953,12 +1117,13 @@ auto BeamReplSession::evaluate(
     }
     // Source-module imports in a REPL expression need the same
     // dependency expansion as `kex -R file.kex`, for both `using` and
-    // qualified access such as `Units.SI.Meter`.
+    // qualified access such as `Units.SI.Meter`. A standard library module
+    // is not merged in: it was compiled apart, as for the input's check.
+    buildStdlibUnits(program);
     resolveBeamDeps(
-        program, m_replRoots, &preludeSemanticInterfaces(), sourceModulesNamedBy(program));
-    auto extMods = kex::ir::mergeExternalModules(
-        preludeExternalModules(), m_kexiRegistry.buildExternalModules());
-    kex::semantic::Analyzer replAnalyzer(&preludeSemanticInterfaces());
+        program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program));
+    auto extMods = sessionExternals();
+    kex::semantic::Analyzer replAnalyzer(sessionInterfaces());
     replAnalyzer.setLinkedModules(providerModules(extMods));
     replAnalyzer.analyze(program);
     auto replRecordLayouts = loadPreludeRecordLayouts();
@@ -1212,6 +1377,7 @@ auto BeamReplSession::run() -> int {
                         [this](kex::ast::Program& program) {
                             expandReplProgram(program);
                             mergeLoadedForCheck(program);
+                            return ReplCheckContext{sessionInterfaces(), m_sessionProviders};
                         });
                 },
                 definitions);
@@ -1854,6 +2020,7 @@ auto WalkerReplSession::run() -> int {
                         [this](kex::ast::Program& program) {
                             expandReplProgram(program);
                             prepareSession(program);
+                            return ReplCheckContext{&preludeSemanticInterfaces(), std::nullopt};
                         });
                 },
                 {{"<repl>", m_replAccumSource}});

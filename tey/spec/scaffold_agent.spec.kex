@@ -16,18 +16,18 @@ describe("Tey scaffold: files for AI agents") do
   end
 
   it("writes them into a new application") do
-    Assert.equal(Tey.Commands.new("${root}/shop", false, true), 0)
+    Assert.equal(Tey.Commands.new("", "${root}/shop", false, true), 0)
     agentFiles.each { |file| assert(FS.File.file?("${root}/shop/${file}"), file) }
   end
 
   it("leaves every one of them out when asked to") do
-    Assert.equal(Tey.Commands.new("${root}/shop", false, false), 0)
+    Assert.equal(Tey.Commands.new("", "${root}/shop", false, false), 0)
     agentFiles.each { |file| assert(!FS.File.file?("${root}/shop/${file}"), file) }
     assert(FS.File.file?("${root}/shop/package.kex"))
   end
 
   it("sends the agent to the compiler's guide rather than copying it") do
-    Tey.Commands.new("${root}/shop", false, true)
+    Tey.Commands.new("", "${root}/shop", false, true)
     let instructions = FS.File.read("${root}/shop/AGENTS.md").or("")
     let skill = FS.File.read("${root}/shop/.claude/skills/kex/SKILL.md").or("")
     assert(instructions.contains?("kex --skill"))
@@ -37,8 +37,8 @@ describe("Tey scaffold: files for AI agents") do
   end
 
   it("tells an application how to run and a library that it has no entrypoint") do
-    Tey.Commands.new("${root}/shop", false, true)
-    Tey.Commands.new("${root}/kit", true, true)
+    Tey.Commands.new("", "${root}/shop", false, true)
+    Tey.Commands.new("", "${root}/kit", true, true)
     let application = FS.File.read("${root}/shop/AGENTS.md").or("")
     let library = FS.File.read("${root}/kit/AGENTS.md").or("")
     assert(application.contains?("# Working on shop"))

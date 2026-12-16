@@ -3,8 +3,7 @@ package "tey" do
   version("0.2.1")
   kex(">= 0.3.0")
   license("MIT")
-  entrypoint("src/main.kex")
-  target("tey")
+  target("tey", entrypoint: "src/main.kex", default: true)
 
   # Tey's own command, which is also the working example of the feature.
   command("check", run: "make check",

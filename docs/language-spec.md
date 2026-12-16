@@ -1094,6 +1094,15 @@ Use `_` as a placeholder to fix a non-leading argument:
 let sub5 = ~(-)(_, 5)            # { |a| a - 5 }
 ```
 
+Written after a value, the function takes that value as its first argument,
+as a call written the same way would:
+
+```kex
+let s = "hello"
+["he", "lo"].map(~s.startsWith?) # ~startsWith?(s): { |p| s.startsWith?(p) }
+~s.contains?("ell")              # true: every argument given, so the call itself
+```
+
 Every binary operator can be captured with `~(op)` — `~(+)`, `~(-)`, `~(*)`,
 `~(/)`, `~(%)`, `~(^)`, `~(==)`, `~(!=)`, `~(<)`, `~(<=)`, `~(>)`, `~(>=)`,
 `~(&&)`, `~(||)`:

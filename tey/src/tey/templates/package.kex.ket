@@ -10,8 +10,6 @@ package "<%= name %>" do
   # command("bench", run: "script/bench.kex", description: "Run the benchmarks")
 
 <% if !library %>
-  entrypoint("src/main.kex")
-
-  target("<%= name %>", entrypoint: "src/main.kex")
+  target("<%= name %>", entrypoint: "src/main.kex", default: true)
 <% end %>
 end

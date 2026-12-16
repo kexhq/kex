@@ -1662,11 +1662,11 @@ int main() {
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
             messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex","languageId":"kex","version":1,"text":"bundle \"demo\" do\n  version(\"0.1.0\")\n  description(\"A Kex package\")\n  license(\"MIT\")\n  kex(\">= 0.3.0\")\n  otp(\">= 26\")\n  entrypoint(\"src/main.kex\")\n  target(\"demo\")\n  command(\"check\", run: \"make check\", description: \"Type-check\")\n  toolchain(\"demo\", compiler: \"bin/demo\")\n  sources([\"app\", \"db\"])\n  plugin namespace: \"demo\", tey: \">= 0.2\" do\n    capabilities([FS.Write.workspace, FS.Read.package, Process.Run([\"git\"]), Net.Connect([\"example.com\"])])\n    command(\"docs\", run: \"script/docs.kex\")\n    generator(\"page\", entrypoint: \"generators/page.kex\")\n    generator(\"model\", entrypoint: \"generators/model.kex\") do\n      option(\"name\", type: String)\n    end\n  end\n  tey(\"greet\", git: \"https://example.com/g.git\", tag: \"v0.1.0\")\n  group :dev do\n    tey(\"mock\", git: \"https://example.com/m.git\", branch: \"main\")\n  end\nend\n"}}})");
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex","languageId":"kex","version":1,"text":"bundle \"demo\" do\n  version(\"0.1.0\")\n  description(\"A Kex package\")\n  license(\"MIT\")\n  kex(\">= 0.3.0\")\n  otp(\">= 26\")\n  target(\"demo\", entrypoint: \"src/main.kex\", default: true)\n  command(\"check\", run: \"make check\", description: \"Type-check\")\n  toolchain(\"demo\", compiler: \"bin/demo\")\n  sources([\"app\", \"db\"])\n  plugin namespace: \"demo\", tey: \">= 0.2\" do\n    capabilities([FS.Write.workspace, FS.Read.package, Process.Run([\"git\"]), Net.Connect([\"example.com\"])])\n    command(\"docs\", run: \"script/docs.kex\")\n    generator(\"page\", entrypoint: \"generators/page.kex\")\n    generator(\"model\", entrypoint: \"generators/model.kex\") do\n      option(\"name\", type: String)\n    end\n  end\n  tey(\"greet\", git: \"https://example.com/g.git\", tag: \"v0.1.0\")\n  group :dev do\n    tey(\"mock\", git: \"https://example.com/m.git\", branch: \"main\")\n  end\nend\n"}}})");
             messages += frame(
                 R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":1,"character":4}}})");
             messages += frame(
-                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":8,"character":4}}})");
+                R"({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-pkg/package.kex"},"position":{"line":7,"character":4}}})");
             messages += frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})");
             messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
 
@@ -2291,7 +2291,7 @@ int main() {
             fs::create_directories(root / "usual");
             {
                 std::ofstream declared(root / "declared" / "package.kex");
-                declared << "package \"chat\" do\n  entrypoint(\"main.kex\")\n"
+                declared << "package \"chat\" do\n  target(\"chat\", entrypoint: \"main.kex\")\n"
                             "  sources([\"app\", \"config\", \"db\"])\nend\n";
                 std::ofstream usual(root / "usual" / "package.kex");
                 usual << "package \"lib\" do\n  # sources([\"app\"]) would move them\nend\n";
