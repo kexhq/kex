@@ -1,0 +1,8 @@
+# A received message's type is unknown, yet no form of `to` takes it alone:
+# the call cannot run whatever arrives.
+main do
+  Process.self.send("hi")
+  receive do
+    text => IO.printLine(text.to())
+  end
+end

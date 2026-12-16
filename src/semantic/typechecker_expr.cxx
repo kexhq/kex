@@ -7306,21 +7306,28 @@ auto TypeChecker::checkCall(
     return result;
 }
 
-auto TypeChecker::commonCandidateResult(
-    const std::string& name, const std::vector<TypePtr>& argTypes) -> TypePtr {
-    const auto arity = argTypes.size();
-    // A field of that name may be what is read: its type is the record's.
+auto TypeChecker::someRecordHasField(const std::string& name) const -> bool {
     for (const auto& [record, fields] : m_recordFields) {
         if (fields.count(name)) {
-            return nullptr;
+            return true;
         }
     }
     if (m_importedInterfaces) {
         for (const auto& [record, fields] : m_importedInterfaces->recordFieldNames) {
             if (fields.count(name)) {
-                return nullptr;
+                return true;
             }
         }
+    }
+    return false;
+}
+
+auto TypeChecker::commonCandidateResult(
+    const std::string& name, const std::vector<TypePtr>& argTypes) -> TypePtr {
+    const auto arity = argTypes.size();
+    // A field of that name may be what is read: its type is the record's.
+    if (someRecordHasField(name)) {
+        return nullptr;
     }
     TypePtr common;
     bool any = false;
@@ -10855,9 +10862,12 @@ auto TypeChecker::checkCallCore(
         // name (`Type.fieldValues(value, 0)`), the first argument is an
         // argument like the rest, and an extra one is an error whatever its
         // type. An `Any` let the call through to fail at run time.
+        // Only a name some record has a field of may be such a read: `to` is
+        // none, so `message.to()` on a received message takes no form of
+        // `to`, and failed at run time (found by `make fuzz-metamorphic`).
         if (isMethodCall && !argTypes.empty() && !kex::mangle::hasScope(name)) {
             auto receiver = resolve(argTypes.front());
-            if (isUndetermined(receiver)) {
+            if (isUndetermined(receiver) && someRecordHasField(name)) {
                 return Type::unknown();
             }
             // No candidate takes this receiver at any arity: the method is
