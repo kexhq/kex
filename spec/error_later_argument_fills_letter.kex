@@ -1,0 +1,10 @@
+# kex: check-only
+# `inc(None, 1)` is an `Integer?`: `by` is a `T` too, so it fills the `T` the
+# `None` left open, and `n.upperCase` on the Integer inside is refused. Only
+# the first argument used to decide `T`, which stayed a hole that took any
+# function (kexhq/kex#1165).
+let inc(T is Number, M is Monad => xs: M<T>, by: T) -> M<T> = xs.into { |x| M.wrap(x + by) }
+
+main do
+  IO.printLine(inc(None, 1).map { |n| n.upperCase })
+end

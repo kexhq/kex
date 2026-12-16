@@ -1,0 +1,14 @@
+# A letter a later argument mentions is filled by it too: `by` gives the
+# `T` that `None` and `Error(...)` leave open, so these are `Integer?` and
+# `Result<Integer, String>` (kexhq/kex#1165).
+let wrapBy(T is Number, M is Monad => xs: M<T>, by: T) -> M<T> = xs
+let inc(T is Number, M is Monad => xs: M<T>, by: T) -> M<T> = xs.into { |x| M.wrap(x + by) }
+
+main do
+  let missing = inc(None, 1)
+  let failed = inc(Error("no input"), 1)
+  IO.printLine(missing.map { |n| n.abs }.or(-1))
+  IO.printLine(failed.map { |n| n.abs })
+  IO.printLine(inc(Just(-3), 1).map { |n| n.abs })
+  IO.printLine(wrapBy(None, 2).or(0) + 1)
+end
