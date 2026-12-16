@@ -19,16 +19,44 @@ describe("garbage inputs") do
     end
   end
 
-  it("makes token soup, cut programs, raw bytes and REPL sessions by turns") do
+  it("makes every kind in every run of nine cases") do
+    [0, 4242, 12345678901].each do |base|
+      let kinds = (base..base + 8).items.map(~kindOf)
+      assert(schedule.all? { |kind| kinds.contains?(kind) }, "from seed ${base}")
+    end
+    let program = "spec/additional_improvements.kex"
     assert(inputFor(emptyRun, 0).kind == "token soup")
-    assert(inputFor(emptyRun, 1).kind.contains?("spec/additional_improvements.kex"))
-    let rawSeeds = (0..31).items.filter { |seed| seed % 4 == 2 }
-    let raw = rawSeeds.map { |seed| inputFor(emptyRun, seed).kind }
-    assert(raw.any?(&.contains?("deep")))
-    let session = inputFor(emptyRun, 3)
+    assert(inputFor(emptyRun, 1).kind.startsWith?("${program} with "))
+    assert(inputFor(emptyRun, 2).kind.contains?(program))
+    let session = inputFor(emptyRun, 8)
     assert(session.kind == "REPL session")
     assert(!session.entries.empty?)
     assert(session.bytes.to(String) == Just(session.entries.join("\n")))
+  end
+
+  # Seeds a power of two apart are where a generator whose first draw is
+  # linear in the seed shows it: a Lehmer step drew one value of eight for
+  # every seed eight apart, and two for every seed four apart (kexhq/kex#1206).
+  it("draws unrelated numbers from seeds a few apart") do
+    [1, 2, 4, 8, 9].each do |step|
+      let firsts = (0..63).items.map do |i|
+        let (first, _) = draw(rngOf(4242 + step * i), 8)
+        first
+      end
+      assert(firsts.uniq.count == 8, "seeds ${step} apart")
+    end
+  end
+
+  it("reaches every hand-made hazard from the raw-bytes turns") do
+    let hazards = [
+      "invalid UTF-8", "NUL", "characters", "parentheses", "lists", "do blocks",
+      "unterminated string", "unterminated interpolation"
+    ]
+    [0, 12345678901].each do |base|
+      let seeds = (base..base + 9 * 48).items.filter { |seed| kindOf(seed) == RawShape }
+      let kinds = seeds.map { |seed| rawBytes(rngOf(seed)).kind }
+      hazards.each { |hazard| assert(kinds.any?(&.contains?(hazard)), "${hazard} from ${base}") }
+    end
   end
 
   it("writes bytes no String holds") do
@@ -36,6 +64,28 @@ describe("garbage inputs") do
     let invalid = kinds.find { |input| input.kind == "invalid UTF-8" }
     assert(invalid.set?)
     assert(invalid.into { |input| input.bytes.to(String) } == None)
+  end
+
+  it("damages programs a byte at a time") do
+    let program = "spec/additional_improvements.kex"
+    let original = FS.File.readBytes(program).or(Binary.empty)
+    let damaged = (0..39).items.map { |seed| mutated(rngOf(seed), [program]).bytes }
+    assert(damaged.count { |bytes| bytes != original } >= 36)
+    assert(damaged.any? { |bytes| bytes.to(String) == None })
+  end
+
+  it("writes random bytes, printable and not") do
+    let inputs = (0..19).items.map { |seed| randomInput(rngOf(seed)) }
+    let printable = inputs.filter { |input| input.kind.contains?("printable") }
+    let raw = inputs.filter { |input| input.kind.contains?("random bytes") }
+    assert(!printable.empty? && printable.all? { |input| input.bytes.to(String).set? })
+    assert(raw.any? { |input| input.bytes.to(String) == None })
+  end
+
+  it("puts tokens the lexer refuses in the soup") do
+    let strays = strayTokens.filter { |stray| !vocabulary.any?(&.contains?(stray)) }
+    let soups = (0..19).items.map { |seed| tokenSoup(rngOf(seed)).bytes.to(String).or("") }
+    assert(soups.any? { |soup| strays.any? { |stray| soup.contains?(stray) } })
   end
 end
 
