@@ -51,6 +51,7 @@ let lookup(key: String) -> String do
   data.try
 rescue
   NotFound(k) => "unknown key: ${k}"
+  Timeout(ms) => "timeout: ${ms}"
 end
 
 IO.printLine(lookup("name"))

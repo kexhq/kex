@@ -1,0 +1,13 @@
+# A list literal's elements join in either order: `Error("x")` fills a
+# Result's error type and `Ok(4)` its value type, so both lists are
+# `[Result<Integer, String>]` (kexhq/kex#1167). The first element's type
+# used to win, leaving the other argument a hole at every use.
+let values(results: [Result<Integer, String>]) -> [Integer] = results.map { |r| r.or(0) }
+
+main do
+  let errorFirst = [Error("x"), Ok(4)]
+  let okFirst = [Ok(4), Error("yy")]
+  IO.printLine(values(errorFirst))
+  IO.printLine(okFirst.map { |r| r.mapError { |e| e.length } })
+  IO.printLine(errorFirst.map { |r| r.map { |n| n * 2 } })
+end
