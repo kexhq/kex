@@ -1022,15 +1022,17 @@ auto TypeChecker::check(
     // sent `let p = this; p.advance` to the prelude instead of the receiver's
     // own `make` block. Resolve once, here, so every consumer reads the answer
     // the checker actually reached. Unbound vars resolve to themselves, so a
-    // genuinely un-inferred expression is unchanged.
+    // genuinely un-inferred expression is unchanged. Resolved all the way
+    // through: a variable bound inside a type (`T7` of `Result<Integer, T7>`)
+    // is resolved too, not only one the whole type is.
     for (auto& [expr, type] : m_typeMap) {
-        type = resolve(type);
+        type = resolvedThroughout(type);
     }
     // Same reasoning for pattern bindings: a binding's type is often a fresh
     // variable at the point the pattern is walked, and only a later use says
     // what it is.
     for (auto& binding : m_patternBindings) {
-        binding.type = resolve(binding.type);
+        binding.type = resolvedThroughout(binding.type);
     }
     decideOperators(program);
 

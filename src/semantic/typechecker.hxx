@@ -1760,7 +1760,17 @@ private:
     // With `expected` (a declared result, a typed `let`), each branch is
     // checked against it and a wrong one is reported at that branch; the
     // result is `expected`. Without, the branches join (joinBranchType).
-    auto joinBranches(const std::vector<Branch>& branches, const TypePtr& expected) -> TypePtr;
+    // `firstOwnVar` is the first inference variable made while checking the
+    // branches (fillBranchHoles).
+    auto joinBranches(const std::vector<Branch>& branches, const TypePtr& expected, int firstOwnVar)
+        -> TypePtr;
+    // A branch or element built with holes (`Ok(n / 2)` is `Result<Integer,
+    // T7>`, `None` is `T3?`) takes them from the type the whole came to, so
+    // what is recorded for it (hovers, `-t`) is that type. Only a branch whose
+    // variables are all its own (made at `firstOwnVar` or later) is filled,
+    // and nothing is bound when the two do not unify. A bare variable is left
+    // alone: it may be a parameter whose type is still being inferred.
+    auto fillBranchHoles(const TypePtr& branch, const TypePtr& result, int firstOwnVar) -> void;
     // The type a conditional's branches are checked against: the one expected
     // of it, unless that is Void. A Void result discards the value, so the
     // conditional is a statement there and its branches may produce anything.
