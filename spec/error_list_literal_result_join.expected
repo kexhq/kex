@@ -1,0 +1,4 @@
+spec/error_list_literal_result_join.kex:8:55: [KEXET-0463]: Error, cannot add String and Integer
+  |
+8 |   IO.printLine(results.map { |r| r.mapError { |e| e + 1 } })
+  |                                                   ^^^^^

@@ -12783,6 +12783,34 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
     if (auto known = moreKnownBranch(a, b)) {
         return known;
     }
+    // One type applied twice, each with holes the other fills: `Error("x")`
+    // is `Result<T0, String>` and `Ok(4)` is `Result<Integer, T5>`, so
+    // `[Error("x"), Ok(4)]` is `[Result<Integer, String>]` in either order
+    // (kexhq/kex#1167). Each argument joins as a branch does; an argument the
+    // two disagree on (a join that is neither of them) leaves it to the rules
+    // below.
+    if (const auto* l = std::get_if<NamedType>(&a->kind)) {
+        const auto* r = std::get_if<NamedType>(&b->kind);
+        if (r && l->name == r->name && l->variant == r->variant &&
+            l->shadowsPrelude == r->shadowsPrelude && !l->typeArgs.empty() &&
+            l->typeArgs.size() == r->typeArgs.size() && containsUnsolved(resolvedThroughout(a)) &&
+            containsUnsolved(resolvedThroughout(b))) {
+            std::vector<TypePtr> arguments;
+            for (std::size_t i = 0; i < l->typeArgs.size(); ++i) {
+                auto joined = resolve(joinBranchType(l->typeArgs[i], r->typeArgs[i]));
+                if (!typesEqual(joined, resolve(l->typeArgs[i])) &&
+                    !typesEqual(joined, resolve(r->typeArgs[i]))) {
+                    break;
+                }
+                arguments.push_back(std::move(joined));
+            }
+            if (arguments.size() == l->typeArgs.size()) {
+                auto filled = std::make_shared<Type>(*a);
+                std::get<NamedType>(filled->kind).typeArgs = std::move(arguments);
+                return filled;
+            }
+        }
+    }
     // The wider of two that fit, whichever came first: the then-branch's type
     // used to win, so `c then n else x` (Integer, Number) was an Integer and
     // `c then x else n` a Number.

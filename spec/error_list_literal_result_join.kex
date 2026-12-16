@@ -1,0 +1,9 @@
+# kex: check-only
+# `[Ok(4), Error("x")]` is a list of `Result<Integer, String>`, so the error
+# a `mapError` block receives is a String and `e + 1` is refused. The first
+# element's type used to win and left the error type a hole that the `+`
+# then made an Integer (kexhq/kex#1167).
+main do
+  let results = [Ok(4), Error("x")]
+  IO.printLine(results.map { |r| r.mapError { |e| e + 1 } })
+end
