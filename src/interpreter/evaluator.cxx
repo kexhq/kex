@@ -4949,8 +4949,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // its receiver (`__capture.startsWith?(__capture1)`): each name
                 // is a position, a written argument bound now, a `_` and every
                 // position after the written ones the function's parameters.
+                // Through the type it is a function of, too
+                // (`~String.startsWith?("ab")`), the only qualified capture
+                // with arguments the checker decides a call for.
                 if (const auto* decided = !node.isOperator && !node.argGroups.empty() &&
-                                                  node.module.empty() && !m_env->get(node.name)
+                                                  (!node.module.empty() || !m_env->get(node.name))
                                               ? m_programs.captureCallOf(expr)
                                               : nullptr) {
                     const auto& call = std::get<ast::MethodCall>(decided->kind);

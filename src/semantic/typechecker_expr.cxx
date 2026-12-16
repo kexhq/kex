@@ -4094,6 +4094,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                 }
                 std::vector<Signature> candidates;
+                // `~String.split("a b")`: a function of the type the module
+                // names, its receiver the first written argument.
+                bool ofOwnerType = false;
                 if (node.isOperator) {
                     Signature signature;
                     signature.name = node.name;
@@ -4185,9 +4188,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         (m_importedInterfaces &&
                          (m_importedInterfaces->modules.contains(modulePath) ||
                           m_importedInterfaces->modules.contains(names::moduleAtom(modulePath))));
+                    const auto owner = captureOwnerType(node, expr.location);
                     const auto onType = [&](const Signature& signature) {
-                        return !signature.params.empty() &&
-                               typeToString(resolve(signature.params.front())) == modulePath;
+                        return owner && !signature.params.empty() &&
+                               typesEqual(
+                                   expandTypeAliases(resolve(signature.params.front())), owner);
                     };
                     bool typeHasIt = false;
                     if (const auto own = m_methodSignatures.find(node.name);
@@ -4228,11 +4233,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         }
                         // Its receiver is that type: the call it stands for is
                         // decided here, as one a known receiver flows into is.
+                        // With arguments written, below, once they are typed.
                         if (!candidates.empty() && node.argGroups.empty()) {
-                            if (const auto owner = typeNamed(node.module, expr.location)) {
-                                decideCaptureAsCall(expr, node, owner);
-                            }
+                            decideCaptureAsCall(expr, node, owner);
                         }
+                        ofOwnerType = !candidates.empty();
                     }
                     // `~Optional.wrap`: Monad's `wrap`, a requirement with no
                     // receiver, as `Optional.wrap(x)` calls it (kexhq/kex#909).
@@ -4322,7 +4327,33 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         type->kind);
                 };
 
-                const auto& selected = candidates.front();
+                // With arguments written, the overload they fill: every
+                // parameter (`~String.split("sm")` is the call `"sm".split`),
+                // else the fewest left open (`~String.split("a b")` the
+                // function of a separator). The first one written took two
+                // arguments as one's.
+                std::size_t writtenCount = 0;
+                for (const auto& group : node.argGroups) {
+                    writtenCount += group.size();
+                }
+                const Signature* fitting = &candidates.front();
+                if (writtenCount > 0) {
+                    const Signature* fewest = nullptr;
+                    for (const auto& candidate : candidates) {
+                        if (candidate.params.size() == writtenCount) {
+                            fewest = &candidate;
+                            break;
+                        }
+                        if (candidate.params.size() > writtenCount &&
+                            (!fewest || candidate.params.size() < fewest->params.size())) {
+                            fewest = &candidate;
+                        }
+                    }
+                    if (fewest) {
+                        fitting = fewest;
+                    }
+                }
+                const auto& selected = *fitting;
                 if (!node.isOperator) {
                     m_captureSignatures[&expr] = selected;
                 }
@@ -4377,8 +4408,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // `startsWith?` (a BEAM compile error). The call it stands for is
                 // decided as a capture with no arguments is, the first written
                 // argument its receiver: `__capture.startsWith?(__capture1)`.
-                if (!node.isOperator && node.module.empty() && !writtenTypes.empty() &&
-                    writtenTypes.size() <= params.size() && !lookupVar(node.name)) {
+                // So is one through the type it is a function of
+                // (`~String.split("sm")`), which had no call decided and
+                // failed to compile on the BEAM.
+                if (!node.isOperator && !writtenTypes.empty() &&
+                    writtenTypes.size() <= params.size() &&
+                    ((node.module.empty() && !lookupVar(node.name)) || ofOwnerType)) {
                     std::vector<TypePtr> extra(writtenTypes.begin() + 1, writtenTypes.end());
                     for (auto i = writtenTypes.size(); i < params.size(); ++i) {
                         extra.push_back(resolve(params[i]));
@@ -6980,6 +7015,28 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
     }
 }
 
+auto TypeChecker::captureOwnerType(const ast::CurryExpr& capture, SourceLocation location)
+    -> TypePtr {
+    if (capture.module.empty() || capture.isOperator) {
+        return nullptr;
+    }
+    std::vector<Diagnostic> aside;
+    auto* reported = m_diagnostics;
+    m_diagnostics = &aside;
+    auto owner = typeNamed(capture.module, location);
+    m_diagnostics = reported;
+    if (!aside.empty() || !owner) {
+        return nullptr;
+    }
+    owner = expandTypeAliases(resolve(owner));
+    // A type of open parameters (`List`) is no one receiver: `~List.wrap` is
+    // Monad's requirement, which no list receives (decideCaptureAsOwnerCall).
+    if (std::holds_alternative<UnknownType>(owner->kind) || !isFullyConcrete(owner)) {
+        return nullptr;
+    }
+    return owner;
+}
+
 auto TypeChecker::decideCaptureAsCall(
     const ast::Expr& value,
     const ast::CurryExpr& capture,
@@ -7001,9 +7058,11 @@ auto TypeChecker::decideCaptureAsCall(
     // A capture qualified by its module (`~String.upperCase`) is that call
     // only when the module is the receiver's own type: another module names a
     // function the receiver's method may not be.
-    if (!capture.module.empty() &&
-        typeToString(expandTypeAliases(receiverType)) != capture.module) {
-        return;
+    if (!capture.module.empty()) {
+        const auto owner = captureOwnerType(capture, value.location);
+        if (!owner || !typesEqual(expandTypeAliases(receiverType), owner)) {
+            return;
+        }
     }
     constexpr const char* kReceiver = "__capture";
     auto receiverExpr = std::make_unique<ast::Expr>();

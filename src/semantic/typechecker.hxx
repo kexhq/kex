@@ -1428,6 +1428,10 @@ private:
     // `extra`: the types of the arguments after the receiver, for a capture
     // passed where a function of more than one parameter is expected
     // (`reduce(0, ~Integer.combine)` is `__capture.combine(__capture1)`).
+    // The type a qualified capture's module names (`~String.split` names
+    // String), resolved as a type annotation is, or null when it names none.
+    // Reports nothing: most qualified captures name a module, not a type.
+    auto captureOwnerType(const ast::CurryExpr& capture, SourceLocation location) -> TypePtr;
     auto decideCaptureAsCall(
         const ast::Expr& value,
         const ast::CurryExpr& capture,

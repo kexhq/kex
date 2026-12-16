@@ -1,0 +1,15 @@
+# A capture through the type a function is of, with arguments written: the
+# first is the receiver. Every parameter filled, it is the call itself
+# (`~String.split("sm")` is `"sm".split`); otherwise a function of the rest.
+# The checker took the first `split` whatever was written, and decided no
+# call for it: the BEAM failed to compile any of these, and the walker ran a
+# partial one without its receiver ("'this' used outside of a make function").
+main do
+  IO.printLine(~String.split("sm"))
+  IO.printLine(~String.split("a b", " "))
+  IO.printLine(~String.length("abc"))
+  let byComma = ~String.split(_, ",")
+  IO.printLine(byComma("a,b"))
+  let startsAb = ~String.startsWith?("abc")
+  IO.printLine(["ab", "x"].map(startsAb))
+end
