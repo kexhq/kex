@@ -1,0 +1,11 @@
+# A capture through a type, with arguments, is a function of what is left
+# open: of the form taking the fewest more, or of the `_` written.
+main do
+  let pieces = ~String.split("a,b;c")
+  IO.printLine(pieces(","))
+  IO.printLine(pieces(";"))
+  let byComma = ~String.split(_, ",")
+  IO.printLine(byComma("a,b"))
+  let abc = ~String.startsWith?("abc")
+  IO.printLine(["ab", "x"].map(abc))
+end

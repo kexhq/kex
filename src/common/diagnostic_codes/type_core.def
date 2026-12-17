@@ -128,3 +128,5 @@ KEX_DIAGNOSTIC(UninferredTypeLetter, "KEXET-0568", "cannot tell what `{letter}` 
 KEX_DIAGNOSTIC(InferredLetterUnmet, "KEXET-0569", "`{letter}` of `{name}` must be {trait}, but this call makes it `{type}`")
 KEX_DIAGNOSTIC(BareFunctionValue, "KEXET-0570", "`{name}` takes {count}, and a bare name is a call: write `~{name}` for the function itself, or `{name}(...)` to call it")
 KEX_DIAGNOSTIC(CaptureOfValue, "KEXET-0571", "`~{name}` captures a function, but `{name}` is a value of type `{type}`: to fix it as a function's first argument, write `~{name}.function` or `~function({name})`")
+KEX_DIAGNOSTIC(CaptureGivenEveryArgument, "KEXET-0572", "`~{name}` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`")
+KEX_DIAGNOSTIC(CaptureFormAmbiguous, "KEXET-0573", "`~{name}` with {count} argument(s) leaves open one of several forms:{signatures}\n\nwrite a block that calls the one you mean")

@@ -7,7 +7,7 @@ record Point do
   x : Integer
 end
 
-let takes(a: Integer) -> Integer = a
+let takes(a: Integer, b: Integer = 0) -> Integer = a + b
 let pass(x) = x
 
 main do

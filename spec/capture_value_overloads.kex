@@ -1,0 +1,12 @@
+# `~value.function` partially applies the form of the value's own type, its
+# letters bound by the value: String's `contains?`, the list's (not
+# Enumerable's), the map's `get`.
+main do
+  let s = "hello"
+  IO.printLine(["el", "x"].map(~s.contains?))
+  let xs = [2, 3]
+  IO.printLine([1, 2].map(~xs.contains?))
+  IO.printLine([1, 2].map(~contains?(xs)))
+  let m = {"a": 1}
+  IO.printLine(["a", "b"].map(~m.get))
+end

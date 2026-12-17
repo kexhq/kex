@@ -4104,6 +4104,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                 }
                 std::vector<Signature> candidates;
+                // `~String.split("a b")`: a function of the type the module
+                // names, its receiver the first written argument.
+                bool ofOwnerType = false;
                 if (node.isOperator) {
                     Signature signature;
                     signature.name = node.name;
@@ -4195,9 +4198,19 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         (m_importedInterfaces &&
                          (m_importedInterfaces->modules.contains(modulePath) ||
                           m_importedInterfaces->modules.contains(names::moduleAtom(modulePath))));
+                    const auto owner = captureOwnerType(node, expr.location);
+                    // Only a form in scope, as for a call: `split(re: Regex)` is
+                    // String's with `using Regex` alone.
                     const auto onType = [&](const Signature& signature) {
-                        return !signature.params.empty() &&
-                               typeToString(resolve(signature.params.front())) == modulePath;
+                        return owner && !signature.params.empty() &&
+                               (signature.makeModule.empty() ||
+                                makeModuleVisible(signature.makeModule)) &&
+                               typesEqual(
+                                   expandTypeAliases(resolve(signature.params.front())), owner);
+                    };
+                    const auto importedOnType = [&](const ImportedFunction& function) {
+                        return importedFunctionVisible(function, true, owner) &&
+                               onType(function.signature);
                     };
                     bool typeHasIt = false;
                     if (const auto own = m_methodSignatures.find(node.name);
@@ -4209,10 +4222,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 m_importedInterfaces->receiverFunctions.find(node.name);
                             imported != m_importedInterfaces->receiverFunctions.end()) {
                             typeHasIt = std::any_of(
-                                imported->second.begin(), imported->second.end(),
-                                [&](const ImportedFunction& function) {
-                                    return onType(function.signature);
-                                });
+                                imported->second.begin(), imported->second.end(), importedOnType);
                         }
                     }
                     // `~String.upperCase` is the type's own function: the ones
@@ -4230,7 +4240,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                     m_importedInterfaces->receiverFunctions.find(node.name);
                                 imported != m_importedInterfaces->receiverFunctions.end()) {
                                 for (const auto& function : imported->second) {
-                                    if (onType(function.signature)) {
+                                    if (importedOnType(function)) {
                                         candidates.push_back(function.signature);
                                     }
                                 }
@@ -4238,11 +4248,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         }
                         // Its receiver is that type: the call it stands for is
                         // decided here, as one a known receiver flows into is.
+                        // With arguments written, below, once they are typed.
                         if (!candidates.empty() && node.argGroups.empty()) {
-                            if (const auto owner = typeNamed(node.module, expr.location)) {
-                                decideCaptureAsCall(expr, node, owner);
-                            }
+                            decideCaptureAsCall(expr, node, owner);
                         }
+                        ofOwnerType = !candidates.empty();
                     }
                     // `~Optional.wrap`: Monad's `wrap`, a requirement with no
                     // receiver, as `Optional.wrap(x)` calls it (kexhq/kex#909).
@@ -4332,7 +4342,118 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         type->kind);
                 };
 
-                const auto& selected = candidates.front();
+                // With arguments written, a capture is a function: of the form
+                // taking the fewest more than were written (`~String.split("sm")`
+                // is `split(sep)`'s, of a separator), as a defaulted parameter
+                // stays open. A `_` written gives the shape itself: the form of
+                // exactly as many (`~String.split(_, ",")`). Several forms
+                // equally near cannot be told apart: a block names one.
+                // As written, for a diagnostic: `~(+)`, `~String.split`.
+                const auto spelled = node.isOperator       ? "(" + node.name + ")"
+                                     : node.module.empty() ? node.name
+                                                           : node.module + "." + node.name;
+                // Each written argument typed once, here: the forms it may fill
+                // are the ones its types fit. Null for a `_`.
+                std::vector<TypePtr> writtenArgs;
+                bool holeWritten = false;
+                for (const auto& group : node.argGroups) {
+                    for (const auto& arg : group) {
+                        if (std::holds_alternative<ast::CurryPlaceholder>(arg->kind)) {
+                            holeWritten = true;
+                            writtenArgs.push_back(nullptr);
+                        } else {
+                            writtenArgs.push_back(resolve(inferExpr(*arg)));
+                        }
+                    }
+                }
+                const auto writtenCount = writtenArgs.size();
+                const auto fits = [&](const Signature& candidate) {
+                    for (std::size_t i = 0; i < writtenCount && i < candidate.params.size(); ++i) {
+                        if (writtenArgs[i] &&
+                            !argMatchesParam(writtenArgs[i], instantiate(candidate.params[i]))) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                // A form of the first argument's own type before one it merely
+                // fits (`~s.contains?` is String's, not Enumerable's).
+                const auto ownForm = [&](const Signature& candidate) {
+                    return !writtenArgs.empty() && writtenArgs.front() &&
+                           !candidate.params.empty() &&
+                           typesEqual(
+                               expandTypeAliases(resolve(candidate.params.front())),
+                               expandTypeAliases(writtenArgs.front()));
+                };
+                const Signature* fitting = &candidates.front();
+                if (writtenCount > 0) {
+                    const bool anyFits = std::any_of(candidates.begin(), candidates.end(), fits);
+                    const Signature* exact = nullptr;
+                    std::vector<const Signature*> nearest;
+                    for (const auto& candidate : candidates) {
+                        if (anyFits && !fits(candidate)) {
+                            continue;
+                        }
+                        const auto size = candidate.params.size();
+                        if (size == writtenCount &&
+                            (!exact || (!ownForm(*exact) && ownForm(candidate)))) {
+                            exact = &candidate;
+                        }
+                        if (size <= writtenCount) {
+                            continue;
+                        }
+                        if (!nearest.empty() && size > nearest.front()->params.size()) {
+                            continue;
+                        }
+                        if (!nearest.empty() && size < nearest.front()->params.size()) {
+                            nearest.clear();
+                        }
+                        if (std::none_of(nearest.begin(), nearest.end(), [&](const Signature* o) {
+                                return sameParameters(*o, candidate);
+                            })) {
+                            nearest.push_back(&candidate);
+                        }
+                    }
+                    // Of the forms left, one for the first argument's own type,
+                    // else one for a type over one for a trait (`~xs.contains?`
+                    // is the list's, not Enumerable's), as a call prefers it.
+                    const auto traitForm = [&](const Signature& candidate) {
+                        if (candidate.params.empty()) {
+                            return false;
+                        }
+                        const auto first = resolve(candidate.params.front());
+                        const auto* named = std::get_if<NamedType>(&first->kind);
+                        return std::holds_alternative<ConstrainedType>(first->kind) ||
+                               (named && m_traits.get(named->name));
+                    };
+                    const auto narrow = [&](const auto& keep) {
+                        if (nearest.size() > 1 &&
+                            std::any_of(nearest.begin(), nearest.end(), [&](const Signature* s) {
+                                return keep(*s);
+                            })) {
+                            std::erase_if(nearest, [&](const Signature* s) { return !keep(*s); });
+                        }
+                    };
+                    narrow(ownForm);
+                    narrow([&](const Signature& s) { return !traitForm(s); });
+                    if (exact && (holeWritten || nearest.empty())) {
+                        fitting = exact;
+                    } else if (nearest.size() > 1) {
+                        std::string signatures;
+                        for (const auto* signature : nearest) {
+                            signatures += "\n\n" + displaySignature(node.name, *signature);
+                        }
+                        error(
+                            diag::Code::CaptureFormAmbiguous, expr.location,
+                            {{"name", spelled},
+                             {"count", std::to_string(writtenCount)},
+                             {"signatures", signatures}});
+                        return Type::unknown();
+                    } else if (!nearest.empty()) {
+                        fitting = nearest.front();
+                    }
+                }
+                const auto& selected = *fitting;
                 if (!node.isOperator) {
                     m_captureSignatures[&expr] = selected;
                 }
@@ -4349,9 +4470,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 for (const auto& group : node.argGroups) {
                     for (const auto& arg : group) {
                         if (position >= params.size()) {
-                            if (!std::holds_alternative<ast::CurryPlaceholder>(arg->kind)) {
-                                inferExpr(*arg);
-                            }
                             ++position;
                             continue;
                         }
@@ -4360,7 +4478,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             remaining.push_back(params[position++]);
                             continue;
                         }
-                        auto actual = resolve(inferExpr(*arg));
+                        auto actual = writtenArgs[position];
                         writtenTypes.push_back(actual);
                         auto expected = resolve(params[position++]);
                         if (auto* variable = std::get_if<TypeVar>(&expected->kind)) {
@@ -4371,6 +4489,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             }
                         } else if (!argMatchesParam(actual, expected)) {
                             typeMismatch(arg->location, expected, actual);
+                        } else {
+                            // The form's letters inside it take the argument's
+                            // types: `~xs.contains?` on a `[Integer]` is of an
+                            // Integer, not of any `A`, and so is the call it
+                            // stands for. Only the form's own letters bind.
+                            unify(expected, actual, /*bindRight=*/false);
                         }
                     }
                 }
@@ -4387,20 +4511,26 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // `startsWith?` (a BEAM compile error). The call it stands for is
                 // decided as a capture with no arguments is, the first written
                 // argument its receiver: `__capture.startsWith?(__capture1)`.
-                if (!node.isOperator && node.module.empty() && !writtenTypes.empty() &&
-                    writtenTypes.size() <= params.size() && !lookupVar(node.name)) {
+                // So is one through the type it is a function of
+                // (`~String.split("sm")`), which had no call decided and
+                // failed to compile on the BEAM.
+                // `~banner` names the function, even one of no parameters: a
+                // `() -> String` to call later. Arguments that fill every
+                // parameter (`~add(1, 2)`) leave no function: the call is
+                // written without `~`.
+                if (remaining.empty() && !node.argGroups.empty()) {
+                    error(
+                        diag::Code::CaptureGivenEveryArgument, expr.location, {{"name", spelled}});
+                    return resultType;
+                }
+                if (!node.isOperator && !writtenTypes.empty() &&
+                    writtenTypes.size() <= params.size() &&
+                    ((node.module.empty() && !lookupVar(node.name)) || ofOwnerType)) {
                     std::vector<TypePtr> extra(writtenTypes.begin() + 1, writtenTypes.end());
                     for (auto i = writtenTypes.size(); i < params.size(); ++i) {
                         extra.push_back(resolve(params[i]));
                     }
                     decideCaptureAsCall(expr, node, resolve(writtenTypes.front()), extra);
-                }
-
-                // `~banner` names the function, even one of no parameters: a
-                // `() -> String` to call later, not its result. Only arguments
-                // that fill every parameter (`~add(1, 2)`) make it a call.
-                if (remaining.empty() && !node.argGroups.empty()) {
-                    return resultType;
                 }
                 return Type::func(std::move(remaining), resultType);
             } else if constexpr (std::is_same_v<T, ast::ThisExpr>) {
@@ -6990,6 +7120,28 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
     }
 }
 
+auto TypeChecker::captureOwnerType(const ast::CurryExpr& capture, SourceLocation location)
+    -> TypePtr {
+    if (capture.module.empty() || capture.isOperator) {
+        return nullptr;
+    }
+    std::vector<Diagnostic> aside;
+    auto* reported = m_diagnostics;
+    m_diagnostics = &aside;
+    auto owner = typeNamed(capture.module, location);
+    m_diagnostics = reported;
+    if (!aside.empty() || !owner) {
+        return nullptr;
+    }
+    owner = expandTypeAliases(resolve(owner));
+    // A type of open parameters (`List`) is no one receiver: `~List.wrap` is
+    // Monad's requirement, which no list receives (decideCaptureAsOwnerCall).
+    if (std::holds_alternative<UnknownType>(owner->kind) || !isFullyConcrete(owner)) {
+        return nullptr;
+    }
+    return owner;
+}
+
 auto TypeChecker::decideCaptureAsCall(
     const ast::Expr& value,
     const ast::CurryExpr& capture,
@@ -7011,9 +7163,11 @@ auto TypeChecker::decideCaptureAsCall(
     // A capture qualified by its module (`~String.upperCase`) is that call
     // only when the module is the receiver's own type: another module names a
     // function the receiver's method may not be.
-    if (!capture.module.empty() &&
-        typeToString(expandTypeAliases(receiverType)) != capture.module) {
-        return;
+    if (!capture.module.empty()) {
+        const auto owner = captureOwnerType(capture, value.location);
+        if (!owner || !typesEqual(expandTypeAliases(receiverType), owner)) {
+            return;
+        }
     }
     constexpr const char* kReceiver = "__capture";
     auto receiverExpr = std::make_unique<ast::Expr>();

@@ -1,0 +1,4 @@
+[true, false]
+[false, true]
+[false, true]
+[Just(1), None]

@@ -1,0 +1,10 @@
+# A capture is always a function: arguments that fill every parameter leave
+# none, and several forms equally near cannot be told apart.
+let add(a: Integer, b: Integer) -> Integer = a + b
+
+main do
+  IO.printLine(~String.length("abc"))
+  IO.printLine(~add(1, 2))
+  IO.printLine(~add(1)(2))
+  IO.printLine(~String.split("a b", " "))
+end
