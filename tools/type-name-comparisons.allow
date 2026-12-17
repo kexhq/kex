@@ -75,7 +75,6 @@ src/ir/lowering_method_call.cxx Atom 1
 src/ir/lowering_method_call.cxx New 1
 src/ir/lowering_method_call.cxx String 1
 src/ir/lowering_method_call.cxx This 1
-src/lexer/lexer.cxx None 1
 src/lsp/server.cxx New 3
 src/lsp/server.cxx Reply 3
 src/lsp/server.cxx This 4
