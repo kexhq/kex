@@ -1,0 +1,27 @@
+# Which argument a `Functor` varies: the `_` in `make Pair<A, _>`, and all of a
+# one-argument type written bare (`make Box`). The kind check at the
+# declaration (kexhq/kex#1169) accepts both.
+record Pair<A, B> do
+  a : A
+  b : B
+end
+
+make Pair<A, _>, implement: Functor do
+  let map(f) = Pair { a: @a, b: f(@b) }
+end
+
+record Box<A> do
+  value : A
+end
+
+make Box, implement: Functor do
+  let map(f) = Box { value: f(@value) }
+end
+
+let twice(F is Functor => xs: F<Integer>) -> F<Integer> = xs.map { |x| x * 2 }
+
+main do
+  IO.printLine(twice(Box { value: 2 }).value)
+  IO.printLine(twice(Pair { a: "k", b: 5 }).b)
+  IO.printLine(twice([1, 2]))
+end

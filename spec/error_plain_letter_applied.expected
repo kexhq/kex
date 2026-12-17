@@ -1,0 +1,4 @@
+spec/error_plain_letter_applied.kex:5:29: [KEXET-0190]: Error, `T` is bound by `Showable`, which plain types implement, so `T` takes no type arguments
+  |
+5 | let bad(T is Showable => x: T<Integer>) -> String = x.showValue
+  |                             ^^^^^^^^^^

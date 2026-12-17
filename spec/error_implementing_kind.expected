@@ -1,0 +1,8 @@
+spec/error_implementing_kind.kex:11:6: [KEXET-0191]: Error, `Point` takes 0 type argument(s), so it cannot implement `Functor`, which is implemented by a type with 1 left open
+   |
+11 | make Point, implement: Functor do
+   |      ^^^^^
+spec/error_implementing_kind.kex:20:6: [KEXET-0192]: Error, `Functor` is implemented by a type with 1 type argument(s) left open, but `Pair` leaves 2: write the one that varies as `_`, as in `make Result<_, E>`
+   |
+20 | make Pair, implement: Functor do
+   |      ^^^^

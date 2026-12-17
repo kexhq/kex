@@ -6244,14 +6244,39 @@ auto TypeChecker::resolveTypeExprNode(
                         head = genericVars.emplace(name, boundedPlaceholder(typeExpr, name)).first;
                     }
                     // Its kind: a bound over constructors of one argument
-                    // (`F is Functor`, `Functor<F<_>>`) takes one.
-                    if (const auto* bound = std::get_if<ConstrainedType>(&head->second->kind)) {
-                        const auto* trait = m_traits.get(bound->traitName);
-                        if (trait && !trait->paramKinds.empty() && trait->paramKinds[0] > 0 &&
-                            trait->paramKinds[0] != args.size()) {
-                            reportTypeArgumentCount(
-                                typeExpr, name, trait->paramKinds[0], args.size());
+                    // (`F is Functor`, `Functor<F<_>>`) takes one, and a bound
+                    // plain types implement (`T is Showable`) takes none
+                    // (kexhq/kex#1169): `T<Integer>` was accepted there, and
+                    // its uses failed with messages that never said why.
+                    std::vector<TypePtr> bounds{head->second};
+                    if (const auto* both = std::get_if<IntersectionType>(&head->second->kind)) {
+                        bounds = both->members;
+                    }
+                    const TraitDef* plainBound = nullptr;
+                    bool constructorBound = false;
+                    for (const auto& member : bounds) {
+                        const auto* bound = std::get_if<ConstrainedType>(&member->kind);
+                        const auto* trait = bound ? m_traits.get(bound->traitName) : nullptr;
+                        if (!trait) {
+                            continue;
                         }
+                        if (!trait->paramKinds.empty() && trait->paramKinds[0] > 0) {
+                            constructorBound = true;
+                            if (trait->paramKinds[0] != args.size()) {
+                                reportTypeArgumentCount(
+                                    typeExpr, name, trait->paramKinds[0], args.size());
+                            }
+                        } else if (!plainBound) {
+                            plainBound = trait;
+                        }
+                    }
+                    if (plainBound && !constructorBound) {
+                        errorOnce(
+                            diag::Code::PlainLetterApplied, typeExpr.location,
+                            {{"name", name}, {"trait", plainBound->name}});
+                        // Reported here: the uses of a type that cannot be
+                        // are not reported again, each with its own reason.
+                        return Type::unknown();
                     }
                     return Type::app(head->second, std::move(args));
                 }
@@ -9182,6 +9207,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             continue;
         }
         m_resolvedTraits[&def].push_back(traitName);
+        checkImplementingKind(def, *trait, written);
         const auto shownType = typeName.empty() ? std::string{"?"} : typeName;
         const auto definedElsewhere = [&](const std::string& method) {
             if (!def.target) {
@@ -12226,17 +12252,105 @@ auto TypeChecker::reportTypeArgumentCount(
     const auto code = declared == 1 ? diag::Code::TypeArgumentCountOne
                       : given == 1  ? diag::Code::TypeArgumentCountOneGiven
                                     : diag::Code::TypeArgumentCount;
-    diag::Args slots = {
-        {"name", name}, {"count", std::to_string(declared)}, {"given", std::to_string(given)}};
+    errorOnce(
+        code, at.location,
+        {{"name", name}, {"count", std::to_string(declared)}, {"given", std::to_string(given)}});
+}
+
+auto TypeChecker::errorOnce(diag::Code code, const SourceLocation& at, diag::Args slots) -> void {
+    if (!m_diagnostics) {
+        return;
+    }
     const auto message = diag::render(code, slots);
     // Once, though an annotation is resolved by several passes.
     const bool reported =
         std::any_of(m_diagnostics->begin(), m_diagnostics->end(), [&](const Diagnostic& d) {
-            return d.message == message && d.location.line == at.location.line &&
-                   d.location.column == at.location.column && d.location.file == at.location.file;
+            return d.message == message && d.location.line == at.line &&
+                   d.location.column == at.column && d.location.file == at.file;
         });
     if (!reported) {
-        error(code, at.location, std::move(slots));
+        error(code, at, std::move(slots));
+    }
+}
+
+auto TypeChecker::checkImplementingKind(
+    const ast::MakeDef& def, const TraitDef& trait, const std::string& written) -> void {
+    const std::size_t kind = trait.paramKinds.empty() ? 0 : trait.paramKinds[0];
+    if (kind == 0 || !def.target) {
+        return;
+    }
+    std::unordered_map<std::string, TypePtr> vars;
+    const bool reporting = std::exchange(m_reportUnknownTypes, false);
+    const auto target = resolveTypeExpr(*def.target, vars);
+    m_reportUnknownTypes = reporting;
+    auto application = applicationOf(target);
+    // A type written bare (`make Point`, `make Pair`) is applied to nothing.
+    if (const auto* named = std::get_if<NamedType>(&target->kind);
+        !application && named && named->typeArgs.empty() && named->variant.empty()) {
+        application = Application{target, {}};
+    }
+    if (!application) {
+        return;
+    }
+    // `make Box` written bare is every `Box<…>`: all its arguments are open.
+    std::size_t arity = application->args.size();
+    const bool bare = application->args.empty();
+    if (bare) {
+        const auto* named = std::get_if<NamedType>(&application->head->kind);
+        if (!named) {
+            return;
+        }
+        bool known = false;
+        if (const auto local = m_declaredTypeArity.find(named->name);
+            local != m_declaredTypeArity.end()) {
+            arity = local->second;
+            known = true;
+        } else if (m_importedInterfaces) {
+            if (const auto imported = m_importedInterfaces->typeArities.find(named->name);
+                imported != m_importedInterfaces->typeArities.end()) {
+                arity = imported->second;
+                known = true;
+            }
+        }
+        if (!known) {
+            return;
+        }
+    }
+    const auto shown = typeToString(target);
+    if (arity < kind) {
+        errorOnce(
+            diag::Code::ImplementingKindTooFew, def.target->location,
+            {{"target", shown},
+             {"arity", std::to_string(arity)},
+             {"trait", written},
+             {"kind", std::to_string(kind)}});
+        return;
+    }
+    // Which arguments vary: the `_` holes where it writes any (`Result<_,
+    // E>`), else its letters (`Optional<X>`), else, written bare, all of them.
+    std::size_t holes = 0;
+    if (const auto* generic = std::get_if<ast::GenericType>(&def.target->kind)) {
+        for (const auto& arg : generic->args) {
+            const auto* hole = arg ? std::get_if<ast::TypeName>(&arg->kind) : nullptr;
+            if (hole && hole->parts.size() == 1 && hole->parts[0] == names::kTypeHole) {
+                ++holes;
+            }
+        }
+    }
+    std::size_t letters = 0;
+    for (const auto& arg : application->args) {
+        if (std::holds_alternative<TypeVar>(resolve(arg)->kind)) {
+            ++letters;
+        }
+    }
+    const std::size_t open = holes > 0 ? holes : bare ? arity : letters;
+    if (open != kind) {
+        errorOnce(
+            diag::Code::ImplementingKindUnclear, def.target->location,
+            {{"trait", written},
+             {"kind", std::to_string(kind)},
+             {"target", shown},
+             {"open", std::to_string(open)}});
     }
 }
 

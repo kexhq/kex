@@ -1,0 +1,9 @@
+# kex: check-only
+# `T is Showable` is a plain type, as Showable's implementors are: `T<Integer>`
+# applies it to an argument it cannot take. It was accepted, and the body's
+# `x.showValue` failed with "expects argument 1 to be Binary" (kexhq/kex#1169).
+let bad(T is Showable => x: T<Integer>) -> String = x.showValue
+
+main do
+  IO.printLine("unreached")
+end
