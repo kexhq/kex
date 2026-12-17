@@ -1857,13 +1857,26 @@ auto qualifiedSourceDocumentation(const std::string& source, const std::string& 
     Lexer lexer(source, path);
     Parser parser(lexer.tokenizeAll(), path);
     auto program = parser.parseProgram();
+    // Where a function's signature line (`reduce :> …`) is documented, that is
+    // its documentation: a comment above its `let` is a note on how it is
+    // written (list.kex's on `reduce` recursing when compiled), and was shown
+    // after the real one (kexhq/kex#1013).
+    std::unordered_set<std::string> documentedSignatures;
     auto add = [&](const std::string& module, const std::string& name,
-                   const SourceLocation& location) {
+                   const SourceLocation& location, bool signature) {
         auto docs = documentationBeforeSource(source, location);
         if (module.empty() || docs.empty()) {
             return;
         }
-        auto& entries = result[module + "." + name];
+        const auto key = module + "." + name;
+        auto& entries = result[key];
+        if (signature) {
+            if (documentedSignatures.insert(key).second) {
+                entries.clear();
+            }
+        } else if (documentedSignatures.contains(key)) {
+            return;
+        }
         if (std::find(entries.begin(), entries.end(), docs) == entries.end()) {
             entries.push_back(std::move(docs));
         }
@@ -1878,10 +1891,10 @@ auto qualifiedSourceDocumentation(const std::string& source, const std::string& 
                         return;
                     }
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                        add(module, node->name, node->location);
+                        add(module, node->name, node->location, false);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
                         if (node->type) {
-                            add(module, node->name, node->type->location);
+                            add(module, node->name, node->type->location, true);
                         }
                     }
                 },
@@ -1902,10 +1915,10 @@ auto qualifiedSourceDocumentation(const std::string& source, const std::string& 
                         return;
                     }
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                        add(target, node->name, node->location);
+                        add(target, node->name, node->location, false);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
                         if (node->type) {
-                            add(target, node->name, node->type->location);
+                            add(target, node->name, node->type->location, true);
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                         collectVisibility(*node, target);
@@ -1929,10 +1942,10 @@ auto qualifiedSourceDocumentation(const std::string& source, const std::string& 
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                         collectModule(*node, qualified);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                        add(qualified, node->name, node->location);
+                        add(qualified, node->name, node->location, false);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
                         if (node->type) {
-                            add(qualified, node->name, node->type->location);
+                            add(qualified, node->name, node->type->location, true);
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                         collectVisibility(*node, qualified);

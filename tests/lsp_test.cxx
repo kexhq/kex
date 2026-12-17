@@ -374,6 +374,25 @@ int main() {
                     definition);
         });
 
+        it("documents only the overload a call selected", []() {
+            // `reduce` on a list: the list's documentation, not Queue's,
+            // Set's, Stack's or the traits' beside it (kexhq/kex#1013).
+            const std::string text = "let total(xs: [Integer]) -> Integer do\n"
+                                     "  xs\n"
+                                     "    .reduce(0) { |acc, x| acc + x }\n"
+                                     "end\n";
+            const auto hover = askAt("file:///tmp/kex-lsp-overload-docs.kex", text, "hover", 2, 6);
+            assertTrue(hover.find("Selected overload") != std::string::npos, hover);
+            assertTrue(hover.find("Folds the list from the left") != std::string::npos, hover);
+            for (const auto* other :
+                 {"Queue.from", "Set.from", "Stack.from", "Every `Foldable` type",
+                  "Every `Enumerable` type", "one `Char` at a time", "recurse in Kex"}) {
+                assertTrue(
+                    hover.find(other) == std::string::npos,
+                    std::string("another overload's documentation (") + other + "): " + hover);
+            }
+        });
+
         it("hovers a let-bound name as its binding, without a same-named function's docs", []() {
             // `let name` and `let list` share their names with stdlib
             // functions (Culture's `name`, FS.Directory's `list`), whose
