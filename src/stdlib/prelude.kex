@@ -17,7 +17,8 @@
 # (+Console+), lazy streams (+Stream+), the +Assert+ helpers, tagged-literal
 # validators (+TaggedValidation+), the sandboxed evaluator (+Evaluator+), the
 # error-message trait (+Errorable+) and the calendar (+Date+, +Time+,
-# +DateTime+, +Period+, +DateFormat+) are all outside the prelude.
+# +DateTime+, +DateFormat+) are all outside the prelude. The calendar span
+# +Period+ is in it, as +1.month+ is.
 #
 # A module outside the prelude needs no import to be used by its qualified
 # name: +FS.File.read+, +JSON.parse+ and +Data.Set.from+ work as written. A
@@ -76,6 +77,7 @@ using Bool
 # Tier 2: iteration and file handles.
 using Enumerable
 using FileHandle
+using Period
 
 # Tier 3: collections, exact fractions, units and spans of time. +Rational+ is
 # here as the type +Integer.pow+ answers for a negative exponent. +Duration+

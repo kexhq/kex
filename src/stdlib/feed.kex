@@ -169,24 +169,4 @@ make Feed<A> do
   #     .items
   items :> [A]
   foul items = Kex.Intrinsic.Feed.collect(this)
-
-  # Returns a +Stream+ drawn from the feed.
-  #
-  # The stream keeps every element it reads, so it can be walked again. Use it
-  # only for a source small enough to hold. Like +items+, it consumes the
-  # feed: read the elements from the stream, not from the feed.
-  #
-  # +Stream+ is outside the prelude, so call the stream's functions after a
-  # +using Stream+.
-  #
-  # @return [Stream<A>] the remaining elements, as a stream
-  #
-  # @example
-  #   using Stream
-  #
-  #   let lines = FS.File.feed("small.txt").or(Feed.empty).toStream
-  #   lines.take(2)   # => ["one", "two"]
-  #   lines.take(2)   # => ["one", "two"]
-  toStream :> Stream<A>
-  foul toStream = Kex.Intrinsic.Feed.toStream(this)
 end
