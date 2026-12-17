@@ -11,7 +11,10 @@ using namespace test;
 
 namespace {
 
+// These programs are checked without the prelude, so they declare the
+// `Optional` it would bring in: `None` is its constructor, not a keyword.
 constexpr auto issueTypes =
+    "type Optional<X> = Just(X) | None\n"
     "module TaggedValidation do\n"
     "  type ByteSpan = At(Integer) | Between(Integer, Integer)\n"
     "  type Issue = Fatal(ByteSpan?, String) | Warn(ByteSpan?, String)\n"
@@ -105,7 +108,7 @@ int main() {
                 "[TaggedValidation.warnAt(1, \"positioned warning\")]\n"
                 "main do demo`abc` end\n");
             assertEqual(diagnostics.size(), size_t(1));
-            assertEqual(diagnostics[0].location.line, 13);
+            assertEqual(diagnostics[0].location.line, 14);
             assertEqual(diagnostics[0].location.column, 15);
         });
 
@@ -125,7 +128,7 @@ int main() {
                 "`\n"
                 "end\n");
             assertEqual(diagnostics.size(), size_t(1));
-            assertEqual(diagnostics[0].location.line, 15);
+            assertEqual(diagnostics[0].location.line, 16);
             assertEqual(diagnostics[0].location.column, 6);
         });
 
@@ -139,10 +142,10 @@ int main() {
                 "1, 3, \"ranged warning\")]\n"
                 "main do demo`abcde` end\n");
             assertEqual(diagnostics.size(), size_t(1));
-            assertEqual(diagnostics[0].location.line, 13);
+            assertEqual(diagnostics[0].location.line, 14);
             assertEqual(diagnostics[0].location.column, 15);
             assertTrue(diagnostics[0].endLocation.has_value());
-            assertEqual(diagnostics[0].endLocation->line, 13);
+            assertEqual(diagnostics[0].endLocation->line, 14);
             assertEqual(diagnostics[0].endLocation->column, 17);
         });
 
@@ -155,10 +158,10 @@ int main() {
                 "[TaggedValidation.warn(\"whole literal\")]\n"
                 "main do demo`abcde` end\n");
             assertEqual(diagnostics.size(), size_t(1));
-            assertEqual(diagnostics[0].location.line, 13);
+            assertEqual(diagnostics[0].location.line, 14);
             assertEqual(diagnostics[0].location.column, 14);
             assertTrue(diagnostics[0].endLocation.has_value());
-            assertEqual(diagnostics[0].endLocation->line, 13);
+            assertEqual(diagnostics[0].endLocation->line, 14);
             assertEqual(diagnostics[0].endLocation->column, 19);
         });
 

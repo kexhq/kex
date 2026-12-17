@@ -246,7 +246,6 @@ struct CharLiteral {
 struct BoolLiteral {
     bool value;
 };
-struct NoneLiteral {};
 struct AtomLiteral {
     std::string name;
 };
@@ -591,7 +590,6 @@ struct Expr {
         StringLiteral,
         CharLiteral,
         BoolLiteral,
-        NoneLiteral,
         AtomLiteral,
         Identifier,
         UpperIdentifier,

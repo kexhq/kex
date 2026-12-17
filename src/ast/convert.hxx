@@ -690,8 +690,6 @@ public:
                     return expressionVariant("LitBool", {m_builder.boolean(node.value)});
                 } else if constexpr (std::is_same_v<T, AtomLiteral>) {
                     return expressionVariant("LitAtom", {m_builder.string(node.name)});
-                } else if constexpr (std::is_same_v<T, NoneLiteral>) {
-                    return expressionVariant("LitNone", {});
                 } else if constexpr (std::is_same_v<T, Identifier>) {
                     return expressionVariant("Identifier", {m_builder.string(node.name)});
                 } else if constexpr (std::is_same_v<T, UpperIdentifier>) {

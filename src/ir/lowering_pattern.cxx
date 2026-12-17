@@ -528,10 +528,6 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                         out->litKind = LitKind::Atom;
                         out->litText = pn.literal.value;
                         break;
-                    case TokenType::None:
-                        out->litKind = LitKind::None;
-                        out->litText = "none";
-                        break;
                     default: throw LowerError(diag::Code::UnsupportedLiteralPattern);
                 }
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {

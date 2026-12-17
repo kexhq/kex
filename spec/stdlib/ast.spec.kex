@@ -182,7 +182,7 @@ describe("Kex.AST") do
         assert(first.body == Identifier("whole"), "first match body differs")
         assert(second.patterns == [WildcardPattern], "wildcard pattern differs")
         assert(second.guard == None, "unguarded arm gained a guard")
-        assert(second.body == LitNone, "second match body differs")
+        assert(second.body == Identifier("None"), "second match body differs")
       end
       _ => assert(false, "match clauses lost patterns, guards, or binding")
     end

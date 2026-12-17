@@ -68,13 +68,13 @@ auto Evaluator::registerParserBuiltins() -> void {
           "WildcardPattern", "GuardedPattern"}) {
         m_variantParent[tag] = "Kex.AST.PatternRef";
     }
-    for (const auto& tag : {"LitInt",     "LitFloat", "LitString", "InterpolatedString",
-                            "LitBool",    "LitAtom",  "LitNone",   "Identifier",
-                            "BinaryOp",   "UnaryOp",  "Call",      "TaggedLiteral",
-                            "MethodCall", "If",       "Match",     "ListLit",
-                            "TupleLit",   "Block",    "Lambda",    "Let",
-                            "Var",        "Assign",   "Return",    "Spread",
-                            "TrailingIf", "While",    "Loop",      "RangeLit"}) {
+    for (const auto& tag : {"LitInt",  "LitFloat", "LitString",     "InterpolatedString",
+                            "LitBool", "LitAtom",  "Identifier",    "BinaryOp",
+                            "UnaryOp", "Call",     "TaggedLiteral", "MethodCall",
+                            "If",      "Match",    "ListLit",       "TupleLit",
+                            "Block",   "Lambda",   "Let",           "Var",
+                            "Assign",  "Return",   "Spread",        "TrailingIf",
+                            "While",   "Loop",     "RangeLit"}) {
         m_variantParent[tag] = "Kex.AST.Expression";
     }
 

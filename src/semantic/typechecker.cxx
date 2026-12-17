@@ -4790,12 +4790,6 @@ auto TypeChecker::uncoveredConstructors(
         std::string ctorName;
         if (auto* ctor = std::get_if<ast::ConstructorPattern>(&pat->kind)) {
             ctorName = ctor->name;
-        } else if (auto* lit = std::get_if<ast::LiteralPattern>(&pat->kind);
-                   lit && lit->literal.type == TokenType::None) {
-            // `None` lexes as its own TokenType::None (lexer.cxx), so
-            // it parses as a LiteralPattern, not ConstructorPattern{
-            // "None"} — treat it as the Option constructor it is.
-            ctorName = "None";
         } else if (arm.strict) {
             return std::nullopt; // a kind of pattern this verdict cannot weigh
         } else {
@@ -4991,9 +4985,6 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
             std::string constructor;
             if (const auto* written = std::get_if<ast::ConstructorPattern>(&pattern->kind)) {
                 constructor = written->name;
-            } else if (const auto* literal = std::get_if<ast::LiteralPattern>(&pattern->kind);
-                       literal && literal->literal.type == TokenType::None) {
-                constructor = "None";
             }
             if (!constructor.empty()) {
                 for (std::size_t i = 0; i < members.size(); ++i) {
@@ -5111,8 +5102,7 @@ auto TypeChecker::unionMembersTaken(
         }
         return taken;
     }
-    if (const auto* literal = std::get_if<ast::LiteralPattern>(&kind);
-        literal && literal->literal.type != TokenType::None) {
+    if (std::holds_alternative<ast::LiteralPattern>(kind)) {
         return taken; // a literal takes one value, no member whole
     }
     // A constructor, a structural record, a list, a tuple: which members it
@@ -5343,9 +5333,6 @@ auto TypeChecker::checkPatternMatrix(
                     return kind.inner ? spaceOf(*kind.inner) : std::optional<Space>{Space{}};
                 } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                     const auto& token = kind.literal;
-                    if (token.type == TokenType::None) {
-                        return Space{"None", {}};
-                    }
                     if (token.type == TokenType::True) {
                         return Space{yes, {}};
                     }
@@ -6542,12 +6529,6 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             reportUnreachableConstructor(ctor->name, declaring, pattern.location);
             return;
         }
-    } else if (const auto* lit = std::get_if<ast::LiteralPattern>(&pattern.kind);
-               lit && lit->literal.type == TokenType::None) {
-        // `None` lexes as its own token, so it arrives as a LiteralPattern
-        // rather than a nullary ConstructorPattern (same quirk
-        // checkMatchExhaustiveness works around).
-        ctorName = "None";
     } else {
         return;
     }

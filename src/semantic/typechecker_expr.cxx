@@ -990,11 +990,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 return Type::boolean();
             } else if constexpr (std::is_same_v<T, ast::CharLiteral>) {
                 return Type::charT();
-            } else if constexpr (std::is_same_v<T, ast::NoneLiteral>) {
-                if (auto constructed = constructorResultType("None", {})) {
-                    return constructed;
-                }
-                return Type::named("None");
             } else if constexpr (std::is_same_v<T, ast::AtomLiteral>) {
                 return Type::atom();
             } else if constexpr (std::is_same_v<T, ast::Identifier>) {
@@ -3142,11 +3137,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 // constructors carry their ADT; its spelling is
                                 // what the reader wrote.
                                 : argument &&
-                                        (std::holds_alternative<ast::NoneLiteral>(argument->kind) ||
-                                         (std::holds_alternative<ast::UpperIdentifier>(
-                                              argument->kind) &&
-                                          std::get<ast::UpperIdentifier>(argument->kind).name ==
-                                              "None"))
+                                        std::holds_alternative<ast::UpperIdentifier>(
+                                            argument->kind) &&
+                                        std::get<ast::UpperIdentifier>(argument->kind).name ==
+                                            "None"
                                     ? std::string("None")
                                     : typeToString(fallback);
                             error(

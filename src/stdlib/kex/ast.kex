@@ -441,7 +441,6 @@ module Kex.AST do
     | InterpolatedString([String], [Expression])
     | LitBool(Bool)
     | LitAtom(String)
-    | LitNone
     | Identifier(String)
     | This
     | BinaryOp(Expression, String, Expression)

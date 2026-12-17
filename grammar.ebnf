@@ -375,7 +375,6 @@ literal
   | INTERPOLATED_RAW_STRING
   | TRUE
   | FALSE
-  | NONE
   | atom_literal
   ;
 
@@ -632,7 +631,6 @@ MAKE     = "make" ;
 MATCH    = "match" ;
 MODULE   = "module" ;
 NEXT     = "next" ;
-NONE     = "None" ;
 PRIVATE  = "private" ;
 PUBLIC   = "public" ;
 RECEIVE  = "receive" ;

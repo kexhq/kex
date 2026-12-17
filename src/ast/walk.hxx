@@ -163,11 +163,10 @@ auto forEachChild(E& expr, Visit&& visit) -> void {
                 static_assert(
                     std::is_same_v<T, IntLiteral> || std::is_same_v<T, FloatLiteral> ||
                         std::is_same_v<T, CharLiteral> || std::is_same_v<T, BoolLiteral> ||
-                        std::is_same_v<T, NoneLiteral> || std::is_same_v<T, AtomLiteral> ||
-                        std::is_same_v<T, Identifier> || std::is_same_v<T, UpperIdentifier> ||
-                        std::is_same_v<T, ThisExpr> || std::is_same_v<T, BreakExpr> ||
-                        std::is_same_v<T, NextExpr> || std::is_same_v<T, CurryPlaceholder> ||
-                        std::is_same_v<T, ErrorNode>,
+                        std::is_same_v<T, AtomLiteral> || std::is_same_v<T, Identifier> ||
+                        std::is_same_v<T, UpperIdentifier> || std::is_same_v<T, ThisExpr> ||
+                        std::is_same_v<T, BreakExpr> || std::is_same_v<T, NextExpr> ||
+                        std::is_same_v<T, CurryPlaceholder> || std::is_same_v<T, ErrorNode>,
                     "ast::forEachChild: a new Expr kind must say what it nests");
             }
         },

@@ -73,7 +73,6 @@ auto styleOf(TokenType type) -> Style {
     switch (type) {
         case TokenType::True:
         case TokenType::False:
-        case TokenType::None:
         case TokenType::Atom: return Style::Literal;
         case TokenType::UpperIdent: return Style::Type;
         case TokenType::Arrow:

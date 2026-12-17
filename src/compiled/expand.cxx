@@ -2803,7 +2803,7 @@ struct ChainCollapser {
                 } else if constexpr (
                     std::is_same_v<T, ast::IntLiteral> || std::is_same_v<T, ast::FloatLiteral> ||
                     std::is_same_v<T, ast::CharLiteral> || std::is_same_v<T, ast::BoolLiteral> ||
-                    std::is_same_v<T, ast::NoneLiteral> || std::is_same_v<T, ast::AtomLiteral>) {
+                    std::is_same_v<T, ast::AtomLiteral>) {
                     return true;
                 } else if constexpr (std::is_same_v<T, ast::StringLiteral>) {
                     // `interpolating` is set for every double-quoted string,

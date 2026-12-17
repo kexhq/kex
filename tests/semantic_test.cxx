@@ -2182,10 +2182,8 @@ int main() {
         });
 
         it("accepts an Option match that does cover None", []() {
-            // None lexes as its own TokenType::None and parses as a
-            // LiteralPattern, not ConstructorPattern{"None"} — a clause
-            // set with both Just and None present must be recognized as
-            // exhaustive, not just one without the other.
+            // A clause set with both Just and None present must be
+            // recognized as exhaustive, not just one without the other.
             assertTrue(noErrors(
                 "main do\n"
                 "  let x = Just(1)\n"

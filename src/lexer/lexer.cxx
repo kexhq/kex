@@ -130,7 +130,6 @@ static auto canEndExpression(TokenType type) -> bool {
         case TokenType::End:
         case TokenType::True:
         case TokenType::False:
-        case TokenType::None:
         case TokenType::This: return true;
         default: return false;
     }
@@ -161,9 +160,6 @@ auto Lexer::scanToken() -> Token {
     if (isUpperAlpha(c)) {
         std::string ident(1, c);
         consumeIdentRest(ident);
-        if (ident == "None") {
-            return makeToken(TokenType::None, ident);
-        }
         return makeToken(TokenType::UpperIdent, ident);
     }
     // A name written in another script. Kex tells values from types by the
