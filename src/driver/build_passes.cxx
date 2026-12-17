@@ -555,6 +555,34 @@ auto HirAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
 
 namespace {
 
+// Where a unit's file sits, for naming its file module: under the standard
+// library's root (`stdlib/data/set.kex`), or under the first of the build's
+// source roots that holds it (`src/app/models/conversation.kex` is
+// `app/models/conversation.kex` under `src`). A file under none is named by
+// its absolute path, as every unit was.
+auto unitPlacement(const std::string& path, const std::vector<std::string>& roots) -> std::string {
+    const auto file = std::filesystem::weakly_canonical(path);
+    const auto under = [&](const std::filesystem::path& root) -> std::optional<std::string> {
+        const auto base = std::filesystem::weakly_canonical(root);
+        const auto relative = file.lexically_relative(base);
+        if (relative.empty() || *relative.begin() == "..") {
+            return std::nullopt;
+        }
+        return relative.generic_string();
+    };
+    if (const auto stdlib = kex::standardLibraryRoot()) {
+        if (auto placed = under(*stdlib)) {
+            return "stdlib/" + *placed;
+        }
+    }
+    for (const auto& root : roots) {
+        if (auto placed = under(root)) {
+            return "root/" + *placed;
+        }
+    }
+    return path;
+}
+
 // Each module written to KEX_SEPARATE_CORE=<dir>, to compare builds.
 auto writeSeparateCore(const std::vector<ir::EmitResult>& modules) -> void {
     const char* dir = std::getenv("KEX_SEPARATE_CORE");
@@ -704,9 +732,22 @@ auto LowerPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Preserve
     // Several units can have the same basename (`app/models/conversation.kex`
     // and `app/views/chat/conversation.kex`). Their file modules must not
     // overwrite one another. Keep the entry's traditional `kex_main` name.
+    // The hash is of where the file sits under the root it was found in, not
+    // of its absolute path: the same unit built on another machine, or
+    // installed elsewhere, has the same name.
     auto stem = std::filesystem::path(path).stem().string();
     if (!unit.isEntry()) {
-        stem += "_" + sha256Hex(path).substr(0, 16);
+        // With the modules it declares: two packages' `src/util.kex` sit alike
+        // under their roots, but declare different modules.
+        auto identity = unitPlacement(path, program.settings().roots);
+        for (std::size_t i = 0; i < unit.ownItems && i < unit.ast.items.size(); ++i) {
+            if (const auto* module =
+                    std::get_if<std::unique_ptr<ast::ModuleDef>>(&unit.ast.items[i]);
+                module && *module) {
+                identity += "|" + (*module)->name;
+            }
+        }
+        stem += "_" + sha256Hex(identity).substr(0, 16);
     }
     const auto& link = analyses.result<LinkAnalysis>(unit);
     const auto& checked = analyses.result<HirAnalysis>(unit);
