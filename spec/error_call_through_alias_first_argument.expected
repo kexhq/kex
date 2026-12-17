@@ -1,0 +1,17 @@
+spec/error_call_through_alias_first_argument.kex:10:27: [KEXET-0574]: Error, `Komplex.of` calls `of` on its first argument, which must be of type `Komplex` (`(Number, Number)`), but it is `Integer`
+   |
+10 |   IO.printLine(Komplex.of(10, 22))
+   |                           ^^
+spec/error_call_through_alias_first_argument.kex:11:28: [KEXET-0574]: Error, `Name.length` calls `length` on its first argument, which must be of type `Name` (`String`), but it is `Integer`
+   |
+11 |   IO.printLine(Name.length(5))
+   |                            ^
+spec/error_call_through_alias_first_argument.kex:12:30: [KEXET-0574]: Error, `String.length` calls `length` on its first argument, which must be of type `String`, but it is `Integer`
+   |
+12 |   IO.printLine(String.length(5))
+   |                              ^
+spec/error_call_through_alias_first_argument.kex:13:27: [KEXET-0575]: Error, `Name.length` calls `length` on its first argument, which must be of type `Name` (`String`), but it is given none
+   |
+13 |   IO.printLine(Name.length)
+   |                ^^^^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

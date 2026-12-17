@@ -130,3 +130,5 @@ KEX_DIAGNOSTIC(BareFunctionValue, "KEXET-0570", "`{name}` takes {count}, and a b
 KEX_DIAGNOSTIC(CaptureOfValue, "KEXET-0571", "`~{name}` captures a function, but `{name}` is a value of type `{type}`: to fix it as a function's first argument, write `~{name}.function` or `~function({name})`")
 KEX_DIAGNOSTIC(CaptureGivenEveryArgument, "KEXET-0572", "`~{name}` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`")
 KEX_DIAGNOSTIC(CaptureFormAmbiguous, "KEXET-0573", "`~{name}` with {count} argument(s) leaves open one of several forms:{signatures}\n\nwrite a block that calls the one you mean")
+KEX_DIAGNOSTIC(TypeNameCallReceiverMismatch, "KEXET-0574", "`{call}` calls `{name}` on its first argument, which must be {wanted}, but it is `{type}`")
+KEX_DIAGNOSTIC(TypeNameCallNoReceiver, "KEXET-0575", "`{call}` calls `{name}` on its first argument, which must be {wanted}, but it is given none")

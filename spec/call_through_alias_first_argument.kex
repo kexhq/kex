@@ -1,0 +1,21 @@
+# Through a type alias's name a function is called on its first argument, a
+# value of the alias.
+type Name = String
+type Row<X> = [X]
+type Pair = (Integer, Integer)
+
+let swap(pair: Pair) -> Pair do
+  let (a, b) = pair
+  (b, a)
+end
+
+main do
+  IO.printLine(Name.length("abc"))
+  IO.printLine(String.length("abc"))
+  IO.printLine(Row.first([3, 4]))
+  IO.printLine(List.identity)
+  IO.printLine(Integer.abs(-3))
+  IO.printLine(Pair.swap((1, 2)))
+  IO.printLine(Row.map([3, 4]) { |x| x + 1 })
+  IO.printLine(Row.reduce([1, 2, 3], 0) { |sum, x| sum + x })
+end
