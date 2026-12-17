@@ -1056,6 +1056,9 @@ private:
         const ast::MethodCall* methodCall,
         const ast::Expr* callExpr,
         const std::vector<const ast::Expr*>* argumentExprs) -> TypePtr;
+    // Whether some record, the program's or an imported one, has a field
+    // `name`: what a call of that name on a value of unknown type may read.
+    auto someRecordHasField(const std::string& name) const -> bool;
     // The one concrete result every function `name` may reach at `arity`
     // declares (`showValue` is a String whatever it is called on), or null.
     auto commonCandidateResult(const std::string& name, const std::vector<TypePtr>& argTypes)
