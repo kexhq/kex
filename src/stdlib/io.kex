@@ -78,7 +78,7 @@ capability IO do
   let inspect(val: Inspectable) do
     Kex.Intrinsic.IO.inspectRendered(
       val,
-      val.inspectValue(Console.enabled?)
+      val.inspectValue(Kex.Intrinsic.Console.enabled?)
     )
     return val
   end
