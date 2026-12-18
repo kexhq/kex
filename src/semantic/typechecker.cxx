@@ -33,7 +33,10 @@ namespace {
 
 // The types a `make` target covers, one per member of a union target (`make
 // Float | Integer`): each as written (`String`, `List`, `Optional`, `Number`),
-// a declared type by its identity instead (`Units.SI.SIPrefix`).
+// a declared type by its identity instead (`Units.SI.SIPrefix`). A transparent
+// alias is the type it stands for, named as that type written directly would
+// be: `make Name` (`type Name = String`) is `String`, an alias of a list or a
+// map is `List` or `Map`, and one of a tuple has no name, as `make (A, B)`.
 auto makeOwnerNames(const ast::TypeExprPtr& written, const TypePtr& target)
     -> std::vector<std::string> {
     auto names = kex::makeTargetNames(written);
@@ -50,9 +53,19 @@ auto makeOwnerNames(const ast::TypeExprPtr& written, const TypePtr& target)
     flatten(flatten, target);
     if (members.size() == names.size()) {
         for (std::size_t i = 0; i < names.size(); ++i) {
-            if (const auto* named =
-                    members[i] ? std::get_if<NamedType>(&members[i]->kind) : nullptr) {
+            if (!members[i]) {
+                continue;
+            }
+            if (const auto* named = std::get_if<NamedType>(&members[i]->kind)) {
                 names[i] = named->name;
+            } else if (std::holds_alternative<PrimitiveType>(members[i]->kind)) {
+                names[i] = typeToString(members[i]);
+            } else if (std::holds_alternative<ListType>(members[i]->kind)) {
+                names[i] = kex::names::kListType;
+            } else if (std::holds_alternative<MapType>(members[i]->kind)) {
+                names[i] = kex::names::kMapType;
+            } else if (std::holds_alternative<TupleType>(members[i]->kind)) {
+                names[i].clear();
             }
         }
     }
