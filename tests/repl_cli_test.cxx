@@ -833,6 +833,16 @@ int main() {
             assertTrue(out.find("undefined function") == std::string::npos, out);
         });
 
+        // A written `Any` is a known type, not a gap to guess from the value:
+        // read off its value, `JSON.parse`'s result was a `Result<Map, ?>`.
+        it("shows a declared Any as the checker's type", []() {
+            const std::string input = "JSON.parse(\"{}\")\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find(": Result<Any, JSON.JSONError>") != std::string::npos, out);
+                assertTrue(out.find("?>") == std::string::npos, out);
+            }
+        });
+
         it("persists var bindings, reassignment, and ! mutation", []() {
             const std::string input = "var s = \"hello\"\n"
                                       "s.replace!(\"lo\", \"a\")\n"
@@ -1810,7 +1820,7 @@ int main() {
                 "config[\"missing\"]\n");
             assertTrue(out.find("if_clause") == std::string::npos, out);
             assertTrue(out.find("Just(true)") != std::string::npos, out);
-            assertTrue(out.find("None : Optional") != std::string::npos, out);
+            assertTrue(out.find("None : Any?") != std::string::npos, out);
         });
 
         it("exposes parser combinators on BEAM", []() {

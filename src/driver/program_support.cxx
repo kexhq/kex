@@ -285,9 +285,20 @@ auto expandReplProgram(kex::ast::Program& program) -> void {
 // the unused half of a Result). A gradual/unannotated expression checks as
 // `?`/`A`/`N`, and there the value is the better source — hence the
 // concreteness gate rather than "always prefer static".
+//
+// A written `Any` is no gap: the declared type says so, and the value cannot
+// tell more. `JSON.parse(text)` is a `Result<Any, JSON.JSONError>`; read off
+// its value it was a `Result<Map, ?>`, the error half lost.
 namespace {
 auto shownType(const kex::semantic::TypePtr& type) -> std::optional<std::string> {
-    if (!type || !kex::semantic::isFullyConcrete(type)) {
+    const auto open = [](const kex::semantic::TypePtr& t) {
+        if (const auto* unknown = std::get_if<kex::semantic::UnknownType>(&t->kind)) {
+            return !unknown->written;
+        }
+        return std::holds_alternative<kex::semantic::TypeVar>(t->kind) ||
+               std::holds_alternative<kex::semantic::ConstrainedType>(t->kind);
+    };
+    if (!type || kex::semantic::anyType(type, open, kex::semantic::NullType::Unknown)) {
         return std::nullopt;
     }
     return kex::semantic::typeToString(type);
