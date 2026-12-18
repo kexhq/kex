@@ -1259,6 +1259,9 @@ private:
     // Lowering reads it to bring the Erlang value into the Kex
     // representation of that type (a raw binary into a `Binary`).
     void adoptForeignResult(const ast::Expr* value, const TypePtr& expected);
+    // The foreign calls already reported for a `Binary`/`Char` inside the
+    // type expected of them, so a call checked again is reported once.
+    std::unordered_set<const ast::Expr*> m_nestedForeignReported;
     auto declaredBindingType(
         const std::optional<ast::TypeExprPtr>& annotation,
         const TypePtr& valueType,

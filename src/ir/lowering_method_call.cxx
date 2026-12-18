@@ -927,7 +927,7 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
         auto arg = atomize(a, binds);
         // Erlang takes a `Binary` as the binary it holds, a `Char` as its
         // code point: what an Erlang function means by one.
-        if (foreign && a && foreignWrapperTag(hir->typeOf(*a))) {
+        if (foreign && a && semantic::foreignWrapperTag(hir->typeOf(*a))) {
             arg = atomize_ir(
                 callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), std::move(arg))), binds);
         }
@@ -940,23 +940,8 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
 }
 
-auto Lowering::foreignWrapperTag(const semantic::TypePtr& type) -> std::optional<std::string> {
-    if (!type) {
-        return std::nullopt;
-    }
-    if (const auto* primitive = std::get_if<semantic::PrimitiveType>(&type->kind);
-        primitive && primitive->kind == semantic::PrimitiveType::Char) {
-        return names::kCharType;
-    }
-    if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);
-        named && named->name == names::kBinaryType && named->typeArgs.empty()) {
-        return names::kBinaryType;
-    }
-    return std::nullopt;
-}
-
 auto Lowering::wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr {
-    const auto tag = foreignWrapperTag(hir->typeOf(site));
+    const auto tag = semantic::foreignWrapperTag(hir->typeOf(site));
     if (!tag) {
         return call;
     }

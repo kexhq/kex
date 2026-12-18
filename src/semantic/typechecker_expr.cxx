@@ -6075,9 +6075,30 @@ void TypeChecker::adoptForeignResult(const ast::Expr* value, const TypePtr& expe
     if (decided == m_decidedCalls.end() || decided->second.kind != CallKind::Foreign) {
         return;
     }
+    const auto type = resolve(expected);
+    // `let planes: [Binary] = BEAM...`: only the value as a whole is
+    // converted, so a wrapped type inside it would hold the raw Erlang value
+    // and fail at its first use.
+    if (!foreignWrapperTag(type)) {
+        TypePtr nested;
+        anyType(type, [&](const TypePtr& t) {
+            if (foreignWrapperTag(t)) {
+                nested = t;
+                return true;
+            }
+            return false;
+        });
+        if (nested) {
+            if (m_nestedForeignReported.insert(value).second) {
+                error(
+                    diag::Code::ForeignResultNestsWrapped, value->location,
+                    {{"type", typeToString(type)}, {"wrapped", typeToString(nested)}});
+            }
+            return;
+        }
+    }
     // Only a type the place settles: a generic parameter's or `This` says
     // nothing about what the Erlang value is.
-    const auto type = resolve(expected);
     if (containsOpenType(type) || isThisPlaceholder(type)) {
         return;
     }

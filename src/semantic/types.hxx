@@ -407,6 +407,11 @@ auto isFullyConcrete(const TypePtr& type) -> bool;
 // type somewhere inside. Checks that would otherwise report a mismatch use
 // this to stay quiet rather than invent an error from incomplete information.
 auto containsOpenType(const TypePtr& type) -> bool;
+// The tag of `type`'s representation on the BEAM, when that is a plain Erlang
+// value wrapped (`Binary` is `{'Binary', Bin}`, `Char` is `{'Char', N}`);
+// nullopt for a type Erlang sees as it is. A `BEAM.*` call takes such a value
+// unwrapped and gives one back to be wrapped.
+auto foreignWrapperTag(const TypePtr& type) -> std::optional<std::string>;
 // A type variable or an unknown somewhere inside: a hole inference has not
 // filled. Unlike containsOpenType, a trait constraint does not count, since a
 // bound is a type a value has, not a missing one.

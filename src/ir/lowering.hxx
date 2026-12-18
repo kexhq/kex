@@ -529,11 +529,6 @@ struct Lowering {
     auto serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const -> bool;
     auto lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr;
     auto lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr;
-    // The tag of `type`'s representation on the BEAM, when it is a plain
-    // Erlang value wrapped (`Binary` is `{'Binary', Bin}`, `Char` is
-    // `{'Char', N}`); nullopt for a type Erlang sees as it is. A foreign
-    // call takes such a value unwrapped and gives one back to be wrapped.
-    static auto foreignWrapperTag(const semantic::TypePtr& type) -> std::optional<std::string>;
     // A foreign call's result (`call`, the lowered `n`) in the Kex
     // representation of the type the checker gave `site`.
     auto wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr;
