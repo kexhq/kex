@@ -8483,14 +8483,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     if (!declared && clauseContracts.empty() && signatures.size() > 1) {
         for (std::size_t later = 1; later < signatures.size(); ++later) {
             const auto& clause = def.clauses[later];
-            if (clause.returnAnnotation) {
-                continue;
-            }
             for (std::size_t earlier = 0; earlier < later; ++earlier) {
                 const auto& first = signatures[earlier];
                 const auto& second = signatures[later];
-                if (def.clauses[earlier].returnAnnotation ||
-                    first.params.size() != second.params.size() || !first.result ||
+                if (first.params.size() != second.params.size() || !first.result ||
                     !second.result) {
                     continue;
                 }
