@@ -2761,6 +2761,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // `List.identity`: the type itself is the receiver (below).
                 bool typeIsReceiver = false;
                 TypePtr aliasedType;
+                // Through a structural alias (`Komplex.of(10, 22)`), the type the first
+                // argument must have: it is the value the function is called on.
+                TypePtr aliasShape;
                 // The same through an alias read as the module (`Team.handle?(text)`
                 // under `using App.Models.Team, as: Team`): a module named like its
                 // type, the function its `make` block's, not an export.
@@ -2847,6 +2850,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     const auto named = typeNamed(
                         std::get<ast::UpperIdentifier>(node.receiver->kind).name, expr.location);
                     const auto shape = named ? expandTypeAliases(resolve(named)) : nullptr;
+                    aliasShape = shape;
                     const auto freshOfShape = [&](const TypePtr& type) -> TypePtr {
                         const auto receiver = resolve(type);
                         if (std::holds_alternative<ListType>(receiver->kind) &&
@@ -2925,6 +2929,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     callName = kex::mangle::qualify(
                         std::get<ast::UpperIdentifier>(node.receiver->kind).name, node.method);
                 }
+                // Through a type's name the function is called on the first
+                // argument (`Pair.swap(p)` is `p.swap`), as through a letter:
+                // both backends run the call decided on it. Through the name
+                // alone they found no `swap`, nor did the walker any function.
+                if (structuralAlias && !typeIsReceiver && aliasShape &&
+                    !std::holds_alternative<UnknownType>(aliasShape->kind)) {
+                    if (auto answered = aliasNameCall(
+                            expr, node, std::get<ast::UpperIdentifier>(node.receiver->kind).name,
+                            aliasShape)) {
+                        return answered;
+                    }
+                }
                 // A compile-time intrinsic (intrinsics.hxx): its entry types the
                 // call when the arguments are no ordinary values, and folds it
                 // once they are typed. The one place a callee name is consulted.
@@ -2978,6 +2994,44 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     } else {
                         argTypes.push_back(
                             node.args[i] ? inferExpr(*node.args[i]) : Type::unknown());
+                    }
+                }
+                // Through a type's name the function is called on the first
+                // argument, so that is a value of the type: `Komplex.of(10, 22)`
+                // (`type Komplex = (Number, Number)`) is no call of an `of` on
+                // Integer, which it ran as, finding `Complex.of`.
+                if (structuralAlias && !typeIsReceiver && aliasShape &&
+                    !std::holds_alternative<UnknownType>(aliasShape->kind)) {
+                    const auto& written = std::get<ast::UpperIdentifier>(node.receiver->kind).name;
+                    const auto shown = typeToString(aliasShape);
+                    diag::Args args{
+                        {"call", written + "." + node.method},
+                        {"name", node.method},
+                        {"wanted", shown == written
+                                       ? "of type `" + written + "`"
+                                       : "of type `" + written + "` (`" + shown + "`)"}};
+                    const auto first = argTypes.empty() ? nullptr : resolve(argTypes.front());
+                    const bool fits = first && (isUndetermined(first) || containsUnsolved(first) ||
+                                                argMatchesParam(first, aliasShape));
+                    if (!fits) {
+                        if (first) {
+                            args.push_back({"type", typeToString(first)});
+                            error(
+                                diag::Code::TypeNameCallReceiverMismatch,
+                                node.args.front() ? node.args.front()->location : expr.location,
+                                args);
+                        } else {
+                            error(diag::Code::TypeNameCallNoReceiver, expr.location, args);
+                        }
+                        for (const auto& [_, a] : node.namedArgs) {
+                            if (a) {
+                                inferExpr(*a);
+                            }
+                        }
+                        if (node.block) {
+                            inferExpr(**node.block);
+                        }
+                        return Type::unknown();
                     }
                 }
                 const bool serverSlotCall = [&] {
@@ -5255,6 +5309,73 @@ auto TypeChecker::inferBinaryOp(
 auto TypeChecker::typeNameReference(const ast::Expr& expr) -> TypePtr {
     const auto* named = std::get_if<ast::UpperIdentifier>(&expr.kind);
     return named ? typeNamed(named->name, expr.location) : nullptr;
+}
+
+auto TypeChecker::aliasNameCall(
+    const ast::Expr& expr,
+    const ast::MethodCall& call,
+    const std::string& alias,
+    const TypePtr& shape) -> TypePtr {
+    // The values passed, the receiver first and a trailing block last, as
+    // for a call through a letter.
+    std::vector<const ast::Expr*> values;
+    for (const auto& arg : call.args) {
+        values.push_back(arg.get());
+    }
+    if (call.block) {
+        values.push_back(call.block->get());
+    }
+    if (std::find(values.begin(), values.end(), nullptr) != values.end() ||
+        !call.namedArgs.empty() || call.mutating) {
+        return nullptr;
+    }
+    const auto needsContext = [&](const ast::Expr* value) {
+        const auto* lambda = std::get_if<ast::Lambda>(&value->kind);
+        return std::holds_alternative<ast::ShorthandLambda>(value->kind) || isBareCapture(value) ||
+               (lambda && !lambda->params.empty());
+    };
+    // The receiver is a value, never a block.
+    if (!values.empty() && needsContext(values.front())) {
+        return nullptr;
+    }
+    const auto shown = typeToString(shape);
+    diag::Args args{
+        {"call", alias + "." + call.method},
+        {"name", call.method},
+        {"wanted",
+         shown == alias ? "of type `" + alias + "`" : "of type `" + alias + "` (`" + shown + "`)"}};
+    if (values.empty()) {
+        error(diag::Code::TypeNameCallNoReceiver, expr.location, args);
+        return Type::unknown();
+    }
+    // A block that takes parameters is typed from the function the call
+    // chooses: a placeholder while it is chosen, then the block, its
+    // parameters what that function passes it (`Row.map(xs) { |x| x + 1 }`).
+    std::vector<TypePtr> argTypes;
+    std::vector<std::size_t> blocks;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (i > 0 && needsContext(values[i])) {
+            argTypes.push_back(freshTypeVar());
+            blocks.push_back(i);
+        } else {
+            argTypes.push_back(inferExpr(*values[i]));
+        }
+    }
+    const auto first = resolve(argTypes.front());
+    if (!isUndetermined(first) && !containsUnsolved(first) && !argMatchesParam(first, shape)) {
+        args.push_back({"type", typeToString(first)});
+        error(diag::Code::TypeNameCallReceiverMismatch, values.front()->location, args);
+        return Type::unknown();
+    }
+    const auto result = decideCallOnFirstValue(expr, call, values, argTypes);
+    for (const auto i : blocks) {
+        std::vector<TypePtr> hints;
+        if (const auto* function = std::get_if<FuncType>(&resolve(argTypes[i])->kind)) {
+            hints = function->params;
+        }
+        unify(argTypes[i], inferBlock(*values[i], hints));
+    }
+    return result;
 }
 
 auto TypeChecker::typeNamed(const std::string& name, SourceLocation location) -> TypePtr {

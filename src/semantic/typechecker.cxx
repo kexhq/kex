@@ -12414,6 +12414,14 @@ auto TypeChecker::letterReceiverCall(
         typeMismatch(values.front()->location, placeholder, resolve(argTypes.front()));
         return Type::unknown();
     }
+    return decideCallOnFirstValue(expr, call, values, argTypes);
+}
+
+auto TypeChecker::decideCallOnFirstValue(
+    const ast::Expr& expr,
+    const ast::MethodCall& call,
+    const std::vector<const ast::Expr*>& values,
+    const std::vector<TypePtr>& argTypes) -> TypePtr {
     constexpr const char* kSelf = "__letterSelf";
     constexpr const char* kArgument = "__letterArg";
     const auto name = [&](const ast::Expr& at, std::string written) {

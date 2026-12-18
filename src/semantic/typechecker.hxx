@@ -2144,6 +2144,24 @@ private:
     auto
     letterReceiverCall(const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter)
         -> TypePtr;
+    // `call` as a call on its first value, the rest its arguments (`values`,
+    // typed `argTypes`): `__letterSelf.method(__letterArg1, ...)`, checked
+    // aside and recorded in m_letterReceiverCalls when clean, its errors then
+    // reported as the call's own.
+    auto decideCallOnFirstValue(
+        const ast::Expr& expr,
+        const ast::MethodCall& call,
+        const std::vector<const ast::Expr*>& values,
+        const std::vector<TypePtr>& argTypes) -> TypePtr;
+    // `Komplex.of(10, 22)` through the alias `type Komplex = (Number,
+    // Number)`: a call on the first argument, which must be of the alias's
+    // type (`shape`). Null for a call with labels or a `!`, which the caller
+    // checks as before.
+    auto aliasNameCall(
+        const ast::Expr& expr,
+        const ast::MethodCall& call,
+        const std::string& alias,
+        const TypePtr& shape) -> TypePtr;
     // `method` through the type variable `variable` (its bound placeholder):
     // the bound trait's requirement at that type, or none.
     auto boundTypeCall(const TypePtr& variable, const ast::MethodCall& call) -> TypePtr;

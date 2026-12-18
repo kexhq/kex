@@ -1,0 +1,14 @@
+# Through a type alias's name a function is called on its first argument, so
+# that argument is a value of the alias: `Komplex.of(10, 22)` was a call of an
+# `of` on Integer, and ran `Complex.of`.
+using Complex
+
+type Komplex = (Number, Number)
+type Name = String
+
+main do
+  IO.printLine(Komplex.of(10, 22))
+  IO.printLine(Name.length(5))
+  IO.printLine(String.length(5))
+  IO.printLine(Name.length)
+end
