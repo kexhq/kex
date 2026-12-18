@@ -10775,6 +10775,18 @@ auto TypeChecker::checkCallCore(
         const auto bindLetter = [&](int id, const TypePtr& actual) {
             auto type = resolve(actual);
             auto [entry, inserted] = genericSubst.try_emplace(id, type);
+            // An Integer and a Float for one letter make it a Float, as `1 +
+            // 2.5` is (§23.6): `add(1, 2.5)` on `add(T is Number => a: T, b:
+            // T) -> T` was typed Integer and returned 3.5. Only toward the
+            // Float: a Byte meeting an Integer literal stays a Byte.
+            const auto floating = [](const TypePtr& t) {
+                return std::holds_alternative<SizedFloatType>(t->kind);
+            };
+            if (!inserted && isNumericType(entry->second) && isNumericType(type) &&
+                floating(type) && !floating(entry->second)) {
+                entry->second = std::move(type);
+                return;
+            }
             if (!inserted && hasHole(entry->second) &&
                 !containsUnsolved(resolvedThroughout(type)) &&
                 typesEqual(resolve(joinBranchType(entry->second, type)), type)) {

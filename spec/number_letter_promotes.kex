@@ -1,0 +1,18 @@
+# A letter given an Integer and a Float is a Float, as `1 + 2.5` is (§23.6).
+# The first argument used to settle it: `add(1, 2.5)` was typed Integer and
+# returned 3.5, and `.sum` on `inc(list, 2.5)` an Integer that was 8.0.
+let add(T is Number => a: T, b: T) -> T = a + b
+let addAll(T is Number => xs: [T], by: T) -> [T] = xs.map { |x| x + by }
+let inc(T is Number, M is Monad => xs: M<T>, by: T) -> M<T> = xs.into { |x| M.wrap(x + by) }
+
+main do
+  let sum: Float = add(1, 2.5)
+  IO.printLine(sum)
+  let shifted: [Float] = addAll([1, 2], 2.5)
+  IO.printLine(shifted)
+  let total: Float = inc([1, 2], 2.5).sum
+  IO.printLine(total)
+  IO.printLine(add(1, 2))
+  IO.printLine(inc(Just(99), 1))
+  IO.printLine(inc(Error("no"), 1))
+end
