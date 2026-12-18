@@ -23,11 +23,11 @@
 decode(Text) ->
     Bin = kex_io:to_string_bin(Text),
     Decoders = #{null => 'Null',
-                 array_push => fun(Value, Acc) -> [node(Value) | Acc] end,
+                 array_push => fun(Value, Acc) -> [tree_node(Value) | Acc] end,
                  array_finish => fun(Acc, Old) ->
                                          {{'Array', lists:reverse(Acc)}, Old}
                                  end,
-                 object_push => fun(Key, Value, Acc) -> [{Key, node(Value)} | Acc] end,
+                 object_push => fun(Key, Value, Acc) -> [{Key, tree_node(Value)} | Acc] end,
                  %% Last duplicate key wins, as `Map.put` in a loop does.
                  object_finish => fun(Acc, Old) ->
                                           {{'Object', maps:from_list(lists:reverse(Acc))}, Old}
@@ -35,7 +35,7 @@ decode(Text) ->
     try json:decode(Bin, ok, Decoders) of
         {Value, ok, Rest} ->
             case only_whitespace(Rest) of
-                true -> {'Just', node(Value)};
+                true -> {'Just', tree_node(Value)};
                 false -> 'None'
             end
     catch
@@ -44,12 +44,12 @@ decode(Text) ->
 
 %% A scalar as its JSON.Value case. Arrays, objects and null come wrapped
 %% from the decoder's callbacks.
-node(Text) when is_binary(Text) -> {'Text', Text};
-node(Number) when is_integer(Number) -> {'Int', Number};
-node(Number) when is_float(Number) -> {'Real', Number};
-node(true) -> {'Flag', true};
-node(false) -> {'Flag', false};
-node(Value) -> Value.
+tree_node(Text) when is_binary(Text) -> {'Text', Text};
+tree_node(Number) when is_integer(Number) -> {'Int', Number};
+tree_node(Number) when is_float(Number) -> {'Real', Number};
+tree_node(true) -> {'Flag', true};
+tree_node(false) -> {'Flag', false};
+tree_node(Value) -> Value.
 
 %% decodeCommented(Text) -> Just(Value) | None. JSONC: `decode` after
 %% blanking out `//` and `/* */` comments, which json.kex accepts wherever it
