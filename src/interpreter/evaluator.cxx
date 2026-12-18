@@ -121,11 +121,18 @@ namespace {
 // Marks the evaluator as running compile-time code for as long as it lives,
 // restoring what was there before (a validator may run inside a collapse).
 struct CompileTimeScope {
-    explicit CompileTimeScope(bool& flag) : m_flag(flag), m_saved(flag) {
+    // The outermost scope owns the budget (CompileTimeBudget): a nested one
+    // is the same evaluation, and spends from it.
+    explicit CompileTimeScope(bool& flag)
+        : m_flag(flag), m_saved(flag), m_savedBudget(t_compileTimeBudget) {
         m_flag = true;
+        if (!t_compileTimeBudget) {
+            t_compileTimeBudget = &m_budget;
+        }
     }
     ~CompileTimeScope() {
         m_flag = m_saved;
+        t_compileTimeBudget = m_savedBudget;
     }
     CompileTimeScope(const CompileTimeScope&) = delete;
     auto operator=(const CompileTimeScope&) -> CompileTimeScope& = delete;
@@ -133,6 +140,8 @@ struct CompileTimeScope {
 private:
     bool& m_flag;
     bool m_saved;
+    CompileTimeBudget* m_savedBudget;
+    CompileTimeBudget m_budget;
 };
 
 auto compileTimeEffectMessage(const std::string& call) -> std::string {
@@ -5630,11 +5639,14 @@ auto Evaluator::evalBinaryOp(
                 auto* ll = std::get_if<ListValue>(&left->data);
                 auto* rl = std::get_if<ListValue>(&right->data);
                 if (ll && rl) {
+                    chargeCompileTime(
+                        (ll->elements.size() + rl->elements.size()) * sizeof(ValuePtr));
                     return Value::sharedList(ListElements::concat(ll->elements, rl->elements));
                 }
             }
             if (auto lt = textContent(left)) {
                 if (auto rt = textContent(right)) {
+                    refuseOversizedAtCompileTime(lt->size() + rt->size());
                     return Value::string(*lt + *rt);
                 }
             }

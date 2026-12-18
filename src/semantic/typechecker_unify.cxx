@@ -59,6 +59,37 @@ auto TypeChecker::resolve(TypePtr t) const -> TypePtr {
     return t;
 }
 
+// How many parts `type` has written out as a tree, up to kInferredTypeLimit.
+// Counted on the shared form, each node once (`sizes` remembers them across
+// calls), so the count costs what the shared form does, however large the
+// tree would be.
+auto TypeChecker::writtenTypeSize(
+    const TypePtr& type, std::unordered_map<const Type*, std::size_t>& sizes) const -> std::size_t {
+    if (!type) {
+        return 0;
+    }
+    const auto resolved = resolve(type);
+    if (const auto known = sizes.find(resolved.get()); known != sizes.end()) {
+        return known->second;
+    }
+    sizes.emplace(resolved.get(), 0); // a cycle, which the occurs check rules out
+    std::size_t total = 1;
+    forEachTypeChild(resolved, [&](const TypePtr& child) {
+        total = std::min(kInferredTypeLimit, total + writtenTypeSize(child, sizes));
+    });
+    sizes[resolved.get()] = total;
+    return total;
+}
+
+auto TypeChecker::inferredTypeTooLarge(const Signature& signature) const -> bool {
+    std::unordered_map<const Type*, std::size_t> sizes;
+    std::size_t total = writtenTypeSize(signature.result, sizes);
+    for (const auto& param : signature.params) {
+        total = std::min(kInferredTypeLimit, total + writtenTypeSize(param, sizes));
+    }
+    return total >= kInferredTypeLimit;
+}
+
 // Let-polymorphism, done in the one currency this checker already speaks.
 //
 // A signature stores the types a definition was checked with. An UNANNOTATED
@@ -83,6 +114,23 @@ auto TypeChecker::resolve(TypePtr t) const -> TypePtr {
 // definition itself created and left free is its to generalize.
 auto TypeChecker::generalizeSignature(
     Signature& signature, int varMark, const TypePtr& body, bool declared) -> void {
+    // Every walk below, and most of the checker after it, reads a type as a
+    // tree. Inference builds it shared, so a few lines can make one whose
+    // tree is astronomically large: `let p1(x) = p0(p0(x))` for `let p0(x) =
+    // (x, x)`, five times over, has 2^32 leaves, and the checker and the
+    // language server ran until killed (kexhq/kex#1243). Measured once, on
+    // the shared form, before anything walks it.
+    if (signature.clause && inferredTypeTooLarge(signature)) {
+        error(
+            diag::Code::InferredTypeTooLarge, signature.clause->location,
+            {{"name", signature.name}, {"limit", std::to_string(kInferredTypeLimit)}});
+        m_reportedTypeTooLarge = true;
+        for (auto& param : signature.params) {
+            param = Type::unknown();
+        }
+        signature.result = Type::unknown();
+        return;
+    }
     // Decision 4 first, so the generic it makes counts among those used below.
     // A checked body must answer the parameter's own type, or be one that
     // cannot be checked (an intrinsic answers Unknown): `scale(x: Number) ->
@@ -363,8 +411,21 @@ auto TypeChecker::resolvedThroughout(const TypePtr& type) const -> TypePtr {
     if (!type) {
         return type;
     }
+    // A part shared in the type stays shared in the answer: rebuilt once, not
+    // once per path to it, which for a type built by doubling (`(a, a)`, forty
+    // times over) was 2^40 rebuilds (kexhq/kex#1243).
+    std::unordered_map<const Type*, TypePtr> rebuilt;
     std::function<TypePtr(const TypePtr&)> through = [&](const TypePtr& part) -> TypePtr {
-        return part ? mapTypeChildren(resolve(part), through) : part;
+        if (!part) {
+            return part;
+        }
+        const auto resolved = resolve(part);
+        if (const auto done = rebuilt.find(resolved.get()); done != rebuilt.end()) {
+            return done->second;
+        }
+        auto answer = mapTypeChildren(resolved, through);
+        rebuilt.emplace(resolved.get(), answer);
+        return answer;
     };
     return through(type);
 }

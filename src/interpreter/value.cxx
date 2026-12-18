@@ -262,11 +262,34 @@ auto Value::floating(double v) -> ValuePtr {
     return std::make_shared<Value>(Value{FloatValue{v}});
 }
 
+auto refuseOversizedAtCompileTime(std::size_t bytes) -> void {
+    if (t_compileTimeBudget && bytes > CompileTimeBudget::kMaxValue) {
+        throw ProgramError(
+            "a value of more than " + std::to_string(CompileTimeBudget::kMaxValue >> 20) +
+            " MiB is past what compile-time evaluation may build");
+    }
+}
+
+auto chargeCompileTime(std::size_t bytes) -> void {
+    if (!t_compileTimeBudget) {
+        return;
+    }
+    refuseOversizedAtCompileTime(bytes);
+    t_compileTimeBudget->built += bytes;
+    if (t_compileTimeBudget->built > CompileTimeBudget::kMaxTotal) {
+        throw ProgramError(
+            "compile-time evaluation built more than " +
+            std::to_string(CompileTimeBudget::kMaxTotal >> 20) + " MiB of values");
+    }
+}
+
 auto Value::string(std::string v) -> ValuePtr {
+    chargeCompileTime(v.size());
     return std::make_shared<Value>(Value{StringValue{std::move(v)}});
 }
 
 auto Value::binary(std::vector<uint8_t> v) -> ValuePtr {
+    chargeCompileTime(v.size());
     return std::make_shared<Value>(Value{BinaryValue{std::move(v)}});
 }
 
@@ -327,6 +350,7 @@ auto Value::server(ServerValue handle) -> ValuePtr {
 }
 
 auto Value::list(std::vector<ValuePtr> elems) -> ValuePtr {
+    chargeCompileTime(elems.size() * sizeof(ValuePtr));
     return std::make_shared<Value>(Value{ListValue{ListElements(std::move(elems))}});
 }
 
@@ -895,6 +919,8 @@ auto rangeElements(const RangeValue& range) -> std::vector<ValuePtr> {
     }
     std::vector<ValuePtr> elements;
     const auto n = rangeLength(range);
+    refuseOversizedAtCompileTime(
+        static_cast<std::size_t>(std::min<int64_t>(n, INT64_MAX / 16)) * sizeof(ValuePtr));
     elements.reserve(static_cast<size_t>(n));
     for (int64_t k = 0; k < n; k++) {
         const auto code = range.start + k * range.step;

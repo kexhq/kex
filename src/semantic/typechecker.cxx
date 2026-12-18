@@ -1042,6 +1042,37 @@ auto TypeChecker::check(
     for (auto& [expr, type] : m_typeMap) {
         type = resolvedThroughout(type);
     }
+    // A type too large to write out (kexhq/kex#1243) is one no consumer can
+    // walk: a value doubled forty times over (`let a1 = (a0, a0)`, ...) has
+    // 2^40 parts, and hover, lowering and every message read types as trees.
+    // Each such expression is left unknown, and the first in the source says
+    // why. Measured after every type is resolved, so no node the sizes
+    // remember is freed while they are counted.
+    {
+        std::unordered_map<const Type*, std::size_t> sizes;
+        std::vector<std::pair<const ast::Expr*, TypePtr*>> tooLarge;
+        for (auto& [expr, type] : m_typeMap) {
+            if (writtenTypeSize(type, sizes) >= kInferredTypeLimit) {
+                tooLarge.emplace_back(expr, &type);
+            }
+        }
+        const ast::Expr* first = nullptr;
+        for (const auto& [expr, type] : tooLarge) {
+            if (!first || std::pair(expr->location.line, expr->location.column) <
+                              std::pair(first->location.line, first->location.column)) {
+                first = expr;
+            }
+        }
+        sizes.clear();
+        for (const auto& [expr, type] : tooLarge) {
+            *type = Type::unknown();
+        }
+        if (first && !m_reportedTypeTooLarge) {
+            error(
+                diag::Code::ExpressionTypeTooLarge, first->location,
+                {{"limit", std::to_string(kInferredTypeLimit)}});
+        }
+    }
     // Same reasoning for pattern bindings: a binding's type is often a fresh
     // variable at the point the pattern is walked, and only a later use says
     // what it is.

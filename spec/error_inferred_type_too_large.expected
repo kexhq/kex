@@ -1,0 +1,4 @@
+spec/error_inferred_type_too_large.kex:12:1: [KEXET-0578]: Error, the type inferred for `p4` is too large to check: written out it has more than 100000 parts. Give `p4` its parameter and result types
+   |
+12 | let p4(x) = p3(p3(x))
+   | ^^^

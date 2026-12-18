@@ -28,6 +28,32 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// What compile-time code (`compiled do`) may build (kexhq/kex#1243). It runs
+// while a file is checked, in the editor too, so a few lines must not take the
+// machine: `"x".repeat(4000000000)` is some thirty steps, far inside the
+// deadline, and reached 18 GB. One String, Binary or list may hold up to
+// kMaxValue bytes (a list counts a pointer per element), and the values built
+// over one evaluation up to kMaxTotal: memory taken again and again counts
+// each time, as the work of copying it does. A list that shares its buffer
+// (a cons, a tail) is not counted: it takes no new memory.
+struct CompileTimeBudget {
+    static constexpr std::size_t kMaxValue = std::size_t{64} << 20;
+    static constexpr std::size_t kMaxTotal = std::size_t{2} << 30;
+    std::size_t built = 0;
+};
+
+// The budget of the compile-time evaluation running on this thread, or null
+// outside one (Evaluator's CompileTimeScope sets it).
+inline thread_local CompileTimeBudget* t_compileTimeBudget = nullptr;
+
+// Refuses, during compile-time evaluation, a value of `bytes` before it is
+// built: where one step would ask for a vast buffer at once (`+`, a range
+// made a list, `join`).
+auto refuseOversizedAtCompileTime(std::size_t bytes) -> void;
+// Counts a value of `bytes` just built against the budget, and refuses it
+// past either limit.
+auto chargeCompileTime(std::size_t bytes) -> void;
+
 // A failed `assert`. The testing DSL reports it with the case it failed in, so
 // it is never given the location of a call it passes through, as a fault is.
 class AssertionFailure : public ProgramError {

@@ -345,7 +345,9 @@ auto Evaluator::registerListBuiltins() -> void {
             if (i > 0) {
                 result += sep;
             }
-            result += elems[i]->toString();
+            auto text = elems[i]->toString();
+            refuseOversizedAtCompileTime(result.size() + sep.size() + text.size());
+            result += text;
         }
         return Value::string(result);
     });
