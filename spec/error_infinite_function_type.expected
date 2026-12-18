@@ -1,0 +1,12 @@
+spec/error_infinite_function_type.kex:6:20: [KEXET-0576]: Error, `f` is called with an argument whose type holds the type of `f` itself, so that type would never end: give `f` a function type, or pass it something else
+  |
+6 | let selfApply(f) = f(f)
+  |                    ^^^^
+spec/error_infinite_function_type.kex:8:18: [KEXET-0576]: Error, `f` is called with an argument whose type holds the type of `f` itself, so that type would never end: give `f` a function type, or pass it something else
+  |
+8 | let wrapped(f) = f([f])
+  |                  ^^^^^^
+spec/error_infinite_function_type.kex:10:34: [KEXET-0576]: Error, `f` is called with an argument whose type holds the type of `f` itself, so that type would never end: give `f` a function type, or pass it something else
+   |
+10 | let annotated(f: X) -> Integer = f(f)
+   |                                  ^^^^

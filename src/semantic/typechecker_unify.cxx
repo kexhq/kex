@@ -267,14 +267,6 @@ auto TypeChecker::unifyStep(const TypePtr& a, const TypePtr& b) -> bool {
     if (left == right) {
         return true;
     }
-    // Whether inference variable `id` occurs in `type`: binding it there would
-    // make an infinite type.
-    const auto occurs = [&](int id, const TypePtr& type) {
-        return anyType(type, [&](const TypePtr& node) {
-            const auto* var = std::get_if<TypeVar>(&resolve(node)->kind);
-            return var && var->id == id;
-        });
-    };
     for (const auto& [variable, other] : {std::pair{left, right}, std::pair{right, left}}) {
         // A variable of the other side (a callee's own, in its parameter) is
         // not this call's to bind unless asked: it matches as an open type.
@@ -287,7 +279,7 @@ auto TypeChecker::unifyStep(const TypePtr& a, const TypePtr& b) -> bool {
                 same && same->id == var->id) {
                 return true;
             }
-            if (occurs(var->id, other)) {
+            if (occursIn(var->id, other)) {
                 return false;
             }
             // Not to a type still holding a generic letter or an unknown: a
@@ -377,9 +369,42 @@ auto TypeChecker::resolvedThroughout(const TypePtr& type) const -> TypePtr {
     return through(type);
 }
 
-auto TypeChecker::unifyVar(int id, TypePtr concrete) -> void {
+auto TypeChecker::occursIn(int id, const TypePtr& type) const -> bool {
+    // Each node is resolved before it is looked into: a variable bound to a
+    // type that holds `id` counts, which a walk of the written structure
+    // alone misses. `visited` keeps a type reached twice from being walked
+    // twice.
+    std::unordered_set<const Type*> visited;
+    std::function<bool(const TypePtr&)> walk = [&](const TypePtr& node) -> bool {
+        const auto resolved = resolve(node);
+        if (!resolved) {
+            return false;
+        }
+        if (const auto* var = std::get_if<TypeVar>(&resolved->kind)) {
+            return var->id == id;
+        }
+        if (!visited.insert(resolved.get()).second) {
+            return false;
+        }
+        bool found = false;
+        forEachTypeChild(resolved, [&](const TypePtr& child) { found = found || walk(child); });
+        return found;
+    };
+    return walk(type);
+}
+
+auto TypeChecker::unifyVar(int id, TypePtr concrete) -> bool {
     if (m_subst.count(id) || m_pendingResultVars.count(id)) {
-        return;
+        return false;
+    }
+    // Never inside the type it would stand for: `f(f)`, with `f` an
+    // unannotated parameter, asked for `T ↦ (T -> R)`. That binding is an
+    // infinite type, and every walk over it (generalizing, printing,
+    // lowering) recursed until the stack ran out (kexhq/kex#1233). The
+    // caller that can name the mistake reports it; any other is left with
+    // the variable unbound rather than with a type that never ends.
+    if (!std::holds_alternative<TypeVar>(concrete->kind) && occursIn(id, concrete)) {
+        return false;
     }
     // Never bind a variable to a chain that leads back to itself. `a + b`
     // with both operands unconstrained records "these two share a type" by
@@ -393,7 +418,7 @@ auto TypeChecker::unifyVar(int id, TypePtr concrete) -> void {
             break;
         }
         if (tv->id == id) {
-            return;
+            return true;
         }
         if (!seen.insert(tv->id).second) {
             break;
@@ -408,6 +433,7 @@ auto TypeChecker::unifyVar(int id, TypePtr concrete) -> void {
         m_substJournal->push_back(id);
     }
     m_subst[id] = std::move(concrete);
+    return true;
 }
 
 } // namespace kex::semantic

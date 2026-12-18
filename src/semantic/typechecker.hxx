@@ -504,6 +504,11 @@ private:
     // expanded inline whenever X appears in a type annotation.
     auto registerTypeAliases(const ast::Program& program) -> void;
     auto registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void;
+    // Reports every alias whose expansion, followed from alias to alias,
+    // comes back around (`type Alpha = Beta`, `type Beta = Alpha`): it names
+    // no type, and a walk that expands it never ends (kexhq/kex#1234). Each
+    // such alias then stands for an unknown type.
+    auto reportAliasCycles(const ast::Program& program) -> void;
     auto typeDefToType(const ast::TypeDef& def) -> TypePtr;
     auto distinctBacking(const TypePtr& type) const -> TypePtr;
     // Two members of `type` (a union) the run time cannot tell apart: a
@@ -2361,9 +2366,14 @@ private:
     // chain of substitutions. Returns `t` unchanged for non-TypeVar types.
     auto resolve(TypePtr t) const -> TypePtr;
 
-    // Record that TypeVar `id` equals `concrete`.
-    // No-op if `id` already has a binding (first writer wins).
-    auto unifyVar(int id, TypePtr concrete) -> void;
+    // Whether inference variable `id` occurs anywhere in `type`, through the
+    // substitution: binding it there would make an infinite type.
+    auto occursIn(int id, const TypePtr& type) const -> bool;
+
+    // Record that TypeVar `id` equals `concrete`, and answer whether it now
+    // does. No-op if `id` already has a binding (first writer wins), and
+    // refused, answering false, when `id` occurs in `concrete`.
+    auto unifyVar(int id, TypePtr concrete) -> bool;
     // HM unification: binds inference variables so `a` and `b` are one type,
     // or binds nothing and answers false.
     // `bindRight`: whether variables in `b` may be bound too; at a call they

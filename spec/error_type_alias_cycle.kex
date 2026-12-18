@@ -1,0 +1,18 @@
+# kex: check-only
+# Aliases that only lead to each other name no type. The checker reports each
+# one, instead of passing them on to a backend that loops on them (kexhq/kex#1234).
+
+type Alpha = Beta
+type Beta = Alpha
+
+type Wrap<T> = Box<T>
+type Box<T> = Wrap<[T]>
+
+# Recursion through a structure still reaches a type: a list.
+type Tree = [Tree]
+
+let size(tree: Tree) -> Integer = tree.count
+
+main do
+  IO.printLine(size([[], [[]]]))
+end

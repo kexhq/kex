@@ -1,0 +1,17 @@
+# kex: check-only
+# A function called with itself as an argument would have a type that holds
+# itself. The checker says so, instead of crashing on the infinite type
+# (kexhq/kex#1233).
+
+let selfApply(f) = f(f)
+
+let wrapped(f) = f([f])
+
+let annotated(f: X) -> Integer = f(f)
+
+# A parameter called with something else is fine, and stays generic.
+let applyTo(f, x) = f(x)
+
+main do
+  IO.printLine(applyTo({ |n| n + 1 }, 1))
+end

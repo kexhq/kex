@@ -645,6 +645,7 @@ auto TypeChecker::check(
     // record declarations later used the real String type; both printed the
     // same but failed invariant row-field comparison.
     registerTypeAliases(program);
+    reportAliasCycles(program);
 
     // The imported field types seeded above were spelled against the defining
     // module's aliases and never went through resolveTypeExpr; expand them now
@@ -3587,6 +3588,63 @@ auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
                 }
             },
             item);
+    }
+}
+
+auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
+    // The aliases the program declares, in source order, with where.
+    std::vector<const ast::TypeDef*> declared;
+    const auto collect = [&](const auto& self, const auto& items) -> void {
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
+                        if (node && m_typeAliases.contains(node->name)) {
+                            declared.push_back(node.get());
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+                        if (node) {
+                            self(self, node->body);
+                        }
+                    }
+                },
+                item);
+        }
+    };
+    collect(collect, program.items);
+
+    // An alias's expansion goes from alias to alias exactly as
+    // expandTypeAliases does — by the identity its body holds, a key of
+    // m_typeAliases — until it reaches a type that is not an alias. Through
+    // structure it is not followed: `type Tree = [Tree]` reaches a list.
+    const auto nextAlias = [&](const std::string& identity) -> std::optional<std::string> {
+        const auto alias = m_typeAliases.find(identity);
+        if (alias == m_typeAliases.end() || !alias->second) {
+            return std::nullopt;
+        }
+        const auto* named = std::get_if<NamedType>(&alias->second->kind);
+        if (!named || named->shadowsPrelude || !m_typeAliases.contains(named->name)) {
+            return std::nullopt;
+        }
+        return named->name;
+    };
+    std::vector<std::string> cyclic;
+    for (const auto* def : declared) {
+        std::vector<std::string> path{def->name};
+        for (auto next = nextAlias(def->name); next; next = nextAlias(*next)) {
+            if (std::find(path.begin(), path.end(), *next) != path.end()) {
+                error(
+                    diag::Code::AliasCycle, def->location, {{"name", def->name}, {"again", *next}});
+                cyclic.push_back(def->name);
+                break;
+            }
+            path.push_back(*next);
+        }
+    }
+    // Reported once each; what is left must not send another walk around.
+    for (const auto& name : cyclic) {
+        m_typeAliases[name] = Type::unknown();
     }
 }
 
