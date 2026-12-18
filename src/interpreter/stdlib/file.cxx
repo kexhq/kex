@@ -1316,6 +1316,19 @@ auto Evaluator::registerDirectoryBuiltins() -> void {
     // Directory.delete(path) -> Result<Void, FileErrorReason>  (empty
     // directory only). rmdir(2) itself, which never removes a file; some
     // systems report a directory with entries as EEXIST, as OTP always does.
+    // Directory.createPrivate(path) -> Result<Void, FileErrorReason>: one
+    // directory, only its owner may use (0700), and Exists when anything is at
+    // `path` already, a symbolic link included: mkdir(2) itself, as
+    // mkdtemp(3) makes one. What FS.Directory.createTemporary makes in a
+    // directory other users share (kexhq/kex#1245).
+    reg("Directory.createPrivate", [](std::vector<ValuePtr> args) -> ValuePtr {
+        const auto path = args.empty() ? std::string{} : args[0]->toString();
+        if (::mkdir(path.c_str(), S_IRWXU) == 0) {
+            return Value::ok(Value::tuple({}));
+        }
+        return Value::error(fileErrorReason(errno));
+    });
+
     reg("Directory.delete", [this](std::vector<ValuePtr> args) -> ValuePtr {
         const auto path = args.empty() ? std::string{} : args[0]->toString();
         if (m_mockDirs.count(path)) {
