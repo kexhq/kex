@@ -2398,6 +2398,31 @@ auto TypeChecker::resolveImportedModulePath(
     return unique.value_or(name);
 }
 
+// `Just`, `None`, `Ok` and `Error` are what the language itself builds and
+// matches: `T?` is `Optional<T>`, `or!` a `Result`, `.try` and `if @x` unwrap
+// them. A program's own type declaring one took it over in that file, so
+// `None` became `Answer.None` and an `Optional` given `None` failed far from
+// the declaration. The prelude's two types are the imported ones; the stdlib
+// module that declares one imports no such type, so it is not refused.
+auto TypeChecker::reportReservedConstructor(
+    const ast::TypeDef& def, const std::string& name, const SourceLocation& at) -> void {
+    if (!m_importedInterfaces) {
+        return;
+    }
+    for (const auto& adt : m_importedInterfaces->adts) {
+        if (adt.name != kex::names::kOptionalType && adt.name != kex::names::kResultType) {
+            continue;
+        }
+        if (std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
+            adt.constructors.end()) {
+            error(
+                diag::Code::ReservedPreludeConstructor, at,
+                {{"name", name}, {"type", adt.name}, {"owner", def.name}});
+            return;
+        }
+    }
+}
+
 auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& modulePath) -> void {
     if (!def.variants) {
         return;
@@ -2414,6 +2439,7 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         if (!name) {
             return; // not constructor-shaped — a type alias, skip entirely
         }
+        reportReservedConstructor(def, *name, variant->location);
         names.push_back(*name);
         if (std::holds_alternative<ast::TypeName>(variant->kind)) {
             nullary.insert(*name);
