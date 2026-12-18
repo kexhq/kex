@@ -5596,7 +5596,7 @@ auto Evaluator::evalBinaryOp(
     // Integer-like value for mixed Integer/Float arithmetic — same
     // tradeoff every other Int->Float promotion here already accepts.
     auto intToDouble = [](IntValue* iv, const mpz_class& asMpz) -> double {
-        return iv ? static_cast<double>(iv->value) : asMpz.get_d();
+        return iv ? static_cast<double>(iv->value) : nearestDouble(asMpz);
     };
 
     // Float arithmetic that would produce NaN or Infinity raises instead —
@@ -5778,10 +5778,10 @@ auto Evaluator::evalBinaryOp(
             // operators above do — ordering must not be the one place where
             // `1 < 1.5` is an error.
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) < rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) < 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value < intToDouble(ri, *rightInt));
+                return Value::boolean(0 < compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value < rs->value);
@@ -5803,10 +5803,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value > rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) > rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) > 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value > intToDouble(ri, *rightInt));
+                return Value::boolean(0 > compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value > rs->value);
@@ -5828,10 +5828,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value <= rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) <= rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) <= 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value <= intToDouble(ri, *rightInt));
+                return Value::boolean(0 <= compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value <= rs->value);
@@ -5853,10 +5853,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value >= rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) >= rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) >= 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value >= intToDouble(ri, *rightInt));
+                return Value::boolean(0 >= compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value >= rs->value);
@@ -6480,14 +6480,25 @@ auto Evaluator::valueWithinBounds(const ValuePtr& value, const ast::RangePattern
                 return sign(cmp(*integer, mpz_class(token.value)));
             }
         }
-        const double bound = token.type == TokenType::Integer
-                                 ? mpz_class(token.value).get_d()
-                                 : std::strtod(token.value.c_str(), nullptr);
-        if (const auto* number = std::get_if<FloatValue>(&value->data)) {
+        // An Integer against a Float compares as `<` does (compareIntegerFloat).
+        const auto ordered = [&](std::partial_ordering order) -> std::optional<int> {
+            if (order == std::partial_ordering::unordered) {
+                return std::nullopt;
+            }
+            return order < 0 ? -1 : order > 0 ? 1 : 0;
+        };
+        const auto* number = std::get_if<FloatValue>(&value->data);
+        if (token.type == TokenType::Integer) {
+            return number
+                       ? ordered(0 <=> compareIntegerFloat(mpz_class(token.value), number->value))
+                       : std::nullopt;
+        }
+        const double bound = std::strtod(token.value.c_str(), nullptr);
+        if (number) {
             return sign(number->value - bound);
         }
         if (const auto integer = asInteger(value)) {
-            return sign(integer->get_d() - bound);
+            return ordered(compareIntegerFloat(*integer, bound));
         }
         return std::nullopt;
     };
@@ -7178,7 +7189,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     // A Float scrutinee matches numerically, so patterns agree
                     // with `==` — `safeDiv(_, 0)` catches a 0.0 divisor.
                     if (auto* fv = std::get_if<FloatValue>(&value->data)) {
-                        return fv->value == literal.get_d();
+                        return compareIntegerFloat(literal, fv->value) == 0;
                     }
                     return false;
                 }
@@ -7188,7 +7199,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                         return fv->value == literal;
                     }
                     if (auto valueInt = asInteger(value)) {
-                        return valueInt->get_d() == literal;
+                        return compareIntegerFloat(*valueInt, literal) == 0;
                     }
                     return false;
                 }
@@ -7691,7 +7702,7 @@ auto Evaluator::registerBuiltins() -> void {
                 // An Integer past the Float range has no Float (GMP gives
                 // Infinity), as 1e999 has none.
                 if (auto i = asInteger(val)) {
-                    const double v = i->get_d();
+                    const double v = nearestDouble(*i);
                     return std::isfinite(v) ? Value::just(Value::floating(v)) : Value::none();
                 }
                 // As Float.parse reads it in the default culture (no " 5",
