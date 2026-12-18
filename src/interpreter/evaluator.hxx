@@ -399,6 +399,10 @@ private:
     auto usingModuleNamed(const std::string& name, const ast::Expr& call)
         -> std::optional<std::string>;
     auto resolvePendingExports() -> void;
+    auto resolvePendingUsings() -> void;
+    // Records the modules `program` declares, nested ones included, before
+    // any of them runs.
+    auto noteDeclaredModules(const ast::Program& program) -> void;
     // `program` is loaded first, unless it is null: already loaded.
     auto runCompileTime(
         const ast::Program* program,
@@ -864,6 +868,16 @@ private:
         }
     };
     std::vector<PendingExport> m_pendingExports;
+    // The modules of the programs being run, and each `using` of one that had
+    // not run yet when the module writing it did: two modules of one file that
+    // use each other (kexhq/kex#1239). A `using` copies the names its module
+    // has, so it waits until that module has run (resolvePendingUsings).
+    struct PendingUsing {
+        std::string owner;
+        const ast::UsingBlock* block;
+    };
+    std::unordered_set<std::string> m_declaredModules;
+    std::vector<PendingUsing> m_pendingUsings;
     std::unordered_set<std::string> m_loadingModules;
     std::vector<std::string> m_moduleRoots{"lib", "src"};
     // Shared, not owned: a module file's parse and expansion is kept for the
