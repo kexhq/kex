@@ -1,0 +1,22 @@
+# kex: check-only
+# A trait over constructors (`Functor<F<_>>`) is implemented by a type that
+# leaves one type argument open, and the target says which. `Point` takes none,
+# and `make Pair` leaves both open without saying which `map` changes. Both
+# were accepted, and failed only at a use, with a message that never named the
+# kind (kexhq/kex#1169).
+record Point do
+  x : Integer
+end
+
+make Point, implement: Functor do
+  let map(f) = this
+end
+
+record Pair<A, B> do
+  a : A
+  b : B
+end
+
+make Pair, implement: Functor do
+  let map(f) = this
+end

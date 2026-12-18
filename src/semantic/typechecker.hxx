@@ -887,6 +887,14 @@ private:
     auto reportTypeArgumentCount(
         const ast::TypeExpr& at, const std::string& name, std::size_t declared, std::size_t given)
         -> void;
+    // An error reported once at `at`, though the declaration it is about is
+    // resolved by several passes.
+    auto errorOnce(diag::Code code, const SourceLocation& at, diag::Args slots) -> void;
+    // `make Point, implement: Functor`: the target must leave open as many
+    // type arguments as the trait's parameter takes (its kind, §8.2), and say
+    // which, where it has more than that (kexhq/kex#1169).
+    auto checkImplementingKind(
+        const ast::MakeDef& def, const TraitDef& trait, const std::string& written) -> void;
     // The targets of `make` blocks: there a bare generic name means every
     // instantiation (`make Measure do`), and is not a missing argument.
     std::unordered_set<const ast::TypeExpr*> m_makeTargetNodes;
