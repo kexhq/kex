@@ -144,6 +144,26 @@ private:
     CompileTimeBudget m_budget;
 };
 
+// The name a module runs under: `module Leaf` inside `Mid` is `Mid.Leaf`,
+// unless written so already.
+auto moduleRunName(const ast::ModuleDef& mod, const std::string& parentModule) -> std::string {
+    const bool alreadyQualified =
+        !parentModule.empty() && mod.name.rfind(parentModule + ".", 0) == 0;
+    return parentModule.empty() || alreadyQualified ? mod.name : parentModule + "." + mod.name;
+}
+
+template <typename Items>
+auto collectModuleRunNames(
+    const Items& items, const std::string& parent, std::unordered_set<std::string>& into) -> void {
+    for (const auto& item : items) {
+        if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item); mod && *mod) {
+            const auto name = moduleRunName(**mod, parent);
+            into.insert(name);
+            collectModuleRunNames((*mod)->body, name, into);
+        }
+    }
+}
+
 auto compileTimeEffectMessage(const std::string& call) -> std::string {
     return call + " reaches outside the program, and compile-time code must be pure";
 }
@@ -247,9 +267,11 @@ auto Evaluator::defineDual(const std::string& name, NativeFunc fn) -> void {
 
 auto Evaluator::execute(const ast::Program& program) -> ValuePtr {
     registerWrittenAtoms(program);
+    noteDeclaredModules(program);
     for (const auto& item : program.items) {
         execTopLevel(item);
     }
+    resolvePendingUsings();
     resolvePendingExports();
 
     // The top-level program itself runs as one process (see
@@ -299,10 +321,12 @@ auto Evaluator::evaluateFunction(
     const CompileTimeScope compileTime{m_compileTime};
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
+        noteDeclaredModules(program);
         for (const auto& item : program.items) {
             checkDeadline();
             execTopLevel(item);
         }
+        resolvePendingUsings();
         resolvePendingExports();
         return evaluateLoadedFunction(name, std::move(args), timeout);
     } catch (...) {
@@ -362,10 +386,12 @@ auto Evaluator::runCompileTime(
         m_scheduler->runToCompletion(
             [this, program, &produce]() -> ValuePtr {
                 if (program) {
+                    noteDeclaredModules(*program);
                     for (const auto& item : program->items) {
                         checkDeadline();
                         execTopLevel(item);
                     }
+                    resolvePendingUsings();
                     resolvePendingExports();
                 }
                 produce();
@@ -477,6 +503,16 @@ auto Evaluator::evaluateRequests(
 auto Evaluator::checkDeadline() const -> void {
     if (m_deadline && std::chrono::steady_clock::now() >= *m_deadline) {
         throw EvaluationTimeout{};
+    }
+}
+
+auto Evaluator::noteDeclaredModules(const ast::Program& program) -> void {
+    collectModuleRunNames(program.items, "", m_declaredModules);
+}
+
+auto Evaluator::resolvePendingUsings() -> void {
+    for (const auto& [owner, block] : std::exchange(m_pendingUsings, {})) {
+        execUsingBlock(*block, owner);
     }
 }
 
@@ -763,9 +799,11 @@ auto Evaluator::ensureModuleLoaded(
             auto savedEnv = m_env;
             m_env = m_globalEnv;
             try {
+                noteDeclaredModules(*ownedProgram);
                 for (const auto& item : ownedProgram->items) {
                     execTopLevel(item);
                 }
+                resolvePendingUsings();
             } catch (...) {
                 m_env = std::move(savedEnv);
                 throw;
@@ -1309,10 +1347,7 @@ auto Evaluator::execUsingBlock(const ast::UsingBlock& block, const std::string& 
 }
 
 auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentModule) -> void {
-    const bool alreadyQualified =
-        !parentModule.empty() && mod.name.rfind(parentModule + ".", 0) == 0;
-    const auto moduleName =
-        parentModule.empty() || alreadyQualified ? mod.name : parentModule + "." + mod.name;
+    const auto moduleName = moduleRunName(mod, parentModule);
     // Publish the module shell before its body so a dependency cycle can see
     // already-known module identity while definitions are still registering.
     m_moduleRegistry.try_emplace(moduleName, ModuleEntry{});
@@ -1418,7 +1453,13 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
                     execCompiledBlock(*node, moduleName);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::UsingBlock>>) {
-                    execUsingBlock(*node, moduleName);
+                    const auto target = node->module.dotted();
+                    if (node->body.empty() && m_declaredModules.contains(target) &&
+                        !m_moduleRegistry.contains(target)) {
+                        m_pendingUsings.push_back({moduleName, node.get()});
+                    } else {
+                        execUsingBlock(*node, moduleName);
+                    }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ExportDecl>>) {
                     m_pendingExports.push_back({moduleName, node.get()});
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
@@ -5596,7 +5637,7 @@ auto Evaluator::evalBinaryOp(
     // Integer-like value for mixed Integer/Float arithmetic — same
     // tradeoff every other Int->Float promotion here already accepts.
     auto intToDouble = [](IntValue* iv, const mpz_class& asMpz) -> double {
-        return iv ? static_cast<double>(iv->value) : asMpz.get_d();
+        return iv ? static_cast<double>(iv->value) : nearestDouble(asMpz);
     };
 
     // Float arithmetic that would produce NaN or Infinity raises instead —
@@ -5778,10 +5819,10 @@ auto Evaluator::evalBinaryOp(
             // operators above do — ordering must not be the one place where
             // `1 < 1.5` is an error.
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) < rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) < 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value < intToDouble(ri, *rightInt));
+                return Value::boolean(0 < compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value < rs->value);
@@ -5803,10 +5844,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value > rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) > rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) > 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value > intToDouble(ri, *rightInt));
+                return Value::boolean(0 > compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value > rs->value);
@@ -5828,10 +5869,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value <= rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) <= rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) <= 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value <= intToDouble(ri, *rightInt));
+                return Value::boolean(0 <= compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value <= rs->value);
@@ -5853,10 +5894,10 @@ auto Evaluator::evalBinaryOp(
                 return Value::boolean(lf->value >= rf->value);
             }
             if (leftInt && rf) {
-                return Value::boolean(intToDouble(li, *leftInt) >= rf->value);
+                return Value::boolean(compareIntegerFloat(*leftInt, rf->value) >= 0);
             }
             if (lf && rightInt) {
-                return Value::boolean(lf->value >= intToDouble(ri, *rightInt));
+                return Value::boolean(0 >= compareIntegerFloat(*rightInt, lf->value));
             }
             if (ls && rs) {
                 return Value::boolean(ls->value >= rs->value);
@@ -6480,14 +6521,25 @@ auto Evaluator::valueWithinBounds(const ValuePtr& value, const ast::RangePattern
                 return sign(cmp(*integer, mpz_class(token.value)));
             }
         }
-        const double bound = token.type == TokenType::Integer
-                                 ? mpz_class(token.value).get_d()
-                                 : std::strtod(token.value.c_str(), nullptr);
-        if (const auto* number = std::get_if<FloatValue>(&value->data)) {
+        // An Integer against a Float compares as `<` does (compareIntegerFloat).
+        const auto ordered = [&](std::partial_ordering order) -> std::optional<int> {
+            if (order == std::partial_ordering::unordered) {
+                return std::nullopt;
+            }
+            return order < 0 ? -1 : order > 0 ? 1 : 0;
+        };
+        const auto* number = std::get_if<FloatValue>(&value->data);
+        if (token.type == TokenType::Integer) {
+            return number
+                       ? ordered(0 <=> compareIntegerFloat(mpz_class(token.value), number->value))
+                       : std::nullopt;
+        }
+        const double bound = std::strtod(token.value.c_str(), nullptr);
+        if (number) {
             return sign(number->value - bound);
         }
         if (const auto integer = asInteger(value)) {
-            return sign(integer->get_d() - bound);
+            return ordered(compareIntegerFloat(*integer, bound));
         }
         return std::nullopt;
     };
@@ -7178,7 +7230,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                     // A Float scrutinee matches numerically, so patterns agree
                     // with `==` — `safeDiv(_, 0)` catches a 0.0 divisor.
                     if (auto* fv = std::get_if<FloatValue>(&value->data)) {
-                        return fv->value == literal.get_d();
+                        return compareIntegerFloat(literal, fv->value) == 0;
                     }
                     return false;
                 }
@@ -7188,7 +7240,7 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                         return fv->value == literal;
                     }
                     if (auto valueInt = asInteger(value)) {
-                        return valueInt->get_d() == literal;
+                        return compareIntegerFloat(*valueInt, literal) == 0;
                     }
                     return false;
                 }
@@ -7691,7 +7743,7 @@ auto Evaluator::registerBuiltins() -> void {
                 // An Integer past the Float range has no Float (GMP gives
                 // Infinity), as 1e999 has none.
                 if (auto i = asInteger(val)) {
-                    const double v = i->get_d();
+                    const double v = nearestDouble(*i);
                     return std::isfinite(v) ? Value::just(Value::floating(v)) : Value::none();
                 }
                 // As Float.parse reads it in the default culture (no " 5",

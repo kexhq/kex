@@ -1,5 +1,6 @@
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -487,6 +488,19 @@ auto defaultEvalAllowList() -> const std::vector<std::string>&;
 // shared entry point for any integer-aware op (arithmetic, comparison,
 // pattern matching) that needs to treat both representations uniformly.
 auto asInteger(const ValuePtr& v) -> std::optional<mpz_class>;
+
+// The Float nearest an Integer, a tie to the even one, as Erlang's `float/1`
+// and IEEE conversion answer: what `to(Float)`, arithmetic with a Float and
+// the numeric tower's comparisons take an Integer to. GMP's `get_d`
+// truncates instead, which put `fact(30).to(Float)` one place off the BEAM's
+// and made an Integer equal a Float it does not round to (kexhq/kex#1240).
+// Infinite past the largest Float.
+auto nearestDouble(const mpz_class& n) -> double;
+// An Integer against a Float, exactly, as Erlang compares them and so the BEAM
+// answers `==` and ordering: a Float of 2^53 or more (each a whole number) is
+// compared as the Integer it is; below that, the Integer's nearestDouble is
+// exact wherever the two could be equal. Unordered against NaN.
+auto compareIntegerFloat(const mpz_class& integer, double number) -> std::partial_ordering;
 
 // Demotes a computed mpz_class result back to the fast IntValue
 // representation when it still fits in int64_t (e.g. a bignum result
