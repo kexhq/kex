@@ -2835,6 +2835,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                  (m_importedInterfaces &&
                                   m_importedInterfaces->typeAliases.count(written)));
                      }());
+                // Only a function is called on a value of the type. An uppercase
+                // member is a constructor or a nested type: `Value.Text(s)` in a
+                // module whose `Value` is both a module and an alias of its type
+                // (`type Value = Value.Value`) builds a `Value`.
+                const bool aliasFunctionCall =
+                    structuralAlias && !kex::startsUppercase(node.method);
                 if (structuralAlias) {
                     callName = node.method;
                     // A function of the type that takes nothing but its receiver
@@ -2928,7 +2934,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // argument (`Pair.swap(p)` is `p.swap`), as through a letter:
                 // both backends run the call decided on it. Through the name
                 // alone they found no `swap`, nor did the walker any function.
-                if (structuralAlias && !typeIsReceiver && aliasShape &&
+                if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
                     !std::holds_alternative<UnknownType>(aliasShape->kind)) {
                     if (auto answered = aliasNameCall(
                             expr, node, std::get<ast::UpperIdentifier>(node.receiver->kind).name,
@@ -2995,7 +3001,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // argument, so that is a value of the type: `Komplex.of(10, 22)`
                 // (`type Komplex = (Number, Number)`) is no call of an `of` on
                 // Integer, which it ran as, finding `Complex.of`.
-                if (structuralAlias && !typeIsReceiver && aliasShape &&
+                if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
                     !std::holds_alternative<UnknownType>(aliasShape->kind)) {
                     const auto& written = std::get<ast::UpperIdentifier>(node.receiver->kind).name;
                     const auto shown = typeToString(aliasShape);
