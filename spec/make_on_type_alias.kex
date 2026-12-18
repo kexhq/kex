@@ -1,0 +1,36 @@
+# A `make` block for a transparent alias extends the type the alias stands
+# for, as a block written for that type would. The tree-walker kept it under
+# the alias's name, which no value has, so `"abc".shout` found no function
+# there while BEAM ran it.
+type Name = String
+type Pair = (Integer, Integer)
+type Row<X> = [X]
+type Counts = {String: Integer}
+
+make Name do
+  let shout -> String = this.upperCase + "!"
+end
+
+make Pair do
+  let total -> Integer do
+    let (a, b) = this
+    a + b
+  end
+end
+
+make Row<X> do
+  let second -> X? = this.at(1)
+end
+
+make Counts do
+  let sum -> Integer = this.values.reduce(0) { |acc, n| acc + n }
+end
+
+main do
+  let name: Name = "ada"
+  IO.printLine(name.shout)
+  IO.printLine("abc".shout)
+  IO.printLine((1, 2).total)
+  IO.printLine([4, 5].second)
+  IO.printLine({ "a": 1, "b": 2 }.sum)
+end
