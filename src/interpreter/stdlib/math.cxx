@@ -17,7 +17,7 @@ auto toDouble(const ValuePtr& val) -> double {
         return f->value;
     }
     if (auto i = asInteger(val)) {
-        const double v = i->get_d();
+        const double v = nearestDouble(*i);
         if (!std::isfinite(v)) {
             throw TooLargeForFloat{};
         }
@@ -32,11 +32,11 @@ auto toDouble(const ValuePtr& val) -> double {
 // double holds exactly), as kex_intrinsic_math:log_in/4 computes it, so both
 // backends answer the same digits.
 auto logarithm(const ValuePtr& val, double (*log)(double), double lnBase) -> double {
-    if (auto i = asInteger(val); i && sgn(*i) > 0 && !std::isfinite(i->get_d())) {
+    if (auto i = asInteger(val); i && sgn(*i) > 0 && !std::isfinite(nearestDouble(*i))) {
         const auto shift = static_cast<mp_bitcnt_t>(mpz_sizeinbase(i->get_mpz_t(), 2) - 53);
         mpz_class top;
         mpz_fdiv_q_2exp(top.get_mpz_t(), i->get_mpz_t(), shift);
-        return (std::log(top.get_d()) + static_cast<double>(shift) * std::log(2.0)) / lnBase;
+        return (std::log(nearestDouble(top)) + static_cast<double>(shift) * std::log(2.0)) / lnBase;
     }
     return log(toDouble(val));
 }
