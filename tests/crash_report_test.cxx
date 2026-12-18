@@ -92,6 +92,25 @@ int main() {
             assertTrue(WIFEXITED(run.status) && WEXITSTATUS(run.status) == 1, "exit status not 1");
         });
 
+        // The link opens a public issue form (kexhq/kex#1246): the program's
+        // own arguments, and the directories its file is in, stay out of it.
+        it("leaves the program's arguments and its directories out of the link", []() {
+            const auto path = sourceFile();
+            auto run =
+                runKex("KEX_DEBUG_CRASH=internal", "--no-colors -C " + path + " --token=x7q");
+            std::remove(path.c_str());
+            const auto name = path.substr(path.rfind('/') + 1);
+            assertTrue(
+                contains(run.output, "Command%3A%20%60kex%20--no-colors%20-C%20" + name + "%20..."),
+                "the command is not the reported one: " + run.output);
+            assertFalse(
+                contains(run.output, "x7q"), "the program's argument leaked: " + run.output);
+            assertFalse(contains(run.output, "%2Ftmp%2F"), "the file's directory leaked");
+            assertTrue(
+                contains(run.output, "check that it holds nothing private"),
+                "no warning to check the report: " + run.output);
+        });
+
         it("does not blame the compiler for the program's own failure", []() {
             char tmp[] = "/tmp/kex_crash_src_XXXXXX";
             close(mkstemp(tmp));

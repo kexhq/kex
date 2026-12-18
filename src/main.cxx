@@ -427,6 +427,50 @@ auto printCompletions(const std::string& prefix, const char* file) -> int {
     }
 }
 
+// kex's short options, those followed by `:` taking a value. The leading `+`:
+// see parseCommandLine.
+constexpr const char* kShortOptions = "+rnlcCiRjspqEe:U:thvK:o:D:";
+
+// The command line a crash report shows (kexhq/kex#1246): its link opens a
+// public issue form, and the URL lands in browser history before anyone reads
+// it. So kex's own options, without the values any of them take (`-e` takes
+// source, `-o` a path), and the file's name without its directories; the
+// program's own arguments, after it, not at all.
+auto reportedCommandLine(int argc, char* argv[], int firstOperand) -> std::string {
+    const std::string_view takesValue = kShortOptions;
+    std::string line = "kex";
+    for (int i = 1; i < std::min(firstOperand, argc); ++i) {
+        std::string_view arg = argv[i];
+        if (!arg.starts_with('-') || arg == "-") {
+            continue; // the value of the option before it
+        }
+        if (arg.starts_with("--")) {
+            arg = arg.substr(0, arg.find('='));
+        } else if (arg.size() > 2) {
+            // Short options run together (`-Cn`) end at the first that takes
+            // a value, which is the rest of the word (`-efoo`).
+            for (std::size_t at = 1; at < arg.size(); ++at) {
+                const auto option = takesValue.find(arg[at]);
+                if (option != std::string_view::npos && option + 1 < takesValue.size() &&
+                    takesValue[option + 1] == ':') {
+                    arg = arg.substr(0, at + 1);
+                    break;
+                }
+            }
+        }
+        line += " ";
+        line += arg;
+    }
+    if (firstOperand < argc) {
+        line += " ";
+        line += std::filesystem::path(argv[firstOperand]).filename().string();
+        if (firstOperand + 1 < argc) {
+            line += " ...";
+        }
+    }
+    return line;
+}
+
 auto parseCommandLine(int argc, char* argv[]) -> Options {
     Options options;
     static struct option longOptions[] = {
@@ -544,8 +588,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     // program's, as with `ruby` or `python`. Without it getopt_long permuted
     // argv and kept reading options past the file, so `kex notes.kex list -n 3`
     // took `-n` as `--no-check` and `--limit 3` aborted the run (kexhq/kex#654).
-    while ((opt = getopt_long(argc, argv, "+rnlcCiRjspqEe:U:thvK:o:D:", longOptions, nullptr)) !=
-           -1) {
+    while ((opt = getopt_long(argc, argv, kShortOptions, longOptions, nullptr)) != -1) {
         switch (opt) {
             case Option::NoPrelude: options.skipPrelude = true; break;
             case Option::Expand: options.mode = Mode::Expand; break;
@@ -1190,8 +1233,8 @@ auto firstProgramArgument(int argc, char* argv[], int file) -> int {
 }
 
 int main(int argc, char* argv[]) {
-    kex::crash::rememberCommandLine(argc, argv);
     auto options = parseCommandLine(argc, argv);
+    kex::crash::rememberCommandLine(reportedCommandLine(argc, argv, optind));
     if (options.exitNow) {
         return *options.exitNow;
     }
