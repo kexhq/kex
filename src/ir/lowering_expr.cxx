@@ -1137,6 +1137,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 if (auto call = lowerLetterReceiverCall(*e, n)) {
                     return call;
                 }
+                if (hir->targetOf(n).kind == hir::TargetKind::Foreign) {
+                    return wrapForeignResult(*e, lowerMethodCall(n));
+                }
                 return lowerMethodCall(n);
             } else if constexpr (std::is_same_v<T, ast::UsingExpr>) {
                 // A bare `using M, as: Alias` statement (no `do`) reaches

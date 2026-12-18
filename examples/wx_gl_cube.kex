@@ -156,19 +156,20 @@ end
 
 # wx reads a PNG as two planes, the colours (three bytes a pixel) and the
 # transparency (one byte a pixel). OpenGL wants them together.
-let rgbaPixels(rgb: [Integer], alpha: [Integer]) -> [Integer] do
-  rgb.slices(3).zip(alpha).map { |(colour, opacity)| [...colour, opacity] }.flatten
+let rgbaPixels(rgb: Binary, alpha: Binary) -> Binary do
+  let pixels = rgb.bytes.slices(3).zip(alpha.bytes).map { |(colour, opacity)| [...colour, opacity] }
+  Binary.fromBytes(pixels.flatten)
 end
 
 foul loadTexture(path: String) -> Texture do
   let image = BEAM.wxImage.new(path)
   let width: Integer = BEAM.wxImage.getWidth(image)
   let height: Integer = BEAM.wxImage.getHeight(image)
-  # wx hands over the planes as Erlang binaries, and gl takes one back: the
-  # bytes go through Erlang lists, which are Kex lists.
-  let rgb: [Integer] = BEAM.erlang.binary_to_list(BEAM.wxImage.getData(image))
-  let alpha: [Integer] = BEAM.erlang.binary_to_list(BEAM.wxImage.getAlpha(image))
-  let pixels = BEAM.erlang.list_to_binary(rgbaPixels(rgb, alpha))
+  # wx hands over the planes as Erlang binaries, and gl takes one back:
+  # annotated, each is a Kex Binary.
+  let rgb: Binary = BEAM.wxImage.getData(image)
+  let alpha: Binary = BEAM.wxImage.getAlpha(image)
+  let pixels = rgbaPixels(rgb, alpha)
   BEAM.wxImage.destroy(image)
 
   let ids: [Integer] = BEAM.gl.genTextures(1)

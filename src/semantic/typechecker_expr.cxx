@@ -6061,6 +6061,14 @@ auto TypeChecker::declaredBindingType(
         // Accepted: what the value leaves open is the declared type's (HM):
         // `let xs: [Integer] = []` makes the empty list's element an Integer.
         unify(actual, declared, /*bindRight=*/false);
+        // `let alpha: Binary = BEAM.wxImage.getAlpha(image)`: a foreign call
+        // has no type of its own, so the annotation is the one its result
+        // has. Lowering reads it to bring the Erlang value into the Kex
+        // representation of that type (a raw binary into a `Binary`).
+        if (const auto decided = value ? m_decidedCalls.find(value) : m_decidedCalls.end();
+            decided != m_decidedCalls.end() && decided->second.kind == CallKind::Foreign) {
+            m_typeMap[value] = declared;
+        }
     }
     return declared;
 }

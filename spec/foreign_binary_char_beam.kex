@@ -1,0 +1,24 @@
+# A Binary or Char crosses a BEAM.* call as the Erlang value it holds: a
+# binary, a code point. Annotated, a foreign result becomes the Kex value.
+# kex: run-beam — calls Erlang through BEAM.*
+
+main do
+  # Out of Erlang: a raw binary, annotated as Binary, is a Binary.
+  let raw: Binary = BEAM.erlang.list_to_binary([1, 2, 255])
+  IO.printLine(raw.bytes.to(String))
+  IO.printLine(raw.to(String).or("not text"))
+
+  # Into Erlang: a Binary is the binary it holds.
+  let size: Integer = BEAM.erlang.byte_size(Binary.fromBytes([4, 5, 6]))
+  IO.printLine(size.to(String))
+
+  # Both ways at once.
+  let doubled: Binary = BEAM.binary.copy(raw, 2)
+  IO.printLine(doubled.bytes.to(String))
+
+  # A Char is its code point, in and out.
+  let code: Integer = BEAM.erlang.abs('é')
+  IO.printLine(code.to(String))
+  let letter: Char = BEAM.erlang.hd([97])
+  IO.printLine(letter.upperCase.to(String))
+end

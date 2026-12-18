@@ -131,6 +131,8 @@ inline const std::string kThisType = "This";
 inline const std::string kBoolType = "Bool";
 inline const std::string kStringType = "String";
 inline const std::string kCharType = "Char";
+// Bytes: opaque, and wrapped on the BEAM so nothing takes them for a String.
+inline const std::string kBinaryType = "Binary";
 inline const std::string kAtomType = "Atom";
 inline const std::string kIntegerType = "Integer";
 inline const std::string kFloatType = "Float";
