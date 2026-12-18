@@ -1,0 +1,20 @@
+# A module may name its type after itself and alias it (`type Value =
+# Value.Value`), as `FS.Permission` does. Inside it, `Value.Word(s)` builds a
+# `Value` through the module: it is no function called on a value of the
+# alias, which the call through a type's name requires.
+module Doc do
+  module Value do
+    type Value = Word(String) | Pair(Integer, Integer) | Empty
+  end
+  type Value = Value.Value
+
+  let text(s: String) -> Value = Value.Word(s)
+  let pair(a: Integer, b: Integer) -> Value = Value.Pair(a, b)
+  let empty -> Value = Value.Empty
+end
+
+main do
+  IO.inspect(Doc.text("a"))
+  IO.inspect(Doc.pair(1, 2))
+  IO.inspect(Doc.empty)
+end

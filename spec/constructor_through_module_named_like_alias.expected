@@ -1,0 +1,3 @@
+Word("a") : Value
+Pair(1, 2) : Value
+Empty : Value
