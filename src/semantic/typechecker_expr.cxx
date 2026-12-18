@@ -8257,7 +8257,14 @@ auto TypeChecker::checkCallCore(
             if (auto* var = std::get_if<TypeVar>(&resolvedLocal->kind);
                 var && isInferenceVariable(*var) && var->id >= m_clauseVarMark) {
                 auto result = freshTypeVar();
-                unifyVar(var->id, Type::func(argTypes, result));
+                const auto called = Type::func(argTypes, result);
+                // `f(f)`: the function's type would be one of its own
+                // parameters' — an infinite type (kexhq/kex#1233).
+                if (occursIn(var->id, called)) {
+                    error(diag::Code::InfiniteFunctionType, loc, {{"name", name}});
+                    return Type::unknown();
+                }
+                unifyVar(var->id, called);
                 return result;
             }
             // A binding that holds a value no call applies to: `let n = 3`

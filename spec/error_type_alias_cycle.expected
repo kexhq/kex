@@ -1,0 +1,16 @@
+spec/error_type_alias_cycle.kex:5:1: [KEXET-0577]: Error, the type alias `Alpha` never reaches a type: expanding it comes back to `Beta`. Give the cycle a constructor (`type Beta = | ...`) or make one alias name a type that is not an alias
+  |
+5 | type Alpha = Beta
+  | ^^^^^^^^^^^^^^^^^
+spec/error_type_alias_cycle.kex:6:1: [KEXET-0577]: Error, the type alias `Beta` never reaches a type: expanding it comes back to `Beta`. Give the cycle a constructor (`type Beta = | ...`) or make one alias name a type that is not an alias
+  |
+6 | type Beta = Alpha
+  | ^^^^^^^^^^^^^^^^^
+spec/error_type_alias_cycle.kex:8:1: [KEXET-0577]: Error, the type alias `Wrap` never reaches a type: expanding it comes back to `Box`. Give the cycle a constructor (`type Box = | ...`) or make one alias name a type that is not an alias
+  |
+8 | type Wrap<T> = Box<T>
+  | ^^^^^^^^^^^^^^^^^^^^^
+spec/error_type_alias_cycle.kex:9:1: [KEXET-0577]: Error, the type alias `Box` never reaches a type: expanding it comes back to `Box`. Give the cycle a constructor (`type Box = | ...`) or make one alias name a type that is not an alias
+  |
+9 | type Box<T> = Wrap<[T]>
+  | ^^^^^^^^^^^^^^^^^^^^^^^
