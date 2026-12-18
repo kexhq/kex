@@ -1,9 +1,9 @@
-type Result
-  = Ok(Int)
-  | Err
+type Outcome
+  = Success(Int)
+  | Failure
 
-let test() -> Result do
-  Ok(42)
+let test() -> Outcome do
+  Success(42)
 end
 
 main do

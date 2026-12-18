@@ -393,6 +393,13 @@ is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
 §16), never with the type itself: `Shape.Circle(5.0)` is a check error, and so
 is the pattern `Shape.Circle(r)`.
 
+`Just`, `None`, `Ok` and `Error` belong to the prelude's `Optional` and
+`Result`, which the language itself builds and matches (`T?`, `or!`, `.try`,
+`if @x`). A program's own type cannot declare one of them: `type Answer =
+Yes | No | None` is a check error. Other prelude constructors (`Left`,
+`Done`, `Less`) may be declared again; the program's own one wins where it
+is in scope.
+
 A leading `|` is optional, and is what disambiguates a **one-variant** union
 from a transparent type alias — both are otherwise just a single capitalized
 name after the `=`:

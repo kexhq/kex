@@ -497,6 +497,10 @@ private:
     // program before any function body is checked, so forward references
     // work the same way `m_globals` already does.
     auto registerAdt(const ast::TypeDef& def, const std::string& modulePath = "") -> void;
+    // Refuses `name`, a constructor `def` declares, when it is one of the prelude's
+    // `Optional` or `Result`: the ones `T?`, `or!` and `.try` build and match.
+    auto reportReservedConstructor(
+        const ast::TypeDef& def, const std::string& name, const SourceLocation& at) -> void;
     auto registerAdtsInModule(const ast::ModuleDef& mod) -> void;
 
     // Type alias registry: `type X = <type_expr>` where the RHS is not

@@ -2,7 +2,6 @@
 # typeName + fields, or entries, recursively) — not just primitives.
 # Previously fell through to `false` for any RecordValue/MapValue,
 # silently breaking comparisons like `Just(x) == Just(y)`.
-type Option = Just(String) | Nothing
 
 record Point do
   x : Int

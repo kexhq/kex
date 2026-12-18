@@ -1,9 +1,9 @@
 # Generics and type hierarchy
 
 # Generic types use single letters
-type Option<A> = Just(A) | Nothing
+type Maybe<A> = Some(A) | Nothing
 
-type Result<A, E> = Ok(A) | Error(E)
+type Outcome<A, E> = Success(A) | Failure(E)
 
 type Either<A, B> = Left(A) | Right(B)
 
@@ -12,14 +12,14 @@ type Either<A, B> = Left(A) | Right(B)
 
 # User-defined extensions on generic types still work — just not redefinitions
 # of sealed functions.
-make Option<A> do
-  let unwrapOr(@Just(x), _: A) = x
+make Maybe<A> do
+  let unwrapOr(@Some(x), _: A) = x
   let unwrapOr(@Nothing, default: A) = default
 end
 
-make Result<A, E> do
-  let mapFailure(@Ok(x), _) = Ok(x)
-  let mapFailure(@Error(e), f: E -> F) = Error(f(e))
+make Outcome<A, E> do
+  let mapFailure(@Success(x), _) = Success(x)
+  let mapFailure(@Failure(e), f: E -> F) = Failure(f(e))
 end
 
 # Type hierarchy with generics
