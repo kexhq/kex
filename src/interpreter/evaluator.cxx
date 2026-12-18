@@ -3393,8 +3393,6 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 return Value::character(node.value);
             } else if constexpr (std::is_same_v<T, ast::BoolLiteral>) {
                 return Value::boolean(node.value);
-            } else if constexpr (std::is_same_v<T, ast::NoneLiteral>) {
-                return Value::none();
             } else if constexpr (std::is_same_v<T, ast::AtomLiteral>) {
                 return Value::atom(node.name);
             } else if constexpr (std::is_same_v<T, ast::ThisExpr>) {
@@ -7195,9 +7193,6 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 if (pat.literal.type == TokenType::False) {
                     auto* bv = std::get_if<BoolValue>(&value->data);
                     return bv && !bv->value;
-                }
-                if (pat.literal.type == TokenType::None) {
-                    return value->isNone();
                 }
                 if (pat.literal.type == TokenType::Atom) {
                     auto* av = std::get_if<AtomValue>(&value->data);

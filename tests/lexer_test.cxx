@@ -98,8 +98,8 @@ int main() {
             assertEqual(tok.value, std::string("String"));
         });
 
-        it("tokenizes None as its own token",
-           []() { assertEqual(firstToken("None").type, TokenType::None); });
+        it("tokenizes None as an ordinary name",
+           []() { assertEqual(firstToken("None").type, TokenType::UpperIdent); });
 
         it("tokenizes underscore as wildcard",
            []() { assertEqual(firstToken("_").type, TokenType::Underscore); });

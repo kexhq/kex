@@ -102,8 +102,6 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 return lit(LitKind::Char, utf8::encode(n.value));
             } else if constexpr (std::is_same_v<T, ast::AtomLiteral>) {
                 return lit(LitKind::Atom, n.name);
-            } else if constexpr (std::is_same_v<T, ast::NoneLiteral>) {
-                return lit(LitKind::None, "none");
             } else if constexpr (std::is_same_v<T, ast::Identifier>) {
                 // A bare reference to a top-level `let` constant (not shadowed
                 // by a local) is a call to its 0-arity function. A MODULE's own

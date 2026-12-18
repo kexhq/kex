@@ -24,7 +24,6 @@ auto tokenTypeName(TokenType type) -> std::string_view {
         case TokenType::Match: return "match";
         case TokenType::Module: return "module";
         case TokenType::Next: return "next";
-        case TokenType::None: return "None";
         case TokenType::Private: return "private";
         case TokenType::Public: return "public";
         case TokenType::Receive: return "receive";

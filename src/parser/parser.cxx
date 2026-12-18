@@ -674,9 +674,8 @@ auto Parser::parseTypeDef() -> std::unique_ptr<ast::TypeDef> {
                 return parseTypePrimary();
             }
 
-            if (check(TokenType::UpperIdent) || check(TokenType::None)) {
-                auto name =
-                    check(TokenType::None) ? (advance(), ast::TypeName{{"None"}}) : parseTypeName();
+            if (check(TokenType::UpperIdent)) {
+                auto name = parseTypeName();
                 // Constructor with args: Variant(Type1, Type2)
                 if (match(TokenType::LParen)) {
                     std::vector<ast::TypeExprPtr> args;
@@ -1436,7 +1435,7 @@ auto Parser::parseParam() -> ast::Param {
     // Literal pattern (including negative numeric literals, e.g. -10)
     if (check(TokenType::Integer) || check(TokenType::Float) || check(TokenType::String) ||
         check(TokenType::RawString) || check(TokenType::Char) || check(TokenType::True) ||
-        check(TokenType::False) || check(TokenType::None) || check(TokenType::Atom) ||
+        check(TokenType::False) || check(TokenType::Atom) ||
         (check(TokenType::Colon) && peekNext().type == TokenType::UpperIdent) ||
         (check(TokenType::Minus) &&
          (peekNext().type == TokenType::Integer || peekNext().type == TokenType::Float))) {
@@ -2813,10 +2812,6 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
         expr->kind = ast::BoolLiteral{false};
         return expr;
     }
-    if (match(TokenType::None)) {
-        expr->kind = ast::NoneLiteral{};
-        return expr;
-    }
     if (check(TokenType::Atom)) {
         expr->kind = ast::AtomLiteral{advance().value};
         return expr;
@@ -3352,7 +3347,7 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
         if (check(TokenType::End)) {
             advance();
         }
-        expr->kind = ast::NoneLiteral{};
+        expr->kind = ast::BoolLiteral{false}; // a stand-in: the diagnostic aborts the program
         return expr;
     }
 
@@ -3435,7 +3430,7 @@ auto Parser::parseIfExpr() -> ast::ExprPtr {
                     // None literal pattern
                     auto nonePat = std::make_unique<ast::Pattern>();
                     nonePat->location = expr->location;
-                    nonePat->kind = ast::LiteralPattern{Token{TokenType::None, "None", {}}};
+                    nonePat->kind = ast::ConstructorPattern{"None", {}};
 
                     // Variable binding pattern
                     auto varPat = std::make_unique<ast::Pattern>();
@@ -4598,7 +4593,7 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
     // Literals
     if (check(TokenType::Integer) || check(TokenType::Float) || check(TokenType::String) ||
         check(TokenType::RawString) || check(TokenType::Char) || check(TokenType::True) ||
-        check(TokenType::False) || check(TokenType::None) || check(TokenType::Atom)) {
+        check(TokenType::False) || check(TokenType::Atom)) {
         pattern->kind = ast::LiteralPattern{advance()};
         return complete(std::move(pattern));
     }
@@ -5026,7 +5021,6 @@ auto Parser::refuseBareArguments(const std::string& name) -> void {
         case TokenType::Atom:
         case TokenType::True:
         case TokenType::False:
-        case TokenType::None:
             report(diag::Code::CallArgumentsNeedParentheses, peek().location, {{"name", name}});
             break;
         default: break;
@@ -5086,7 +5080,6 @@ auto Parser::isAtExprStart() const -> bool {
         case TokenType::Char:
         case TokenType::True:
         case TokenType::False:
-        case TokenType::None:
         case TokenType::Atom:
         case TokenType::LowerIdent:
         case TokenType::Timeout:

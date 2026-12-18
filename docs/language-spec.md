@@ -107,7 +107,6 @@ names are unavailable; two-letter initialisms like `IO` are fine.
 | Char | `'a'`, `'0'`, `'\n'` | `Char` |
 | Bool | `true`, `false` | `Bool` |
 | Atom | `:ok`, `:b@localhost`, `:"b@host.example.com"` | `Atom` |
-| None | `None` | `None` |
 
 Underscores in numeric literals are ignored (`1_000 == 1000`).
 
@@ -283,7 +282,7 @@ the evaluation.
 
 ```
 after  break  compiled  do  elif  else  end  false  final  foul
-if  let  loop  main  make  match  module  next  None  private
+if  let  loop  main  make  match  module  next  private
 public  receive  record  return  serving  slot  spawn  then  this
 trait  true  type  using  var  when  while
 ```
@@ -306,7 +305,6 @@ ordinary names everywhere else.
 | `Char` | Single character |
 | `Bool` | `true` or `false` |
 | `Atom` | Symbolic constant (`:ok`) |
-| `None` | The unit/empty value |
 
 A float literal is a `Float`, as an integer literal is an `Integer`. The sized
 names (`Float32`, `Float64`, `Int32`, ...) are for code that needs a width,

@@ -47,7 +47,6 @@ auto endsValue(TokenType type) -> bool {
         case TokenType::RBrace:
         case TokenType::True:
         case TokenType::False:
-        case TokenType::None:
         case TokenType::This:
         case TokenType::End:
         case TokenType::Question:

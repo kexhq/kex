@@ -31,7 +31,6 @@ enum class TokenType {
     Capability,
     With,
     Next,
-    None,
     Private,
     Public,
     Receive,
