@@ -112,6 +112,14 @@ describe("the garbage oracle") do
     assert(problemOf(step("check", answer(1, "  [KEXEP-0074]: Error, x"))).set?)
   end
 
+  it("takes no marker from the source a diagnostic quotes") do
+    let quoted = "a.kex:4:3: [KEXEL-0002]: Error, x\n  |\n4 | # unimplemented, Internal error\n  |   ^"
+    assert(problemOf(step("check", answer(1, quoted))) == None)
+    assert(quoted?("12 | let x = 1"))
+    assert(quoted?("   |   ^"))
+    assert(!quoted?("unimplemented expr node A | B"))
+  end
+
   it("takes the REPL's diagnostics as placed on the line typed") do
     assert(problemOf(step("repl", answer(1, "  [KEXEP-0074]: Error, x"))) == None)
     assert(problemOf(step("beam repl", answer(1, "  [KEXEP-0074]: Error, x"))) == None)
