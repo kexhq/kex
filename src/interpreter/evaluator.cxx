@@ -3012,6 +3012,15 @@ auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& ca
         decided.kind == hir::TargetKind::OwnMethod) {
         return ownMethodName(decided.owner, call.method);
     }
+    // An imported make-block function the checker proved this receiver's type
+    // runs: that type's own, before a same-named free function a `using`
+    // brought in, which the value-decided lookup below finds first.
+    if (const auto& decided = m_programs.targetOf(call);
+        decided.kind == hir::TargetKind::Imported && !decided.receiverHead.empty()) {
+        if (auto own = ownMethodName(decided.receiverHead, call.method); !own.empty()) {
+            return own;
+        }
+    }
     if (auto module = decidedModuleFunction(expr, call); !module.empty()) {
         return module;
     }

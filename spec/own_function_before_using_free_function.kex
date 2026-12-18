@@ -1,0 +1,27 @@
+# A type's own function answers a call on its value, though a `using` brings
+# in a free function of the same name: `k.describe` on a `Kind` is Kind's
+# `describe`, not `Shapes.describe(value: Any)`. The tree-walker looked the
+# name up by the value at run time, found the free one first, and answered
+# "anything" where BEAM answered "round 2".
+module Shapes do
+  let describe(value: Any) -> String = "anything"
+
+  module Kind do
+    type Kind = Round(Integer) | Flat
+    make Kind do
+      let describe(@Round(r)) -> String = "round ${r}"
+      let describe(@Flat) -> String = "flat"
+    end
+    let round(r: Integer) -> Kind = Round(r)
+    let flat -> Kind = Flat
+  end
+end
+
+using Shapes
+
+main do
+  IO.printLine(Shapes.Kind.round(2).describe)
+  IO.printLine(Shapes.Kind.flat.describe)
+  IO.printLine(Shapes.describe(1))
+  IO.printLine(describe(1))
+end

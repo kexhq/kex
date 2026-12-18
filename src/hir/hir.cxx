@@ -99,6 +99,15 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
         target.servingCast = resolved.isServingCast;
         target.servingRefusable = resolved.servingRefusable;
         target.servingSlot = resolved.servingSlot;
+        // The receiver type whose own function answers: proven for an imported
+        // one, the winner's receiver for this unit's own make block (what
+        // lowering's receiverOwner reads), by its identity.
+        target.receiverHead = resolved.staticReceiverHead;
+        if (target.receiverHead.empty() && resolved.passesReceiver &&
+            !resolved.localDispatchTypes.empty()) {
+            target.receiverHead =
+                analysis.typeTestOf("", resolved.localDispatchTypes.front()).writtenIdentity;
+        }
     }
     collectSites();
 }
