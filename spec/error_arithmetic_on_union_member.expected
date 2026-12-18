@@ -1,0 +1,12 @@
+spec/error_arithmetic_on_union_member.kex:8:48: [KEXET-0463]: Error, cannot add Integer and String
+  |
+8 | let pick(b: String | Integer) -> Integer = 1 + b
+  |                                            ^^^^^
+spec/error_arithmetic_on_union_member.kex:12:57: [KEXET-0463]: Error, cannot add Integer and String
+   |
+12 |   IO.printLine([1, 2].mapWith(["kex", 20]) { |a, b| a + b }.inspected)
+   |                                                     ^^^^^
+spec/error_arithmetic_on_union_member.kex:13:60: [KEXET-0415]: Error, `-` is not defined for Integer and Integer?
+   |
+13 |   IO.printLine([1, 2].mapWith([Just(10), 20]) { |a, b| a - b }.inspected)
+   |                                                        ^^^^^
