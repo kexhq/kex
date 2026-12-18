@@ -1,31 +1,25 @@
 using JSON
 
 describe("JSON") do
-  it("parses strict JSON values") do
-    assert(JSON.parse("null") == Ok(None))
-    assert(JSON.parse("true") == Ok(true))
-    assert(JSON.parse("-12") == Ok(-12))
-    assert(JSON.parse("1.25e2") == Ok(125.0))
-    # A parsed value is an `Any` until a type pattern narrows it.
-    let values = match JSON.parse("[1,\"two\",false]").try do
-      items: [Any] => items
-      _ => []
-    end
-    assert(values[0] == Just(1))
-    assert(values[1] == Just("two"))
-    assert(values[2] == Just(false))
+  it("parses strict JSON into a Value tree") do
+    assert(JSON.parse("null") == Ok(Value.Null))
+    assert(JSON.parse("true") == Ok(Value.Flag(true)))
+    assert(JSON.parse("-12") == Ok(Value.Int(-12)))
+    assert(JSON.parse("1.25e2") == Ok(Value.Real(125.0)))
+    assert(
+      JSON.parse("[1,\"two\",false]") ==
+        Ok(Value.Array([Value.Int(1), Value.Text("two"), Value.Flag(false)]))
+    )
     assert(JSON.parse("{\"name\":\"Kex\"}") ==
-      Ok({ "name": "Kex" }))
+      Ok(Value.Object({ "name": Value.Text("Kex") })))
   end
 
-  it("returns ordinary Kex maps and lists") do
-    let config = match JSON.parse("{\"active\":true,\"items\":[1]}").try do
-      fields: {String: Any} => fields
-      _ => {}
-    end
-    assert(config["active"] == Just(true))
-    assert(config["missing"] == None)
-    assert(config["items"] == Just([1]))
+  it("reads a document through its accessors") do
+    let config = JSON.parse("{\"active\":true,\"items\":[1],\"note\":null}").try
+    assert(config.get("active").into(~flag) == Just(true))
+    assert(config.get("items").into { |items| items.at(0) }.into(~int) == Just(1))
+    assert(config.get("note") == Just(Value.Null))
+    assert(config.get("missing") == None)
   end
 
   it("is strict by default") do
@@ -37,15 +31,15 @@ describe("JSON") do
 
   it("accepts line and block comments when enabled") do
     let options = { allowComments: true }
-    assert(JSON.parse("// heading\nnull", options: options) == Ok(None))
+    assert(JSON.parse("// heading\nnull", options: options) == Ok(Value.Null))
     assert(JSON.parse("{/* key */\"x\":1// value\n}", options: options) ==
-      Ok({ "x": 1 }))
+      Ok(Value.Object({ "x": Value.Int(1) })))
   end
 
   it("does not treat comment markers inside strings as comments") do
     let source = "{\"url\":\"https://kex.dev/a/*b*/\"}"
     assert(JSON.parse(source, options: { allowComments: true }) ==
-      Ok({ "url": "https://kex.dev/a/*b*/" }))
+      Ok(Value.Object({ "url": Value.Text("https://kex.dev/a/*b*/") })))
   end
 
   it("rejects malformed input and unknown options") do
@@ -58,16 +52,16 @@ describe("JSON") do
   end
 
   it("decodes unicode escapes and surrogate pairs") do
-    assert(JSON.parse("\"\\u03bb\"") == Ok("λ"))
-    assert(JSON.parse("\"\\ud83d\\ude80\"") == Ok("🚀"))
-    assert(JSON.parse("\"λ🚀\"") == Ok("λ🚀"))
+    assert(JSON.parse("\"\\u03bb\"") == Ok(Value.Text("λ")))
+    assert(JSON.parse("\"\\ud83d\\ude80\"") == Ok(Value.Text("🚀")))
+    assert(JSON.parse("\"λ🚀\"") == Ok(Value.Text("λ🚀")))
     assert(JSON.stringify("λ🚀") == "\"λ🚀\"")
     assert(!JSON.parse("\"\\ud83d\"").ok?)
   end
 
   it("handles backspace and form-feed escapes") do
     let controls = String.fromCodepoint(8).or("") + String.fromCodepoint(12).or("")
-    assert(JSON.parse("\"\\b\\f\"") == Ok(controls))
+    assert(JSON.parse("\"\\b\\f\"") == Ok(Value.Text(controls)))
     assert(JSON.stringify(controls) == "\"\\b\\f\"")
   end
 

@@ -151,7 +151,8 @@ int main() {
                    const auto result = run(*parsing, mode);
                    assertEqual(result.exitCode, 0, result.output);
                    assertEqual(
-                       result.output, std::string("own parsing\nown parsing\n[1, 2]\n"),
+                       result.output,
+                       std::string("own parsing\nown parsing\nArray([Int(1), Int(2)])\n"),
                        result.output);
                });
             it(std::string("shadows a prelude module in ") + mode, [&, mode]() {

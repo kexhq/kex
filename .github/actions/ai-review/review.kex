@@ -403,9 +403,9 @@ let parseReport(text) do
   end
 
   let parsed = match JSON.parse(block) do
-    Ok(value) => value
+    Ok(value) => value.plain
     Error(error) => match JSON.parse(lazy.or(block)) do
-      Ok(value) => value
+      Ok(value) => value.plain
       Error(_)  => return Error("the review report is not valid JSON: ${error}")
     end
   end
@@ -448,7 +448,7 @@ foul parseReconcile(text, previous) do
     found => found
   end
   let decided: RawReconcile = match JSON.parse(source.trim) do
-    Ok(value) => match construct("RawReconcile", value) do
+    Ok(value) => match construct("RawReconcile", value.plain) do
       Ok(lists)      => lists
       Error(message) => return Error("the reconciliation needs `keep` and `close` id lists: ${message}")
     end
@@ -762,7 +762,7 @@ end
 objects : String -> String -> [Any]
 let objects(output, name) = output.lines.filter { |line| !line.trim.empty? }.into do |line|
   match JSON.parse(line) do
-    Ok(value) => construct(name, value).map { |r| [r] }.or([])
+    Ok(value) => construct(name, value.plain).map { |r| [r] }.or([])
     Error(_)  => []
   end
 end

@@ -1793,24 +1793,23 @@ int main() {
                                        "main do\n"
                                        "  let Ok(value) = JSON.parse(\"{/*c*/\\\"x\\\":1}\", "
                                        "options: { allowComments: true })\n"
-                                       "  IO.printLine(JSON.stringify(value))\n"
+                                       "  IO.printLine(value.encode)\n"
                                        "end\n";
             assertEqual(runBeamFile(source, ""), std::string("{\"x\":1}\n"));
         });
 
         it("accesses parsed JSON values in the BEAM REPL", []() {
             auto out = runBeamRepl(
-                "let source = `{ \"active\": true }`\n"
-                // A parsed value is an `Any` until a type pattern narrows it.
-                "let config = match JSON.parse(source).try do\n"
-                "  fields: {String: Any} => fields\n"
-                "  _ => {}\n"
-                "end\n"
-                "config[\"active\"]\n"
-                "config[\"missing\"]\n");
+                "let source = `{ \"active\": true, \"note\": null }`\n"
+                "let config = JSON.parse(source).try\n"
+                "config.get(\"active\").into(~flag)\n"
+                "config.get(\"note\")\n"
+                "config.get(\"missing\")\n");
             assertTrue(out.find("if_clause") == std::string::npos, out);
             assertTrue(out.find("Just(true)") != std::string::npos, out);
-            assertTrue(out.find("None : Optional") != std::string::npos, out);
+            // A null value is there, as JSON's null; a missing key is not.
+            assertTrue(out.find("=> Just(Null)") != std::string::npos, out);
+            assertTrue(out.find("=> None : ") != std::string::npos, out);
         });
 
         it("exposes parser combinators on BEAM", []() {

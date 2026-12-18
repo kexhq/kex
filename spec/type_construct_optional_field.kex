@@ -9,8 +9,8 @@ record Finding do
   endLine : Integer?
 end
 
-# A parsed value is an `Any` until a type pattern narrows it.
-let fieldsOf(text: String) -> {String: Any} = match JSON.parse(text).or({}) do
+# A parsed value made plain is an `Any` until a type pattern narrows it.
+let fieldsOf(text: String) -> {String: Any} = match JSON.parse(text).map(~plain).or({}) do
   fields: {String: Any} => fields
   _ => {}
 end

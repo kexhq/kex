@@ -33,23 +33,15 @@ end
 
 # The invocation: read it first, and once. `{"context": {"workspaceRoot": …,
 # "options": {…}}, …}`.
-foul invocation -> Any do
-  return JSON.parse(IO.readLine.try.or("")).or({})
-rescue return {}
+foul invocation -> JSON.Value do
+  return JSON.parse(IO.readLine.try.or("")).or(Value.Object({}))
+rescue return Value.Object({})
 end
 
 # An option the plugin was invoked with, as text; "" when it was not given.
-let option(invocation: Any, name: String) -> String do
-  match invocation["context"] do
-    None => return ""
-    Just(context) => match context["options"] do
-      None => return ""
-      Just(options) => match options[name] do
-        Just(value) => return "${value}"
-        None => return ""
-      end
-    end
-  end
+let option(invocation: JSON.Value, name: String) -> String do
+  let given = invocation.get("context").into { |context| context.get("options") }.into { |options| options.get(name) }
+  return given.map(~TeyPlugin.scalar).or("")
 end
 
 # Prints a line to the user. A plugin's own stdout is its line to Tey, so
@@ -95,22 +87,20 @@ foul fetch(method: String, url: String, body: String) -> Fetched or! String do
 end
 
 private do
-  let field(answer: Any, name: String) -> String do
-    match answer[name] do
-      Just(value) => return "${value}"
-      None => return ""
-    end
-  end
+  # A value as text: a string's own text, anything else as JSON writes it.
+  let scalar(value: JSON.Value) -> String = value.text.or(value.encode)
+
+  let field(answer: JSON.Value, name: String) -> String = answer.get(name).map(~TeyPlugin.scalar).or("")
 
   # One request, and Tey's answer to it — or why it was refused.
-  foul asked(request: Any) -> Any or! String do
+  foul asked(request: Any) -> JSON.Value or! String do
     IO.printLine(JSON.stringify(request))
     let line = IO.readLine.mapError { |e| "cannot read Tey's answer: ${e}" }.try
     let answer = match JSON.parse(line.or("")) do
       Ok(parsed) => parsed
       Error(_) => return Error("Tey did not answer")
     end
-    match answer["ok"] do
+    match answer.get("ok").into(~flag) do
       Just(true) => return Ok(answer)
       _ => return Error(TeyPlugin.field(answer, "error"))
     end

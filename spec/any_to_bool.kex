@@ -2,7 +2,10 @@
 # also when the value is typed `Any` (read from JSON). Both backends answered
 # None for every value (kexhq/kex#1097). Nothing else is a Bool: not text.
 main do
-  let fields = JSON.fields(JSON.parse(`{"t": true, "f": false, "n": 3}`).or({})).or({})
+  let fields = match JSON.parse(`{"t": true, "f": false, "n": 3}`).map(~plain).or({}) do
+    object: {String: Any} => object
+    _ => {}
+  end
   IO.inspect(fields.get("t").or(false).to(Bool))
   IO.inspect(fields.get("f").or(true).to(Bool))
   IO.inspect(fields.get("n").or(0).to(Bool))

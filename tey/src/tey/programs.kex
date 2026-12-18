@@ -200,7 +200,7 @@ end
 let decode(text: String) -> Receipt or! String do
   let root = match JSON.parse(text) do
     Error(_) => return Error("invalid receipt JSON")
-    Ok(value) => JSON.fields(value).or({})
+    Ok(value) => value.fields.or({})
   end
   let name = Tey.Programs.text(root["name"])
   return Error("receipt has no package name") if name == ""
@@ -346,12 +346,12 @@ let pinText(receipt: Receipt) -> String do
 end
 
 private do
-  let text(None) -> String = ""
-  let text(Just(value)) -> String = "${value}"
+  # A field as text: a string's own text, anything else as JSON writes it.
+  let scalar(value: JSON.Value) -> String = value.text.or(value.encode)
 
-  let field(None, _) = None
-  let field(Just(block), key: String) = block[key]
+  let text(value: JSON.Value?) -> String = value.map(~Tey.Programs.scalar).or("")
 
-  let strings(None) -> [String] = []
-  let strings(Just(values)) -> [String] = values.map { |value| "${value}" }
+  let field(block: JSON.Value?, key: String) -> JSON.Value? = block.into { |fields| fields.get(key) }
+
+  let strings(values: JSON.Value?) -> [String] = values.into(~items).or([]).map(~Tey.Programs.scalar)
 end

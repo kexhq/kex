@@ -1,33 +1,24 @@
 using FS
 
-foul readPackageJson(path: String) -> Result<Map<String, Any>, String> do
+foul readPackageJson(path: String) -> Result<JSON.Value, String> do
   let content = FS.File.read(path).mapError { |error| error.message }.try
-
-  # A parsed value is an `Any` until a type pattern narrows it.
-  return JSON.parse(content).mapError { |error| error.message }.map do |value|
-    match value do
-      fields: {String: Any} => fields
-      _ => {}
-    end
-  end
+  return JSON.parse(content).mapError { |error| error.message }
 end
+
+# A text field of the document, or a placeholder when it is missing or no
+# string.
+let field(json: JSON.Value, key: String) -> String = json.get(key).into(~text).or("<unknown>")
 
 main(args) do
   let file_name = args.first.or("./packages/kex/package.json")
 
-  let unknown = "<unknown>"
   match readPackageJson(file_name) do
     Ok(json) => do
-      let name = json["name"].or(unknown)
-      let desc = json["description"].or(unknown)
-      let version = json["version"].or(unknown)
-      let license = json["license"].or(unknown)
-
       IO.printLine("Package:")
-      IO.printLine("\tName: ${name}")
-      IO.printLine("\tDescription: ${desc}")
-      IO.printLine("\tVersion: ${version}")
-      IO.printLine("\tLicense: ${license}")
+      IO.printLine("\tName: ${field(json, "name")}")
+      IO.printLine("\tDescription: ${field(json, "description")}")
+      IO.printLine("\tVersion: ${field(json, "version")}")
+      IO.printLine("\tLicense: ${field(json, "license")}")
     end
     Error(err) => do
       IO.printError("Something wrong with this file: '${file_name}'")

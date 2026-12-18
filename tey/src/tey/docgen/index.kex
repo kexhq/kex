@@ -111,10 +111,10 @@ module Tey.Docgen.Index do
             []
           end
           Ok(document) => do
-            let root = JSON.fields(document).or({})
+            let root = document.fields.or({})
             let prefix = "../../${jsonText(root["package"])}/${jsonText(root["version"])}/"
             match root["links"] do
-              Just(list) => JSON.items(list).or([]).map { |entry| JSON.fields(entry).or({}) }.map { |l| LinkEntry {
+              Just(list) => list.items.or([]).map { |entry| entry.fields.or({}) }.map { |l| LinkEntry {
                 name: jsonText(l["name"]),
                 urlPath: prefix + jsonText(l["urlPath"]),
                 anchor: jsonText(l["anchor"]),
@@ -428,8 +428,8 @@ module Tey.Docgen.Index do
         match JSON.parse(text) do
           Error(_) => []
           Ok(root) => do
-            match JSON.fields(root).or({})["versions"] do
-              Just(list) => JSON.items(list).or([]).map { |v| parseVersionEntry(v) }
+            match root.get("versions") do
+              Just(list) => list.items.or([]).map { |v| parseVersionEntry(v) }
               None => []
             end
           end
@@ -438,8 +438,8 @@ module Tey.Docgen.Index do
     end
   end
 
-  let parseVersionEntry(value: Any) -> VersionEntry do
-    let v = JSON.fields(value).or({})
+  let parseVersionEntry(value: JSON.Value) -> VersionEntry do
+    let v = value.fields.or({})
     return VersionEntry {
       id: jsonText(v["id"]),
       label: jsonText(v["label"]),
@@ -448,12 +448,8 @@ module Tey.Docgen.Index do
     }
   end
 
-  let jsonText(value: Any?) -> String do
-    match value do
-      Just(v) => "${v}"
-      None => ""
-    end
-  end
+  # A field as text: a string's own text, anything else as JSON writes it.
+  let jsonText(value: JSON.Value?) -> String = value.map { |v| v.text.or(v.encode) }.or("")
 
   let labelOrPackage(model: PackageModel) -> String do
     if model.label.empty?

@@ -337,7 +337,7 @@ main(args) do                                # command-line arguments, as [Strin
 
   IO.printLine(JSON.stringify({ "ok": true, "count": 2 }))
   match JSON.parse(`{"name": "kex"}`) do
-    Ok(data)  => IO.printLine(data)
+    Ok(data)  => IO.printLine(data.get("name").into(~text).or("?"))   # a JSON.Value tree
     Error(_)  => IO.printError("bad json")
   end
   IO.printLine(ENV.get("HOME").set?)

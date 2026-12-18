@@ -6,7 +6,7 @@
 #   `"1..3"`; the walker writes `null` for both.
 # - An atom that is not a plain identifier was written with its quotes.
 # - `JSON.fields`/`JSON.items` answered `{}`/`[]` for a value of the wrong
-#   shape; they answer an Optional now.
+#   shape; a parsed `Value`'s `fields`/`items` answer an Optional.
 # - `Parsing.Input` read the character at its position with `String.at`,
 #   which BEAM can only do by walking the string from the start, so every
 #   grammar (and JSON's error path) was quadratic there. It keeps a byte
@@ -24,10 +24,10 @@ main do
   IO.printLine(JSON.stringify(:plain))
   IO.printLine(JSON.stringify("tab\there \"q\" \\ é ${String.fromCodepoint(1).or("")}"))
 
-  IO.printLine(JSON.fields(JSON.parse("{\"a\": 1}").or({})))
-  IO.printLine(JSON.fields(JSON.parse("[1]").or({})))
-  IO.printLine(JSON.items(JSON.parse("[1, 2]").or([])))
-  IO.printLine(JSON.items(JSON.parse("{}").or([])))
+  IO.printLine(JSON.parse("{\"a\": 1}").or(Value.Null).fields)
+  IO.printLine(JSON.parse("[1]").or(Value.Null).fields)
+  IO.printLine(JSON.parse("[1, 2]").or(Value.Null).items)
+  IO.printLine(JSON.parse("{}").or(Value.Null).items)
 
   # Errors carry character positions, also after non-ASCII text.
   IO.printLine("${JSON.parse("\"a\\x\"")}")

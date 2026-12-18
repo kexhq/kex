@@ -4,5 +4,5 @@ own console
 3
 2
 own parsing
-[1, 2]
+Array([Int(1), Int(2)])
 1

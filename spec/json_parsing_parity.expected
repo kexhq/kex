@@ -5,9 +5,9 @@ null
 {"two words":1}
 "plain"
 "tab\there \"q\" \\ é \u0001"
-{ "a": 1 }
+{ "a": Int(1) }
 
-[1, 2]
+[Int(1), Int(2)]
 
 Error(InvalidEscape("x", 2))
 Error(UnexpectedCharacter("]", 8))
@@ -27,3 +27,4 @@ true
 
 l llo l é
 true
+

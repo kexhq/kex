@@ -15,25 +15,41 @@
 -define(FIELD_NAMES, kex_intrinsic_json_field_names).
 
 %% decode(Text) -> Just(Value) | None.
-%% Objects are maps with String (binary) keys, arrays lists, null None —
-%% the shapes json.kex's own parser builds. Any failure is None: the Kex parser
-%% then runs and produces the positioned error.
+%% A JSON.Value tree, the one json.kex's own parser builds: Object(map with
+%% String (binary) keys), Array(list), Text, Int, Real, Flag and Null. OTP
+%% builds arrays and objects through the callbacks below; a scalar is wrapped
+%% as it is pushed into one, or as the whole document. Any failure is None:
+%% the Kex parser then runs and produces the positioned error.
 decode(Text) ->
     Bin = kex_io:to_string_bin(Text),
-    Decoders = #{null => 'None',
+    Decoders = #{null => 'Null',
+                 array_push => fun(Value, Acc) -> [node(Value) | Acc] end,
+                 array_finish => fun(Acc, Old) ->
+                                         {{'Array', lists:reverse(Acc)}, Old}
+                                 end,
+                 object_push => fun(Key, Value, Acc) -> [{Key, node(Value)} | Acc] end,
                  %% Last duplicate key wins, as `Map.put` in a loop does.
                  object_finish => fun(Acc, Old) ->
-                                          {maps:from_list(lists:reverse(Acc)), Old}
+                                          {{'Object', maps:from_list(lists:reverse(Acc))}, Old}
                                   end},
     try json:decode(Bin, ok, Decoders) of
         {Value, ok, Rest} ->
             case only_whitespace(Rest) of
-                true -> {'Just', Value};
+                true -> {'Just', node(Value)};
                 false -> 'None'
             end
     catch
         _:_ -> 'None'
     end.
+
+%% A scalar as its JSON.Value case. Arrays, objects and null come wrapped
+%% from the decoder's callbacks.
+node(Text) when is_binary(Text) -> {'Text', Text};
+node(Number) when is_integer(Number) -> {'Int', Number};
+node(Number) when is_float(Number) -> {'Real', Number};
+node(true) -> {'Flag', true};
+node(false) -> {'Flag', false};
+node(Value) -> Value.
 
 %% decodeCommented(Text) -> Just(Value) | None. JSONC: `decode` after
 %% blanking out `//` and `/* */` comments, which json.kex accepts wherever it

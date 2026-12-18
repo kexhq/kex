@@ -14,16 +14,20 @@ let decode(text: String) -> [Operation] or! String do
     Error(_) => return Error("plugin returned invalid generator protocol JSON")
     Ok(value) => value
   end
-  return Error("generator protocol root must be an object") if Kex.Intrinsic.Kex.kind(root) != :map
-  let fields = JSON.fields(root).or({})
-  let supported = fields["version"].map { |version| Kex.Intrinsic.Kex.kind(version) == :integer && version == 1 }
-  return Error("unsupported generator protocol version") if supported != Just(true)
+  let fields = match root.fields do
+    Just(fields) => fields
+    None => return Error("generator protocol root must be an object")
+  end
+  let supported = fields["version"].into(~int) == Just(1)
+  return Error("unsupported generator protocol version") if !supported
   let values = match fields["operations"] do
     None => return Error("generator protocol has no operations")
     Just(items) => items
   end
-  return Error("generator protocol operations must be a list") if Kex.Intrinsic.Kex.kind(values) != :list
-  return Tey.Generator.decodeOperations(JSON.items(values).or([]), [])
+  return match values.items do
+    Just(items) => Tey.Generator.decodeOperations(items, [])
+    None => Error("generator protocol operations must be a list")
+  end
 end
 
 # Carries out +operations+ in order under +workspaceRoot+, printing each one.
@@ -79,19 +83,21 @@ foul safePath(workspaceRoot: String, path: String) -> String or! String do
 end
 
 private do
-  let decodeOperations(values: [Any], decoded: [Operation]) -> [Operation] or! String do
+  let decodeOperations(values: [JSON.Value], decoded: [Operation]) -> [Operation] or! String do
     return Ok(decoded) if values.empty?
     let [item | _] = values
-    return Error("generator operation must be an object") if Kex.Intrinsic.Kex.kind(item) != :map
-    let value = JSON.fields(item).or({})
-    let kind = "${value["kind"].or("")}"
-    let path = match value["path"] do
-      Just(rawPath) when Kex.Intrinsic.Kex.kind(rawPath) == :string && "${rawPath}" != "" => "${rawPath}"
+    let value = match item.fields do
+      Just(fields) => fields
+      None => return Error("generator operation must be an object")
+    end
+    let kind = value["kind"].into(~text).or("")
+    let path = match value["path"].into(~text) do
+      Just(rawPath) when rawPath != "" => rawPath
       _ => return Error("generator operation requires a string path")
     end
     let operation = if kind == "write"
-      let content = match value["content"] do
-        Just(text) when Kex.Intrinsic.Kex.kind(text) == :string => "${text}"
+      let content = match value["content"].into(~text) do
+        Just(text) => text
         _ => return Error("generator write `${path}` requires string content")
       end
       WriteFile(path, content)

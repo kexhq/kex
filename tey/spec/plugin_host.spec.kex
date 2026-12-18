@@ -24,16 +24,16 @@ describe("Tey.PluginHost invocation protocol") do
       arguments: ["extra"], options: { "otp": 27 },
       environment: { "CI": "true" }
     }
-    let document = JSON.fields(JSON.parse(Tey.PluginHost.encodeInvocation(invocation)).try).or({})
-    assert("${document["version"].or("")}" == "1")
-    assert("${document["kind"].or("")}" == "generator")
-    let context = JSON.fields(document["context"].try).or({})
-    assert("${context["workspaceRoot"].or("")}" == "/work")
-    assert("${context["currentMember"].or("")}" == "app")
-    assert("${JSON.fields(context["toolchain"].try).or({})["kex"].or("")}" == "0.5.0")
-    assert("${JSON.fields(JSON.items(context["graph"].try).or([]).first.try).or({})["commit"].or("")}" == "abc")
-    assert("${JSON.fields(context["options"].try).or({})["otp"].or("")}" == "27")
-    assert("${JSON.fields(context["environment"].try).or({})["CI"].or("")}" == "true")
+    let document = JSON.parse(Tey.PluginHost.encodeInvocation(invocation)).try
+    assert(document.get("version").into(~int) == Just(1))
+    assert(document.get("kind").into(~text) == Just("generator"))
+    let context = document.get("context").try
+    assert(context.get("workspaceRoot").into(~text) == Just("/work"))
+    assert(context.get("currentMember").into(~text) == Just("app"))
+    assert(context.get("toolchain").into { |toolchain| toolchain.get("kex") }.into(~text) == Just("0.5.0"))
+    assert(context.get("graph").into { |graph| graph.at(0) }.into { |entry| entry.get("commit") }.into(~text) == Just("abc"))
+    assert(context.get("options").into { |options| options.get("otp") }.into(~int) == Just(27))
+    assert(context.get("environment").into { |environment| environment.get("CI") }.into(~text) == Just("true"))
   end
 
 

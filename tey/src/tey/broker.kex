@@ -57,7 +57,7 @@ foul answered(grants: Grants, line: String) -> String do
     Ok(parsed) => parsed
     Error(_) => return Tey.Broker.refused("a request must be one JSON object on a line")
   end
-  return Tey.Broker.refused("a request must be a JSON object") if Kex.Intrinsic.Kex.kind(request) != :map
+  return Tey.Broker.refused("a request must be a JSON object") if request.fields.none?
   let outcome = match Tey.Broker.text(request, "op") do
     "print" => Tey.Broker.printed(request)
     "read" => Tey.Broker.read(grants, request)
@@ -97,33 +97,24 @@ private do
     return JSON.stringify({ ok: false, error: reason })
   end
 
-  let text(request: Any, key: String) -> String do
-    match JSON.fields(request).or({})[key] do
-      Just(value) => return Kex.Intrinsic.Kex.kind(value) == :string then "${value}" else ""
-      None => return ""
-    end
-  end
+  let text(request: JSON.Value, key: String) -> String = request.get(key).into(~text).or("")
 
-  let words(request: Any, key: String) -> [String] do
-    match JSON.fields(request).or({})[key] do
-      Just(values) => do
-        return [] if Kex.Intrinsic.Kex.kind(values) != :list
-        return values.map { |value| "${value}" }
-      end
-      None => return []
-    end
+  # A list's elements as text: a string's own text, anything else as JSON
+  # writes it.
+  let words(request: JSON.Value, key: String) -> [String] do
+    return request.get(key).into(~items).or([]).map { |value| value.text.or(value.encode) }
   end
 
   foul announce(verb: String, what: String) -> Void do
     IO.printError("${Console.DIM}${verb}${Console.RESET} ${what}")
   end
 
-  foul printed(request: Any) -> String or! String do
+  foul printed(request: JSON.Value) -> String or! String do
     IO.printLine(Tey.Broker.text(request, "text"))
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul read(grants: Grants, request: Any) -> String or! String do
+  foul read(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
     match FS.File.read(target) do
@@ -132,7 +123,7 @@ private do
     end
   end
 
-  foul written(grants: Grants, request: Any) -> String or! String do
+  foul written(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     return Error("the plugin was not approved to write in the workspace (FS.Write.workspace)") if !grants.writes?
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
@@ -142,7 +133,7 @@ private do
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul deleted(grants: Grants, request: Any) -> String or! String do
+  foul deleted(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     return Error("the plugin was not approved to write in the workspace (FS.Write.workspace)") if !grants.writes?
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
@@ -152,7 +143,7 @@ private do
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul ran(grants: Grants, request: Any) -> String or! String do
+  foul ran(grants: Grants, request: JSON.Value) -> String or! String do
     let command = Tey.Broker.text(request, "command")
     let arguments = Tey.Broker.words(request, "arguments")
     if !grants.commands.contains?(command)
@@ -168,7 +159,7 @@ private do
     end
   end
 
-  foul fetched(grants: Grants, request: Any) -> String or! String do
+  foul fetched(grants: Grants, request: JSON.Value) -> String or! String do
     let url = Tey.Broker.text(request, "url")
     let name = Tey.Broker.host(url).try
     if !grants.hosts.contains?(name)

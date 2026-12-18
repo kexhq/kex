@@ -91,21 +91,21 @@ end
 let decode(text: String) -> LockState or! String do
   let root = match JSON.parse(text) do
     Error(_) => return Error("invalid tey.lock JSON")
-    Ok(value) => JSON.fields(value).or({})
+    Ok(value) => value.fields.or({})
   end
   let version = Tey.Lockfile.lockText(root["version"])
   return Error("unsupported tey.lock version '${version}'") if version != "1"
   let workspace = match root["workspace"] do
-    Just(value) => JSON.fields(value).or({})
+    Just(value) => value.fields.or({})
     None => return Error("tey.lock is missing workspace metadata")
   end
   let toolchain = match root["toolchain"] do
-    Just(value) => JSON.fields(value).or({})
+    Just(value) => value.fields.or({})
     None => return Error("tey.lock is missing toolchain metadata")
   end
   let dependencies = match root["packages"] do
-    Just(value) => JSON.fields(value).or({}).entries.map do |name, entry|
-      let raw = JSON.fields(entry).or({})
+    Just(value) => value.fields.or({}).entries.map do |name, entry|
+      let raw = entry.fields.or({})
       Tey.Lockfile.Dependency {
         name: "${name}",
         version: Tey.Lockfile.lockText(raw["version"]),
@@ -153,28 +153,21 @@ private do
     end.sort.join(", ")
   end
 
-  let lockText(None) -> String = ""
-  let lockText(Just(value)) -> String = "${value}"
+  # A field as text: a string's own text, anything else as JSON writes it, so
+  # a number reads as its digits.
+  let scalar(value: JSON.Value) -> String = value.text.or(value.encode)
 
-  let lockSub(None, _) = None
-  let lockSub(Just(block), key: String) = block[key]
+  let lockText(value: JSON.Value?) -> String = value.map(~Tey.Lockfile.scalar).or("")
 
-  let lockNumber(None) -> Integer = 0
-  let lockNumber(Just(value)) -> Integer = match Integer.parse("${value}") do Ok(n) => n Error(_) => 0 end
+  let lockSub(block: JSON.Value?, key: String) -> JSON.Value? = block.into { |fields| fields.get(key) }
 
-  let lockStrings(None) -> [String] = []
-  let lockStrings(Just(values)) -> [String] = values.map { |value| "${value}" }
+  let lockNumber(value: JSON.Value?) -> Integer = Integer.parse(Tey.Lockfile.lockText(value)).or(0)
 
-  let lockBool?(None) -> Bool = false
-  let lockBool?(Just(value)) -> Bool = "${value}" == "true"
+  let lockStrings(values: JSON.Value?) -> [String] = values.into(~items).or([]).map(~Tey.Lockfile.scalar)
 
-  let lockMap(None) -> {String: String} = {}
-  let lockMap(Just(values)) -> {String: String} do
-    values.entries.reduce({}) do |decoded, entry|
-      let (key, value) = entry
-      decoded.put("${key}", "${value}")
-    end
-  end
+  let lockBool?(value: JSON.Value?) -> Bool = Tey.Lockfile.lockText(value) == "true"
+
+  let lockMap(values: JSON.Value?) -> {String: String} = values.into(~fields).or({}).mapValues(~Tey.Lockfile.scalar)
 
   let complete?(dep: Dependency) -> Bool do
     return dep.path != "" && dep.sha256 != "" if dep.source == "path"
