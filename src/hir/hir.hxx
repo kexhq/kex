@@ -57,6 +57,10 @@ struct Target {
     // An Operator of the right operand's type, applied to the operands swapped
     // (`2 * z` as `z * 2`): the operands are still evaluated left first.
     bool swapped = false;
+    // The receiver type whose own make-block function an Imported call runs:
+    // proven for an imported one (`ResolvedCallTarget::staticReceiverHead`),
+    // the winner's receiver for this unit's own. "" when the value decides.
+    std::string receiverHead;
 };
 
 // The checker's answers a Program reads besides its call targets: borrowed
