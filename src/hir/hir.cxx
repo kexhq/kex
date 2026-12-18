@@ -101,12 +101,17 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
         target.servingSlot = resolved.servingSlot;
         // The receiver type whose own function answers: proven for an imported
         // one, the winner's receiver for this unit's own make block (what
-        // lowering's receiverOwner reads), by its identity.
+        // lowering's receiverOwner reads), by its identity. A trait is no
+        // such type: `this.showValue` in Showable's own `to` is the value's
+        // `showValue`, which BEAM reaches through the trait's dictionary.
         target.receiverHead = resolved.staticReceiverHead;
         if (target.receiverHead.empty() && resolved.passesReceiver &&
             !resolved.localDispatchTypes.empty()) {
             target.receiverHead =
                 analysis.typeTestOf("", resolved.localDispatchTypes.front()).writtenIdentity;
+        }
+        if (analysis.checker().isTrait(target.receiverHead)) {
+            target.receiverHead.clear();
         }
     }
     collectSites();
