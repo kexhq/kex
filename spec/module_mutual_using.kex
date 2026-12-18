@@ -1,0 +1,18 @@
+# Two modules of one file that use each other run on both backends. The
+# walker ran `using Pong` while it set up `Ping`, before `Pong` existed, and
+# stopped with "unknown module: Pong" (kexhq/kex#1239).
+
+module Ping do
+  using Pong
+  let ping(n: Integer) -> Integer = n == 0 then 0 else pong(n - 1)
+end
+
+module Pong do
+  using Ping
+  let pong(n: Integer) -> Integer = n == 0 then 1 else Ping.ping(n - 1)
+end
+
+main do
+  IO.printLine(Ping.ping(5))
+  IO.printLine(Pong.pong(5))
+end

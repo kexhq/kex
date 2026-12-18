@@ -144,6 +144,26 @@ private:
     CompileTimeBudget m_budget;
 };
 
+// The name a module runs under: `module Leaf` inside `Mid` is `Mid.Leaf`,
+// unless written so already.
+auto moduleRunName(const ast::ModuleDef& mod, const std::string& parentModule) -> std::string {
+    const bool alreadyQualified =
+        !parentModule.empty() && mod.name.rfind(parentModule + ".", 0) == 0;
+    return parentModule.empty() || alreadyQualified ? mod.name : parentModule + "." + mod.name;
+}
+
+template <typename Items>
+auto collectModuleRunNames(
+    const Items& items, const std::string& parent, std::unordered_set<std::string>& into) -> void {
+    for (const auto& item : items) {
+        if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item); mod && *mod) {
+            const auto name = moduleRunName(**mod, parent);
+            into.insert(name);
+            collectModuleRunNames((*mod)->body, name, into);
+        }
+    }
+}
+
 auto compileTimeEffectMessage(const std::string& call) -> std::string {
     return call + " reaches outside the program, and compile-time code must be pure";
 }
@@ -247,9 +267,11 @@ auto Evaluator::defineDual(const std::string& name, NativeFunc fn) -> void {
 
 auto Evaluator::execute(const ast::Program& program) -> ValuePtr {
     registerWrittenAtoms(program);
+    noteDeclaredModules(program);
     for (const auto& item : program.items) {
         execTopLevel(item);
     }
+    resolvePendingUsings();
     resolvePendingExports();
 
     // The top-level program itself runs as one process (see
@@ -299,10 +321,12 @@ auto Evaluator::evaluateFunction(
     const CompileTimeScope compileTime{m_compileTime};
     m_deadline = std::chrono::steady_clock::now() + timeout;
     try {
+        noteDeclaredModules(program);
         for (const auto& item : program.items) {
             checkDeadline();
             execTopLevel(item);
         }
+        resolvePendingUsings();
         resolvePendingExports();
         return evaluateLoadedFunction(name, std::move(args), timeout);
     } catch (...) {
@@ -362,10 +386,12 @@ auto Evaluator::runCompileTime(
         m_scheduler->runToCompletion(
             [this, program, &produce]() -> ValuePtr {
                 if (program) {
+                    noteDeclaredModules(*program);
                     for (const auto& item : program->items) {
                         checkDeadline();
                         execTopLevel(item);
                     }
+                    resolvePendingUsings();
                     resolvePendingExports();
                 }
                 produce();
@@ -477,6 +503,16 @@ auto Evaluator::evaluateRequests(
 auto Evaluator::checkDeadline() const -> void {
     if (m_deadline && std::chrono::steady_clock::now() >= *m_deadline) {
         throw EvaluationTimeout{};
+    }
+}
+
+auto Evaluator::noteDeclaredModules(const ast::Program& program) -> void {
+    collectModuleRunNames(program.items, "", m_declaredModules);
+}
+
+auto Evaluator::resolvePendingUsings() -> void {
+    for (const auto& [owner, block] : std::exchange(m_pendingUsings, {})) {
+        execUsingBlock(*block, owner);
     }
 }
 
@@ -763,9 +799,11 @@ auto Evaluator::ensureModuleLoaded(
             auto savedEnv = m_env;
             m_env = m_globalEnv;
             try {
+                noteDeclaredModules(*ownedProgram);
                 for (const auto& item : ownedProgram->items) {
                     execTopLevel(item);
                 }
+                resolvePendingUsings();
             } catch (...) {
                 m_env = std::move(savedEnv);
                 throw;
@@ -1309,10 +1347,7 @@ auto Evaluator::execUsingBlock(const ast::UsingBlock& block, const std::string& 
 }
 
 auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentModule) -> void {
-    const bool alreadyQualified =
-        !parentModule.empty() && mod.name.rfind(parentModule + ".", 0) == 0;
-    const auto moduleName =
-        parentModule.empty() || alreadyQualified ? mod.name : parentModule + "." + mod.name;
+    const auto moduleName = moduleRunName(mod, parentModule);
     // Publish the module shell before its body so a dependency cycle can see
     // already-known module identity while definitions are still registering.
     m_moduleRegistry.try_emplace(moduleName, ModuleEntry{});
@@ -1418,7 +1453,13 @@ auto Evaluator::execModule(const ast::ModuleDef& mod, const std::string& parentM
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
                     execCompiledBlock(*node, moduleName);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::UsingBlock>>) {
-                    execUsingBlock(*node, moduleName);
+                    const auto target = node->module.dotted();
+                    if (node->body.empty() && m_declaredModules.contains(target) &&
+                        !m_moduleRegistry.contains(target)) {
+                        m_pendingUsings.push_back({moduleName, node.get()});
+                    } else {
+                        execUsingBlock(*node, moduleName);
+                    }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ExportDecl>>) {
                     m_pendingExports.push_back({moduleName, node.get()});
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
