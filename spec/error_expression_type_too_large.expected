@@ -1,0 +1,4 @@
+spec/error_expression_type_too_large.kex:22:13: [KEXET-0579]: Error, the type of this expression is too large to check: written out it has more than 100000 parts
+   |
+22 |   let a15 = (a14, a14)
+   |             ^^^^^^^^^^

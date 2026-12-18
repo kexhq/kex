@@ -1,5 +1,6 @@
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -27,6 +28,32 @@ class ProgramError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
+
+// What compile-time code (`compiled do`) may build (kexhq/kex#1243). It runs
+// while a file is checked, in the editor too, so a few lines must not take the
+// machine: `"x".repeat(4000000000)` is some thirty steps, far inside the
+// deadline, and reached 18 GB. One String, Binary or list may hold up to
+// kMaxValue bytes (a list counts a pointer per element), and the values built
+// over one evaluation up to kMaxTotal: memory taken again and again counts
+// each time, as the work of copying it does. A list that shares its buffer
+// (a cons, a tail) is not counted: it takes no new memory.
+struct CompileTimeBudget {
+    static constexpr std::size_t kMaxValue = std::size_t{64} << 20;
+    static constexpr std::size_t kMaxTotal = std::size_t{2} << 30;
+    std::size_t built = 0;
+};
+
+// The budget of the compile-time evaluation running on this thread, or null
+// outside one (Evaluator's CompileTimeScope sets it).
+inline thread_local CompileTimeBudget* t_compileTimeBudget = nullptr;
+
+// Refuses, during compile-time evaluation, a value of `bytes` before it is
+// built: where one step would ask for a vast buffer at once (`+`, a range
+// made a list, `join`).
+auto refuseOversizedAtCompileTime(std::size_t bytes) -> void;
+// Counts a value of `bytes` just built against the budget, and refuses it
+// past either limit.
+auto chargeCompileTime(std::size_t bytes) -> void;
 
 // A failed `assert`. The testing DSL reports it with the case it failed in, so
 // it is never given the location of a call it passes through, as a fault is.
@@ -461,6 +488,19 @@ auto defaultEvalAllowList() -> const std::vector<std::string>&;
 // shared entry point for any integer-aware op (arithmetic, comparison,
 // pattern matching) that needs to treat both representations uniformly.
 auto asInteger(const ValuePtr& v) -> std::optional<mpz_class>;
+
+// The Float nearest an Integer, a tie to the even one, as Erlang's `float/1`
+// and IEEE conversion answer: what `to(Float)`, arithmetic with a Float and
+// the numeric tower's comparisons take an Integer to. GMP's `get_d`
+// truncates instead, which put `fact(30).to(Float)` one place off the BEAM's
+// and made an Integer equal a Float it does not round to (kexhq/kex#1240).
+// Infinite past the largest Float.
+auto nearestDouble(const mpz_class& n) -> double;
+// An Integer against a Float, exactly, as Erlang compares them and so the BEAM
+// answers `==` and ordering: a Float of 2^53 or more (each a whole number) is
+// compared as the Integer it is; below that, the Integer's nearestDouble is
+// exact wherever the two could be equal. Unordered against NaN.
+auto compareIntegerFloat(const mpz_class& integer, double number) -> std::partial_ordering;
 
 // Demotes a computed mpz_class result back to the fast IntValue
 // representation when it still fits in int64_t (e.g. a bignum result

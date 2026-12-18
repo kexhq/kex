@@ -1042,6 +1042,37 @@ auto TypeChecker::check(
     for (auto& [expr, type] : m_typeMap) {
         type = resolvedThroughout(type);
     }
+    // A type too large to write out (kexhq/kex#1243) is one no consumer can
+    // walk: a value doubled forty times over (`let a1 = (a0, a0)`, ...) has
+    // 2^40 parts, and hover, lowering and every message read types as trees.
+    // Each such expression is left unknown, and the first in the source says
+    // why. Measured after every type is resolved, so no node the sizes
+    // remember is freed while they are counted.
+    {
+        std::unordered_map<const Type*, std::size_t> sizes;
+        std::vector<std::pair<const ast::Expr*, TypePtr*>> tooLarge;
+        for (auto& [expr, type] : m_typeMap) {
+            if (writtenTypeSize(type, sizes) >= kInferredTypeLimit) {
+                tooLarge.emplace_back(expr, &type);
+            }
+        }
+        const ast::Expr* first = nullptr;
+        for (const auto& [expr, type] : tooLarge) {
+            if (!first || std::pair(expr->location.line, expr->location.column) <
+                              std::pair(first->location.line, first->location.column)) {
+                first = expr;
+            }
+        }
+        sizes.clear();
+        for (const auto& [expr, type] : tooLarge) {
+            *type = Type::unknown();
+        }
+        if (first && !m_reportedTypeTooLarge) {
+            error(
+                diag::Code::ExpressionTypeTooLarge, first->location,
+                {{"limit", std::to_string(kInferredTypeLimit)}});
+        }
+    }
     // Same reasoning for pattern bindings: a binding's type is often a fresh
     // variable at the point the pattern is walked, and only a later use says
     // what it is.
@@ -8128,13 +8159,16 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             });
         // `A.identity` in the body goes through the clause's own A.
         const auto outerBodyTypeVars = std::exchange(m_bodyTypeVars, genericVars);
+        // Variables made from here on are the body's own; the parameters'
+        // came before, and stay in a joined result (kexhq/kex#1237).
+        const int bodyVarMark = m_nextTypeVar;
         auto bodyType = inferBody(clause.body, expectsResult ? effectiveReturnType : nullptr);
         m_bodyTypeVars = outerBodyTypeVars;
         // With no declared result, an early `return` answers the call as the
         // last value does: `return false` beside `return Error(…)` made the
         // function a Result, and `filter(~isPrime?)` passed it as a Bool.
         if (!effectiveReturnType) {
-            bodyType = joinedReturns(bodyType, clause.body, clauseReturns);
+            bodyType = joinedReturns(bodyType, clause.body, clauseReturns, bodyVarMark);
         }
         // A body ending in one of them gives that variable, not the declared
         // result: `-> Integer = a` for `a: A`, `-> A = b` for `b: B`.
@@ -8175,6 +8209,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 },
                 &clauseTries);
         }
+        // Kept for the check of the body against the declared result below.
+        const auto clauseRigid = m_rigidVars;
         m_rigidVars = outerRigid;
         m_clauseTries = outerTries;
         m_clauseReturns = outerReturns;
@@ -8334,6 +8370,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
+        // The clause's own letters are still one fixed type while its result is
+        // checked: `-> [X]` takes no `["s"]` (kexhq/kex#1235). Restored above,
+        // they let any element fit a letter inside a list or an optional.
+        const auto outsideRigid = std::exchange(m_rigidVars, clauseRigid);
         if (effectiveReturnType && !std::holds_alternative<TypeVar>(effectiveReturnType->kind) &&
             !std::holds_alternative<UnknownType>(effectiveReturnType->kind) &&
             !deferIfPending(bodyType, effectiveReturnType, def.location) &&
@@ -8387,6 +8427,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
+        m_rigidVars = outsideRigid;
         // `let half -> Float = 1`: the declared result is final, and takes an
         // integer literal as a float (decision 2).
         if (effectiveReturnType) {
@@ -8499,14 +8540,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     if (!declared && clauseContracts.empty() && signatures.size() > 1) {
         for (std::size_t later = 1; later < signatures.size(); ++later) {
             const auto& clause = def.clauses[later];
-            if (clause.returnAnnotation) {
-                continue;
-            }
             for (std::size_t earlier = 0; earlier < later; ++earlier) {
                 const auto& first = signatures[earlier];
                 const auto& second = signatures[later];
-                if (def.clauses[earlier].returnAnnotation ||
-                    first.params.size() != second.params.size() || !first.result ||
+                if (first.params.size() != second.params.size() || !first.result ||
                     !second.result) {
                     continue;
                 }
@@ -13051,7 +13088,9 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
                              ? arguments[index]
                              : resolveTypeExpr(**param.type, genericVars));
     }
-    checked.type = resolvedThroughout(joinedReturns(inferBody(clause.body), clause.body, returns));
+    const int bodyVarMark = m_nextTypeVar;
+    auto bodyType = inferBody(clause.body);
+    checked.type = resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
     popScope();
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());

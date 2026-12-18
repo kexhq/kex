@@ -1,0 +1,15 @@
+# kex: check-only
+# A letter the function writes is one type in its body, inside a list or an
+# optional of its result too (kexhq/kex#1235).
+
+let listed(x: X) -> [X] = ["s"]
+let mixed(x: X) -> [X] = [x, "str"]
+let wrapped(x: X) -> X? = Just("s")
+
+# These hold only X, and pass.
+let twice(x: X) -> [X] = [x, x]
+let some(x: X) -> X? = Just(x)
+
+main do
+  IO.printLine(twice(1).count)
+end

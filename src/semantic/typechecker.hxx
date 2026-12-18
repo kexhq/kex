@@ -643,7 +643,8 @@ private:
     auto joinedReturns(
         const TypePtr& bodyType,
         const std::vector<ast::ExprPtr>& body,
-        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr;
+        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns,
+        int firstOwnVar) const -> TypePtr;
     // The result a body with no declared result gets from its failing
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
     // a refusal. A function's (`isFunction`) refuses its `return`s and a mix
@@ -1763,7 +1764,8 @@ private:
     // anything else goes through joinBranchType, so `[1, "a"]` is
     // `[Integer | String]`. No trait is ever picked as the joined type
     // (docs/typechecker-hm-plan.md, decision 3): a trait type is only written.
-    auto joinElementType(TypePtr joined, const TypePtr& next) -> TypePtr;
+    auto joinElementType(TypePtr joined, const TypePtr& next, int firstOwnVar = kEveryVarOwn)
+        -> TypePtr;
     // `a | b`, flattened and without duplicates.
     static auto unionOf(const TypePtr& a, const TypePtr& b) -> TypePtr;
     // The one join for conditional branches and list elements (§4.5 rule 3):
@@ -1771,7 +1773,17 @@ private:
     // other, sibling constructors join into their ADT, of two that fit the
     // wider one wins (whichever comes first), Void beside a value has no
     // value, and anything else joins into the union.
-    auto joinBranchType(const TypePtr& joined, const TypePtr& next) const -> TypePtr;
+    //
+    // `firstOwnVar` is the first inference variable made while checking what
+    // joins. Only those are holes the other side may fill. One made before
+    // is a parameter or binding still being inferred, a value of its own:
+    // it joins as a member, so `let pick(c, x) = c then x else "s"` is
+    // `A | String` and `[x, "s"]` an `[A | String]`, not a String
+    // (kexhq/kex#1236). Left out, every variable is a hole.
+    static constexpr int kEveryVarOwn = std::numeric_limits<int>::min();
+    auto
+    joinBranchType(const TypePtr& joined, const TypePtr& next, int firstOwnVar = kEveryVarOwn) const
+        -> TypePtr;
     // A conditional's or a match's branches: each branch's type, and where
     // its value comes from (for an error at that branch).
     struct Branch {
@@ -2406,6 +2418,17 @@ private:
     auto generalizeSignature(
         Signature& signature, int varMark, const TypePtr& body = nullptr, bool declared = false)
         -> void;
+    // The most parts an inferred signature may have written out as a tree
+    // (generalizeSignature, kexhq/kex#1243). Written types stay far below it;
+    // a type past it is one only repeated self-application builds.
+    static constexpr std::size_t kInferredTypeLimit = 100'000;
+    // Whether a signature was found too large: the expressions it made too
+    // large then need no message of their own.
+    bool m_reportedTypeTooLarge = false;
+    auto inferredTypeTooLarge(const Signature& signature) const -> bool;
+    auto
+    writtenTypeSize(const TypePtr& type, std::unordered_map<const Type*, std::size_t>& sizes) const
+        -> std::size_t;
     // The make target's own variables (the `D` of `make Qty<D>`: the free
     // variables of `receiver`) in a signature, as per-call generics: shared
     // across the block, the first call bound them for every other. Only
