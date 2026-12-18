@@ -1,0 +1,16 @@
+# kex: run-beam
+using Regex
+
+# A match PCRE gives up on is an error, never "no match": a check that rejects
+# what a pattern finds would otherwise let exactly that input through
+# (kexhq/kex#1242). "a" * 30 + "c" matches the second alternative, but only
+# after the first has backtracked past the limit.
+main do
+  match Regex.regex("^(?:(a+)+b|a+c)$") do
+    Ok(re) => [5, 30].each do |n|
+      let s = "a".repeat(n) + "c"
+      IO.printLine("n=${n} matches?=${s.matches?(re)}")
+    end
+    Error(_) => IO.printLine("bad regex")
+  end
+end
