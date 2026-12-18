@@ -1,0 +1,57 @@
+# A slot that crashes ends its server, and the sender's call answers
+# `Error(ServerCrashed)`: the sender goes on, on both backends. On the BEAM the
+# server was linked to the process that spawned it, so the crash also killed
+# a spawner that sent the message, unless it trapped exits as the process
+# `main` runs in does (kexhq/kex#1238).
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot current -> Integer = @count
+  slot boom -> Integer = 1 / @count
+end
+
+foul crashFrom(parent: Process<Bool>) -> Void do
+  let counter = Process.spawn(Counter {})
+  parent.send(counter.boom == Error(MessageError.ServerCrashed))
+end
+
+describe "a crashing slot" do
+  it "answers its sender Error(ServerCrashed)" do
+    let counter = Process.spawn(Counter {})
+    assert(counter.boom == Error(MessageError.ServerCrashed))
+  end
+
+  it "leaves the server gone for the next call" do
+    let counter = Process.spawn(Counter {})
+    counter.boom
+    assert(counter.current == Error(MessageError.NoProcess))
+  end
+
+  it "answers a spawner that is not main, which goes on" do
+    let me = Process.self
+    spawn do
+      crashFrom(me)
+    end
+    let answered = receive do
+      true => true
+      false => false
+    after timeout: 2000
+      false
+    end
+    assert(answered)
+  end
+
+  it "leaves nothing in its sender's mailbox" do
+    let counter = Process.spawn(Counter {})
+    counter.boom
+    let empty = receive do
+      _ => false
+    after timeout: 100
+      true
+    end
+    assert(empty)
+  end
+end
