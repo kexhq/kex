@@ -179,6 +179,44 @@ auto Value::bigInteger(mpz_class v) -> ValuePtr {
     return std::make_shared<Value>(Value{BigIntValue{std::move(v)}});
 }
 
+auto nearestDouble(const mpz_class& n) -> double {
+    constexpr std::size_t kMantissa = std::numeric_limits<double>::digits; // 53
+    const std::size_t bits = mpz_sizeinbase(n.get_mpz_t(), 2);
+    if (bits <= kMantissa) {
+        return n.get_d(); // exact
+    }
+    // The 53 bits a Float keeps and the one after them, then whether any
+    // bit below those is set: enough to round to nearest, ties to even.
+    const mpz_class magnitude = abs(n);
+    const std::size_t shift = bits - (kMantissa + 1);
+    const mpz_class top = magnitude >> shift;
+    // Two halves, since an `unsigned long` is 32 bits on some targets (wasm).
+    std::uint64_t kept = (std::uint64_t{mpz_class(top >> 32).get_ui()} << 32) |
+                         std::uint64_t{mpz_class(top & 0xffffffffU).get_ui()};
+    const bool half = (kept & 1U) != 0;
+    kept >>= 1;
+    const bool below = mpz_scan1(magnitude.get_mpz_t(), 0) < shift;
+    if (half && (below || (kept & 1U) != 0)) {
+        kept += 1; // 2^53 at most, still exact
+    }
+    const double rounded = std::ldexp(static_cast<double>(kept), static_cast<int>(shift + 1));
+    return sgn(n) < 0 ? -rounded : rounded;
+}
+
+auto compareIntegerFloat(const mpz_class& integer, double number) -> std::partial_ordering {
+    if (std::isnan(number)) {
+        return std::partial_ordering::unordered;
+    }
+    if (std::isinf(number)) {
+        return number > 0 ? std::partial_ordering::less : std::partial_ordering::greater;
+    }
+    constexpr double kLossless = 9007199254740992.0; // 2^53, as erts_cmp has it
+    if (std::fabs(number) >= kLossless) {
+        return cmp(integer, mpz_class(number)) <=> 0; // mpz_set_d: exact for a whole number
+    }
+    return nearestDouble(integer) <=> number;
+}
+
 auto asInteger(const ValuePtr& v) -> std::optional<mpz_class> {
     // Deliberately NOT `mpz_class(static_cast<long>(i->value))`: `long` is
     // 64-bit on every native LP64 target this project has ever built on
@@ -262,11 +300,34 @@ auto Value::floating(double v) -> ValuePtr {
     return std::make_shared<Value>(Value{FloatValue{v}});
 }
 
+auto refuseOversizedAtCompileTime(std::size_t bytes) -> void {
+    if (t_compileTimeBudget && bytes > CompileTimeBudget::kMaxValue) {
+        throw ProgramError(
+            "a value of more than " + std::to_string(CompileTimeBudget::kMaxValue >> 20) +
+            " MiB is past what compile-time evaluation may build");
+    }
+}
+
+auto chargeCompileTime(std::size_t bytes) -> void {
+    if (!t_compileTimeBudget) {
+        return;
+    }
+    refuseOversizedAtCompileTime(bytes);
+    t_compileTimeBudget->built += bytes;
+    if (t_compileTimeBudget->built > CompileTimeBudget::kMaxTotal) {
+        throw ProgramError(
+            "compile-time evaluation built more than " +
+            std::to_string(CompileTimeBudget::kMaxTotal >> 20) + " MiB of values");
+    }
+}
+
 auto Value::string(std::string v) -> ValuePtr {
+    chargeCompileTime(v.size());
     return std::make_shared<Value>(Value{StringValue{std::move(v)}});
 }
 
 auto Value::binary(std::vector<uint8_t> v) -> ValuePtr {
+    chargeCompileTime(v.size());
     return std::make_shared<Value>(Value{BinaryValue{std::move(v)}});
 }
 
@@ -327,6 +388,7 @@ auto Value::server(ServerValue handle) -> ValuePtr {
 }
 
 auto Value::list(std::vector<ValuePtr> elems) -> ValuePtr {
+    chargeCompileTime(elems.size() * sizeof(ValuePtr));
     return std::make_shared<Value>(Value{ListValue{ListElements(std::move(elems))}});
 }
 
@@ -895,6 +957,8 @@ auto rangeElements(const RangeValue& range) -> std::vector<ValuePtr> {
     }
     std::vector<ValuePtr> elements;
     const auto n = rangeLength(range);
+    refuseOversizedAtCompileTime(
+        static_cast<std::size_t>(std::min<int64_t>(n, INT64_MAX / 16)) * sizeof(ValuePtr));
     elements.reserve(static_cast<size_t>(n));
     for (int64_t k = 0; k < n; k++) {
         const auto code = range.start + k * range.step;
@@ -939,11 +1003,11 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         const auto* bf = std::get_if<FloatValue>(&b->data);
         if (af && !bf) {
             if (auto bi = asInteger(b)) {
-                return af->value == bi->get_d();
+                return compareIntegerFloat(*bi, af->value) == 0;
             }
         } else if (bf && !af) {
             if (auto ai = asInteger(a)) {
-                return ai->get_d() == bf->value;
+                return compareIntegerFloat(*ai, bf->value) == 0;
             }
         }
     }

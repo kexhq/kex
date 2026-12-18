@@ -2414,6 +2414,17 @@ private:
     auto generalizeSignature(
         Signature& signature, int varMark, const TypePtr& body = nullptr, bool declared = false)
         -> void;
+    // The most parts an inferred signature may have written out as a tree
+    // (generalizeSignature, kexhq/kex#1243). Written types stay far below it;
+    // a type past it is one only repeated self-application builds.
+    static constexpr std::size_t kInferredTypeLimit = 100'000;
+    // Whether a signature was found too large: the expressions it made too
+    // large then need no message of their own.
+    bool m_reportedTypeTooLarge = false;
+    auto inferredTypeTooLarge(const Signature& signature) const -> bool;
+    auto
+    writtenTypeSize(const TypePtr& type, std::unordered_map<const Type*, std::size_t>& sizes) const
+        -> std::size_t;
     // The make target's own variables (the `D` of `make Qty<D>`: the free
     // variables of `receiver`) in a signature, as per-call generics: shared
     // across the block, the first call bound them for every other. Only

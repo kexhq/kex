@@ -1,0 +1,33 @@
+# An Integer too big to be exact as a Float converts to the nearest Float, a
+# tie to the even one, and compares with a Float exactly: the same answers on
+# both backends. The walker truncated, so `fact(30).to(Float)` was one place
+# off the BEAM's (kexhq/kex#1240).
+
+let fact(n: Integer) -> Integer = n < 2 then 1 else n * fact(n - 1)
+
+let size(n: Integer) -> String do
+  match n do
+    0.0..1.0e30 => "small"
+    _           => "large"
+  end
+end
+
+main do
+  IO.printLine(fact(30).to(Float).or(0.0))
+  IO.printLine(-fact(30).to(Float).or(0.0))
+  IO.printLine([fact(22), fact(23)].sum + 0.5)
+
+  # 2^53 + 1 and 2^53 + 3 are ties: to 2^53 and 2^53 + 4, the even ones.
+  IO.printLine((2.pow(53) + 1).to(Float).or(0.0) == 9007199254740992.0)
+  IO.printLine((2.pow(53) + 3).to(Float).or(0.0) == 9007199254740996.0)
+
+  # Compared exactly: fact(30) is not the Float it rounds to.
+  IO.printLine(fact(30) == 2.6525285981219107e32)
+  IO.printLine([fact(30)].contains?(2.6525285981219107e32))
+  let big = 2.pow(60) + 1
+  let float = 1152921504606846976.0
+  IO.printLine("${big > float} ${big >= float} ${float < big} ${big == float}")
+  let edge = 2.pow(53) + 1
+  IO.printLine("${edge > 9007199254740992.0} ${edge == 9007199254740992.0}")
+  IO.printLine("${size(fact(30))} ${size(5)}")
+end
