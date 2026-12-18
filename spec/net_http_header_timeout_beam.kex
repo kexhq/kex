@@ -1,0 +1,45 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A request's head has one deadline, from its first byte. Each `recv` had its
+# own 30-second timeout only, so a client sending a byte every few seconds
+# held a handler for weeks, and enough such clients every handler
+# (kexhq/kex#1244). Past `headerTimeout` the client gets 408 and the server
+# closes the connection.
+
+using Net
+using Net.HTTP
+using Net.Socket
+
+foul pong(
+  _request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.text(200, "pong")
+
+# Sends `text` a byte at a time, the last of them before the deadline,
+# and then nothing more, a head that never ends: a byte sent after the
+# server closes would draw a reset, and lose the answer.
+foul trickle(connection: TCP.TCPConnection, text: String) -> Void do
+  text.chars.each do |char|
+    let _ = connection.sendAll(char.to(String).to(Binary).try)
+    Task.sleep(100.millisecond)
+  end
+end
+
+main do
+  let router = Router.build.get("/", ~pong)
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
+    gracefulShutdown: 100.millisecond,
+    headerTimeout: 300.millisecond
+  }).try
+  let port = server.localAddress.port.value
+
+  let slow = TCP.connect(TCP.Endpoint.loopback(Net.Port.from(port).try)).try
+  trickle(slow, "GET")
+  let answer = slow.receiveLine(8192).try.to(String).try
+  IO.printLine("slow head: ${answer.trim}")
+
+  # A head that arrives in time is answered as ever.
+  IO.printLine("in time: ${HTTP.request("GET", "${server.url}/").try.status.code}")
+
+  Server.stop(server).try
+end
