@@ -1,0 +1,14 @@
+# kex: check-only
+# Arithmetic on a union is arithmetic on each of its members: an element of
+# `["kex", 20]` is a String or an Integer, and adding it to an Integer was
+# accepted, as one of its members is an Integer. The String failed on both
+# backends (found by `make fuzz-metamorphic`). A union every member of which
+# adds, `Integer | Float`, still does.
+let scale(by: Integer | Float) -> Float = 1.5 * by
+let pick(b: String | Integer) -> Integer = 1 + b
+
+main do
+  IO.printLine(scale(2))
+  IO.printLine([1, 2].mapWith(["kex", 20]) { |a, b| a + b }.inspected)
+  IO.printLine([1, 2].mapWith([Just(10), 20]) { |a, b| a - b }.inspected)
+end

@@ -5051,6 +5051,69 @@ auto TypeChecker::inferBinaryOp(
         }
     }
 
+    // Arithmetic on a union is arithmetic on each of its members, as an
+    // ordered comparison is: an element of `["kex", 20]` added to an Integer
+    // fitted, as one of its members is an Integer, and the String failed on
+    // both backends (found by `make fuzz-metamorphic`). A member's refusal is
+    // the operation's, and the result is the union of the members' results.
+    if (const bool arithmetic = op == TokenType::Plus || op == TokenType::Minus ||
+                                op == TokenType::Star || op == TokenType::Slash ||
+                                op == TokenType::Percent || op == TokenType::Caret;
+        arithmetic && !containsOpenType(lhs) && !containsOpenType(rhs) &&
+        (std::holds_alternative<UnionType>(lhs->kind) ||
+         std::holds_alternative<UnionType>(rhs->kind))) {
+        const auto membersOf = [](const TypePtr& type) {
+            const auto* members = std::get_if<UnionType>(&type->kind);
+            return members ? members->members : std::vector<TypePtr>{type};
+        };
+        // A member with no built-in operator, an Optional or a record, has
+        // only the one its own type declares: `Integer - (Integer? | Integer)`
+        // is refused, as `1 - Just(2)` is. One a member's type declares leaves
+        // the result to the value.
+        const auto symbol = std::string(tokenTypeName(op));
+        const auto declares = [&](const TypePtr& type) {
+            return !operatorOverloadsFor(type, symbol, importedCandidates(symbol, type)).empty() ||
+                   traitDeclaresOperator(type, symbol);
+        };
+        TypePtr result;
+        bool declared = false;
+        for (const auto& leftMember : membersOf(lhs)) {
+            for (const auto& rightMember : membersOf(rhs)) {
+                if (lacksBuiltinOperator(leftMember, symbol) ||
+                    lacksBuiltinOperator(rightMember, symbol)) {
+                    if (declares(leftMember) || declares(rightMember)) {
+                        declared = true;
+                        continue;
+                    }
+                    error(
+                        diag::Code::OperatorNotDefined, loc,
+                        {{"operator", symbol},
+                         {"left", typeToString(leftMember)},
+                         {"right", typeToString(rightMember)}});
+                    return Type::unknown();
+                }
+                std::vector<Diagnostic> aside;
+                auto* reported = m_diagnostics;
+                m_diagnostics = &aside;
+                const auto member = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
+                m_diagnostics = reported;
+                const bool refused = std::ranges::any_of(aside, [](const Diagnostic& diagnostic) {
+                    return diagnostic.level == Diagnostic::Level::Error;
+                });
+                if (refused) {
+                    if (m_diagnostics) {
+                        for (auto& diagnostic : aside) {
+                            m_diagnostics->push_back(std::move(diagnostic));
+                        }
+                    }
+                    return Type::unknown();
+                }
+                result = result ? unionOf(result, member) : member;
+            }
+        }
+        return declared || !result ? Type::unknown() : result;
+    }
+
     // A `Float` parameter is typed by the `Float` bound, not a concrete float.
     // Read as neither, `count * price` on `count: Integer, price: Float` fell to
     // `return lhs` and was typed Integer, and `count + price` was refused as
