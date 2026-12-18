@@ -1,0 +1,24 @@
+# Type patterns nest in a match arm's tuple and constructor patterns as at
+# its top, and narrow each part: `(a : Integer, b : Integer) =>` did not
+# parse ("expected ')', got :"), so testing several values took nested
+# matches (kexhq/kex#1171). Outside a match arm `x : T` stays an annotation.
+type Box = Boxed(Integer | String)
+
+let describe(pair: (Integer | String, Integer)) -> String = match pair do
+  (a : Integer, b : Integer) => "ints ${a + b}"
+  (s : String, n) => "text ${s.upperCase} ${n}"
+end
+
+let unbox(box: Box) -> String = match box do
+  Boxed(n : Integer) => "number ${n * 2}"
+  Boxed(s : String) => "string ${s.count}"
+end
+
+main do
+  IO.printLine(describe((1, 2)))
+  IO.printLine(describe(("kex", 3)))
+  IO.printLine(unbox(Boxed(21)))
+  IO.printLine(unbox(Boxed("abc")))
+  let (x, y): (Integer, Integer) = (4, 5)
+  IO.printLine(x + y)
+end
