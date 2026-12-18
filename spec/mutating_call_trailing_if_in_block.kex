@@ -1,0 +1,17 @@
+# kex: run-beam
+# A mutating call guarded by a trailing `if` rebinds its receiver, as a
+# guarded assignment does: it is a one-armed `if`. Inside a block, BEAM
+# refused it ("'!' requires a variable binding as the receiver"), while
+# the walker and the same call as `if ... end` worked.
+main do
+  var xs: [Integer] = []
+  [1, 2, 3].each do |n|
+    xs.push!(n) if n > 1
+    ()
+  end
+  IO.printLine(xs)
+
+  var name = "kex"
+  name.upperCase! if name.count == 3
+  IO.printLine(name)
+end
