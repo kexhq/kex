@@ -47,6 +47,27 @@ inline auto readFileText(const std::filesystem::path& path) -> std::optional<std
     return std::string(bytes->begin(), bytes->end());
 }
 
+// One length-prefixed frame from standard input: four bytes of big-endian
+// size, then that many bytes; nullopt when the input ends early. This is how a
+// BEAM program hands the compiler its input (`--eval-etf`, `--source-stdin`):
+// an Erlang port cannot close the child's stdin without closing the port, so
+// the parent marks where its data ends instead of ending the stream. Nothing
+// goes through a file another user could replace.
+inline auto readStdinFrame() -> std::optional<std::string> {
+    unsigned char header[4];
+    if (!std::cin.read(reinterpret_cast<char*>(header), sizeof header)) {
+        return std::nullopt;
+    }
+    const auto size = (static_cast<uint32_t>(header[0]) << 24) |
+                      (static_cast<uint32_t>(header[1]) << 16) |
+                      (static_cast<uint32_t>(header[2]) << 8) | static_cast<uint32_t>(header[3]);
+    std::string data(size, '\0');
+    if (size > 0 && !std::cin.read(data.data(), static_cast<std::streamsize>(size))) {
+        return std::nullopt;
+    }
+    return data;
+}
+
 // Read a whole file into a string; "" and an error line on failure.
 inline auto readFile(const std::string& path) -> std::string {
     if (auto text = readFileText(path)) {

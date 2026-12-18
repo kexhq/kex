@@ -386,6 +386,7 @@ enum Value {
     PrintPipelinePasses,
     IamAi,
     EvalEtf,
+    SourceStdin,
     NoInspect,
     Init,
     BuildStdlib,
@@ -517,7 +518,8 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"build-stdlib", required_argument, nullptr, Option::BuildStdlib},
         // Answer one `Evaluator.run` call for a BEAM program: the request and
         // the result are ETF (runtime/src/kex_intrinsic_evaluator.erl).
-        {"eval-etf", required_argument, nullptr, Option::EvalEtf},
+        {"eval-etf", no_argument, nullptr, Option::EvalEtf},
+        {"source-stdin", no_argument, nullptr, Option::SourceStdin},
         {nullptr, 0, nullptr, 0}};
 
     int opt;
@@ -646,7 +648,8 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case Option::IamAi: iamAi = true; break;
             case Option::BuildPrelude: options.buildPreludeDir = optarg; break;
             case Option::BuildStdlib: options.buildStdlibDir = optarg; break;
-            case Option::EvalEtf: options.evalRequest = optarg; break;
+            case Option::EvalEtf: options.evalRequest = true; break;
+            case Option::SourceStdin: options.sourceFromStdin = true; break;
             case 'r':
                 options.mode = Mode::Compile;
                 options.compileRun = true;
@@ -738,7 +741,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
 #endif
 
     if (options.evalRequest) {
-        options.exitNow = kex::interpreter::runEvaluatorRequest(*options.evalRequest);
+        options.exitNow = kex::interpreter::runEvaluatorRequest();
         return options;
     }
     if (options.buildPreludeDir) {
@@ -1459,14 +1462,24 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    auto source = readFile(filepath);
+    std::string source;
+    if (options.sourceFromStdin) {
+        auto framed = kex::readStdinFrame();
+        if (!framed) {
+            std::cerr << "error: --source-stdin: standard input ended before the source did\n";
+            return 1;
+        }
+        source = std::move(*framed);
+    } else {
+        source = readFile(filepath);
+    }
     // Kept around (the lexer below consumes `source` with std::move) so the
     // BEAM `--run` path can use the entry file's ORIGINAL bytes as part of a
     // run-result cache key (kexhq/kex#323) — see `runCacheKeyFor`.
     const std::string entryRawSourceForCache = source;
     // An empty file is an empty program, which the checker warns about. A file
     // that could not be opened stops here — readFile has already said why.
-    if (source.empty() &&
+    if (source.empty() && !options.sourceFromStdin &&
         !(std::filesystem::is_regular_file(filepath) && std::ifstream(filepath))) {
         return 1;
     }

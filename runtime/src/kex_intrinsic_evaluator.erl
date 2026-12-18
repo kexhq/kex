@@ -1,8 +1,8 @@
 %% Kex.Evaluator — run Kex source at run time, in a sandbox. BEAM has no
 %% evaluator of its own, so a call goes to the compiler's tree-walk one, as
-%% kex_intrinsic_ast goes to its parser: the request is written as ETF to a
-%% temporary file, `kex --eval-etf` evaluates it under the same limits the
-%% walker's Evaluator.run applies, and writes back the `Ok(value)` or
+%% kex_intrinsic_ast goes to its parser: the request is sent as ETF on the
+%% standard input of `kex --eval-etf`, which evaluates it under the same limits
+%% the walker's Evaluator.run applies and answers the `Ok(value)` or
 %% `Error(message)` in the value representation BEAM programs use.
 %%
 %% What the evaluated code prints reaches this program's standard output, as
@@ -51,39 +51,50 @@ lends(_) -> false.
 given('None', Default) -> Default;
 given(Value, _) -> Value.
 
+%% The request goes to `kex --eval-etf` as one frame on its standard input,
+%% and the answer comes back on its standard output after what the evaluated
+%% code printed, behind a marker only this request knows. Nothing passes
+%% through a temporary file: a request in a shared directory, under a name
+%% another user could predict, could be replaced before kex read it, with a
+%% wider allowlist, an output path of the other user's choosing, or both
+%% (kexhq/kex#1247).
 request(Request) ->
-    Input = temporary_path("in"),
-    Output = temporary_path("out"),
-    Result =
-        case file:write_file(Input, term_to_binary(Request#{output => list_to_binary(Output)})) of
-            ok -> run_kex(Input, Output);
-            {error, Reason} ->
-                {'Error', iolist_to_binary(
-                    io_lib:format("cannot create evaluator input: ~p", [Reason]))}
-        end,
-    file:delete(Input),
-    file:delete(Output),
-    Result.
-
-run_kex(Input, Output) ->
     case executable() of
         {error, Message} -> {'Error', Message};
         {ok, Executable} ->
+            Marker = <<"\n\0kex-evaluator-answer:",
+                       (binary:encode_hex(crypto:strong_rand_bytes(16)))/binary, "\0">>,
+            Bytes = term_to_binary(Request#{marker => Marker}),
             Port = open_port({spawn_executable, Executable},
                              [binary, exit_status, use_stdio, stderr_to_stdout, hide,
-                              {args, ["--eval-etf", Input]}]),
-            {Status, Printed} = collect(Port, []),
-            %% What the evaluated code printed, where the walker prints it.
-            Printed =/= <<>> andalso io:put_chars(Printed),
-            case {Status, file:read_file(Output)} of
-                {0, {ok, Bytes}} ->
-                    try binary_to_term(Bytes)
+                              {args, ["--eval-etf"]}]),
+            port_command(Port, [<<(byte_size(Bytes)):32>>, Bytes]),
+            {Status, Output} = collect(Port, []),
+            case {Status, answer(Output, Marker)} of
+                {0, {ok, Printed, Answer}} ->
+                    %% What the evaluated code printed, where the walker prints it.
+                    Printed =/= <<>> andalso io:put_chars(Printed),
+                    try binary_to_term(Answer)
                     catch _:_ -> {'Error', <<"kex returned an invalid evaluator result">>}
                     end;
                 _ ->
+                    Output =/= <<>> andalso io:put_chars(Output),
                     {'Error', iolist_to_binary(
                         io_lib:format("evaluator command failed (~B, ~ts)", [Status, Executable]))}
             end
+    end.
+
+%% Splits kex's output into what the evaluated code printed and the answer:
+%% the last marker that exactly one whole frame follows.
+answer(Output, Marker) ->
+    answer(Output, Marker, lists:reverse(binary:matches(Output, Marker))).
+
+answer(_, _, []) -> error;
+answer(Output, Marker, [{Position, Length} | Earlier]) ->
+    case Output of
+        <<Printed:Position/binary, _:Length/binary, Size:32, Answer:Size/binary>> ->
+            {ok, Printed, Answer};
+        _ -> answer(Output, Marker, Earlier)
     end.
 
 executable() ->
@@ -102,13 +113,3 @@ collect(Port, Chunks) ->
         {Port, {exit_status, Status}} ->
             {Status, iolist_to_binary(lists:reverse(Chunks))}
     end.
-
-temporary_path(Suffix) ->
-    Directory = case os:getenv("TMPDIR") of
-                    false -> "/tmp";
-                    "" -> "/tmp";
-                    Value -> Value
-                end,
-    Name = "kex_eval_" ++ os:getpid() ++ "_" ++
-           integer_to_list(erlang:unique_integer([positive])) ++ "." ++ Suffix,
-    filename:join(Directory, Name).

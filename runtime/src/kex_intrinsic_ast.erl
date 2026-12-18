@@ -15,16 +15,7 @@
 parse(Source) -> parse(Source, <<"<string>">>).
 
 parse(Source, Filename) when is_binary(Source), is_binary(Filename) ->
-    Path = temporary_path(),
-    case file:write_file(Path, Source) of
-        ok ->
-            Result = run_kex(Path, Filename),
-            file:delete(Path),
-            Result;
-        {error, Reason} ->
-            parse_error(iolist_to_binary(
-                io_lib:format("cannot create parser input: ~p", [Reason])))
-    end;
+    run_kex({source, Source}, Filename);
 parse(_, _) -> parse_error(<<"parse requires a source string">>).
 
 'parseFile'(Path) when is_binary(Path) -> 'parseFile'(binary_to_list(Path));
@@ -34,7 +25,7 @@ parse(_, _) -> parse_error(<<"parse requires a source string">>).
     %% compiler's own wording inside — a different message on each backend for
     %% the same mistake.
     case filelib:is_regular(Path) of
-        true -> run_kex(Path, none);
+        true -> run_kex({path, Path}, none);
         false -> parse_error(iolist_to_binary(
             [<<"file not found: ">>, unicode:characters_to_binary(Path)]))
     end;
@@ -80,33 +71,36 @@ parse(_, _) -> parse_error(<<"parse requires a source string">>).
 %% through `--emit-syntax` exactly as parse/1 goes through `--emit-ast`
 %% (kexhq/kex#136).
 'parseSyntax'(Source) when is_binary(Source) ->
-    Path = temporary_path(),
-    case file:write_file(Path, Source) of
-        ok ->
-            Result = run_kex(Path, <<"<string>">>, "--emit-syntax"),
-            file:delete(Path),
-            Result;
-        {error, Reason} ->
-            parse_error(iolist_to_binary(
-                io_lib:format("cannot create parser input: ~p", [Reason])))
-    end;
+    run_kex({source, Source}, <<"<string>">>, "--emit-syntax");
 'parseSyntax'(_) -> parse_error(<<"parseSyntax requires a source string">>).
 
-run_kex(Path, Filename) -> run_kex(Path, Filename, "--emit-ast").
+run_kex(Input, Filename) -> run_kex(Input, Filename, "--emit-ast").
 
-run_kex(Path, Filename, Mode) ->
+%% Source text goes to kex as one frame on its standard input
+%% (`--source-stdin`), never through a temporary file another user could
+%% replace before kex read it (kexhq/kex#1247); `source.kex` then only gives
+%% the input a name kex accepts. A file to parse is passed as itself.
+run_kex(Input, Filename, Mode) ->
     case executable() of
         {error, Message} -> parse_error(Message);
         {ok, Executable} ->
-            Args = case Filename of
-                       none -> [Mode, "--no-colors", Path];
-                       _ -> [Mode, "--no-colors", "--ast-filename",
-                             binary_to_list(Filename), Path]
-                   end,
+            {Reading, Target} = case Input of
+                                   {source, _} -> {["--source-stdin"], "source.kex"};
+                                   {path, Path} -> {[], Path}
+                               end,
+            Named = case Filename of
+                        none -> [];
+                        _ -> ["--ast-filename", binary_to_list(Filename)]
+                    end,
+            Args = [Mode, "--no-colors"] ++ Reading ++ Named ++ [Target],
             Port = open_port({spawn_executable, Executable},
                              [binary, exit_status, use_stdio, stderr_to_stdout,
                               hide,
                               {args, Args}]),
+            case Input of
+                {source, Text} -> port_command(Port, [<<(byte_size(Text)):32>>, Text]);
+                {path, _} -> ok
+            end,
             case collect(Port, []) of
                 {0, Bytes} ->
                     try case binary_to_term(Bytes) of
@@ -143,16 +137,6 @@ collect(Port, Chunks) ->
         {Port, {exit_status, Status}} ->
             {Status, iolist_to_binary(lists:reverse(Chunks))}
     end.
-
-temporary_path() ->
-    Directory = case os:getenv("TMPDIR") of
-                    false -> "/tmp";
-                    "" -> "/tmp";
-                    Value -> Value
-                end,
-    Name = "kex_ast_" ++ os:getpid() ++ "_" ++
-           integer_to_list(erlang:unique_integer([positive])) ++ ".kex",
-    filename:join(Directory, Name).
 
 compiler_error(Status, Bytes, Executable) ->
     FirstLine = hd(binary:split(Bytes, <<"\n">>, [global])),
