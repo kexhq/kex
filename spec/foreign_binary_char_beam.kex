@@ -1,6 +1,24 @@
 # A Binary or Char crosses a BEAM.* call as the Erlang value it holds: a
-# binary, a code point. Annotated, a foreign result becomes the Kex value.
+# binary, a code point. A foreign result becomes the Kex value where an
+# annotation, a parameter or a declared result says what it is.
 # kex: run-beam — calls Erlang through BEAM.*
+
+# A declared result: one line, a `do` body, and an early `return`.
+let packed(values: [Integer]) -> Binary = BEAM.erlang.list_to_binary(values)
+
+let firstLetter(codes: [Integer]) -> Char do
+  BEAM.erlang.hd(codes)
+end
+
+let orEmpty(values: [Integer]) -> Binary do
+  return BEAM.erlang.list_to_binary([]) if values.empty?
+  BEAM.erlang.list_to_binary(values)
+end
+
+# A parameter.
+let described(data: Binary) -> String = "${data.length} bytes: ${data.bytes}"
+
+let shouted(letter: Char) -> String = "${letter.upperCase}"
 
 main do
   # Out of Erlang: a raw binary, annotated as Binary, is a Binary.
@@ -21,4 +39,14 @@ main do
   IO.printLine(code.to(String))
   let letter: Char = BEAM.erlang.hd([97])
   IO.printLine(letter.upperCase.to(String))
+
+  # Through a declared result.
+  IO.printLine(packed([7, 8]).bytes.to(String))
+  IO.printLine(shouted(firstLetter([98])))
+  IO.printLine(orEmpty([]).length.to(String))
+  IO.printLine(orEmpty([9]).bytes.to(String))
+
+  # Straight into a parameter.
+  IO.printLine(described(BEAM.erlang.list_to_binary([0, 255])))
+  IO.printLine(shouted(BEAM.erlang.hd([99])))
 end

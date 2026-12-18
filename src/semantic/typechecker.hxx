@@ -1253,6 +1253,12 @@ private:
     // Declared functions by name, so `type X = Type.returnedBy(f)` can read a
     // return annotation before signature registration has run.
     std::unordered_multimap<std::string, const ast::FunctionDef*> m_functionDeclarations;
+    // `value`, when it is a foreign call (`BEAM.wxImage.getAlpha(image)`), as
+    // the type the place it flows into expects: a call with no type of its
+    // own has the one its annotation, parameter or declared result gives it.
+    // Lowering reads it to bring the Erlang value into the Kex
+    // representation of that type (a raw binary into a `Binary`).
+    void adoptForeignResult(const ast::Expr* value, const TypePtr& expected);
     auto declaredBindingType(
         const std::optional<ast::TypeExprPtr>& annotation,
         const TypePtr& valueType,

@@ -6061,16 +6061,27 @@ auto TypeChecker::declaredBindingType(
         // Accepted: what the value leaves open is the declared type's (HM):
         // `let xs: [Integer] = []` makes the empty list's element an Integer.
         unify(actual, declared, /*bindRight=*/false);
-        // `let alpha: Binary = BEAM.wxImage.getAlpha(image)`: a foreign call
-        // has no type of its own, so the annotation is the one its result
-        // has. Lowering reads it to bring the Erlang value into the Kex
-        // representation of that type (a raw binary into a `Binary`).
-        if (const auto decided = value ? m_decidedCalls.find(value) : m_decidedCalls.end();
-            decided != m_decidedCalls.end() && decided->second.kind == CallKind::Foreign) {
-            m_typeMap[value] = declared;
-        }
+        // `let alpha: Binary = BEAM.wxImage.getAlpha(image)`.
+        adoptForeignResult(value, declared);
     }
     return declared;
+}
+
+void TypeChecker::adoptForeignResult(const ast::Expr* value, const TypePtr& expected) {
+    if (!value || !expected) {
+        return;
+    }
+    const auto decided = m_decidedCalls.find(value);
+    if (decided == m_decidedCalls.end() || decided->second.kind != CallKind::Foreign) {
+        return;
+    }
+    // Only a type the place settles: a generic parameter's or `This` says
+    // nothing about what the Erlang value is.
+    const auto type = resolve(expected);
+    if (containsOpenType(type) || isThisPlaceholder(type)) {
+        return;
+    }
+    m_typeMap[value] = type;
 }
 
 // The type a standalone `name : T` declaration gives a top-level constant,
@@ -11080,6 +11091,8 @@ auto TypeChecker::checkCallCore(
                 // The selected overload's parameter is final: a Float one takes
                 // an integer literal as a float.
                 noteFloatLiteral(*argExprs[i], applyGenerics(resolve(matched.params[i])));
+                // `rgbaPixels(BEAM.wxImage.getData(image), alpha)`.
+                adoptForeignResult(argExprs[i], applyGenerics(resolve(matched.params[i])));
             }
         }
         // A capture passed where a foul function is expected (a route's
