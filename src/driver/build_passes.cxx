@@ -37,6 +37,26 @@ namespace kex::build {
 
 using driver::LoadedDep;
 
+namespace {
+
+// A lowering error as printed: at the expression it names, as every other
+// diagnostic is (`file:line:col: [KEXEB-0019]: ...` and the source under it),
+// and at its file when it names none. Printed at its file alone, a refused
+// `s = s = s + 1` said nothing of where (found by `make fuzz-garbage`).
+auto formatLowerError(const std::string& path, const ir::LowerError& error) -> std::string {
+    auto diagnostic = semantic::makeDiagnostic(
+        semantic::Diagnostic::Level::Error, error.code, error.location, error.args);
+    if (error.location.line <= 0) {
+        return diagnostics::formatFileDiagnostic(module::shownPath(path), diagnostic);
+    }
+    if (diagnostic.location.file.empty()) {
+        diagnostic.location.file = path;
+    }
+    return diagnostics::formatDiagnostic(diagnostic);
+}
+
+} // namespace
+
 // ── The IR units ────────────────────────────────────────────────────────────
 
 auto Unit::sourcePath() const -> const std::string& {
@@ -762,10 +782,7 @@ auto LowerPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Preserve
         unit.fileModule = "kex_" + stem;
         unit.lowered = true;
     } catch (const ir::LowerError& error) {
-        std::cerr << diagnostics::formatFileDiagnostic(
-            module::shownPath(path),
-            semantic::makeDiagnostic(
-                semantic::Diagnostic::Level::Error, error.code, error.location, error.args));
+        std::cerr << formatLowerError(path, error);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "error: %s: %s\n", module::shownPath(path).c_str(), error.what());
     }
@@ -992,10 +1009,7 @@ auto EmitCorePass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnaly
         }
     } catch (const ir::LowerError& error) {
         // Too deep to emit (src/common/stack_guard.hxx): said as lowering says it.
-        std::cerr << diagnostics::formatFileDiagnostic(
-            module::shownPath(unit.files().front()),
-            semantic::makeDiagnostic(
-                semantic::Diagnostic::Level::Error, error.code, error.location, error.args));
+        std::cerr << formatLowerError(unit.files().front(), error);
         unit.emitted.clear();
         unit.lowered = false;
         return preservesAll();
