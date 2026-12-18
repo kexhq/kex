@@ -1064,7 +1064,8 @@ auto checkEntry(
                 continue;
             }
             std::cout << expr->location.line << ":" << expr->location.column << "  "
-                      << kex::semantic::typeToString(type) << "\n";
+                      << kex::semantic::typeToString(kex::semantic::undeterminedShown(type))
+                      << "\n";
         }
     }
 

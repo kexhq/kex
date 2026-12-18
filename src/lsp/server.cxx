@@ -3941,11 +3941,11 @@ private:
                 auto length = identifierLengthAt(document.text, location);
                 semantic::Signature expressionSignature;
                 expressionSignature.name = "_";
-                expressionSignature.result = type;
+                expressionSignature.result = semantic::undeterminedShown(type);
                 auto renderedType = analyzer.displaySignature("_", expressionSignature);
                 const auto typeSeparator = renderedType.find(": ");
                 std::string detail = typeSeparator == std::string::npos
-                                         ? semantic::typeToString(type)
+                                         ? semantic::typeToString(semantic::undeterminedShown(type))
                                          : renderedType.substr(typeSeparator + 2);
                 bool completeDetail = false;
                 if (const auto* identifier = std::get_if<ast::Identifier>(&expression->kind)) {
