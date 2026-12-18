@@ -12548,6 +12548,10 @@ auto TypeChecker::decideCallOnFirstValue(
     auto decided = std::make_unique<ast::Expr>();
     decided->location = expr.location;
     decided->kind = std::move(method);
+    // A function the receiver has none of is reported later, with the
+    // program's other unresolved names (`List.foldLeft(xs, ...)`, a private
+    // intrinsic): it is no error here, so it is counted apart.
+    const auto unresolvedBefore = m_unresolvedMethods.size();
     // Checked aside, as a capture's call is (decideCaptureAsOwnerCall), its
     // errors then reported as the call's own.
     std::vector<Diagnostic> aside;
@@ -12561,9 +12565,10 @@ auto TypeChecker::decideCallOnFirstValue(
     const auto result = inferExpr(*decided);
     popScope();
     m_diagnostics = reported;
-    const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
-        return diagnostic.level == Diagnostic::Level::Error;
-    });
+    const bool clean = m_unresolvedMethods.size() == unresolvedBefore &&
+                       std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
+                           return diagnostic.level == Diagnostic::Level::Error;
+                       });
     if (!clean) {
         for (auto& diagnostic : aside) {
             m_diagnostics->push_back(std::move(diagnostic));
