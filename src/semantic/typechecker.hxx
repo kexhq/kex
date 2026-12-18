@@ -264,6 +264,11 @@ public:
     auto stringPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
         return m_stringPatterns;
     }
+    // Type patterns of a list, map or tuple that take every member of their
+    // subject's union with that form: tested at run time by the form alone.
+    auto formOnlyTypePatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+        return m_formOnlyTypePatterns;
+    }
     auto isTrait(const std::string& name) const -> bool {
         return m_traits.get(name) != nullptr;
     }
@@ -772,9 +777,16 @@ private:
     // a wildcard, its type for a type pattern, its record for a record pattern
     // that binds every field whole, none for a literal. nullopt when it is not
     // known (a constructor, a structural record, a list, a tuple). Shared by
-    // the coverage check and the narrowing of a later arm's variable.
-    auto unionMembersTaken(const ast::Pattern& pattern, const std::vector<std::string>& members)
-        -> std::optional<std::vector<bool>>;
+    // the coverage check and the narrowing of a later arm's variable. A type
+    // pattern takes a member of a union `subject` every value of which it
+    // admits.
+    // Records a type pattern whose run-time test is its form alone
+    // (formOnlyTypePatterns).
+    auto noteFormOnlyTypePattern(const ast::Pattern& pattern, const TypePtr& subject) -> void;
+    auto unionMembersTaken(
+        const ast::Pattern& pattern,
+        const std::vector<std::string>& members,
+        const TypePtr& subject) -> std::optional<std::vector<bool>>;
     auto checkUnionCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> bool;
     // A match on one type, no union, whose arms are type patterns: covered
@@ -1072,6 +1084,9 @@ private:
     auto commonCandidateResult(const std::string& name, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
     auto argMatchesParam(const TypePtr& argType, const TypePtr& paramType) const -> bool;
+    // The alias comparisons argMatchesParam has under way, so that a recursive
+    // alias meeting itself again matches rather than expands without end.
+    mutable std::vector<std::pair<TypePtr, TypePtr>> m_aliasMatchesInProgress;
     // Where a function passed for `expected` returns what it may not, once
     // the other arguments fixed that: the result wanted, then the one given.
     // The parameters a block or capture takes from the function the position it
@@ -1725,6 +1740,8 @@ private:
     std::vector<RecordKey> m_recordKeys;
     std::vector<TypeReference> m_typeReferences;
     std::unordered_set<const ast::Pattern*> m_stringPatterns;
+    // Type patterns whose run-time test is the form alone (unionMembersTaken).
+    std::unordered_set<const ast::Pattern*> m_formOnlyTypePatterns;
     // Make-block methods that carry a `:>` declaration. That declaration is
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.

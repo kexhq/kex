@@ -76,6 +76,8 @@ struct Answers {
     std::unordered_map<const ast::Expr*, std::string> successWrappers;
     // The list patterns that take a String apart (destructuresString).
     std::unordered_set<const ast::Pattern*> stringPatterns;
+    // The type patterns tested by their form alone (testsFormOnly).
+    std::unordered_set<const ast::Pattern*> formOnlyTypePatterns;
     // The parameters written as a bare type name, each with the name of the
     // `Type` record it matches (typeSelectorOf).
     std::unordered_map<const ast::Pattern*, std::string> typeSelectors;
@@ -236,6 +238,10 @@ public:
     // Whether `pattern`, a list pattern, takes a String apart into its
     // characters (TypeChecker::stringPatterns).
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
+    // Whether a type pattern is tested by its form alone: a list, map or tuple
+    // taking every member of its subject's union with that form
+    // (TypeChecker::formOnlyTypePatterns).
+    auto testsFormOnly(const ast::Pattern& pattern) const -> bool;
 
     // Every node it has an answer for, each key of its tables once or more.
     auto forEachAnsweredNode(const std::function<void(const void*)>& visit) const -> void;
@@ -257,6 +263,7 @@ private:
     const decltype(Answers::shownThroughDistinct)* m_shownThrough = nullptr;
     const decltype(Answers::inheritedDefaults)* m_inheritedDefaults = nullptr;
     const decltype(Answers::stringPatterns)* m_stringPatterns = nullptr;
+    const decltype(Answers::formOnlyTypePatterns)* m_formOnlyTypePatterns = nullptr;
     // Only for a loaded program: an analysed one asks the checker.
     const decltype(Answers::typeSelectors)* m_typeSelectors = nullptr;
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
@@ -335,6 +342,7 @@ public:
     // The same, by the last expression of a clause's or a block's body.
     auto successWrapperAfter(const ast::Expr& last) const -> std::string;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
+    auto testsFormOnly(const ast::Pattern& pattern) const -> bool;
     auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
 
 private:

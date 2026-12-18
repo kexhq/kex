@@ -1,0 +1,10 @@
+object of 3
+true
+true
+integer 1
+float 2.5
+bool true
+null
+[1,null,{"a":null}]
+true
+[1,null]
