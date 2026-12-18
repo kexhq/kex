@@ -61,9 +61,15 @@ struct Options {
     // `--build-stdlib DIR`: the opt-in standard library, after the prelude
     // (driver::buildStdlib, kexhq/kex#800).
     std::optional<std::string> buildStdlibDir;
-    // `--eval-etf REQUEST`: answer one `Evaluator.run` call for a BEAM program
-    // (kex::interpreter::runEvaluatorRequest), then exit.
-    std::optional<std::string> evalRequest;
+    // `--eval-etf`: answer one `Evaluator.run` call for a BEAM program, its
+    // request read from standard input (kex::interpreter::runEvaluatorRequest),
+    // then exit.
+    bool evalRequest = false;
+    // `--source-stdin`: read the source as one frame from standard input
+    // (readStdinFrame) instead of from the file named on the command line,
+    // which then only names it in messages. How a BEAM program hands source to
+    // `--emit-ast` / `--emit-syntax` without a temporary file.
+    bool sourceFromStdin = false;
     // `--print-passes`: list the compile pipeline and the IR passes, then exit.
     bool printPasses = false;
     // `--print-pipeline-passes`: the pipeline a build would run, as text.

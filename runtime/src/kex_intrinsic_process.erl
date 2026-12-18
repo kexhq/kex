@@ -305,22 +305,26 @@ run_merged(Executable, Arguments, Timeout) ->
 make_fifo(Mkfifo) ->
     Path = fifo_path(),
     Port = open_port({spawn_executable, Mkfifo},
-                     [binary, exit_status, use_stdio, hide, {args, [Path]}]),
+                     [binary, exit_status, use_stdio, hide, {args, ["-m", "600", Path]}]),
     case collect_port(Port, []) of
         {ok, {0, _}} -> {ok, Path};
         _            -> error
     end.
 
 %% Unique per call: two runs at once must not read each other's stderr. No
-%% quote character can reach the script, because the name is built here.
+%% quote character can reach the script, because the name is built here. The
+%% name is random and the fifo only its owner's (`mkfifo -m 600`): in a shared
+%% temporary directory another user who could guess the name, or open a fifo
+%% left readable, would read the child's stderr in place of this program, or
+%% make mkfifo fail and the call fall back to merged output (kexhq/kex#1247).
 fifo_path() ->
     Directory = case os:getenv("TMPDIR") of
                     false -> "/tmp";
                     ""    -> "/tmp";
                     Value -> Value
                 end,
-    Name = "kex_process_stderr_" ++ os:getpid() ++ "_" ++
-           integer_to_list(erlang:unique_integer([positive])),
+    Name = "kex_process_stderr_" ++
+           binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
     filename:join(Directory, Name).
 
 read_fifo(Fifo) ->

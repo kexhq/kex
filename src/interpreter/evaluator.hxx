@@ -140,13 +140,16 @@ struct SandboxLimits {
     std::vector<std::string> allow;
 };
 
-// `kex --eval-etf <request>`: `Evaluator.run` and `runExpression` for a BEAM
-// program (runtime/src/kex_intrinsic_evaluator.erl), which has no evaluator of
-// its own. The request is an ETF map (source, expression, allow, maxSteps,
-// maxDepth, output); the `Ok(value)` or `Error(message)` the walker would
-// answer is written to `output` as ETF, in the value representation BEAM
-// programs use. What the evaluated code prints goes to standard output.
-auto runEvaluatorRequest(const std::string& requestPath) -> int;
+// `kex --eval-etf`: `Evaluator.run` and `runExpression` for a BEAM program
+// (runtime/src/kex_intrinsic_evaluator.erl), which has no evaluator of its
+// own. The request is an ETF map (source, expression, allow, maxSteps,
+// maxDepth, marker), read as one frame from standard input (readStdinFrame).
+// What the evaluated code prints goes to standard output; after it come the
+// request's `marker`, four bytes of big-endian size, and the `Ok(value)` or
+// `Error(message)` the walker would answer, as ETF in the value representation
+// BEAM programs use. Nothing passes through a file: a request in a shared
+// temporary directory could be replaced by another user (kexhq/kex#1247).
+auto runEvaluatorRequest() -> int;
 
 class Evaluator {
     // Scheduler needs direct access to eval/evalBody/matchPattern/
