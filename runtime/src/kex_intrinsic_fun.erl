@@ -10,7 +10,7 @@
 %% the index.
 -module(kex_intrinsic_fun).
 -export([applyFlexible/2, applyItem/2, applyIndexed/3, applyPredicate/2, truthy/1,
-         patternMismatch/2, located/2,
+         patternMismatch/2, located/2, located/3, placed/2,
          convertTo/2, convertTo/3, items/1, threadState/3, threadStates/3]).
 
 %% A statement passing a block that reassigns variables of the code it is
@@ -248,6 +248,92 @@ located(Reason, Site) ->
     case re:run(Reason, "^.*?:[0-9]+:[0-9]+: runtime error: ", [{capture, none}]) of
         match -> Reason;
         nomatch -> <<Site/binary, ": runtime error: ", (unplaced(Reason))/binary>>
+    end.
+
+%% As located/2, for a call that kept its try because it may be a tail call
+%% (the emitter's locatedCall): a call further in that carried its site as
+%% its line, still on the stack in Trace, names the place first, as its own
+%% try used to.
+located(Reason, Site, Trace) ->
+    case placedAlready(Reason) of
+        true -> Reason;
+        false ->
+            case innermostSite(Trace) of
+                none -> located(Reason, Site);
+                Inner -> located(Reason, Inner)
+            end
+    end.
+
+%% A fault's reason as a `rescue`, a program's runner or the test runner
+%% catches it: one that names no place yet is given the site of the innermost
+%% call the program wrote into library code that was still running, read off
+%% Trace (the emitter's atSite), as located/2 does. A fault from code no such
+%% call was running, and anything other than a String, is left as it is.
+placed(Reason, Trace) when is_binary(Reason) ->
+    case placedAlready(Reason) of
+        true -> Reason;
+        false ->
+            case innermostSite(Trace) of
+                none -> Reason;
+                Site -> located(Reason, Site)
+            end
+    end;
+placed(Reason, _Trace) ->
+    Reason.
+
+placedAlready(<<"assertion failed", _/binary>>) -> true;
+placedAlready(Reason) when is_binary(Reason) ->
+    re:run(Reason, "^.*?:[0-9]+:[0-9]+: runtime error: ", [{capture, none}]) =:= match;
+placedAlready(_) -> true.
+
+%% The site of the innermost frame in Trace that a Kex module's call carried
+%% as its line ('__kexSites'/0 numbers them), among the frames inside the
+%% catcher. A trace goes on past the catcher, into its callers, whose sites
+%% are calls the fault never left: those are the frames the catcher's own
+%% stack ends with, and are cut off first.
+innermostSite(Trace) ->
+    {current_stacktrace, Here} = erlang:process_info(self(), current_stacktrace),
+    Callers = case lists:dropwhile(fun({M, _, _, _}) -> M =:= ?MODULE end, Here) of
+        [_Catcher | Rest] -> Rest;
+        [] -> []
+    end,
+    firstSite(inside(Trace, Callers)).
+
+inside(Trace, []) ->
+    Trace;
+inside(Trace, Callers) ->
+    inside(Trace, Callers, []).
+
+inside([], _Callers, Kept) ->
+    lists:reverse(Kept);
+inside([Frame | Rest], Callers, Kept) ->
+    case Rest =/= [] andalso sameStart(Rest, Callers) of
+        true -> lists:reverse([Frame | Kept]);
+        false -> inside(Rest, Callers, [Frame | Kept])
+    end.
+
+%% Two traces that agree as far as the shorter goes, both cut at the VM's
+%% backtrace depth.
+sameStart([], _) -> true;
+sameStart(_, []) -> true;
+sameStart([{M, F, A, L} | As], [{M, F, B, L} | Bs]) when is_integer(A), A =:= B -> sameStart(As, Bs);
+sameStart(_, _) -> false.
+
+firstSite([]) ->
+    none;
+firstSite([{Module, _, _, Location} | Rest]) ->
+    case proplists:get_value(line, Location) of
+        Line when is_integer(Line), Line > 0 ->
+            case erlang:function_exported(Module, '__kexSites', 0) of
+                true ->
+                    Sites = Module:'__kexSites'(),
+                    case Line =< tuple_size(Sites) of
+                        true -> list_to_binary(element(Line, Sites));
+                        false -> firstSite(Rest)
+                    end;
+                false -> firstSite(Rest)
+            end;
+        _ -> firstSite(Rest)
     end.
 
 unplaced(<<"runtime error: ", Message/binary>>) -> Message;

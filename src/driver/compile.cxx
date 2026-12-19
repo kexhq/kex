@@ -201,7 +201,7 @@ auto runCompiledBeam(
         moduleAtom +
         ":main() end of "
         "Result -> halt() "
-        "catch _:Reason:_ -> case Reason of "
+        "catch _:Fault:Trace -> case kex_intrinsic_fun:placed(Fault, Trace) of "
         "_R when is_binary(_R); is_list(_R) -> "
         "io:format(standard_error, \"Error: ~ts~n\", [_R]); "
         "{kex_try_error, _E} -> io:format(standard_error, \"Error: .try failed with no rescue "
@@ -463,10 +463,12 @@ auto runBuiltProgram(
             ? beamOtpFloorGuard() + utf8Io + mockGate + "try " + loadExpr + entryAtom +
                   ":main([unicode:characters_to_binary(A) || A <- "
                   "init:get_plain_arguments()]) of Result -> halt() catch "
-                  "_:Reason:_ -> " +
+                  "_:Fault:Trace -> Reason = kex_intrinsic_fun:placed(Fault, Trace), " +
                   reasonFmt + ", halt(1) end"
             : beamOtpFloorGuard() + utf8Io + mockGate + "try " + loadExpr + entryAtom +
-                  ":main() of Result -> halt() catch _:Reason:_ -> " + reasonFmt + ", halt(1) end";
+                  ":main() of Result -> halt() catch _:Fault:Trace -> "
+                  "Reason = kex_intrinsic_fun:placed(Fault, Trace), " +
+                  reasonFmt + ", halt(1) end";
     // An argument vector, as in the other run path above: the -eval text
     // (quote characters and all, spec/json_parser.spec.kex), the paths and
     // the program's own arguments each reach erl as exactly one argument.

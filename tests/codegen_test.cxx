@@ -2402,5 +2402,50 @@ int main() {
 #endif
     });
 
+    describe("IR Core Erlang emitter — fault sites", []() {
+        // A library call whose result is used carries its site as its line,
+        // read off the stack trace when it faults; one that may be a tail
+        // call leaves no frame, so it keeps its located helper's try.
+        // Tests run after this block returns, so each emits its own.
+        const auto emitted = []() {
+            return emit(
+                "let rootPlus(x: Float) -> Float = Math.sqrt(x) + 1.0\n"
+                "let root(x: Float) -> Float = Math.sqrt(x)\n"
+                "main do\n  IO.printLine(rootPlus(4.0) + root(9.0))\nend\n");
+        };
+        const auto body = [](const std::string& out, const std::string& name) {
+            // Its definition, `'name'/N =`, not a call of it.
+            auto at = out.find("'" + name + "'/");
+            while (at != std::string::npos &&
+                   out.compare(
+                       out.find_first_not_of("0123456789", at + name.size() + 3), 2, " =") != 0) {
+                at = out.find("'" + name + "'/", at + 1);
+            }
+            return at == std::string::npos ? std::string()
+                                           : out.substr(at, out.find("\n'", at + 1) - at);
+        };
+        it("gives a used call a site line and no try", [=]() {
+            const auto plus = body(emitted(), "rootPlus");
+            assertTrue(contains(plus, "-| [") && contains(plus, "{'file', \"<stdin>\"}"), plus);
+            assertTrue(!contains(plus, "__kexLocated") && !contains(plus, "'located'"), plus);
+        });
+        it("keeps the try on a call in tail position", [=]() {
+            const auto tail = body(emitted(), "root");
+            assertTrue(contains(tail, "apply '__kexLocated") && !contains(tail, "-| ["), tail);
+        });
+        it("gives the calls inside a spread site lines", [=]() {
+            const auto out = emit(
+                "let flip(xs: [Integer], k: Integer) -> [Integer] =\n"
+                "  [...xs.take(k).reverse, ...xs.drop(k)]\n"
+                "main do\n  IO.printLine(flip([1, 2, 3], 2))\nend\n");
+            assertTrue(!contains(body(out, "flip"), "__kexLocated"), body(out, "flip"));
+        });
+        it("exports the module's sites in line order", [=]() {
+            const auto out = emitted();
+            assertTrue(contains(out, "'__kexSites'/0"), out);
+            assertTrue(contains(out, "{\"<stdin>:1:"), out);
+        });
+    });
+
     return runAll();
 }

@@ -109,6 +109,136 @@ auto erlByteString(const std::string& s) -> std::string {
     return out + "\"";
 }
 
+// Whether `e`'s value can be the variable `name` itself, so that a call bound
+// to `name` would be what `e` returns. Errs towards yes: erlc folds
+// `let <X> = call in X`, through copies and single-clause cases, into a tail
+// call, whose caller's frame is gone from a stack trace.
+auto mayReturnVar(const ExprPtr& e, const std::string& name) -> bool {
+    if (!e) {
+        return false;
+    }
+    return std::visit(
+        [&](const auto& n) -> bool {
+            using T = std::decay_t<decltype(n)>;
+            if constexpr (std::is_same_v<T, Var>) {
+                return n.name == name;
+            } else if constexpr (std::is_same_v<T, Let>) {
+                return mayReturnVar(n.body, name) ||
+                       (mayReturnVar(n.value, name) && mayReturnVar(n.body, n.name));
+            } else if constexpr (std::is_same_v<T, Seq>) {
+                return !n.exprs.empty() && mayReturnVar(n.exprs.back(), name);
+            } else if constexpr (std::is_same_v<T, Match>) {
+                for (const auto& clause : n.clauses) {
+                    if (mayReturnVar(clause.body, name)) {
+                        return true;
+                    }
+                    for (size_t i = 0; i < n.subjects.size() && i < clause.patterns.size(); i++) {
+                        const auto& p = *clause.patterns[i];
+                        if (!mayReturnVar(n.subjects[i], name)) {
+                            continue;
+                        }
+                        if ((p.kind == PatKind::Var && mayReturnVar(clause.body, p.name)) ||
+                            (!p.alias.empty() && mayReturnVar(clause.body, p.alias))) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            } else if constexpr (std::is_same_v<T, LetRec>) {
+                return mayReturnVar(n.contBody, name);
+            } else if constexpr (std::is_same_v<T, TryCatch>) {
+                return mayReturnVar(n.body, name) ||
+                       std::any_of(n.clauses.begin(), n.clauses.end(), [&](const auto& c) {
+                           return mayReturnVar(c.body, name);
+                       });
+            } else if constexpr (std::is_same_v<T, Receive>) {
+                return std::any_of(
+                           n.clauses.begin(), n.clauses.end(),
+                           [&](const auto& c) { return mayReturnVar(c.body, name); }) ||
+                       (n.afterBody && mayReturnVar(*n.afterBody, name));
+            } else {
+                return false;
+            }
+        },
+        e->node);
+}
+
+// Collects into `out` the calls in `e` whose result the code goes on to use
+// (`consumed`): such a call is never a tail call, so its caller's frame, and
+// the line it carries, is on the stack while the callee runs. A function's or
+// a block's body starts as possibly tail. Everything else errs towards
+// possibly tail, which keeps a call's try (Emitter::locatedCall).
+auto collectConsumed(const ExprPtr& e, bool consumed, std::set<const void*>& out) -> void {
+    if (!e) {
+        return;
+    }
+    std::visit(
+        [&](const auto& n) {
+            using T = std::decay_t<decltype(n)>;
+            if constexpr (std::is_same_v<T, Call> || std::is_same_v<T, CallIndirect>) {
+                if (consumed) {
+                    out.insert(&n);
+                }
+                // Arguments are mostly atomic, but not always: a spread is
+                // `lists:append` over the lists' own lets.
+                forEachChild(*e, [&](const ExprPtr& child) { collectConsumed(child, true, out); });
+            } else if constexpr (std::is_same_v<T, Let>) {
+                collectConsumed(n.value, consumed || !mayReturnVar(n.body, n.name), out);
+                collectConsumed(n.body, consumed, out);
+            } else if constexpr (std::is_same_v<T, Seq>) {
+                for (size_t i = 0; i < n.exprs.size(); i++) {
+                    collectConsumed(n.exprs[i], consumed || i + 1 < n.exprs.size(), out);
+                }
+            } else if constexpr (std::is_same_v<T, Match>) {
+                for (size_t i = 0; i < n.subjects.size(); i++) {
+                    bool returned = false;
+                    for (const auto& clause : n.clauses) {
+                        if (i < clause.patterns.size()) {
+                            const auto& p = *clause.patterns[i];
+                            returned =
+                                returned ||
+                                (p.kind == PatKind::Var && mayReturnVar(clause.body, p.name)) ||
+                                (!p.alias.empty() && mayReturnVar(clause.body, p.alias));
+                        }
+                    }
+                    collectConsumed(n.subjects[i], consumed || !returned, out);
+                }
+                for (const auto& clause : n.clauses) {
+                    if (clause.guard) {
+                        collectConsumed(*clause.guard, true, out);
+                    }
+                    collectConsumed(clause.body, consumed, out);
+                }
+            } else if constexpr (std::is_same_v<T, TryCatch>) {
+                collectConsumed(n.body, true, out);
+                for (const auto& clause : n.clauses) {
+                    if (clause.guard) {
+                        collectConsumed(*clause.guard, true, out);
+                    }
+                    collectConsumed(clause.body, consumed, out);
+                }
+            } else if constexpr (std::is_same_v<T, Lambda>) {
+                collectConsumed(n.body, false, out);
+            } else if constexpr (std::is_same_v<T, LetRec>) {
+                collectConsumed(n.funBody, false, out);
+                collectConsumed(n.contBody, consumed, out);
+            } else if constexpr (std::is_same_v<T, Receive>) {
+                for (const auto& clause : n.clauses) {
+                    collectConsumed(clause.body, consumed, out);
+                }
+                if (n.timeout) {
+                    collectConsumed(*n.timeout, true, out);
+                }
+                if (n.afterBody) {
+                    collectConsumed(*n.afterBody, consumed, out);
+                }
+            } else {
+                forEachChild(*e, [&](const ExprPtr& child) { collectConsumed(child, true, out); });
+            }
+        },
+        e->node);
+}
+
 // The codepoint of a Char literal's text.
 auto charCodepoint(const std::string& text) -> unsigned {
     const auto codepoints = utf8::decode(text);
@@ -193,6 +323,10 @@ struct Emitter {
     // trace. Every other exception passes on untouched. A call that does not
     // fail pays for the try and nothing more.
     //
+    // Only a call that may be a tail call is written this way: one whose
+    // result is used carries its site as its line instead (atSite), with no
+    // try, and the fault is placed where it is caught.
+    //
     // There is one such call for nearly every call a program makes, so the
     // try lives out of line: a remote or function-value call goes through
     // one of the module's located helpers (locatedHelpers), and only a local
@@ -228,11 +362,48 @@ struct Emitter {
             call, "'error', " + fault, "call 'erlang':'is_binary'(" + fault + ")",
             [&](const std::string& trace) {
                 return "primop 'raise'(" + trace + ", call 'kex_intrinsic_fun':'located'(" + fault +
-                       ", " + site + "))";
+                       ", " + site + ", primop 'build_stacktrace'(" + trace + ")))";
             });
     }
     auto locatedCall(const std::string& call, const std::string& site) -> std::string {
         return locatedTry(call, erlByteString(site));
+    }
+    // The calls whose result the code goes on to use (collectConsumed). One
+    // of them that leads into library code needs no try: the call carries
+    // its site as its line, the caller's frame keeps that line on the stack
+    // while the callee runs, and whoever catches a fault reads it off the
+    // stack trace (kex_intrinsic_fun:placed). A call that may be a tail call
+    // leaves no frame, so it keeps its try.
+    std::set<const void*> m_consumed;
+    // The module's sites, numbered from 1 by the line each call carries,
+    // which '__kexSites'/0 turns back into `file:line:col`.
+    std::vector<std::string> m_sites;
+    std::map<std::string, size_t> m_siteLines;
+    auto siteLine(const std::string& site) -> size_t {
+        auto [it, added] = m_siteLines.try_emplace(site, m_sites.size() + 1);
+        if (added) {
+            m_sites.push_back(site);
+        }
+        return it->second;
+    }
+    // `call`, carrying `site` as its line. BEAM keeps a line only with a
+    // file, so the site's own file goes with it.
+    auto atSite(const std::string& call, const std::string& site) -> std::string {
+        auto file = site;
+        for (int i = 0; i < 2; i++) {
+            if (const auto colon = file.rfind(':'); colon != std::string::npos) {
+                file.resize(colon);
+            }
+        }
+        return "( " + call + " -| [" + std::to_string(siteLine(site)) + ", {'file', " +
+               erlByteString(file) + "}] )";
+    }
+    auto sitesFunction() const -> std::string {
+        std::string out = "'__kexSites'/0 =\n  fun () ->\n    {";
+        for (size_t i = 0; i < m_sites.size(); i++) {
+            out += (i ? ", " : "") + erlByteString(m_sites[i]);
+        }
+        return out + "}\n";
     }
     // The targets of the remote calls (module, function, arity), each
     // numbering its helper, and the arities of the function-value calls
@@ -975,6 +1146,9 @@ struct Emitter {
                     if (n.faultSite.empty()) {
                         return emitCall(n);
                     }
+                    if (m_consumed.contains(&n)) {
+                        return atSite(emitCall(n), n.faultSite);
+                    }
                     return n.module.empty() ? locatedCall(emitCall(n), n.faultSite)
                                             : locatedRemoteCall(n);
                 } else if constexpr (std::is_same_v<T, Let>) {
@@ -1063,7 +1237,8 @@ struct Emitter {
                         }
                         args += emit(n.args[i]);
                     }
-                    if (!n.faultSite.empty()) {
+                    const bool atSiteLine = !n.faultSite.empty() && m_consumed.contains(&n);
+                    if (!n.faultSite.empty() && !atSiteLine) {
                         m_locatedApply.insert(n.args.size());
                         return "apply " + locatedApplyName(n.args.size()) + "(" + emit(n.callee) +
                                (args.empty() ? "" : ", " + args) + ", " +
@@ -1078,19 +1253,23 @@ struct Emitter {
                     // context) got `badarity` (kexhq/kex#408).
                     const auto callee = uniq("_Callee");
                     const auto count = std::to_string(n.args.size());
+                    const auto lined = [&](const std::string& call) {
+                        return atSiteLine ? atSite(call, n.faultSite) : call;
+                    };
                     auto applied = "let <" + callee + "> = " + emit(n.callee) +
                                    "\n"
                                    "in case call 'erlang':'is_function'(" +
                                    callee + ", " + count +
                                    ") of\n"
-                                   "  <'true'> when 'true' -> apply " +
-                                   callee + "(" + args +
-                                   ")\n"
+                                   "  <'true'> when 'true' -> " +
+                                   lined("apply " + callee + "(" + args + ")") +
+                                   "\n"
                                    "  <" +
-                                   uniq("_NotArity") +
-                                   "> when 'true' -> call 'kex_intrinsic_fun':'applyFlexible'(" +
-                                   callee + ", [" + args +
-                                   "])\n"
+                                   uniq("_NotArity") + "> when 'true' -> " +
+                                   lined(
+                                       "call 'kex_intrinsic_fun':'applyFlexible'(" + callee +
+                                       ", [" + args + "])") +
+                                   "\n"
                                    "end";
                     return applied;
                 } else if constexpr (std::is_same_v<T, LetRec>) {
@@ -1218,8 +1397,10 @@ struct Emitter {
                            erlErr + ", " + erlTrc +
                            "> when 'true' ->\n"
                            "        " +
-                           (n.tryOnly ? std::string("'kex_unrescuable'")
-                                      : "{'kex_rescuable', " + erlErr + "}") +
+                           (n.tryOnly
+                                ? std::string("'kex_unrescuable'")
+                                : "{'kex_rescuable', call 'kex_intrinsic_fun':'placed'(" + erlErr +
+                                      ", primop 'build_stacktrace'(" + erlTrc + "))}") +
                            "\n"
                            "      <" +
                            c2 + ", " + r2 + ", " + tr2 +
@@ -1328,12 +1509,23 @@ struct Emitter {
 
 auto emitCore(const Module& mod) -> EmitResult {
     Emitter em;
+    for (const auto& fn : mod.functions) {
+        for (const auto& clause : fn.clauses) {
+            if (clause.guard) {
+                collectConsumed(*clause.guard, true, em.m_consumed);
+            }
+            collectConsumed(clause.body, false, em.m_consumed);
+        }
+    }
     std::vector<std::pair<std::string, int>> exports;
     std::vector<std::string> fns;
     for (const auto& fn : mod.functions) {
         fns.push_back(em.emitFunction(fn, exports));
     }
 
+    if (!em.m_sites.empty()) {
+        exports.push_back({"__kexSites", 0});
+    }
     exports.push_back({"module_info", 0});
     exports.push_back({"module_info", 1});
 
@@ -1397,6 +1589,9 @@ auto emitCore(const Module& mod) -> EmitResult {
         out << f << "\n";
     }
     out << em.locatedHelpers();
+    if (!em.m_sites.empty()) {
+        out << em.sitesFunction();
+    }
     out << "'module_info'/0 =\n  fun () ->\n    call 'erlang':'get_module_info'('" << mod.name
         << "')\n";
     out << "'module_info'/1 =\n  fun (_Key) ->\n    call 'erlang':'get_module_info'('" << mod.name

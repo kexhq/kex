@@ -34,8 +34,9 @@ main(Arguments) ->
             io:format(standard_error, "Error: .try failed with no rescue handler: ~ts~n",
                       [kex_io:to_string(E)]),
             halt(1);
-        _:Reason when is_binary(Reason); is_list(Reason) ->
-            io:format(standard_error, "Internal error: ~ts~n", [Reason]),
+        _:Reason:Trace when is_binary(Reason); is_list(Reason) ->
+            io:format(standard_error, "Internal error: ~ts~n",
+                      [kex_intrinsic_fun:placed(Reason, Trace)]),
             halt(1);
         _:Reason ->
             io:format(standard_error, "Internal error: ~p~n", [Reason]),
