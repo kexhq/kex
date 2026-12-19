@@ -2360,6 +2360,27 @@ int main() {
                 "a division that can fail keeps the call, and its place");
         });
 
+        it("tests a modulo compared with zero as a remainder", []() {
+            const auto out = emitSimplified(
+                "let byThree?(n: Integer) -> Bool = n.modulo(3) == 0\n"
+                "let notByThree?(n: Integer) -> Bool = n.modulo(-3) != 0\n"
+                "let byN?(n: Integer, k: Integer) -> Bool = n.modulo(k) == 0\n"
+                "let byZero?(n: Integer) -> Bool = n.modulo(0) == 0\n"
+                "let shown(n: Integer) -> Integer = n.modulo(3)\n",
+                "simplify_modulo_zero");
+            for (const auto* name : {"byThree?", "notByThree?"}) {
+                const auto body = bodyOf(out, name, 1);
+                assertTrue(
+                    contains(body, "'rem'") && !contains(body, "modulo"),
+                    std::string(name) + " is one rem: " + body);
+            }
+            // A divisor that may be zero keeps the call that reports it, and
+            // a modulo whose value is used keeps its floored result.
+            assertTrue(!contains(bodyOf(out, "byN?", 2), "'rem'"), bodyOf(out, "byN?", 2));
+            assertTrue(!contains(bodyOf(out, "byZero?", 1), "'rem'"), bodyOf(out, "byZero?", 1));
+            assertTrue(!contains(bodyOf(out, "shown", 1), "'rem'"), bodyOf(out, "shown", 1));
+        });
+
         it("decides a match on a literal", []() {
             auto out = emitSimplified(
                 "let pick(n: Integer) -> String = match n do\n"
