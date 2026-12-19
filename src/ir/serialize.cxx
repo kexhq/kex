@@ -377,6 +377,13 @@ FunctionTable::FunctionTable(const std::vector<uint8_t>& bytes) {
     }
 }
 
+FunctionTable::FunctionTable(std::vector<FunDef> functions) {
+    for (auto& fn : functions) {
+        Key key{fn.name, fn.arity};
+        m_decoded.emplace(std::move(key), std::move(fn));
+    }
+}
+
 auto FunctionTable::find(const std::string& name, int arity) -> const FunDef* {
     const Key key{name, arity};
     if (const auto done = m_decoded.find(key); done != m_decoded.end()) {
@@ -391,10 +398,9 @@ auto FunctionTable::find(const std::string& name, int arity) -> const FunDef* {
     return &m_decoded.emplace(key, std::move(fn)).first->second;
 }
 
-auto ForeignFunctionSource::set(std::function<ForeignFunctions()> load) -> void {
+auto ForeignFunctionSource::set(ForeignFunctions load) -> void {
     const std::lock_guard lock(m_mutex);
     m_load = std::move(load);
-    m_loaded = false;
     m_tables.clear();
 }
 
@@ -404,22 +410,23 @@ auto ForeignFunctionSource::find(const std::string& module, const std::string& n
     if (!m_load) {
         return nullptr;
     }
-    if (!m_loaded) {
-        m_loaded = true;
-        try {
-            m_tables = m_load();
-        } catch (const std::exception&) {
-            m_tables.clear();
-        }
-    }
-    const auto table = m_tables.find(module);
+    auto table = m_tables.find(module);
     if (table == m_tables.end()) {
+        std::optional<FunctionTable> loaded;
+        try {
+            loaded = m_load(module);
+        } catch (const std::exception&) {
+            loaded.reset();
+        }
+        table = m_tables.emplace(module, std::move(loaded)).first;
+    }
+    if (!table->second) {
         return nullptr;
     }
     // A table that holds a function but cannot decode it is as good as one
     // without it.
     try {
-        return table->second.find(name, arity);
+        return table->second->find(name, arity);
     } catch (const std::exception&) {
         return nullptr;
     }

@@ -1146,7 +1146,10 @@ struct Emitter {
                     if (n.faultSite.empty()) {
                         return emitCall(n);
                     }
-                    if (m_consumed.contains(&n)) {
+                    // An Erlang BIF raises no message of Kex's for the helper
+                    // to place (`badarg`, never a String): its try would
+                    // only cost, so the call keeps just its line.
+                    if (m_consumed.contains(&n) || n.module == "erlang") {
                         return atSite(emitCall(n), n.faultSite);
                     }
                     return n.module.empty() ? locatedCall(emitCall(n), n.faultSite)

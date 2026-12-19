@@ -38,6 +38,6 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef>;
 
 // Where those functions come from, by the module that defines them: read the
 // first time a call might use one.
-auto setInlinableFunctions(std::function<ForeignFunctions()> load) -> void;
+auto setInlinableFunctions(ForeignFunctions load) -> void;
 
 } // namespace kex::ir

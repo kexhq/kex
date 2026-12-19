@@ -243,6 +243,7 @@ add_library(kex_lib
     src/ir/clone.cxx
     src/ir/verify.cxx
     src/ir/serialize.cxx
+    src/ir/erlang_import.cxx
     src/lexer/token.cxx
     src/lexer/lexer.cxx
     src/parser/parser.cxx
@@ -576,6 +577,18 @@ if(ERLC_EXECUTABLE)
 endif()
 
 if(ERLC_EXECUTABLE AND KEX_RUNTIME_BEAMS)
+    # The intrinsic modules keep their abstract code for the simplify pass
+    # (tools/runtime/keep_abstract_code.escript); without escript they keep
+    # erlc's compressed copy, which kex does not read, and lose only that.
+    set(_keep_abstract_code "")
+    cmake_path(GET ERLC_EXECUTABLE PARENT_PATH _erlc_bin)
+    find_program(ESCRIPT_EXECUTABLE escript HINTS "${_erlc_bin}")
+    if(ESCRIPT_EXECUTABLE)
+        set(_keep_abstract_code
+            COMMAND ${ESCRIPT_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tools/runtime/keep_abstract_code.escript
+                ${KEX_RUNTIME_BEAMS})
+    endif()
     add_custom_command(
         OUTPUT ${KEX_RUNTIME_BEAMS}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${KEX_RUNTIME_BEAM_DIR}
@@ -588,8 +601,10 @@ if(ERLC_EXECUTABLE AND KEX_RUNTIME_BEAMS)
             -DKEX_VERSION_PATCH=${KEX_VERSION_PATCH}
             "-DKEX_VERSION_PRERELEASE=\"${KEX_VERSION_PRERELEASE}\""
             "-DKEX_GIT_REVISION=\"${KEX_GIT_REVISION}\""
+            +debug_info
             -o ${KEX_RUNTIME_BEAM_DIR} ${KEX_RUNTIME_ERL}
-        DEPENDS ${KEX_RUNTIME_ERL}
+        ${_keep_abstract_code}
+        DEPENDS ${KEX_RUNTIME_ERL} ${CMAKE_SOURCE_DIR}/tools/runtime/keep_abstract_code.escript
         COMMENT "Compiling Kex runtime Erlang modules"
         VERBATIM
     )

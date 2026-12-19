@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +28,8 @@ public:
     FunctionTable() = default;
     // The table `encodeFunctionTable` wrote; throws on another format.
     explicit FunctionTable(const std::vector<uint8_t>& bytes);
+    // Functions already decoded (erlang_import.hxx).
+    explicit FunctionTable(std::vector<FunDef> functions);
 
     // `name/arity`, decoded now if this is its first lookup, or null. The
     // function lives as long as the table.
@@ -38,24 +41,24 @@ private:
     std::map<Key, FunDef> m_decoded;
 };
 
-// Tables by the module that defines their functions.
-using ForeignFunctions = std::map<std::string, FunctionTable>;
+// The table of `module`'s functions, or nothing for a module without one.
+using ForeignFunctions = std::function<std::optional<FunctionTable>(const std::string& module)>;
 
-// Where a pass looks up another module's functions: `load` runs the first
-// time one is looked up, not when it is set, so a compile that looks up none
-// reads nothing. Safe to use from several threads.
+// Where a pass looks up another module's functions: `load` runs for a module
+// the first time one of its functions is looked up, not when it is set, so a
+// compile reads only the tables of the modules it calls. Safe to use from
+// several threads.
 class ForeignFunctionSource {
 public:
-    auto set(std::function<ForeignFunctions()> load) -> void;
+    auto set(ForeignFunctions load) -> void;
     // `module:name/arity`, or null; also null when `load` threw (an older
     // runtime, a broken file), which only loses what the table would give.
     auto find(const std::string& module, const std::string& name, int arity) -> const FunDef*;
 
 private:
     std::mutex m_mutex;
-    bool m_loaded = false;
-    std::function<ForeignFunctions()> m_load;
-    ForeignFunctions m_tables;
+    ForeignFunctions m_load;
+    std::map<std::string, std::optional<FunctionTable>> m_tables;
 };
 
 } // namespace kex::ir

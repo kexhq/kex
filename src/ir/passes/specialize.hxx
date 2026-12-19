@@ -41,6 +41,6 @@ auto specializableFunctions(const Module& mod) -> std::vector<FunDef>;
 
 // Where those functions come from, by the module that defines them: read the
 // first time a call might use one.
-auto setForeignFunctions(std::function<ForeignFunctions()> load) -> void;
+auto setForeignFunctions(ForeignFunctions load) -> void;
 
 } // namespace kex::ir

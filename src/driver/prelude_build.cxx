@@ -14,6 +14,7 @@
 #include <cstdio>
 #include "../ir/passes/simplify.hxx"
 #include "../ir/passes/specialize.hxx"
+#include "../ir/erlang_import.hxx"
 #include "../ir/serialize.hxx"
 #include "../pass/options.hxx"
 #include "../ir/lower.hxx"
@@ -29,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -45,7 +47,36 @@
 
 using kex::prebuiltRuntimeBeamDir;
 using kex::readFile;
+using kex::ir::FunctionTable;
 using kex::process::runCommand;
+
+namespace {
+
+// The runtime module `module`'s functions the simplify pass may inline
+// (ir/erlang_import.hxx), read from its .beam in `runtimeDir`.
+auto importedTable(const std::string& runtimeDir, const std::string& module)
+    -> std::optional<FunctionTable> {
+    auto functions = kex::ir::importRuntimeFunctions(runtimeDir, module);
+    if (functions.empty()) {
+        return std::nullopt;
+    }
+    return FunctionTable(std::move(functions));
+}
+
+// What the simplify pass may inline: `bytes` for the prelude `entry`, and
+// the runtime's intrinsic modules as they are called.
+auto inlinableFrom(const std::string& entry, std::vector<uint8_t> bytes)
+    -> kex::ir::ForeignFunctions {
+    return [entry,
+            bytes = std::move(bytes)](const std::string& module) -> std::optional<FunctionTable> {
+        if (module == entry) {
+            return FunctionTable(bytes);
+        }
+        return importedTable(prebuiltRuntimeBeamDir(), module);
+    };
+}
+
+} // namespace
 
 auto preludeExternalModules() -> const kex::ir::ExternalModules& {
     static const auto modules = [] {
@@ -214,18 +245,17 @@ auto compilePreludeCore(
         // lowered: written into kex_prelude.beam, and the companions below copy
         // from this build's, not from the runtime being replaced.
         specializableIr = kex::ir::encodeFunctionTable(kex::ir::specializableFunctions(modules[0]));
-        kex::ir::setForeignFunctions([entry = modules[0].name, bytes = specializableIr] {
-            kex::ir::ForeignFunctions foreign;
-            foreign.emplace(entry, kex::ir::FunctionTable(bytes));
-            return foreign;
-        });
+        kex::ir::setForeignFunctions(
+            [entry = modules[0].name,
+             bytes = specializableIr](const std::string& module) -> std::optional<FunctionTable> {
+                if (module != entry) {
+                    return std::nullopt;
+                }
+                return FunctionTable(bytes);
+            });
         const auto inlinableIr =
             kex::ir::encodeFunctionTable(kex::ir::inlinableFunctions(modules[0]));
-        kex::ir::setInlinableFunctions([entry = modules[0].name, bytes = inlinableIr] {
-            kex::ir::ForeignFunctions foreign;
-            foreign.emplace(entry, kex::ir::FunctionTable(bytes));
-            return foreign;
-        });
+        kex::ir::setInlinableFunctions(inlinableFrom(modules[0].name, inlinableIr));
         auto pipeline = kex::ir::buildModulePipeline();
         kex::ir::ModuleAnalysisManager analyses(&kex::pass::standardCallbacks());
         builtModules->clear();
@@ -333,24 +363,30 @@ constexpr const char* kInlinableChunkId = "KxIn";
 
 auto useStandardLibrarySpecializations() -> void {
     // The functions kex_prelude.beam records in `chunkId`, if it is there.
-    const auto recorded = [](const char* chunkId) {
-        kex::ir::ForeignFunctions foreign;
+    const auto recorded = [](const char* chunkId) -> std::optional<FunctionTable> {
         const auto runtimeDir = prebuiltRuntimeBeamDir();
         if (runtimeDir.empty()) {
-            return foreign;
+            return std::nullopt;
         }
         const auto path = runtimeDir + "/" + kex::names::kPreludeModule + ".beam";
         if (!std::filesystem::exists(path)) {
-            return foreign;
+            return std::nullopt;
         }
         const auto beam = kex::beam::readBeamFile(path);
         if (const auto* chunk = beam.findChunk(chunkId)) {
-            foreign.emplace(kex::names::kPreludeModule, kex::ir::FunctionTable(chunk->data));
+            return FunctionTable(chunk->data);
         }
-        return foreign;
+        return std::nullopt;
     };
-    kex::ir::setForeignFunctions([recorded] { return recorded(kSpecializableChunkId); });
-    kex::ir::setInlinableFunctions([recorded] { return recorded(kInlinableChunkId); });
+    kex::ir::setForeignFunctions([recorded](const std::string& module) {
+        return module == kex::names::kPreludeModule ? recorded(kSpecializableChunkId)
+                                                    : std::nullopt;
+    });
+    kex::ir::setInlinableFunctions([recorded](const std::string& module) {
+        return module == kex::names::kPreludeModule
+                   ? recorded(kInlinableChunkId)
+                   : importedTable(prebuiltRuntimeBeamDir(), module);
+    });
 }
 
 // Load stdlib record layouts from the embedded interface of the explicitly

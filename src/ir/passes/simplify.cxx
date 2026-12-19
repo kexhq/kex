@@ -548,6 +548,74 @@ auto irrefutable(const MatchClause& clause) -> bool {
     return true;
 }
 
+auto irrefutablePattern(const Pattern& p) -> bool {
+    return p.kind == PatKind::Var || p.kind == PatKind::Wild;
+}
+
+// Whether the first `count` clauses of `m` take every value its one subject
+// can hold: the last takes anything, or together they take `[]` and `[_|_]`
+// (a List) or `true` and `false` (a Bool), which the checker proved the
+// subject is. Variant tags are left out: two types can share one.
+auto exhaustive(const Match& m, std::size_t count) -> bool {
+    if (count == 0 || count > m.clauses.size()) {
+        return false;
+    }
+    if (irrefutable(m.clauses[count - 1])) {
+        return true;
+    }
+    if (m.subjects.size() != 1) {
+        return false;
+    }
+    bool empty = false;
+    bool nonEmpty = false;
+    bool yes = false;
+    bool no = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& clause = m.clauses[i];
+        if (clause.guard && *clause.guard) {
+            continue;
+        }
+        const auto& p = clause.patterns.at(0);
+        if (!p) {
+            continue;
+        }
+        if (p->kind == PatKind::List && !p->ofString) {
+            if (p->args.empty() && !p->rest) {
+                empty = true;
+            } else if (
+                p->args.size() == 1 && irrefutablePattern(*p->args[0]) && p->rest &&
+                irrefutablePattern(*p->rest)) {
+                nonEmpty = true;
+            }
+        } else if (p->kind == PatKind::Lit && p->litKind == LitKind::Bool) {
+            (p->litBool ? yes : no) = true;
+        }
+    }
+    return (empty && nonEmpty) || (yes && no);
+}
+
+// A clause body that only raises: the fallback a match keeps for the values
+// no clause before it takes.
+auto raisesOnly(const Expr& e) -> bool {
+    if (isMismatch(e)) {
+        return true;
+    }
+    const auto* call = std::get_if<Call>(&e.node);
+    return call && call->module == "erlang" && call->name == "error";
+}
+
+// How many of `m`'s clauses can run: all, but a raising fallback after
+// clauses that already take every value. 0 when no number of them is
+// exhaustive.
+auto reachableClauses(const Match& m) -> std::size_t {
+    const auto n = m.clauses.size();
+    if (n > 1 && irrefutable(m.clauses.back()) && m.clauses.back().body &&
+        raisesOnly(*m.clauses.back().body) && exhaustive(m, n - 1)) {
+        return n - 1;
+    }
+    return exhaustive(m, n) ? n : 0;
+}
+
 // Whether evaluating `e` can neither fail nor have an effect.
 auto pure(const Expr& e) -> bool {
     return std::visit(
@@ -592,11 +660,26 @@ auto pure(const Expr& e) -> bool {
             } else if constexpr (std::is_same_v<T, Call>) {
                 return pureBif(n) && allPure();
             } else if constexpr (std::is_same_v<T, Match>) {
-                if (n.guards == GuardExpansion::Rescue || n.clauses.empty() ||
-                    !irrefutable(n.clauses.back())) {
+                if (n.guards == GuardExpansion::Rescue) {
                     return false;
                 }
-                return allPure();
+                const auto reachable = reachableClauses(n);
+                if (reachable == 0) {
+                    return false;
+                }
+                for (const auto& s : n.subjects) {
+                    if (!s || !pure(*s)) {
+                        return false;
+                    }
+                }
+                for (std::size_t i = 0; i < reachable; ++i) {
+                    const auto& clause = n.clauses[i];
+                    if ((clause.guard && *clause.guard && !pure(**clause.guard)) || !clause.body ||
+                        !pure(*clause.body)) {
+                        return false;
+                    }
+                }
+                return true;
             } else {
                 return false;
             }
@@ -1490,6 +1573,20 @@ private:
                 stripTailReturns(c.body);
                 m.clauses.push_back(std::move(c));
             }
+            // What the callee's own head raised for arguments no clause
+            // takes: a Core `case` must take every value.
+            if (!irrefutable(m.clauses.back())) {
+                MatchClause fallback;
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    auto any = std::make_unique<Pattern>();
+                    any->kind = PatKind::Wild;
+                    fallback.patterns.push_back(std::move(any));
+                }
+                Call raise{"erlang", "error", 1, {}};
+                raise.args.push_back(lit(LitKind::Atom, "function_clause"));
+                fallback.body = exprOf(std::move(raise));
+                m.clauses.push_back(std::move(fallback));
+            }
             out = exprOf(std::move(m));
         }
         if (!call.module.empty()) {
@@ -1607,7 +1704,7 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
     return out;
 }
 
-auto setInlinableFunctions(std::function<ForeignFunctions()> load) -> void {
+auto setInlinableFunctions(ForeignFunctions load) -> void {
     inlineRegistry().set(std::move(load));
 }
 

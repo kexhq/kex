@@ -125,6 +125,7 @@ constexpr uint8_t ATOM_EXT = 100;
 constexpr uint8_t SMALL_TUPLE_EXT = 104;
 constexpr uint8_t LARGE_TUPLE_EXT = 105;
 constexpr uint8_t NIL_EXT = 106;
+constexpr uint8_t STRING_EXT = 107;
 constexpr uint8_t LIST_EXT = 108;
 constexpr uint8_t BINARY_EXT = 109;
 constexpr uint8_t SMALL_ATOM_EXT = 115;
@@ -366,6 +367,16 @@ struct Decoder {
                 return Term::tuple(std::move(elems));
             }
             case NIL_EXT: return Term::nil();
+            // A list of bytes, as Erlang writes a short string ("abc").
+            case STRING_EXT: {
+                auto len = read16();
+                std::vector<TermPtr> elems;
+                elems.reserve(len);
+                for (uint16_t i = 0; i < len; i++) {
+                    elems.push_back(Term::integer(static_cast<int64_t>(read8())));
+                }
+                return Term::list(std::move(elems));
+            }
             case LIST_EXT: {
                 uint32_t count = read32();
                 std::vector<TermPtr> elems;
