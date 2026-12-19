@@ -723,43 +723,14 @@ auto sweepDeadLets(ExprPtr& e) -> void {
 
 // ---- The standard library's functions ---------------------------------------
 
-struct InlineRegistry {
-    std::mutex mutex;
-    bool loaded = false;
-    std::function<ForeignFunctions()> load;
-    ForeignFunctions functions;
-    std::map<std::tuple<std::string, std::string, int>, const FunDef*> index;
-};
-
-auto inlineRegistry() -> InlineRegistry& {
-    static InlineRegistry registry;
-    return registry;
+auto inlineRegistry() -> ForeignFunctionSource& {
+    static ForeignFunctionSource source;
+    return source;
 }
 
 auto foreignFunction(const std::string& module, const std::string& name, int arity)
     -> const FunDef* {
-    auto& registry = inlineRegistry();
-    const std::lock_guard lock(registry.mutex);
-    if (!registry.load) {
-        return nullptr;
-    }
-    if (!registry.loaded) {
-        registry.loaded = true;
-        // A runtime without the record (an older build, a broken file) only
-        // loses the inlining.
-        try {
-            registry.functions = registry.load();
-        } catch (const std::exception&) {
-            registry.functions.clear();
-        }
-        for (const auto& [owner, functions] : registry.functions) {
-            for (const auto& fn : functions) {
-                registry.index[{owner, fn.name, fn.arity}] = &fn;
-            }
-        }
-    }
-    const auto found = registry.index.find({module, name, arity});
-    return found == registry.index.end() ? nullptr : found->second;
+    return inlineRegistry().find(module, name, arity);
 }
 
 // Every local call in `e` goes to `module`: code copied out of it.
@@ -1575,12 +1546,7 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
 }
 
 auto setInlinableFunctions(std::function<ForeignFunctions()> load) -> void {
-    auto& registry = inlineRegistry();
-    const std::lock_guard lock(registry.mutex);
-    registry.load = std::move(load);
-    registry.loaded = false;
-    registry.index.clear();
-    registry.functions.clear();
+    inlineRegistry().set(std::move(load));
 }
 
 } // namespace kex::ir

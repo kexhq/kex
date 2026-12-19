@@ -400,7 +400,7 @@ auto simplifiedWithPrelude(const std::string& source, const std::string& stem) -
     assertTrue(chunk != nullptr, "kex_prelude.beam records its inlinable functions");
     kex::ir::setInlinableFunctions([data = chunk->data] {
         kex::ir::ForeignFunctions foreign;
-        foreign["kex_prelude"] = kex::ir::decodeFunctions(data);
+        foreign.emplace("kex_prelude", kex::ir::FunctionTable(data));
         return foreign;
     });
     kex::Lexer lexer(source);

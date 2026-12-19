@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 3;
+constexpr int64_t kFormat = 4;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);
@@ -352,26 +352,77 @@ auto decodeFunction(const TermPtr& t) -> FunDef {
 
 } // namespace
 
-auto encodeFunctions(const std::vector<FunDef>& functions) -> std::vector<uint8_t> {
+// {kex_ir_table, Format, [{Name, Arity, <<function as ETF>>}]}
+auto encodeFunctionTable(const std::vector<FunDef>& functions) -> std::vector<uint8_t> {
     std::vector<TermPtr> out;
     for (const auto& f : functions) {
-        out.push_back(encodeFunction(f));
+        out.push_back(
+            Term::tuple(
+                {str(f.name), integer(f.arity), Term::binary(beam::encodeEtf(encodeFunction(f)))}));
     }
     return beam::encodeEtf(
-        Term::tuple({Term::atom("kex_ir"), integer(kFormat), Term::list(std::move(out))}));
+        Term::tuple({Term::atom("kex_ir_table"), integer(kFormat), Term::list(std::move(out))}));
 }
 
-auto decodeFunctions(const std::vector<uint8_t>& bytes) -> std::vector<FunDef> {
+FunctionTable::FunctionTable(const std::vector<uint8_t>& bytes) {
     const auto term = beam::decodeEtf(bytes);
     const auto& top = term->asTuple();
-    if (!at(top, 0)->isAtom("kex_ir") || at(top, 1)->asInt() != kFormat) {
+    if (!at(top, 0)->isAtom("kex_ir_table") || at(top, 1)->asInt() != kFormat) {
         throw std::runtime_error("IR: another format");
     }
-    std::vector<FunDef> functions;
-    for (const auto& f : at(top, 2)->asList()) {
-        functions.push_back(decodeFunction(f));
+    for (const auto& entry : at(top, 2)->asList()) {
+        const auto& e = entry->asTuple();
+        m_encoded.emplace(
+            Key{text(at(e, 0)), static_cast<int>(at(e, 1)->asInt())}, at(e, 2)->asBinary());
     }
-    return functions;
+}
+
+auto FunctionTable::find(const std::string& name, int arity) -> const FunDef* {
+    const Key key{name, arity};
+    if (const auto done = m_decoded.find(key); done != m_decoded.end()) {
+        return &done->second;
+    }
+    const auto encoded = m_encoded.find(key);
+    if (encoded == m_encoded.end()) {
+        return nullptr;
+    }
+    auto fn = decodeFunction(beam::decodeEtf(encoded->second));
+    m_encoded.erase(encoded);
+    return &m_decoded.emplace(key, std::move(fn)).first->second;
+}
+
+auto ForeignFunctionSource::set(std::function<ForeignFunctions()> load) -> void {
+    const std::lock_guard lock(m_mutex);
+    m_load = std::move(load);
+    m_loaded = false;
+    m_tables.clear();
+}
+
+auto ForeignFunctionSource::find(const std::string& module, const std::string& name, int arity)
+    -> const FunDef* {
+    const std::lock_guard lock(m_mutex);
+    if (!m_load) {
+        return nullptr;
+    }
+    if (!m_loaded) {
+        m_loaded = true;
+        try {
+            m_tables = m_load();
+        } catch (const std::exception&) {
+            m_tables.clear();
+        }
+    }
+    const auto table = m_tables.find(module);
+    if (table == m_tables.end()) {
+        return nullptr;
+    }
+    // A table that holds a function but cannot decode it is as good as one
+    // without it.
+    try {
+        return table->second.find(name, arity);
+    } catch (const std::exception&) {
+        return nullptr;
+    }
 }
 
 } // namespace kex::ir

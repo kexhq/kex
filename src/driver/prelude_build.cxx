@@ -65,7 +65,7 @@ auto preludeSemanticInterfaces() -> const kex::semantic::ImportedInterfaces& {
 struct PreludeBuildModule {
     kex::ir::EmitResult emitted;
     kex::beam::KexiChunk interface;
-    // The entry only: its functions a caller may copy (ir::encodeFunctions).
+    // The entry only: its functions a caller may copy (ir::specializableFunctions).
     std::vector<uint8_t> specializableIr;
     // The entry only: its functions a caller may inline (ir::inlinableFunctions).
     std::vector<uint8_t> inlinableIr;
@@ -213,16 +213,17 @@ auto compilePreludeCore(
         // The entry's functions a caller may copy with its block in place, as
         // lowered: written into kex_prelude.beam, and the companions below copy
         // from this build's, not from the runtime being replaced.
-        specializableIr = kex::ir::encodeFunctions(kex::ir::specializableFunctions(modules[0]));
+        specializableIr = kex::ir::encodeFunctionTable(kex::ir::specializableFunctions(modules[0]));
         kex::ir::setForeignFunctions([entry = modules[0].name, bytes = specializableIr] {
             kex::ir::ForeignFunctions foreign;
-            foreign[entry] = kex::ir::decodeFunctions(bytes);
+            foreign.emplace(entry, kex::ir::FunctionTable(bytes));
             return foreign;
         });
-        const auto inlinableIr = kex::ir::encodeFunctions(kex::ir::inlinableFunctions(modules[0]));
+        const auto inlinableIr =
+            kex::ir::encodeFunctionTable(kex::ir::inlinableFunctions(modules[0]));
         kex::ir::setInlinableFunctions([entry = modules[0].name, bytes = inlinableIr] {
             kex::ir::ForeignFunctions foreign;
-            foreign[entry] = kex::ir::decodeFunctions(bytes);
+            foreign.emplace(entry, kex::ir::FunctionTable(bytes));
             return foreign;
         });
         auto pipeline = kex::ir::buildModulePipeline();
@@ -344,7 +345,7 @@ auto useStandardLibrarySpecializations() -> void {
         }
         const auto beam = kex::beam::readBeamFile(path);
         if (const auto* chunk = beam.findChunk(chunkId)) {
-            foreign[kex::names::kPreludeModule] = kex::ir::decodeFunctions(chunk->data);
+            foreign.emplace(kex::names::kPreludeModule, kex::ir::FunctionTable(chunk->data));
         }
         return foreign;
     };

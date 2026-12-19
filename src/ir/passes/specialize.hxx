@@ -22,6 +22,7 @@
 // The copy pins the caller to the standard library it was built with, which
 // is part of the toolchain fingerprint.
 #include "../ir.hxx"
+#include "../serialize.hxx"
 
 #include <functional>
 #include <map>
@@ -40,7 +41,6 @@ auto specializableFunctions(const Module& mod) -> std::vector<FunDef>;
 
 // Where those functions come from, by the module that defines them: read the
 // first time a call might use one.
-using ForeignFunctions = std::map<std::string, std::vector<FunDef>>;
 auto setForeignFunctions(std::function<ForeignFunctions()> load) -> void;
 
 } // namespace kex::ir
