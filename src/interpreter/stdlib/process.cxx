@@ -472,7 +472,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         }
         const int exitCode = WIFEXITED(status) ? WEXITSTATUS(status)
                                               : 128 + WTERMSIG(status);
-        return Value::ok(Value::record("ProcessResult", {
+        return Value::ok(Value::record("RunResult", {
             {"exitCode", Value::integer(exitCode)},
             {"stdout", Value::string(stdoutText)},
             {"stderr", Value::string(stderrText)},

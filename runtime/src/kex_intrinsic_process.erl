@@ -85,7 +85,7 @@ run_split(Shell, Executable, Arguments, Fifo, Timeout) ->
             kex_child_guard:release(Guard),
             Err = await_stderr(Reader, Fifo),
             file:delete(Fifo),
-            {'Ok', {'ProcessResult', Status, Out, Err}};
+            {'Ok', {'RunResult', Status, Out, Err}};
         timeout ->
             kill_runaway(Port, Reader, Fifo, Guard),
             {'Error', timeout_message(Timeout)}
@@ -295,7 +295,7 @@ run_merged(Executable, Arguments, Timeout) ->
     Result = case collect_port(Port, [], deadline(Timeout)) of
         {ok, {Status, Out}} ->
             kex_child_guard:release(Guard),
-            {'Ok', {'ProcessResult', Status, Out, <<>>}};
+            {'Ok', {'RunResult', Status, Out, <<>>}};
         timeout ->
             kill_runaway(Port, undefined, undefined, Guard),
             {'Error', timeout_message(Timeout)}

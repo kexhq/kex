@@ -89,7 +89,7 @@ rescue |error|
 end
 
 # The compiler ran and answered: its exit status 0.
-let answered?(outcome: Result<ProcessResult, String>) -> Bool do
+let answered?(outcome: Result<RunResult, String>) -> Bool do
   outcome.map { |result| result.exitCode == 0 }.or(false)
 end
 
@@ -377,7 +377,7 @@ end
 # One step of a case: what was run, and what it answered.
 record Step do
   name    : String
-  outcome : Result<ProcessResult, String>
+  outcome : Result<RunResult, String>
 end
 
 # The steps an input goes through: `--check`; codegen when the check passes;
@@ -496,7 +496,7 @@ let stepLines(steps: [Step]) -> [String] do
   steps.into { |step| ["${step.name}:", ...outcomeLines(step.outcome)] }
 end
 
-outcomeLines : Result<ProcessResult, String> -> [String]
+outcomeLines : Result<RunResult, String> -> [String]
 let outcomeLines(Ok(result)) do
   ["exit=${result.exitCode}", "stdout:", result.stdout, "stderr:", result.stderr]
 end

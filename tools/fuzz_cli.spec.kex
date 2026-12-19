@@ -19,12 +19,12 @@ foul writeStub(compiler: String, body: String) do
 end
 
 foul runFuzzer(kex: String, compiler: String, outDir: String, seed: String,
-  total: String, budget: String) -> ProcessResult do
+  total: String, budget: String) -> RunResult do
   let args = ["--run-walker", "--no-colors", "--", "tools/fuzz.kex",
     seed, total, compiler, outDir, budget]
   match System.run(kex, args, 90000) do
     Ok(result) => result
-    Error(problem) => ProcessResult { exitCode: -1, stdout: "", stderr: problem }
+    Error(problem) => RunResult { exitCode: -1, stdout: "", stderr: problem }
   end
 end
 
@@ -42,7 +42,7 @@ record Refused do
   budget : String
 end
 
-let transcript(result: ProcessResult) -> String = "exit=${result.exitCode}\n${result.stdout}${result.stderr}"
+let transcript(result: RunResult) -> String = "exit=${result.exitCode}\n${result.stdout}${result.stderr}"
 
 describe("fuzzer CLI") do
   let kex = ENV.get("KEX", "./build/kex")

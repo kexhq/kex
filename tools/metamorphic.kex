@@ -1393,14 +1393,14 @@ end
 
 # What one invocation answered: its result, or why it could not run. (The
 # long name: `or!` does not reach into a type alias.)
-type Outcome = Result<ProcessResult, String>
+type Outcome = Result<RunResult, String>
 
 # An outcome as the lines of a finding.
 outcomeLines : Outcome -> [String]
 let outcomeLines(Ok(value))    = processLines(value)
 let outcomeLines(Error(error)) = ["error=${error}"]
 
-let processLines(value: ProcessResult) -> [String] do
+let processLines(value: RunResult) -> [String] do
   ["exit=${value.exitCode}", "stdout:", value.stdout, "stderr:", value.stderr]
 end
 

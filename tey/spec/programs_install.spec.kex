@@ -16,7 +16,7 @@ describe("Tey program receipts integration") do
 
   # Runs `tey <arguments>` from `directory` through Tey.Cli, with the Tey home
   # pointed at the scratch directory.
-  let tey(directory: String, arguments: String) -> ProcessResult or! String do
+  let tey(directory: String, arguments: String) -> RunResult or! String do
     return System.run("sh", ["-c",
       "cd \"$1\" && TEY_HOME=\"$5\" TEY_CACHE=\"$5/cache\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\" -- ${arguments}",
       "tey-programs-spec", directory, compiler,
