@@ -103,6 +103,12 @@ struct Call {
     // leads into library code: a fault from there that names no place is
     // given this one (kex_intrinsic_fun:locate). "" for none.
     std::string faultSite;
+    // The record the checker proved the first argument is (a receiver typed
+    // `Server<X>`): its tag and tuple size, so the `simplify` pass can decide
+    // the callee's receiver test. Empty when not proven. Never serialized:
+    // it lives while a module is lowered and simplified.
+    std::string receiverRecord;
+    int receiverSize = 0;
 };
 
 // Apply a first-class function value (a Var holding a fun) to args.

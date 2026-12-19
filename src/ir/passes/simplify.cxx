@@ -820,6 +820,10 @@ private:
         // The record built under this name.
         const Construct* shape = nullptr;
         std::vector<std::pair<std::string, int>> shapeReads; // its variables' bindings
+        // The record the checker proved this is, its fields unknown
+        // (Call::receiverRecord).
+        std::string recordTag;
+        std::size_t recordSize = 0;
         int reads = 0;
     };
 
@@ -907,6 +911,13 @@ private:
             return nullptr;
         }
         const auto* b = current(v->name);
+        if (b && !b->shape && !b->recordTag.empty()) {
+            auto t = std::make_shared<Term>();
+            t->kind = Term::Kind::Tuple;
+            t->elements.resize(b->recordSize);
+            t->elements[0] = atomTerm(b->recordTag);
+            return t;
+        }
         if (!b || !b->shape) {
             return nullptr;
         }
@@ -1462,6 +1473,16 @@ private:
             return;
         }
         m_budget -= size;
+        // What the checker proved of the receiver holds wherever its
+        // variable does.
+        if (!call.receiverRecord.empty() && call.receiverSize > 0 && !call.args.empty()) {
+            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
+                if (auto* b = current(v->name); b && !b->shape) {
+                    b->recordTag = call.receiverRecord;
+                    b->recordSize = static_cast<std::size_t>(call.receiverSize);
+                }
+            }
+        }
         auto candidate = instantiate(*callee, call);
         m_inProgress.insert(key);
         ++m_depth;

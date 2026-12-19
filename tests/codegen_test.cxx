@@ -2293,7 +2293,9 @@ int main() {
         });
 
 #ifdef KEX_RUNTIME_BEAM_DIR
-        it("inlines the standard library: 30.second.wholeMilliseconds is 30000", []() {
+        // `source` lowered against the built standard library and simplified,
+        // with the functions its `kex_prelude.beam` records as inlinable.
+        const auto simplifiedWithPrelude = [](const std::string& source, const std::string& stem) {
             const auto beam =
                 kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
             const auto* chunk = beam.findChunk("KxIn");
@@ -2303,7 +2305,7 @@ int main() {
                 foreign["kex_prelude"] = kex::ir::decodeFunctions(data);
                 return foreign;
             });
-            kex::Lexer lexer("let waitMs -> Integer = 30.second.wholeMilliseconds\n");
+            kex::Lexer lexer(source);
             kex::Parser parser(lexer.tokenizeAll());
             auto program = parser.parseProgram();
             const auto& interfaces = kex::preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
@@ -2311,15 +2313,39 @@ int main() {
             assertTrue(analyzer.analyze(program), "fixture should pass semantic analysis");
             auto external = kex::preludeRegistry(KEX_RUNTIME_BEAM_DIR).buildExternalModules();
             const kex::hir::Program hir(program, analyzer);
-            auto module = kex::ir::lowerProgram(
-                program, "simplify_stdlib", {.externals = &external, .hir = &hir});
+            auto module =
+                kex::ir::lowerProgram(program, stem, {.externals = &external, .hir = &hir});
             kex::ir::simplifyModule(module);
             kex::ir::setInlinableFunctions({});
-            const auto body = bodyOf(emitted(std::move(module)).source, "waitMs");
-            assertTrue(contains(body, "30000"), "the span is folded: " + body);
-            assertTrue(
-                !contains(body, "call") && !contains(body, "apply"), "no call is left: " + body);
-        });
+            return emitted(std::move(module)).source;
+        };
+
+        it("inlines the standard library: 30.second.wholeMilliseconds is 30000",
+           [simplifiedWithPrelude]() {
+               const auto body = bodyOf(
+                   simplifiedWithPrelude(
+                       "let waitMs -> Integer = 30.second.wholeMilliseconds\n", "simplify_stdlib"),
+                   "waitMs");
+               assertTrue(contains(body, "30000"), "the span is folded: " + body);
+               assertTrue(
+                   !contains(body, "call") && !contains(body, "apply"), "no call is left: " + body);
+           });
+
+        it("decides a receiver test the checker proved: api.within(30.second)",
+           [simplifiedWithPrelude]() {
+               const auto out = simplifiedWithPrelude(
+                   "record Counter do\n"
+                   "  count : Integer = 0\n"
+                   "end\n"
+                   "serving Counter do\n"
+                   "  slot get -> Integer = @count\n"
+                   "end\n"
+                   "let patient(api: Server<Counter>) -> Server<Counter> = api.within(30.second)\n",
+                   "simplify_within");
+               const auto body = bodyOf(out, "patient", 1);
+               assertTrue(contains(body, "30000"), "the timeout is folded: " + body);
+               assertTrue(!contains(body, "within"), "no call of within is left: " + body);
+           });
 #endif
     });
 
