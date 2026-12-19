@@ -390,6 +390,34 @@ auto callsPrelude(const std::string& out, const std::string& name) -> bool {
 // Tests
 // ---------------------------------------------------------------------------
 
+#ifdef KEX_RUNTIME_BEAM_DIR
+// `source` checked against the built prelude, lowered, simplified with the
+// prelude's inlinable functions (its KxIn chunk) and emitted.
+auto simplifiedWithPrelude(const std::string& source, const std::string& stem) -> std::string {
+    const auto beam =
+        kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
+    const auto* chunk = beam.findChunk("KxIn");
+    assertTrue(chunk != nullptr, "kex_prelude.beam records its inlinable functions");
+    kex::ir::setInlinableFunctions([data = chunk->data] {
+        kex::ir::ForeignFunctions foreign;
+        foreign["kex_prelude"] = kex::ir::decodeFunctions(data);
+        return foreign;
+    });
+    kex::Lexer lexer(source);
+    kex::Parser parser(lexer.tokenizeAll());
+    auto program = parser.parseProgram();
+    const auto& interfaces = kex::preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
+    kex::semantic::Analyzer analyzer(&interfaces);
+    assertTrue(analyzer.analyze(program), "fixture should pass semantic analysis");
+    auto external = kex::preludeRegistry(KEX_RUNTIME_BEAM_DIR).buildExternalModules();
+    const kex::hir::Program hir(program, analyzer);
+    auto module = kex::ir::lowerProgram(program, stem, {.externals = &external, .hir = &hir});
+    kex::ir::simplifyModule(module);
+    kex::ir::setInlinableFunctions({});
+    return emitted(std::move(module)).source;
+}
+#endif
+
 int main() {
     describe("IR Core Erlang emitter — dispatcher routes", []() {
         // The per-type implementations a value of that type reaches through
@@ -2346,79 +2374,64 @@ int main() {
         });
 
 #ifdef KEX_RUNTIME_BEAM_DIR
-        // `source` lowered against the built standard library and simplified,
-        // with the functions its `kex_prelude.beam` records as inlinable.
-        const auto simplifiedWithPrelude = [](const std::string& source, const std::string& stem) {
-            const auto beam =
-                kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
-            const auto* chunk = beam.findChunk("KxIn");
-            assertTrue(chunk != nullptr, "kex_prelude.beam records its inlinable functions");
-            kex::ir::setInlinableFunctions([data = chunk->data] {
-                kex::ir::ForeignFunctions foreign;
-                foreign["kex_prelude"] = kex::ir::decodeFunctions(data);
-                return foreign;
-            });
-            kex::Lexer lexer(source);
-            kex::Parser parser(lexer.tokenizeAll());
-            auto program = parser.parseProgram();
-            const auto& interfaces = kex::preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
-            kex::semantic::Analyzer analyzer(&interfaces);
-            assertTrue(analyzer.analyze(program), "fixture should pass semantic analysis");
-            auto external = kex::preludeRegistry(KEX_RUNTIME_BEAM_DIR).buildExternalModules();
-            const kex::hir::Program hir(program, analyzer);
-            auto module =
-                kex::ir::lowerProgram(program, stem, {.externals = &external, .hir = &hir});
-            kex::ir::simplifyModule(module);
-            kex::ir::setInlinableFunctions({});
-            return emitted(std::move(module)).source;
-        };
+        it("inlines the standard library: 30.second.wholeMilliseconds is 30000", []() {
+            const auto body = bodyOf(
+                simplifiedWithPrelude(
+                    "let waitMs -> Integer = 30.second.wholeMilliseconds\n", "simplify_stdlib"),
+                "waitMs");
+            assertTrue(contains(body, "30000"), "the span is folded: " + body);
+            assertTrue(
+                !contains(body, "call") && !contains(body, "apply"), "no call is left: " + body);
+        });
 
-        it("inlines the standard library: 30.second.wholeMilliseconds is 30000",
-           [simplifiedWithPrelude]() {
-               const auto body = bodyOf(
-                   simplifiedWithPrelude(
-                       "let waitMs -> Integer = 30.second.wholeMilliseconds\n", "simplify_stdlib"),
-                   "waitMs");
-               assertTrue(contains(body, "30000"), "the span is folded: " + body);
-               assertTrue(
-                   !contains(body, "call") && !contains(body, "apply"), "no call is left: " + body);
-           });
+        it("decides a receiver test the checker proved: api.within(30.second)", []() {
+            const auto out = simplifiedWithPrelude(
+                "record Counter do\n"
+                "  count : Integer = 0\n"
+                "end\n"
+                "serving Counter do\n"
+                "  slot get -> Integer = @count\n"
+                "end\n"
+                "let patient(api: Server<Counter>) -> Server<Counter> = api.within(30.second)\n",
+                "simplify_within");
+            const auto body = bodyOf(out, "patient", 1);
+            assertTrue(contains(body, "30000"), "the timeout is folded: " + body);
+            assertTrue(!contains(body, "within"), "no call of within is left: " + body);
+        });
 
-        it("decides a receiver test the checker proved: api.within(30.second)",
-           [simplifiedWithPrelude]() {
-               const auto out = simplifiedWithPrelude(
-                   "record Counter do\n"
-                   "  count : Integer = 0\n"
-                   "end\n"
-                   "serving Counter do\n"
-                   "  slot get -> Integer = @count\n"
-                   "end\n"
-                   "let patient(api: Server<Counter>) -> Server<Counter> = api.within(30.second)\n",
-                   "simplify_within");
-               const auto body = bodyOf(out, "patient", 1);
-               assertTrue(contains(body, "30000"), "the timeout is folded: " + body);
-               assertTrue(!contains(body, "within"), "no call of within is left: " + body);
-           });
+        it("inlines even? and n.modulo(k) by a literal as rem arithmetic", []() {
+            const auto core = simplifiedWithPrelude(
+                "let pair?(n: Integer) -> Bool = n.even?\n"
+                "let lastDigit(n: Integer) -> Integer = n.modulo(10)\n"
+                "let byZero(n: Integer) -> Integer = n.modulo(0)\n",
+                "simplify_modulo");
+            for (const auto* name : {"pair?", "lastDigit"}) {
+                const auto body = bodyOf(core, name, 1);
+                assertTrue(
+                    contains(body, "'rem'"), std::string(name) + " is rem arithmetic: " + body);
+                assertTrue(
+                    !contains(body, "kex_prelude") && !contains(body, "kex_intrinsic_integer"),
+                    std::string(name) + " calls nothing: " + body);
+            }
+            assertTrue(
+                !contains(bodyOf(core, "byZero", 1), "'rem'"),
+                "a zero divisor keeps the call that reports it: " + bodyOf(core, "byZero", 1));
+        });
 
-        it("inlines even? and n.modulo(k) by a literal as rem arithmetic",
-           [simplifiedWithPrelude]() {
-               const auto core = simplifiedWithPrelude(
-                   "let pair?(n: Integer) -> Bool = n.even?\n"
-                   "let lastDigit(n: Integer) -> Integer = n.modulo(10)\n"
-                   "let byZero(n: Integer) -> Integer = n.modulo(0)\n",
-                   "simplify_modulo");
-               for (const auto* name : {"pair?", "lastDigit"}) {
-                   const auto body = bodyOf(core, name, 1);
-                   assertTrue(
-                       contains(body, "'rem'"), std::string(name) + " is rem arithmetic: " + body);
-                   assertTrue(
-                       !contains(body, "kex_prelude") && !contains(body, "kex_intrinsic_integer"),
-                       std::string(name) + " calls nothing: " + body);
-               }
-               assertTrue(
-                   !contains(bodyOf(core, "byZero", 1), "'rem'"),
-                   "a zero divisor keeps the call that reports it: " + bodyOf(core, "byZero", 1));
-           });
+        it("flips a list's front with one reverse onto the rest", []() {
+            const auto core = simplifiedWithPrelude(
+                "let flip(xs: [Integer], k: Integer) -> [Integer] =\n"
+                "  [...xs.take(k).reverse, ...xs.drop(k)]\n",
+                "simplify_flip");
+            const auto body = bodyOf(core, "flip", 2);
+            // take and drop call the list's own walk, not the prelude's
+            // dispatch, and the reversed front goes onto the rest.
+            assertTrue(callsRemote(core, "call 'kex_intrinsic_list':'take'(Xs, K)"), core);
+            assertTrue(callsRemote(core, "call 'kex_intrinsic_list':'drop'(Xs, K)"), core);
+            assertTrue(
+                contains(core, "call 'lists':'reverse'(") && !contains(body, "'append'"), core);
+            assertTrue(!contains(core, "'kex_prelude'"), core);
+        });
 #endif
     });
 
