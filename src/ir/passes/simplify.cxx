@@ -1465,6 +1465,26 @@ private:
         return out;
     }
 
+    // The remote call `e` ends in when everything before it, a chain of
+    // lets, cannot fail and the call's arguments are names and literals: a
+    // function that only forwards its call. Null for any other.
+    static auto forwardedCall(ExprPtr& e) -> Call* {
+        if (auto* let = std::get_if<Let>(&e->node)) {
+            return let->value && pure(*let->value) ? forwardedCall(let->body) : nullptr;
+        }
+        auto* call = std::get_if<Call>(&e->node);
+        if (!call || call->module.empty()) {
+            return nullptr;
+        }
+        for (const auto& a : call->args) {
+            if (!a ||
+                !(std::holds_alternative<Var>(a->node) || std::holds_alternative<Lit>(a->node))) {
+                return nullptr;
+            }
+        }
+        return call;
+    }
+
     auto tryInline(ExprPtr& e) -> void {
         const auto& call = std::get<Call>(e->node);
         if (m_depth >= kMaxDepth) {
@@ -1503,6 +1523,17 @@ private:
         --m_depth;
         m_inProgress.erase(key);
         if (pure(*candidate) && sizeOf(*candidate) <= kMaxInlinedSize) {
+            e = std::move(candidate);
+        } else if (auto* forwarded = forwardedCall(candidate)) {
+            // The prelude's `take/List` is `kex_intrinsic_list:take(this, n)`:
+            // calling that directly saves a call. A fault from library code
+            // names the call the program wrote, so the forwarded call takes
+            // that one's place; a function of the program's own keeps the
+            // place its call already names.
+            if (!call.module.empty()) {
+                forwarded->faultSite = call.faultSite;
+            }
+            forwarded->tail = call.tail;
             e = std::move(candidate);
         }
     }

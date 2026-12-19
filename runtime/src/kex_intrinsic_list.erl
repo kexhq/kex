@@ -82,9 +82,12 @@ flatten(L) -> lists:append(as_list(L)).
 %% whole list, and one pass for splitAt where take and drop are two. An N past
 %% the end is the whole list, and one below 1 is none of it, as the walker
 %% clamps.
+%% A list, as nearly every call hands them, goes straight to the walk.
+take(L, N) when is_list(L) -> take_n(L, N);
 take(L, N) -> take_n(as_list(L), N).
 take_n([X | Xs], N) when N > 0 -> [X | take_n(Xs, N - 1)];
 take_n(_, _) -> [].
+drop(L, N) when is_list(L) -> drop_n(L, N);
 drop(L, N) -> drop_n(as_list(L), N).
 drop_n([_ | Xs], N) when N > 0 -> drop_n(Xs, N - 1);
 drop_n(L, _) -> L.
