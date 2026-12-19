@@ -159,13 +159,24 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
             } else if constexpr (std::is_same_v<T, SizedIntType>) {
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, SizedFloatType>) {
-                return std::nullopt;
+                // Every float is a `Float`, whatever width it was written
+                // with: `make Float` methods are `name/Float`.
+                return TargetHead{kex::names::kFloatType};
             } else if constexpr (std::is_same_v<T, NamedType>) {
                 if (node.name.empty() || node.name == kex::names::kBlockType ||
                     node.name == kex::names::kOptionalType) {
                     return std::nullopt;
                 }
                 return TargetHead{node.name, true};
+            } else if constexpr (std::is_same_v<T, ConstrainedType>) {
+                // The numeric traits a `make` block can be written on:
+                // `make Number` methods are `name/Number`, `make Float`
+                // ones `name/Float`.
+                if (node.traitName == kex::names::kNumberTrait ||
+                    node.traitName == kex::names::kFloatType) {
+                    return TargetHead{node.traitName};
+                }
+                return std::nullopt;
             } else if constexpr (std::is_same_v<T, ListType>) {
                 return TargetHead{"List"};
             } else if constexpr (std::is_same_v<T, MapType>) {
@@ -187,7 +198,8 @@ auto receiverCoversHead(
             using T = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<T, PrimitiveType>) {
                 switch (node.kind) {
-                    case PrimitiveType::Integer: return head == kex::names::kIntegerType;
+                    case PrimitiveType::Integer:
+                        return head == kex::names::kIntegerType || head == kex::names::kNumberTrait;
                     case PrimitiveType::Char: return head == kex::names::kCharType;
                     case PrimitiveType::String: return head == kex::names::kStringType;
                     case PrimitiveType::Bool: return head == kex::names::kBoolType;
@@ -195,6 +207,10 @@ auto receiverCoversHead(
                     case PrimitiveType::Void: return false;
                 }
                 return false;
+            } else if constexpr (std::is_same_v<T, SizedIntType>) {
+                return head == kex::names::kIntegerType || head == kex::names::kNumberTrait;
+            } else if constexpr (std::is_same_v<T, SizedFloatType>) {
+                return head == kex::names::kFloatType || head == kex::names::kNumberTrait;
             } else if constexpr (std::is_same_v<T, NamedType>) {
                 return node.name == head || lastSegment(node.name) == lastSegment(head);
             } else if constexpr (std::is_same_v<T, ListType>) {

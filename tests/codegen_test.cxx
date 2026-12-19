@@ -2483,6 +2483,22 @@ int main() {
             const auto body = bodyOf(core, "none?", 1);
             assertTrue(contains(body, "case Xs of") && !contains(body, "'kex_prelude'"), body);
         });
+
+        it("calls a number's own method where the checker proved its type", []() {
+            const auto core = simplifiedWithPrelude(
+                "let none?(x: Float) -> Bool = x.zero?\n"
+                "let larger(a: Integer, b: Integer) -> Integer = a.max(b)\n"
+                "let bounded(a: Float) -> Float = a.clamp(0.0, 1.0)\n",
+                "simplify_numbers");
+            // Float's zero?, not the dispatcher every zero? shares.
+            assertTrue(!contains(bodyOf(core, "none?", 1), "'zero?'"), core);
+            // make Number's max and clamp, not Comparable's defaults through
+            // the dispatcher, and put in place: comparisons only.
+            const auto larger = bodyOf(core, "larger", 2);
+            assertTrue(contains(larger, "call 'erlang':'<'(A, B)"), larger);
+            const auto bounded = bodyOf(core, "bounded", 1);
+            assertTrue(!contains(bounded, "'kex_prelude'"), bounded);
+        });
 #endif
     });
 

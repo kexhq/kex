@@ -196,12 +196,17 @@ int main() {
             assertEqual(writtenTargetHead(Type::boolean())->spelling, std::string("Bool"));
             assertEqual(writtenTargetHead(Type::atom())->spelling, std::string("Atom"));
         });
-        it("rejects atom literals, unit, and sized numerics", []() {
+        it("rejects atom literals, unit, and sized integers", []() {
             assertFalse(writtenTargetHead(Type::atom("ok")).has_value());
             assertFalse(writtenTargetHead(Type::voidType()).has_value());
             assertFalse(writtenTargetHead(Type::int64()).has_value());
             assertFalse(writtenTargetHead(Type::uint8()).has_value());
-            assertFalse(writtenTargetHead(Type::float64()).has_value());
+        });
+        it("spells every float Float, whatever its width", []() {
+            // Float is no type of its own: a float is Float64 (or Float32),
+            // and `make Float` methods are `name/Float`.
+            assertEqual(writtenTargetHead(Type::float64())->spelling, std::string("Float"));
+            assertEqual(writtenTargetHead(Type::float32())->spelling, std::string("Float"));
         });
         it("spells nominals as written except Block and Optional", []() {
             const auto point = writtenTargetHead(Type::named("Point"));
