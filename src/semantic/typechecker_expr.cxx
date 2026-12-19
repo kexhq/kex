@@ -6074,8 +6074,48 @@ auto TypeChecker::declaredBindingType(
         // Accepted: what the value leaves open is the declared type's (HM):
         // `let xs: [Integer] = []` makes the empty list's element an Integer.
         unify(actual, declared, /*bindRight=*/false);
+        // `let alpha: Binary = BEAM.wxImage.getAlpha(image)`.
+        adoptForeignResult(value, declared);
     }
     return declared;
+}
+
+void TypeChecker::adoptForeignResult(const ast::Expr* value, const TypePtr& expected) {
+    if (!value || !expected) {
+        return;
+    }
+    const auto decided = m_decidedCalls.find(value);
+    if (decided == m_decidedCalls.end() || decided->second.kind != CallKind::Foreign) {
+        return;
+    }
+    const auto type = resolve(expected);
+    // `let planes: [Binary] = BEAM...`: only the value as a whole is
+    // converted, so a wrapped type inside it would hold the raw Erlang value
+    // and fail at its first use.
+    if (!foreignWrapperTag(type)) {
+        TypePtr nested;
+        anyType(type, [&](const TypePtr& t) {
+            if (foreignWrapperTag(t)) {
+                nested = t;
+                return true;
+            }
+            return false;
+        });
+        if (nested) {
+            if (m_nestedForeignReported.insert(value).second) {
+                error(
+                    diag::Code::ForeignResultNestsWrapped, value->location,
+                    {{"type", typeToString(type)}, {"wrapped", typeToString(nested)}});
+            }
+            return;
+        }
+    }
+    // Only a type the place settles: a generic parameter's or `This` says
+    // nothing about what the Erlang value is.
+    if (containsOpenType(type) || isThisPlaceholder(type)) {
+        return;
+    }
+    m_typeMap[value] = type;
 }
 
 // The type a standalone `name : T` declaration gives a top-level constant,
@@ -11123,6 +11163,8 @@ auto TypeChecker::checkCallCore(
                 // The selected overload's parameter is final: a Float one takes
                 // an integer literal as a float.
                 noteFloatLiteral(*argExprs[i], applyGenerics(resolve(matched.params[i])));
+                // `rgbaPixels(BEAM.wxImage.getData(image), alpha)`.
+                adoptForeignResult(argExprs[i], applyGenerics(resolve(matched.params[i])));
             }
         }
         // A capture passed where a foul function is expected (a route's

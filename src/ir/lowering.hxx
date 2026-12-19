@@ -529,6 +529,9 @@ struct Lowering {
     auto serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const -> bool;
     auto lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr;
     auto lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr;
+    // A foreign call's result (`call`, the lowered `n`) in the Kex
+    // representation of the type the checker gave `site`.
+    auto wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr;
     auto lowerConversion(const ast::MethodCall& n, const std::string& target) -> ExprPtr;
     // `x.is?(T)`: x against each of `tested` (comma-separated), as a type
     // pattern tests it.

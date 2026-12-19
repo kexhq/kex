@@ -617,6 +617,21 @@ auto containsOpenType(const TypePtr& type) -> bool {
         NullType::Unknown);
 }
 
+auto foreignWrapperTag(const TypePtr& type) -> std::optional<std::string> {
+    if (!type) {
+        return std::nullopt;
+    }
+    if (const auto* primitive = std::get_if<PrimitiveType>(&type->kind);
+        primitive && primitive->kind == PrimitiveType::Char) {
+        return kex::names::kCharType;
+    }
+    if (const auto* named = std::get_if<NamedType>(&type->kind);
+        named && named->name == kex::names::kBinaryType && named->typeArgs.empty()) {
+        return kex::names::kBinaryType;
+    }
+    return std::nullopt;
+}
+
 // TupleType{} (empty tuple, from parsing `()` in a type annotation) and
 // PrimitiveType{Void} (from Type::voidType() in compiled signatures) represents
 // the same concept. Normalize both representations before comparing.

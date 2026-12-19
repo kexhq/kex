@@ -922,14 +922,34 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     }
     std::vector<Binding> binds;
     std::vector<ExprPtr> args;
+    const bool foreign = !names::isIntrinsicPath(path);
     for (const auto& a : n.args) {
-        args.push_back(atomize(a, binds));
+        auto arg = atomize(a, binds);
+        // Erlang takes a `Binary` as the binary it holds, a `Char` as its
+        // code point: what an Erlang function means by one.
+        if (foreign && a && semantic::foreignWrapperTag(hir->typeOf(*a))) {
+            arg = atomize_ir(
+                callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), std::move(arg))), binds);
+        }
+        args.push_back(std::move(arg));
     }
     if (n.block) {
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
     return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
+}
+
+auto Lowering::wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr {
+    const auto tag = semantic::foreignWrapperTag(hir->typeOf(site));
+    if (!tag) {
+        return call;
+    }
+    std::vector<Binding> binds;
+    auto raw = atomize_ir(std::move(call), binds);
+    auto wrapped = std::make_unique<Expr>();
+    wrapped->node = Construct{*tag, one(std::move(raw))};
+    return wrapLets(binds, std::move(wrapped));
 }
 
 // `.as(T)`, as the checker decided it (`Conversion`, `target` its type):

@@ -1,0 +1,12 @@
+spec/error_foreign_result_nested_wrapped.kex:6:61: [KEXET-0581]: Error, this `BEAM.` call is expected to give `[Char]`, but a `Char` inside an Erlang value is not converted: only a whole result is. Give each `Char` a `BEAM.` call of its own whose result is declared `Char`, such as `let first: Char = BEAM.lists.nth(1, items)`
+  |
+6 | let letters(atom: Atom) -> [Char] = BEAM.erlang.atom_to_list(atom)
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_foreign_result_nested_wrapped.kex:9:46: [KEXET-0581]: Error, this `BEAM.` call is expected to give `[Binary]`, but a `Binary` inside an Erlang value is not converted: only a whole result is. Give each `Binary` a `BEAM.` call of its own whose result is declared `Binary`, such as `let first: Binary = BEAM.lists.nth(1, items)`
+  |
+9 |   let planes: [Binary] = BEAM.lists.duplicate(2, BEAM.erlang.list_to_binary([1]))
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_foreign_result_nested_wrapped.kex:10:44: [KEXET-0581]: Error, this `BEAM.` call is expected to give `[Binary]`, but a `Binary` inside an Erlang value is not converted: only a whole result is. Give each `Binary` a `BEAM.` call of its own whose result is declared `Binary`, such as `let first: Binary = BEAM.lists.nth(1, items)`
+   |
+10 |   IO.printLine(firstOf(BEAM.lists.duplicate(2, BEAM.erlang.list_to_binary([1]))).to(String))
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

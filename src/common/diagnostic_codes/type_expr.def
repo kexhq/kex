@@ -27,6 +27,7 @@ KEX_DIAGNOSTIC(ModuleHasNoFunction, "KEXET-0423", "`{module}` has no function `{
 KEX_DIAGNOSTIC(ModuleHasNoFunctionDidYouMean, "KEXET-0424", "`{module}` has no function `{name}`, did you mean `{hint}`?")
 KEX_DIAGNOSTIC(BangOnImmutable, "KEXET-0425", "cannot use '!' on immutable binding: {name}")
 KEX_DIAGNOSTIC(PrivateNameAccess, "KEXET-0426", "cannot access private name `{name}` from {module}")
+KEX_DIAGNOSTIC(ForeignResultNestsWrapped, "KEXET-0581", "this `BEAM.` call is expected to give `{type}`, but a `{wrapped}` inside an Erlang value is not converted: only a whole result is. Give each `{wrapped}` a `BEAM.` call of its own whose result is declared `{wrapped}`, such as `let first: {wrapped} = BEAM.lists.nth(1, items)`")
 KEX_DIAGNOSTIC(RetiredInteropRoot, "KEXET-0427", "`{root}.` interop is now `BEAM.`, followed by the module's real name: write `BEAM.lists.reverse(xs)`, `BEAM.erlang.node()`")
 KEX_DIAGNOSTIC(RetiredElixirInterop, "KEXET-0428", "`{root}.` interop is now `BEAM.`, followed by the module's real name: write `BEAM.lists.reverse(xs)`, `BEAM.erlang.node()`, `BEAM.Elixir.Enum.map(xs, f)`")
 KEX_DIAGNOSTIC(OrWrappedFallbackOptional, "KEXET-0429", "`or` needs a fallback of type {type}, but got {got}. `or` is what leaves the optional; pass a plain default, keep the value as it is, or `match` on it")
