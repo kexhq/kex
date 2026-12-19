@@ -456,27 +456,6 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
     return nullptr;
 }
 
-auto intrinsicCall(Op op) -> const char* {
-    switch (op) {
-        case Op::Add: return "+";
-        case Op::Sub: return "-";
-        case Op::Mul: return "*";
-        case Op::Neg: return "-";
-        case Op::Eq: return "=:=";
-        case Op::Neq: return "=/=";
-        case Op::Lt: return "<";
-        case Op::Gt: return ">";
-        case Op::Lte: return "=<";
-        case Op::Gte: return ">=";
-        case Op::And: return "and";
-        case Op::Or: return "or";
-        case Op::Not: return "not";
-        case Op::Quot: return "div";
-        case Op::Mod: return "rem";
-        default: return nullptr;
-    }
-}
-
 // ---- What cannot fail -------------------------------------------------------
 
 // Erlang's functions that answer from their arguments and, on the values a
@@ -765,6 +744,8 @@ auto stripTailReturns(ExprPtr& e) -> void {
 
 constexpr std::size_t kMaxCalleeSize = 160;
 constexpr std::size_t kMaxInlinedSize = 40;
+// What folding a match on a match may copy of the outer one's arms, in all.
+constexpr std::size_t kMaxCopiedArms = 24;
 constexpr int kMaxDepth = 8;
 constexpr std::size_t kBudgetPerFunction = 20000;
 // A longer string literal is not copied into each place that reads it.
@@ -1129,6 +1110,10 @@ private:
         if (done.reads == 0 && pure(*let.value)) {
             auto body = std::move(let.body);
             e = std::move(body);
+            return;
+        }
+        if (comparedInArms(e)) {
+            simplify(e);
         }
     }
 
@@ -1517,6 +1502,395 @@ private:
             }
         }
         visitClauses(m.clauses);
+        if (m.subjects.size() == 1 && m.guards != GuardExpansion::Rescue) {
+            if (caseOfCase(e, m)) {
+                simplify(e);
+                return;
+            }
+        }
+        sameInEveryArm(e);
+        answersItsSubject(e);
+        decidedByInnerTest(e);
+    }
+
+    // `case A < B of true -> X; false -> case A > B of true -> Y; false -> X
+    // end end` (Comparable's `min` on numbers) is the inner match alone:
+    // where the outer test holds, the inner one fails and answers X anyway.
+    static auto decidedByInnerTest(ExprPtr& e) -> void {
+        auto* outer = std::get_if<Match>(&e->node);
+        if (!outer || outer->subjects.size() != 1 || outer->guards == GuardExpansion::Rescue) {
+            return;
+        }
+        auto* whenTrue = boolArm(*outer, true);
+        auto* whenFalse = boolArm(*outer, false);
+        if (!whenTrue || !whenFalse || outer->clauses.size() != 2) {
+            return;
+        }
+        auto* inner = std::get_if<Match>(&(*whenFalse)->node);
+        if (!inner || inner->subjects.size() != 1 || inner->clauses.size() != 2 ||
+            inner->guards == GuardExpansion::Rescue) {
+            return;
+        }
+        auto* innerFalse = boolArm(*inner, false);
+        if (!boolArm(*inner, true) || !innerFalse || !sameAtom(**whenTrue, **innerFalse)) {
+            return;
+        }
+        const auto first = comparedAs(*outer->subjects[0]);
+        const auto second = comparedAs(*inner->subjects[0]);
+        if (!first || !second || !exclusive(*first, *second)) {
+            return;
+        }
+        auto kept = std::move(*whenFalse);
+        e = std::move(kept);
+    }
+
+    // The body of the clause of `m` taking `value`, when the clause is the
+    // pattern `true` or `false` alone.
+    static auto boolArm(Match& m, bool value) -> ExprPtr* {
+        for (auto& clause : m.clauses) {
+            const auto* p = clause.patterns.size() == 1 ? clause.patterns[0].get() : nullptr;
+            if (p && p->kind == PatKind::Lit && p->litKind == LitKind::Bool &&
+                p->litBool == value && !(clause.guard && *clause.guard) && clause.body) {
+                return &clause.body;
+            }
+        }
+        return nullptr;
+    }
+
+    static auto sameAtom(const Expr& a, const Expr& b) -> bool {
+        const auto* va = std::get_if<Var>(&a.node);
+        const auto* vb = std::get_if<Var>(&b.node);
+        if (va || vb) {
+            return va && vb && va->name == vb->name;
+        }
+        const auto* la = std::get_if<Lit>(&a.node);
+        const auto* lb = std::get_if<Lit>(&b.node);
+        return la && lb && la->kind == lb->kind && la->text == lb->text &&
+               la->boolValue == lb->boolValue;
+    }
+
+    // A comparison of two names or literals.
+    struct Compared {
+        Op op;
+        const Expr* left;
+        const Expr* right;
+    };
+
+    static auto comparedAs(const Expr& e) -> std::optional<Compared> {
+        const auto op = comparisonOf(e);
+        if (!op) {
+            return std::nullopt;
+        }
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        const auto& args = in ? in->args : std::get<Call>(e.node).args;
+        for (const auto& arg : args) {
+            if (!std::holds_alternative<Var>(arg->node) &&
+                !std::holds_alternative<Lit>(arg->node)) {
+                return std::nullopt;
+            }
+        }
+        return Compared{*op, args[0].get(), args[1].get()};
+    }
+
+    // No two values make both comparisons true.
+    static auto exclusive(Compared a, const Compared& b) -> bool {
+        if (sameAtom(*a.left, *b.right) && sameAtom(*a.right, *b.left)) {
+            a.op = mirrored(a.op);
+        } else if (!sameAtom(*a.left, *b.left) || !sameAtom(*a.right, *b.right)) {
+            return false;
+        }
+        static const std::set<std::pair<Op, Op>> disjoint{
+            {Op::Lt, Op::Gt},  {Op::Lt, Op::Gte}, {Op::Lt, Op::Eq},  {Op::Gt, Op::Lt},
+            {Op::Gt, Op::Lte}, {Op::Gt, Op::Eq},  {Op::Eq, Op::Lt},  {Op::Eq, Op::Gt},
+            {Op::Eq, Op::Neq}, {Op::Neq, Op::Eq}, {Op::Lte, Op::Gt}, {Op::Gte, Op::Lt}};
+        return disjoint.contains({a.op, b.op});
+    }
+
+    // `case A < B of true -> true; false -> false end` is `A < B`; with the
+    // answers swapped, `not(A < B)`. Only for a subject that is a Bool.
+    static auto answersItsSubject(ExprPtr& e) -> void {
+        auto* m = std::get_if<Match>(&e->node);
+        if (!m || m->subjects.size() != 1 || m->clauses.size() != 2 ||
+            m->guards == GuardExpansion::Rescue || !comparison(*m->subjects[0])) {
+            return;
+        }
+        std::optional<bool> same;
+        for (const auto& clause : m->clauses) {
+            const auto& p = clause.patterns.empty() ? nullptr : clause.patterns[0].get();
+            const auto* body = clause.body ? std::get_if<Lit>(&clause.body->node) : nullptr;
+            if (!p || p->kind != PatKind::Lit || p->litKind != LitKind::Bool || !body ||
+                body->kind != LitKind::Bool || (clause.guard && *clause.guard)) {
+                return;
+            }
+            const bool each = p->litBool == body->boolValue;
+            if (same && *same != each) {
+                return;
+            }
+            same = each;
+        }
+        if (m->clauses[0].patterns[0]->litBool == m->clauses[1].patterns[0]->litBool) {
+            return;
+        }
+        auto subject = std::move(m->subjects[0]);
+        // Erlang orders all terms, so `not (A < B)` is `A >= B`.
+        if (!*same) {
+            negate(*subject);
+        }
+        e = std::move(subject);
+    }
+
+    static auto negate(Expr& compared) -> void {
+        if (auto* in = std::get_if<Intrinsic>(&compared.node)) {
+            in->op = negated(in->op);
+            return;
+        }
+        auto& call = std::get<Call>(compared.node);
+        call.name = intrinsicCall(negated(*comparisonOp(call.name)));
+    }
+
+    // The comparison `e` is, an op or the Erlang operator's call: its
+    // answer is always a Bool.
+    static auto comparisonOf(const Expr& e) -> std::optional<Op> {
+        if (const auto* in = std::get_if<Intrinsic>(&e.node)) {
+            return isComparison(in->op) ? std::optional{in->op} : std::nullopt;
+        }
+        const auto* call = std::get_if<Call>(&e.node);
+        if (!call || call->module != names::kErlangBifModule || call->args.size() != 2) {
+            return std::nullopt;
+        }
+        return comparisonOp(call->name);
+    }
+
+    static auto comparison(const Expr& e) -> bool {
+        return comparisonOf(e).has_value();
+    }
+
+    // ---- A match on a match ----
+    //
+    // Comparable's `max` on numbers, `compare` put in place, is
+    //   case (case A < B of true -> 'Less'; false -> case A > B of ... end)
+    //        =:= 'Less' of true -> B; false -> A end
+    // which these reduce to `case A < B of true -> B; false -> A end`.
+
+    // Each value `e` can answer, if every one is a literal (or, with
+    // `comparisons`, a comparison): `e` itself, or the arms of a match whose
+    // arms are such (a raising fallback aside).
+    static auto literalLeaves(ExprPtr& e, std::vector<ExprPtr*>& leaves, bool comparisons = false)
+        -> bool {
+        const auto* tag = std::get_if<Construct>(&e->node);
+        if (std::holds_alternative<Lit>(e->node) || (tag && tag->args.empty()) ||
+            (comparisons && comparison(*e))) {
+            leaves.push_back(&e);
+            return true;
+        }
+        auto* m = std::get_if<Match>(&e->node);
+        if (!m || m->guards == GuardExpansion::Rescue) {
+            return false;
+        }
+        const auto reachable = reachableClauses(*m);
+        if (reachable == 0) {
+            return false;
+        }
+        for (std::size_t i = 0; i < reachable; ++i) {
+            auto& clause = m->clauses[i];
+            if ((clause.guard && *clause.guard) || !clause.body ||
+                !literalLeaves(clause.body, leaves, comparisons)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The atom an expression is, if it is one: `'Less'` or `Less`.
+    static auto atomOf(const Expr& e) -> std::optional<std::string> {
+        if (const auto* l = std::get_if<Lit>(&e.node); l && l->kind == LitKind::Atom) {
+            return l->text;
+        }
+        if (const auto* c = std::get_if<Construct>(&e.node); c && c->args.empty()) {
+            return c->tag;
+        }
+        return std::nullopt;
+    }
+
+    // `let x = <atom-armed match> in x == A` (or `!=`): the match, each arm
+    // the comparison's answer.
+    static auto comparedInArms(ExprPtr& e) -> bool {
+        auto* let = std::get_if<Let>(&e->node);
+        if (!let || !let->value || !let->body) {
+            return false;
+        }
+        const auto op = comparisonOf(*let->body);
+        if (op != Op::Eq && op != Op::Neq) {
+            return false;
+        }
+        const bool equal = op == Op::Eq;
+        const auto* in = std::get_if<Intrinsic>(&let->body->node);
+        const auto* operands = in ? &in->args : &std::get<Call>(let->body->node).args;
+        if (operands->size() != 2) {
+            return false;
+        }
+        const auto* v = std::get_if<Var>(&(*operands)[0]->node);
+        const auto wanted = atomOf(*(*operands)[1]);
+        if (!v || !wanted || v->name != let->name) {
+            return false;
+        }
+        std::vector<ExprPtr*> leaves;
+        if (!std::holds_alternative<Match>(let->value->node) ||
+            !literalLeaves(let->value, leaves)) {
+            return false;
+        }
+        std::vector<std::string> atoms;
+        for (auto* leaf : leaves) {
+            auto atom = atomOf(**leaf);
+            if (!atom) {
+                return false;
+            }
+            atoms.push_back(std::move(*atom));
+        }
+        for (std::size_t i = 0; i < leaves.size(); ++i) {
+            *leaves[i] = litBool((atoms[i] == *wanted) == equal);
+        }
+        e = std::move(let->value);
+        return true;
+    }
+
+    // `case <literal-armed match> of ... end`: each arm of the inner match
+    // answers the outer clause its literal takes, where those are small. A
+    // comparison arm takes the whole outer match, when that tells true from
+    // false and nothing else.
+    auto caseOfCase(ExprPtr& e, Match& outer) -> bool {
+        auto& subject = outer.subjects[0];
+        bool onBool = reachableClauses(outer) == outer.clauses.size();
+        for (const auto& clause : outer.clauses) {
+            const auto* p = clause.patterns.empty() ? nullptr : clause.patterns[0].get();
+            onBool = onBool && p && p->kind == PatKind::Lit && p->litKind == LitKind::Bool &&
+                     !(clause.guard && *clause.guard);
+        }
+        std::vector<ExprPtr*> leaves;
+        if (!std::holds_alternative<Match>(subject->node) ||
+            !literalLeaves(subject, leaves, onBool)) {
+            return false;
+        }
+        // Every answer is built before any arm changes: one that does not
+        // fit leaves the match as it was.
+        std::vector<ExprPtr> answers;
+        std::size_t copied = 0;
+        for (auto* leaf : leaves) {
+            auto answer = comparison(**leaf) ? outerOn(**leaf, outer) : outerAnswer(**leaf, outer);
+            if (!answer) {
+                return false;
+            }
+            copied += sizeOf(*answer);
+            if (copied > kMaxCopiedArms) {
+                return false;
+            }
+            answers.push_back(std::move(answer));
+        }
+        for (std::size_t i = 0; i < leaves.size(); ++i) {
+            *leaves[i] = std::move(answers[i]);
+        }
+        e = std::move(subject);
+        return true;
+    }
+
+    // The outer clause a literal takes, its names bound to it. Null when
+    // that is not known.
+    auto outerAnswer(const Expr& literal, const Match& outer) -> ExprPtr {
+        for (const auto& clause : outer.clauses) {
+            if (clause.guard && *clause.guard) {
+                return nullptr;
+            }
+            Bindings bindings;
+            const auto taken = matches(*clause.patterns[0], literal, bindings);
+            if (taken == Tri::Unknown) {
+                return nullptr;
+            }
+            if (taken == Tri::No) {
+                continue;
+            }
+            auto answer = cloneExpr(*clause.body);
+            for (auto it = bindings.rbegin(); it != bindings.rend(); ++it) {
+                answer = exprOf(Let{it->first, std::move(it->second), std::move(answer)});
+            }
+            return answer;
+        }
+        return nullptr;
+    }
+
+    // The outer match, on `subject` instead.
+    static auto outerOn(const Expr& subject, const Match& outer) -> ExprPtr {
+        Match copy;
+        copy.subjects.push_back(cloneExpr(subject));
+        for (const auto& clause : outer.clauses) {
+            MatchClause each;
+            each.patterns.push_back(clonePattern(*clause.patterns[0]));
+            each.body = cloneExpr(*clause.body);
+            copy.clauses.push_back(std::move(each));
+        }
+        copy.guards = outer.guards;
+        copy.unmatchedAt = outer.unmatchedAt;
+        return exprOf(std::move(copy));
+    }
+
+    // A match whose arms that can run all answer the same name or literal,
+    // bound by none of its patterns, on a subject that cannot fail: that.
+    static auto sameInEveryArm(ExprPtr& e) -> void {
+        auto* m = std::get_if<Match>(&e->node);
+        if (!m || m->guards == GuardExpansion::Rescue) {
+            return;
+        }
+        const auto reachable = reachableClauses(*m);
+        if (reachable == 0) {
+            return;
+        }
+        for (const auto& s : m->subjects) {
+            if (!s || !pure(*s)) {
+                return;
+            }
+        }
+        const Expr* first = nullptr;
+        for (std::size_t i = 0; i < reachable; ++i) {
+            const auto& clause = m->clauses[i];
+            if ((clause.guard && *clause.guard) || !clause.body) {
+                return;
+            }
+            const auto& body = *clause.body;
+            const auto* v = std::get_if<Var>(&body.node);
+            const auto* l = std::get_if<Lit>(&body.node);
+            if (!v && !l) {
+                return;
+            }
+            for (const auto& p : clause.patterns) {
+                if (v && p && bindsName(*p, v->name)) {
+                    return;
+                }
+            }
+            if (!first) {
+                first = &body;
+                continue;
+            }
+            const auto* fv = std::get_if<Var>(&first->node);
+            const auto* fl = std::get_if<Lit>(&first->node);
+            const bool same = (v && fv && v->name == fv->name) ||
+                              (l && fl && l->kind == fl->kind && l->text == fl->text &&
+                               l->boolValue == fl->boolValue);
+            if (!same) {
+                return;
+            }
+        }
+        e = cloneExpr(*first);
+    }
+
+    static auto bindsName(const Pattern& p, const std::string& name) -> bool {
+        if (p.alias == name || (p.kind == PatKind::Var && p.name == name)) {
+            return true;
+        }
+        for (const auto& a : p.args) {
+            if (a && bindsName(*a, name)) {
+                return true;
+            }
+        }
+        return p.rest && bindsName(*p.rest, name);
     }
 
     // ---- Inlining ----

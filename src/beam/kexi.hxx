@@ -141,6 +141,10 @@ struct KexiReceiverFunction {
     // emitted module (recordImplementations), never re-derived. "" when the
     // function is reached only through its dispatcher.
     std::string implementation;
+    // A trait's default: the per-type copies of it the dispatcher routes
+    // to (`max/Number`), one for each implementor in the module that did not
+    // write its own. Read from the emitted module, as `implementation` is.
+    std::vector<std::string> defaultImplementations;
     // The capabilities calling it needs, as KexiExport::requiredCapabilities.
     std::vector<std::string> requiredCapabilities;
     // As KexiExport::reachedIntrinsics.

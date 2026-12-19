@@ -724,6 +724,16 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
         resolved && !resolved->staticReceiverHead.empty()) {
         return lowerMethodCallImpl(n);
     }
+    // So is a `This` in a trait's default copied into `make T`, where T has
+    // no such field (implementorTraitCall).
+    if (const auto& slots = fieldAccessors.at(n.method);
+        std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
+            return slot.record == currentMakeType;
+        })) {
+        if (auto call = implementorTraitCall(n)) {
+            return call;
+        }
+    }
 
     auto receiver = lower(n.receiver);
     const auto name = fresh("FieldReceiver");

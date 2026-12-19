@@ -866,12 +866,14 @@ struct Emitter {
             case Op::Mod: return "call 'erlang':'rem'(" + a(0) + ", " + a(1) + ")";
             case Op::Pow: return "call 'kex_intrinsic_number':'pow'(" + a(0) + ", " + a(1) + ")";
             case Op::Neg: return "call 'erlang':'-'(" + a(0) + ")";
-            case Op::Eq: return "call 'erlang':'=:='(" + a(0) + ", " + a(1) + ")";
-            case Op::Neq: return "call 'erlang':'=/='(" + a(0) + ", " + a(1) + ")";
-            case Op::Lt: return "call 'erlang':'<'(" + a(0) + ", " + a(1) + ")";
-            case Op::Gt: return "call 'erlang':'>'(" + a(0) + ", " + a(1) + ")";
-            case Op::Lte: return "call 'erlang':'=<'(" + a(0) + ", " + a(1) + ")";
-            case Op::Gte: return "call 'erlang':'>='(" + a(0) + ", " + a(1) + ")";
+            case Op::Eq:
+            case Op::Neq:
+            case Op::Lt:
+            case Op::Gt:
+            case Op::Lte:
+            case Op::Gte:
+                return "call 'erlang':'" + std::string(intrinsicCall(in.op)) + "'(" + a(0) + ", " +
+                       a(1) + ")";
             case Op::Not: return "call 'erlang':'not'(" + a(0) + ")";
             case Op::Join: return emitJoin(in);
             case Op::And:

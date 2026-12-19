@@ -173,7 +173,8 @@ auto functionsEqual(const ImportedFunction& a, const ImportedFunction& b) -> boo
            a.isReceiverMethod == b.isReceiverMethod && a.visibleByReceiver == b.visibleByReceiver &&
            a.isConstructor == b.isConstructor && a.remoteSlot == b.remoteSlot &&
            a.constructorOwner == b.constructorOwner &&
-           a.implementationHead == b.implementationHead && a.foreignTarget == b.foreignTarget;
+           a.implementationHead == b.implementationHead && a.foreignTarget == b.foreignTarget &&
+           a.defaultHeads == b.defaultHeads;
 }
 
 auto fnVecEqual(const std::vector<ImportedFunction>& a, const std::vector<ImportedFunction>& b)
@@ -443,6 +444,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     fn.constructorOwner = "";
     fn.implementationHead = "String";
     fn.foreignTarget = true;
+    fn.defaultHeads = {"Number", "String"};
 
     ImportedFunction ctor = fn;
     ctor.sourceName = "Some";

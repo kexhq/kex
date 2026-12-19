@@ -1395,7 +1395,7 @@ void collectFromTraitDef(
     // Named `_`, which no signature can write: a default written with the
     // trait's own `T` (Enumerable's `find -> T?`) keeps it, where a receiver
     // named `T` took it over.
-    auto receiverType = kexiConstrained("_", identity);
+    auto receiverType = kexiConstrained(kex::names::kWildcard, identity);
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
     for (const auto& item : trait.body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
@@ -2093,8 +2093,34 @@ auto emittedImplementationOf(
 auto recordImplementations(
     KexiChunk& chunk, const std::function<bool(const std::string& function, int arity)>& routed)
     -> void {
+    // Every `make` target of the module, as the emitter names its copies.
+    std::set<std::string> owners;
+    for (const auto& receiverFunction : chunk.typeInterface.receiverFunctions) {
+        if (receiverFunction.moduleFunction || receiverFunction.typeOnly) {
+            continue;
+        }
+        if (const auto receiver = makeTargetName(receiverFunction.receiverType);
+            !receiver.empty()) {
+            owners.insert(receiver);
+            owners.insert(receiver.substr(receiver.rfind('.') + 1));
+        }
+    }
     for (auto& receiverFunction : chunk.typeInterface.receiverFunctions) {
         receiverFunction.implementation = emittedImplementationOf(receiverFunction, routed);
+        // A trait's default (collectFromTraitDef's receiver `_`): the copies
+        // its implementors got, where the dispatcher sends their values.
+        receiverFunction.defaultImplementations.clear();
+        const auto* receiver = receiverFunction.receiverType.get();
+        if (receiverFunction.typeOnly || !receiver || receiver->kind != KexiType::Constrained ||
+            receiver->name != kex::names::kWildcard) {
+            continue;
+        }
+        for (const auto& owner : owners) {
+            const auto copy = receiverFunction.name + "/" + owner;
+            if (routed(copy, receiverFunction.beamArity)) {
+                receiverFunction.defaultImplementations.push_back(copy);
+            }
+        }
     }
 }
 
