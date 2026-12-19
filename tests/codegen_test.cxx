@@ -2335,8 +2335,15 @@ int main() {
                 "main do\n  IO.printLine(rootPlus(4.0) + root(9.0))\nend\n");
         };
         const auto body = [](const std::string& out, const std::string& name) {
-            const auto at = out.find("'" + name + "'/1 =");
-            return out.substr(at, out.find("\n'", at + 1) - at);
+            // Its definition, `'name'/N =`, not a call of it.
+            auto at = out.find("'" + name + "'/");
+            while (at != std::string::npos &&
+                   out.compare(
+                       out.find_first_not_of("0123456789", at + name.size() + 3), 2, " =") != 0) {
+                at = out.find("'" + name + "'/", at + 1);
+            }
+            return at == std::string::npos ? std::string()
+                                           : out.substr(at, out.find("\n'", at + 1) - at);
         };
         it("gives a used call a site line and no try", [=]() {
             const auto plus = body(emitted(), "rootPlus");
@@ -2346,6 +2353,13 @@ int main() {
         it("keeps the try on a call in tail position", [=]() {
             const auto tail = body(emitted(), "root");
             assertTrue(contains(tail, "apply '__kexLocated") && !contains(tail, "-| ["), tail);
+        });
+        it("gives the calls inside a spread site lines", [=]() {
+            const auto out = emit(
+                "let flip(xs: [Integer], k: Integer) -> [Integer] =\n"
+                "  [...xs.take(k).reverse, ...xs.drop(k)]\n"
+                "main do\n  IO.printLine(flip([1, 2, 3], 2))\nend\n");
+            assertTrue(!contains(body(out, "flip"), "__kexLocated"), body(out, "flip"));
         });
         it("exports the module's sites in line order", [=]() {
             const auto out = emitted();

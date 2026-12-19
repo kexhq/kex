@@ -179,6 +179,9 @@ auto collectConsumed(const ExprPtr& e, bool consumed, std::set<const void*>& out
                 if (consumed) {
                     out.insert(&n);
                 }
+                // Arguments are mostly atomic, but not always: a spread is
+                // `lists:append` over the lists' own lets.
+                forEachChild(*e, [&](const ExprPtr& child) { collectConsumed(child, true, out); });
             } else if constexpr (std::is_same_v<T, Let>) {
                 collectConsumed(n.value, consumed || !mayReturnVar(n.body, n.name), out);
                 collectConsumed(n.body, consumed, out);
