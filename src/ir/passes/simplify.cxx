@@ -1275,7 +1275,8 @@ private:
                     return Tri::Unknown;
                 }
                 if (p.kind == PatKind::List) {
-                    return Tri::No;
+                    // A String taken apart into its characters is a binary.
+                    return p.ofString ? Tri::Unknown : Tri::No;
                 }
                 return have->kind == Term::Kind::Tuple ? Tri::Unknown : Tri::No;
             }
