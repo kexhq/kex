@@ -361,7 +361,8 @@ capture(Fun) ->
             _ -> ok
         end
     catch
-        error:Reason when is_binary(Reason) -> {failed, Reason};
+        error:Reason:Trace when is_binary(Reason) ->
+            {failed, kex_intrinsic_fun:placed(Reason, Trace)};
         error:Reason when is_list(Reason) -> {failed, Reason};
         error:Reason -> {failed, lists:flatten(io_lib:format("~p", [Reason]))};
         throw:Reason -> {failed, lists:flatten(io_lib:format("~p", [Reason]))};
