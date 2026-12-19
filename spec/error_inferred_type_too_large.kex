@@ -1,0 +1,17 @@
+# kex: check-only
+# A type built by doubling is shared while inferred, and astronomically large
+# written out: `p5`'s would have 2^32 leaves, and every walk of it as a tree
+# (generalizing, resolving, printing) ran until killed (kexhq/kex#1243). The
+# checker measures it on the shared form and stops at the first that is too
+# large.
+
+let p0(x) = (x, x)
+let p1(x) = p0(p0(x))
+let p2(x) = p1(p1(x))
+let p3(x) = p2(p2(x))
+let p4(x) = p3(p3(x))
+let p5(x) = p4(p4(x))
+
+main do
+  IO.printLine(1)
+end

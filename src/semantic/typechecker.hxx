@@ -264,6 +264,11 @@ public:
     auto stringPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
         return m_stringPatterns;
     }
+    // Type patterns of a list, map or tuple that take every member of their
+    // subject's union with that form: tested at run time by the form alone.
+    auto formOnlyTypePatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+        return m_formOnlyTypePatterns;
+    }
     auto isTrait(const std::string& name) const -> bool {
         return m_traits.get(name) != nullptr;
     }
@@ -508,6 +513,11 @@ private:
     // expanded inline whenever X appears in a type annotation.
     auto registerTypeAliases(const ast::Program& program) -> void;
     auto registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void;
+    // Reports every alias whose expansion, followed from alias to alias,
+    // comes back around (`type Alpha = Beta`, `type Beta = Alpha`): it names
+    // no type, and a walk that expands it never ends (kexhq/kex#1234). Each
+    // such alias then stands for an unknown type.
+    auto reportAliasCycles(const ast::Program& program) -> void;
     auto typeDefToType(const ast::TypeDef& def) -> TypePtr;
     auto distinctBacking(const TypePtr& type) const -> TypePtr;
     // Two members of `type` (a union) the run time cannot tell apart: a
@@ -638,7 +648,8 @@ private:
     auto joinedReturns(
         const TypePtr& bodyType,
         const std::vector<ast::ExprPtr>& body,
-        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr;
+        const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns,
+        int firstOwnVar) const -> TypePtr;
     // The result a body with no declared result gets from its failing
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
     // a refusal. A function's (`isFunction`) refuses its `return`s and a mix
@@ -776,9 +787,16 @@ private:
     // a wildcard, its type for a type pattern, its record for a record pattern
     // that binds every field whole, none for a literal. nullopt when it is not
     // known (a constructor, a structural record, a list, a tuple). Shared by
-    // the coverage check and the narrowing of a later arm's variable.
-    auto unionMembersTaken(const ast::Pattern& pattern, const std::vector<std::string>& members)
-        -> std::optional<std::vector<bool>>;
+    // the coverage check and the narrowing of a later arm's variable. A type
+    // pattern takes a member of a union `subject` every value of which it
+    // admits.
+    // Records a type pattern whose run-time test is its form alone
+    // (formOnlyTypePatterns).
+    auto noteFormOnlyTypePattern(const ast::Pattern& pattern, const TypePtr& subject) -> void;
+    auto unionMembersTaken(
+        const ast::Pattern& pattern,
+        const std::vector<std::string>& members,
+        const TypePtr& subject) -> std::optional<std::vector<bool>>;
     auto checkUnionCoverage(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> bool;
     // A match on one type, no union, whose arms are type patterns: covered
@@ -1076,6 +1094,9 @@ private:
     auto commonCandidateResult(const std::string& name, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
     auto argMatchesParam(const TypePtr& argType, const TypePtr& paramType) const -> bool;
+    // The alias comparisons argMatchesParam has under way, so that a recursive
+    // alias meeting itself again matches rather than expands without end.
+    mutable std::vector<std::pair<TypePtr, TypePtr>> m_aliasMatchesInProgress;
     // Where a function passed for `expected` returns what it may not, once
     // the other arguments fixed that: the result wanted, then the one given.
     // The parameters a block or capture takes from the function the position it
@@ -1729,6 +1750,8 @@ private:
     std::vector<RecordKey> m_recordKeys;
     std::vector<TypeReference> m_typeReferences;
     std::unordered_set<const ast::Pattern*> m_stringPatterns;
+    // Type patterns whose run-time test is the form alone (unionMembersTaken).
+    std::unordered_set<const ast::Pattern*> m_formOnlyTypePatterns;
     // Make-block methods that carry a `:>` declaration. That declaration is
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.
@@ -1758,7 +1781,8 @@ private:
     // anything else goes through joinBranchType, so `[1, "a"]` is
     // `[Integer | String]`. No trait is ever picked as the joined type
     // (docs/typechecker-hm-plan.md, decision 3): a trait type is only written.
-    auto joinElementType(TypePtr joined, const TypePtr& next) -> TypePtr;
+    auto joinElementType(TypePtr joined, const TypePtr& next, int firstOwnVar = kEveryVarOwn)
+        -> TypePtr;
     // `a | b`, flattened and without duplicates.
     static auto unionOf(const TypePtr& a, const TypePtr& b) -> TypePtr;
     // The one join for conditional branches and list elements (§4.5 rule 3):
@@ -1766,7 +1790,17 @@ private:
     // other, sibling constructors join into their ADT, of two that fit the
     // wider one wins (whichever comes first), Void beside a value has no
     // value, and anything else joins into the union.
-    auto joinBranchType(const TypePtr& joined, const TypePtr& next) const -> TypePtr;
+    //
+    // `firstOwnVar` is the first inference variable made while checking what
+    // joins. Only those are holes the other side may fill. One made before
+    // is a parameter or binding still being inferred, a value of its own:
+    // it joins as a member, so `let pick(c, x) = c then x else "s"` is
+    // `A | String` and `[x, "s"]` an `[A | String]`, not a String
+    // (kexhq/kex#1236). Left out, every variable is a hole.
+    static constexpr int kEveryVarOwn = std::numeric_limits<int>::min();
+    auto
+    joinBranchType(const TypePtr& joined, const TypePtr& next, int firstOwnVar = kEveryVarOwn) const
+        -> TypePtr;
     // A conditional's or a match's branches: each branch's type, and where
     // its value comes from (for an error at that branch).
     struct Branch {
@@ -2365,9 +2399,14 @@ private:
     // chain of substitutions. Returns `t` unchanged for non-TypeVar types.
     auto resolve(TypePtr t) const -> TypePtr;
 
-    // Record that TypeVar `id` equals `concrete`.
-    // No-op if `id` already has a binding (first writer wins).
-    auto unifyVar(int id, TypePtr concrete) -> void;
+    // Whether inference variable `id` occurs anywhere in `type`, through the
+    // substitution: binding it there would make an infinite type.
+    auto occursIn(int id, const TypePtr& type) const -> bool;
+
+    // Record that TypeVar `id` equals `concrete`, and answer whether it now
+    // does. No-op if `id` already has a binding (first writer wins), and
+    // refused, answering false, when `id` occurs in `concrete`.
+    auto unifyVar(int id, TypePtr concrete) -> bool;
     // HM unification: binds inference variables so `a` and `b` are one type,
     // or binds nothing and answers false.
     // `bindRight`: whether variables in `b` may be bound too; at a call they
@@ -2396,6 +2435,17 @@ private:
     auto generalizeSignature(
         Signature& signature, int varMark, const TypePtr& body = nullptr, bool declared = false)
         -> void;
+    // The most parts an inferred signature may have written out as a tree
+    // (generalizeSignature, kexhq/kex#1243). Written types stay far below it;
+    // a type past it is one only repeated self-application builds.
+    static constexpr std::size_t kInferredTypeLimit = 100'000;
+    // Whether a signature was found too large: the expressions it made too
+    // large then need no message of their own.
+    bool m_reportedTypeTooLarge = false;
+    auto inferredTypeTooLarge(const Signature& signature) const -> bool;
+    auto
+    writtenTypeSize(const TypePtr& type, std::unordered_map<const Type*, std::size_t>& sizes) const
+        -> std::size_t;
     // The make target's own variables (the `D` of `make Qty<D>`: the free
     // variables of `receiver`) in a signature, as per-call generics: shared
     // across the block, the first call bound them for every other. Only

@@ -1,0 +1,33 @@
+# JSON's `null` is `JSON.Null`, not `None`, and a parsed document is a
+# `JSON.Value`, never an `Any`: a `match` on it names every case, and a
+# document's `null` is told from a field it leaves out.
+using JSON
+
+let describe(value: JSON.Value) -> String = match value do
+  text: String => "text ${text}"
+  number: Integer => "integer ${number}"
+  number: Float => "float ${number}"
+  flag: Bool => "bool ${flag}"
+  JSON.Null => "null"
+  items: [JSON.Value] => "array of ${items.count}"
+  fields: {String: JSON.Value} => "object of ${fields.count}"
+end
+
+main do
+  let document = JSON.parse("{\"name\": \"Ada\", \"nick\": null, \"tags\": [1, 2.5, true, null]}")
+  match document do
+    Ok(value) => do
+      IO.printLine(describe(value))
+      let fields = JSON.fields(value).or({})
+      IO.printLine(fields["nick"] == Just(JSON.Null))
+      IO.printLine(fields["missing"] == None)
+      JSON.items(fields["tags"].or(JSON.Null)).or([]).each { |item| IO.printLine(describe(item)) }
+    end
+    Error(error) => IO.printLine(error.message)
+  end
+  let written: JSON.Value = [1, JSON.Null, {"a": Null}]
+  IO.printLine(JSON.stringify(written))
+  IO.printLine(JSON.parse(JSON.stringify(written)) == Ok(written))
+  # An optional is still JSON's nullable when written.
+  IO.printLine(JSON.stringify([Just(1), None]))
+end

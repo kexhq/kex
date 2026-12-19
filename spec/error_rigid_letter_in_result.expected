@@ -1,0 +1,18 @@
+spec/error_rigid_letter_in_result.kex:5:27: [KEXET-0127]: Error, `listed` declared to return [A] but body returns [String]
+  |
+5 | let listed(x: X) -> [X] = ["s"]
+  |                     ---   ^^^^^ this has type [String]
+  |                     |
+  |                     expected because of this return type
+spec/error_rigid_letter_in_result.kex:6:26: [KEXET-0127]: Error, `mixed` declared to return [A] but body returns [A | String]
+  |
+6 | let mixed(x: X) -> [X] = [x, "str"]
+  |                    ---   ^^^^^^^^^^ this has type [T10 | String]
+  |                    |
+  |                    expected because of this return type
+spec/error_rigid_letter_in_result.kex:7:27: [KEXET-0127]: Error, `wrapped` declared to return A? but body returns String?
+  |
+7 | let wrapped(x: X) -> X? = Just("s")
+  |                      --   ^^^^^^^^^ this has type String?
+  |                      |
+  |                      expected because of this return type

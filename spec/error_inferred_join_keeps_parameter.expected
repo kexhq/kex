@@ -1,0 +1,31 @@
+spec/error_inferred_join_keeps_parameter.kex:18:39: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Integer | String
+
+shout : String -> String
+   |
+15 | let shout(s: String) -> String = s.upperCase
+   |              ------ expected because of this parameter
+  ...
+18 |   IO.printLine(shout(pair(42).first.or("")))
+   |                      ^^^^^^^^^^^^^^^^^^^^^ this has type Integer | String
+spec/error_inferred_join_keeps_parameter.kex:19:22: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Integer | String
+
+shout : String -> String
+   |
+15 | let shout(s: String) -> String = s.upperCase
+   |              ------ expected because of this parameter
+  ...
+19 |   IO.printLine(shout(pick(true, 42)))
+   |                      ^^^^^^^^^^^^^^ this has type Integer | String
+spec/error_inferred_join_keeps_parameter.kex:20:49: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Integer | String
+
+shout : String -> String
+   |
+15 | let shout(s: String) -> String = s.upperCase
+   |              ------ expected because of this parameter
+  ...
+20 |   IO.printLine(shout(labelled(1).get("value").or("")))
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type Integer | String
+spec/error_inferred_join_keeps_parameter.kex:21:28: [KEXET-0463]: Error, cannot add String and Integer
+   |
+21 |   IO.printLine(maybe(-1) + 1)
+   |                ^^^^^^^^^^^^^

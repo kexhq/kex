@@ -1,0 +1,22 @@
+# kex: check-only
+# Written result types are held to the rule spec/error_clause_results_disagree.kex
+# pins for inferred ones: clauses one call can reach answer one type. Two
+# `let f` taking the same arguments and returning different types checked
+# clean, and every call took the first (kexhq/kex#1241).
+
+let f(n: Integer) -> Integer = n
+let f(n: Integer) -> String = "s"
+
+let g(0) -> Integer = 0
+let g(n: Integer) -> String = "n"
+
+# Clauses taking different types are overloads, and answer what they like.
+let describe(n: Integer) -> String = "number"
+let describe(s: String) -> Integer = s.count
+
+main do
+  IO.inspect(f(1))
+  IO.inspect(g(1))
+  IO.inspect(describe(1))
+  IO.inspect(describe("ab"))
+end

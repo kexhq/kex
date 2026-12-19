@@ -114,6 +114,11 @@ record ServerOptions do
   # its own. A request declaring a longer +Content-Length+ gets
   # +413 Payload Too Large+ before any of its body is read.
   maximumBodyBytes : Integer = 10485760
+  # How long a request's head (its request line and headers) may take to
+  # arrive, from its first byte. A client past it gets +408 Request Timeout+,
+  # and its connection is closed: one sending a byte at a time would
+  # otherwise hold a handler for weeks, and enough of them every handler.
+  headerTimeout : Duration = 30.second
 end
 
 # How long one client request may take, and how large a response it accepts.

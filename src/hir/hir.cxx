@@ -63,6 +63,7 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_shownThrough(&analysis.shownThroughDistinct()),
       m_inheritedDefaults(&analysis.checker().inheritedDefaults()),
       m_stringPatterns(&analysis.checker().stringPatterns()),
+      m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
       m_successWrappers(&analysis.checker().successWrappers()) {
     // An imported target names the function; what else the checker decided
@@ -128,6 +129,7 @@ Program::Program(
     m_shownThrough = &m_owned->shownThroughDistinct;
     m_inheritedDefaults = &m_owned->inheritedDefaults;
     m_stringPatterns = &m_owned->stringPatterns;
+    m_formOnlyTypePatterns = &m_owned->formOnlyTypePatterns;
     m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
     m_successWrappers = &m_owned->successWrappers;
@@ -417,6 +419,10 @@ auto Program::destructuresString(const ast::Pattern& pattern) const -> bool {
     return m_stringPatterns->contains(&pattern);
 }
 
+auto Program::testsFormOnly(const ast::Pattern& pattern) const -> bool {
+    return m_formOnlyTypePatterns->contains(&pattern);
+}
+
 auto Program::typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer* {
     const auto found = m_typeOfAnswers->find(&call);
     return found == m_typeOfAnswers->end() ? nullptr : &found->second;
@@ -701,6 +707,9 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     for (const auto* pattern : *m_stringPatterns) {
         visit(pattern);
     }
+    for (const auto* pattern : *m_formOnlyTypePatterns) {
+        visit(pattern);
+    }
     if (m_analysis) {
         for (const auto& [pattern, _] : m_analysis->checker().typeSelectorPatterns()) {
             visit(pattern);
@@ -840,6 +849,15 @@ auto ProgramSet::destructuresString(const ast::Pattern& pattern) const -> bool {
         }
     }
     return m_base && m_base->destructuresString(pattern);
+}
+
+auto ProgramSet::testsFormOnly(const ast::Pattern& pattern) const -> bool {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if ((*program)->testsFormOnly(pattern)) {
+            return true;
+        }
+    }
+    return m_base && m_base->testsFormOnly(pattern);
 }
 
 auto ProgramSet::typeSelectorOf(const ast::Pattern& pattern) const -> std::string {
