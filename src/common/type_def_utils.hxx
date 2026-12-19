@@ -39,6 +39,29 @@ inline auto isTransparentTypeAlias(const ast::TypeDef& def) -> bool {
     return generic && generic->applied;
 }
 
+// A union of types rather than a sum type: a variant not shaped as a
+// constructor (`[Value]`, `{String: Value}`, `Web.Flat`) makes every bare
+// name in it a type too (`type Value = String | Integer | Null | [Value]`).
+// The checker reads it so; the tree-walker took each bare name for a
+// constructor of its own, and `Null` became a variant of `Value`.
+inline auto isTypeUnion(const ast::TypeDef& def) -> bool {
+    if (def.isDistinct || !def.variants || def.variants->size() < 2) {
+        return false;
+    }
+    return std::any_of(def.variants->begin(), def.variants->end(), [](const auto& variant) {
+        if (!variant) {
+            return false;
+        }
+        if (const auto* name = std::get_if<ast::TypeName>(&variant->kind)) {
+            return name->parts.size() != 1;
+        }
+        if (const auto* generic = std::get_if<ast::GenericType>(&variant->kind)) {
+            return generic->name.parts.size() != 1;
+        }
+        return true;
+    });
+}
+
 // What a non-generic alias stands for: a transparent alias's named type, a
 // structural right-hand side (`type Nick = String?`, `type Handler = Env ->
 // String`) no value carries as a tag, or the backing type of a distinct type

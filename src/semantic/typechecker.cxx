@@ -104,6 +104,7 @@ auto TypeChecker::check(
     m_recordKeys.clear();
     m_typeReferences.clear();
     m_stringPatterns.clear();
+    m_formOnlyTypePatterns.clear();
     m_successWrappers.clear();
     m_justArguments.clear();
     m_functionSignatures.clear();
@@ -3639,6 +3640,11 @@ auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
                             [](const auto& v) { return extractConstructorName(v).has_value(); })) {
                         return;
                     }
+                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
+                    // names itself, which is no type yet while the body is read, and inside
+                    // a module the name went on to whatever else it reached (the prelude's
+                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
+                    m_typeAliases[node->name] = Type::named(node->name);
                     m_typeAliases[node->name] = typeDefToType(*node);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     registerTypeAliasesInModule(*node);
@@ -3781,6 +3787,11 @@ auto TypeChecker::registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void
                             [](const auto& v) { return extractConstructorName(v).has_value(); })) {
                         return;
                     }
+                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
+                    // names itself, which is no type yet while the body is read, and inside
+                    // a module the name went on to whatever else it reached (the prelude's
+                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
+                    m_typeAliases[node->name] = Type::named(node->name);
                     m_typeAliases[node->name] = typeDefToType(*node);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     registerTypeAliasesInModule(*node);
@@ -5120,7 +5131,7 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
                 }
                 continue;
             }
-            if (const auto takes = unionMembersTaken(*pattern, members)) {
+            if (const auto takes = unionMembersTaken(*pattern, members, subject)) {
                 for (std::size_t i = 0; i < members.size(); ++i) {
                     taken[i] = taken[i] || (*takes)[i];
                 }
@@ -5190,8 +5201,46 @@ auto TypeChecker::unionMemberNames(const TypePtr& subject) -> std::vector<std::s
     return members;
 }
 
+auto TypeChecker::noteFormOnlyTypePattern(const ast::Pattern& pattern, const TypePtr& subject)
+    -> void {
+    // A list, map or tuple type pattern that takes every member of its
+    // subject's union with that form whole: a value of the subject with that
+    // form IS one, so the run time asks only the form. `items: [JSON.Value]`
+    // on a JSON.Value tested every element, all the way down.
+    const auto* typed = std::get_if<ast::TypePattern>(&pattern.kind);
+    if (!typed || !typed->type || !subject) {
+        return;
+    }
+    const auto shape = expandTypeAliases(resolve(subject));
+    const auto* union_ = std::get_if<UnionType>(&shape->kind);
+    if (!union_) {
+        return;
+    }
+    std::unordered_map<std::string, TypePtr> noGenerics;
+    const auto type = resolve(resolveTypeExpr(*typed->type, noGenerics));
+    if (!std::holds_alternative<ListType>(type->kind) &&
+        !std::holds_alternative<MapType>(type->kind) &&
+        !std::holds_alternative<TupleType>(type->kind)) {
+        return;
+    }
+    bool sameForm = false;
+    for (const auto& written : union_->members) {
+        const auto member = resolve(written);
+        if (member->kind.index() != type->kind.index()) {
+            continue;
+        }
+        if (!argMatchesParam(member, type)) {
+            return;
+        }
+        sameForm = true;
+    }
+    if (sameForm) {
+        m_formOnlyTypePatterns.insert(&pattern);
+    }
+}
+
 auto TypeChecker::unionMembersTaken(
-    const ast::Pattern& pattern, const std::vector<std::string>& members)
+    const ast::Pattern& pattern, const std::vector<std::string>& members, const TypePtr& subject)
     -> std::optional<std::vector<bool>> {
     std::vector<bool> taken(members.size(), false);
     const auto& kind = pattern.kind;
@@ -5219,6 +5268,18 @@ auto TypeChecker::unionMembersTaken(
     if (const auto* typed = std::get_if<ast::TypePattern>(&kind); typed && typed->type) {
         std::unordered_map<std::string, TypePtr> noGenerics;
         const auto type = resolve(resolveTypeExpr(*typed->type, noGenerics));
+        // A union's members by their types: a structural one through an alias
+        // (`[JSON.Value]` for the member `[Value]` of a recursive alias) is the
+        // same type spelled otherwise.
+        if (const auto shape = subject ? expandTypeAliases(resolve(subject)) : nullptr;
+            shape && std::holds_alternative<UnionType>(shape->kind)) {
+            const auto& union_ = std::get<UnionType>(shape->kind);
+            if (union_.members.size() == members.size()) {
+                for (std::size_t i = 0; i < members.size(); ++i) {
+                    taken[i] = argMatchesParam(resolve(union_.members[i]), type);
+                }
+            }
+        }
         const auto* named = std::get_if<NamedType>(&type->kind);
         take(named && named->typeArgs.empty() ? named->name : typeToString(type));
         return taken;
@@ -5258,7 +5319,7 @@ auto TypeChecker::checkUnionCoverage(
                 std::holds_alternative<ast::VarPattern>(kind)) {
                 return false;
             }
-            const auto taken = unionMembersTaken(*pattern, members);
+            const auto taken = unionMembersTaken(*pattern, members, subject);
             if (!taken) {
                 return false;
             }

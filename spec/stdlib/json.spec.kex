@@ -2,7 +2,7 @@ using JSON
 
 describe("JSON.parse") do
   it("parses every strict JSON value category into native Kex values") do
-    assert(JSON.parse("null") == Ok(None))
+    assert(JSON.parse("null") == Ok(JSON.Null))
     assert(JSON.parse("true") == Ok(true))
     assert(JSON.parse("false") == Ok(false))
     assert(JSON.parse("-12") == Ok(-12))
@@ -41,7 +41,7 @@ describe("JSON.parse") do
   it("accepts line and block comments only when enabled") do
     let options = { allowComments: true }
 
-    assert(JSON.parse("// heading\nnull", options: options) == Ok(None))
+    assert(JSON.parse("// heading\nnull", options: options) == Ok(JSON.Null))
     assert(
       JSON.parse(
         "{/* key */\"x\":1// value\n}",
@@ -127,11 +127,7 @@ describe("JSON.stringify") do
   end
 
   it("round-trips supported values") do
-    var array: [Any] = []
-    array.push!(1)
-    array.push!(2.5)
-    array.push!(true)
-    array.push!(None)
+    let array: [JSON.Value] = [1, 2.5, true, JSON.Null]
     let value = {
       "array": array,
       "text": "Kex"

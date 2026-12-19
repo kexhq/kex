@@ -293,8 +293,9 @@ auto lowerProgram(
             L.distinctTypes.insert(L.identityOf(scope, td.name));
         }
         // A distinct type is erased to its backing type: it has no
-        // constructors of its own to lay out.
-        if (td.isDistinct || kex::isTransparentTypeAlias(td)) {
+        // constructors of its own to lay out, nor has a union of types
+        // (kex::isTypeUnion), whose `Null` was laid out as a variant of `Value`.
+        if (td.isDistinct || kex::isTransparentTypeAlias(td) || kex::isTypeUnion(td)) {
             return;
         }
         auto& layout = L.adtLayouts[td.name];

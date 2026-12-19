@@ -1652,7 +1652,8 @@ auto Evaluator::execTypeDef(const ast::TypeDef& def, const std::string& moduleSc
         m_declaredAliases[def.name] = target;
     }
     if (def.variants) {
-        if (kex::isTransparentTypeAlias(def)) {
+        // A union of types declares no constructors (kex::isTypeUnion).
+        if (kex::isTransparentTypeAlias(def) || kex::isTypeUnion(def)) {
             return;
         }
         // A distinct type is erased to its backing type, as on the BEAM: no
@@ -7220,7 +7221,11 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 m_env->define(pat.name, value, isMutable);
                 return true;
             } else if constexpr (std::is_same_v<T, ast::TypePattern>) {
-                if (!pat.type || !valueHasType(value, *pat.type)) {
+                // One the checker proved takes every value of its form asks
+                // only the form (TypeChecker::formOnlyTypePatterns).
+                const bool formOnly = m_programs.testsFormOnly(pattern);
+                if (!pat.type || !(formOnly ? runtimeTypeMatches(value, *pat.type)
+                                            : valueHasType(value, *pat.type))) {
                     return false;
                 }
                 if (!pat.name.empty()) {

@@ -2485,8 +2485,27 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 // A qualified type named as a value (`App.Models.User`, the argument
                 // of `select(as: Type<T>)`) is a `Type<X>`, as a bare one is.
+                // A one-variant type named like its constructor (`type Null = |
+                // Null` in `module JSON`) is that constructor as a value, as
+                // `Null` under `using JSON` already was: `JSON.Null` gave the
+                // type, and `let v: JSON.Value = JSON.Null` was refused.
+                const auto exportsNullaryConstructor = [&](const std::string& module) {
+                    if (!m_importedInterfaces) {
+                        return false;
+                    }
+                    const auto found = m_importedInterfaces->modules.find(module);
+                    if (found == m_importedInterfaces->modules.end()) {
+                        return false;
+                    }
+                    const auto exports = found->second.exports.find(node.method);
+                    return exports != found->second.exports.end() &&
+                           std::ranges::any_of(exports->second, [](const ImportedFunction& f) {
+                               return f.isConstructor && f.signature.params.empty();
+                           });
+                };
                 if (writtenPath && node.args.empty() && node.namedArgs.empty() && !node.block &&
-                    !node.method.empty() && kex::startsUppercase(node.method)) {
+                    !node.method.empty() && kex::startsUppercase(node.method) &&
+                    !exportsNullaryConstructor(importedPath ? *importedPath : *writtenPath)) {
                     if (const auto full = *writtenPath + "." + node.method; namesType(full)) {
                         m_decidedCalls[&expr] = {CallKind::TypeReference, full};
                         return Type::named(
@@ -3568,12 +3587,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             const bool variable =
                                 std::holds_alternative<ast::VarPattern>(pat->kind);
                             bindPatternVars(*pat, variable ? leftOver() : subjectType);
+                            noteFormOnlyTypePattern(*pat, subjectType);
                         }
                     }
                     if (takenKnown && !(clause.guard && *clause.guard)) {
                         for (const auto& pat : clause.patterns) {
                             const auto armTakes =
-                                pat ? unionMembersTaken(*pat, memberNames) : std::nullopt;
+                                pat ? unionMembersTaken(*pat, memberNames, subjectType)
+                                    : std::nullopt;
                             if (!armTakes) {
                                 takenKnown = false;
                                 break;
@@ -6440,11 +6461,30 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         auto expanded = expandTypeAliases(type);
         return typesEqual(expanded, type) ? nullptr : expanded;
     };
-    if (const auto expanded = expandedAlias(paramType)) {
-        return argMatchesParam(argType, expanded);
-    }
-    if (const auto expanded = expandedAlias(argType)) {
-        return argMatchesParam(expanded, paramType);
+    // A recursive alias (`type Value = Integer | [Value]`) expands to itself
+    // again inside: comparing it with another value of it expanded both
+    // without end, and the checker died of the stack. A pair already being
+    // compared further up matches (coinductively, as recursive types do):
+    // anything that does not is refused by the comparison in progress.
+    const auto expandedParam = expandedAlias(paramType);
+    const auto expandedArg = expandedParam ? nullptr : expandedAlias(argType);
+    if (expandedParam || expandedArg) {
+        const bool inProgress =
+            std::ranges::any_of(m_aliasMatchesInProgress, [&](const auto& pair) {
+                return typesEqual(pair.first, argType) && typesEqual(pair.second, paramType);
+            });
+        if (inProgress) {
+            return true;
+        }
+        m_aliasMatchesInProgress.emplace_back(argType, paramType);
+        struct Pop {
+            std::vector<std::pair<TypePtr, TypePtr>>& pairs;
+            ~Pop() {
+                pairs.pop_back();
+            }
+        } pop{m_aliasMatchesInProgress};
+        return expandedParam ? argMatchesParam(argType, expandedParam)
+                             : argMatchesParam(expandedArg, paramType);
     }
     // A written `Any` is the top type (decision 7): passed on, it fits only a
     // parameter that takes any value (a variable, `Any`, a trait every value

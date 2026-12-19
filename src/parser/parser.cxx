@@ -737,7 +737,10 @@ auto Parser::parseTypeDef() -> std::unique_ptr<ast::TypeDef> {
                     return complete(std::move(funcType));
                 }
             } else {
-                variant = parseTypeExpr();
+                // One variant: the `|` after it is the declaration's own, so
+                // `[Value] | {String: Value}` is two members, not one union
+                // member that no match arm took whole.
+                variant = parseTypeFunction();
             }
 
             // Capitalized alias targets take the constructor-aware path above so
