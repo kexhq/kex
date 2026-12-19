@@ -109,6 +109,38 @@ auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
 }
 
 auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
+    auto lowered = lowerMethodCallBody(n);
+    if (lowered) {
+        noteProvenReceiver(n, *lowered);
+    }
+    return lowered;
+}
+
+auto Lowering::noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> void {
+    const auto* resolved = n.receiver ? hir->resolvedTargetOf(n) : nullptr;
+    if (!resolved || !resolved->passesReceiver) {
+        return;
+    }
+    const auto type = hir->typeOf(*n.receiver);
+    const auto* named = type ? std::get_if<semantic::NamedType>(&type->kind) : nullptr;
+    if (!named) {
+        return;
+    }
+    const auto record = records.find(named->name);
+    if (record == records.end() || conflictingRecordLayouts.count(named->name)) {
+        return;
+    }
+    Expr* at = &lowered;
+    while (auto* let = std::get_if<Let>(&at->node)) {
+        at = let->body.get();
+    }
+    if (auto* call = std::get_if<Call>(&at->node); call && !call->args.empty()) {
+        call->receiverRecord = named->name;
+        call->receiverSize = static_cast<int>(record->second.fields.size()) + 1;
+    }
+}
+
+auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
     // `X.module` and `info.supports?(:f)` (#857, #856): the compiler's own.
     // The receiver of `X.module` is a module path, no value.
     if (n.method == names::kModuleMember) {
