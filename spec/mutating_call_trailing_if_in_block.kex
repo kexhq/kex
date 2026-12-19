@@ -7,7 +7,6 @@ main do
   var xs: [Integer] = []
   [1, 2, 3].each do |n|
     xs.push!(n) if n > 1
-    ()
   end
   IO.printLine(xs)
 
