@@ -1,0 +1,4 @@
+{ label: "p", x: 1, y: 2 }
+{ b: 0, label: "p", x: 1, y: 2 }
+{ "label": 2, "x": 1 }
+{ label: "p", x: 1, y: 2 }

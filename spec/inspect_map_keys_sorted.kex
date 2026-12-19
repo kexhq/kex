@@ -1,0 +1,11 @@
+# A map's inspected text lists its keys in order on both backends: BEAM's map
+# keeps no order, and the walker's `inspected` and `IO.inspect` kept the
+# order written (found by `make fuzz-metamorphic`, deleting `Point` from
+# `Point { x: 1, y: 2, label: "p" }` in spec/inspect_literals.kex).
+main do
+  let point = { x: 1, y: 2, label: "p" }
+  IO.printLine(point.inspected)
+  IO.printLine(point.put(:b, 0).inspected)
+  IO.printLine({ "x": 1, "label": 2 }.inspected)
+  IO.printLine("${point}")
+end

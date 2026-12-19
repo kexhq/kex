@@ -1255,15 +1255,14 @@ auto Value::inspect(bool shown) const -> std::string {
                     if (node.entries.empty()) {
                         return "{}";
                     }
+                    // Keys come in order, as BEAM's map, which keeps none, has
+                    // to show them: inspected too, or `{ x: 1, label: "p" }.inspected`
+                    // kept the order written on the walker only.
                     auto entries = node.entries;
-                    // Shown, keys come in order, as BEAM's map, which keeps none,
-                    // has to show them.
-                    if (shown) {
-                        std::stable_sort(
-                            entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                                return a.first->toString() < b.first->toString();
-                            });
-                    }
+                    std::stable_sort(
+                        entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+                            return a.first->toString() < b.first->toString();
+                        });
                     std::string result = "{ ";
                     for (size_t i = 0; i < entries.size(); i++) {
                         if (i > 0) {
