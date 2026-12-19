@@ -1,16 +1,16 @@
-spec/error_reserved_prelude_constructor.kex:7:26: [KEXET-0576]: Error, `None` is a constructor of the prelude's `Optional`, which `T?`, `or!` and `.try` build and match, so `Answer` cannot declare one: rename it
+spec/error_reserved_prelude_constructor.kex:7:26: [KEXET-0580]: Error, `None` is a constructor of the prelude's `Optional`, which `T?`, `or!` and `.try` build and match, so `Answer` cannot declare one: rename it
   |
 7 | type Answer = Yes | No | None
   |                          ^^^^
-spec/error_reserved_prelude_constructor.kex:8:16: [KEXET-0576]: Error, `Ok` is a constructor of the prelude's `Result`, which `T?`, `or!` and `.try` build and match, so `Outcome` cannot declare one: rename it
+spec/error_reserved_prelude_constructor.kex:8:16: [KEXET-0580]: Error, `Ok` is a constructor of the prelude's `Result`, which `T?`, `or!` and `.try` build and match, so `Outcome` cannot declare one: rename it
   |
 8 | type Outcome = Ok(Integer) | Error(String)
   |                ^^^^^^^^^^^
-spec/error_reserved_prelude_constructor.kex:8:30: [KEXET-0576]: Error, `Error` is a constructor of the prelude's `Result`, which `T?`, `or!` and `.try` build and match, so `Outcome` cannot declare one: rename it
+spec/error_reserved_prelude_constructor.kex:8:30: [KEXET-0580]: Error, `Error` is a constructor of the prelude's `Result`, which `T?`, `or!` and `.try` build and match, so `Outcome` cannot declare one: rename it
   |
 8 | type Outcome = Ok(Integer) | Error(String)
   |                              ^^^^^^^^^^^^^
-spec/error_reserved_prelude_constructor.kex:11:16: [KEXET-0576]: Error, `Just` is a constructor of the prelude's `Optional`, which `T?`, `or!` and `.try` build and match, so `Maybe` cannot declare one: rename it
+spec/error_reserved_prelude_constructor.kex:11:16: [KEXET-0580]: Error, `Just` is a constructor of the prelude's `Optional`, which `T?`, `or!` and `.try` build and match, so `Maybe` cannot declare one: rename it
    |
 11 |   type Maybe = Just(Integer) | Nothing
    |                ^^^^^^^^^^^^^
