@@ -10011,7 +10011,8 @@ auto TypeChecker::declareVar(
     bool isVar,
     SourceLocation where,
     SourceLocation named,
-    std::optional<ConstantNumber> constant) -> void {
+    std::optional<ConstantNumber> constant,
+    bool calledBare) -> void {
     if (named.line == 0) {
         named = where;
     }
@@ -10026,7 +10027,8 @@ auto TypeChecker::declareVar(
         defineVar(name, std::move(type), first);
         return;
     }
-    defineVar(name, std::move(type), {isVar, false, named.line, named.column, constant});
+    defineVar(
+        name, std::move(type), {isVar, false, named.line, named.column, constant, calledBare});
     if (m_recordsNames) {
         m_bindingSites.emplace_back(name, named);
     }

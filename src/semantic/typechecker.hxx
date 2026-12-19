@@ -1309,7 +1309,8 @@ private:
         bool isVar,
         SourceLocation where,
         SourceLocation named = {},
-        std::optional<ConstantNumber> constant = std::nullopt) -> void;
+        std::optional<ConstantNumber> constant = std::nullopt,
+        bool calledBare = false) -> void;
     auto lookupVar(const std::string& name) const -> TypePtr;
     // How the nearest binding of `name` was made, or null.
     auto bindingOf(const std::string& name) const -> const TypeEnv::Binding*;

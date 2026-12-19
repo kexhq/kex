@@ -110,14 +110,15 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // referring to it unqualified must reach that, not the
                 // constructor fallback below (rodolfo docs/kex-issues.md #14,
                 // kexhq/kex#282).
+                //
+                // A function whose parameters all have defaults, named bare, is
+                // called with them: the `name()` the checker decided for it
+                // (kexhq/kex#1164). So is a local function with no parameters
+                // (kexhq/kex#1192), which is why this comes before the locals.
+                if (const auto* decided = hir->defaultedCallOf(*e)) {
+                    return lowerFunctionCall(*decided, std::get<ast::FunctionCall>(decided->kind));
+                }
                 if (!subst.count(n.name)) {
-                    // A function whose parameters all have defaults, named bare,
-                    // is called with them: the `name()` the checker decided for
-                    // it (kexhq/kex#1164).
-                    if (const auto* decided = hir->defaultedCallOf(*e)) {
-                        return lowerFunctionCall(
-                            *decided, std::get<ast::FunctionCall>(decided->kind));
-                    }
                     if (topLevelConstants.count(n.name) || zeroArgFns.count(n.name)) {
                         auto ex = std::make_unique<Expr>();
                         ex->node = prefixCall(n.name, {});

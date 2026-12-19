@@ -1,0 +1,23 @@
+# A local function with no parameters, named bare, is called, as a top-level
+# one is; `~name` is the function itself (kexhq/kex#1192).
+let twice(f: () -> Integer) -> Integer = f() * 2
+
+main do
+  let n -> Integer = 41
+  IO.printLine(n + 1)
+  IO.printLine(n.even?)
+  IO.printLine(twice(~n))
+
+  let r -> Result<String, String> = Ok("x")
+  IO.printLine(r.ok?)
+
+  let tick -> Integer do
+    IO.printLine("tick")
+    1
+  end
+  IO.printLine(tick + tick)
+
+  let shadowed -> Integer = 1
+  let total = shadowed + n
+  IO.printLine(total)
+end
