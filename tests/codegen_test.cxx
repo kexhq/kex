@@ -2143,7 +2143,7 @@ int main() {
     // reads it beside itself.
     describe("IR lowering — module info folding", []() {
         it("folds a function reaching no probed intrinsic to true", []() {
-            auto out = emit("main do\n  IO.printLine(Process.module.supports?(:exit))\nend\n");
+            auto out = emit("main do\n  IO.printLine(Process.module.supports?(:register))\nend\n");
             assertTrue(
                 !callsRemote(out, "'kex_intrinsic_module':'describe'"),
                 "the folded call must not build the module info");

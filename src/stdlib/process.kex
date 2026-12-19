@@ -496,8 +496,9 @@ make Server<X> do
   # @example Giving one call longer to answer
   #   api.within(30.second).rebuildIndex()
   within :> Duration -> Server<X>
-  let within(timeout: Duration) do
-    New { timeout: ((timeout.wholeNanoseconds + 999999) / 1000000).max(0) }
+  let within(timeout: Duration) -> Server<X> do
+    let milliseconds = (timeout.wholeNanoseconds + 999999) / 1000000
+    New { timeout: milliseconds.max(0) }
   end
 
   # Returns a handle on the same server with a call timeout of +milliseconds+,
@@ -555,8 +556,9 @@ make Server<X> do
   #     self.after(1.second).refill
   #   end
   after :> Duration -> Delayed<X>
-  let after(delay: Duration) do
-    Delayed { server: this, delay: ((delay.wholeNanoseconds + 999999) / 1000000).max(0) }
+  let after(delay: Duration) -> Delayed<X> do
+    let milliseconds = (delay.wholeNanoseconds + 999999) / 1000000
+    Delayed { server: this, delay: milliseconds.max(0) }
   end
 
   # Returns a view of the server that sends its +async slot+ messages after
