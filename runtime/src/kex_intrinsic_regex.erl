@@ -157,12 +157,7 @@ build_match(Subject, Names, Captures, Offset) ->
 %% only the characters in between. Matches come left to right, so a scan
 %% counts each byte once instead of from the start of the text for every match.
 advance(Subject, {Byte, Char}, To) ->
-    {To, Char + count_chars(binary:part(Subject, Byte, To - Byte), 0)}.
-
-%% Characters in valid UTF-8: the bytes that are not continuation bytes.
-count_chars(<<>>, N) -> N;
-count_chars(<<B, Rest/binary>>, N) when B band 16#C0 =:= 16#80 -> count_chars(Rest, N);
-count_chars(<<_, Rest/binary>>, N) -> count_chars(Rest, N + 1).
+    {To, Char + kex_intrinsic_string:count(binary:part(Subject, Byte, To - Byte))}.
 
 numbered_entries(_Subject, [], _Index, Acc) -> lists:reverse(Acc);
 numbered_entries(Subject, [{-1, _} | Rest], Index, Acc) ->
