@@ -4893,8 +4893,13 @@ auto TypeChecker::inferBinaryOp(
     // member that cannot take part is reported as itself ("cannot add String
     // and Integer"). It was accepted whole, and failed at run time
     // (kexhq/kex#1237). Comparison checks its members separately below.
+    // A member with no built-in operator, an Optional or a record, has only
+    // the one its own type declares, which the operator's own check (before
+    // this one) never sees inside a union: `Integer - (Integer? | Integer)`
+    // is refused as `1 - Just(2)` is. One a member's type declares leaves
+    // the result to the value.
     if (op == TokenType::Plus || op == TokenType::Minus || op == TokenType::Star ||
-        op == TokenType::Slash || op == TokenType::Percent) {
+        op == TokenType::Slash || op == TokenType::Percent || op == TokenType::Caret) {
         const auto* leftUnion = std::get_if<UnionType>(&lhs->kind);
         const auto* rightUnion = std::get_if<UnionType>(&rhs->kind);
         if ((leftUnion || rightUnion) && !containsOpenType(lhs) && !containsOpenType(rhs)) {
@@ -4902,9 +4907,29 @@ auto TypeChecker::inferBinaryOp(
                 const auto* members = std::get_if<UnionType>(&type->kind);
                 return members ? members->members : std::vector<TypePtr>{type};
             };
+            const auto symbol = std::string(tokenTypeName(op));
+            const auto declares = [&](const TypePtr& type) {
+                return !operatorOverloadsFor(type, symbol, importedCandidates(symbol, type))
+                            .empty() ||
+                       traitDeclaresOperator(type, symbol);
+            };
             TypePtr result;
+            bool declared = false;
             for (const auto& leftMember : membersOf(lhs)) {
                 for (const auto& rightMember : membersOf(rhs)) {
+                    if (lacksBuiltinOperator(leftMember, symbol) ||
+                        lacksBuiltinOperator(rightMember, symbol)) {
+                        if (declares(leftMember) || declares(rightMember)) {
+                            declared = true;
+                            continue;
+                        }
+                        error(
+                            diag::Code::OperatorNotDefined, loc,
+                            {{"operator", symbol},
+                             {"left", typeToString(leftMember)},
+                             {"right", typeToString(rightMember)}});
+                        return Type::unknown();
+                    }
                     const auto each = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
                     if (std::holds_alternative<UnknownType>(resolve(each)->kind)) {
                         return Type::unknown(); // reported for that pairing
@@ -4912,7 +4937,7 @@ auto TypeChecker::inferBinaryOp(
                     result = result ? unionOf(result, each) : each;
                 }
             }
-            return result;
+            return declared || !result ? Type::unknown() : result;
         }
     }
 
@@ -5100,69 +5125,6 @@ auto TypeChecker::inferBinaryOp(
                 default: return lhs;
             }
         }
-    }
-
-    // Arithmetic on a union is arithmetic on each of its members, as an
-    // ordered comparison is: an element of `["kex", 20]` added to an Integer
-    // fitted, as one of its members is an Integer, and the String failed on
-    // both backends (found by `make fuzz-metamorphic`). A member's refusal is
-    // the operation's, and the result is the union of the members' results.
-    if (const bool arithmetic = op == TokenType::Plus || op == TokenType::Minus ||
-                                op == TokenType::Star || op == TokenType::Slash ||
-                                op == TokenType::Percent || op == TokenType::Caret;
-        arithmetic && !containsOpenType(lhs) && !containsOpenType(rhs) &&
-        (std::holds_alternative<UnionType>(lhs->kind) ||
-         std::holds_alternative<UnionType>(rhs->kind))) {
-        const auto membersOf = [](const TypePtr& type) {
-            const auto* members = std::get_if<UnionType>(&type->kind);
-            return members ? members->members : std::vector<TypePtr>{type};
-        };
-        // A member with no built-in operator, an Optional or a record, has
-        // only the one its own type declares: `Integer - (Integer? | Integer)`
-        // is refused, as `1 - Just(2)` is. One a member's type declares leaves
-        // the result to the value.
-        const auto symbol = std::string(tokenTypeName(op));
-        const auto declares = [&](const TypePtr& type) {
-            return !operatorOverloadsFor(type, symbol, importedCandidates(symbol, type)).empty() ||
-                   traitDeclaresOperator(type, symbol);
-        };
-        TypePtr result;
-        bool declared = false;
-        for (const auto& leftMember : membersOf(lhs)) {
-            for (const auto& rightMember : membersOf(rhs)) {
-                if (lacksBuiltinOperator(leftMember, symbol) ||
-                    lacksBuiltinOperator(rightMember, symbol)) {
-                    if (declares(leftMember) || declares(rightMember)) {
-                        declared = true;
-                        continue;
-                    }
-                    error(
-                        diag::Code::OperatorNotDefined, loc,
-                        {{"operator", symbol},
-                         {"left", typeToString(leftMember)},
-                         {"right", typeToString(rightMember)}});
-                    return Type::unknown();
-                }
-                std::vector<Diagnostic> aside;
-                auto* reported = m_diagnostics;
-                m_diagnostics = &aside;
-                const auto member = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
-                m_diagnostics = reported;
-                const bool refused = std::ranges::any_of(aside, [](const Diagnostic& diagnostic) {
-                    return diagnostic.level == Diagnostic::Level::Error;
-                });
-                if (refused) {
-                    if (m_diagnostics) {
-                        for (auto& diagnostic : aside) {
-                            m_diagnostics->push_back(std::move(diagnostic));
-                        }
-                    }
-                    return Type::unknown();
-                }
-                result = result ? unionOf(result, member) : member;
-            }
-        }
-        return declared || !result ? Type::unknown() : result;
     }
 
     // A `Float` parameter is typed by the `Float` bound, not a concrete float.
