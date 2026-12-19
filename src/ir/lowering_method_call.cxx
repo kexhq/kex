@@ -201,6 +201,9 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
             }
             break;
         case hir::TargetKind::TraitMethod:
+            if (auto call = implementorTraitCall(n)) {
+                return call;
+            }
             if (auto call = lowerTraitDictionaryCall(n)) {
                 return call;
             }
@@ -226,6 +229,13 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
                                   ? checkedCallModule(n)
                                   : std::string{};
     if (const auto* resolved = hir->resolvedTargetOf(n)) {
+        // One of this unit's own methods on a `This` in a trait default
+        // (`this.max(low)` in Comparable's `clamp`): as a trait method's.
+        if (resolved->backendModule.empty()) {
+            if (auto call = implementorTraitCall(n)) {
+                return call;
+            }
+        }
         if (!resolved->localDispatchTypes.empty() &&
             resolved->localDispatchTypes.front().starts_with("Server<") &&
             (resolved->servingSlot ||
@@ -529,6 +539,48 @@ auto Lowering::lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeA
         }
     }
     return wrapLets(binds, structuredTypeLiteral(answer.type));
+}
+
+// In a trait's default copied into `make T` (inheritedDefaults), a method
+// of T called on a value of type `This` (`this.compare(other)` in
+// Comparable's `max`) is called on a T: T's own implementation, which the
+// dispatcher would reach at run time, called directly. The checker typed the
+// default once, for every implementor; the copy knows which one it is for,
+// and only then can a pass put it in place. Null for any other call.
+auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
+    if (currentMakeType.empty() || n.block || !n.namedArgs.empty()) {
+        return nullptr;
+    }
+    if (!semantic::isThisPlaceholder(hir->typeOf(*n.receiver))) {
+        return nullptr;
+    }
+    // T's own, in this unit: an extension compiled apart only answers for a
+    // type without one. Emitted as `method/T` where types share the name.
+    const auto arity = n.args.size() + 1;
+    const auto& owner = currentMakeType;
+    if (!ownsMethod(owner, n.method) || !takesPlainParameters(n.method, owner)) {
+        return nullptr;
+    }
+    const auto symbol = collidingImplementationName(n.method, owner, arity);
+    if (!symbol) {
+        return nullptr;
+    }
+    // A Number is an Integer or a Float first: where either has its own
+    // implementation, the dispatcher sends its values there.
+    if (owner == names::kNumberTrait) {
+        for (const auto& narrower : {names::kIntegerType, names::kFloatType}) {
+            if (ownsMethod(narrower, n.method)) {
+                return nullptr;
+            }
+        }
+    }
+    std::vector<Binding> binds;
+    std::vector<ExprPtr> args;
+    args.push_back(atomize_ir(lower(n.receiver), binds));
+    for (const auto& arg : n.args) {
+        args.push_back(atomize_ir(lower(arg), binds));
+    }
+    return wrapLets(binds, localCallExpr(*symbol, std::move(args)));
 }
 
 // A method of the trait a lexical parameter is typed by (`TraitMethod`):

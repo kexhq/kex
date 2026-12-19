@@ -541,6 +541,7 @@ struct Lowering {
     auto spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context) -> ExprPtr;
     auto lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeAnswer& answer) -> ExprPtr;
     auto lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr;
+    auto implementorTraitCall(const ast::MethodCall& n) -> ExprPtr;
     auto thisFieldRead(const ast::MethodCall& n) -> ExprPtr;
     auto lowerModuleFunctionCall(
         const ast::MethodCall& n, const std::string& module, const std::vector<std::string>& path)

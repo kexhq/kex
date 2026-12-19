@@ -34,7 +34,7 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // it was written `Float64`; 12: a function keeps whether it is a private
 // slot; 13: an alias keeps its module and declared name): old files must
 // read as bad-version, never misparse.
-constexpr int kVersion = 13;
+constexpr int kVersion = 14;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -50,7 +50,7 @@ constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
 constexpr size_t kSignature = 13;
-constexpr size_t kFn = 18;
+constexpr size_t kFn = 19;
 constexpr size_t kTrait = 6;
 constexpr size_t kAdt = 9;
 constexpr size_t kDistinct = 3;
@@ -73,6 +73,15 @@ static_assert(
     "and the round-trip agreement test");
 
 auto typeToTerm(const TypePtr& t) -> TermPtr;
+
+auto binaries(const std::vector<std::string>& values) -> std::vector<TermPtr> {
+    std::vector<TermPtr> terms;
+    terms.reserve(values.size());
+    for (const auto& value : values) {
+        terms.push_back(Term::binary(value));
+    }
+    return terms;
+}
 
 auto listOf(const std::vector<TypePtr>& types) -> TermPtr {
     std::vector<TermPtr> elems;
@@ -483,7 +492,7 @@ auto functionToTerm(const kex::semantic::ImportedFunction& fn) -> TermPtr {
          Term::boolean(fn.isConstructor), Term::boolean(fn.remoteSlot),
          Term::binary(fn.constructorOwner), Term::binary(fn.implementationHead),
          Term::boolean(fn.foreignTarget), Term::boolean(fn.aliasReceiver),
-         Term::boolean(fn.privateSlot)},
+         Term::boolean(fn.privateSlot), Term::list(binaries(fn.defaultHeads))},
         schema::kFn, "fn");
 }
 
@@ -523,6 +532,11 @@ auto functionFromSax(SaxReader& sax) -> kex::semantic::ImportedFunction {
     fn.foreignTarget = sax.readBool();
     fn.aliasReceiver = sax.readBool();
     fn.privateSlot = sax.readBool();
+    const auto headCount = sax.beginList();
+    for (size_t i = 0; i < headCount; ++i) {
+        fn.defaultHeads.push_back(sax.readBinary());
+    }
+    sax.endList();
     return fn;
 }
 

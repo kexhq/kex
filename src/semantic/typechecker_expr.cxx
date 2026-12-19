@@ -10595,33 +10595,9 @@ auto TypeChecker::checkCallCore(
                     // covers tautologically, which miscompiled
                     // `None.blank?` to `blank?/Bool` and `None.to`
                     // to `to/Atom`.
-                    const auto expand = [this](const TypePtr& type) {
-                        return expandTypeAliases(type);
-                    };
                     auto head = resolve_core::staticReceiverHead(
-                        *resolved, resolve(argTypes[0]), *m_importedInterfaces, expand);
-                    // The winner can be a trait's default, which takes any
-                    // receiver (Comparable's `max`), ahead of the receiver
-                    // type's own method of the module (`make Number`'s). The
-                    // dispatcher sends this receiver to that one, so its head
-                    // is as proven: the same check, on the other match.
-                    for (const auto* match : fullMatches) {
-                        if (head || sigs != &merged) {
-                            break;
-                        }
-                        const auto index = static_cast<size_t>(match - merged.data());
-                        if (index < localSigCount ||
-                            index - localSigCount >= importedFunctions.size()) {
-                            continue;
-                        }
-                        const auto* other = importedFunctions[index - localSigCount];
-                        if (other != resolved && other->backendModule == resolved->backendModule &&
-                            other->backendFunction == resolved->backendFunction &&
-                            other->backendArity == resolved->backendArity) {
-                            head = resolve_core::staticReceiverHead(
-                                *other, resolve(argTypes[0]), *m_importedInterfaces, expand);
-                        }
-                    }
+                        *resolved, resolve(argTypes[0]), *m_importedInterfaces,
+                        [this](const TypePtr& type) { return expandTypeAliases(type); });
                     if (head) {
                         target.staticReceiverHead = std::move(*head);
                     }
@@ -11576,32 +11552,6 @@ auto TypeChecker::checkCallCore(
         }
         return count;
     };
-    // When no candidate takes the receiver, one typed by the trait that
-    // declares the method (Comparable's `min`) rather than by one type that
-    // also has it (`make Number`'s) says what the value needs to take it.
-    auto declaredByReceiverTrait = [&](const Signature* sig) {
-        if (sig->params.empty()) {
-            return false;
-        }
-        const auto* constrained = std::get_if<ConstrainedType>(&sig->params[0]->kind);
-        const auto* trait = constrained ? m_traits.get(constrained->traitName) : nullptr;
-        if (!trait) {
-            return false;
-        }
-        const auto method = sourceName(name);
-        return std::find(trait->defaultMethods.begin(), trait->defaultMethods.end(), method) !=
-                   trait->defaultMethods.end() ||
-               std::any_of(
-                   trait->requiredMethods.begin(), trait->requiredMethods.end(),
-                   [&](const Signature& required) { return required.name == method; });
-    };
-    auto closerTie = [&](const Signature* candidate, const Signature* current) {
-        const bool candidateDeclares = declaredByReceiverTrait(candidate);
-        if (candidateDeclares != declaredByReceiverTrait(current)) {
-            return candidateDeclares;
-        }
-        return signatureOrder(candidate, current);
-    };
     const Signature* firstPtr = nullptr;
     size_t fewestMismatches = 0;
     for (const auto* am : arityMatches) {
@@ -11621,7 +11571,7 @@ auto TypeChecker::checkCallCore(
     // When NO candidate qualifies, the listing's order is the only principled
     // answer left — see the comment above `signatureOrder`.
     if (!firstPtr) {
-        firstPtr = *std::min_element(arityMatches.begin(), arityMatches.end(), closerTie);
+        firstPtr = *std::min_element(arityMatches.begin(), arityMatches.end(), signatureOrder);
     }
     const Signature& first = *firstPtr;
     // Which argument is off, when one can be named, and its position.

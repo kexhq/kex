@@ -203,8 +203,8 @@ int main() {
             assertFalse(writtenTargetHead(Type::uint8()).has_value());
         });
         it("spells every float Float, whatever its width", []() {
-            // Float is no type of its own: a float is Float64 (or Float32),
-            // and `make Float` methods are `name/Float`.
+            // A Float holds its width (Float64 unless written Float32), and
+            // `make Float` methods are `name/Float` whatever it is.
             assertEqual(writtenTargetHead(Type::float64())->spelling, std::string("Float"));
             assertEqual(writtenTargetHead(Type::float32())->spelling, std::string("Float"));
         });
@@ -294,6 +294,29 @@ int main() {
                 staticReceiverHead(winner, Type::list(Type::integer()), ifaces, {});
             assertTrue(spelling.has_value());
             assertEqual(*spelling, std::string("List"));
+        });
+        it("sends a trait's default to the copy its receiver is of", []() {
+            // Comparable's `max`, copied into `make Number` and `make String`.
+            auto winner = receiverFn("max", "kex_prelude", 2, Type::constrained("_", "Comparable"));
+            winner.defaultHeads = {"Number", "String"};
+            const ImportedInterfaces ifaces;
+            const auto onInteger = staticReceiverHead(winner, Type::integer(), ifaces, {});
+            assertTrue(onInteger.has_value());
+            assertEqual(*onInteger, std::string("Number"));
+            const auto onFloat = staticReceiverHead(winner, Type::float64(), ifaces, {});
+            assertTrue(onFloat.has_value());
+            assertEqual(*onFloat, std::string("Number"));
+            assertEqual(
+                *staticReceiverHead(winner, Type::string(), ifaces, {}), std::string("String"));
+            // A type with no copy of its own keeps the dispatcher.
+            assertFalse(staticReceiverHead(winner, Type::named("Date"), ifaces, {}).has_value());
+            assertFalse(staticReceiverHead(winner, Type::unknown(), ifaces, {}).has_value());
+        });
+        it("leaves a trait's default to the dispatcher when two copies could take it", []() {
+            auto winner = receiverFn("max", "kex_prelude", 2, Type::constrained("_", "Comparable"));
+            winner.defaultHeads = {"Integer", "Number"};
+            const ImportedInterfaces ifaces;
+            assertFalse(staticReceiverHead(winner, Type::integer(), ifaces, {}).has_value());
         });
         it("skips an undeclared nominal head (1b)", []() {
             const auto winner = receiverFn("area", "kex_prelude", 1, Type::named("Elm"));

@@ -130,24 +130,6 @@ make Number, implement: Comparable do
 
     return Equal
   end
-
-  # Comparable's own +max+, +min+ and +clamp+, written with +<+ and +>+ so
-  # the compiler can put them in place: the same answers, this value on a
-  # tie and +high+ when +low+ is above it.
-  #
-  # @example
-  #   3.max(7)           # => 7
-  #   3.min(7)           # => 3
-  #   15.clamp(0, 10)    # => 10
-  let max(other: This) -> This = this < other then other else this
-
-  let min(other: This) -> This = this > other then other else this
-
-  let clamp(low: This, high: This) -> This do
-    let raised = this < low then low else this
-
-    raised > high then high else raised
-  end
 end
 
 # Strings order character by character, by codepoint.

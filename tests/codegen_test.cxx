@@ -2488,16 +2488,26 @@ int main() {
             const auto core = simplifiedWithPrelude(
                 "let none?(x: Float) -> Bool = x.zero?\n"
                 "let larger(a: Integer, b: Integer) -> Integer = a.max(b)\n"
-                "let bounded(a: Float) -> Float = a.clamp(0.0, 1.0)\n",
+                "let smaller(a: Integer, b: Integer) -> Integer = a.min(b)\n"
+                "let bounded(a: Float) -> Float = a.clamp(0.0, 1.0)\n"
+                "let atLeast(a: String, b: String) -> Bool = a >= b\n",
                 "simplify_numbers");
             // Float's zero?, not the dispatcher every zero? shares.
             assertTrue(!contains(bodyOf(core, "none?", 1), "'zero?'"), core);
-            // make Number's max and clamp, not Comparable's defaults through
-            // the dispatcher, and put in place: comparisons only.
+            // Comparable's defaults as make Number got them, `compare` on a
+            // Number in place, and put in place: one comparison each.
             const auto larger = bodyOf(core, "larger", 2);
             assertTrue(contains(larger, "call 'erlang':'<'(A, B)"), larger);
+            assertTrue(!contains(larger, "'>'") && !contains(larger, "'Less'"), larger);
+            const auto smaller = bodyOf(core, "smaller", 2);
+            assertTrue(contains(smaller, "call 'erlang':'>'(A, B)"), smaller);
+            assertTrue(!contains(smaller, "'<'"), smaller);
             const auto bounded = bodyOf(core, "bounded", 1);
             assertTrue(!contains(bounded, "'kex_prelude'"), bounded);
+            // String's `>=`, Comparable's default: compare's answer is not
+            // built only to be tested.
+            const auto atLeast = bodyOf(core, "atLeast", 2);
+            assertTrue(contains(atLeast, "'>='") && !contains(atLeast, "'Less'"), atLeast);
         });
 #endif
     });

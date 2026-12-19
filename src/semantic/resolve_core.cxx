@@ -228,6 +228,27 @@ auto receiverCoversHead(
         receiver->kind);
 }
 
+// A trait's default as the winner (Comparable's `max`), which names no
+// receiver type of its own: the one of its per-type copies the receiver is
+// of, when the dispatcher sends that type's values there
+// (ImportedFunction::defaultHeads). Comparable's `max` on an Integer is
+// `max/Number`, Number having no narrower copy.
+auto defaultCopyHead(
+    const ImportedFunction& winner, const TypePtr& receiver, const ImportedInterfaces& ifaces)
+    -> std::optional<std::string> {
+    std::optional<std::string> found;
+    for (const auto& head : winner.defaultHeads) {
+        if (!receiverCoversHead(receiver, head, ifaces)) {
+            continue;
+        }
+        if (found) {
+            return std::nullopt; // two copies could take it: the dispatcher decides
+        }
+        found = head;
+    }
+    return found;
+}
+
 auto staticReceiverHead(
     const ImportedFunction& winner,
     const TypePtr& receiverType,
@@ -245,16 +266,6 @@ auto staticReceiverHead(
         winner.signature.params.empty()) {
         return std::nullopt;
     }
-    // (1): a provable emitted head for the winner's written receiver.
-    const auto winnerHead = writtenTargetHead(winner.signature.params[0]);
-    if (!winnerHead) {
-        return std::nullopt;
-    }
-    // (1b): a nominal head names a declared record/ADT/distinct type
-    // (aliases and opaques keep the dispatcher).
-    if (winnerHead->nominal && !nominalHeadDeclared(winnerHead->spelling, ifaces)) {
-        return std::nullopt;
-    }
     // The call receiver, aliases expanded; gradual receivers stay
     // dynamic (0b).
     const TypePtr expanded = expandAlias ? expandAlias(receiverType) : receiverType;
@@ -262,6 +273,16 @@ auto staticReceiverHead(
     // another type — static dispatch would lie where the dispatcher adapts.
     // A missing type is as unknown as `?`.
     if (mentionsUnknown(expanded, NullType::Unknown)) {
+        return std::nullopt;
+    }
+    // (1): a provable emitted head for the winner's written receiver.
+    const auto winnerHead = writtenTargetHead(winner.signature.params[0]);
+    if (!winnerHead) {
+        return defaultCopyHead(winner, expanded, ifaces);
+    }
+    // (1b): a nominal head names a declared record/ADT/distinct type
+    // (aliases and opaques keep the dispatcher).
+    if (winnerHead->nominal && !nominalHeadDeclared(winnerHead->spelling, ifaces)) {
         return std::nullopt;
     }
 

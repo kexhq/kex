@@ -267,6 +267,11 @@ auto importedReceiverFunction(
     if (const auto prefix = receiver.name + "/"; receiver.implementation.starts_with(prefix)) {
         result.implementationHead = receiver.implementation.substr(prefix.size());
     }
+    for (const auto& copy : receiver.defaultImplementations) {
+        if (const auto prefix = receiver.name + "/"; copy.starts_with(prefix)) {
+            result.defaultHeads.push_back(copy.substr(prefix.size()));
+        }
+    }
     result.foreignTarget = receiver.foreignTarget;
     result.privateSlot = receiver.privateSlot;
     result.backendModule = backendModule;

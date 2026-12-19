@@ -25,6 +25,9 @@ struct ImportedFunction {
     // The receiver type its module emitted a per-type implementation of this
     // method for (`Date`, read from KexiReceiverFunction::implementation), or "".
     std::string implementationHead;
+    // A trait's default: the receiver types whose dispatcher arm runs a copy
+    // of it, `name/Head` (KexiReceiverFunction::defaultImplementations).
+    std::vector<std::string> defaultHeads;
     std::string backendModule;
     int backendArity = 0;
     // Source parameter names excluding the receiver for receiver functions.
