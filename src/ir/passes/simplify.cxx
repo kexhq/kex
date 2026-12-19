@@ -1,5 +1,7 @@
 #include "simplify.hxx"
 
+#include "call_rewrites.hxx"
+
 #include "../clone.hxx"
 #include "../walk.hxx"
 
@@ -1067,16 +1069,16 @@ private:
                 return;
             }
         }
-        // Integer `modulo` by a literal other than zero: the runtime's own
-        // ((A rem K) + K) rem K, written out. Only a zero divisor makes
-        // kex_intrinsic_integer:modulo/2 fail on the Integer a checked program
-        // passes it, so this cannot fail, and `even?`, `odd?` and `n.modulo(k)`
-        // inline where they are called (kexhq/kex#1274).
-        if (call.module == "kex_intrinsic_integer" && call.name == "modulo" &&
-            call.args.size() == 2 && isNonzeroIntLit(call.args[1])) {
-            replaceWith(e, flooredModulo(call));
-            simplify(e);
-            return;
+        // A runtime call with a simplified lowering (passes/call_rewrites.hxx).
+        if (auto rewrite = findCallRewrite(call.module, call.name, call.args.size())) {
+            CallRewriteContext context{[this](const std::string& base) {
+                return base + "@m" + std::to_string(++m_copies);
+            }};
+            if (auto rewritten = rewrite(call, context)) {
+                replaceWith(e, std::move(rewritten));
+                simplify(e);
+                return;
+            }
         }
         std::vector<TermPtr> args;
         for (const auto& a : call.args) {
@@ -1090,25 +1092,6 @@ private:
             }
         }
         tryInline(e);
-    }
-
-    // `call`'s `kex_intrinsic_integer:modulo(A, K)` as ((A rem K) + K) rem K.
-    auto flooredModulo(const Call& call) -> ExprPtr {
-        const auto suffix = "@m" + std::to_string(++m_copies);
-        const auto remainder = "_Rem" + suffix;
-        const auto shifted = "_Shifted" + suffix;
-        const auto op = [](Op o, ExprPtr a, ExprPtr b) {
-            Intrinsic i{};
-            i.op = o;
-            i.args.push_back(std::move(a));
-            i.args.push_back(std::move(b));
-            return exprOf(std::move(i));
-        };
-        return exprOf(
-            Let{remainder, op(Op::Mod, cloneExpr(*call.args[0]), cloneExpr(*call.args[1])),
-                exprOf(
-                    Let{shifted, op(Op::Add, var(remainder), cloneExpr(*call.args[1])),
-                        op(Op::Mod, var(shifted), cloneExpr(*call.args[1]))})});
     }
 
     auto elementOf(const Expr& record, const Expr& position) -> ExprPtr {
