@@ -8976,7 +8976,7 @@ auto TypeChecker::checkCallCore(
         error(
             isMethodCall && !kex::mangle::hasScope(name)
                 ? diag::Code::AmbiguousImportedReceiverFunction
-                : diag::Code::AmbiguousImportedFunction,
+                : diag::Code::AmbiguousImportedName,
             loc,
             {{"name", sourceName(name)},
              {"first", ambiguous->first},

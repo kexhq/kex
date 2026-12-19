@@ -69,7 +69,9 @@ KEX_DIAGNOSTIC(UndefinedFunctionNoneImported, "KEXET-0475", "undefined function:
 KEX_DIAGNOSTIC(UndefinedFunctionAllPrivate, "KEXET-0476", "undefined function: `{name}`. Private to their modules: {functions}")
 KEX_DIAGNOSTIC(UndefinedFunctionHiddenOrPrivate, "KEXET-0477", "undefined function: `{name}`. Not imported here: {hidden}. Private to their modules: {private}")
 KEX_DIAGNOSTIC(FieldOfOptional, "KEXET-0478", "`{field}` is a field of {inner}, but the receiver is {receiver}. The value may be None. Map over the optional first: `{example}`")
-KEX_DIAGNOSTIC(AmbiguousImportedFunction, "KEXET-0479", "ambiguous imported function '{name}' is provided by both '{first}' and '{second}'")
+// Two imports giving a call the same bare name are reported at the second
+// `using`, as KEXET-0140, before any call is checked.
+KEX_RETIRED_DIAGNOSTIC("KEXET-0479")
 KEX_DIAGNOSTIC(AmbiguousImportedReceiverFunction, "KEXET-0480", "ambiguous imported receiver function '{name}' is provided by both '{first}' and '{second}'")
 KEX_DIAGNOSTIC(UnknownNamedArgument, "KEXET-0481", "unknown named argument `{label}:` for `{name}`")
 KEX_DIAGNOSTIC(UnknownNamedArgumentDidYouMean, "KEXET-0482", "unknown named argument `{label}:` for `{name}`, did you mean `{hint}:`?")
