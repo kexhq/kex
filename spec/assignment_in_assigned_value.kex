@@ -1,0 +1,18 @@
+# An assignment in the value of another: `a = b = a + b` sets both. BEAM
+# lowering refused it ("an assignment inside a block, branch or `&&`/`||`
+# operand is not supported here") though the check and the walker took it
+# (found by `make fuzz-garbage`).
+main do
+  var total = 0
+  total = total = total + 1
+  IO.printLine(total)
+
+  var a = 1
+  var b = 2
+  a = b = a + b
+  IO.printLine("${a} ${b}")
+
+  # The value after the nested assignment sees what it assigned.
+  b = (a = 10) + a
+  IO.printLine("${a} ${b}")
+end
