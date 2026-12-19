@@ -4,8 +4,8 @@
 #include "../../common/runtime_dir.hxx"
 #include "../../driver/dependencies.hxx"
 #include "../../beam/etf.hxx"
+#include "../../common/file_io.hxx"
 #include <algorithm>
-#include <fstream>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -212,35 +212,26 @@ auto valueToTerm(const ValuePtr& value, const Evaluator& owner) -> beam::TermPtr
         value->data);
 }
 
-auto readFileBytes(const std::string& path) -> std::optional<std::vector<uint8_t>> {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        return std::nullopt;
-    }
-    return std::vector<uint8_t>(
-        (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-}
-
 } // namespace
 
-auto runEvaluatorRequest(const std::string& requestPath) -> int {
+auto runEvaluatorRequest() -> int {
     using beam::Term;
-    const auto bytes = readFileBytes(requestPath);
-    if (!bytes) {
-        std::cerr << "error: cannot read evaluator request: " << requestPath << "\n";
+    const auto frame = readStdinFrame();
+    if (!frame) {
+        std::cerr << "error: standard input ended before the evaluator request did\n";
         return 1;
     }
     beam::TermPtr request;
     try {
-        request = beam::decodeEtf(*bytes);
+        request = beam::decodeEtf(std::vector<uint8_t>(frame->begin(), frame->end()));
     } catch (const std::exception& e) {
         std::cerr << "error: invalid evaluator request: " << e.what() << "\n";
         return 1;
     }
     const auto source = request ? request->mapGet("source") : nullptr;
-    const auto output = request ? request->mapGet("output") : nullptr;
-    if (!source || !output) {
-        std::cerr << "error: an evaluator request needs a source and an output\n";
+    const auto marker = request ? request->mapGet("marker") : nullptr;
+    if (!source || !marker) {
+        std::cerr << "error: an evaluator request needs a source and a marker\n";
         return 1;
     }
     const auto expression = request->mapGet("expression");
@@ -280,16 +271,22 @@ auto runEvaluatorRequest(const std::string& requestPath) -> int {
         answer = Term::tuple(
             {Term::atom("Error"), Term::binary(message ? message->value : result->toString())});
     }
+    // The answer follows everything the program printed: the marker only this
+    // request carries, then the answer as one frame. The parent takes the last
+    // marker that a whole frame follows, so output that happens to contain the
+    // marker cannot stand in for the answer.
     const auto encoded = beam::encodeEtf(answer);
-    std::ofstream out(output->asBinaryStr(), std::ios::binary);
-    if (!out) {
-        std::cerr << "error: cannot write evaluator result: " << output->asBinaryStr() << "\n";
-        return 1;
-    }
-    out.write(
+    const auto size = static_cast<uint32_t>(encoded.size());
+    const char header[4] = {
+        static_cast<char>((size >> 24) & 0xff), static_cast<char>((size >> 16) & 0xff),
+        static_cast<char>((size >> 8) & 0xff), static_cast<char>(size & 0xff)};
+    std::cout << marker->asBinaryStr();
+    std::cout.write(header, sizeof header);
+    std::cout.write(
         reinterpret_cast<const char*>(encoded.data()),
         static_cast<std::streamsize>(encoded.size()));
-    return out ? 0 : 1;
+    std::cout.flush();
+    return std::cout ? 0 : 1;
 }
 
 } // namespace kex::interpreter
