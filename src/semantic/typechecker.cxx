@@ -104,6 +104,7 @@ auto TypeChecker::check(
     m_recordKeys.clear();
     m_typeReferences.clear();
     m_stringPatterns.clear();
+    m_formOnlyTypePatterns.clear();
     m_successWrappers.clear();
     m_justArguments.clear();
     m_functionSignatures.clear();
@@ -645,6 +646,7 @@ auto TypeChecker::check(
     // record declarations later used the real String type; both printed the
     // same but failed invariant row-field comparison.
     registerTypeAliases(program);
+    reportAliasCycles(program);
 
     // The imported field types seeded above were spelled against the defining
     // module's aliases and never went through resolveTypeExpr; expand them now
@@ -1040,6 +1042,37 @@ auto TypeChecker::check(
     // is resolved too, not only one the whole type is.
     for (auto& [expr, type] : m_typeMap) {
         type = resolvedThroughout(type);
+    }
+    // A type too large to write out (kexhq/kex#1243) is one no consumer can
+    // walk: a value doubled forty times over (`let a1 = (a0, a0)`, ...) has
+    // 2^40 parts, and hover, lowering and every message read types as trees.
+    // Each such expression is left unknown, and the first in the source says
+    // why. Measured after every type is resolved, so no node the sizes
+    // remember is freed while they are counted.
+    {
+        std::unordered_map<const Type*, std::size_t> sizes;
+        std::vector<std::pair<const ast::Expr*, TypePtr*>> tooLarge;
+        for (auto& [expr, type] : m_typeMap) {
+            if (writtenTypeSize(type, sizes) >= kInferredTypeLimit) {
+                tooLarge.emplace_back(expr, &type);
+            }
+        }
+        const ast::Expr* first = nullptr;
+        for (const auto& [expr, type] : tooLarge) {
+            if (!first || std::pair(expr->location.line, expr->location.column) <
+                              std::pair(first->location.line, first->location.column)) {
+                first = expr;
+            }
+        }
+        sizes.clear();
+        for (const auto& [expr, type] : tooLarge) {
+            *type = Type::unknown();
+        }
+        if (first && !m_reportedTypeTooLarge) {
+            error(
+                diag::Code::ExpressionTypeTooLarge, first->location,
+                {{"limit", std::to_string(kInferredTypeLimit)}});
+        }
     }
     // Same reasoning for pattern bindings: a binding's type is often a fresh
     // variable at the point the pattern is walked, and only a later use says
@@ -3607,12 +3640,74 @@ auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
                             [](const auto& v) { return extractConstructorName(v).has_value(); })) {
                         return;
                     }
+                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
+                    // names itself, which is no type yet while the body is read, and inside
+                    // a module the name went on to whatever else it reached (the prelude's
+                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
+                    m_typeAliases[node->name] = Type::named(node->name);
                     m_typeAliases[node->name] = typeDefToType(*node);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     registerTypeAliasesInModule(*node);
                 }
             },
             item);
+    }
+}
+
+auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
+    // The aliases the program declares, in source order, with where.
+    std::vector<const ast::TypeDef*> declared;
+    const auto collect = [&](const auto& self, const auto& items) -> void {
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
+                        if (node && m_typeAliases.contains(node->name)) {
+                            declared.push_back(node.get());
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+                        if (node) {
+                            self(self, node->body);
+                        }
+                    }
+                },
+                item);
+        }
+    };
+    collect(collect, program.items);
+
+    // An alias's expansion goes from alias to alias exactly as
+    // expandTypeAliases does — by the identity its body holds, a key of
+    // m_typeAliases — until it reaches a type that is not an alias. Through
+    // structure it is not followed: `type Tree = [Tree]` reaches a list.
+    const auto nextAlias = [&](const std::string& identity) -> std::optional<std::string> {
+        const auto alias = m_typeAliases.find(identity);
+        if (alias == m_typeAliases.end() || !alias->second) {
+            return std::nullopt;
+        }
+        const auto* named = std::get_if<NamedType>(&alias->second->kind);
+        if (!named || named->shadowsPrelude || !m_typeAliases.contains(named->name)) {
+            return std::nullopt;
+        }
+        return named->name;
+    };
+    std::vector<std::string> cyclic;
+    for (const auto* def : declared) {
+        std::vector<std::string> path{def->name};
+        for (auto next = nextAlias(def->name); next; next = nextAlias(*next)) {
+            if (std::find(path.begin(), path.end(), *next) != path.end()) {
+                error(
+                    diag::Code::AliasCycle, def->location, {{"name", def->name}, {"again", *next}});
+                cyclic.push_back(def->name);
+                break;
+            }
+            path.push_back(*next);
+        }
+    }
+    // Reported once each; what is left must not send another walk around.
+    for (const auto& name : cyclic) {
+        m_typeAliases[name] = Type::unknown();
     }
 }
 
@@ -3692,6 +3787,11 @@ auto TypeChecker::registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void
                             [](const auto& v) { return extractConstructorName(v).has_value(); })) {
                         return;
                     }
+                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
+                    // names itself, which is no type yet while the body is read, and inside
+                    // a module the name went on to whatever else it reached (the prelude's
+                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
+                    m_typeAliases[node->name] = Type::named(node->name);
                     m_typeAliases[node->name] = typeDefToType(*node);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     registerTypeAliasesInModule(*node);
@@ -5031,7 +5131,7 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
                 }
                 continue;
             }
-            if (const auto takes = unionMembersTaken(*pattern, members)) {
+            if (const auto takes = unionMembersTaken(*pattern, members, subject)) {
                 for (std::size_t i = 0; i < members.size(); ++i) {
                     taken[i] = taken[i] || (*takes)[i];
                 }
@@ -5101,8 +5201,46 @@ auto TypeChecker::unionMemberNames(const TypePtr& subject) -> std::vector<std::s
     return members;
 }
 
+auto TypeChecker::noteFormOnlyTypePattern(const ast::Pattern& pattern, const TypePtr& subject)
+    -> void {
+    // A list, map or tuple type pattern that takes every member of its
+    // subject's union with that form whole: a value of the subject with that
+    // form IS one, so the run time asks only the form. `items: [JSON.Value]`
+    // on a JSON.Value tested every element, all the way down.
+    const auto* typed = std::get_if<ast::TypePattern>(&pattern.kind);
+    if (!typed || !typed->type || !subject) {
+        return;
+    }
+    const auto shape = expandTypeAliases(resolve(subject));
+    const auto* union_ = std::get_if<UnionType>(&shape->kind);
+    if (!union_) {
+        return;
+    }
+    std::unordered_map<std::string, TypePtr> noGenerics;
+    const auto type = resolve(resolveTypeExpr(*typed->type, noGenerics));
+    if (!std::holds_alternative<ListType>(type->kind) &&
+        !std::holds_alternative<MapType>(type->kind) &&
+        !std::holds_alternative<TupleType>(type->kind)) {
+        return;
+    }
+    bool sameForm = false;
+    for (const auto& written : union_->members) {
+        const auto member = resolve(written);
+        if (member->kind.index() != type->kind.index()) {
+            continue;
+        }
+        if (!argMatchesParam(member, type)) {
+            return;
+        }
+        sameForm = true;
+    }
+    if (sameForm) {
+        m_formOnlyTypePatterns.insert(&pattern);
+    }
+}
+
 auto TypeChecker::unionMembersTaken(
-    const ast::Pattern& pattern, const std::vector<std::string>& members)
+    const ast::Pattern& pattern, const std::vector<std::string>& members, const TypePtr& subject)
     -> std::optional<std::vector<bool>> {
     std::vector<bool> taken(members.size(), false);
     const auto& kind = pattern.kind;
@@ -5130,6 +5268,18 @@ auto TypeChecker::unionMembersTaken(
     if (const auto* typed = std::get_if<ast::TypePattern>(&kind); typed && typed->type) {
         std::unordered_map<std::string, TypePtr> noGenerics;
         const auto type = resolve(resolveTypeExpr(*typed->type, noGenerics));
+        // A union's members by their types: a structural one through an alias
+        // (`[JSON.Value]` for the member `[Value]` of a recursive alias) is the
+        // same type spelled otherwise.
+        if (const auto shape = subject ? expandTypeAliases(resolve(subject)) : nullptr;
+            shape && std::holds_alternative<UnionType>(shape->kind)) {
+            const auto& union_ = std::get<UnionType>(shape->kind);
+            if (union_.members.size() == members.size()) {
+                for (std::size_t i = 0; i < members.size(); ++i) {
+                    taken[i] = argMatchesParam(resolve(union_.members[i]), type);
+                }
+            }
+        }
         const auto* named = std::get_if<NamedType>(&type->kind);
         take(named && named->typeArgs.empty() ? named->name : typeToString(type));
         return taken;
@@ -5169,7 +5319,7 @@ auto TypeChecker::checkUnionCoverage(
                 std::holds_alternative<ast::VarPattern>(kind)) {
                 return false;
             }
-            const auto taken = unionMembersTaken(*pattern, members);
+            const auto taken = unionMembersTaken(*pattern, members, subject);
             if (!taken) {
                 return false;
             }
@@ -8070,13 +8220,16 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             });
         // `A.identity` in the body goes through the clause's own A.
         const auto outerBodyTypeVars = std::exchange(m_bodyTypeVars, genericVars);
+        // Variables made from here on are the body's own; the parameters'
+        // came before, and stay in a joined result (kexhq/kex#1237).
+        const int bodyVarMark = m_nextTypeVar;
         auto bodyType = inferBody(clause.body, expectsResult ? effectiveReturnType : nullptr);
         m_bodyTypeVars = outerBodyTypeVars;
         // With no declared result, an early `return` answers the call as the
         // last value does: `return false` beside `return Error(…)` made the
         // function a Result, and `filter(~isPrime?)` passed it as a Bool.
         if (!effectiveReturnType) {
-            bodyType = joinedReturns(bodyType, clause.body, clauseReturns);
+            bodyType = joinedReturns(bodyType, clause.body, clauseReturns, bodyVarMark);
         }
         // A body ending in one of them gives that variable, not the declared
         // result: `-> Integer = a` for `a: A`, `-> A = b` for `b: B`.
@@ -8117,6 +8270,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 },
                 &clauseTries);
         }
+        // Kept for the check of the body against the declared result below.
+        const auto clauseRigid = m_rigidVars;
         m_rigidVars = outerRigid;
         m_clauseTries = outerTries;
         m_clauseReturns = outerReturns;
@@ -8278,6 +8433,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
+        // The clause's own letters are still one fixed type while its result is
+        // checked: `-> [X]` takes no `["s"]` (kexhq/kex#1235). Restored above,
+        // they let any element fit a letter inside a list or an optional.
+        const auto outsideRigid = std::exchange(m_rigidVars, clauseRigid);
         if (effectiveReturnType && !std::holds_alternative<TypeVar>(effectiveReturnType->kind) &&
             !std::holds_alternative<UnknownType>(effectiveReturnType->kind) &&
             !deferIfPending(bodyType, effectiveReturnType, def.location) &&
@@ -8331,6 +8490,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
             }
         }
+        m_rigidVars = outsideRigid;
         // `let half -> Float = 1`: the declared result is final, and takes an
         // integer literal as a float (decision 2).
         if (effectiveReturnType) {
@@ -8443,14 +8603,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     if (!declared && clauseContracts.empty() && signatures.size() > 1) {
         for (std::size_t later = 1; later < signatures.size(); ++later) {
             const auto& clause = def.clauses[later];
-            if (clause.returnAnnotation) {
-                continue;
-            }
             for (std::size_t earlier = 0; earlier < later; ++earlier) {
                 const auto& first = signatures[earlier];
                 const auto& second = signatures[later];
-                if (def.clauses[earlier].returnAnnotation ||
-                    first.params.size() != second.params.size() || !first.result ||
+                if (first.params.size() != second.params.size() || !first.result ||
                     !second.result) {
                     continue;
                 }
@@ -12995,7 +13151,9 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
                              ? arguments[index]
                              : resolveTypeExpr(**param.type, genericVars));
     }
-    checked.type = resolvedThroughout(joinedReturns(inferBody(clause.body), clause.body, returns));
+    const int bodyVarMark = m_nextTypeVar;
+    auto bodyType = inferBody(clause.body);
+    checked.type = resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
     popScope();
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());

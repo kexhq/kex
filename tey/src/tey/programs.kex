@@ -152,7 +152,7 @@ end
 foul copyInto(root: String, relative: String, destination: String) -> Void or! String do
   let target = FS.Path.join(destination, relative)
   return Error("could not create ${FS.Path.dirname(target)}") if !FS.Directory.create(FS.Path.dirname(target)).ok?
-  match Process.run("cp", ["-a", "--", FS.Path.join(root, relative), target]) do
+  match System.run("cp", ["-a", "--", FS.Path.join(root, relative), target]) do
     Ok(result) => return result.exitCode == 0 then Ok(()) else Error("could not copy ${relative} from ${root}")
     Error(_) => return Error("could not run cp")
   end
@@ -316,7 +316,7 @@ end
 # emulator line starts Kex's escript launcher, or names +kex_main+ directly,
 # as escripts built before the launcher existed do.
 foul teyBuilt?(path: String) -> Bool do
-  match Process.run("head", ["-n", "2", "--", path]) do
+  match System.run("head", ["-n", "2", "--", path]) do
     Error(_) => false
     Ok(result) => do
       let header = result.stdout

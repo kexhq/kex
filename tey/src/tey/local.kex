@@ -174,7 +174,7 @@ private do
 
   foul tracked?(workspaceRoot: String, file: String) -> Bool do
     let relative = FS.Path.relativeTo(file, workspaceRoot)
-    match Process.run("git", ["-C", workspaceRoot, "ls-files",
+    match System.run("git", ["-C", workspaceRoot, "ls-files",
                               "--error-unmatch", relative]) do
       Error(_) => return false
       Ok(result) => return result.exitCode == 0

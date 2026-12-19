@@ -186,7 +186,7 @@ serving PrimeHunters do
 
   foul async slot kill(lane: Integer) do
     match this.worker(lane) do
-      Just(worker) => Process.exit(worker, :kill)
+      Just(worker) => worker.kill(:kill)
       None         => this.say("Worker ${lane + 1} is not running.")
     end
   end
@@ -217,7 +217,7 @@ serving PrimeHunters do
   end
 
   foul async slot close -> Async do
-    @lanes.filterMap(&.worker).each { |worker| Process.exit(worker, :kill) }
+    @lanes.filterMap(&.worker).each { |worker| worker.kill(:kill) }
     BEAM.wxFrame.destroy(@frame)
     Done
   end

@@ -1,8 +1,10 @@
-# Exiting the program, and finding out what platform it runs on.
+# Exiting the program, finding out what platform it runs on, and running
+# other programs.
 #
 #   System.OS          # => :macos
 #   System.posix?      # => true
 #   System.exit(1)     # ends the program with status 1
+#   System.run("git", ["rev-parse", "HEAD"])   # => Ok(RunResult { exitCode: 0, ... })
 #
 module System do
   # The operating system families a program can run on.
@@ -19,11 +21,11 @@ module System do
   type OperatingSystem = :macos | :linux | :windows | :freebsd
     | :openbsd | :netbsd | :wasm | :unknown
 
-  # Ends the process at once with exit status +code+.
+  # Ends the program at once with exit status +code+.
   #
   # The status goes to whatever started the program: 0 means success, and
   # anything else means failure. Nothing after the call runs, and nothing is
-  # cleaned up, so close what needs closing first.
+  # cleaned up, so close what needs closing first, or use +stop+.
   #
   # @param code [Integer] the exit status
   # @return [Void]
@@ -36,6 +38,21 @@ module System do
   #   System.exit(failures.empty? then 0 else 1)
   exit : Integer -> Void
   foul exit(code) = Kex.Intrinsic.System.exit(code)
+
+  # Ends the program in order with exit status +code+: on BEAM every server
+  # and supervisor is stopped, children first, open files and sockets are
+  # closed and output is flushed, and then the program exits. +exit+ ends it
+  # at once instead. Nothing after the call runs. The tree-walker has no
+  # supervision tree to take down, and there the two are the same.
+  #
+  # @param code [Integer] the exit status
+  # @return [Void]
+  #
+  # @example Shutting a service down cleanly
+  #   IO.printLine("shutting down")
+  #   System.stop(0)
+  stop : Integer -> Void
+  foul stop(code) = Kex.Intrinsic.System.stop(code)
 
   # The operating system family this program is running on.
   #
@@ -113,6 +130,133 @@ module System do
   #   end
   posix? : Bool
   let posix? = !System.windows? && System.OS != :wasm && System.OS != :unknown
+
+  # Runs an executable with a list of arguments and captures its output.
+  #
+  # No shell is involved: nothing is glob-expanded or split on spaces, and an
+  # argument containing spaces needs no quoting. Output is read as UTF-8.
+  #
+  # A non-zero exit status is still +Ok+; check +exitCode+ on the result.
+  # +Error+ means the program could not be started at all.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @return [Result<RunResult, String>] the captured result, or why it could not start
+  #
+  # @example
+  #   match System.run("echo", ["hello"]) do
+  #     Ok(r)    => IO.printLine(r.stdout.trim)   # prints: hello
+  #     Error(e) => IO.printError(e)
+  #   end
+  #
+  # @example A non-zero status is still Ok
+  #   System.run("false", [])   # => Ok(RunResult { exitCode: 1, ... })
+  #
+  # @example A command that does not exist is an Error
+  #   System.run("no-such-command", [])   # => Error("executable not found: no-such-command")
+  #
+  # @example Reading a command's output as data
+  #   System.run("git", ["rev-parse", "HEAD"])
+  #     .map { |r| r.stdout.trim }
+  #     .or("unknown")
+  run : String -> [String] -> Result<RunResult, String>
+  foul run(command, args) = Kex.Intrinsic.Process.run(command, args)
+
+  # Runs an executable like +run+, and kills it if it is still running after
+  # +timeout+.
+  #
+  # On timeout the child's process group gets SIGTERM, then SIGKILL after a
+  # short grace period, so anything the child forked dies with it. The call
+  # then returns +Error("timed out after <n>ms")+ and none of the output.
+  #
+  # A child that finishes in time gives the same result as +run+, and a missing
+  # program fails at once with +executable not found: <command>+.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @param timeout [Duration] how long before the child is killed
+  # @return [Result<RunResult, String>] the captured result, or why it
+  #   could not start or that it timed out
+  #
+  # @example
+  #   match System.run("sleep", ["30"], 300.millisecond) do
+  #     Error(error) => IO.printLine(error)   # prints: timed out after 300ms
+  #     Ok(result) => IO.printLine(result.exitCode)
+  #   end
+  run : String -> [String] -> Duration -> Result<RunResult, String>
+  foul run(command, args, timeout) = Kex.Intrinsic.Process.run(command, args, timeout)
+
+  # Runs an executable like +run+, and kills it if it is still running after
+  # +timeout+ milliseconds: +System.run(command, args, 300)+ is
+  # +System.run(command, args, 300.millisecond)+.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @param timeout [Integer] how many milliseconds before the child is killed
+  # @return [Result<RunResult, String>] the captured result, or why it
+  #   could not start or that it timed out
+  #
+  # @example
+  #   System.run("sleep", ["30"], 300)   # => Error("timed out after 300ms")
+  run : String -> [String] -> Integer -> Result<RunResult, String>
+  foul run(command, args, timeout) = System.run(command, args, timeout.millisecond)
+
+  # Runs an executable connected to the caller's stdin, stdout and stderr, and
+  # returns its exit code.
+  #
+  # Output appears as the program writes it, and a program that reads the
+  # terminal (a REPL, a password prompt) can. Nothing is captured; use +run+
+  # when you need the output as a string.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @return [Result<Integer, String>] the exit code, or why it could not start
+  #
+  # @example Watching a build as it runs
+  #   match System.stream("make", ["-j8"]) do
+  #     Ok(0)    => IO.printLine("build succeeded")
+  #     Ok(code) => IO.printError("build failed with ${code}")
+  #     Error(e) => IO.printError(e)
+  #   end
+  stream : String -> [String] -> Result<Integer, String>
+  foul stream(command, args) = Kex.Intrinsic.Process.stream(command, args)
+
+  # Runs an executable and returns its exit code, discarding its output.
+  #
+  # A command that could not be started gives +127+, the shell's code for
+  # "command not found". Use +run+ when you need the output or must tell a
+  # failed start from a failed run.
+  #
+  # @param command [String] the executable to run
+  # @param args [[String]] its arguments, one per element
+  # @return [Integer] the exit code, or +127+ if it could not start
+  #
+  # @example
+  #   System.exec("true", [])              # => 0
+  #   System.exec("false", [])             # => 1
+  #   System.exec("no-such-command", [])   # => 127
+  #
+  # @example Testing for a tool's presence
+  #   let haveGit = System.exec("git", ["--version"]) == 0
+  exec : String -> [String] -> Integer
+  foul exec(command, args) = match System.run(command, args) do
+    Ok(result) => result.exitCode
+    Error(_) => 127
+  end
+end
+
+# The exit status and output of an external command.
+#
+# +System.run+ returns it inside +Ok+ whatever the exit status.
+record RunResult do
+  # The command's exit status. Zero conventionally means success.
+  exitCode : Integer
+
+  # Everything the command wrote to standard output.
+  stdout : String
+
+  # Everything the command wrote to standard error.
+  stderr : String
 end
 
 # Ends the program with a fatal error message.

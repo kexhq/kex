@@ -75,7 +75,7 @@ auto numberAsDouble(const ValuePtr& value, const std::string& what) -> double {
         return f->value;
     }
     if (auto i = asInteger(value)) {
-        const double v = i->get_d();
+        const double v = nearestDouble(*i);
         if (!std::isfinite(v)) {
             throw ProgramError(what + ": the Integer is too large for a Float");
         }

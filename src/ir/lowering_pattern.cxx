@@ -494,8 +494,13 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                 out->kind = PatKind::Var;
                 out->name = name;
                 subst[name] = name;
+                // One the checker proved takes every value of its form asks
+                // only the form (TypeChecker::formOnlyTypePatterns).
+                const bool formOnly = hir && hir->testsFormOnly(*p);
                 pendingTypeGuards.push_back(
-                    pn.type ? typePatternTest(*pn.type, name) : litBool(true));
+                    !pn.type   ? litBool(true)
+                    : formOnly ? typeGuard(guardTypeOf(*pn.type), var(name))
+                               : typePatternTest(*pn.type, name));
             } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                 out->kind = PatKind::Lit;
                 switch (pn.literal.type) {

@@ -349,7 +349,7 @@ foul runAgent(promptFile, model) do
   let argv = ["-c", "set -o pipefail; ${script}", "sh", promptFile, model]
   # A stalled provider can hold the CLI open for an hour; the budget kills
   # its whole process group and the run fails instead.
-  let result = match Process.run("sh", argv, 15 * 60 * 1000) do
+  let result = match System.run("sh", argv, 15 * 60 * 1000) do
     Ok(result)     => result
     Error(message) => return AgentRun { text: "", failure: Just("opencode: ${message}") }
   end
@@ -749,7 +749,7 @@ end
 # Run `gh` and answer its stdout, or why it failed: gh prints the HTTP
 # status, `(HTTP 422)` for instance, on stderr.
 gh : [String] -> String or! String
-foul gh(args) = match Process.run("gh", args) do
+foul gh(args) = match System.run("gh", args) do
   Ok(result) => do
     let command = args.take(4).join(" ")
     let reason = "${result.stderr.trim} ${excerpt(result.stdout, 300)}"

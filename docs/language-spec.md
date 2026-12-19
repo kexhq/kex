@@ -2037,7 +2037,7 @@ pid.link                         # link caller to pid (bidirectional exit)
 pid.monitor                      # returns a Reference; demonitor with ref.demonitor
 Process.register(pid, :name)     # register pid under an atom
 Process.whereIs(:name)           # Process<A>? for a registered name
-Process.exit(pid, reason)        # send an exit signal
+pid.kill(reason)                # send an exit signal
 ```
 
 ### Supervision
@@ -2683,7 +2683,7 @@ resource limits.
 
 See §18 for the full process API. Summary:
 
-- `Process.self`, `Process.exit(pid, reason)`, `Process.register(pid, name)`,
+- `Process.self`, `pid.kill(reason)`, `Process.register(pid, name)`,
   `Process.whereIs(name)`
 - `Process.send(msg)`, `Process.link`, `Process.unlink`, `Process.monitor`,
   `Process.alive?`
@@ -2745,8 +2745,8 @@ end
 | `X.module` | The module `X`, described: its functions and what of it runs here (§ Module info) |
 
 ```kex
-if Process.module.supports?(:run)
-  IO.printLine(Process.run("git", ["rev-parse", "HEAD"]))
+if System.module.supports?(:run)
+  IO.printLine(System.run("git", ["rev-parse", "HEAD"]))
 end
 ```
 

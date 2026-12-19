@@ -1,6 +1,6 @@
-describe("Process.run") do
+describe("System.run") do
   it("passes argv without shell interpretation and captures stdout") do
-    let result = Process.run("printf", ["%s", "hello world"])
+    let result = System.run("printf", ["%s", "hello world"])
     match result do
       Ok(process) => do
         assert(process.exitCode == 0)
@@ -11,7 +11,7 @@ describe("Process.run") do
   end
 
   it("reports a child exit code") do
-    match Process.run("false", []) do
+    match System.run("false", []) do
       Ok(process) => assert(process.exitCode != 0)
       Error(message) => assert(false, message)
     end

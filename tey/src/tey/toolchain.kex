@@ -214,7 +214,7 @@ end
 # Callers that need several facts read them from one call, so they cannot
 # come from two different binaries if the selection changes in between.
 foul activeInfo -> ToolchainInfo or! String do
-  match Process.run(Tey.Toolchain.kex, ["--info"]) do
+  match System.run(Tey.Toolchain.kex, ["--info"]) do
     Error(error) => return Error("could not inspect selected Kex: ${error}")
     Ok(result) => do
       return Error("selected Kex could not report its toolchain information: ${result.stderr}") if result.exitCode != 0
@@ -257,7 +257,7 @@ end
 
 # Returns the OTP release of the +erl+ that will run, by asking it.
 foul runningOtpRelease -> Integer? do
-  match Process.run(Tey.Toolchain.erl, ["-noshell", "-eval",
+  match System.run(Tey.Toolchain.erl, ["-noshell", "-eval",
                                         "io:format(\"~s\", [erlang:system_info(otp_release)]), halt()."]) do
     Error(_) => return None
     Ok(result) => do
@@ -319,7 +319,7 @@ end
 # OpenSSL from the system, and on Linux needs glibc 2.38 or later. This finds
 # a missing library right after the install, not on the first real command.
 foul startupProblem(prefix: String) -> String? do
-  match Process.run("${prefix}/bin/kex", ["--version"]) do
+  match System.run("${prefix}/bin/kex", ["--version"]) do
     Error(error) => return Just(error)
     Ok(result) => do
       return None if result.exitCode == 0
@@ -413,7 +413,7 @@ foul installSource(source: String, version: String) -> String or! String do
   # relative to itself — so moving a finished tree is safe.
   let staging = "${prefix}.partial"
   FS.Directory.deleteAll(staging) if FS.Directory.directory?(staging)
-  let configured = match Process.run("cmake", ["-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=${staging}"]) do
+  let configured = match System.run("cmake", ["-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=${staging}"]) do
     Error(error) => return Error(error)
     Ok(result) => result
   end
@@ -421,7 +421,7 @@ foul installSource(source: String, version: String) -> String or! String do
     FS.Directory.deleteAll(staging)
     return Error(configured.stderr + configured.stdout)
   end
-  let installed = match Process.run("cmake", ["--build", build, "--target", "install", "--parallel"]) do
+  let installed = match System.run("cmake", ["--build", build, "--target", "install", "--parallel"]) do
     Error(error) => return Error(error)
     Ok(result) => result
   end
@@ -491,9 +491,9 @@ end
 foul download(url: String, path: String) -> Void or! String do
   let partial = "${path}.partial"
   FS.File.delete(partial)
-  let fetched = match Process.run("curl", ["-fsSL", "-o", partial, url]) do
+  let fetched = match System.run("curl", ["-fsSL", "-o", partial, url]) do
     Ok(result) => result.exitCode == 0
-    Error(_) => match Process.run("wget", ["-q", "-O", partial, url]) do
+    Error(_) => match System.run("wget", ["-q", "-O", partial, url]) do
       Ok(result) => result.exitCode == 0
       Error(_) => return Error("neither curl nor wget is available to download ${url}")
     end
@@ -525,9 +525,9 @@ end
 # Returns the SHA-256 of the file at +path+, computed by sha256sum or shasum
 # so the file is never read into memory.
 foul checksumOf(path: String) -> String or! String do
-  let output = match Process.run("sha256sum", [path]) do
+  let output = match System.run("sha256sum", [path]) do
     Ok(result) => result.exitCode == 0 then Just(result.stdout) else None
-    Error(_) => match Process.run("shasum", ["-a", "256", path]) do
+    Error(_) => match System.run("shasum", ["-a", "256", path]) do
       Ok(result) => result.exitCode == 0 then Just(result.stdout) else None
       Error(_) => return Error("neither sha256sum nor shasum is available to verify ${path}")
     end
@@ -631,7 +631,7 @@ private do
     let unpacked = "${prefix}.unpacked"
     FS.Directory.deleteAll(unpacked) if FS.Directory.directory?(unpacked)
     return Error(Unavailable("could not create ${unpacked}")) if !FS.Directory.create(unpacked).ok?
-    let extracted = match Process.run("tar", ["-xzf", archive, "-C", unpacked]) do
+    let extracted = match System.run("tar", ["-xzf", archive, "-C", unpacked]) do
       Error(error) => return Error(Corrupt(error))
       Ok(value) => value
     end
@@ -667,7 +667,7 @@ private do
   # Returns this machine's architecture as the release archives spell it,
   # +arm64+ or +x86_64+, accepting the aliases +uname+ may print.
   foul machineArchitecture -> String or! String do
-    let result = Process.run("uname", ["-m"]).try
+    let result = System.run("uname", ["-m"]).try
     return Error("could not determine this machine's architecture") if result.exitCode != 0
     let machine = result.stdout.trim
     return Ok("arm64") if machine == "arm64" || machine == "aarch64"
@@ -692,7 +692,7 @@ private do
     return Error("could not create Tey home") if !FS.Directory.create("${home}/toolchains").ok?
     let staging = "${prefix}.partial"
     FS.Directory.deleteAll(staging) if FS.Directory.directory?(staging)
-    let copied = match Process.run("cp", ["-R", source, staging]) do
+    let copied = match System.run("cp", ["-R", source, staging]) do
       Error(error) => do
         FS.Directory.deleteAll(staging)
         return Error(error)
@@ -713,7 +713,7 @@ private do
   # +kex 0.3.0-beta (abc1234, built 2026-08-15)+, and the version is the second
   # word.
   foul versionOfBinary(binary: String) -> String or! String do
-    match Process.run(binary, ["--version"]) do
+    match System.run(binary, ["--version"]) do
       Error(error) => return Error(error)
       Ok(result) => do
         return Error("${binary} --version failed: ${result.stderr}") if result.exitCode != 0
@@ -759,7 +759,7 @@ private do
     return Error("could not create ${Tey.Toolchain.binDirectory}") if !FS.Directory.create(Tey.Toolchain.binDirectory).ok?
     let target = Tey.Toolchain.binaryOf(version)
     return Error("Kex ${version} has no binary at ${target}") if !FS.File.file?(target)
-    match Process.run("ln", ["-sfn", target, Tey.Toolchain.shimPath]) do
+    match System.run("ln", ["-sfn", target, Tey.Toolchain.shimPath]) do
       Error(_) => return Error("could not run ln")
       Ok(result) => return result.exitCode == 0 then Ok(()) else Error("could not link ${Tey.Toolchain.shimPath}")
     end

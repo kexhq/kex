@@ -252,8 +252,10 @@ auto Evaluator::registerIOBuiltins() -> void {
     aliasDual("IO.warn", "IO.printError");
     aliasDual("IO.warning", "IO.printError");
 
-    // System.exit(code) — terminate with the given numeric exit code.
-    defineIntrinsic("System.exit", [](std::vector<ValuePtr> args) -> ValuePtr {
+    // System.exit(code) — terminate with the given numeric exit code. And
+    // System.stop(code), the orderly shutdown: the walker has no supervision
+    // tree to take down, so it ends as `exit` does, its output flushed.
+    const auto exitWith = [](std::vector<ValuePtr> args) -> ValuePtr {
         int code = 0;
         if (!args.empty()) {
             if (auto* i = std::get_if<IntValue>(&args[0]->data)) {
@@ -261,7 +263,9 @@ auto Evaluator::registerIOBuiltins() -> void {
             }
         }
         std::exit(code);
-    });
+    };
+    defineIntrinsic("System.exit", exitWith);
+    defineIntrinsic("System.stop", exitWith);
 
     // System.os() — the operating system family, as one of the atoms in the
     // OS union (system.kex). Both backends answer with the same atom for the

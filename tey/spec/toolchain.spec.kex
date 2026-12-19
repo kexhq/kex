@@ -132,7 +132,7 @@ describe("Tey.Toolchain selection with a bundled Kex") do
     Mock.FS.clear()
     FS.Directory.create("${seedRoot}/bin")
     FS.File.write(seed, "#!/bin/sh\necho 'kex 9.9.9 (stub)'\n")
-    Process.run("chmod", ["+x", seed])
+    System.run("chmod", ["+x", seed])
     Mock.ENV.set("TEY_HOME", "${seedRoot}/home")
     Mock.ENV.set("TEY_BUNDLED_KEX", seed)
 

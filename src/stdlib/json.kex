@@ -12,8 +12,8 @@
 #   end
 #
 # Parsing gives plain Kex values: an object becomes a +Map+ with string keys,
-# an array a +List+, +null+ becomes +None+, and a number an +Integer+ or a
-# +Float+ as written. +stringify+ turns the same values back into strict
+# an array a +List+, +null+ becomes +JSON.Null+, and a number an +Integer+ or a
+# +Float+ as written: a +JSON.Value+. +stringify+ turns the same values back into strict
 # JSON. Comments are accepted only when asked for.
 #
 #   JSON.parse("{\"a\": 1}")           # => Ok({ "a": 1 })
@@ -57,18 +57,42 @@ make JSONError, implement: Errorable do
   let message(@UnknownOption(option)) -> String = "unknown option ${option}"
 end
 
+# JSON's +null+: a value of its own, not +None+, so that a document's
+# +null+ and a field it lacks are told apart, and a parsed value is never
+# confused with an optional.
+#
+#   JSON.parse("null")              # => Ok(Null)
+#   JSON.parse("[1, null]")         # => Ok([1, Null])
+#   JSON.stringify([1, JSON.Null])  # => "[1,null]"
+type Null = | Null
+
+# A parsed JSON value: a string, a number (an +Integer+ or a +Float+, as
+# written), a +Bool+, +Null+, an array of values or an object of them with
+# string keys. A +match+ with a type pattern per case reads one.
+#
+#   let describe(value: JSON.Value) -> String = match value do
+#     text: String => "text"
+#     number: Integer => "integer"
+#     number: Float => "float"
+#     flag: Bool => "bool"
+#     JSON.Null => "null"
+#     items: [JSON.Value] => "array"
+#     fields: {String: JSON.Value} => "object"
+#   end
+type Value = String | Integer | Float | Bool | Null | [Value] | {String: Value}
+
 # Parses a strict JSON document.
 #
 # The text must be one JSON value; anything after it is a +TrailingInput+
 # error. Objects come back as maps with string keys, arrays as lists, and
-# +null+ as +None+.
+# +null+ as +Null+.
 #
 # @param text [String] the JSON document
-# @return [Result<Any, JSONError>] the parsed value, or why it failed
+# @return [Result<Value, JSONError>] the parsed value, or why it failed
 #
 # @example
 #   JSON.parse("{\"a\": 1, \"b\": [true, null, 2.5]}")
-#   # => Ok({ "a": 1, "b": [true, None, 2.5] })
+#   # => Ok({ "a": 1, "b": [true, Null, 2.5] })
 #   JSON.parse("[1, 2")   # => Error(UnexpectedEnd(5))
 #
 # @example Reading a config file
@@ -76,8 +100,8 @@ end
 #     Ok(config) => IO.printLine(config)
 #     Error(e)   => IO.printError("config.json is not valid JSON: ${e}")
 #   end
-parse : String -> Result<Any, JSONError>
-let parse(text: String) -> Result<Any, JSONError> = parseText(text, false)
+parse : String -> Result<Value, JSONError>
+let parse(text: String) -> Result<Value, JSONError> = parseText(text, false)
 
 # Parses a JSON document with parsing options.
 #
@@ -87,7 +111,7 @@ let parse(text: String) -> Result<Any, JSONError> = parseText(text, false)
 #
 # @param text [String] the JSON document
 # @param options [{Atom: Bool}] parsing options, e.g. +{ allowComments: true }+
-# @return [Result<Any, JSONError>] the parsed value, or why it failed
+# @return [Result<Value, JSONError>] the parsed value, or why it failed
 #
 # @example Accepting comments
 #   JSON.parse("// a note\n1", options: { allowComments: true })   # => Ok(1)
@@ -95,8 +119,8 @@ let parse(text: String) -> Result<Any, JSONError> = parseText(text, false)
 #
 # @example Reading a JSONC config
 #   JSON.parse(text, options: { allowComments: true })
-parse : String -> {Atom: Bool} -> Result<Any, JSONError>
-let parse(text: String, options: {Atom: Bool}) -> Result<Any, JSONError> do
+parse : String -> {Atom: Bool} -> Result<Value, JSONError>
+let parse(text: String, options: {Atom: Bool}) -> Result<Value, JSONError> do
   match validateOptions(options) do
     Just(error) => Error(error)
     None => parseText(text, Kex.Intrinsic.Map.getWithDefault(options, allowCommentsKey(), false))
@@ -105,11 +129,11 @@ end
 
 # Returns the fields of a parsed object, or +None+ for any other value.
 #
-# +parse+ returns +Any+; use this to read it as an object, and to tell an
+# Use this to read a parsed +Value+ as an object, and to tell an
 # object from something else.
 #
-# @param value [Any] a parsed value
-# @return [{String: Any}?] its fields, or +None+ when it is no object
+# @param value [Value] a parsed value
+# @return [{String: Value}?] its fields, or +None+ when it is no object
 #
 # @example
 #   JSON.fields(JSON.parse("{\"a\": 1}").or({}))   # => Just({ "a": 1 })
@@ -117,21 +141,21 @@ end
 #
 # @example Reading a field of a value that may not be an object
 #   let name = JSON.fields(value).into { |object| object["name"] }
-let fields(value: Any) -> {String: Any}? = match value do
-  object: {String: Any} => Just(object)
+let fields(value: Value) -> {String: Value}? = match value do
+  object: {String: Value} => Just(object)
   _ => None
 end
 
 # Returns the elements of a parsed array, or +None+ for any other value.
 #
-# @param value [Any] a parsed value
-# @return [[Any]?] its elements, or +None+ when it is no array
+# @param value [Value] a parsed value
+# @return [[Value]?] its elements, or +None+ when it is no array
 #
 # @example
 #   JSON.items(JSON.parse("[1, 2]").or([]))   # => Just([1, 2])
 #   JSON.items(JSON.parse("{}").or([]))       # => None
-let items(value: Any) -> [Any]? = match value do
-  list: [Any] => Just(list)
+let items(value: Value) -> [Value]? = match value do
+  list: [Value] => Just(list)
   _ => None
 end
 
@@ -148,7 +172,7 @@ private do
 
   # A document, comments allowed or not: +parse+ without options comes
   # straight here, so a plain parse spends nothing on options.
-  let parseText(text: String, allowComments: Bool) -> Result<Any, JSONError> do
+  let parseText(text: String, allowComments: Bool) -> Result<Value, JSONError> do
     # On BEAM, OTP's own decoder builds the same value in a fraction of the
     # time (kexhq/kex#333), JSONC included once its comments are blanked out
     # (kexhq/kex#405). It answers None for anything it will not vouch for —
@@ -167,7 +191,7 @@ private do
 
   # The parser written here, which says where a document goes wrong. Its
   # cursor starts with its byte offset known, so it never counts its way in.
-  let parseDocument(text: String, allowComments: Bool) -> Result<Any, JSONError> do
+  let parseDocument(text: String, allowComments: Bool) -> Result<Value, JSONError> do
     let cursor = skipIgnored(Input { input: text, offset: 0 }, allowComments).try
     let (value, afterValue) = parseValue(cursor, allowComments).try
     let rest = skipIgnored(afterValue, allowComments).try
@@ -178,7 +202,8 @@ end
 
 # Renders a Kex value as strict JSON text.
 #
-# Maps become objects, lists arrays, +None+ +null+, and strings are escaped.
+# Maps become objects, lists arrays, +JSON.Null+ and +None+ +null+, and strings
+# are escaped.
 # Atom keys become strings, so +{ name: "Ada" }+ becomes +{"name":"Ada"}+.
 # Object keys come out in the map's key order.
 #
@@ -214,6 +239,7 @@ end
 
 private do
   let stringifyValue(value: Any) -> String do
+    return "null" if value == Null
     # An optional is JSON's nullable: `Just(x)` is `x`, as `None` is `null`.
     # Without this a caller had to unwrap first, and the only spelling that
     # type-checked was the meaningless `.or(None)`.
@@ -331,11 +357,11 @@ private do
     return after
   end
 
-  let parseValue(cursor: Input, allowComments: Bool) -> Result<(Any, Input), JSONError> do
+  let parseValue(cursor: Input, allowComments: Bool) -> Result<(Value, Input), JSONError> do
     let current = skipIgnored(cursor, allowComments).try
     match current.peek do
       None => return Error(UnexpectedEnd(current.pos))
-      Just('n') => return parseLiteral(current, "null", None)
+      Just('n') => return parseLiteral(current, "null", Null)
       Just('t') => return parseLiteral(current, "true", true)
       Just('f') => return parseLiteral(current, "false", false)
       Just('"') => return parseString(current)
@@ -347,7 +373,7 @@ private do
     end
   end
 
-  let parseLiteral(cursor: Input, literal: String, value: Any) -> Result<(Any, Input), JSONError> do
+  let parseLiteral(cursor: Input, literal: String, value: Value) -> Result<(Value, Input), JSONError> do
     var current = cursor
     var index = 0
     while index < literal.count do
@@ -360,7 +386,7 @@ private do
     return Ok((value, current))
   end
 
-  let parseString(cursor: Input) -> Result<(Any, Input), JSONError> do
+  let parseString(cursor: Input) -> Result<(Value, Input), JSONError> do
     let (value, advanced) = parseStringText(cursor).try
     return Ok((value, advanced))
   end
@@ -456,9 +482,9 @@ private do
     return None
   end
 
-  let parseArray(cursor: Input, allowComments: Bool) -> Result<(Any, Input), JSONError> do
+  let parseArray(cursor: Input, allowComments: Bool) -> Result<(Value, Input), JSONError> do
     var current = skipIgnored(cursor.advance, allowComments).try
-    var values: [Any] = []
+    var values: [Value] = []
     return Ok((values, current.advance)) if current.peek == Just(']')
     loop do
       let (value, afterValue) = parseValue(current, allowComments).try
@@ -476,9 +502,9 @@ private do
     end
   end
 
-  let parseObject(cursor: Input, allowComments: Bool) -> Result<(Any, Input), JSONError> do
+  let parseObject(cursor: Input, allowComments: Bool) -> Result<(Value, Input), JSONError> do
     var current = skipIgnored(cursor.advance, allowComments).try
-    var values: {String: Any} = {}
+    var values: {String: Value} = {}
     return Ok((values, current.advance)) if current.peek == Just('}')
     loop do
       return Error(UnexpectedCharacter("expected object key", current.pos)) if current.peek != Just('"')
@@ -501,7 +527,7 @@ private do
     end
   end
 
-  let parseNumber(cursor: Input) -> Result<(Any, Input), JSONError> do
+  let parseNumber(cursor: Input) -> Result<(Value, Input), JSONError> do
     let start = cursor.pos
     var current = cursor
     var chars: [Char] = []

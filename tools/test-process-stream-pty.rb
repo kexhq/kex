@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Process.stream runs its child on the caller's own stdin, stdout and
+# System.stream runs its child on the caller's own stdin, stdout and
 # stderr, on both backends (kexhq/kex#572). That is what lets `tey console`
 # give its REPL a terminal: completion, history and line editing. On BEAM it
 # used to be a port over a pipe, with a feeder relaying stdin a line at a
@@ -35,7 +35,7 @@ KEX = File.expand_path(ARGV.shift || File.join(ROOT, 'build/kex'))
 TERMINAL_SOURCE = <<~'KEX_SOURCE'
   main do
     let script = "if [ -t 0 ] && [ -t 1 ]; then echo CHILD-TTY; else echo CHILD-PIPE; fi; read -r line; echo \"CHILD-GOT:$line\""
-    match Process.stream("sh", ["-c", script]) do
+    match System.stream("sh", ["-c", script]) do
       Ok(code) => IO.printLine("EXIT:${code}")
       Error(error) => IO.printLine("ERROR:${error}")
     end
@@ -45,7 +45,7 @@ KEX_SOURCE
 # The child writes one line to each of its streams.
 STREAMS_SOURCE = <<~'KEX_SOURCE'
   main do
-    match Process.stream("sh", ["-c", "echo CHILD-OUT; echo CHILD-ERR 1>&2"]) do
+    match System.stream("sh", ["-c", "echo CHILD-OUT; echo CHILD-ERR 1>&2"]) do
       Ok(code) => IO.printLine("EXIT:${code}")
       Error(error) => IO.printLine("ERROR:${error}")
     end
@@ -101,7 +101,7 @@ Dir.mktmpdir('kex-process-stream-pty-') do |dir|
   BACKENDS.each do |backend, flags|
     output = on_pty([KEX, '--no-colors', *flags, terminal], 'hello-from-pty', /CHILD-(TTY|PIPE)/)
     if output.include?('CHILD-TTY') && output.include?('CHILD-GOT:hello-from-pty') && output.include?('EXIT:0')
-      puts "PASS: #{backend}: a Process.stream child has the caller's terminal, and reads a line typed there"
+      puts "PASS: #{backend}: a System.stream child has the caller's terminal, and reads a line typed there"
     else
       failed = true
       puts "FAIL: #{backend}: expected CHILD-TTY, CHILD-GOT:hello-from-pty and EXIT:0; got #{output.inspect}"
@@ -110,7 +110,7 @@ Dir.mktmpdir('kex-process-stream-pty-') do |dir|
 
     stdout, stderr, = Open3.capture3(KEX, '--no-colors', *flags, streams, stdin_data: '')
     if stdout.include?('CHILD-OUT') && !stdout.include?('CHILD-ERR') && stderr.include?('CHILD-ERR')
-      puts "PASS: #{backend}: a Process.stream child's stderr is the caller's stderr"
+      puts "PASS: #{backend}: a System.stream child's stderr is the caller's stderr"
     else
       failed = true
       puts "FAIL: #{backend}: expected CHILD-OUT on stdout and CHILD-ERR on stderr only; " \

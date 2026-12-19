@@ -15,12 +15,13 @@
 -define(FIELD_NAMES, kex_intrinsic_json_field_names).
 
 %% decode(Text) -> Just(Value) | None.
-%% Objects are maps with String (binary) keys, arrays lists, null None —
-%% the shapes json.kex's own parser builds. Any failure is None: the Kex parser
+%% Objects are maps with String (binary) keys, arrays lists, null JSON.Null
+%% (its constructor, the atom 'Null') — the shapes json.kex's own parser
+%% builds. Any failure is None: the Kex parser
 %% then runs and produces the positioned error.
 decode(Text) ->
     Bin = kex_io:to_string_bin(Text),
-    Decoders = #{null => 'None',
+    Decoders = #{null => 'Null',
                  %% Last duplicate key wins, as `Map.put` in a loop does.
                  object_finish => fun(Acc, Old) ->
                                           {maps:from_list(lists:reverse(Acc)), Old}
@@ -320,6 +321,8 @@ encode(Value) ->
     end.
 
 value('None') -> <<"null">>;
+%% JSON.Null, as json.kex's stringifyValue writes it.
+value('Null') -> <<"null">>;
 %% An optional is JSON's nullable: `Just(x)` is `x`, as `None` is `null`.
 value({'Just', V}) -> value(V);
 value(true) -> <<"true">>;

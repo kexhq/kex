@@ -2485,8 +2485,27 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 // A qualified type named as a value (`App.Models.User`, the argument
                 // of `select(as: Type<T>)`) is a `Type<X>`, as a bare one is.
+                // A one-variant type named like its constructor (`type Null = |
+                // Null` in `module JSON`) is that constructor as a value, as
+                // `Null` under `using JSON` already was: `JSON.Null` gave the
+                // type, and `let v: JSON.Value = JSON.Null` was refused.
+                const auto exportsNullaryConstructor = [&](const std::string& module) {
+                    if (!m_importedInterfaces) {
+                        return false;
+                    }
+                    const auto found = m_importedInterfaces->modules.find(module);
+                    if (found == m_importedInterfaces->modules.end()) {
+                        return false;
+                    }
+                    const auto exports = found->second.exports.find(node.method);
+                    return exports != found->second.exports.end() &&
+                           std::ranges::any_of(exports->second, [](const ImportedFunction& f) {
+                               return f.isConstructor && f.signature.params.empty();
+                           });
+                };
                 if (writtenPath && node.args.empty() && node.namedArgs.empty() && !node.block &&
-                    !node.method.empty() && kex::startsUppercase(node.method)) {
+                    !node.method.empty() && kex::startsUppercase(node.method) &&
+                    !exportsNullaryConstructor(importedPath ? *importedPath : *writtenPath)) {
                     if (const auto full = *writtenPath + "." + node.method; namesType(full)) {
                         m_decidedCalls[&expr] = {CallKind::TypeReference, full};
                         return Type::named(
@@ -3328,7 +3347,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (elem) {
                         auto type = inferExpr(*elem);
                         written.emplace_back(elem.get(), type);
-                        elemType = joinElementType(elemType, type);
+                        elemType = joinElementType(elemType, type, firstOwnVar);
                     }
                 }
                 for (const auto& [element, type] : written) {
@@ -3416,9 +3435,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // type. A spread brings the spread map's keys and values.
                 TypePtr keyType = Type::unknown();
                 TypePtr valueType = Type::unknown();
+                const int firstOwnVar = m_nextTypeVar;
                 for (const auto& entry : node.entries) {
                     if (entry.key) {
-                        keyType = joinElementType(keyType, inferExpr(*entry.key));
+                        keyType = joinElementType(keyType, inferExpr(*entry.key), firstOwnVar);
                     }
                     if (!entry.value) {
                         continue;
@@ -3426,12 +3446,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     auto value = inferExpr(*entry.value);
                     if (entry.spread) {
                         if (const auto* spread = std::get_if<MapType>(&resolve(value)->kind)) {
-                            keyType = joinElementType(keyType, spread->key);
-                            valueType = joinElementType(valueType, spread->value);
+                            keyType = joinElementType(keyType, spread->key, firstOwnVar);
+                            valueType = joinElementType(valueType, spread->value, firstOwnVar);
                         }
                         continue;
                     }
-                    valueType = joinElementType(valueType, value);
+                    valueType = joinElementType(valueType, value, firstOwnVar);
                 }
                 return Type::map(keyType, valueType);
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
@@ -3567,12 +3587,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             const bool variable =
                                 std::holds_alternative<ast::VarPattern>(pat->kind);
                             bindPatternVars(*pat, variable ? leftOver() : subjectType);
+                            noteFormOnlyTypePattern(*pat, subjectType);
                         }
                     }
                     if (takenKnown && !(clause.guard && *clause.guard)) {
                         for (const auto& pat : clause.patterns) {
                             const auto armTakes =
-                                pat ? unionMembersTaken(*pat, memberNames) : std::nullopt;
+                                pat ? unionMembersTaken(*pat, memberNames, subjectType)
+                                    : std::nullopt;
                             if (!armTakes) {
                                 takenKnown = false;
                                 break;
@@ -4865,6 +4887,60 @@ auto TypeChecker::inferBinaryOp(
     auto lhs = resolve(left);
     auto rhs = resolve(right);
 
+    // Arithmetic on a union works only if it works on every member: `x + 1`
+    // for `x: Integer | String` adds a String whenever x holds one. Each
+    // pairing is typed by the rules below and answers into a union, so a
+    // member that cannot take part is reported as itself ("cannot add String
+    // and Integer"). It was accepted whole, and failed at run time
+    // (kexhq/kex#1237). Comparison checks its members separately below.
+    // A member with no built-in operator, an Optional or a record, has only
+    // the one its own type declares, which the operator's own check (before
+    // this one) never sees inside a union: `Integer - (Integer? | Integer)`
+    // is refused as `1 - Just(2)` is. One a member's type declares leaves
+    // the result to the value.
+    if (op == TokenType::Plus || op == TokenType::Minus || op == TokenType::Star ||
+        op == TokenType::Slash || op == TokenType::Percent || op == TokenType::Caret) {
+        const auto* leftUnion = std::get_if<UnionType>(&lhs->kind);
+        const auto* rightUnion = std::get_if<UnionType>(&rhs->kind);
+        if ((leftUnion || rightUnion) && !containsOpenType(lhs) && !containsOpenType(rhs)) {
+            const auto membersOf = [](const TypePtr& type) {
+                const auto* members = std::get_if<UnionType>(&type->kind);
+                return members ? members->members : std::vector<TypePtr>{type};
+            };
+            const auto symbol = std::string(tokenTypeName(op));
+            const auto declares = [&](const TypePtr& type) {
+                return !operatorOverloadsFor(type, symbol, importedCandidates(symbol, type))
+                            .empty() ||
+                       traitDeclaresOperator(type, symbol);
+            };
+            TypePtr result;
+            bool declared = false;
+            for (const auto& leftMember : membersOf(lhs)) {
+                for (const auto& rightMember : membersOf(rhs)) {
+                    if (lacksBuiltinOperator(leftMember, symbol) ||
+                        lacksBuiltinOperator(rightMember, symbol)) {
+                        if (declares(leftMember) || declares(rightMember)) {
+                            declared = true;
+                            continue;
+                        }
+                        error(
+                            diag::Code::OperatorNotDefined, loc,
+                            {{"operator", symbol},
+                             {"left", typeToString(leftMember)},
+                             {"right", typeToString(rightMember)}});
+                        return Type::unknown();
+                    }
+                    const auto each = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
+                    if (std::holds_alternative<UnknownType>(resolve(each)->kind)) {
+                        return Type::unknown(); // reported for that pairing
+                    }
+                    result = result ? unionOf(result, each) : each;
+                }
+            }
+            return declared || !result ? Type::unknown() : result;
+        }
+    }
+
     // A type variable the function's own signature writes stands for every
     // type, and no operator but equality is defined for every type: `a + 1`
     // on `a: A` decided that `A` is a number (kexhq/kex#644).
@@ -5049,69 +5125,6 @@ auto TypeChecker::inferBinaryOp(
                 default: return lhs;
             }
         }
-    }
-
-    // Arithmetic on a union is arithmetic on each of its members, as an
-    // ordered comparison is: an element of `["kex", 20]` added to an Integer
-    // fitted, as one of its members is an Integer, and the String failed on
-    // both backends (found by `make fuzz-metamorphic`). A member's refusal is
-    // the operation's, and the result is the union of the members' results.
-    if (const bool arithmetic = op == TokenType::Plus || op == TokenType::Minus ||
-                                op == TokenType::Star || op == TokenType::Slash ||
-                                op == TokenType::Percent || op == TokenType::Caret;
-        arithmetic && !containsOpenType(lhs) && !containsOpenType(rhs) &&
-        (std::holds_alternative<UnionType>(lhs->kind) ||
-         std::holds_alternative<UnionType>(rhs->kind))) {
-        const auto membersOf = [](const TypePtr& type) {
-            const auto* members = std::get_if<UnionType>(&type->kind);
-            return members ? members->members : std::vector<TypePtr>{type};
-        };
-        // A member with no built-in operator, an Optional or a record, has
-        // only the one its own type declares: `Integer - (Integer? | Integer)`
-        // is refused, as `1 - Just(2)` is. One a member's type declares leaves
-        // the result to the value.
-        const auto symbol = std::string(tokenTypeName(op));
-        const auto declares = [&](const TypePtr& type) {
-            return !operatorOverloadsFor(type, symbol, importedCandidates(symbol, type)).empty() ||
-                   traitDeclaresOperator(type, symbol);
-        };
-        TypePtr result;
-        bool declared = false;
-        for (const auto& leftMember : membersOf(lhs)) {
-            for (const auto& rightMember : membersOf(rhs)) {
-                if (lacksBuiltinOperator(leftMember, symbol) ||
-                    lacksBuiltinOperator(rightMember, symbol)) {
-                    if (declares(leftMember) || declares(rightMember)) {
-                        declared = true;
-                        continue;
-                    }
-                    error(
-                        diag::Code::OperatorNotDefined, loc,
-                        {{"operator", symbol},
-                         {"left", typeToString(leftMember)},
-                         {"right", typeToString(rightMember)}});
-                    return Type::unknown();
-                }
-                std::vector<Diagnostic> aside;
-                auto* reported = m_diagnostics;
-                m_diagnostics = &aside;
-                const auto member = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
-                m_diagnostics = reported;
-                const bool refused = std::ranges::any_of(aside, [](const Diagnostic& diagnostic) {
-                    return diagnostic.level == Diagnostic::Level::Error;
-                });
-                if (refused) {
-                    if (m_diagnostics) {
-                        for (auto& diagnostic : aside) {
-                            m_diagnostics->push_back(std::move(diagnostic));
-                        }
-                    }
-                    return Type::unknown();
-                }
-                result = result ? unionOf(result, member) : member;
-            }
-        }
-        return declared || !result ? Type::unknown() : result;
     }
 
     // A `Float` parameter is typed by the `Float` bound, not a concrete float.
@@ -6450,11 +6463,30 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         auto expanded = expandTypeAliases(type);
         return typesEqual(expanded, type) ? nullptr : expanded;
     };
-    if (const auto expanded = expandedAlias(paramType)) {
-        return argMatchesParam(argType, expanded);
-    }
-    if (const auto expanded = expandedAlias(argType)) {
-        return argMatchesParam(expanded, paramType);
+    // A recursive alias (`type Value = Integer | [Value]`) expands to itself
+    // again inside: comparing it with another value of it expanded both
+    // without end, and the checker died of the stack. A pair already being
+    // compared further up matches (coinductively, as recursive types do):
+    // anything that does not is refused by the comparison in progress.
+    const auto expandedParam = expandedAlias(paramType);
+    const auto expandedArg = expandedParam ? nullptr : expandedAlias(argType);
+    if (expandedParam || expandedArg) {
+        const bool inProgress =
+            std::ranges::any_of(m_aliasMatchesInProgress, [&](const auto& pair) {
+                return typesEqual(pair.first, argType) && typesEqual(pair.second, paramType);
+            });
+        if (inProgress) {
+            return true;
+        }
+        m_aliasMatchesInProgress.emplace_back(argType, paramType);
+        struct Pop {
+            std::vector<std::pair<TypePtr, TypePtr>>& pairs;
+            ~Pop() {
+                pairs.pop_back();
+            }
+        } pop{m_aliasMatchesInProgress};
+        return expandedParam ? argMatchesParam(argType, expandedParam)
+                             : argMatchesParam(expandedArg, paramType);
     }
     // A written `Any` is the top type (decision 7): passed on, it fits only a
     // parameter that takes any value (a variable, `Any`, a trait every value
@@ -8297,7 +8329,14 @@ auto TypeChecker::checkCallCore(
             if (auto* var = std::get_if<TypeVar>(&resolvedLocal->kind);
                 var && isInferenceVariable(*var) && var->id >= m_clauseVarMark) {
                 auto result = freshTypeVar();
-                unifyVar(var->id, Type::func(argTypes, result));
+                const auto called = Type::func(argTypes, result);
+                // `f(f)`: the function's type would be one of its own
+                // parameters' — an infinite type (kexhq/kex#1233).
+                if (occursIn(var->id, called)) {
+                    error(diag::Code::InfiniteFunctionType, loc, {{"name", name}});
+                    return Type::unknown();
+                }
+                unifyVar(var->id, called);
                 return result;
             }
             // A binding that holds a value no call applies to: `let n = 3`
@@ -10815,6 +10854,18 @@ auto TypeChecker::checkCallCore(
         const auto bindLetter = [&](int id, const TypePtr& actual) {
             auto type = resolve(actual);
             auto [entry, inserted] = genericSubst.try_emplace(id, type);
+            // An Integer and a Float for one letter make it a Float, as `1 +
+            // 2.5` is (§23.6): `add(1, 2.5)` on `add(T is Number => a: T, b:
+            // T) -> T` was typed Integer and returned 3.5. Only toward the
+            // Float: a Byte meeting an Integer literal stays a Byte.
+            const auto floating = [](const TypePtr& t) {
+                return std::holds_alternative<SizedFloatType>(t->kind);
+            };
+            if (!inserted && isNumericType(entry->second) && isNumericType(type) &&
+                floating(type) && !floating(entry->second)) {
+                entry->second = std::move(type);
+                return;
+            }
             if (!inserted && hasHole(entry->second) &&
                 !containsUnsolved(resolvedThroughout(type)) &&
                 typesEqual(resolve(joinBranchType(entry->second, type)), type)) {
@@ -13156,12 +13207,16 @@ auto TypeChecker::typeIdentity(const std::string& scope, const std::string& name
 
 namespace kex::semantic {
 
-auto TypeChecker::joinElementType(TypePtr joined, const TypePtr& next) -> TypePtr {
-    if (isUndetermined(joined)) {
-        return next; // adopt the concrete type if there is one
+auto TypeChecker::joinElementType(TypePtr joined, const TypePtr& next, int firstOwnVar) -> TypePtr {
+    // Nothing joined yet (a literal starts from unknown): the first element's
+    // type is the start, a letter of the function's own included.
+    if (std::holds_alternative<UnknownType>(resolve(joined)->kind)) {
+        return next;
     }
-    const bool nextPermissive =
-        isUndetermined(next) || std::holds_alternative<FuncType>(next->kind);
+    if (isUndetermined(joined) || isUndetermined(next)) {
+        return joinBranchType(joined, next, firstOwnVar);
+    }
+    const bool nextPermissive = std::holds_alternative<FuncType>(next->kind);
     if (nextPermissive || std::holds_alternative<FuncType>(joined->kind)) {
         return joined;
     }
@@ -13172,10 +13227,11 @@ auto TypeChecker::joinElementType(TypePtr joined, const TypePtr& next) -> TypePt
     // first in iteration order, needed a list of traits never to pick (`1` and
     // `"a"` are both Blankable), and rejected the literal where a
     // `[Circle | Square]` was asked for.
-    return joinBranchType(joined, next);
+    return joinBranchType(joined, next, firstOwnVar);
 }
 
-auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) const -> TypePtr {
+auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next, int firstOwnVar) const
+    -> TypePtr {
     const auto a = resolve(joined);
     const auto b = resolve(next);
     if (std::holds_alternative<NeverType>(b->kind)) {
@@ -13199,11 +13255,17 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
         }
         return unionOf(a, b);
     }
+    // A variable from before the join is a value still being inferred, not a
+    // hole: it stays in the result (joinBranchType's `firstOwnVar`).
+    const auto borrowed = [&](const TypePtr& type) {
+        const auto* var = std::get_if<TypeVar>(&type->kind);
+        return var && isInferenceVariable(*var) && var->id < firstOwnVar;
+    };
     if (isUndetermined(a)) {
-        return b;
+        return borrowed(a) && !std::holds_alternative<UnknownType>(b->kind) ? unionOf(a, b) : b;
     }
     if (isUndetermined(b)) {
-        return a;
+        return borrowed(b) && !std::holds_alternative<UnknownType>(a->kind) ? unionOf(a, b) : a;
     }
     if (auto sibling = siblingConstructorJoin(a, b)) {
         return sibling;
@@ -13225,7 +13287,7 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
             containsUnsolved(resolvedThroughout(b))) {
             std::vector<TypePtr> arguments;
             for (std::size_t i = 0; i < l->typeArgs.size(); ++i) {
-                auto joined = resolve(joinBranchType(l->typeArgs[i], r->typeArgs[i]));
+                auto joined = resolve(joinBranchType(l->typeArgs[i], r->typeArgs[i], firstOwnVar));
                 if (!typesEqual(joined, resolve(l->typeArgs[i])) &&
                     !typesEqual(joined, resolve(r->typeArgs[i]))) {
                     break;
@@ -13258,13 +13320,14 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next) con
 auto TypeChecker::joinedReturns(
     const TypePtr& bodyType,
     const std::vector<ast::ExprPtr>& body,
-    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns) const -> TypePtr {
+    const std::vector<std::pair<const ast::Expr*, TypePtr>>& returns,
+    int firstOwnVar) const -> TypePtr {
     const ast::Expr* last = body.empty() ? nullptr : body.back().get();
     auto joined = bodyType;
     for (const auto& [returned, type] : returns) {
         // A `return` ending the body is its last value already.
         if (returned != last && type) {
-            joined = joinBranchType(joined, type);
+            joined = joinBranchType(joined, type, firstOwnVar);
         }
     }
     return joined;
@@ -13298,7 +13361,7 @@ auto TypeChecker::joinBranches(
     }
     TypePtr joined = Type::never();
     for (const auto& branch : branches) {
-        joined = joinBranchType(joined, branch.type);
+        joined = joinBranchType(joined, branch.type, firstOwnVar);
     }
     if (!branches.empty()) {
         reportIndistinguishable(joined, branches.front().location);

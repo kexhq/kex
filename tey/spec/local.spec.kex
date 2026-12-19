@@ -183,8 +183,8 @@ describe("Tey.Local Git protection") do
     FS.File.write("${root}/dep/package.kex", `
       package "dep" do end
     `)
-    Process.run("git", ["-C", root, "init"])
-    Process.run("git", ["-C", root, "add", "package.local.kex"])
+    System.run("git", ["-C", root, "init"])
+    System.run("git", ["-C", root, "add", "package.local.kex"])
   end
 
   after { FS.Directory.deleteAll(root) }

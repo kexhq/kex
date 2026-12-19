@@ -737,7 +737,10 @@ auto Parser::parseTypeDef() -> std::unique_ptr<ast::TypeDef> {
                     return complete(std::move(funcType));
                 }
             } else {
-                variant = parseTypeExpr();
+                // One variant: the `|` after it is the declaration's own, so
+                // `[Value] | {String: Value}` is two members, not one union
+                // member that no match arm took whole.
+                variant = parseTypeFunction();
             }
 
             // Capitalized alias targets take the constructor-aware path above so
@@ -1842,7 +1845,11 @@ auto Parser::parseExpr() -> ast::ExprPtr {
         // `if`. As a TrailingIf it would be an expression whose value is None
         // when the condition fails — and every backend would then have to
         // decide separately what assigning None means.
-        if (std::holds_alternative<ast::AssignExpr>(expr->kind)) {
+        // So is a mutating call, which rebinds its receiver: `xs.push!(n) if
+        // n > 1` in a block failed on the BEAM, whose lowering rebinds only a
+        // `!` call in statement position.
+        const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
+        if (std::holds_alternative<ast::AssignExpr>(expr->kind) || (call && call->mutating)) {
             auto guarded = std::make_unique<ast::Expr>();
             guarded->location = expr->location;
             std::vector<ast::ExprPtr> body;
@@ -3606,21 +3613,10 @@ auto Parser::parseMatchClause() -> ast::MatchClause {
     // accepts one: everywhere else `pattern : Type` is an annotation on a
     // binding, not a test.
     auto matchPattern = [this]() -> ast::PatternPtr {
-        auto pattern = parsePattern();
-        if (!check(TokenType::Colon)) {
-            return pattern;
-        }
-        std::string bound;
-        if (const auto* variable = std::get_if<ast::VarPattern>(&pattern->kind)) {
-            bound = variable->name;
-        } else if (!std::holds_alternative<ast::WildcardPattern>(pattern->kind)) {
-            error(diag::Code::TypeAlternativeBindsNameOnly);
-        }
-        advance(); // ":"
-        auto typed = std::make_unique<ast::Pattern>();
-        typed->location = pattern->location;
-        typed->kind = ast::TypePattern{std::move(bound), parseTypeExpr()};
-        return complete(std::move(typed));
+        const bool outer = std::exchange(m_inMatchArm, true);
+        auto pattern = parseArmPattern();
+        m_inMatchArm = outer;
+        return pattern;
     };
     clause.patterns.push_back(matchPattern());
     // A long arm goes on after a comma on the next line, as a call's
@@ -4569,6 +4565,24 @@ auto Parser::parseRecordPatternFields() -> std::vector<ast::FieldPattern> {
     return fields;
 }
 
+auto Parser::parseArmPattern() -> ast::PatternPtr {
+    auto pattern = parsePattern();
+    if (!m_inMatchArm || !check(TokenType::Colon)) {
+        return pattern;
+    }
+    std::string bound;
+    if (const auto* variable = std::get_if<ast::VarPattern>(&pattern->kind)) {
+        bound = variable->name;
+    } else if (!std::holds_alternative<ast::WildcardPattern>(pattern->kind)) {
+        error(diag::Code::TypeAlternativeBindsNameOnly);
+    }
+    advance(); // ":"
+    auto typed = std::make_unique<ast::Pattern>();
+    typed->location = pattern->location;
+    typed->kind = ast::TypePattern{std::move(bound), parseTypeExpr()};
+    return complete(std::move(typed));
+}
+
 auto Parser::parsePatternPrimary() -> ast::PatternPtr {
     auto loc = currentLocation();
     auto pattern = std::make_unique<ast::Pattern>();
@@ -4647,9 +4661,9 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
     if (match(TokenType::LParen)) {
         std::vector<ast::PatternPtr> elements;
         if (!check(TokenType::RParen)) {
-            elements.push_back(parsePattern());
+            elements.push_back(parseArmPattern());
             while (match(TokenType::Comma)) {
-                elements.push_back(parsePattern());
+                elements.push_back(parseArmPattern());
             }
         }
         expect(TokenType::RParen, diag::Code::ExpectedToken, {{"expected", "')'"}});
@@ -4695,9 +4709,9 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
         if (match(TokenType::LParen)) {
             std::vector<ast::PatternPtr> args;
             if (!check(TokenType::RParen)) {
-                args.push_back(parsePattern());
+                args.push_back(parseArmPattern());
                 while (match(TokenType::Comma)) {
-                    args.push_back(parsePattern());
+                    args.push_back(parseArmPattern());
                 }
             }
             expect(TokenType::RParen, diag::Code::ExpectedToken, {{"expected", "')'"}});

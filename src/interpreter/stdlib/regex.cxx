@@ -1,6 +1,7 @@
 #include "../evaluator.hxx"
 #include "regex_support.hxx"
 #include "../../common/utf8.hxx"
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 
@@ -186,6 +187,29 @@ auto nextCharBoundary(const std::string& subject, size_t offset) -> size_t {
     return next;
 }
 
+// Match data freed however its scope ends, a run-time error (`matched`) included.
+struct MatchDataFree {
+    void operator()(pcre2_match_data* data) const {
+        pcre2_match_data_free(data);
+    }
+};
+using MatchData = std::unique_ptr<pcre2_match_data, MatchDataFree>;
+
+// Whether pcre2_match found a match. A match PCRE2 gave up on (its match,
+// depth or heap limit, reached by a pattern that backtracks too much on this
+// input) is no answer, and must not read as "no match": a check that rejects
+// what a pattern finds would let exactly that input through (kexhq/kex#1242).
+// It is a run-time error instead, worded as the BEAM backend words it.
+auto matched(int rc) -> bool {
+    if (rc == PCRE2_ERROR_NOMATCH) {
+        return false;
+    }
+    if (rc < 0) {
+        throw ProgramError("regex match gave up: the pattern backtracks too much on this input");
+    }
+    return rc > 0;
+}
+
 // One step of a global iteration. Returns false when no further match exists.
 // `nextStart` implements the report-then-advance rule every engine uses: an
 // empty match advances one character so iteration terminates. Empty matches
@@ -205,7 +229,7 @@ auto matchAt(
     const int rc = pcre2_match(
         code, reinterpret_cast<PCRE2_SPTR>(subject.c_str()), subject.size(), start, 0, matchData,
         nullptr);
-    if (rc <= 0) {
+    if (!matched(rc)) {
         return false;
     }
 
@@ -250,7 +274,8 @@ auto split(const std::string& subject, const ValuePtr& regex, int64_t limit, boo
         return fields;
     }
 
-    pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
+    const MatchData ownedMatchData(pcre2_match_data_create_from_pattern(code, nullptr));
+    pcre2_match_data* const matchData = ownedMatchData.get();
     size_t start = 0, fieldStart = 0;
     size_t matchStart = 0, matchEnd = 0, nextStart = 0;
     int groupCount = 0;
@@ -278,7 +303,6 @@ auto split(const std::string& subject, const ValuePtr& regex, int64_t limit, boo
         fieldStart = matchEnd;
         start = nextStart;
     }
-    pcre2_match_data_free(matchData);
     keep(subject.substr(fieldStart));
     return fields;
 }
@@ -412,18 +436,18 @@ auto Evaluator::registerRegexBuiltins() -> void {
             return Value::none();
         }
 
-        pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
+        const MatchData ownedMatchData(pcre2_match_data_create_from_pattern(code, nullptr));
+        pcre2_match_data* const matchData = ownedMatchData.get();
         const int rc = pcre2_match(
             code, reinterpret_cast<PCRE2_SPTR>(subject->value.c_str()), subject->value.size(), 0, 0,
             matchData, nullptr);
 
         ValuePtr result = Value::none();
-        if (rc > 0) {
+        if (matched(rc)) {
             result = Value::just(buildMatch(
                 subject->value, code, pcre2_get_ovector_pointer(matchData),
                 static_cast<uint32_t>(rc)));
         }
-        pcre2_match_data_free(matchData);
         return result;
     });
 
@@ -445,12 +469,12 @@ auto Evaluator::registerRegexBuiltins() -> void {
             return Value::boolean(false);
         }
 
-        pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
+        const MatchData ownedMatchData(pcre2_match_data_create_from_pattern(code, nullptr));
+        pcre2_match_data* const matchData = ownedMatchData.get();
         const int rc = pcre2_match(
             code, reinterpret_cast<PCRE2_SPTR>(subject->value.c_str()), subject->value.size(), 0, 0,
             matchData, nullptr);
-        pcre2_match_data_free(matchData);
-        return Value::boolean(rc > 0);
+        return Value::boolean(matched(rc));
     });
 
     // Regex::scan(subject, re) -> [Match] — every match, left to right.
@@ -473,7 +497,8 @@ auto Evaluator::registerRegexBuiltins() -> void {
             return Value::list({});
         }
 
-        pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
+        const MatchData ownedMatchData(pcre2_match_data_create_from_pattern(code, nullptr));
+        pcre2_match_data* const matchData = ownedMatchData.get();
         std::vector<ValuePtr> matches;
         size_t start = 0, matchStart = 0, matchEnd = 0, nextStart = 0;
         int groupCount = 0;
@@ -484,7 +509,6 @@ auto Evaluator::registerRegexBuiltins() -> void {
                 static_cast<uint32_t>(groupCount)));
             start = nextStart;
         }
-        pcre2_match_data_free(matchData);
         return Value::list(std::move(matches));
     });
 
@@ -525,7 +549,8 @@ auto Evaluator::registerRegexBuiltins() -> void {
             }
         }
         int64_t replaced = 0;
-        pcre2_match_data* matchData = pcre2_match_data_create_from_pattern(code, nullptr);
+        const MatchData ownedMatchData(pcre2_match_data_create_from_pattern(code, nullptr));
+        pcre2_match_data* const matchData = ownedMatchData.get();
         std::string out;
         size_t start = 0, copied = 0, matchStart = 0, matchEnd = 0, nextStart = 0;
         int groupCount = 0;
@@ -552,7 +577,6 @@ auto Evaluator::registerRegexBuiltins() -> void {
             }
             start = nextStart;
         }
-        pcre2_match_data_free(matchData);
         if (copied < subject->value.size()) {
             out.append(subject->value, copied, std::string::npos);
         }

@@ -1,8 +1,8 @@
-let answer(exitCode: Integer, stderr: String = "") -> Result<ProcessResult, String> do
-  Ok(ProcessResult { exitCode: exitCode, stdout: "", stderr: stderr })
+let answer(exitCode: Integer, stderr: String = "") -> Result<RunResult, String> do
+  Ok(RunResult { exitCode: exitCode, stdout: "", stderr: stderr })
 end
 
-let step(name: String, outcome: Result<ProcessResult, String>) -> Step do
+let step(name: String, outcome: Result<RunResult, String>) -> Step do
   Step { name: name, outcome: outcome }
 end
 

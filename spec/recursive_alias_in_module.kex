@@ -1,0 +1,28 @@
+# A recursive alias declared in a module and used outside it. The checker
+# died of the stack comparing one with itself; inside the module its own name
+# reached whatever else was spelled so (the prelude's `Data` for `[Data]`);
+# `[Tree] | {String: Tree}` was read as one member, which no match arm
+# covered; and an arm written `[Shapes.Tree]` did not cover the member
+# `[Tree]`. Its list and map arms ask only the form at run time: every list
+# a Tree holds is a `[Tree]`.
+module Shapes do
+  type Leaf = | Leaf
+  type Tree = Integer | String | Leaf | [Tree] | {String: Tree}
+
+  let sample -> Tree = {"a": [1, "x", Leaf, [2, [3]]], "b": Leaf}
+end
+
+let describe(tree: Shapes.Tree) -> String = match tree do
+  number: Integer => "${number}"
+  text: String => text
+  Shapes.Leaf => "leaf"
+  items: [Shapes.Tree] => "[${items.map(~describe).join(" ")}]"
+  fields: {String: Shapes.Tree} => "{${fields.entries.map { |key, item| "${key}=${describe(item)}" }.join(" ")}}"
+end
+
+main do
+  IO.printLine(describe(Shapes.sample))
+  let leaf: Shapes.Tree = Shapes.Leaf
+  IO.printLine(describe(leaf))
+  IO.printLine(Type.of(Shapes.Leaf))
+end

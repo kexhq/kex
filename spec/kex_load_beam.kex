@@ -18,7 +18,7 @@ main do
     let greet(name: String) -> String = "Hello, ${name}!"
     let divide(x: Integer) -> Integer = 10 / x
   `)
-  let build = Process.run(kex,
+  let build = System.run(kex,
     ["--compile", "-o", "${root}/out", "${root}/theme_3f2a.kex"]).try
   IO.printLine("compiled: ${build.exitCode}")
 

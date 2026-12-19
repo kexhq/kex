@@ -112,6 +112,9 @@ inline const std::string kMapType = "Map";
 inline const std::string kVoidType = "Void";
 inline const std::string kResultType = "Result";
 inline const std::string kOptionalType = "Optional";
+// JSON's `null`, a type of the JSON module (src/stdlib/json.kex): an optional
+// record field takes it as None (`Type.construct`).
+inline const std::string kJSONNullType = "JSON.Null";
 // The Ordering variant a comparator answers when its first argument goes
 // first: `sort` with a block orders by it.
 inline const std::string kOrderingLess = "Less";

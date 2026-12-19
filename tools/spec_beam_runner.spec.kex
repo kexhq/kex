@@ -13,7 +13,7 @@ record RunnerResult do
 end
 
 foul timeoutAvailable? -> Bool do
-  match Process.run("sh", ["-c", "command -v timeout || command -v gtimeout"]) do
+  match System.run("sh", ["-c", "command -v timeout || command -v gtimeout"]) do
     Ok(found) => found.exitCode == 0
     Error(_) => false
   end
@@ -38,7 +38,7 @@ foul runCase(body: String, expected: String) -> RunnerResult do
   # 5s kill-after)), hence the 60s outer budget.
   let args = ["--no-print-directory", "-o", "build", "spec-beam", "KEX=${compiler}",
     "BEAM_SPEC_FILES=${root}/sample.kex", "BEAM_SPEC_TIMEOUT=2"]
-  let ran = Process.run("make", args, 60000)
+  let ran = System.run("make", args, 60000)
   let attempts = Integer.parse(FS.File.read(tally).or("").trim).or(0)
   FS.Directory.deleteAll(root)
   match ran do

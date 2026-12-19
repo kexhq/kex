@@ -91,7 +91,7 @@ private do
   # The path with every symlink resolved: the sandbox matches real paths, and
   # /tmp and /var are links on macOS. A path that does not exist is kept.
   foul real(path: String) -> String do
-    match Process.run("realpath", ["--", path]) do
+    match System.run("realpath", ["--", path]) do
       Ok(result) => do
         let resolved = result.stdout.trim
         return result.exitCode == 0 && resolved != "" then resolved else path

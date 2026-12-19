@@ -22,7 +22,7 @@ end
 foul crash(name: Atom) do
   IO.printLine("crash ${name}")
   match Process.whereIs(name) do
-    Just(pid) => Process.exit(pid, :crashed)
+    Just(pid) => pid.kill(:crashed)
     None => IO.printLine("nobody is ${name}")
   end
   Task.sleep(50.millisecond)

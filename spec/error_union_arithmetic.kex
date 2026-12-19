@@ -1,0 +1,13 @@
+# kex: check-only
+# Arithmetic on a union works only when it works on every member
+# (kexhq/kex#1237).
+
+main do
+  let mixed = [1, "a"].first.or(0)
+  IO.printLine(mixed + 1)
+  IO.printLine(mixed * 2)
+  let numbers = [1, 2.5].first.or(0)
+  IO.printLine(numbers + 1)
+  let texts = ["a", 'b'].first.or("")
+  IO.printLine(texts + "!")
+end

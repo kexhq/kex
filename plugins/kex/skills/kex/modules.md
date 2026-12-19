@@ -131,7 +131,7 @@ end
   (`module` is a keyword, so nothing can shadow it): `name`, `functions`, and
   whether it runs on this backend, `supported?`, `supports?(:f)`, `whyNot`,
   `unsupported`. Guard backend-specific code with it, not with `Kex.BACKEND`:
-  `if Process.module.supports?(:run)`. Every function is declared on every
+  `if System.module.supports?(:run)`. Every function is declared on every
   backend; only what it reaches differs.
 - The checker warns (KEXWT-0003) of an unguarded call that cannot work on
   the backend it checks for, and says which guard silences it.

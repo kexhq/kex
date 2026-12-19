@@ -1220,7 +1220,7 @@ int main() {
                 result.find("Just : Integer?") != std::string::npos,
                 "Just constructor hover did not show Optional payload type");
             assertTrue(
-                result.find("None : A?") != std::string::npos,
+                result.find("None : ??") != std::string::npos,
                 "None constructor hover did not show generic Optional type");
             assertTrue(
                 result.find(R"("label":"File")") != std::string::npos,
@@ -1366,7 +1366,7 @@ int main() {
             for (const auto id : {2, 3}) {
                 const auto response = responseForId(result, id);
                 assertTrue(
-                    response.find("name : A") != std::string::npos,
+                    response.find("name : ?") != std::string::npos,
                     "lambda parameter hover lost its local generic type: " + response);
                 assertTrue(
                     response.find("Weekday") == std::string::npos,

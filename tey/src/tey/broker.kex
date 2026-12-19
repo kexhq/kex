@@ -97,19 +97,16 @@ private do
     return JSON.stringify({ ok: false, error: reason })
   end
 
-  let text(request: Any, key: String) -> String do
+  let text(request: JSON.Value, key: String) -> String do
     match JSON.fields(request).or({})[key] do
       Just(value) => return Kex.Intrinsic.Kex.kind(value) == :string then "${value}" else ""
       None => return ""
     end
   end
 
-  let words(request: Any, key: String) -> [String] do
-    match JSON.fields(request).or({})[key] do
-      Just(values) => do
-        return [] if Kex.Intrinsic.Kex.kind(values) != :list
-        return values.map { |value| "${value}" }
-      end
+  let words(request: JSON.Value, key: String) -> [String] do
+    match JSON.fields(request).into { |fields| fields[key] }.into(~JSON.items) do
+      Just(values) => return values.map { |value| "${value}" }
       None => return []
     end
   end
@@ -118,12 +115,12 @@ private do
     IO.printError("${Console.DIM}${verb}${Console.RESET} ${what}")
   end
 
-  foul printed(request: Any) -> String or! String do
+  foul printed(request: JSON.Value) -> String or! String do
     IO.printLine(Tey.Broker.text(request, "text"))
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul read(grants: Grants, request: Any) -> String or! String do
+  foul read(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
     match FS.File.read(target) do
@@ -132,7 +129,7 @@ private do
     end
   end
 
-  foul written(grants: Grants, request: Any) -> String or! String do
+  foul written(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     return Error("the plugin was not approved to write in the workspace (FS.Write.workspace)") if !grants.writes?
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
@@ -142,7 +139,7 @@ private do
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul deleted(grants: Grants, request: Any) -> String or! String do
+  foul deleted(grants: Grants, request: JSON.Value) -> String or! String do
     let path = Tey.Broker.text(request, "path")
     return Error("the plugin was not approved to write in the workspace (FS.Write.workspace)") if !grants.writes?
     let target = Tey.Generator.safePath(grants.workspaceRoot, path).try
@@ -152,14 +149,14 @@ private do
     return Ok(JSON.stringify({ ok: true }))
   end
 
-  foul ran(grants: Grants, request: Any) -> String or! String do
+  foul ran(grants: Grants, request: JSON.Value) -> String or! String do
     let command = Tey.Broker.text(request, "command")
     let arguments = Tey.Broker.words(request, "arguments")
     if !grants.commands.contains?(command)
       return Error("the plugin was not approved to run `${command}` (Process.Run allows: ${grants.commands.join(", ")})")
     end
     Tey.Broker.announce("run", ([command] + arguments).join(" "))
-    let outcome = Process.run("sh", ["-c", "cd \"$1\" || exit 1; shift; exec \"$@\"",
+    let outcome = System.run("sh", ["-c", "cd \"$1\" || exit 1; shift; exec \"$@\"",
                                      "tey", grants.workspaceRoot, command, ...arguments])
     match outcome do
       Ok(result) => return Ok(JSON.stringify({ ok: true, exitCode: result.exitCode,
@@ -168,7 +165,7 @@ private do
     end
   end
 
-  foul fetched(grants: Grants, request: Any) -> String or! String do
+  foul fetched(grants: Grants, request: JSON.Value) -> String or! String do
     let url = Tey.Broker.text(request, "url")
     let name = Tey.Broker.host(url).try
     if !grants.hosts.contains?(name)
@@ -187,7 +184,7 @@ private do
       return Error("could not stage the request body") if FS.File.write(payload, body).error?
       ["--data-binary", "@${payload}"]
     end
-    let outcome = Process.run("curl", ["-sS", "--max-time", "30", "-X", method, ...sending,
+    let outcome = System.run("curl", ["-sS", "--max-time", "30", "-X", method, ...sending,
                                        "-w", "\n%{http_code}", "--", url])
     FS.File.delete(payload) if body != ""
     match outcome do

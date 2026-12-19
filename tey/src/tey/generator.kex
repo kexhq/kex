@@ -79,7 +79,7 @@ foul safePath(workspaceRoot: String, path: String) -> String or! String do
 end
 
 private do
-  let decodeOperations(values: [Any], decoded: [Operation]) -> [Operation] or! String do
+  let decodeOperations(values: [JSON.Value], decoded: [Operation]) -> [Operation] or! String do
     return Ok(decoded) if values.empty?
     let [item | _] = values
     return Error("generator operation must be an object") if Kex.Intrinsic.Kex.kind(item) != :map
@@ -125,7 +125,7 @@ private do
   end
 
   foul realPath(path: String) -> String or! String do
-    match Process.run("realpath", ["--", path]) do
+    match System.run("realpath", ["--", path]) do
       Error(error) => return Error(error)
       Ok(result) => do
         return Ok(result.stdout.trim) if result.exitCode == 0
