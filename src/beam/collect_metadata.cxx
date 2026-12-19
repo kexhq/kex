@@ -1395,7 +1395,7 @@ void collectFromTraitDef(
     // Named `_`, which no signature can write: a default written with the
     // trait's own `T` (Enumerable's `find -> T?`) keeps it, where a receiver
     // named `T` took it over.
-    auto receiverType = kexiConstrained("_", identity);
+    auto receiverType = kexiConstrained(kex::names::kWildcard, identity);
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
     for (const auto& item : trait.body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
@@ -2112,7 +2112,7 @@ auto recordImplementations(
         receiverFunction.defaultImplementations.clear();
         const auto* receiver = receiverFunction.receiverType.get();
         if (receiverFunction.typeOnly || !receiver || receiver->kind != KexiType::Constrained ||
-            receiver->name != "_") {
+            receiver->name != kex::names::kWildcard) {
             continue;
         }
         for (const auto& owner : owners) {

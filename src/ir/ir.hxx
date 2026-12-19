@@ -21,6 +21,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -72,6 +73,70 @@ enum class Op {
     // the walker's message at Intrinsic::overflowSite.
     Quot,
 };
+// The Erlang BIF an op is, by its name (`erlang:'=:='` for Eq), for the ops
+// that are one; null for the rest.
+inline auto intrinsicCall(Op op) -> const char* {
+    switch (op) {
+        case Op::Add: return "+";
+        case Op::Sub: return "-";
+        case Op::Mul: return "*";
+        case Op::Neg: return "-";
+        case Op::Eq: return "=:=";
+        case Op::Neq: return "=/=";
+        case Op::Lt: return "<";
+        case Op::Gt: return ">";
+        case Op::Lte: return "=<";
+        case Op::Gte: return ">=";
+        case Op::And: return "and";
+        case Op::Or: return "or";
+        case Op::Not: return "not";
+        case Op::Quot: return "div";
+        case Op::Mod: return "rem";
+        default: return nullptr;
+    }
+}
+
+// The comparisons among the ops: Eq, Neq, Lt, Gt, Lte, Gte.
+inline auto isComparison(Op op) -> bool {
+    return op == Op::Eq || op == Op::Neq || op == Op::Lt || op == Op::Gt || op == Op::Lte ||
+           op == Op::Gte;
+}
+
+// The comparison an Erlang operator is (intrinsicCall's inverse on them).
+inline auto comparisonOp(std::string_view erlang) -> std::optional<Op> {
+    for (const auto op : {Op::Eq, Op::Neq, Op::Lt, Op::Gt, Op::Lte, Op::Gte}) {
+        if (erlang == intrinsicCall(op)) {
+            return op;
+        }
+    }
+    return std::nullopt;
+}
+
+// The comparison that holds exactly where `op` does not. Erlang orders all
+// terms, so `not (A < B)` is `A >= B`. `op` is a comparison.
+inline auto negated(Op op) -> Op {
+    switch (op) {
+        case Op::Eq: return Op::Neq;
+        case Op::Neq: return Op::Eq;
+        case Op::Lt: return Op::Gte;
+        case Op::Gte: return Op::Lt;
+        case Op::Gt: return Op::Lte;
+        default: return Op::Gt; // Op::Lte
+    }
+}
+
+// The comparison with its operands swapped: `A < B` is `B > A`. `op` is a
+// comparison.
+inline auto mirrored(Op op) -> Op {
+    switch (op) {
+        case Op::Lt: return Op::Gt;
+        case Op::Gt: return Op::Lt;
+        case Op::Lte: return Op::Gte;
+        case Op::Gte: return Op::Lte;
+        default: return op; // Eq, Neq
+    }
+}
+
 struct Intrinsic {
     Op op;
     std::vector<ExprPtr> args; // atomic

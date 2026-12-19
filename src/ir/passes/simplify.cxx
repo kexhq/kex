@@ -456,27 +456,6 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
     return nullptr;
 }
 
-auto intrinsicCall(Op op) -> const char* {
-    switch (op) {
-        case Op::Add: return "+";
-        case Op::Sub: return "-";
-        case Op::Mul: return "*";
-        case Op::Neg: return "-";
-        case Op::Eq: return "=:=";
-        case Op::Neq: return "=/=";
-        case Op::Lt: return "<";
-        case Op::Gt: return ">";
-        case Op::Lte: return "=<";
-        case Op::Gte: return ">=";
-        case Op::And: return "and";
-        case Op::Or: return "or";
-        case Op::Not: return "not";
-        case Op::Quot: return "div";
-        case Op::Mod: return "rem";
-        default: return nullptr;
-    }
-}
-
 // ---- What cannot fail -------------------------------------------------------
 
 // Erlang's functions that answer from their arguments and, on the values a
@@ -1590,55 +1569,40 @@ private:
                la->boolValue == lb->boolValue;
     }
 
-    // A comparison of two names or literals, spelled as Erlang's operator.
+    // A comparison of two names or literals.
     struct Compared {
-        std::string op;
+        Op op;
         const Expr* left;
         const Expr* right;
     };
 
     static auto comparedAs(const Expr& e) -> std::optional<Compared> {
-        if (!comparison(e)) {
+        const auto op = comparisonOf(e);
+        if (!op) {
             return std::nullopt;
         }
-        std::string op;
-        const std::vector<ExprPtr>* args = nullptr;
-        if (const auto* in = std::get_if<Intrinsic>(&e.node)) {
-            static const std::map<Op, std::string> spelled{{Op::Eq, "=:="}, {Op::Neq, "=/="},
-                                                           {Op::Lt, "<"},   {Op::Gt, ">"},
-                                                           {Op::Lte, "=<"}, {Op::Gte, ">="}};
-            op = spelled.at(in->op);
-            args = &in->args;
-        } else {
-            const auto& call = std::get<Call>(e.node);
-            op = call.name;
-            args = &call.args;
-        }
-        for (const auto& arg : *args) {
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        const auto& args = in ? in->args : std::get<Call>(e.node).args;
+        for (const auto& arg : args) {
             if (!std::holds_alternative<Var>(arg->node) &&
                 !std::holds_alternative<Lit>(arg->node)) {
                 return std::nullopt;
             }
         }
-        return Compared{op, (*args)[0].get(), (*args)[1].get()};
+        return Compared{*op, args[0].get(), args[1].get()};
     }
 
     // No two values make both comparisons true.
     static auto exclusive(Compared a, const Compared& b) -> bool {
         if (sameAtom(*a.left, *b.right) && sameAtom(*a.right, *b.left)) {
-            static const std::map<std::string, std::string> mirrored{
-                {"<", ">"}, {">", "<"}, {"=<", ">="}, {">=", "=<"}, {"=:=", "=:="}};
-            const auto m = mirrored.find(a.op);
-            if (m == mirrored.end()) {
-                return false;
-            }
-            a.op = m->second;
+            a.op = mirrored(a.op);
         } else if (!sameAtom(*a.left, *b.left) || !sameAtom(*a.right, *b.right)) {
             return false;
         }
-        static const std::set<std::pair<std::string, std::string>> disjoint{
-            {"<", ">"},   {"<", ">="},  {"<", "=:="},   {">", "<"},     {">", "=<"}, {">", "=:="},
-            {"=:=", "<"}, {"=:=", ">"}, {"=:=", "=/="}, {"=/=", "=:="}, {"=<", ">"}, {">=", "<"}};
+        static const std::set<std::pair<Op, Op>> disjoint{
+            {Op::Lt, Op::Gt},  {Op::Lt, Op::Gte}, {Op::Lt, Op::Eq},  {Op::Gt, Op::Lt},
+            {Op::Gt, Op::Lte}, {Op::Gt, Op::Eq},  {Op::Eq, Op::Lt},  {Op::Eq, Op::Gt},
+            {Op::Eq, Op::Neq}, {Op::Neq, Op::Eq}, {Op::Lte, Op::Gt}, {Op::Gte, Op::Lt}};
         return disjoint.contains({a.op, b.op});
     }
 
@@ -1677,39 +1641,28 @@ private:
 
     static auto negate(Expr& compared) -> void {
         if (auto* in = std::get_if<Intrinsic>(&compared.node)) {
-            static const std::map<Op, Op> opposite{{Op::Eq, Op::Neq}, {Op::Neq, Op::Eq},
-                                                   {Op::Lt, Op::Gte}, {Op::Gte, Op::Lt},
-                                                   {Op::Gt, Op::Lte}, {Op::Lte, Op::Gt}};
-            in->op = opposite.at(in->op);
+            in->op = negated(in->op);
             return;
         }
-        static const std::map<std::string, std::string> opposite{
-            {"<", ">="},    {">=", "<"},    {">", "=<"},  {"=<", ">"},
-            {"=:=", "=/="}, {"=/=", "=:="}, {"==", "/="}, {"/=", "=="}};
         auto& call = std::get<Call>(compared.node);
-        call.name = opposite.at(call.name);
+        call.name = intrinsicCall(negated(*comparisonOp(call.name)));
     }
 
-    // A comparison, whose answer is always a Bool.
-    static auto comparison(const Expr& e) -> bool {
+    // The comparison `e` is, an op or the Erlang operator's call: its
+    // answer is always a Bool.
+    static auto comparisonOf(const Expr& e) -> std::optional<Op> {
         if (const auto* in = std::get_if<Intrinsic>(&e.node)) {
-            switch (in->op) {
-                case Op::Eq:
-                case Op::Neq:
-                case Op::Lt:
-                case Op::Gt:
-                case Op::Lte:
-                case Op::Gte: return true;
-                default: return false;
-            }
+            return isComparison(in->op) ? std::optional{in->op} : std::nullopt;
         }
         const auto* call = std::get_if<Call>(&e.node);
-        if (!call || call->module != "erlang" || call->args.size() != 2) {
-            return false;
+        if (!call || call->module != names::kErlangBifModule || call->args.size() != 2) {
+            return std::nullopt;
         }
-        static const std::set<std::string> operators{
-            "<", ">", "=<", ">=", "=:=", "=/=", "==", "/="};
-        return operators.contains(call->name);
+        return comparisonOp(call->name);
+    }
+
+    static auto comparison(const Expr& e) -> bool {
+        return comparisonOf(e).has_value();
     }
 
     // ---- A match on a match ----
@@ -1766,19 +1719,14 @@ private:
         if (!let || !let->value || !let->body) {
             return false;
         }
-        const std::vector<ExprPtr>* operands = nullptr;
-        bool equal = false;
-        if (const auto* op = std::get_if<Intrinsic>(&let->body->node);
-            op && (op->op == Op::Eq || op->op == Op::Neq)) {
-            operands = &op->args;
-            equal = op->op == Op::Eq;
-        } else if (const auto* call = std::get_if<Call>(&let->body->node);
-                   call && call->module == "erlang" &&
-                   (call->name == "=:=" || call->name == "=/=")) {
-            operands = &call->args;
-            equal = call->name == "=:=";
+        const auto op = comparisonOf(*let->body);
+        if (op != Op::Eq && op != Op::Neq) {
+            return false;
         }
-        if (!operands || operands->size() != 2) {
+        const bool equal = op == Op::Eq;
+        const auto* in = std::get_if<Intrinsic>(&let->body->node);
+        const auto* operands = in ? &in->args : &std::get<Call>(let->body->node).args;
+        if (operands->size() != 2) {
             return false;
         }
         const auto* v = std::get_if<Var>(&(*operands)[0]->node);
