@@ -1,0 +1,9 @@
+spec/error_type_pattern_nested_missing.kex:7:61: [KEXET-0108]: Error, non-exhaustive match: missing case(s) (_ : String, _)
+  |
+7 | let describe(pair: (Integer | String, Integer)) -> String = match pair do
+  |                                                             ^^^^^^^^^^^^^
+spec/error_type_pattern_nested_missing.kex:11:33: [KEXET-0108]: Error, non-exhaustive match: missing case(s) Boxed(_ : Integer)
+   |
+11 | let unbox(box: Box) -> String = match box do
+   |                                 ^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.
