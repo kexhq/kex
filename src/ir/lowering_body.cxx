@@ -434,11 +434,18 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
     }
     // name = value  (reassignment → fresh SSA name, value sees the OLD one)
     if (auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {
+        // `total = total = total + 1`: the nested assignment is bound first,
+        // as in a `let` or `var`.
+        std::vector<Binding> hoisted;
+        const auto assigned = hoistNestedAssignments(e, hoisted);
         auto val = lowerAssignmentValue(*ae);
+        for (const auto& [name, renamed] : assigned) {
+            subst[name] = renamed;
+        }
         std::string ssa = fresh(ae->name);
         subst[ae->name] = ssa;
         auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
-        return makeLet(ssa, std::move(val), std::move(rest));
+        return wrapLets(hoisted, makeLet(ssa, std::move(val), std::move(rest)));
     }
     // x.push!(v) / name.upperCase!  → rebind x to the (non-mutating) result.
     if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
