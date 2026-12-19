@@ -463,6 +463,9 @@ struct VarBinding {
     int column = 0;
     // The number a `let` binds, when the checker knows it.
     std::optional<ConstantNumber> constant = std::nullopt;
+    // A local function with no parameters (`let total -> Integer = ...` in a
+    // body): named bare, it is called, as a top-level one is (kexhq/kex#1192).
+    bool calledBare = false;
 };
 
 class TypeEnv {

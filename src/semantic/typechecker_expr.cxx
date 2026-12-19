@@ -1031,6 +1031,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             expr.location.file, binding->line, binding->column};
                     }
                 }
+                // A local function with no parameters, named bare, is called,
+                // as a top-level one is; `~name` is the function (kexhq/kex#1192).
+                if (const auto* binding = boundLocally ? bindingOf(node.name) : nullptr;
+                    binding && binding->calledBare) {
+                    return defaultedBareCall(expr, node.name);
+                }
                 auto type = lookupVar(node.name);
                 // In a trait's default, a requirement named bare is the
                 // requirement, called on `this`: not some implementer's
@@ -1398,7 +1404,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // At the name as written (`let total`), not the statement's start.
                     declareVar(
                         varPat->name, declared ? declared : valueType,
-                        /*isVar=*/false, expr.location, node.pattern->location, constant);
+                        /*isVar=*/false, expr.location, node.pattern->location, constant,
+                        ast::isLocalNullaryFunction(node.pattern, node.value));
                     // For tooling, as a pattern's names are: hover on the name answers
                     // for the binding, not for some same-named function.
                     m_patternBindings.push_back(

@@ -1020,6 +1020,18 @@ inline auto isLocalConstantBind(const PatternPtr& pattern, const ExprPtr& value)
     return lambda && lambda->namedFunction && lambda->params.empty();
 }
 
+// A local function with no parameters (`let total -> Integer = ...` inside a
+// body), not a local constant: named bare, it is called, as a top-level one is
+// (kexhq/kex#1192).
+inline auto isLocalNullaryFunction(const PatternPtr& pattern, const ExprPtr& value) -> bool {
+    if (!pattern || !value || !std::holds_alternative<VarPattern>(pattern->kind)) {
+        return false;
+    }
+    const auto* lambda = std::get_if<Lambda>(&value->kind);
+    return lambda && lambda->namedFunction && lambda->params.empty() &&
+           !isLocalConstantBind(pattern, value);
+}
+
 inline auto shorthandCall(const ShorthandLambda& shorthand) -> const MethodCall& {
     return std::get<MethodCall>(std::get<Lambda>(shorthand.lambda->kind).body.front()->kind);
 }

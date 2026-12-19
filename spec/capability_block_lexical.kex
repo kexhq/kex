@@ -71,7 +71,7 @@ main do
   # A local named function is a closure too.
   with Clock = FrozenClock { at: 7 } do
     let local() = stamp()
-    IO.printLine(under(9, local))
+    IO.printLine(under(9, ~local))
   end
 
   # A function reference is one as well: `~label` is taken where it is written.
