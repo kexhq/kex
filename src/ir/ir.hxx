@@ -103,6 +103,22 @@ inline auto isComparison(Op op) -> bool {
 }
 
 // The comparison an Erlang operator is (intrinsicCall's inverse on them).
+// Erlang's type tests of one argument: they answer for any value and never
+// raise.
+inline auto isTypeTest(std::string_view erlang) -> bool {
+    static constexpr std::string_view kTypeTests[] = {
+        "is_atom",     "is_binary",  "is_bitstring", "is_boolean", "is_float",
+        "is_function", "is_integer", "is_list",      "is_map",     "is_number",
+        "is_pid",      "is_port",    "is_reference", "is_tuple",
+    };
+    for (const auto test : kTypeTests) {
+        if (erlang == test) {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline auto comparisonOp(std::string_view erlang) -> std::optional<Op> {
     for (const auto op : {Op::Eq, Op::Neq, Op::Lt, Op::Gt, Op::Lte, Op::Gte}) {
         if (erlang == intrinsicCall(op)) {

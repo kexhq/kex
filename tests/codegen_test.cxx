@@ -2477,6 +2477,38 @@ int main() {
             assertTrue(!contains(core, "'kex_intrinsic_"), core);
         });
 
+        it("imports a runtime function's guards that cannot raise", []() {
+            // show(Value) when is_integer(Value) -> ...; show(Value) when
+            // is_binary(Value) -> ...; show(Value) -> ...
+            const auto imported =
+                kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, "kex_intrinsic_kex");
+            const auto show = std::find_if(imported.begin(), imported.end(), [](const auto& fn) {
+                return fn.name == "show" && fn.arity == 1;
+            });
+            assertTrue(show != imported.end(), "kex_intrinsic_kex:show/1 is imported");
+            assertEqual(show->clauses.size(), std::size_t{3});
+            const auto& guard = show->clauses[0].guard;
+            assertTrue(guard.has_value() && *guard, "its first clause keeps its guard");
+            const auto* test = std::get_if<kex::ir::Call>(&(*guard)->node);
+            assertTrue(
+                test && test->module == "erlang" && test->name == "is_integer" &&
+                    test->args.size() == 1 &&
+                    std::holds_alternative<kex::ir::Var>(test->args[0]->node),
+                "the guard is erlang:is_integer on the clause's variable");
+            assertTrue(!show->clauses[2].guard, "its last clause has none");
+        });
+
+        it("forwards to a runtime function whose clauses are too many to copy", []() {
+            // `"${n}"` is showValue/Showable, `kex_intrinsic_kex:show(this)`.
+            // show's guarded clauses, inlined inside it, made it too big to
+            // take, and the call stayed on the prelude's.
+            const auto core = simplifiedWithPrelude(
+                "let label(n: Integer) -> String = \"${n}\"\n", "simplify_forward_guarded");
+            const auto body = bodyOf(core, "label", 1);
+            assertTrue(callsRemote(body, "call 'kex_intrinsic_kex':'show'(N)"), body);
+            assertTrue(!contains(body, "'kex_prelude'"), body);
+        });
+
         it("takes [] and [_|_] as every list, true and false as every Bool", []() {
             const auto core = simplifiedWithPrelude(
                 "let none?(xs: [Integer]) -> Bool = xs.empty?\n", "simplify_cover");

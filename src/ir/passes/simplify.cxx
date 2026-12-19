@@ -2020,12 +2020,39 @@ private:
                 }
             }
         }
-        auto candidate = instantiate(*callee, call);
-        m_inProgress.insert(key);
-        ++m_depth;
-        simplify(candidate);
-        --m_depth;
-        m_inProgress.erase(key);
+        // The callee simplified, with what it calls inlined in turn when
+        // `nested`; else the deepest level is set, which inlines nothing more.
+        const auto simplified = [&](bool nested) {
+            auto copy = instantiate(*callee, call);
+            m_inProgress.insert(key);
+            const auto depth = m_depth;
+            m_depth = nested ? m_depth + 1 : kMaxDepth;
+            simplify(copy);
+            m_depth = depth;
+            m_inProgress.erase(key);
+            return copy;
+        };
+        const auto fits = [&](ExprPtr& copy) {
+            return (pure(*copy) && sizeOf(*copy) <= kMaxInlinedSize) || forwardedCall(copy);
+        };
+        // First with what it calls left as calls: one too big even so is
+        // left, before anything it calls is tried (a dispatcher such as
+        // `into/2` has an arm per collection, each inlining its own). Only
+        // its size counts here: what it calls, inlined, may be what makes it
+        // pure (`max/Number`'s comparison). Then with them inlined, taken if
+        // that fits; else as it was, if that does: what they add can make it
+        // too big where its own body is a call on (`showValue/Showable` is
+        // `kex_intrinsic_kex:show(this)`, whose clauses are more than the
+        // call they replace).
+        auto candidate = simplified(false);
+        if (sizeOf(*candidate) > kMaxInlinedSize && !forwardedCall(candidate)) {
+            return;
+        }
+        if (m_depth + 1 < kMaxDepth) {
+            if (auto nested = simplified(true); fits(nested) || !fits(candidate)) {
+                candidate = std::move(nested);
+            }
+        }
         if (pure(*candidate) && sizeOf(*candidate) <= kMaxInlinedSize) {
             e = std::move(candidate);
         } else if (auto* forwarded = forwardedCall(candidate)) {
