@@ -258,6 +258,11 @@ struct Type {
 };
 
 auto typeToString(const TypePtr& type) -> std::string;
+// `type` as hovers and `kex -t` show it (kexhq/kex#1168): a variable inference
+// left undetermined is `?` (`Result<Integer, ?>`), not an invented `T11`; one
+// that occurs more than once keeps a letter, so `T3 -> T3` reads `A -> A`.
+// Diagnostics keep the variables apart, where comparing needs them.
+auto undeterminedShown(const TypePtr& type) -> TypePtr;
 // What a type passed to a function is (docs/typechecker-hm-plan.md §12 step 7):
 // `letter` (`A`) as a concrete type, or the caller's own type variable (`via`)
 // when the caller is generic too.

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 #include <functional>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace kex::semantic {
 
@@ -1113,6 +1115,57 @@ auto substituteThis(const TypePtr& type, const TypePtr& with) -> TypePtr {
         return with;
     }
     return mapTypeChildren(type, [&](const TypePtr& child) { return substituteThis(child, with); });
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+auto undeterminedShown(const TypePtr& type) -> TypePtr {
+    // How often each inference variable occurs, and the letters already used.
+    std::unordered_map<int, int> occurrences;
+    std::unordered_set<int> letters;
+    std::function<void(const TypePtr&)> count = [&](const TypePtr& node) {
+        if (!node) {
+            return;
+        }
+        if (const auto* var = std::get_if<TypeVar>(&node->kind)) {
+            if (isInferenceVariable(*var)) {
+                ++occurrences[var->id];
+            } else {
+                letters.insert(var->id);
+            }
+        }
+        forEachTypeChild(node, count);
+    };
+    count(type);
+    if (occurrences.empty()) {
+        return type;
+    }
+    // A variable met twice takes the next letter no signature letter holds.
+    std::unordered_map<int, TypePtr> named;
+    int nextLetter = -1;
+    std::function<TypePtr(const TypePtr&)> shown = [&](const TypePtr& node) -> TypePtr {
+        if (!node) {
+            return node;
+        }
+        if (const auto* var = std::get_if<TypeVar>(&node->kind); var && isInferenceVariable(*var)) {
+            if (occurrences[var->id] < 2) {
+                return Type::named("?");
+            }
+            auto [entry, fresh] = named.try_emplace(var->id, nullptr);
+            if (fresh) {
+                while (letters.contains(nextLetter)) {
+                    --nextLetter;
+                }
+                letters.insert(nextLetter);
+                entry->second = Type::genericLetter(nextLetter);
+            }
+            return entry->second;
+        }
+        return mapTypeChildren(node, shown);
+    };
+    return shown(type);
 }
 
 } // namespace kex::semantic

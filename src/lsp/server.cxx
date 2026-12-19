@@ -3898,7 +3898,7 @@ private:
                             }
                             semantic::Signature display;
                             display.name = variable->name;
-                            display.result = bindingType;
+                            display.result = semantic::undeterminedShown(bindingType);
                             document.hoverEntries.push_back({
                                 .line = static_cast<unsigned int>(binding->pattern->location.line),
                                 .byteColumn =
@@ -3941,11 +3941,11 @@ private:
                 auto length = identifierLengthAt(document.text, location);
                 semantic::Signature expressionSignature;
                 expressionSignature.name = "_";
-                expressionSignature.result = type;
+                expressionSignature.result = semantic::undeterminedShown(type);
                 auto renderedType = analyzer.displaySignature("_", expressionSignature);
                 const auto typeSeparator = renderedType.find(": ");
                 std::string detail = typeSeparator == std::string::npos
-                                         ? semantic::typeToString(type)
+                                         ? semantic::typeToString(semantic::undeterminedShown(type))
                                          : renderedType.substr(typeSeparator + 2);
                 bool completeDetail = false;
                 if (const auto* identifier = std::get_if<ast::Identifier>(&expression->kind)) {
@@ -4021,7 +4021,7 @@ private:
                 display.name = binding.name;
                 display.result = std::holds_alternative<semantic::UnknownType>(binding.type->kind)
                                      ? semantic::Type::named("Any")
-                                     : binding.type;
+                                     : semantic::undeterminedShown(binding.type);
                 // The recorded position is the binding's own for a pattern,
                 // but only an ANCHOR for a block parameter — `{ |x| … }` marks
                 // the block, since a LambdaParam has no location. When the
