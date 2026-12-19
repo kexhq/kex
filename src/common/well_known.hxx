@@ -19,6 +19,9 @@ inline const std::string kPreludeModule = "kex_prelude";
 // The root every Kex module compiles under: `Net.HTTP` is the BEAM module
 // `Kex.Net.HTTP`.
 inline const std::string kRuntimeRoot = "Kex";
+// What the prelude's companion modules are named with: `Kex.Math` holds the
+// standard library's `module Math`.
+inline const std::string kStdlibModulePrefix = kRuntimeRoot + ".";
 inline auto moduleAtom(const std::string& path) -> std::string {
     return kRuntimeRoot + "." + path;
 }

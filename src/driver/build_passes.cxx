@@ -2,6 +2,7 @@
 // registries a textual pipeline is built from.
 #include "build_ir.hxx"
 #include "../ir/module_passes.hxx"
+#include "../ir/passes/simplify.hxx"
 
 #include "build_support.hxx"
 #include "../beam/collect_metadata.hxx"
@@ -1196,6 +1197,24 @@ auto LoadDependenciesPass::run(Program& program, ProgramAnalysisManager&)
     program.dependencies = driver::loadDependencies(
         program.entry(), settings.roots, settings.interfaces,
         driver::sourceModulesNamedBy(program.entry()));
+    // Every module the program compiles, its dependencies' too: the
+    // standard library's tables copy nothing out of or into them.
+    std::set<std::string> compiled;
+    const auto collect = [&](const ast::Program& source) {
+        for (const auto& item : source.items) {
+            if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                module && *module) {
+                compiled.insert(names::moduleAtom((*module)->name));
+            }
+        }
+    };
+    collect(program.entry());
+    for (const auto& dependency : program.dependencies.files) {
+        if (dependency.program) {
+            collect(*dependency.program);
+        }
+    }
+    ir::setProgramModules(std::move(compiled));
     program.units.clear();
     for (const auto& files : program.dependencies.units) {
         program.units.push_back(std::make_unique<Unit>(program, files));
