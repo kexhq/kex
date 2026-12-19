@@ -828,9 +828,43 @@ auto inlineRegistry() -> ForeignFunctionSource& {
     return source;
 }
 
+auto programModules() -> std::set<std::string>& {
+    static std::set<std::string> roots;
+    return roots;
+}
+
+auto compiledByProgram(const std::string& module) -> bool {
+    return std::ranges::any_of(programModules(), [&](const std::string& root) {
+        return module == root || (module.starts_with(root) && module.size() > root.size() &&
+                                  module[root.size()] == '.');
+    });
+}
+
+auto callsIntoProgram(const Expr& e) -> bool {
+    if (const auto* call = std::get_if<Call>(&e.node);
+        call && !call->module.empty() && compiledByProgram(call->module)) {
+        return true;
+    }
+    bool calls = false;
+    forEachChild(
+        e, [&](const ExprPtr& child) { calls = calls || (child && callsIntoProgram(*child)); });
+    return calls;
+}
+
 auto foreignFunction(const std::string& module, const std::string& name, int arity)
     -> const FunDef* {
-    return inlineRegistry().find(module, name, arity);
+    if (compiledByProgram(module)) {
+        return nullptr;
+    }
+    const auto* fn = inlineRegistry().find(module, name, arity);
+    if (!fn || programModules().empty()) {
+        return fn;
+    }
+    const auto reachesProgram = std::ranges::any_of(fn->clauses, [](const FunClause& clause) {
+        return (clause.guard && *clause.guard && callsIntoProgram(**clause.guard)) ||
+               callsIntoProgram(*clause.body);
+    });
+    return reachesProgram ? nullptr : fn;
 }
 
 // Every local call in `e` goes to `module`: code copied out of it.
@@ -2080,6 +2114,10 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
 
 auto setInlinableFunctions(ForeignFunctions load) -> void {
     inlineRegistry().set(std::move(load));
+}
+
+auto setProgramModules(std::set<std::string> roots) -> void {
+    programModules() = std::move(roots);
 }
 
 } // namespace kex::ir

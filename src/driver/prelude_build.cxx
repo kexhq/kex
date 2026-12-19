@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -63,14 +64,14 @@ auto importedTable(const std::string& runtimeDir, const std::string& module)
     return FunctionTable(std::move(functions));
 }
 
-// What the simplify pass may inline: `bytes` for the prelude `entry`, and
-// the runtime's intrinsic modules as they are called.
-auto inlinableFrom(const std::string& entry, std::vector<uint8_t> bytes)
+// What the simplify pass may inline: the table of each module this build
+// lowers (the prelude and its companions, `Kex.Math`, ...), and the
+// runtime's intrinsic modules as they are called.
+auto inlinableFrom(std::map<std::string, std::vector<uint8_t>> tables)
     -> kex::ir::ForeignFunctions {
-    return [entry,
-            bytes = std::move(bytes)](const std::string& module) -> std::optional<FunctionTable> {
-        if (module == entry) {
-            return FunctionTable(bytes);
+    return [tables = std::move(tables)](const std::string& module) -> std::optional<FunctionTable> {
+        if (const auto table = tables.find(module); table != tables.end()) {
+            return FunctionTable(table->second);
         }
         return importedTable(prebuiltRuntimeBeamDir(), module);
     };
@@ -253,9 +254,16 @@ auto compilePreludeCore(
                 }
                 return FunctionTable(bytes);
             });
-        const auto inlinableIr =
-            kex::ir::encodeFunctionTable(kex::ir::inlinableFunctions(modules[0]));
-        kex::ir::setInlinableFunctions(inlinableFrom(modules[0].name, inlinableIr));
+        // Every module's, as lowered: a companion calls the prelude's and the
+        // others', and each ships its own in its .beam for programs to use.
+        std::vector<std::vector<uint8_t>> inlinableIr;
+        std::map<std::string, std::vector<uint8_t>> inlinableTables;
+        for (const auto& module : modules) {
+            inlinableIr.push_back(
+                kex::ir::encodeFunctionTable(kex::ir::inlinableFunctions(module)));
+            inlinableTables.emplace(module.name, inlinableIr.back());
+        }
+        kex::ir::setInlinableFunctions(inlinableFrom(std::move(inlinableTables)));
         auto pipeline = kex::ir::buildModulePipeline();
         kex::ir::ModuleAnalysisManager analyses(&kex::pass::standardCallbacks());
         builtModules->clear();
@@ -272,6 +280,7 @@ auto compilePreludeCore(
                 return false;
             }
             built.emitted = kex::ir::emitCore(modules[i]);
+            built.inlinableIr = inlinableIr[i];
             std::ofstream out(dir + "/" + built.emitted.moduleName + ".core");
             if (!out) {
                 return false;
@@ -280,7 +289,6 @@ auto compilePreludeCore(
 
             if (i == 0) {
                 built.specializableIr = specializableIr;
-                built.inlinableIr = inlinableIr;
                 kex::beam::CollectOptions options;
                 options.unitId = kex::names::kPreludeModule;
                 options.moduleAtom = built.emitted.moduleName;
@@ -321,9 +329,10 @@ auto compilePreludeCore(
                 options.analysis = &analyzer;
                 options.role = kex::beam::KexiModuleRole::Companion;
                 options.entryBackPointer = kex::names::kPreludeModule;
-                options.moduleName = built.emitted.moduleName.rfind("Kex.", 0) == 0
-                                         ? built.emitted.moduleName.substr(4)
-                                         : built.emitted.moduleName;
+                options.moduleName =
+                    built.emitted.moduleName.starts_with(kex::names::kStdlibModulePrefix)
+                        ? built.emitted.moduleName.substr(kex::names::kStdlibModulePrefix.size())
+                        : built.emitted.moduleName;
                 built.interface = kex::beam::collectMetadata(merged, options);
                 kex::beam::qualifyModuleTypeNames(built.interface, merged, options.moduleName, {});
             }
@@ -357,18 +366,21 @@ auto compilePreludeCore(
 namespace {
 // The chunk of kex_prelude.beam holding its specializable functions.
 constexpr const char* kSpecializableChunkId = "KxIR";
-// The chunk holding the functions a caller may inline.
+// The chunk of the prelude's .beam files holding the functions a caller may
+// inline.
 constexpr const char* kInlinableChunkId = "KxIn";
 } // namespace
 
 auto useStandardLibrarySpecializations() -> void {
-    // The functions kex_prelude.beam records in `chunkId`, if it is there.
-    const auto recorded = [](const char* chunkId) -> std::optional<FunctionTable> {
+    // The functions the runtime's `module`.beam records in `chunkId`, if it
+    // is there: the prelude and each of its companions (`Kex.Math`).
+    const auto recorded = [](const std::string& module,
+                             const char* chunkId) -> std::optional<FunctionTable> {
         const auto runtimeDir = prebuiltRuntimeBeamDir();
-        if (runtimeDir.empty()) {
+        if (runtimeDir.empty() || module.empty() || module.find('/') != std::string::npos) {
             return std::nullopt;
         }
-        const auto path = runtimeDir + "/" + kex::names::kPreludeModule + ".beam";
+        const auto path = runtimeDir + "/" + module + ".beam";
         if (!std::filesystem::exists(path)) {
             return std::nullopt;
         }
@@ -379,13 +391,14 @@ auto useStandardLibrarySpecializations() -> void {
         return std::nullopt;
     };
     kex::ir::setForeignFunctions([recorded](const std::string& module) {
-        return module == kex::names::kPreludeModule ? recorded(kSpecializableChunkId)
+        return module == kex::names::kPreludeModule ? recorded(module, kSpecializableChunkId)
                                                     : std::nullopt;
     });
     kex::ir::setInlinableFunctions([recorded](const std::string& module) {
-        return module == kex::names::kPreludeModule
-                   ? recorded(kInlinableChunkId)
-                   : importedTable(prebuiltRuntimeBeamDir(), module);
+        if (auto table = recorded(module, kInlinableChunkId)) {
+            return table;
+        }
+        return importedTable(prebuiltRuntimeBeamDir(), module);
     });
 }
 
@@ -511,7 +524,8 @@ auto buildPrelude(const std::string& dir, bool verifyHir) -> int {
             const auto& path = entry.path();
             const auto stem = path.stem().string();
             const auto extension = path.extension().string();
-            if (stem.rfind("Kex.", 0) == 0 && (extension == ".beam" || extension == ".core") &&
+            if (stem.starts_with(kex::names::kStdlibModulePrefix) &&
+                (extension == ".beam" || extension == ".core") &&
                 !currentCompanions.contains(stem)) {
                 std::filesystem::remove(path, cleanupError);
             }

@@ -25,6 +25,7 @@
 #include "specialize.hxx"
 
 #include <functional>
+#include <set>
 #include <vector>
 
 namespace kex::ir {
@@ -39,5 +40,11 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef>;
 // Where those functions come from, by the module that defines them: read the
 // first time a call might use one.
 auto setInlinableFunctions(ForeignFunctions load) -> void;
+// The modules the program being built compiles itself, nested ones included
+// (`Kex.Rational` for a `using Rational`). Its copy of a standard library
+// module names its functions as its own build does (`ceil`, where the
+// runtime's has `ceil/Rational.Rational`), so no function is copied out of
+// one, nor one calling into one. None by default.
+auto setProgramModules(std::set<std::string> roots) -> void;
 
 } // namespace kex::ir
