@@ -1,0 +1,12 @@
+# kex: check-only
+# A range made a list at compile time is limited as any value built there
+# (spec/error_compiled_value_budget.kex): one native step asked for 800 GB and
+# never reached the deadline's next check (kexhq/kex#1243).
+
+compiled do
+  let Numbers = (1..100000000000).map { |n| n }.count
+end
+
+main do
+  IO.printLine(Numbers)
+end

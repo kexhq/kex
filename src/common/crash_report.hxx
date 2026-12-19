@@ -21,8 +21,9 @@ auto percentEncode(std::string_view text) -> std::string;
 // A link that opens a new issue titled +title+, with +body+ as its text.
 auto issueUrl(std::string_view title, std::string_view body) -> std::string;
 
-// Remembers the command line for a report; call once, early in main().
-auto rememberCommandLine(int argc, char** argv) -> void;
+// Remembers the command line a report shows: only what is safe to publish
+// (main.cxx's reportedCommandLine). Until then a report says `kex`.
+auto rememberCommandLine(std::string line) -> void;
 
 // The lines after an internal error's message: that it is a compiler bug,
 // and the link to report it. +what+ is the error, for the issue.

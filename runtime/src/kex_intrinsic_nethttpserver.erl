@@ -10,23 +10,27 @@
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _}) ->
     start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}}, Router,
-          {'Net.HTTP.ServerOptions', 1024, 1024, kex_intrinsic_time:seconds(10.0), 10485760});
+          {'Net.HTTP.ServerOptions', 1024, 1024, kex_intrinsic_time:seconds(10.0), 10485760,
+           kex_intrinsic_time:seconds(30.0)});
 start(_, _) -> net_error('Parse', <<"invalid HTTP server configuration">>).
 
 %% `MaximumBody` is the request body limit of every route that does not set
-%% its own (kexhq/kex#488).
+%% its own (kexhq/kex#488). `HeaderNanos` is how long a request's head may
+%% take from its first byte (recv_headers).
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _},
       {'Net.HTTP.ServerOptions', MaximumHandlers, Backlog, {'Measure', GraceNanos, _, _},
-       MaximumBody})
+       MaximumBody, {'Measure', HeaderNanos, _, _}})
   when is_integer(MaximumHandlers), MaximumHandlers > 0,
        is_integer(Backlog), Backlog > 0, is_number(GraceNanos), GraceNanos >= 0,
-       is_integer(MaximumBody), MaximumBody >= 0 ->
+       is_integer(MaximumBody), MaximumBody >= 0, is_number(HeaderNanos), HeaderNanos > 0 ->
     case valid_route_limits(Router) of
         false -> net_error('Parse', <<"a route's maximumBodyBytes must not be negative">>);
         true ->
             case parse_address(Host) of
-                {ok, Address} -> open(Address, Port, {Router, MaximumBody}, MaximumHandlers,
+                {ok, Address} -> open(Address, Port,
+                                      {Router, MaximumBody, kex_intrinsic_time:nanos_ms(HeaderNanos)},
+                                      MaximumHandlers,
                                       Backlog, kex_intrinsic_time:nanos_ms(GraceNanos));
                 {error, Reason} -> net_error('Parse', Reason)
             end
@@ -185,7 +189,7 @@ spawn_acceptor(State = #{listener := Listener, service := Service, acceptors := 
     {Pid, Monitor} = spawn_monitor(fun() -> acceptor(Listener, Service, Manager) end),
     State#{acceptors := Acceptors#{Pid => Monitor}}.
 
-%% The manager hands each acceptor `{Router, MaximumBody}`.
+%% The manager hands each acceptor `{Router, MaximumBody, HeaderTimeoutMs}`.
 acceptor(Listener, Service, Manager) ->
     case gen_tcp:accept(Listener) of
         {ok, Socket} ->
@@ -308,6 +312,8 @@ handle_connection(Socket, Service, Buffered, Owner) ->
             end;
         {error, closed} -> ok;
         {error, timeout} -> ok;
+        {error, header_timeout} ->
+            send_response(Socket, response(408, <<"Request Timeout\n">>), <<"GET">>, false), ok;
         {error, too_large} -> send_response(Socket, response(413, <<"Payload Too Large\n">>), <<"GET">>, false), error;
         {error, _} -> send_response(Socket, response(400, <<"Bad Request\n">>), <<"GET">>, false), error
     end.
@@ -388,22 +394,35 @@ next_request(Socket, <<>>, Service, Owner) ->
     end;
 next_request(Socket, Buffered, Service, _) -> read_request(Socket, Buffered, Service).
 
+%% The head has one deadline, from its first byte: a client sending a byte
+%% at a time would otherwise keep each `recv` inside its own timeout and hold
+%% the handler for weeks (kexhq/kex#1244).
 read_request(Socket, Buffered, Service) ->
-    case recv_headers(Socket, Buffered) of
+    Deadline = erlang:monotonic_time(millisecond) + header_timeout(Service),
+    case recv_headers(Socket, Buffered, 0, Deadline) of
         {ok, HeaderBlock, Rest} -> parse_request(Socket, HeaderBlock, Rest, Service);
         Error -> Error
     end.
 
-recv_headers(Socket, Acc) ->
-    case binary:match(Acc, <<"\r\n\r\n">>) of
+%% `From` is where the search for the head's end resumes: only what a chunk
+%% added, and the three bytes before it, can hold one not seen yet. Scanning
+%% the whole buffer per chunk cost quadratic time for a head sent a byte at a
+%% time.
+recv_headers(Socket, Acc, From, Deadline) ->
+    case binary:match(Acc, <<"\r\n\r\n">>, [{scope, {From, byte_size(Acc) - From}}]) of
         {Position, 4} when Position =< ?HEADER_LIMIT ->
             {ok, binary:part(Acc, 0, Position),
              binary:part(Acc, Position + 4, byte_size(Acc) - Position - 4)};
         {_, 4} -> {error, too_large};
         nomatch when byte_size(Acc) > ?HEADER_LIMIT -> {error, too_large};
         nomatch ->
-            case gen_tcp:recv(Socket, 0, ?TIMEOUT) of
-                {ok, Chunk} -> recv_headers(Socket, <<Acc/binary, Chunk/binary>>);
+            Left = Deadline - erlang:monotonic_time(millisecond),
+            case Left > 0 andalso gen_tcp:recv(Socket, 0, Left) of
+                false -> {error, header_timeout};
+                {ok, Chunk} ->
+                    recv_headers(Socket, <<Acc/binary, Chunk/binary>>,
+                                 max(0, byte_size(Acc) - 3), Deadline);
+                {error, timeout} -> {error, header_timeout};
                 {error, Reason} -> {error, Reason}
             end
     end.
@@ -449,13 +468,14 @@ build_request(Socket, Method, Target, Version, Lines, Buffered, Service) ->
 %% The route that will answer is known from the request line alone, so its
 %% own limit applies before a byte of the body is read; any other request,
 %% routed or not, gets the server's.
-body_limit(Found, {_Router, ServerLimit}) ->
+body_limit(Found, {_Router, ServerLimit, _HeaderTimeout}) ->
     case Found of
         {route, {'Net.HTTP.Route', _, _, _, {'Just', RouteLimit}}, _} -> RouteLimit;
         _ -> ServerLimit
     end.
 
-routes({{'Net.HTTP.Router', Routes}, _ServerLimit}) -> Routes.
+routes({{'Net.HTTP.Router', Routes}, _ServerLimit, _HeaderTimeout}) -> Routes.
+header_timeout({_Router, _ServerLimit, HeaderTimeout}) -> HeaderTimeout.
 
 parse_headers([], Acc) -> {ok, lists:reverse(Acc)};
 parse_headers([Line | Rest], Acc) ->
@@ -586,7 +606,7 @@ valid_response(Status, Headers, Body) ->
          andalso byte_size(Body) =/= 0).
 reason(200) -> <<"OK">>; reason(204) -> <<"No Content">>; reason(400) -> <<"Bad Request">>;
 reason(404) -> <<"Not Found">>; reason(405) -> <<"Method Not Allowed">>;
-reason(413) -> <<"Payload Too Large">>; reason(426) -> <<"Upgrade Required">>;
+reason(408) -> <<"Request Timeout">>; reason(413) -> <<"Payload Too Large">>; reason(426) -> <<"Upgrade Required">>;
 reason(500) -> <<"Internal Server Error">>;
 reason(_) -> <<"Response">>.
 join_methods(Methods) -> iolist_to_binary(lists:join(<<", ">>, Methods)).

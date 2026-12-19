@@ -1,0 +1,18 @@
+# kex: check-only
+# Compile-time code runs while a file is checked, in the editor too, so what
+# it builds is limited: a value past 64 MiB stops it with an error. Each of
+# these is a few steps, far inside the deadline, and reached tens of GB
+# (kexhq/kex#1243).
+
+compiled do
+  let Text = "x".repeat(4000000000).count
+end
+
+# Within the limits, compile-time code works as before.
+compiled do
+  let Small = (1..1000).map(&.to(String).or("")).join(",").count
+end
+
+main do
+  IO.printLine("${Text} ${Small}")
+end

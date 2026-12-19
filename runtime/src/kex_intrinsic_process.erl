@@ -438,8 +438,17 @@ spawn(State) ->
 
 %% Ctx: the spawner's capability bindings (`with ... do`), which the server
 %% keeps for its slots and hooks, as a process started inside the block does.
+%%
+%% Started unlinked: a slot that crashes ends the server, and its sender gets
+%% `Error(ServerCrashed)` from the call, as under the walker. Linked, the
+%% crash also killed a sender that does not trap exits (any process but the
+%% one `main` runs in) before the call could answer (kexhq/kex#1238), and
+%% left an `EXIT` message in the mailbox of one that does. The other half of
+%% the link stays: the server watches its spawner and ends with it
+%% (spawner_down/2). A supervisor links the servers it starts itself
+%% (kex_supervisor:start_child/1).
 'spawnServing'(State, Module, Slots, Ctx) ->
-    case gen_server:start_link(?MODULE, {State, Module, Slots, Ctx}, []) of
+    case gen_server:start(?MODULE, {State, Module, Slots, Ctx, erlang:self()}, []) of
         {ok, Pid} -> {'Server', Pid, 5000};
         {error, Reason} -> erlang:error(Reason)
     end.
@@ -529,6 +538,9 @@ unwatch({'Watch', Ref}) ->
 init({State, Module, Slots}) ->
     init({State, Module, Slots, #{}});
 init({State, Module, Slots, Ctx}) ->
+    init({State, Module, Slots, Ctx, undefined});
+init({State, Module, Slots, Ctx, Spawner}) ->
+    is_pid(Spawner) andalso erlang:put(kex_serving_spawner, erlang:monitor(process, Spawner)),
     erlang:put(kex_serving_context, Ctx),
     erlang:put(kex_serving_module, Module),
     erlang:put(kex_serving_slots, Slots),
@@ -727,11 +739,11 @@ slot_result({Kind, _, _} = Result, _State, _Default)
     Result;
 slot_result(Other, State, Default) -> {Default, Other, State}.
 
-%% A watched process ended: the server receives the message it was given.
-handle_info({'DOWN', Ref, process, _Pid, _Reason}, State) ->
-    case erlang:erase({kex_watch, Ref}) of
-        undefined -> {noreply, State};
-        Message -> handle_cast(Message, State)
+%% The spawner ended: see spawnServing/4.
+handle_info({'DOWN', Ref, process, _Pid, Reason} = Down, State) when is_reference(Ref) ->
+    case erlang:get(kex_serving_spawner) of
+        Ref -> spawner_down(Reason, State);
+        _ -> watched_down(Down, State)
     end;
 %% Task.start monitors its worker and reports completion to the process that
 %% started it. A slot that answers later through a Task does not await it: the
@@ -739,6 +751,25 @@ handle_info({'DOWN', Ref, process, _Pid, _Reason}, State) ->
 handle_info({kex_task_done, _Ref, _Result}, State) -> {noreply, State};
 %% Anything else is ignored: timers and watches arrive as their messages.
 handle_info(_Message, State) -> {noreply, State}.
+
+%% A watched process ended: the server receives the message it was given.
+watched_down({'DOWN', Ref, process, _Pid, _Reason}, State) ->
+    case erlang:erase({kex_watch, Ref}) of
+        undefined -> {noreply, State};
+        Message -> handle_cast(Message, State)
+    end.
+
+%% What the link to the spawner did, as gen_server treats the end of its
+%% parent. A server trapping exits (it has `stopping`) stops however its
+%% spawner ended, and runs `stopping`: a resolver a task opened ends with the
+%% task (spec/net_dns_owner_beam.kex). Any other server outlives an ordinary
+%% end and goes down with a crash, with the same reason, without `stopping`.
+spawner_down(Reason, State) ->
+    case erlang:process_info(erlang:self(), trap_exit) of
+        {trap_exit, true} -> {stop, Reason, State};
+        _ when Reason =:= normal -> {noreply, State};
+        _ -> erlang:exit(erlang:self(), Reason), {noreply, State}
+    end.
 
 invoke_slot(Request, State) when is_tuple(Request), tuple_size(Request) >= 1 ->
     [Method | Args] = tuple_to_list(Request),

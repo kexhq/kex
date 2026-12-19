@@ -15,7 +15,7 @@
          handle_printLine/2, handle_print/2,
          handle_read/1, handle_read_bytes/1, handle_put/2, handle_get_chunk/2,
          'handle_atEnd?'/1, handle_close/1, handle_seek/2, handle_reset/1,
-         dir_current/0, dir_home/0, dir_temporary/0, dir_create/1,
+         dir_current/0, dir_home/0, dir_temporary/0, dir_create/1, dir_create_private/1,
          dir_delete/1, dir_delete_all/1,
          dir_list/1, dir_files/1, dir_directories/1, 'dir_exists?'/1, 'dir_file?'/1,
          mock_file/2, mock_dir/1, mock_clear/0, mock_files/1, mock_on_read/1]).
@@ -681,6 +681,17 @@ dir_create(P) ->
     case mocked_dir(Path) of
         true -> {'Ok', {}};
         false -> unit_result(filelib:ensure_path(Path))
+    end.
+
+%% One directory only its owner may use, and `Exists` when anything is at the
+%% path, a symbolic link included (kexhq/kex#1245). make_dir takes no mode, so
+%% the mode is set just after: until then the new directory, still empty, has
+%% the umask's mode. The walker makes it 0700 at once (mkdir(2)).
+dir_create_private(P) ->
+    Path = pth(P),
+    case file:make_dir(Path) of
+        ok -> unit_result(file:change_mode(Path, 8#700));
+        Error -> unit_result(Error)
     end.
 
 %% An empty directory only. OTP reports a directory with entries as EEXIST,

@@ -1,0 +1,8 @@
+spec/error_union_arithmetic.kex:7:24: [KEXET-0463]: Error, cannot add String and Integer
+  |
+7 |   IO.printLine(mixed + 1)
+  |                ^^^^^^^^^
+spec/error_union_arithmetic.kex:8:24: [KEXET-0465]: Error, cannot use arithmetic operator on String
+  |
+8 |   IO.printLine(mixed * 2)
+  |                ^^^^^^^^^

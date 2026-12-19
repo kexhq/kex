@@ -1153,9 +1153,33 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
     // a block handed to `plug` was never read as a `Plug`. A module's own
     // alias spelled bare in its signatures is given its identity first.
     kex::semantic::qualifyModuleTypeIdentities(interfaces);
+    // An alias that names itself (`type Value = Integer | [Value]`) stays
+    // named: expanded here it is cut off eight levels down, and every
+    // message about it spelled those levels out. The checker expands it
+    // where it compares it, as it does an alias of its own program.
+    std::unordered_set<std::string> recursiveAliases;
+    for (const auto& [identity, alias] : interfaces.typeAliases) {
+        bool selfNamed = false;
+        std::function<semantic::TypePtr(const semantic::TypePtr&)> look =
+            [&](const semantic::TypePtr& type) -> semantic::TypePtr {
+            if (const auto* named = type ? std::get_if<semantic::NamedType>(&type->kind) : nullptr;
+                named && named->name == identity) {
+                selfNamed = true;
+            }
+            return type ? semantic::mapTypeChildren(type, look) : type;
+        };
+        look(alias.body);
+        if (selfNamed) {
+            recursiveAliases.insert(identity);
+        }
+    }
     std::function<semantic::TypePtr(const semantic::TypePtr&, int)> expand =
         [&](const semantic::TypePtr& type, int depth) -> semantic::TypePtr {
         if (!type || depth > 8) {
+            return type;
+        }
+        if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);
+            named && recursiveAliases.count(named->name)) {
             return type;
         }
         if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);

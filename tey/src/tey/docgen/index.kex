@@ -438,7 +438,7 @@ module Tey.Docgen.Index do
     end
   end
 
-  let parseVersionEntry(value: Any) -> VersionEntry do
+  let parseVersionEntry(value: JSON.Value) -> VersionEntry do
     let v = JSON.fields(value).or({})
     return VersionEntry {
       id: jsonText(v["id"]),

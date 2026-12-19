@@ -1,0 +1,4 @@
+spec/error_nested_assignment_located_beam.kex:7:11: [KEXEB-0019]: Error, IR lower: an assignment inside a block, branch or `&&`/`||` operand is not supported here; assign in a statement of its own
+  |
+7 |   total = total = total + 1
+  |           ^^^^^^^^^^^^^^^^^

@@ -22,8 +22,8 @@ namespace kex::crash {
 
 namespace {
 
-// The command line, as `kex a b c`, for the report.
-std::string g_commandLine; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+// The command line, as main() gives it (reportedCommandLine), for the report.
+std::string g_commandLine = "kex"; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 auto platform() -> std::string {
 #if defined(__EMSCRIPTEN__)
@@ -68,13 +68,15 @@ auto issueBody(std::string_view what) -> std::string {
 auto reportLines(std::string_view title, std::string_view what) -> std::string {
     using namespace kex::color;
     const auto url = issueUrl(title, issueBody(what));
+    // The link opens a public form, so the user is asked to read it first.
     std::string out = "This is a bug in the Kex compiler, not in your program. Please report it";
     if (enabled && hyperlinks) {
-        out += ": " +
+        out += " (check that what it fills in holds nothing private): " +
                link(url, std::string(apply(underline)) + "open an issue on GitHub" + apply(reset));
         out += "\n";
     } else {
-        out += ", with what is filled in here:\n  " + url + "\n";
+        out +=
+            ", with what is filled in here (check that it holds nothing private):\n  " + url + "\n";
     }
     return out;
 }
@@ -153,12 +155,8 @@ auto issueUrl(std::string_view title, std::string_view body) -> std::string {
            "&body=" + percentEncode(body);
 }
 
-auto rememberCommandLine(int argc, char** argv) -> void {
-    g_commandLine = "kex";
-    for (int i = 1; i < argc; ++i) {
-        g_commandLine += " ";
-        g_commandLine += argv[i];
-    }
+auto rememberCommandLine(std::string line) -> void {
+    g_commandLine = std::move(line);
 }
 
 auto internalErrorReport(std::string_view what) -> std::string {

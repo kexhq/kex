@@ -1207,12 +1207,15 @@ module FS do
     # Creates a fresh, empty directory under +temporary+ and returns its path.
     #
     # The name is +prefix+, a dash and a random suffix, so callers using the
-    # same prefix each get their own directory. Nothing removes it for you;
-    # call +deleteAll+ when you are done.
+    # same prefix each get their own directory. Only its owner may use it, as
+    # with +mkdtemp+: other users share the temporary directory. It is always a
+    # new one, never one already there. Nothing removes it for you; call
+    # +deleteAll+ when you are done.
     #
-    # @param prefix [String] the start of the directory name, to say whose it is
+    # @param prefix [String] the start of the directory name, to say whose it
+    #   is: a name, not a path, so no separator, and not +.+ or +..+
     # @return [Result<FilePath, FileError>] the new directory, or
-    #   +CreateFailed+
+    #   +CreateFailed+, with +Other+ for a prefix that is a path
     #
     # @example
     #   FS.Directory.createTemporary("report")   # => Ok("/tmp/report-9f2c41d07ab35e68")
@@ -1223,8 +1226,21 @@ module FS do
     #   FS.Directory.deleteAll(scratch)
     createTemporary : String -> Result<FilePath, FileError>
     foul createTemporary(prefix) do
-      let path = FS.Path.join(FS.Directory.temporary, "${prefix}-${Random.token(8)}")
-      return FS.Directory.create(path).map { |_| path }
+      # A prefix that is a path would put the directory elsewhere, where a
+      # prefix built from input chose (kexhq/kex#1245).
+      if prefix.contains?("/") || prefix.contains?("\\") || prefix == "." || prefix == ".."
+        return Error(CreateFailed(prefix, Other("a temporary directory's prefix is a name, not a path")))
+      end
+      var attempt = 1
+      loop do
+        let path = FS.Path.join(FS.Directory.temporary, "${prefix}-${Random.token(8)}")
+        match Kex.Intrinsic.Directory.createPrivate(path) do
+          Ok(_) => return Ok(path)
+          # Another name, should the random one be taken.
+          Error(Exists) when attempt < 3 => attempt += 1
+          Error(reason) => return Error(CreateFailed(path, reason))
+        end
+      end
     end
   end
 end

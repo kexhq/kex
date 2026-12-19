@@ -239,7 +239,18 @@ construct_fields(Tag, _Name, [], _Values, Acc) ->
     {'Ok', list_to_tuple([Tag | lists:reverse(Acc)])};
 construct_fields(Tag, Name, [{Field, Type, Optional, _HasDefault, Default} | Rest],
                  Values, Acc) ->
-    case maps:find(Field, Values) of
+    %% JSON's `null` (JSON.Null) in an optional field is as good as a field the
+    %% document leaves out. The run time registers a sum type by its own name
+    %% (kex_display_variants), so JSON.Null is the nullary `Null` of `Null`.
+    Found = case maps:find(Field, Values) of
+                {ok, 'Null' = Null} when Optional ->
+                    case type_of(Null) =:= named(<<"Null">>) of
+                        true -> error;
+                        false -> {ok, Null}
+                    end;
+                Other -> Other
+            end,
+    case Found of
         {ok, Value} ->
             case accepts(Type, Value) of
                 true -> construct_fields(Tag, Name, Rest, Values, [Value | Acc]);

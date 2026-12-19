@@ -1,0 +1,5 @@
+spec/error_compiled_range_budget.kex:7:3: [KEXEC-0026]: Error, compile-time evaluation failed: spec/error_compiled_range_budget.kex:7:39: runtime error: a value of more than 64 MiB is past what compile-time evaluation may build
+  |
+7 |   let Numbers = (1..100000000000).map { |n| n }.count
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.

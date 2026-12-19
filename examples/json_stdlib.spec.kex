@@ -2,7 +2,7 @@ using JSON
 
 describe("JSON") do
   it("parses strict JSON values") do
-    assert(JSON.parse("null") == Ok(None))
+    assert(JSON.parse("null") == Ok(JSON.Null))
     assert(JSON.parse("true") == Ok(true))
     assert(JSON.parse("-12") == Ok(-12))
     assert(JSON.parse("1.25e2") == Ok(125.0))
@@ -37,7 +37,7 @@ describe("JSON") do
 
   it("accepts line and block comments when enabled") do
     let options = { allowComments: true }
-    assert(JSON.parse("// heading\nnull", options: options) == Ok(None))
+    assert(JSON.parse("// heading\nnull", options: options) == Ok(JSON.Null))
     assert(JSON.parse("{/* key */\"x\":1// value\n}", options: options) ==
       Ok({ "x": 1 }))
   end

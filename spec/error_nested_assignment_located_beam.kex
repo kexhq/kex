@@ -1,0 +1,9 @@
+# kex: run-beam
+# Lowering refuses an assignment it cannot place, and says where: the
+# refusal named only the file (`path: [KEXEB-0019]: ...`), though it knew
+# the expression (found by `make fuzz-garbage`).
+main do
+  var total = 0
+  total = total = total + 1
+  IO.printLine(total)
+end

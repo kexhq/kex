@@ -1,0 +1,5 @@
+spec/error_compiled_value_budget.kex:8:3: [KEXEC-0026]: Error, compile-time evaluation failed: spec/error_compiled_value_budget.kex:8:24: runtime error: a value of more than 64 MiB is past what compile-time evaluation may build
+  |
+8 |   let Text = "x".repeat(4000000000).count
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.
