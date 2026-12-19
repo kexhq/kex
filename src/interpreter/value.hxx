@@ -435,8 +435,8 @@ struct Value {
     // Pretty-printed inspect representation (value only, no type suffix).
     // Used by the REPL and IO.inspect. ANSI colors honor the global kex::color::enabled flag.
     // `shown`: as toString writes what a compound holds, the same but for what
-    // both backends must agree on there: a map's keys sorted, a function
-    // written `<function>`.
+    // both backends must agree on there: a function written `<function>`. A
+    // map's keys are sorted either way.
     auto inspect(bool shown = false) const -> std::string;
 };
 
