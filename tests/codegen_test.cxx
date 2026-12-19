@@ -8,6 +8,7 @@
 #include "../src/ir/passes/simplify.hxx"
 #include "../src/ir/passes/bool_conditions.hxx"
 #include "../src/ir/passes/specialize.hxx"
+#include "../src/ir/erlang_import.hxx"
 #include "../src/ir/serialize.hxx"
 #include "../src/beam/beam_file.hxx"
 #include "../src/hir/hir.hxx"
@@ -398,11 +399,17 @@ auto simplifiedWithPrelude(const std::string& source, const std::string& stem) -
         kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
     const auto* chunk = beam.findChunk("KxIn");
     assertTrue(chunk != nullptr, "kex_prelude.beam records its inlinable functions");
-    kex::ir::setInlinableFunctions([data = chunk->data] {
-        kex::ir::ForeignFunctions foreign;
-        foreign.emplace("kex_prelude", kex::ir::FunctionTable(data));
-        return foreign;
-    });
+    kex::ir::setInlinableFunctions(
+        [data = chunk->data](const std::string& module) -> std::optional<kex::ir::FunctionTable> {
+            if (module == "kex_prelude") {
+                return kex::ir::FunctionTable(data);
+            }
+            auto imported = kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, module);
+            if (imported.empty()) {
+                return std::nullopt;
+            }
+            return kex::ir::FunctionTable(std::move(imported));
+        });
     kex::Lexer lexer(source);
     kex::Parser parser(lexer.tokenizeAll());
     auto program = parser.parseProgram();
@@ -2452,6 +2459,29 @@ int main() {
             assertTrue(
                 contains(core, "call 'lists':'reverse'(") && !contains(body, "'append'"), core);
             assertTrue(!contains(core, "'kex_prelude'"), core);
+        });
+
+        it("inlines the runtime's small Erlang functions as their abstract code says", []() {
+            const auto core = simplifiedWithPrelude(
+                "let size(n: Integer) -> Integer = n.abs\n"
+                "let total(xs: [Integer]) -> Integer = xs.count\n"
+                "let head(xs: [Integer]) -> Integer? = xs.first\n",
+                "simplify_intrinsics");
+            // kex_intrinsic_number:abs/1 is erlang:abs/1, and
+            // kex_intrinsic_list:length/1 erlang:length/1: called directly.
+            assertTrue(callsRemote(core, "call 'erlang':'abs'(N)"), core);
+            assertTrue(callsRemote(core, "call 'erlang':'length'(Xs)"), core);
+            // first/1's two clauses are a case on the list.
+            const auto head = bodyOf(core, "head", 1);
+            assertTrue(contains(head, "case Xs of") && contains(head, "'None'"), head);
+            assertTrue(!contains(core, "'kex_intrinsic_"), core);
+        });
+
+        it("takes [] and [_|_] as every list, true and false as every Bool", []() {
+            const auto core = simplifiedWithPrelude(
+                "let none?(xs: [Integer]) -> Bool = xs.empty?\n", "simplify_cover");
+            const auto body = bodyOf(core, "none?", 1);
+            assertTrue(contains(body, "case Xs of") && !contains(body, "'kex_prelude'"), body);
         });
 #endif
     });

@@ -1132,7 +1132,7 @@ auto specializableFunctions(const Module& mod) -> std::vector<FunDef> {
     return out;
 }
 
-auto setForeignFunctions(std::function<ForeignFunctions()> load) -> void {
+auto setForeignFunctions(ForeignFunctions load) -> void {
     foreignRegistry().set(std::move(load));
 }
 

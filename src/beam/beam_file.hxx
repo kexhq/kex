@@ -15,6 +15,12 @@ struct BeamError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// The chunks of a module erlc writes that the compiler reads.
+static constexpr const char* ATOM_CHUNK_ID = "AtU8";
+static constexpr const char* EXPORT_CHUNK_ID = "ExpT";
+// The abstract code, with +debug_info.
+static constexpr const char* DEBUG_INFO_CHUNK_ID = "Dbgi";
+
 struct Chunk {
     std::string id;            // 4-byte ASCII chunk ID
     std::vector<uint8_t> data; // raw payload (unpadded)
