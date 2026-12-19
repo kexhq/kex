@@ -234,6 +234,7 @@ add_library(kex_lib
     src/ir/passes/guards.cxx
     src/ir/passes/verify.cxx
     src/ir/passes/upgrade.cxx
+    src/ir/passes/simplify.cxx
     src/ir/passes/specialize.cxx
     src/ir/passes/fuse.cxx
     src/ir/passes/tail_returns.cxx

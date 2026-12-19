@@ -3,7 +3,7 @@
 // ir::Module is the unit, as a Function is in LLVM. Every rewrite
 // of a lowered module is a pass here, registered by name, and every module is
 // emitted through the same pipeline:
-// `specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify` unless
+// `simplify,specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify` unless
 // `kex --passes='...module(...)'` says otherwise.
 #include "ir.hxx"
 #include "../pass/pass_registry.hxx"
@@ -27,6 +27,15 @@ using ModuleAnalysisManager = pass::AnalysisManager<Module>;
 // For instrumentation: a module's name, and the module as Core Erlang.
 auto unitName(const Module& module) -> std::string;
 auto printUnit(std::ostream& out, const Module& module) -> void;
+
+// Calls inlined where the callee then cannot fail, and what is known computed
+// (passes/simplify.hxx).
+struct SimplifyPass : pass::PassInfoMixin<SimplifyPass> {
+    static constexpr std::string_view kName = "simplify";
+    static constexpr std::string_view kDescription =
+        "inline small calls that then cannot fail; compute what is known at compile time";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
 
 // A function that takes a block, copied with the block it is called with in
 // place (passes/specialize.hxx).
@@ -85,7 +94,7 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
-    "specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify";
+    "simplify,specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.
 auto buildModulePipeline() -> ModulePassManager;
