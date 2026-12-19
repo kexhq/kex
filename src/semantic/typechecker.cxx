@@ -5510,8 +5510,71 @@ auto TypeChecker::checkPatternMatrix(
     // read as that record's. A pattern nested in it names no subject.
     const ast::Pattern* armStructuralRecord = nullptr;
     std::string armRecordName;
-    std::function<std::optional<Space>(const ast::Pattern&)> spaceOf =
-        [&](const ast::Pattern& pattern) -> std::optional<Space> {
+    // A type pattern nested in a tuple or a constructor (`(a : Integer, b)`)
+    // takes one member of the union its place holds: the members are the
+    // siblings, as a sum type's variants are, so a dropped arm is a member
+    // missing (kexhq/kex#1171). Each union, by its members, and the member
+    // each pattern takes, as `typed` + union index + ":" + member index.
+    const std::string typed = "type:";
+    std::vector<std::vector<TypePtr>> unions;
+    const auto unionIndex = [&](const std::vector<TypePtr>& members) -> std::size_t {
+        for (std::size_t i = 0; i < unions.size(); ++i) {
+            if (unions[i].size() == members.size() &&
+                std::equal(members.begin(), members.end(), unions[i].begin(), typesEqual)) {
+                return i;
+            }
+        }
+        unions.push_back(members);
+        return unions.size() - 1;
+    };
+    // What a type pattern on a place of type `expected` covers: all of it
+    // (a wildcard), one member of its union, or nothing the matrix can say.
+    const auto typePatternSpace = [&](const ast::TypePattern& pattern,
+                                      const TypePtr& expected) -> std::optional<Space> {
+        if (!expected || !pattern.type) {
+            return std::nullopt;
+        }
+        const auto place = expandTypeAliases(resolve(expected));
+        if (!isFullyConcrete(place)) {
+            return std::nullopt;
+        }
+        std::unordered_map<std::string, TypePtr> noGenerics;
+        const auto taken = resolve(resolveTypeExpr(*pattern.type, noGenerics));
+        if (argMatchesParam(place, taken)) {
+            return Space{};
+        }
+        const auto* both = std::get_if<UnionType>(&place->kind);
+        if (!both) {
+            return std::nullopt;
+        }
+        std::optional<std::size_t> member;
+        for (std::size_t i = 0; i < both->members.size(); ++i) {
+            if (argMatchesParam(both->members[i], taken)) {
+                if (member) {
+                    return std::nullopt; // several members: no one constructor
+                }
+                member = i;
+            }
+        }
+        if (!member) {
+            return std::nullopt;
+        }
+        return Space{
+            typed + std::to_string(unionIndex(both->members)) + ":" + std::to_string(*member), {}};
+    };
+    // The type each part of a place holds, where it is known: a tuple's
+    // elements, a constructor's declared payloads.
+    const auto tupleElement = [&](const TypePtr& expected, std::size_t size,
+                                  std::size_t i) -> TypePtr {
+        if (!expected) {
+            return nullptr;
+        }
+        const auto place = expandTypeAliases(resolve(expected));
+        const auto* tupleType = std::get_if<TupleType>(&place->kind);
+        return tupleType && tupleType->elements.size() == size ? tupleType->elements[i] : nullptr;
+    };
+    std::function<std::optional<Space>(const ast::Pattern&, const TypePtr&)> spaceOf =
+        [&](const ast::Pattern& pattern, const TypePtr& expected) -> std::optional<Space> {
         return std::visit(
             [&](const auto& kind) -> std::optional<Space> {
                 using T = std::decay_t<decltype(kind)>;
@@ -5519,7 +5582,8 @@ auto TypeChecker::checkPatternMatrix(
                     std::is_same_v<T, ast::WildcardPattern> || std::is_same_v<T, ast::VarPattern>) {
                     return Space{};
                 } else if constexpr (std::is_same_v<T, ast::ThisPattern>) {
-                    return kind.inner ? spaceOf(*kind.inner) : std::optional<Space>{Space{}};
+                    return kind.inner ? spaceOf(*kind.inner, expected)
+                                      : std::optional<Space>{Space{}};
                 } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                     const auto& token = kind.literal;
                     if (token.type == TokenType::True) {
@@ -5553,8 +5617,22 @@ auto TypeChecker::checkPatternMatrix(
                         return std::nullopt;
                     }
                     Space space{kind.name, {}};
-                    for (const auto& argument : kind.args) {
-                        auto inner = argument ? spaceOf(*argument) : std::optional<Space>{Space{}};
+                    // The payloads as declared, where they name no type parameter.
+                    const ConstructorResult* declared = nullptr;
+                    if (const auto found = m_constructorResult.find(kind.name);
+                        found != m_constructorResult.end() &&
+                        found->second.adtName == owner->first &&
+                        found->second.payloadTypes.size() == kind.args.size()) {
+                        declared = &found->second;
+                    }
+                    for (std::size_t i = 0; i < kind.args.size(); ++i) {
+                        const auto& argument = kind.args[i];
+                        TypePtr payload;
+                        if (declared && i < declared->slots.size() && declared->slots[i] < 0) {
+                            payload = declaredPayload(*declared, i);
+                        }
+                        auto inner =
+                            argument ? spaceOf(*argument, payload) : std::optional<Space>{Space{}};
                         if (!inner) {
                             return std::nullopt;
                         }
@@ -5563,8 +5641,12 @@ auto TypeChecker::checkPatternMatrix(
                     return space;
                 } else if constexpr (std::is_same_v<T, ast::TuplePattern>) {
                     Space space{tuple + std::to_string(kind.elements.size()), {}};
-                    for (const auto& element : kind.elements) {
-                        auto inner = element ? spaceOf(*element) : std::optional<Space>{Space{}};
+                    for (std::size_t i = 0; i < kind.elements.size(); ++i) {
+                        const auto& element = kind.elements[i];
+                        auto inner =
+                            element
+                                ? spaceOf(*element, tupleElement(expected, kind.elements.size(), i))
+                                : std::optional<Space>{Space{}};
                         if (!inner) {
                             return std::nullopt;
                         }
@@ -5576,14 +5658,16 @@ auto TypeChecker::checkPatternMatrix(
                     // ends in the empty list.
                     std::optional<Space> tail = Space{empty, {}};
                     if (kind.rest) {
-                        tail = *kind.rest ? spaceOf(**kind.rest) : std::optional<Space>{Space{}};
+                        tail = *kind.rest ? spaceOf(**kind.rest, nullptr)
+                                          : std::optional<Space>{Space{}};
                     }
                     if (!tail) {
                         return std::nullopt;
                     }
                     for (auto element = kind.elements.rbegin(); element != kind.elements.rend();
                          ++element) {
-                        auto head = *element ? spaceOf(**element) : std::optional<Space>{Space{}};
+                        auto head =
+                            *element ? spaceOf(**element, nullptr) : std::optional<Space>{Space{}};
                         if (!head) {
                             return std::nullopt;
                         }
@@ -5607,7 +5691,7 @@ auto TypeChecker::checkPatternMatrix(
                         if (!field.pattern || !*field.pattern) {
                             continue;
                         }
-                        auto inner = spaceOf(**field.pattern);
+                        auto inner = spaceOf(**field.pattern, nullptr);
                         if (!inner) {
                             return std::nullopt;
                         }
@@ -5623,13 +5707,16 @@ auto TypeChecker::checkPatternMatrix(
                     // "no matching clause").
                     Space space{range, {}};
                     for (const auto* side : {&kind.start, &kind.end}) {
-                        auto inner = *side ? spaceOf(**side) : std::optional<Space>{Space{}};
+                        auto inner =
+                            *side ? spaceOf(**side, nullptr) : std::optional<Space>{Space{}};
                         if (!inner) {
                             return std::nullopt;
                         }
                         space.arguments.push_back(std::move(*inner));
                     }
                     return space;
+                } else if constexpr (std::is_same_v<T, ast::TypePattern>) {
+                    return typePatternSpace(kind, expected);
                 } else {
                     return std::nullopt;
                 }
@@ -5690,7 +5777,7 @@ auto TypeChecker::checkPatternMatrix(
                 armStructuralRecord = pattern.get();
                 armRecordName = subjectRecord;
             }
-            auto space = spaceOf(*pattern);
+            auto space = spaceOf(*pattern, subject);
             if (!space) {
                 return;
             }
@@ -5725,6 +5812,14 @@ auto TypeChecker::checkPatternMatrix(
         }
         if (constructor.starts_with(literal)) {
             return std::nullopt;
+        }
+        if (constructor.starts_with(typed)) {
+            const auto at = std::stoul(constructor.substr(typed.size()));
+            std::vector<std::pair<std::string, std::size_t>> all;
+            for (std::size_t i = 0; i < unions[at].size(); ++i) {
+                all.emplace_back(typed + std::to_string(at) + ":" + std::to_string(i), 0);
+            }
+            return all;
         }
         // The type the patterns resolved the name to (spaceOf records it).
         std::string typeName;
@@ -5776,6 +5871,12 @@ auto TypeChecker::checkPatternMatrix(
         }
         if (space.constructor.starts_with(tuple)) {
             return "(" + joined(space.arguments) + ")";
+        }
+        if (space.constructor.starts_with(typed)) {
+            const auto rest = space.constructor.substr(typed.size());
+            const auto colon = rest.find(':');
+            const auto& members = unions[std::stoul(rest.substr(0, colon))];
+            return "_ : " + typeToString(members[std::stoul(rest.substr(colon + 1))]);
         }
         if (space.constructor == range && space.arguments.size() == 2) {
             return "(" + shown(space.arguments[0]) + ".." + shown(space.arguments[1]) + ")";

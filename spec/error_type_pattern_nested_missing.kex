@@ -1,0 +1,18 @@
+# A type pattern nested in a tuple or a constructor takes one member of the
+# union its place holds: arms that leave a member untaken are not exhaustive.
+# Accepted before, and failed at run time with no matching clause (found by
+# `make fuzz-metamorphic` dropping an arm of spec/type_pattern_in_tuple.kex).
+type Box = Boxed(Integer | String)
+
+let describe(pair: (Integer | String, Integer)) -> String = match pair do
+  (a : Integer, b : Integer) => "ints ${a + b}"
+end
+
+let unbox(box: Box) -> String = match box do
+  Boxed(s : String) => "string ${s.count}"
+end
+
+main do
+  IO.printLine(describe((1, 2)))
+  IO.printLine(unbox(Boxed("abc")))
+end
