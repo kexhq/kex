@@ -1,10 +1,10 @@
 # kex: skip-wasm
 # Every timeout takes a Duration or Integer milliseconds, as it did before
 # (kexhq/kex#849): `receive ... after`, `Task.await`, `Task.sleep`, a
-# server's `within`, and `Process.run`. A server handle keeps its timeout as
+# server's `within`, and `System.run`. A server handle keeps its timeout as
 # Integer milliseconds, a Duration rounded up to the next whole one.
 #
-# Skipped under wasm: Process.run has no child processes there.
+# Skipped under wasm: System.run has no child processes there.
 
 record Counter do
   count : Integer = 0
@@ -61,15 +61,15 @@ main do
   Task.sleep(5)
   IO.printLine("sleep Integer: done")
 
-  match Process.run("sleep", ["30"], 300.millisecond) do
+  match System.run("sleep", ["30"], 300.millisecond) do
     Error(error) => IO.printLine("run Duration: ${error}")
     Ok(result) => IO.printLine("run Duration: unexpectedly exited ${result.exitCode}")
   end
-  match Process.run("sleep", ["30"], 300) do
+  match System.run("sleep", ["30"], 300) do
     Error(error) => IO.printLine("run Integer: ${error}")
     Ok(result) => IO.printLine("run Integer: unexpectedly exited ${result.exitCode}")
   end
-  match Process.run("echo", ["in time"], 10.second) do
+  match System.run("echo", ["in time"], 10.second) do
     Error(error) => IO.printLine("error: ${error}")
     Ok(result) => IO.printLine("run in time: ${result.stdout.trim}")
   end

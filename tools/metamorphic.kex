@@ -88,7 +88,7 @@ end
 
 # The run's metadata, after checking that the compiler answers at all.
 foul recordRun(run: Run, seed: Integer, count: Integer, mode: String) -> Void or! String do
-  let version = Process.run(run.kex, ["--version"], run.budget)
+  let version = System.run(run.kex, ["--version"], run.budget)
   return Error("${run.kex} --version failed") if !succeeded?(version)
   ensureDirectory(run.outDir).mapError { |error| "${error}" }.try
   let metadata = [
@@ -1361,7 +1361,7 @@ end
 # --- Running -----------------------------------------------------------------
 
 foul invoke(run: Run, path: String, mode: String, root: String) -> Outcome do
-  Process.run(run.kex, [mode, "--no-colors", "--source-root", root, path], run.budget)
+  System.run(run.kex, [mode, "--no-colors", "--source-root", root, path], run.budget)
 end
 
 foul ensureDirectory(path: String) -> Void or! FS.FileError do
@@ -1393,14 +1393,14 @@ end
 
 # What one invocation answered: its result, or why it could not run. (The
 # long name: `or!` does not reach into a type alias.)
-type Outcome = Result<ProcessResult, String>
+type Outcome = Result<RunResult, String>
 
 # An outcome as the lines of a finding.
 outcomeLines : Outcome -> [String]
 let outcomeLines(Ok(value))    = processLines(value)
 let outcomeLines(Error(error)) = ["error=${error}"]
 
-let processLines(value: ProcessResult) -> [String] do
+let processLines(value: RunResult) -> [String] do
   ["exit=${value.exitCode}", "stdout:", value.stdout, "stderr:", value.stderr]
 end
 

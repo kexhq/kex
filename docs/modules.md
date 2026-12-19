@@ -292,7 +292,7 @@ reaches is fixed once the target is chosen; whether the machine allows it
 
 | case | walker | BEAM |
 |---|---|---|
-| `Process.module.supports?(:run)`, no probe | `true` | folds to `true` |
+| `System.module.supports?(:run)`, no probe | `true` | folds to `true` |
 | `Net.Socket.TLS.module.supports?(:connect)`, has a probe | `false` | becomes the `ssl` probe alone |
 | `App.Server.module.supports?(:backwards)`, reaches `BEAM.lists.reverse` | `false` | folds to `true` |
 

@@ -156,7 +156,7 @@ private do
       return Error("the plugin was not approved to run `${command}` (Process.Run allows: ${grants.commands.join(", ")})")
     end
     Tey.Broker.announce("run", ([command] + arguments).join(" "))
-    let outcome = Process.run("sh", ["-c", "cd \"$1\" || exit 1; shift; exec \"$@\"",
+    let outcome = System.run("sh", ["-c", "cd \"$1\" || exit 1; shift; exec \"$@\"",
                                      "tey", grants.workspaceRoot, command, ...arguments])
     match outcome do
       Ok(result) => return Ok(JSON.stringify({ ok: true, exitCode: result.exitCode,
@@ -184,7 +184,7 @@ private do
       return Error("could not stage the request body") if FS.File.write(payload, body).error?
       ["--data-binary", "@${payload}"]
     end
-    let outcome = Process.run("curl", ["-sS", "--max-time", "30", "-X", method, ...sending,
+    let outcome = System.run("curl", ["-sS", "--max-time", "30", "-X", method, ...sending,
                                        "-w", "\n%{http_code}", "--", url])
     FS.File.delete(payload) if body != ""
     match outcome do

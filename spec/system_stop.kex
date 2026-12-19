@@ -1,0 +1,8 @@
+# `System.stop` ends the program in order, where `System.exit` ends it at
+# once: on BEAM the runtime takes every process down, flushing what was
+# printed, and then exits. Nothing after the call runs on either backend.
+main do
+  IO.printLine("before")
+  System.stop(0)
+  IO.printLine("after")
+end

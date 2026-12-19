@@ -44,16 +44,16 @@ main(args, env) do
   IO.printLine("env param after set: ${env.get("KEX_SPEC_PARITY").inspectValue(false)}")
   ENV.unset("KEX_SPEC_PARITY")
 
-  # Process.exit, monitor and demonitor.
+  # kill, monitor and demonitor.
   let counter = Process.spawn(Counter { n: 0 })
   IO.printLine("bump: ${counter.bump().inspectValue(false)}")
   let ref = counter.monitor
   ref.demonitor
   IO.printLine("demonitored")
-  Process.exit(counter.process, :normal)
+  counter.process.kill(:normal)
   Task.sleep(20.millisecond)
   IO.printLine("alive after normal exit: ${counter.alive?}")
-  Process.exit(counter.process, :kill)
+  counter.process.kill(:kill)
   Task.sleep(20.millisecond)
   IO.printLine("alive after kill: ${counter.alive?}")
 

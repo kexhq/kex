@@ -133,11 +133,11 @@ describe("Tey.Snapshot.create") do
 
 
   it("preserves symlinks whose targets remain inside the package") do
-    Process.run("ln", ["-s", "main.kex", "${root}/dependency/src/current.kex"])
+    System.run("ln", ["-s", "main.kex", "${root}/dependency/src/current.kex"])
     with ENV = Mock.Env { vars: { "TEY_CACHE": "${root}/cache" } } do
       let dependency = Tey.Snapshot.create("dep", "dependency", root).try
       let link = "${Tey.Snapshot.cachedPath(dependency)}/src/current.kex"
-      let result = Process.run("test", ["-L", link]).try
+      let result = System.run("test", ["-L", link]).try
       assert(result.exitCode == 0, "snapshot dereferenced the internal symlink")
     end
   end
@@ -145,12 +145,12 @@ describe("Tey.Snapshot.create") do
   it("preserves symlinks to directories instead of materializing them") do
     FS.Directory.create("${root}/dependency/assets")
     FS.File.write("${root}/dependency/assets/value.txt", "inside\n")
-    Process.run("ln", ["-s", "assets",
+    System.run("ln", ["-s", "assets",
                        "${root}/dependency/linked-assets"])
     with ENV = Mock.Env { vars: { "TEY_CACHE": "${root}/cache" } } do
       let snapshot = Tey.Snapshot.create("dep", "dependency", root).try
       let cached = Tey.Snapshot.cachedPath(snapshot)
-      let link = Process.run("readlink", ["--",
+      let link = System.run("readlink", ["--",
                                           "${cached}/linked-assets"]).try
       assert(link.exitCode == 0, "directory symlink was materialized")
       assert(link.stdout.trim == "assets")
@@ -160,12 +160,12 @@ describe("Tey.Snapshot.create") do
   it("changes identity when a symlink is retargeted") do
     FS.File.write("${root}/dependency/src/first.kex", "same\n")
     FS.File.write("${root}/dependency/src/second.kex", "same\n")
-    Process.run("ln", ["-s", "first.kex",
+    System.run("ln", ["-s", "first.kex",
                        "${root}/dependency/src/current.kex"])
     with ENV = Mock.Env { vars: { "TEY_CACHE": "${root}/cache" } } do
       let first = Tey.Snapshot.create("dep", "dependency", root).try
       FS.File.delete("${root}/dependency/src/current.kex")
-      Process.run("ln", ["-s", "second.kex",
+      System.run("ln", ["-s", "second.kex",
                          "${root}/dependency/src/current.kex"])
       let second = Tey.Snapshot.create("dep", "dependency", root).try
       assert(first.sha256 != second.sha256)
@@ -174,7 +174,7 @@ describe("Tey.Snapshot.create") do
 
   it("rejects symlinks that escape the package directory") do
     FS.File.write("${root}/outside", "secret")
-    Process.run("ln", ["-s", "../../outside",
+    System.run("ln", ["-s", "../../outside",
                        "${root}/dependency/src/escape"])
     with ENV = Mock.Env { vars: { "TEY_CACHE": "${root}/cache" } } do
       match Tey.Snapshot.create("dep", "dependency", root) do

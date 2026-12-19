@@ -223,7 +223,7 @@ describe("Tey.Manifest.read — the whole format") do
     let outcome: ManifestPackage or! String = Tey.Manifest.read(`
       package "unsafe" do
         plugin namespace: "github", tey: ">= 0.6" do
-          Process.run("touch", ["/tmp/should-never-exist"])
+          System.run("touch", ["/tmp/should-never-exist"])
         end
       end
     `)

@@ -9,7 +9,7 @@ module Kex do
   # +Beam+ virtual machine.
   #
   # It names the backend. To ask whether something works here, ask the
-  # module: +FS.module.supported?+, +Process.module.supports?(:run)+.
+  # module: +FS.module.supported?+, +System.module.supports?(:run)+.
   type Backend = Interpreter | Beam
 
   make Backend do
@@ -70,7 +70,7 @@ module Kex do
   #   Net.Socket.TLS.module.name                  # => "Net.Socket.TLS"
   #   Net.Socket.TLS.module.supported?            # => false under `kex -R`
   #   Net.Socket.TLS.module.supports?(:connect)  # => true on BEAM with ssl
-  #   Process.module.supports?(:run)             # => true, except in a browser
+  #   System.module.supports?(:run)             # => true, except in a browser
   #
   # +whyNot+ says why, for the first function that cannot run: on BEAM
   # without +ssl+, +Just("the ssl application is not available")+.

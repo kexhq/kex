@@ -16,8 +16,8 @@ describe("Tey program receipts integration") do
 
   # Runs `tey <arguments>` from `directory` through Tey.Cli, with the Tey home
   # pointed at the scratch directory.
-  let tey(directory: String, arguments: String) -> ProcessResult or! String do
-    return Process.run("sh", ["-c",
+  let tey(directory: String, arguments: String) -> RunResult or! String do
+    return System.run("sh", ["-c",
       "cd \"$1\" && TEY_HOME=\"$5\" TEY_CACHE=\"$5/cache\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\" -- ${arguments}",
       "tey-programs-spec", directory, compiler,
       FS.Path.join(checkout, "tey/src"), "${root}/run-tey.kex", home])
@@ -44,7 +44,7 @@ describe("Tey program receipts integration") do
     assert(installed.exitCode == 0, installed.stderr)
     assert(FS.File.file?("${home}/bin/alpha"))
     # A `main do` program compiles to main/0; the escript must still start it.
-    let ran = Process.run("${home}/bin/alpha", []).try
+    let ran = System.run("${home}/bin/alpha", []).try
     assert(ran.stdout.trim == "alpha", ran.stdout + ran.stderr)
     let receipt = Tey.Programs.decode(FS.File.read("${home}/programs/alpha/receipt.json").try).try
     assert(receipt.targets == ["alpha"], "${receipt}")
@@ -106,7 +106,7 @@ describe("Tey program receipts integration") do
     let installed = tey(root, "install ./alpha").try
     assert(installed.exitCode == 0, installed.stderr)
     assert(FS.File.file?("${home}/bin/alpha"))
-    let ran = Process.run("${home}/bin/alpha", []).try
+    let ran = System.run("${home}/bin/alpha", []).try
     assert(ran.stdout.trim == "alpha", ran.stdout + ran.stderr)
     let receipt = Tey.Programs.decode(FS.File.read("${home}/programs/alpha/receipt.json").try).try
     assert(receipt.sourcePath == "${root}/alpha", receipt.sourcePath)
@@ -176,7 +176,7 @@ describe("Tey program receipts integration") do
                   "using Greeting\n\nmain do\n  IO.printLine(Greeting.text)\nend\n")
     let installed = tey(root, "install ./hello").try
     assert(installed.exitCode == 0, installed.stdout + installed.stderr)
-    let ran = Process.run("${home}/bin/hello", []).try
+    let ran = System.run("${home}/bin/hello", []).try
     assert(ran.stdout.trim == "hello from a path dependency", ran.stdout + ran.stderr)
   end
 
@@ -197,10 +197,10 @@ describe("Tey program receipts integration") do
       ()
     end
     write("one")
-    Process.run("sh", ["-c", "cd \"$1\" && git init -q -b main && ${git} add -A && ${git} commit -q -m one && git tag v1.0.0",
+    System.run("sh", ["-c", "cd \"$1\" && git init -q -b main && ${git} add -A && ${git} commit -q -m one && git tag v1.0.0",
                        "spec", repo]).try
     write("two")
-    Process.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am two", "spec", repo]).try
+    System.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am two", "spec", repo]).try
     "file://${repo}"
   end
 
@@ -208,7 +208,7 @@ describe("Tey program receipts integration") do
     let url = gitRepository("gitty", ["gitty"]).try
     let head = tey(root, "install ${url}").try
     assert(head.exitCode == 0, head.stdout + head.stderr)
-    let ranTwo = Process.run("${home}/bin/gitty", []).try
+    let ranTwo = System.run("${home}/bin/gitty", []).try
     assert(ranTwo.stdout.trim == "two", "head: [${ranTwo.exitCode}] ${ranTwo.stdout}${ranTwo.stderr}")
     let receipt = Tey.Programs.decode(FS.File.read("${home}/programs/gitty/receipt.json").try).try
     assert(receipt.sourceKind == "git", "${receipt}")
@@ -218,7 +218,7 @@ describe("Tey program receipts integration") do
 
     let tagged = tey(root, "install ${url} --tag v1.0.0").try
     assert(tagged.exitCode == 0, tagged.stdout + tagged.stderr)
-    let ranOne = Process.run("${home}/bin/gitty", []).try
+    let ranOne = System.run("${home}/bin/gitty", []).try
     assert(ranOne.stdout.trim == "one", "tag: [${ranOne.exitCode}] ${ranOne.stdout}${ranOne.stderr}")
     let pinned = Tey.Programs.decode(FS.File.read("${home}/programs/gitty/receipt.json").try).try
     assert(pinned.sourceSelector == "tag" && pinned.sourceRequested == "v1.0.0", "${pinned}")
@@ -228,7 +228,7 @@ describe("Tey program receipts integration") do
     # A full commit id is a pin of its own.
     let exact = tey(root, "install ${url} --ref ${receipt.sourceCommit}").try
     assert(exact.exitCode == 0, exact.stdout + exact.stderr)
-    let ranExact = Process.run("${home}/bin/gitty", []).try
+    let ranExact = System.run("${home}/bin/gitty", []).try
     assert(ranExact.stdout.trim == "two", "exact: [${ranExact.exitCode}] ${ranExact.stdout}${ranExact.stderr}")
   end
 
@@ -263,12 +263,12 @@ describe("Tey program receipts integration") do
       FS.File.write("${repo}/src/${target}.kex", "main do\n  IO.printLine(\"${text}\")\nend\n")
     end
     let git = "git -c user.name=spec -c user.email=spec@example.com"
-    Process.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am \"$2\"", "spec", repo, text]).try
+    System.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am \"$2\"", "spec", repo, text]).try
     ()
   end
 
   let output(program: String) -> String do
-    return Process.run("${home}/bin/${program}", []).map { |ran| ran.stdout.trim }.or("")
+    return System.run("${home}/bin/${program}", []).map { |ran| ran.stdout.trim }.or("")
   end
 
   it("updates a path install by name only when its source changed") do

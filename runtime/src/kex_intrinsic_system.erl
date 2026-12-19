@@ -1,8 +1,16 @@
 %% Kex.Intrinsic.System — BEAM primitive backend for System.* functions.
 -module(kex_intrinsic_system).
--export([exit/1, die/1, os/0, bitWidth/0]).
+-export([exit/1, stop/1, die/1, os/0, bitWidth/0]).
 
 exit(Code) -> erlang:halt(Code).
+
+%% stop(Code) — System.stop: the runtime shuts down in order (applications and
+%% their supervisors stop their children, ports close, output is flushed),
+%% then exits with Code. The caller waits to be stopped with everything else,
+%% so nothing after the call runs.
+stop(Code) ->
+    init:stop(Code),
+    receive after infinity -> ok end.
 
 %% die(Msg) — the walker's `die` (src/interpreter/stdlib/io.cxx): the message
 %% goes to STDERR prefixed with "fatal: ", then the process exits with 1. Not

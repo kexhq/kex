@@ -481,7 +481,7 @@ module FS do
     # @example Writing a script and running it
     #   FS.File.write(script, "#!/bin/sh\necho hello\n")
     #   FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable])
-    #   Process.run(script, [])
+    #   System.run(script, [])
     changePermission : FilePath -> [Permission] -> Result<Void, FileError>
     foul changePermission(path, permissions) do
       let mode = FS.permissionMode(permissions)

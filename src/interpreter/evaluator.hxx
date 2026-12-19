@@ -121,7 +121,7 @@ private:
     std::optional<SourceLocation> m_where;
 };
 
-// A process ending itself (`Process.exit(self, reason)`, or a termination
+// A process ending itself (`self.kill(reason)`, or a termination
 // refused during compile-time evaluation). BEAM's `exit`, which `rescue` does
 // not take, so neither does the walker.
 class ProcessExit : public ProgramError {

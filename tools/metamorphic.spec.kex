@@ -209,7 +209,7 @@ describe("metamorphic") do
   end
 
   it("counts a program's own failure, not a crash, as the checker's miss") do
-    let failed = { |text| Ok(ProcessResult { exitCode: 1, stdout: "", stderr: text }) }
+    let failed = { |text| Ok(RunResult { exitCode: 1, stdout: "", stderr: text }) }
     assert(!typeCrash?(failed("Error: .try failed with no rescue handler: InvalidDate(-5, 1, 0)")))
     assert(!typeCrash?(failed("Error: assertion failed")))
     assert(typeCrash?(failed("Internal error: {badfun,2}")))

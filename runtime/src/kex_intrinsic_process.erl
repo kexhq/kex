@@ -48,7 +48,7 @@ normalize_timeout(N) when is_integer(N) -> {ok, 0};
 normalize_timeout({'Measure', Nanos, _, {'UnitDefinition', _, time, _}}) when is_integer(Nanos) ->
     {ok, kex_intrinsic_time:nanos_ms(Nanos)};
 normalize_timeout(_) ->
-    {error, <<"Process.run timeout must be a Duration or Integer milliseconds">>}.
+    {error, <<"System.run timeout must be a Duration or Integer milliseconds">>}.
 
 run_with(Command, Args, Timeout) ->
     case os:find_executable(unicode:characters_to_list(Command)) of
@@ -85,7 +85,7 @@ run_split(Shell, Executable, Arguments, Fifo, Timeout) ->
             kex_child_guard:release(Guard),
             Err = await_stderr(Reader, Fifo),
             file:delete(Fifo),
-            {'Ok', {'ProcessResult', Status, Out, Err}};
+            {'Ok', {'RunResult', Status, Out, Err}};
         timeout ->
             kill_runaway(Port, Reader, Fifo, Guard),
             {'Error', timeout_message(Timeout)}
@@ -180,7 +180,7 @@ deadline(Ms) -> erlang:monotonic_time(millisecond) + Ms.
 timeout_message(Ms) ->
     list_to_binary(["timed out after ", integer_to_list(Ms), "ms"]).
 
-%% Process.stream — run a program on THIS process's stdin, stdout and stderr,
+%% System.stream — run a program on THIS process's stdin, stdout and stderr,
 %% answering only the exit code.
 %%
 %% `run/2` above captures both streams and can only answer once the child has
@@ -295,7 +295,7 @@ run_merged(Executable, Arguments, Timeout) ->
     Result = case collect_port(Port, [], deadline(Timeout)) of
         {ok, {Status, Out}} ->
             kex_child_guard:release(Guard),
-            {'Ok', {'ProcessResult', Status, Out, <<>>}};
+            {'Ok', {'RunResult', Status, Out, <<>>}};
         timeout ->
             kill_runaway(Port, undefined, undefined, Guard),
             {'Error', timeout_message(Timeout)}
@@ -414,7 +414,7 @@ collect_port(Port, Chunks, Deadline) ->
 %% Process.self() — current process identifier.
 self() -> erlang:self().
 
-%% Process.exit(pid, reason) — send an exit signal.
+%% pid.kill(reason) (Kex.Intrinsic.Process.exit) — send an exit signal.
 exit(Pid, Reason) -> erlang:exit(Pid, Reason).
 
 %% Process.register(pid, name) — register a process under an atom name.
