@@ -5,6 +5,9 @@
 #include "../src/ir/emit_core.hxx"
 #include "../src/ir/passes/upgrade.hxx"
 #include "../src/ir/passes/guards.hxx"
+#include "../src/ir/passes/simplify.hxx"
+#include "../src/ir/serialize.hxx"
+#include "../src/beam/beam_file.hxx"
 #include "../src/hir/hir.hxx"
 #include "../src/ir/lower.hxx"
 #include "../src/lexer/lexer.hxx"
@@ -123,6 +126,30 @@ auto lowerModulesChecked(
 auto emitted(kex::ir::Module module) -> kex::ir::EmitResult {
     kex::ir::expandGuards(module);
     return kex::ir::emitCore(module);
+}
+
+// The checked production path with the `simplify` pass run first, as the
+// module pipeline runs it.
+auto emitSimplified(const std::string& source, const std::string& stem) -> std::string {
+    kex::Lexer lexer(source);
+    auto tokens = lexer.tokenizeAll();
+    kex::Parser parser(std::move(tokens));
+    auto program = parser.parseProgram();
+    auto ext = stdlibExternal();
+    auto module = lowerChecked(program, stem, {.externals = &ext});
+    kex::ir::simplifyModule(module);
+    return emitted(std::move(module)).source;
+}
+
+// The body emitted for `name`/`arity`, up to the next definition.
+auto bodyOf(const std::string& core, const std::string& name, int arity = 0) -> std::string {
+    const auto head = "'" + name + "'/" + std::to_string(arity) + " =";
+    const auto start = core.find(head);
+    if (start == std::string::npos) {
+        return {};
+    }
+    const auto end = core.find("\n\n", start);
+    return core.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
 // Parse Kex source and emit Core Erlang text through the production IR path.
@@ -2229,6 +2256,71 @@ int main() {
                 out.find("__kex_loop_") == std::string::npos,
                 "a `return` must stay in the function that catches it");
         });
+    });
+
+    describe("IR simplify pass", []() {
+        it("inlines a small local function and computes the result", []() {
+            auto out = emitSimplified(
+                "let double(x: Integer) -> Integer = x * 2\n"
+                "let answer -> Integer = double(21)\n",
+                "simplify_local");
+            const auto body = bodyOf(out, "answer");
+            assertTrue(contains(body, "42"), "double(21) is 42 at compile time: " + body);
+            assertTrue(!contains(body, "double"), "no call is left: " + body);
+        });
+
+        it("keeps a call whose inlined body could fail", []() {
+            auto out = emitSimplified(
+                "let ratio(x: Integer, y: Integer) -> Integer = x / y\n"
+                "let answer(y: Integer) -> Integer = ratio(21, y)\n",
+                "simplify_failing");
+            assertTrue(
+                contains(bodyOf(out, "answer", 1), "ratio"),
+                "a division that can fail keeps the call, and its place");
+        });
+
+        it("decides a match on a literal", []() {
+            auto out = emitSimplified(
+                "let pick(n: Integer) -> String = match n do\n"
+                "  0 => \"zero\"\n"
+                "  _ => \"other\"\n"
+                "end\n"
+                "let answer -> String = pick(0)\n",
+                "simplify_match");
+            const auto body = bodyOf(out, "answer");
+            assertTrue(
+                !contains(body, "pick") && !contains(body, "case"), "one arm is left: " + body);
+        });
+
+#ifdef KEX_RUNTIME_BEAM_DIR
+        it("inlines the standard library: 30.second.wholeMilliseconds is 30000", []() {
+            const auto beam =
+                kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
+            const auto* chunk = beam.findChunk("KxIn");
+            assertTrue(chunk != nullptr, "kex_prelude.beam records its inlinable functions");
+            kex::ir::setInlinableFunctions([data = chunk->data] {
+                kex::ir::ForeignFunctions foreign;
+                foreign["kex_prelude"] = kex::ir::decodeFunctions(data);
+                return foreign;
+            });
+            kex::Lexer lexer("let waitMs -> Integer = 30.second.wholeMilliseconds\n");
+            kex::Parser parser(lexer.tokenizeAll());
+            auto program = parser.parseProgram();
+            const auto& interfaces = kex::preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
+            kex::semantic::Analyzer analyzer(&interfaces);
+            assertTrue(analyzer.analyze(program), "fixture should pass semantic analysis");
+            auto external = kex::preludeRegistry(KEX_RUNTIME_BEAM_DIR).buildExternalModules();
+            const kex::hir::Program hir(program, analyzer);
+            auto module = kex::ir::lowerProgram(
+                program, "simplify_stdlib", {.externals = &external, .hir = &hir});
+            kex::ir::simplifyModule(module);
+            kex::ir::setInlinableFunctions({});
+            const auto body = bodyOf(emitted(std::move(module)).source, "waitMs");
+            assertTrue(contains(body, "30000"), "the span is folded: " + body);
+            assertTrue(
+                !contains(body, "call") && !contains(body, "apply"), "no call is left: " + body);
+        });
+#endif
     });
 
     return runAll();

@@ -3,6 +3,7 @@
 #include "emit_core.hxx"
 #include "passes/fuse.hxx"
 #include "passes/guards.hxx"
+#include "passes/simplify.hxx"
 #include "passes/specialize.hxx"
 #include "passes/tail_returns.hxx"
 #include "passes/upgrade.hxx"
@@ -19,6 +20,11 @@ auto unitName(const Module& module) -> std::string {
 
 auto printUnit(std::ostream& out, const Module& module) -> void {
     out << emitCore(module).source;
+}
+
+auto SimplifyPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    simplifyModule(module);
+    return pass::PreservedAnalyses::none();
 }
 
 auto SpecializeBlocksPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
@@ -61,6 +67,7 @@ auto VerifierPass::run(Module& module, ModuleAnalysisManager&) -> pass::Preserve
 auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
     static const auto registry = [] {
         pass::PassRegistry<Module> passes;
+        passes.registerPass<SimplifyPass>();
         passes.registerPass<SpecializeBlocksPass>();
         passes.registerPass<FuseListsPass>();
         passes.registerPass<TailReturnsPass>();

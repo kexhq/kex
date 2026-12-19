@@ -717,6 +717,13 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
     if (auto field = staticFieldRead(n)) {
         return field;
     }
+    // The checker proved the receiver is a type whose own function this call
+    // runs (`30.second` is `second/Integer`, though `Time` has a field
+    // `second`): no field read. An erased receiver keeps the test.
+    if (const auto* resolved = hir->resolvedTargetOf(n);
+        resolved && !resolved->staticReceiverHead.empty()) {
+        return lowerMethodCallImpl(n);
+    }
 
     auto receiver = lower(n.receiver);
     const auto name = fresh("FieldReceiver");

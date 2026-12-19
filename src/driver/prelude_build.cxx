@@ -12,6 +12,7 @@
 #include "../ir/module_passes.hxx"
 #include "../ir/verify.hxx"
 #include <cstdio>
+#include "../ir/passes/simplify.hxx"
 #include "../ir/passes/specialize.hxx"
 #include "../ir/serialize.hxx"
 #include "../pass/options.hxx"
@@ -66,6 +67,8 @@ struct PreludeBuildModule {
     kex::beam::KexiChunk interface;
     // The entry only: its functions a caller may copy (ir::encodeFunctions).
     std::vector<uint8_t> specializableIr;
+    // The entry only: its functions a caller may inline (ir::inlinableFunctions).
+    std::vector<uint8_t> inlinableIr;
 };
 
 // Build the stdlib entry plus ordinary Kex module companions. The entry keeps
@@ -216,6 +219,12 @@ auto compilePreludeCore(
             foreign[entry] = kex::ir::decodeFunctions(bytes);
             return foreign;
         });
+        const auto inlinableIr = kex::ir::encodeFunctions(kex::ir::inlinableFunctions(modules[0]));
+        kex::ir::setInlinableFunctions([entry = modules[0].name, bytes = inlinableIr] {
+            kex::ir::ForeignFunctions foreign;
+            foreign[entry] = kex::ir::decodeFunctions(bytes);
+            return foreign;
+        });
         auto pipeline = kex::ir::buildModulePipeline();
         kex::ir::ModuleAnalysisManager analyses(&kex::pass::standardCallbacks());
         builtModules->clear();
@@ -240,6 +249,7 @@ auto compilePreludeCore(
 
             if (i == 0) {
                 built.specializableIr = specializableIr;
+                built.inlinableIr = inlinableIr;
                 kex::beam::CollectOptions options;
                 options.unitId = kex::names::kPreludeModule;
                 options.moduleAtom = built.emitted.moduleName;
@@ -316,10 +326,13 @@ auto compilePreludeCore(
 namespace {
 // The chunk of kex_prelude.beam holding its specializable functions.
 constexpr const char* kSpecializableChunkId = "KxIR";
+// The chunk holding the functions a caller may inline.
+constexpr const char* kInlinableChunkId = "KxIn";
 } // namespace
 
 auto useStandardLibrarySpecializations() -> void {
-    kex::ir::setForeignFunctions([] {
+    // The functions kex_prelude.beam records in `chunkId`, if it is there.
+    const auto recorded = [](const char* chunkId) {
         kex::ir::ForeignFunctions foreign;
         const auto runtimeDir = prebuiltRuntimeBeamDir();
         if (runtimeDir.empty()) {
@@ -330,11 +343,13 @@ auto useStandardLibrarySpecializations() -> void {
             return foreign;
         }
         const auto beam = kex::beam::readBeamFile(path);
-        if (const auto* chunk = beam.findChunk(kSpecializableChunkId)) {
+        if (const auto* chunk = beam.findChunk(chunkId)) {
             foreign[kex::names::kPreludeModule] = kex::ir::decodeFunctions(chunk->data);
         }
         return foreign;
-    });
+    };
+    kex::ir::setForeignFunctions([recorded] { return recorded(kSpecializableChunkId); });
+    kex::ir::setInlinableFunctions([recorded] { return recorded(kInlinableChunkId); });
 }
 
 // Load stdlib record layouts from the embedded interface of the explicitly
@@ -512,6 +527,9 @@ auto buildPrelude(const std::string& dir, bool verifyHir) -> int {
             // Part of the artifact: a copy made from it is code this build ships.
             if (!module.specializableIr.empty()) {
                 beam.setChunk(kSpecializableChunkId, module.specializableIr);
+            }
+            if (!module.inlinableIr.empty()) {
+                beam.setChunk(kInlinableChunkId, module.inlinableIr);
             }
             module.interface.artifactHash = kex::beam::computeArtifactHash(beam);
             beam.setChunk(kex::beam::KEXI_CHUNK_ID, kex::beam::serializeKexi(module.interface));
