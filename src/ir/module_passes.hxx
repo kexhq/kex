@@ -3,7 +3,7 @@
 // ir::Module is the unit, as a Function is in LLVM. Every rewrite
 // of a lowered module is a pass here, registered by name, and every module is
 // emitted through the same pipeline:
-// `simplify,specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify` unless
+// `simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,verify` unless
 // `kex --passes='...module(...)'` says otherwise.
 #include "ir.hxx"
 #include "../pass/pass_registry.hxx"
@@ -54,6 +54,15 @@ struct FuseListsPass : pass::PassInfoMixin<FuseListsPass> {
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
+// A condition its IR proves a Bool, tested as itself instead of against
+// `false`, `None` and `()` (passes/bool_conditions.hxx).
+struct BoolConditionsPass : pass::PassInfoMixin<BoolConditionsPass> {
+    static constexpr std::string_view kName = "bool-conditions";
+    static constexpr std::string_view kDescription =
+        "test a condition proved a Bool as itself, not against false, None and ()";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
 // An early return, or a failed `.try`, whose function has nothing left to do
 // after it: the function's value, with no throw to a catch around the body
 // (passes/tail_returns.hxx).
@@ -94,7 +103,8 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
-    "simplify,specialize-blocks,fuse-lists,tail-returns,guards,upgrade-points,verify";
+    "simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,"
+    "verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.
 auto buildModulePipeline() -> ModulePassManager;

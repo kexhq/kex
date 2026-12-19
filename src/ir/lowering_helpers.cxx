@@ -1,5 +1,6 @@
 // IR construction helpers methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "passes/bool_conditions.hxx"
 
 namespace kex::ir {
 
@@ -441,47 +442,10 @@ auto Lowering::makeMatch1(ExprPtr subject, PatternPtr pattern, ExprPtr body) -> 
 }
 
 // Is this IR expression already a `Bool`, so the truthiness test below can
-// be skipped? Deliberately a small allowlist of things that cannot be
-// anything else — every comparison and boolean BIF, and a literal. Missing
-// a case here costs three comparisons, not correctness.
+// be skipped? The bool-conditions pass asks the same after the other passes
+// have run; both use one answer (passes/bool_conditions.hxx).
 auto Lowering::irIsBoolean(const ExprPtr& e) -> bool {
-    if (!e) {
-        return false;
-    }
-    if (auto* l = std::get_if<Lit>(&e->node)) {
-        return l->kind == LitKind::Bool;
-    }
-    // Comparisons and boolean connectives lower to an Intrinsic, not a
-    // Call — `1 > 2` is `Intrinsic{Op::Gt}`, and only emit_core turns it
-    // into `call 'erlang':'>'`.
-    if (auto* i = std::get_if<Intrinsic>(&e->node)) {
-        switch (i->op) {
-            case Op::Eq:
-            case Op::Neq:
-            case Op::Lt:
-            case Op::Gt:
-            case Op::Lte:
-            case Op::Gte:
-            case Op::And:
-            case Op::Or:
-            case Op::Not: return true;
-            default: return false;
-        }
-    }
-    if (auto* c = std::get_if<Call>(&e->node)) {
-        if (c->module != "erlang") {
-            return false;
-        }
-        static const std::unordered_set<std::string> boolBifs = {
-            "==",        "/=",          "=:=",          "=/=",       "<",
-            ">",         "=<",          ">=",           "not",       "and",
-            "or",        "xor",         "is_atom",      "is_binary", "is_boolean",
-            "is_float",  "is_function", "is_integer",   "is_list",   "is_map",
-            "is_number", "is_pid",      "is_reference", "is_tuple",
-        };
-        return boolBifs.count(c->name) > 0;
-    }
-    return false;
+    return e && provenBoolean(*e);
 }
 
 // Only `false`, `None` and `()` are falsy; everything else is truthy —
