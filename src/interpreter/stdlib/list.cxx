@@ -345,7 +345,9 @@ auto Evaluator::registerListBuiltins() -> void {
             if (i > 0) {
                 result += sep;
             }
-            result += elems[i]->toString();
+            auto text = elems[i]->toString();
+            refuseOversizedAtCompileTime(result.size() + sep.size() + text.size());
+            result += text;
         }
         return Value::string(result);
     });
@@ -685,7 +687,7 @@ auto Evaluator::registerListBuiltins() -> void {
                     return f->value;
                 }
                 if (auto i = asInteger(v)) {
-                    return i->get_d();
+                    return nearestDouble(*i);
                 }
                 return std::nullopt;
             };
@@ -895,7 +897,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 if (auto* f = std::get_if<FloatValue>(&e->data)) {
                     total += f->value;
                 } else if (auto i = asInteger(e)) {
-                    total += i->get_d();
+                    total += nearestDouble(*i);
                 }
             }
             return Value::floating(total);
@@ -957,7 +959,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 if (auto* f = std::get_if<FloatValue>(&e->data)) {
                     total *= f->value;
                 } else if (auto i = asInteger(e)) {
-                    total *= i->get_d();
+                    total *= nearestDouble(*i);
                 }
             }
             return Value::floating(total);

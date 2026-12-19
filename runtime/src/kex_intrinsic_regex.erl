@@ -130,7 +130,16 @@ compiled(Source) ->
 %% index mode, not binary mode — see the header note. Returns the raw
 %% [{Start, Len}] list including {-1, 0} for groups that did not participate.
 run(Subject, Compiled, Offset) ->
-    re:run(Subject, Compiled, [{offset, Offset}, {capture, all, index}]).
+    answered(re:run(Subject, Compiled, [{offset, Offset}, {capture, all, index}, report_errors])).
+
+%% A match `re` gave up on (its match or recursion limit, reached by a pattern
+%% that backtracks too much on this input) is no answer, and must not read as
+%% `nomatch`: a check that rejects what a pattern finds would let exactly that
+%% input through (kexhq/kex#1242). Without `report_errors`, re:run says
+%% `nomatch` for it. A run-time error instead, worded as the walker words it.
+answered({error, _}) ->
+    erlang:error(<<"runtime error: regex match gave up: the pattern backtracks too much on this input">>);
+answered(Answer) -> Answer.
 
 %% Builds the Match record {'Regex.Match', Captures, Offset} where Captures is a Kex map
 %% keyed by group number AND by name atom, exactly as the interpreter builds it.
@@ -246,7 +255,8 @@ all_matches(Subject, Compiled, Source) ->
     end.
 
 global_matches(Subject, Compiled, Offset) when Offset =< byte_size(Subject) ->
-    case re:run(Subject, Compiled, [global, {offset, Offset}, {capture, all, index}]) of
+    case answered(re:run(Subject, Compiled,
+                         [global, {offset, Offset}, {capture, all, index}, report_errors])) of
         nomatch -> [];
         {match, Found} -> kept_matches(Subject, Compiled, Found, none)
     end;

@@ -206,6 +206,10 @@ private:
     // Patterns
     auto parsePattern() -> ast::PatternPtr;
     auto parsePatternPrimary() -> ast::PatternPtr;
+    // A pattern, and in a match arm's patterns `name : Type` after it: a type
+    // alternative, nested in a tuple or a constructor's arguments as at the
+    // top (kexhq/kex#1171). Anywhere else `:` is no part of a pattern.
+    auto parseArmPattern() -> ast::PatternPtr;
     // Record/map pattern field list; `{` already consumed, consumes through `}`.
     auto parseRecordPatternFields() -> std::vector<ast::FieldPattern>;
 
@@ -264,6 +268,7 @@ private:
     int m_mainLine = 0;
     bool m_noThenExpr = false;      // suppress `then` as ternary inside if-conditions
     bool m_inTypeSignature = false; // `name : T`: `->` may lead the next line
+    bool m_inMatchArm = false;      // reading a match arm's patterns: `x : T` tests
     // Set by a make body for the member it is about to parse: any keyword may
     // name it, since it is only reached after `.` (kexhq/kex#508).
     bool m_makeMemberName = false;

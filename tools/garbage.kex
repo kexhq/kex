@@ -421,7 +421,10 @@ let problemOf(Step { name, outcome: Error(error) }) = Just("${name}: no answer: 
 let problemOf(Step { name, outcome: Ok(result) }) do
   let text = result.stdout + result.stderr
   return Just("${name}: killed by a signal (exit ${result.exitCode})") if result.exitCode >= 128
-  if let Just(marker) = crashMarkers.find { |marker| text.contains?(marker) }
+  # The source a diagnostic quotes is the input, which may say anything: a
+  # spec's comment naming "unimplemented" is no crash.
+  let said = text.split("\n").reject(~quoted?).join("\n")
+  if let Just(marker) = crashMarkers.find { |marker| said.contains?(marker) }
     return Just("${name}: ${marker}")
   end
   return Just("${name}: exit ${result.exitCode}") if result.exitCode > 1
@@ -431,6 +434,12 @@ let problemOf(Step { name, outcome: Ok(result) }) do
     return Just("${name}: a diagnostic with no location: ${line}")
   end
   None
+end
+
+# A source line a diagnostic quotes: `4 | let x = 1`, or `  |   ^` under it.
+let quoted?(line: String) -> Bool do
+  let bar = line.indexOf("|").or(-1)
+  bar >= 0 && line.take(bar).trim.chars.all?(&.digit?)
 end
 
 # A diagnostic line (`... [KEXET-0001]: Error, ...`) that does not start

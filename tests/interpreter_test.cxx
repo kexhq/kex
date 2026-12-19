@@ -1927,9 +1927,7 @@ int main() {
                 // this also asserts the name was not found in that namespace
                 // rather than merely absent globally.
                 {"FS.file(\"private.txt\", \"hidden\")", "FS.file"},
-                // Through a type's name a function is called on its first
-                // argument, so this one is looked for on the list.
-                {"List.foldLeft([1, 2], 0, { |acc, n| acc + n })", "foldLeft for [Integer]"},
+                {"List.foldLeft([1, 2], 0, { |acc, n| acc + n })", "List.foldLeft"},
                 {"Map.getWithDefault({\"a\": 1}, \"a\", 0)", "Map.getWithDefault"},
                 {"Char.is_digit('1')", "Char.is_digit"},
                 {"Stream.generate(0, { |n| n + 1 })", "Stream.generate"},

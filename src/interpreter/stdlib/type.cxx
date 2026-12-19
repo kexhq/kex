@@ -396,6 +396,19 @@ auto Evaluator::registerTypeBuiltins() -> void {
             const auto declared =
                 field.type ? semantic::structuredTypeOfDeclared(*field.type, m_declaredAliases)
                            : semantic::StructuredType{"Any", {}};
+            // JSON's `null` (JSON.Null) in an optional field is as good as a
+            // field the document leaves out, as kex_intrinsic_type.erl reads it.
+            if (const auto found = given.find(field.name);
+                found != given.end() && declared.name == kex::names::kOptionalType) {
+                const auto* variant = std::get_if<VariantValue>(&found->second->data);
+                const auto module =
+                    variant ? m_typeModules.find(variant->parentType) : m_typeModules.end();
+                if (module != m_typeModules.end() && variant->args.empty() &&
+                    kex::mangle::qualify(module->second, variant->parentType) ==
+                        kex::names::kJSONNullType) {
+                    given.erase(found);
+                }
+            }
             if (auto found = given.find(field.name); found != given.end()) {
                 // A present value for an optional field is that value: decoded
                 // JSON has no `Just` to write (kexhq/kex#561).

@@ -1,0 +1,19 @@
+# kex: check-only
+# `Just`, `None`, `Ok` and `Error` are the constructors `T?`, `or!` and `.try`
+# build and match. A program's own type declaring one took it over in that
+# file: after `type Answer = Yes | No | None`, an `Optional` given `None` got
+# an `Answer`. Other prelude constructors (`Done`, `Left`) may still be
+# declared again, as `Status` and `Side` do.
+type Answer = Yes | No | None
+type Outcome = Ok(Integer) | Error(String)
+
+module Shapes do
+  type Maybe = Just(Integer) | Nothing
+end
+
+type Status = Pending | Done
+type Side = Left | Right
+
+main do
+  IO.printLine(Pending)
+end

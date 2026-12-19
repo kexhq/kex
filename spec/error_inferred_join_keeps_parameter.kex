@@ -1,0 +1,25 @@
+# kex: check-only
+# A parameter still being inferred is a value of its own where branches,
+# elements or returns join: it stays in the joined type, so the caller sees
+# every type the result can be (kexhq/kex#1236, kexhq/kex#1237).
+
+let pair(x) = [x, "str"]
+let pick(flag, x) = flag then x else "s"
+let labelled(x) = { "value": x, "label": "s" }
+
+let maybe(n) do
+  return "neg" if n < 0
+  n
+end
+
+let shout(s: String) -> String = s.upperCase
+
+main do
+  IO.printLine(shout(pair(42).first.or("")))
+  IO.printLine(shout(pick(true, 42)))
+  IO.printLine(shout(labelled(1).get("value").or("")))
+  IO.printLine(maybe(-1) + 1)
+  # Where every member works, so does the call.
+  IO.printLine(pair("a").map(&.upperCase))
+  IO.printLine(maybe(3).to(String).or(""))
+end

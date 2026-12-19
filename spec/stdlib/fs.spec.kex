@@ -311,6 +311,13 @@ describe("Directory — createTemporary") do
     FS.Directory.deleteAll(first)
     FS.Directory.deleteAll(second)
   end
+
+  # A prefix that is a path put the directory where it pointed (kexhq/kex#1245).
+  it("refuses a prefix that is a path") do
+    ["../escape", "a/b", "a\\b", ".", ".."].each do |prefix|
+      assert(FS.Directory.createTemporary(prefix).error?, "accepted ${prefix}")
+    end
+  end
 end
 
 describe("File — changePermission") do

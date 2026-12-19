@@ -1,0 +1,8 @@
+spec/error_clause_annotated_results_disagree.kex:8:31: [KEXET-0527]: Error, clause 2 of `f` returns String, but clause 1, which takes the same arguments, returns Integer: a call can reach either, so they must answer one type
+  |
+8 | let f(n: Integer) -> String = "s"
+  |                               ^^^
+spec/error_clause_annotated_results_disagree.kex:11:31: [KEXET-0527]: Error, clause 2 of `g` returns String, but clause 1, which takes the same arguments, returns Integer: a call can reach either, so they must answer one type
+   |
+11 | let g(n: Integer) -> String = "n"
+   |                               ^^^
