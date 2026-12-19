@@ -4,7 +4,8 @@
 #
 # - a push from another process reaches the client while the connection's
 #   handler is busy elsewhere, since any process now writes frames itself;
-# - 200 clients echoing at once all get their own message back;
+# - 200 clients, all connected at once, echoing at once all get their own
+#   message back;
 # - stopping the server with live WebSockets past a short grace period
 #   reports each of them as forced, within that grace period.
 
@@ -43,16 +44,19 @@ foul echoRoute(request: Request<Binary>, _context: Context) -> Response<Binary> 
   Accept(handler, Headers.empty, None)
 end
 
-# Connects, echoes its own text once, closes; true if the echo matched.
-foul echoOnce(address: TCP.Endpoint, i: Integer) -> Bool do
-  let client = WebSocket.connect("ws://${address}/echo").try
-  client.send(TextMessage("m${i}")).try
-  let matched = match client.receiveMessage(timeout: Just(5.second)) do
+# Sends client i its own text: a client that failed to connect or send
+# gets no echo, which `echoed?` counts.
+foul sendOwn(opened: Result<Connection, Net.NetError>, i: Integer) -> Void do
+  opened.try.send(TextMessage("m${i}")).try
+rescue return Void
+end
+
+# True if client i got its own text back.
+foul echoed?(opened: Result<Connection, Net.NetError>, i: Integer) -> Bool do
+  match opened.try.receiveMessage(timeout: Just(5.second)) do
     Ok(TextMessage(text)) => text == "m${i}"
     _ => false
   end
-  client.close
-  matched
 rescue return false
 end
 
@@ -73,9 +77,21 @@ main do
   # Its handler ends, so it isn't among those forced below.
   Task.sleep(300.millisecond)
 
-  let tasks = (1..200).map do |i| Task.start do echoOnce(address, i) end end
-  let echoed = tasks.filter { |task| task.await(10000) == Ok(true) }.count
+  # One connect after another: the kernel queues the handshakes the server
+  # has not accepted yet, and macOS queues at most 128 (kern.ipc.somaxconn),
+  # dropping others with a reset. Two hundred at once overflowed it, and
+  # some clients never got through. All 200 are open together all the same,
+  # and every one sends before any reads, so their handlers echo at once.
+  let clients = (1..200).map { |_| WebSocket.connect("ws://${address}/echo") }
+  clients.eachIndexed { |opened, i| sendOwn(opened, i + 1) }
+  let echoed = clients.mapIndexed { |opened, i| echoed?(opened, i + 1) }.filter { |ok| ok }.count
   IO.printLine("concurrent echoes: ${echoed}/200")
+  clients.each do |opened|
+    match opened do
+      Ok(client) => client.close
+      Error(_) => Void
+    end
+  end
 
   # A server of their own for the five live WebSockets below, so a handler
   # above that is still finishing is not counted among the forced ones.
