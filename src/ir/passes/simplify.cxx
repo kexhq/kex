@@ -500,6 +500,42 @@ auto isNonzeroIntLit(const ExprPtr& e) -> bool {
     return l && l->kind == LitKind::Int && isDecimal(l->text) && mpz_class(l->text, 10) != 0;
 }
 
+// An integer literal other than zero, of either sign.
+auto isNonzeroSignedIntLit(const ExprPtr& e) -> bool {
+    const auto* l = e ? std::get_if<Lit>(&e->node) : nullptr;
+    if (!l || l->kind != LitKind::Int || l->text.empty()) {
+        return false;
+    }
+    mpz_class value;
+    return value.set_str(l->text, 10) == 0 && value != 0;
+}
+
+auto isZeroLit(const ExprPtr& e) -> bool {
+    const auto* l = e ? std::get_if<Lit>(&e->node) : nullptr;
+    return l && l->kind == LitKind::Int && isDecimal(l->text) && mpz_class(l->text, 10) == 0;
+}
+
+// Whether every read of `name` in `e` compares it with zero (`== 0`,
+// `!= 0`), so that only whether it is zero matters.
+auto onlyComparedWithZero(const Expr& e, const std::string& name) -> bool {
+    if (const auto* v = std::get_if<Var>(&e.node)) {
+        return v->name != name;
+    }
+    if (const auto* i = std::get_if<Intrinsic>(&e.node);
+        i && (i->op == Op::Eq || i->op == Op::Neq) && i->args.size() == 2) {
+        for (std::size_t k = 0; k < 2; k++) {
+            const auto* v = i->args[k] ? std::get_if<Var>(&i->args[k]->node) : nullptr;
+            if (v && v->name == name && isZeroLit(i->args[1 - k])) {
+                return true;
+            }
+        }
+    }
+    bool only = true;
+    forEachChild(
+        e, [&](const ExprPtr& c) { only = only && (!c || onlyComparedWithZero(*c, name)); });
+    return only;
+}
+
 auto irrefutable(const MatchClause& clause) -> bool {
     if (clause.guard && *clause.guard) {
         return false;
@@ -966,7 +1002,32 @@ private:
         ++b->reads;
     }
 
+    // `n.modulo(k) == 0`: the floored modulo is zero for exactly the
+    // integers the remainder is, so with k a literal other than zero, which
+    // cannot fail, `rem` alone answers. `even?` is this. Tried on the let as
+    // written, before its call is inlined (the prelude's Integer `modulo` or
+    // the runtime's, never the dispatcher, which a Float may reach), and
+    // again once its value is simplified, when a nested let has moved out.
+    auto remainderTest(Let& let) -> void {
+        auto* call = std::get_if<Call>(&let.value->node);
+        if (!call || call->args.size() != 2) {
+            return;
+        }
+        // A divisor bound to a literal (`-3`) is that literal.
+        simplify(call->args[1]);
+        if (((call->module == "kex_intrinsic_integer" && call->name == "modulo") ||
+             (call->module == "kex_prelude" && call->name == "modulo/Integer")) &&
+            isNonzeroSignedIntLit(call->args[1]) && onlyComparedWithZero(*let.body, let.name)) {
+            Intrinsic remainder{};
+            remainder.op = Op::Mod;
+            remainder.args.push_back(std::move(call->args[0]));
+            remainder.args.push_back(std::move(call->args[1]));
+            let.value = exprOf(std::move(remainder));
+        }
+    }
+
     auto visit(ExprPtr& e, Let& let) -> void {
+        remainderTest(let);
         simplify(let.value);
         // `let x = (let y = a in b) in c` is `let y = a in let x = b in c`.
         // `c` can read no `y` of its own when no `y` is bound around it.
@@ -985,6 +1046,7 @@ private:
 
     auto visitLetBody(ExprPtr& e) -> void {
         auto& let = std::get<Let>(e->node);
+        remainderTest(let);
         const auto valueId = [&]() {
             const auto* v = std::get_if<Var>(&let.value->node);
             return v ? idOf(v->name) : 0;
