@@ -1,5 +1,7 @@
 #include "simplify.hxx"
 
+#include "call_rewrites.hxx"
+
 #include "../clone.hxx"
 #include "../walk.hxx"
 
@@ -1063,6 +1065,17 @@ private:
         if (call.module == "erlang" && call.name == "element" && call.args.size() == 2) {
             if (auto field = elementOf(*call.args[1], *call.args[0])) {
                 replaceWith(e, std::move(field));
+                simplify(e);
+                return;
+            }
+        }
+        // A runtime call with a simplified lowering (passes/call_rewrites.hxx).
+        if (auto rewrite = findCallRewrite(call.module, call.name, call.args.size())) {
+            CallRewriteContext context{[this](const std::string& base) {
+                return base + "@m" + std::to_string(++m_copies);
+            }};
+            if (auto rewritten = rewrite(call, context)) {
+                replaceWith(e, std::move(rewritten));
                 simplify(e);
                 return;
             }

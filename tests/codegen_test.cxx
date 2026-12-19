@@ -2399,6 +2399,26 @@ int main() {
                assertTrue(contains(body, "30000"), "the timeout is folded: " + body);
                assertTrue(!contains(body, "within"), "no call of within is left: " + body);
            });
+
+        it("inlines even? and n.modulo(k) by a literal as rem arithmetic",
+           [simplifiedWithPrelude]() {
+               const auto core = simplifiedWithPrelude(
+                   "let pair?(n: Integer) -> Bool = n.even?\n"
+                   "let lastDigit(n: Integer) -> Integer = n.modulo(10)\n"
+                   "let byZero(n: Integer) -> Integer = n.modulo(0)\n",
+                   "simplify_modulo");
+               for (const auto* name : {"pair?", "lastDigit"}) {
+                   const auto body = bodyOf(core, name, 1);
+                   assertTrue(
+                       contains(body, "'rem'"), std::string(name) + " is rem arithmetic: " + body);
+                   assertTrue(
+                       !contains(body, "kex_prelude") && !contains(body, "kex_intrinsic_integer"),
+                       std::string(name) + " calls nothing: " + body);
+               }
+               assertTrue(
+                   !contains(bodyOf(core, "byZero", 1), "'rem'"),
+                   "a zero divisor keeps the call that reports it: " + bodyOf(core, "byZero", 1));
+           });
 #endif
     });
 
