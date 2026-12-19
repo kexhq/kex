@@ -49,7 +49,7 @@ help:
 	@echo "  make tey-run      Write ./tey-run, a Tey launcher for this checkout"
 	@echo "  make spec-tey     Run Tey own spec suite (requires erlc)"
 	@echo "  make test-tey-launcher  Test tey/bin/tey's own stdin/pty handling"
-	@echo "  make test-process-stream-pty  Test that Process.stream hands its child the terminal"
+	@echo "  make test-process-stream-pty  Test that System.stream hands its child the terminal"
 	@echo "  make docs         Generate this checkout's reference into ../docs/generated"
 	@echo "  make parse        Parse all examples (syntax check)"
 	@echo "  make check-examples  Type-check all examples"
@@ -802,7 +802,7 @@ spec-tey: build
 test-tey-launcher: build
 	@ruby tools/test-tey-pty-prompt.rb "$(KEX)" tey/bin/tey
 
-# kexhq/kex#572: Process.stream runs its child on the caller's own stdin,
+# kexhq/kex#572: System.stream runs its child on the caller's own stdin,
 # stdout and stderr, on both backends, which is how `tey console` gives its
 # REPL a terminal. The spec suites capture through pipes and feed no stdin,
 # so only a real pty shows the child a terminal; stderr is captured apart

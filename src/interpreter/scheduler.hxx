@@ -158,7 +158,7 @@ public:
     auto link(ProcessId other) -> void;
     auto unlink(ProcessId other) -> void;
 
-    // `Process.exit(pid, reason)` on another process: it stops where it is
+    // `pid.kill(reason)` on another process: it stops where it is
     // suspended and never runs again. Its fiber is left suspended, to be
     // unwound with the others when the scheduler goes, and it takes no
     // linked process with it (see `link`). Returns false for a process that
