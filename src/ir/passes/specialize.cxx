@@ -357,44 +357,15 @@ auto takesBlock(const FunDef& fn, const Resolve& resolve) -> bool {
     return false;
 }
 
-struct ForeignRegistry {
-    std::mutex mutex;
-    bool loaded = false;
-    std::function<ForeignFunctions()> load;
-    ForeignFunctions functions;
-    std::map<std::tuple<std::string, std::string, int>, const FunDef*> index;
-};
-
-auto foreignRegistry() -> ForeignRegistry& {
-    static ForeignRegistry registry;
-    return registry;
+auto foreignRegistry() -> ForeignFunctionSource& {
+    static ForeignFunctionSource source;
+    return source;
 }
 
 // The function `module:name/arity` the standard library's build recorded, or
 // null. The copies made from it outlive no `setForeignFunctions`.
 auto foreignCallee(const std::string& module, const std::string& name, int arity) -> const FunDef* {
-    auto& registry = foreignRegistry();
-    const std::lock_guard lock(registry.mutex);
-    if (!registry.load) {
-        return nullptr;
-    }
-    if (!registry.loaded) {
-        registry.loaded = true;
-        // A runtime without the record (an older build, a broken file) only
-        // loses the copies.
-        try {
-            registry.functions = registry.load();
-        } catch (const std::exception&) {
-            registry.functions.clear();
-        }
-        for (const auto& [owner, functions] : registry.functions) {
-            for (const auto& fn : functions) {
-                registry.index[{owner, fn.name, fn.arity}] = &fn;
-            }
-        }
-    }
-    const auto found = registry.index.find({module, name, arity});
-    return found == registry.index.end() ? nullptr : found->second;
+    return foreignRegistry().find(module, name, arity);
 }
 
 // In a copy of `callee` made in another module: every call `callee` makes in
@@ -1162,12 +1133,7 @@ auto specializableFunctions(const Module& mod) -> std::vector<FunDef> {
 }
 
 auto setForeignFunctions(std::function<ForeignFunctions()> load) -> void {
-    auto& registry = foreignRegistry();
-    const std::lock_guard lock(registry.mutex);
-    registry.load = std::move(load);
-    registry.loaded = false;
-    registry.index.clear();
-    registry.functions.clear();
+    foreignRegistry().set(std::move(load));
 }
 
 } // namespace kex::ir
