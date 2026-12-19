@@ -6,6 +6,8 @@
 #include "../src/ir/passes/upgrade.hxx"
 #include "../src/ir/passes/guards.hxx"
 #include "../src/ir/passes/simplify.hxx"
+#include "../src/ir/passes/bool_conditions.hxx"
+#include "../src/ir/passes/specialize.hxx"
 #include "../src/ir/serialize.hxx"
 #include "../src/beam/beam_file.hxx"
 #include "../src/hir/hir.hxx"
@@ -139,6 +141,31 @@ auto emitSimplified(const std::string& source, const std::string& stem) -> std::
     auto module = lowerChecked(program, stem, {.externals = &ext});
     kex::ir::simplifyModule(module);
     return emitted(std::move(module)).source;
+}
+
+// Lowered, blocks specialized, then (with `boolConditions`) the
+// bool-conditions pass: what a condition's truthiness test becomes.
+auto emitSpecialized(const std::string& source, const std::string& stem, bool boolConditions)
+    -> std::string {
+    kex::Lexer lexer(source);
+    auto tokens = lexer.tokenizeAll();
+    kex::Parser parser(std::move(tokens));
+    auto program = parser.parseProgram();
+    auto ext = stdlibExternal();
+    auto module = lowerChecked(program, stem, {.externals = &ext});
+    kex::ir::specializeBlocks(module);
+    if (boolConditions) {
+        kex::ir::boolConditions(module);
+    }
+    return emitted(std::move(module)).source;
+}
+
+auto occurrences(const std::string& text, const std::string& part) -> std::size_t {
+    std::size_t count = 0;
+    for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+        ++count;
+    }
+    return count;
 }
 
 // The body emitted for `name`/`arity`, up to the next definition.
@@ -2255,6 +2282,32 @@ int main() {
             assertTrue(
                 out.find("__kex_loop_") == std::string::npos,
                 "a `return` must stay in the function that catches it");
+        });
+    });
+
+    describe("IR bool-conditions pass", []() {
+        it("tests a block's comparison as itself once the block is in place", []() {
+            const std::string source =
+                "let keep(xs: [Integer], wanted: Integer -> Bool) -> [Integer] do\n"
+                "  xs.reduce([]) { |all, x| wanted(x) then [...all, x] else all }\n"
+                "end\n"
+                "let big(xs: [Integer]) -> [Integer] = keep(xs) { |x| x > 2 }\n";
+            const auto before = emitSpecialized(source, "bool_conditions_block", false);
+            const auto after = emitSpecialized(source, "bool_conditions_block", true);
+            assertTrue(
+                occurrences(after, "'Kex.Unit'") < occurrences(before, "'Kex.Unit'"),
+                "the specialized copy tests `x > 2` once: " + after);
+        });
+
+        it("keeps the test for a condition its IR does not prove a Bool", []() {
+            const auto out = emitSpecialized(
+                "let keep(xs: [Integer], wanted: Integer -> Bool) -> [Integer] do\n"
+                "  xs.reduce([]) { |all, x| wanted(x) then [...all, x] else all }\n"
+                "end\n",
+                "bool_conditions_unknown", true);
+            assertTrue(
+                contains(bodyOf(out, "keep", 2), "'Kex.Unit'") || contains(out, "'Kex.Unit'"),
+                "a block call's value is still tested for truthiness: " + out);
         });
     });
 

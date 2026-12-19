@@ -1,6 +1,7 @@
 #include "module_passes.hxx"
 
 #include "emit_core.hxx"
+#include "passes/bool_conditions.hxx"
 #include "passes/fuse.hxx"
 #include "passes/guards.hxx"
 #include "passes/simplify.hxx"
@@ -37,6 +38,11 @@ auto FuseListsPass::run(Module& module, ModuleAnalysisManager&) -> pass::Preserv
     return pass::PreservedAnalyses::none();
 }
 
+auto BoolConditionsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    boolConditions(module);
+    return pass::PreservedAnalyses::none();
+}
+
 auto TailReturnsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
     tailReturns(module);
     return pass::PreservedAnalyses::none();
@@ -70,6 +76,7 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
         passes.registerPass<SimplifyPass>();
         passes.registerPass<SpecializeBlocksPass>();
         passes.registerPass<FuseListsPass>();
+        passes.registerPass<BoolConditionsPass>();
         passes.registerPass<TailReturnsPass>();
         passes.registerPass<GuardsPass>();
         passes.registerPass<UpgradePointsPass>();

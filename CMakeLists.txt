@@ -237,6 +237,7 @@ add_library(kex_lib
     src/ir/passes/simplify.cxx
     src/ir/passes/specialize.cxx
     src/ir/passes/fuse.cxx
+    src/ir/passes/bool_conditions.cxx
     src/ir/passes/tail_returns.cxx
     src/ir/clone.cxx
     src/ir/verify.cxx
