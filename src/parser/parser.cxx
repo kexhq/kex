@@ -1845,7 +1845,11 @@ auto Parser::parseExpr() -> ast::ExprPtr {
         // `if`. As a TrailingIf it would be an expression whose value is None
         // when the condition fails — and every backend would then have to
         // decide separately what assigning None means.
-        if (std::holds_alternative<ast::AssignExpr>(expr->kind)) {
+        // So is a mutating call, which rebinds its receiver: `xs.push!(n) if
+        // n > 1` in a block failed on the BEAM, whose lowering rebinds only a
+        // `!` call in statement position.
+        const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
+        if (std::holds_alternative<ast::AssignExpr>(expr->kind) || (call && call->mutating)) {
             auto guarded = std::make_unique<ast::Expr>();
             guarded->location = expr->location;
             std::vector<ast::ExprPtr> body;
