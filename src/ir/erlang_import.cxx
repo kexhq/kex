@@ -1,6 +1,7 @@
 #include "erlang_import.hxx"
 
 #include "../beam/etf.hxx"
+#include "../common/well_known.hxx"
 
 #include <filesystem>
 #include <set>
@@ -79,8 +80,8 @@ auto litOf(const std::string& atom) -> ExprPtr {
     if (atom == "true" || atom == "false") {
         return litBool(atom == "true");
     }
-    if (atom == "None") {
-        return lit(LitKind::None, "None");
+    if (atom == names::kNoneConstructor) {
+        return lit(LitKind::None, names::kNoneConstructor);
     }
     return lit(LitKind::Atom, atom);
 }
@@ -151,9 +152,9 @@ private:
                 out->litKind = LitKind::Bool;
                 out->litText = a;
                 out->litBool = a == "true";
-            } else if (a == "None") {
+            } else if (a == names::kNoneConstructor) {
                 out->litKind = LitKind::None;
-                out->litText = "None";
+                out->litText = names::kNoneConstructor;
             } else {
                 out->litKind = LitKind::Atom;
                 out->litText = a;
