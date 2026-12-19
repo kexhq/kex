@@ -21,6 +21,10 @@ struct EtfError : std::runtime_error {
 auto ensureStackForDecoding() -> void;
 
 struct Term;
+
+// The atoms Erlang spells booleans with.
+inline const std::string kTrueAtom = "true";
+inline const std::string kFalseAtom = "false";
 using TermPtr = std::shared_ptr<Term>;
 
 struct Term {

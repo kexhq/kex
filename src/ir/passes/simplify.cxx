@@ -601,7 +601,7 @@ auto raisesOnly(const Expr& e) -> bool {
         return true;
     }
     const auto* call = std::get_if<Call>(&e.node);
-    return call && call->module == "erlang" && call->name == "error";
+    return call && call->module == names::kErlangBifModule && call->name == names::kErlangError;
 }
 
 // How many of `m`'s clauses can run: all, but a raising fallback after
@@ -1582,8 +1582,8 @@ private:
                     any->kind = PatKind::Wild;
                     fallback.patterns.push_back(std::move(any));
                 }
-                Call raise{"erlang", "error", 1, {}};
-                raise.args.push_back(lit(LitKind::Atom, "function_clause"));
+                Call raise{names::kErlangBifModule, names::kErlangError, 1, {}};
+                raise.args.push_back(lit(LitKind::Atom, names::kFunctionClause));
                 fallback.body = exprOf(std::move(raise));
                 m.clauses.push_back(std::move(fallback));
             }

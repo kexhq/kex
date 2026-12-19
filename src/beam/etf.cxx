@@ -12,7 +12,7 @@ auto Term::atom(std::string name) -> TermPtr {
     return t;
 }
 auto Term::boolean(bool value) -> TermPtr {
-    return atom(value ? "true" : "false");
+    return atom(value ? kTrueAtom : kFalseAtom);
 }
 auto Term::integer(int64_t v) -> TermPtr {
     auto t = std::make_shared<Term>();

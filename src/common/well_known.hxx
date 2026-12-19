@@ -187,6 +187,13 @@ inline const std::string kErlangModule = "Erlang";
 inline const std::string kElixirModule = "Elixir";
 inline const std::string kGleamModule = "Gleam";
 
+// The BEAM's own: the module of its built-in functions, the one that raises,
+// and the reasons it raises with when no clause takes a value.
+inline const std::string kErlangBifModule = "erlang";
+inline const std::string kErlangError = "error";
+inline const std::string kFunctionClause = "function_clause";
+inline const std::string kCaseClause = "case_clause";
+
 // The two Bool values, spelled as constructors in a pattern.
 inline const std::string kTrue = "True";
 inline const std::string kFalse = "False";

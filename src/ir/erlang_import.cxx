@@ -1,11 +1,13 @@
 #include "erlang_import.hxx"
 
 #include "../beam/etf.hxx"
+#include "../common/backend_tables.hxx"
 #include "../common/well_known.hxx"
 
 #include <filesystem>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -15,6 +17,46 @@ namespace {
 
 using beam::Term;
 using beam::TermPtr;
+
+// Erlang's variables become `E<Name>`; names the translation makes up are
+// `_erl@<n>`, which no Erlang variable can be.
+const std::string kVariablePrefix = "E";
+const std::string kFreshPrefix = "_erl@";
+
+// The atoms the abstract format, and the code it holds, give a meaning to.
+namespace atoms {
+// A binary element's size and type when the source wrote none.
+const std::string kDefault = "default";
+const std::string kAndalso = "andalso";
+const std::string kOrelse = "orelse";
+const std::string kSend = "!";
+const std::string kDebugInfoV1 = "debug_info_v1";
+const std::string kAbstractCode = "erl_abstract_code";
+const std::string kModule = "module";
+const std::string kExport = "export";
+} // namespace atoms
+
+// What a form of the abstract format (erl_parse) is, by the atom its tuple
+// starts with: the ones this translates, and Other for the rest.
+enum class Form {
+    Var,
+    Integer,
+    Atom,
+    Bin,
+    BinElement,
+    String,
+    Nil,
+    Cons,
+    Tuple,
+    Match,
+    Call,
+    Remote,
+    Op,
+    Case,
+    Attribute,
+    Function,
+    Other,
+};
 
 // A construct outside what translates: the function is left out.
 struct Unsupported {};
@@ -40,6 +82,28 @@ auto at(const std::vector<TermPtr>& elements, std::size_t i) -> const TermPtr& {
     return elements[i];
 }
 
+auto formOf(const std::vector<TermPtr>& form) -> Form {
+    static const std::unordered_map<std::string, Form> tags{
+        {"var", Form::Var},
+        {"integer", Form::Integer},
+        {"atom", Form::Atom},
+        {"bin", Form::Bin},
+        {"bin_element", Form::BinElement},
+        {"string", Form::String},
+        {"nil", Form::Nil},
+        {"cons", Form::Cons},
+        {"tuple", Form::Tuple},
+        {"match", Form::Match},
+        {"call", Form::Call},
+        {"remote", Form::Remote},
+        {"op", Form::Op},
+        {"case", Form::Case},
+        {"attribute", Form::Attribute},
+        {"function", Form::Function}};
+    const auto found = tags.find(atomOf(at(form, 0)));
+    return found == tags.end() ? Form::Other : found->second;
+}
+
 // The text of an integer literal, small or big.
 auto integerText(const TermPtr& t) -> std::string {
     if (std::holds_alternative<Term::Int>(t->value)) {
@@ -57,12 +121,12 @@ auto binaryText(const std::vector<TermPtr>& bin) -> std::string {
     std::string text;
     for (const auto& element : at(bin, 2)->asList()) {
         const auto& e = tupleOf(element);
-        if (atomOf(at(e, 0)) != "bin_element" || !at(e, 3)->isAtom("default") ||
-            !at(e, 4)->isAtom("default")) {
+        if (formOf(e) != Form::BinElement || !at(e, 3)->isAtom(atoms::kDefault) ||
+            !at(e, 4)->isAtom(atoms::kDefault)) {
             throw Unsupported{};
         }
         const auto& value = tupleOf(at(e, 2));
-        if (atomOf(at(value, 0)) != "string") {
+        if (formOf(value) != Form::String) {
             throw Unsupported{};
         }
         for (const auto& c : at(value, 2)->asList()) {
@@ -77,8 +141,8 @@ auto binaryText(const std::vector<TermPtr>& bin) -> std::string {
 }
 
 auto litOf(const std::string& atom) -> ExprPtr {
-    if (atom == "true" || atom == "false") {
-        return litBool(atom == "true");
+    if (atom == beam::kTrueAtom || atom == beam::kFalseAtom) {
+        return litBool(atom == beam::kTrueAtom);
     }
     if (atom == names::kNoneConstructor) {
         return lit(LitKind::None, names::kNoneConstructor);
@@ -122,36 +186,36 @@ private:
 
     // Erlang's variable names, kept apart from the fresh ones below.
     static auto name(const std::string& erlang) -> std::string {
-        return "E" + erlang;
+        return kVariablePrefix + erlang;
     }
 
     auto fresh() -> std::string {
-        return "_erl@" + std::to_string(++m_fresh);
+        return kFreshPrefix + std::to_string(++m_fresh);
     }
 
     auto pattern(const TermPtr& t) -> PatternPtr {
         const auto& p = tupleOf(t);
-        const auto& kind = atomOf(at(p, 0));
+        const auto kind = formOf(p);
         auto out = std::make_unique<Pattern>();
-        if (kind == "var") {
+        if (kind == Form::Var) {
             const auto& n = atomOf(at(p, 2));
-            if (n == "_") {
+            if (n == names::kWildcard) {
                 out->kind = PatKind::Wild;
             } else {
                 out->kind = PatKind::Var;
                 out->name = name(n);
             }
-        } else if (kind == "integer") {
+        } else if (kind == Form::Integer) {
             out->kind = PatKind::Lit;
             out->litKind = LitKind::Int;
             out->litText = integerText(at(p, 2));
-        } else if (kind == "atom") {
+        } else if (kind == Form::Atom) {
             const auto& a = atomOf(at(p, 2));
             out->kind = PatKind::Lit;
-            if (a == "true" || a == "false") {
+            if (a == beam::kTrueAtom || a == beam::kFalseAtom) {
                 out->litKind = LitKind::Bool;
                 out->litText = a;
-                out->litBool = a == "true";
+                out->litBool = a == beam::kTrueAtom;
             } else if (a == names::kNoneConstructor) {
                 out->litKind = LitKind::None;
                 out->litText = names::kNoneConstructor;
@@ -159,23 +223,22 @@ private:
                 out->litKind = LitKind::Atom;
                 out->litText = a;
             }
-        } else if (kind == "nil" || kind == "cons") {
+        } else if (kind == Form::Nil || kind == Form::Cons) {
             out->kind = PatKind::List;
             auto rest = t;
-            while (atomOf(at(tupleOf(rest), 0)) == "cons") {
+            while (formOf(tupleOf(rest)) == Form::Cons) {
                 const auto& cons = tupleOf(rest);
                 out->args.push_back(pattern(at(cons, 2)));
                 rest = at(cons, 3);
             }
-            if (atomOf(at(tupleOf(rest), 0)) != "nil") {
+            if (formOf(tupleOf(rest)) != Form::Nil) {
                 out->rest = pattern(rest);
             }
-        } else if (kind == "tuple") {
+        } else if (kind == Form::Tuple) {
             const auto& elements = at(p, 2)->asList();
-            const auto tagged = !elements.empty() &&
-                                atomOf(at(tupleOf(elements[0]), 0)) == "atom" &&
-                                !at(tupleOf(elements[0]), 2)->isAtom("true") &&
-                                !at(tupleOf(elements[0]), 2)->isAtom("false");
+            const auto tagged = !elements.empty() && formOf(tupleOf(elements[0])) == Form::Atom &&
+                                !at(tupleOf(elements[0]), 2)->isAtom(beam::kTrueAtom) &&
+                                !at(tupleOf(elements[0]), 2)->isAtom(beam::kFalseAtom);
             out->kind = tagged ? PatKind::Construct : PatKind::Tuple;
             if (tagged) {
                 out->tag = atomOf(at(tupleOf(elements[0]), 2));
@@ -183,13 +246,13 @@ private:
             for (std::size_t i = tagged ? 1 : 0; i < elements.size(); ++i) {
                 out->args.push_back(pattern(elements[i]));
             }
-        } else if (kind == "match") {
+        } else if (kind == Form::Match) {
             // `P = Var` or `Var = P`: P, with the variable bound to the whole.
             const auto& left = tupleOf(at(p, 2));
             const auto& right = tupleOf(at(p, 3));
-            const bool leftVar = atomOf(at(left, 0)) == "var";
+            const bool leftVar = formOf(left) == Form::Var;
             const auto& v = leftVar ? left : right;
-            if (atomOf(at(v, 0)) != "var" || atomOf(at(v, 2)) == "_") {
+            if (formOf(v) != Form::Var || atomOf(at(v, 2)) == names::kWildcard) {
                 throw Unsupported{};
             }
             out = pattern(leftVar ? at(p, 3) : at(p, 2));
@@ -215,9 +278,9 @@ private:
         const auto& e = tupleOf(exprs[from]);
         std::string bound = fresh();
         ExprPtr value;
-        if (atomOf(at(e, 0)) == "match") {
+        if (formOf(e) == Form::Match) {
             const auto& left = tupleOf(at(e, 2));
-            if (atomOf(at(left, 0)) != "var" || atomOf(at(left, 2)) == "_") {
+            if (formOf(left) != Form::Var || atomOf(at(left, 2)) == names::kWildcard) {
                 throw Unsupported{};
             }
             bound = name(atomOf(at(left, 2)));
@@ -268,46 +331,45 @@ private:
 
     auto expr(const TermPtr& t) -> ExprPtr {
         const auto& e = tupleOf(t);
-        const auto& kind = atomOf(at(e, 0));
-        if (kind == "var") {
+        const auto kind = formOf(e);
+        if (kind == Form::Var) {
             const auto& n = atomOf(at(e, 2));
-            if (n == "_") {
+            if (n == names::kWildcard) {
                 throw Unsupported{};
             }
             return var(name(n));
         }
-        if (kind == "integer") {
+        if (kind == Form::Integer) {
             return lit(LitKind::Int, integerText(at(e, 2)));
         }
-        if (kind == "atom") {
+        if (kind == Form::Atom) {
             return litOf(atomOf(at(e, 2)));
         }
-        if (kind == "bin") {
+        if (kind == Form::Bin) {
             return lit(LitKind::String, binaryText(e));
         }
-        if (kind == "nil" || kind == "cons") {
+        if (kind == Form::Nil || kind == Form::Cons) {
             std::vector<std::pair<std::string, ExprPtr>> binds;
             MakeList list;
             auto rest = t;
-            while (atomOf(at(tupleOf(rest), 0)) == "cons") {
+            while (formOf(tupleOf(rest)) == Form::Cons) {
                 const auto& cons = tupleOf(rest);
                 list.elements.push_back(atomic(at(cons, 2), binds));
                 rest = at(cons, 3);
             }
-            if (atomOf(at(tupleOf(rest), 0)) != "nil") {
+            if (formOf(tupleOf(rest)) != Form::Nil) {
                 list.rest = atomic(rest, binds);
             }
             auto out = std::make_unique<Expr>();
             out->node = std::move(list);
             return wrap(std::move(binds), std::move(out));
         }
-        if (kind == "tuple") {
+        if (kind == Form::Tuple) {
             std::vector<std::pair<std::string, ExprPtr>> binds;
             const auto& elements = at(e, 2)->asList();
-            const auto tagged = !elements.empty() &&
-                                atomOf(at(tupleOf(elements[0]), 0)) == "atom" &&
-                                !at(tupleOf(elements[0]), 2)->isAtom("true") &&
-                                !at(tupleOf(elements[0]), 2)->isAtom("false");
+            const auto tagged = !elements.empty() && formOf(tupleOf(elements[0])) == Form::Atom &&
+                                !at(tupleOf(elements[0]), 2)->isAtom(beam::kTrueAtom) &&
+                                !at(tupleOf(elements[0]), 2)->isAtom(beam::kFalseAtom);
             std::vector<ExprPtr> args;
             for (std::size_t i = tagged ? 1 : 0; i < elements.size(); ++i) {
                 args.push_back(atomic(elements[i], binds));
@@ -320,14 +382,14 @@ private:
             }
             return wrap(std::move(binds), std::move(out));
         }
-        if (kind == "call") {
+        if (kind == Form::Call) {
             const auto& callee = tupleOf(at(e, 2));
             const auto& args = at(e, 3)->asList();
             const auto arity = static_cast<int>(args.size());
-            if (atomOf(at(callee, 0)) == "remote") {
+            if (formOf(callee) == Form::Remote) {
                 const auto& m = tupleOf(at(callee, 2));
                 const auto& f = tupleOf(at(callee, 3));
-                if (atomOf(at(m, 0)) != "atom" || atomOf(at(f, 0)) != "atom") {
+                if (formOf(m) != Form::Atom || formOf(f) != Form::Atom) {
                     throw Unsupported{};
                 }
                 const auto& module = atomOf(at(m, 2));
@@ -338,7 +400,7 @@ private:
                 }
                 return call(module, fn, args);
             }
-            if (atomOf(at(callee, 0)) != "atom") {
+            if (formOf(callee) != Form::Atom) {
                 throw Unsupported{};
             }
             const auto& fn = atomOf(at(callee, 2));
@@ -351,17 +413,17 @@ private:
                 }
                 return call(m_module, fn, args);
             }
-            return call("erlang", fn, args);
+            return call(names::kErlangBifModule, fn, args);
         }
-        if (kind == "op") {
+        if (kind == Form::Op) {
             const auto& op = atomOf(at(e, 2));
-            if (op == "andalso" || op == "orelse" || op == "!") {
+            if (op == atoms::kAndalso || op == atoms::kOrelse || op == atoms::kSend) {
                 throw Unsupported{};
             }
             std::vector<TermPtr> args(e.begin() + 3, e.end());
-            return call("erlang", op, args);
+            return call(names::kErlangBifModule, op, args);
         }
-        if (kind == "case") {
+        if (kind == Form::Case) {
             std::vector<std::pair<std::string, ExprPtr>> binds;
             Match m;
             m.subjects.push_back(atomic(at(e, 2), binds));
@@ -393,8 +455,8 @@ private:
         auto any = std::make_unique<Pattern>();
         any->kind = PatKind::Wild;
         fallback.patterns.push_back(std::move(any));
-        Call raise{"erlang", "error", 1, {}};
-        raise.args.push_back(lit(LitKind::Atom, "case_clause"));
+        Call raise{names::kErlangBifModule, names::kErlangError, 1, {}};
+        raise.args.push_back(lit(LitKind::Atom, names::kCaseClause));
         auto raised = std::make_unique<Expr>();
         raised->node = std::move(raise);
         fallback.body = std::move(raised);
@@ -405,7 +467,7 @@ private:
 } // namespace
 
 auto importErlangFunctions(const beam::BeamFile& beam) -> std::vector<FunDef> {
-    const auto* chunk = beam.findChunk("Dbgi");
+    const auto* chunk = beam.findChunk(beam::DEBUG_INFO_CHUNK_ID);
     if (!chunk || chunk->data.size() < 2) {
         return {};
     }
@@ -420,7 +482,7 @@ auto importErlangFunctions(const beam::BeamFile& beam) -> std::vector<FunDef> {
     std::vector<FunDef> out;
     try {
         const auto& top = tupleOf(info);
-        if (!at(top, 0)->isAtom("debug_info_v1") || !at(top, 1)->isAtom("erl_abstract_code")) {
+        if (!at(top, 0)->isAtom(atoms::kDebugInfoV1) || !at(top, 1)->isAtom(atoms::kAbstractCode)) {
             return {};
         }
         const auto& forms = at(tupleOf(at(top, 2)), 0)->asList();
@@ -429,21 +491,21 @@ auto importErlangFunctions(const beam::BeamFile& beam) -> std::vector<FunDef> {
         std::set<std::pair<std::string, int>> defined;
         for (const auto& form : forms) {
             const auto& f = tupleOf(form);
-            const auto& kind = atomOf(at(f, 0));
-            if (kind == "attribute" && at(f, 2)->isAtom("module")) {
+            const auto kind = formOf(f);
+            if (kind == Form::Attribute && at(f, 2)->isAtom(atoms::kModule)) {
                 module = atomOf(at(f, 3));
-            } else if (kind == "attribute" && at(f, 2)->isAtom("export")) {
+            } else if (kind == Form::Attribute && at(f, 2)->isAtom(atoms::kExport)) {
                 for (const auto& e : at(f, 3)->asList()) {
                     const auto& pair = tupleOf(e);
                     exported.insert({atomOf(at(pair, 0)), static_cast<int>(at(pair, 1)->asInt())});
                 }
-            } else if (kind == "function") {
+            } else if (kind == Form::Function) {
                 defined.insert({atomOf(at(f, 2)), static_cast<int>(at(f, 3)->asInt())});
             }
         }
         for (const auto& form : forms) {
             const auto& f = tupleOf(form);
-            if (!at(f, 0)->isAtom("function")) {
+            if (formOf(f) != Form::Function) {
                 continue;
             }
             const std::pair<std::string, int> key{
@@ -467,7 +529,9 @@ auto importErlangFunctions(const beam::BeamFile& beam) -> std::vector<FunDef> {
 
 auto importRuntimeFunctions(const std::string& runtimeDir, const std::string& module)
     -> std::vector<FunDef> {
-    if (runtimeDir.empty() || !module.starts_with("kex_intrinsic_")) {
+    // Only the runtime's own modules are read: their abstract code is kept
+    // uncompressed by tools/runtime/keep_abstract_code.escript.
+    if (runtimeDir.empty() || !module.starts_with(kIntrinsicModulePrefix)) {
         return {};
     }
     const auto path = std::filesystem::path(runtimeDir) / (module + ".beam");

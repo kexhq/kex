@@ -13,8 +13,6 @@ namespace kex {
 
 namespace {
 
-constexpr std::string_view kIntrinsicModulePrefix = "kex_intrinsic_";
-
 auto readTable(const std::string& runtimeDir) -> std::unique_ptr<semantic::BackendTable> {
     namespace fs = std::filesystem;
     auto table = std::make_unique<semantic::BackendTable>();

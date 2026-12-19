@@ -183,7 +183,7 @@ auto readCompactLength(const std::vector<uint8_t>& data, size_t& pos) -> size_t 
 } // namespace
 
 auto readAtoms(const BeamFile& bf) -> std::vector<std::string> {
-    const auto* chunk = bf.findChunk("AtU8");
+    const auto* chunk = bf.findChunk(ATOM_CHUNK_ID);
     if (!chunk) {
         chunk = bf.findChunk("Atom");
     }
@@ -215,7 +215,7 @@ auto readAtoms(const BeamFile& bf) -> std::vector<std::string> {
 
 auto readExports(const BeamFile& bf) -> std::vector<std::pair<std::string, int>> {
     const auto atoms = readAtoms(bf);
-    const auto* chunk = bf.findChunk("ExpT");
+    const auto* chunk = bf.findChunk(EXPORT_CHUNK_ID);
     if (!chunk || chunk->data.size() < 4) {
         return {};
     }
