@@ -1,7 +1,7 @@
 # kex: skip-wasm
-# Process.run keeps stdout and stderr APART, and both backends agree.
+# System.run keeps stdout and stderr APART, and both backends agree.
 #
-# Skipped under wasm: there are no child processes there, so Process.run
+# Skipped under wasm: there are no child processes there, so System.run
 # answers `process execution is unavailable in wasm` for every call and the
 # question this spec asks cannot be put.
 #
@@ -13,7 +13,7 @@
 # argument full of shell metacharacters is data, not syntax.
 
 main do
-  match Process.run("sh", ["-c", "echo to-stdout; echo to-stderr 1>&2; exit 3"]) do
+  match System.run("sh", ["-c", "echo to-stdout; echo to-stderr 1>&2; exit 3"]) do
     Error(error) => IO.printLine("error: ${error}")
     Ok(result) => do
       IO.printLine("exit ${result.exitCode}")
@@ -22,12 +22,12 @@ main do
     end
   end
 
-  match Process.run("echo", ["a b; rm -rf /", "$HOME", "`whoami`"]) do
+  match System.run("echo", ["a b; rm -rf /", "$HOME", "`whoami`"]) do
     Error(error) => IO.printLine("error: ${error}")
     Ok(result) => IO.printLine("args [${result.stdout.trim}]")
   end
 
-  match Process.run("definitely-not-a-real-program", []) do
+  match System.run("definitely-not-a-real-program", []) do
     Error(error) => IO.printLine("missing: ${error}")
     Ok(_) => IO.printLine("missing: unexpectedly ran")
   end

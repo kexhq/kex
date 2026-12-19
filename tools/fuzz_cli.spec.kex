@@ -22,7 +22,7 @@ foul runFuzzer(kex: String, compiler: String, outDir: String, seed: String,
   total: String, budget: String) -> ProcessResult do
   let args = ["--run-walker", "--no-colors", "--", "tools/fuzz.kex",
     seed, total, compiler, outDir, budget]
-  match Process.run(kex, args, 90000) do
+  match System.run(kex, args, 90000) do
     Ok(result) => result
     Error(problem) => ProcessResult { exitCode: -1, stdout: "", stderr: problem }
   end

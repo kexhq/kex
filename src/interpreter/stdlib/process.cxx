@@ -24,7 +24,7 @@
 namespace {
 
 #ifndef __EMSCRIPTEN__
-// The child `Process.stream` is currently waiting on, for the signal handler
+// The child `System.stream` is currently waiting on, for the signal handler
 // to forward to. A handler may only touch a `volatile sig_atomic_t`.
 volatile sig_atomic_t g_streamedChild = -1;
 
@@ -40,7 +40,7 @@ extern "C" void forwardSignalToStreamedChild(int sig) {
 // exited on Ctrl+C while the server it started kept serving and kept its port.
 //
 // With `group`, the target is the child's whole process group (`-child`):
-// timed `Process.run` children lead their own group (see below), and a
+// timed `System.run` children lead their own group (see below), and a
 // terminal signal reaches only the interpreter's group, so the subtree
 // would otherwise miss the Ctrl+C it used to receive directly.
 class SignalForwarder {
@@ -250,7 +250,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
     // the same convention used by the remaining public-native namespaces.
     defineModule("Process");
 #ifdef __EMSCRIPTEN__
-    // The browser has no programs to run: `Process.module.supports?(:run)`
+    // The browser has no programs to run: `System.module.supports?(:run)`
     // is false there (#856).
     markUnavailable("Process.run", "process execution is unavailable in wasm");
     markUnavailable("Process.stream", "process execution is unavailable in wasm");
@@ -261,11 +261,11 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::error(Value::string("process execution is unavailable in wasm"));
 #else
         if (args.size() != 2 && args.size() != 3)
-            return Value::error(Value::string("Process.run expects a command and argument list"));
+            return Value::error(Value::string("System.run expects a command and argument list"));
         const auto* command = std::get_if<StringValue>(&args[0]->data);
         const auto* list = std::get_if<ListValue>(&args[1]->data);
         if (!command || !list)
-            return Value::error(Value::string("Process.run expects (String, [String])"));
+            return Value::error(Value::string("System.run expects (String, [String])"));
 
         std::vector<std::string> strings;
         strings.reserve(list->elements.size() + 1);
@@ -273,7 +273,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         for (const auto& value : list->elements) {
             const auto* string = std::get_if<StringValue>(&value->data);
             if (!string)
-                return Value::error(Value::string("Process.run arguments must be strings"));
+                return Value::error(Value::string("System.run arguments must be strings"));
             strings.push_back(string->value);
         }
 
@@ -284,7 +284,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
             timeoutMs = timeoutMilliseconds(args[2]);
             if (!timeoutMs)
                 return Value::error(Value::string(
-                    "Process.run timeout must be a Duration or Integer milliseconds"));
+                    "System.run timeout must be a Duration or Integer milliseconds"));
         }
 
         if (!executableExists(strings.front()))
@@ -480,10 +480,10 @@ auto Evaluator::registerProcessBuiltins() -> void {
 #endif
     });
 
-    // Process.stream — run a child on THIS process's stdout and stderr, and
+    // System.stream — run a child on THIS process's stdout and stderr, and
     // answer only its exit code.
     //
-    // `Process.run` captures both streams and can only hand them back once
+    // `System.run` captures both streams and can only hand them back once
     // the child has exited, so anything long-running shows a blank terminal
     // and then dumps everything at the end: `tey test` and a package's own
     // commands looked stalled for their whole run (kexhq/kex#187). Here the
@@ -498,11 +498,11 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::error(Value::string("process execution is unavailable in wasm"));
 #else
         if (args.size() != 2)
-            return Value::error(Value::string("Process.stream expects a command and argument list"));
+            return Value::error(Value::string("System.stream expects a command and argument list"));
         const auto* command = std::get_if<StringValue>(&args[0]->data);
         const auto* list = std::get_if<ListValue>(&args[1]->data);
         if (!command || !list)
-            return Value::error(Value::string("Process.stream expects (String, [String])"));
+            return Value::error(Value::string("System.stream expects (String, [String])"));
 
         std::vector<std::string> strings;
         strings.reserve(list->elements.size() + 1);
@@ -510,7 +510,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         for (const auto& value : list->elements) {
             const auto* string = std::get_if<StringValue>(&value->data);
             if (!string)
-                return Value::error(Value::string("Process.stream arguments must be strings"));
+                return Value::error(Value::string("System.stream arguments must be strings"));
             strings.push_back(string->value);
         }
 
@@ -847,7 +847,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::unit();
     });
 
-    // Process.exit(pid, reason) — an exit signal, as erlang:exit/2 sends it
+    // pid.kill(reason) — an exit signal, as erlang:exit/2 sends it
     // to a process that does not trap exits: `:normal` leaves another
     // process alone, and any other reason stops it. Sent to the caller
     // itself, any reason ends it, through the same error any uncaught

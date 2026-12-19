@@ -67,7 +67,7 @@ describe("Tey.Generator paths") do
 
   it("rejects paths escaping through a symlink") do
     FS.Directory.create("${root}-outside")
-    Process.run("ln", ["-s", "${root}-outside", "${root}/escape"])
+    System.run("ln", ["-s", "${root}-outside", "${root}/escape"])
     let outcome: String or! String = Tey.Generator.safePath(root,
                                                             "escape/file")
     assert(outcome.error?)

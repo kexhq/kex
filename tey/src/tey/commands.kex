@@ -967,7 +967,7 @@ foul runCommand(command: Command, extra: [String], interpret?: Bool) -> Integer 
   # else the machine has installed — the same promise `tey run` makes. "tey"
   # names $0, which is what a shell error message quotes.
   let line = "cd \"$1\" || exit 1; shift; PATH=\"${Tey.Toolchain.binDirectory}:$PATH\"; ${command.commandRun} \"$@\""
-  Tey.Commands.report(Process.stream("sh", ["-c", line, "tey",
+  Tey.Commands.report(System.stream("sh", ["-c", line, "tey",
                                              member.memberRoot, ...extra]))
 end
 
@@ -1178,7 +1178,7 @@ foul testAt(packageRoot: String, requested: [String], interpret?: Bool,
     # A spec that could not even be STARTED is reported and counted as a
     # failure like any other, rather than abandoning the files after it: a
     # suite that stops at the first problem tells you about one problem.
-    let outcome = Tey.Commands.report(Process.stream(Tey.Toolchain.kex, [...roots, spec]))
+    let outcome = Tey.Commands.report(System.stream(Tey.Toolchain.kex, [...roots, spec]))
     status = outcome if outcome != 0
     ()
   end
@@ -1282,7 +1282,7 @@ end
 private do
   foul streamAt(directory: String, command: String,
                 arguments: [String]) -> Integer or! String do
-    return Process.stream("sh", ["-c",
+    return System.stream("sh", ["-c",
       "cd \"$1\" || exit 1; shift; exec \"$@\"", "tey", directory,
       command, ...arguments])
   end
@@ -1292,7 +1292,7 @@ private do
   # streamed live.
   foul runAt(directory: String, command: String,
             arguments: [String]) -> ProcessResult or! String do
-    return Process.run("sh", ["-c",
+    return System.run("sh", ["-c",
       "cd \"$1\" || exit 1; shift; exec \"$@\"", "tey", directory,
       command, ...arguments])
   end
@@ -1328,7 +1328,7 @@ private do
         Error(_) => Error("--jobs must be a positive integer")
       end
     end
-    let detected = match Process.run("getconf", ["_NPROCESSORS_ONLN"]) do
+    let detected = match System.run("getconf", ["_NPROCESSORS_ONLN"]) do
       Ok(result) => Integer.parse(result.stdout.trim).or(1)
       Error(_) => 1
     end
@@ -1457,7 +1457,7 @@ private do
     let nonce = Digest.sha256("${path}:${DateTime.epochNanos()}")
     let staging = "${path}.partial.${nonce}"
     return Error("could not stage tey.lock") if FS.File.write(staging, Tey.Lockfile.encode(state)).error?
-    match Process.run("mv", ["--", staging, path]) do
+    match System.run("mv", ["--", staging, path]) do
       Ok(result) => return Ok(()) if result.exitCode == 0
       Error(_) => ()
     end
@@ -1635,7 +1635,7 @@ private do
       if !FS.Directory.create(staging).ok?
         status = Tey.Commands.fail("could not create ${staging}")
       end
-      let outcome = match Process.run(Tey.Toolchain.kex,
+      let outcome = match System.run(Tey.Toolchain.kex,
                                        ["--compile", "-o", staging,
                                         ...Tey.Commands.sourceRoots, target.entrypoint]) do
         Error(error) => Tey.Commands.fail(error)
@@ -1711,7 +1711,7 @@ private do
   foul writeEscript(from: String, output: String, entrypoint: String) -> Void or! String do
     let entry = "kex_${FS.Path.stem(entrypoint)}"
     let script = "{ok,Fs}=file:list_dir(\"${from}\"), B=[{F, element(2, file:read_file(\"${from}/\"++F))} || F <- Fs, lists:suffix(\".beam\",F)], ok=escript:create(\"${output}\", [shebang, {emu_args,\"-escript main kex_escript -kex_entry ${entry}\"}, {archive,B,[]}]), halt()."
-    match Process.run(Tey.Toolchain.erl, ["-noshell", "-eval", script]) do
+    match System.run(Tey.Toolchain.erl, ["-noshell", "-eval", script]) do
       Error(_) => return Error("could not run erl to write ${output}")
       Ok(result) => do
         return Error("could not write ${output}") if result.exitCode != 0
@@ -1935,7 +1935,7 @@ private do
     let child = Tey.Commands.pluginChild(context, state, "generator", namespace, operation,
                                          supplied, limits, flags.contains?("unconfined")).try
     let (command, leftovers) = child
-    let outcome = Process.run(command.first.or("sh"), command.drop(1))
+    let outcome = System.run(command.first.or("sh"), command.drop(1))
     leftovers.each { |file| FS.File.delete(file) }
     let result = outcome.try
     if result.exitCode != 0
@@ -2127,7 +2127,7 @@ private do
 
   # A child's output, and its status as this command's status.
   #
-  # `Process.stream`, not `Process.run`: the child writes through to this
+  # `System.stream`, not `System.run`: the child writes through to this
   # terminal as it goes, so a `tey test` that takes two minutes shows its
   # progress for two minutes instead of a blank screen and then everything at
   # once. Nothing is captured, which is right for every caller here — these
@@ -2141,7 +2141,7 @@ private do
   end
 
   foul runStatus(command: String, arguments: [String]) -> Integer do
-    match Process.run(command, arguments) do
+    match System.run(command, arguments) do
       Error(_) => 127
       Ok(result) => result.exitCode
     end

@@ -945,8 +945,8 @@ foul runCase(kex: String, outDir: String, index: Integer, seed: Integer,
   let source = genProgram(seed)
   let file = "${outDir}/case_${index}.kex"
   writeRequired(file, source)
-  let walker = Process.run(kex, ["--run-walker", "--no-colors", file], budgetMs)
-  let beam = Process.run(kex, ["--run", "--no-colors", file], budgetMs)
+  let walker = System.run(kex, ["--run-walker", "--no-colors", file], budgetMs)
+  let beam = System.run(kex, ["--run", "--no-colors", file], budgetMs)
   let passed = match walker do
     Ok(w) => match beam do
       Ok(b) => w.exitCode == 0 && b.exitCode == 0 && w.stdout == b.stdout
@@ -994,8 +994,8 @@ foul runTargeted(kex: String, outDir: String, index: Integer, source: String,
   budgetMs: Integer, version: String) do
   let file = "${outDir}/target_${index}.kex"
   writeRequired(file, source)
-  let walker = Process.run(kex, ["--run-walker", "--no-colors", file], budgetMs)
-  let beam = Process.run(kex, ["--run", "--no-colors", file], budgetMs)
+  let walker = System.run(kex, ["--run-walker", "--no-colors", file], budgetMs)
+  let beam = System.run(kex, ["--run", "--no-colors", file], budgetMs)
   let passed = match walker do
     Ok(w) => match beam do
       Ok(b) => w.exitCode == 0 && b.exitCode == 0 && w.stdout == b.stdout
@@ -1020,7 +1020,7 @@ foul drive(kex: String, outDir: String, seed: Integer, total: Integer, budgetMs:
   end
   writeRequired("${outDir}/run.txt",
     "seed=${seed}\ncases=${total}\ntimeoutMs=${budgetMs}\ncompiler=${kex}\n")
-  let preflight = Process.run(kex, ["--version"], budgetMs)
+  let preflight = System.run(kex, ["--version"], budgetMs)
   let version = match preflight do
     Ok(result) => if result.exitCode == 0 then result.stdout else "" end
     Error(_) => ""

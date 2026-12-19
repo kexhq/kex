@@ -44,7 +44,7 @@ main do
   let owner = spawn do
     me.send((:connected, TCP.connect(address)))
     receive do
-      Crash => Process.exit(Process.self, :crashed)
+      Crash => Process.self.kill(:crashed)
       Hold => Void
     end
   end

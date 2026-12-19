@@ -22,9 +22,8 @@
 #   let api = Process.spawn(RateLimiter { remaining: 2 })
 #   api.allowed?   # => Ok(true)
 #
-# +Process.run+ and +Process.stream+ run an external program:
-#
-#   Process.run("git", ["rev-parse", "HEAD"])
+# An external program is no Kex process: +System.run+ and +System.stream+ run
+# one.
 
 # A monitor reference, returned by +monitor+ and passed back to +demonitor+.
 type Reference
@@ -216,105 +215,6 @@ module Process do
   spawn : X -> Server<X>
   foul spawn(state) = Kex.Intrinsic.Process.spawn(state)
 
-  # Runs an executable with a list of arguments and captures its output.
-  #
-  # No shell is involved: nothing is glob-expanded or split on spaces, and an
-  # argument containing spaces needs no quoting. Output is read as UTF-8.
-  #
-  # A non-zero exit status is still +Ok+; check +exitCode+ on the result.
-  # +Error+ means the program could not be started at all.
-  #
-  # @param command [String] the executable to run
-  # @param args [[String]] its arguments, one per element
-  # @return [Result<ProcessResult, String>] the captured result, or why it could not start
-  #
-  # @example
-  #   match Process.run("echo", ["hello"]) do
-  #     Ok(r)    => IO.printLine(r.stdout.trim)   # prints: hello
-  #     Error(e) => IO.printError(e)
-  #   end
-  #
-  # @example A non-zero status is still Ok
-  #   Process.run("false", [])   # => Ok(ProcessResult { exitCode: 1, ... })
-  #
-  # @example A command that does not exist is an Error
-  #   Process.run("no-such-command", [])   # => Error("executable not found: no-such-command")
-  #
-  # @example Reading a command's output as data
-  #   Process.run("git", ["rev-parse", "HEAD"])
-  #     .map { |r| r.stdout.trim }
-  #     .or("unknown")
-  run : String -> [String] -> Result<ProcessResult, String>
-  foul run(command, args) = Kex.Intrinsic.Process.run(command, args)
-
-  # Runs an executable like +run+, and kills it if it is still running after
-  # +timeout+: a Duration, or Integer milliseconds.
-  #
-  # On timeout the child's process group gets SIGTERM, then SIGKILL after a
-  # short grace period, so anything the child forked dies with it. The call
-  # then returns +Error("timed out after <n>ms")+ and none of the output.
-  #
-  # A child that finishes in time gives the same result as +run+, and a missing
-  # program fails at once with +executable not found: <command>+.
-  #
-  # @param command [String] the executable to run
-  # @param args [[String]] its arguments, one per element
-  # @param timeout [Duration | Integer] how long before the child is killed: a
-  #   Duration, or Integer milliseconds
-  # @return [Result<ProcessResult, String>] the captured result, or why it
-  #   could not start or that it timed out
-  #
-  # @example
-  #   match Process.run("sleep", ["30"], 300) do   # or 300.millisecond
-  #     Error(error) => IO.printLine(error)   # prints: timed out after 300ms
-  #     Ok(result) => IO.printLine(result.exitCode)
-  #   end
-  run : String -> [String] -> (Duration | Integer) -> Result<ProcessResult, String>
-  foul run(command, args, timeout) = Kex.Intrinsic.Process.run(command, args, timeout)
-
-  # Runs an executable connected to the caller's stdin, stdout and stderr, and
-  # returns its exit code.
-  #
-  # Output appears as the program writes it, and a program that reads the
-  # terminal (a REPL, a password prompt) can. Nothing is captured; use +run+
-  # when you need the output as a string.
-  #
-  # @param command [String] the executable to run
-  # @param args [[String]] its arguments, one per element
-  # @return [Result<Integer, String>] the exit code, or why it could not start
-  #
-  # @example Watching a build as it runs
-  #   match Process.stream("make", ["-j8"]) do
-  #     Ok(0)    => IO.printLine("build succeeded")
-  #     Ok(code) => IO.printError("build failed with ${code}")
-  #     Error(e) => IO.printError(e)
-  #   end
-  stream : String -> [String] -> Result<Integer, String>
-  foul stream(command, args) = Kex.Intrinsic.Process.stream(command, args)
-
-  # Runs an executable and returns its exit code, discarding its output.
-  #
-  # A command that could not be started gives +127+, the shell's code for
-  # "command not found". Use +run+ when you need the output or must tell a
-  # failed start from a failed run.
-  #
-  # @param command [String] the executable to run
-  # @param args [[String]] its arguments, one per element
-  # @return [Integer] the exit code, or +127+ if it could not start
-  #
-  # @example
-  #   Process.exec("true", [])              # => 0
-  #   Process.exec("false", [])             # => 1
-  #   Process.exec("no-such-command", [])   # => 127
-  #
-  # @example Testing for a tool's presence
-  #   let haveGit = Process.exec("git", ["--version"]) == 0
-  exec : String -> [String] -> Integer
-  foul exec(command, args) = match Process.run(command, args) do
-    Ok(result) => result.exitCode
-    Error(_) => 127
-  end
-
   # Returns the calling process.
   #
   # @return [Process<A>] this process
@@ -323,19 +223,6 @@ module Process do
   #   worker.send((Process.self, :ping))
   self : Process<A>
   foul self = Kex.Intrinsic.Process.self
-
-  # Sends an exit signal carrying +reason+ to +pid+.
-  #
-  # +:normal+ is the usual shutdown reason; +:kill+ cannot be trapped.
-  #
-  # @param pid [Process<A>] the process to signal
-  # @param reason [X] the exit reason
-  # @return [Void]
-  #
-  # @example
-  #   Process.exit(worker, :shutdown)
-  exit : Process<A> -> X -> Void
-  foul exit(pid, reason) = Kex.Intrinsic.Process.exit(pid, reason)
 
   # Registers +process+ under the atom +name+, so other processes can find it
   # with +whereIs+.
@@ -449,20 +336,6 @@ module Process do
       held
     end
   end
-end
-
-# The exit status and output of an external command.
-#
-# +Process.run+ returns it inside +Ok+ whatever the exit status.
-record ProcessResult do
-  # The command's exit status. Zero conventionally means success.
-  exitCode : Integer
-
-  # Everything the command wrote to standard output.
-  stdout : String
-
-  # Everything the command wrote to standard error.
-  stderr : String
 end
 
 # Messaging, linking and monitoring a process.
@@ -593,31 +466,50 @@ make Process<X> do
   #   Process.self.alive?   # => true
   alive? :> Bool
   let alive? = Kex.Intrinsic.Process.alive?(this)
+
+  # Sends the process an exit signal carrying +reason+, as Erlang's +exit/2+
+  # does. It ends that process (unless it traps exits), not the program:
+  # +System.exit+ ends the program.
+  #
+  # +:normal+ is the usual shutdown reason; +:kill+ cannot be trapped.
+  #
+  # @param reason [A] the exit reason
+  # @return [Void]
+  #
+  # @example
+  #   worker.kill(:shutdown)
+  kill :> A -> Void
+  foul kill(reason) = Kex.Intrinsic.Process.exit(this, reason)
 end
 
 make Server<X> do
-  # Returns a handle on the same server with a different call timeout: a
-  # Duration, or Integer milliseconds. The handle keeps it as milliseconds
-  # (+timeout+), a Duration rounded up to the next whole one and a negative
-  # timeout as zero.
+  # Returns a handle on the same server with a different call timeout. The
+  # handle keeps it as milliseconds (+timeout+), rounded up to the next whole
+  # one, and a negative timeout as zero.
   #
   # The server and other handles on it are unchanged, so one slow call can be
   # given longer without affecting anyone else.
   #
-  # @param timeout [Duration | Integer] the call timeout: a Duration, or
-  #   Integer milliseconds
+  # @param timeout [Duration] the call timeout
   # @return [Server<X>] a view of the server with that timeout
   #
   # @example Giving one call longer to answer
-  #   api.within(30000).rebuildIndex()     # or api.within(30.second)
-  within :> (Duration | Integer) -> Server<X>
-  let within(timeout) do
-    let milliseconds = match timeout do
-      given: Integer => given
-      span: Duration => (span.wholeNanoseconds + 999999) / 1000000
-    end
-    return New { timeout: milliseconds.max(0) }
+  #   api.within(30.second).rebuildIndex()
+  within :> Duration -> Server<X>
+  let within(timeout: Duration) do
+    New { timeout: ((timeout.wholeNanoseconds + 999999) / 1000000).max(0) }
   end
+
+  # Returns a handle on the same server with a call timeout of +milliseconds+,
+  # a negative one as zero: +api.within(30000)+ is +api.within(30.second)+.
+  #
+  # @param milliseconds [Integer] the call timeout, in milliseconds
+  # @return [Server<X>] a view of the server with that timeout
+  #
+  # @example
+  #   api.within(30000).rebuildIndex()
+  within :> Integer -> Server<X>
+  let within(milliseconds: Integer) = New { timeout: milliseconds.max(0) }
 
   # Links the calling process to the server. See +Process.link+.
   #
@@ -653,8 +545,8 @@ make Server<X> do
   # +delay+: +self.after(1.second).refill+ sends +refill+ in a second, and
   # returns the +Timer+. Building the view sends nothing.
   #
-  # @param delay [Duration | Integer] how long each message waits, a Duration
-  #   or Integer milliseconds
+  # @param delay [Duration] how long each message waits, rounded up to a whole
+  #   millisecond
   # @return [Delayed<X>] the delayed view
   #
   # @example A server that refills itself every second
@@ -662,14 +554,22 @@ make Server<X> do
   #     new.remaining = @limit
   #     self.after(1.second).refill
   #   end
-  after :> (Duration | Integer) -> Delayed<X>
-  let after(delay) do
-    let milliseconds = match delay do
-      given: Integer => given
-      span: Duration => (span.wholeNanoseconds + 999999) / 1000000
-    end
-    return Delayed { server: this, delay: milliseconds.max(0) }
+  after :> Duration -> Delayed<X>
+  let after(delay: Duration) do
+    Delayed { server: this, delay: ((delay.wholeNanoseconds + 999999) / 1000000).max(0) }
   end
+
+  # Returns a view of the server that sends its +async slot+ messages after
+  # +milliseconds+ (a negative delay as zero): +self.after(1000)+ is
+  # +self.after(1.second)+.
+  #
+  # @param milliseconds [Integer] how long each message waits, in milliseconds
+  # @return [Delayed<X>] the delayed view
+  #
+  # @example
+  #   self.after(500).refill
+  after :> Integer -> Delayed<X>
+  let after(milliseconds: Integer) = Delayed { server: this, delay: milliseconds.max(0) }
 
   # Watches +target+: when it ends, this server receives +message+, one of its
   # own async slots, as +~senderGone(sender)+ is. A target that has already ended

@@ -95,7 +95,7 @@ static volatile sig_atomic_t g_childPid = -1;
 // forward, hit the abort path, and the child outlived it.
 //
 // SIGTERM does reach `erl_signal_server`, and the guard on it is already proven
-// clean end to end. So the child a `Process.stream` spawned is claimed on the
+// clean end to end. So the child a `System.stream` spawned is claimed on the
 // way down instead of being orphaned. The other three signals pass through
 // unchanged — only SIGINT has the break handler in the way.
 extern "C" void forwardSignalToChild(int sig) {

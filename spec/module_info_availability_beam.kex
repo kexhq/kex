@@ -20,6 +20,6 @@ main do
   IO.printLine(server.whyNot.inspected)
   IO.printLine(server.unsupported.map { |f| f.name })
   IO.printLine(Net.Socket.TLS.module.supports?(:connect))
-  IO.printLine(Process.module.supports?(:exit))
+  IO.printLine(Process.module.supports?(:register))
   IO.printLine(Math.module.supported?)
 end

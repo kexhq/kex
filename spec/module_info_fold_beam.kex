@@ -8,7 +8,7 @@
 using Net.Socket
 
 main do
-  IO.printLine(Process.module.supports?(:exit))
+  IO.printLine(Process.module.supports?(:register))
   IO.printLine(Math.module.supported?)
   IO.printLine(TLS.module.supports?(:connect))
   let tls = TLS.module

@@ -87,8 +87,8 @@ describe("fuzzer regression checks") do
       seed = seed + 1
     end
     assert(FS.File.write(corpus, "${program}end\n").ok?)
-    let walker = Process.run(kex, ["--run-walker", "--no-colors", corpus], 90000)
-    let beam = Process.run(kex, ["--run", "--no-colors", corpus], 90000)
+    let walker = System.run(kex, ["--run-walker", "--no-colors", corpus], 90000)
+    let beam = System.run(kex, ["--run", "--no-colors", corpus], 90000)
     FS.Directory.deleteAll(root)
     assert(walker.map { |result| result.exitCode }.or(-1) == 0, "walker: ${walker}")
     assert(beam.map { |result| result.exitCode }.or(-1) == 0, "beam: ${beam}")

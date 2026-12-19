@@ -105,7 +105,7 @@ private do
 
   foul entryFingerprint(root: String, relative: String) -> String or! String do
     let path = FS.Path.join(root, relative)
-    match Process.run("readlink", ["--", path]) do
+    match System.run("readlink", ["--", path]) do
       Ok(result) when result.exitCode == 0 => do
         return Ok("${relative}\nlink\n${result.stdout.trim}")
       end
@@ -145,7 +145,7 @@ private do
   end
 
   foul symlink?(path: String) -> Bool do
-    match Process.run("readlink", ["--", path]) do
+    match System.run("readlink", ["--", path]) do
       Ok(result) => return result.exitCode == 0
       Error(_) => return false
     end
@@ -213,7 +213,7 @@ private do
     files.each do |relative|
       let target = FS.Path.join(staging, relative)
       let directoryReady = FS.Directory.create(FS.Path.dirname(target)).ok?
-      let copied = match Process.run("cp", ["-a", "--", FS.Path.join(source, relative), target]) do
+      let copied = match System.run("cp", ["-a", "--", FS.Path.join(source, relative), target]) do
         Ok(result) => result.exitCode == 0
         Error(_) => false
       end
@@ -262,7 +262,7 @@ private do
 
 
   foul validateSymlinks(root: String) -> Void or! String do
-    let canonicalRoot = match Process.run("realpath", ["--", root]) do
+    let canonicalRoot = match System.run("realpath", ["--", root]) do
       Ok(result) => if result.exitCode == 0
         result.stdout.trim
       else
@@ -270,7 +270,7 @@ private do
       end
       Error(error) => return Error(error)
     end
-    let links = match Process.run("find", [root, "-type", "l", "-print"]) do
+    let links = match System.run("find", [root, "-type", "l", "-print"]) do
       Ok(result) => do
         return Error("could not inspect path dependency symlinks") if result.exitCode != 0
         result.stdout.lines
@@ -283,7 +283,7 @@ private do
   foul validateLinkTargets(links: [String], canonicalRoot: String) -> Void or! String do
     return Ok(()) if links.empty?
     let [link | _] = links
-    let target = match Process.run("realpath", ["--", link]) do
+    let target = match System.run("realpath", ["--", link]) do
       Ok(result) => if result.exitCode == 0
         result.stdout.trim
       else

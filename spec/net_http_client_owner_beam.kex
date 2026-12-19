@@ -47,7 +47,7 @@ main do
   let owner = spawn do
     me.send((:opened, Client.open))
     receive do
-      Crash => Process.exit(Process.self, :crashed)
+      Crash => Process.self.kill(:crashed)
       Hold => Void
     end
   end
@@ -76,7 +76,7 @@ main do
   let named = Server.of(Client)
   IO.printLine("request: ${body(named.get(url))}")
   let current : Process<Any> = BEAM.kex_intrinsic_process.serverProcess(named)
-  Process.exit(current, :kill)
+  current.kill(:kill)
   Task.sleep(100.millisecond)
   IO.printLine("restarted: ${!stillTrue(40) { !named.alive? }}")
   IO.printLine("request: ${body(named.get(url))}")

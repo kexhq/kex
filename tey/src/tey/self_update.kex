@@ -134,7 +134,7 @@ let firstSelfUpgrading = "0.2.1"
 foul installedVersion(prefix: String) -> String do
   let own = "${prefix}/lib/kex/tey/ebin"
   return Tey.Version.number if ENV.get("TEY_EBIN", own) == own
-  match Process.run("env", ["TEY_EBIN=${own}", "${prefix}/bin/tey", "--version"]) do
+  match System.run("env", ["TEY_EBIN=${own}", "${prefix}/bin/tey", "--version"]) do
     Error(_) => return Tey.Version.number
     Ok(result) => do
       return Tey.Version.number if result.exitCode != 0
@@ -434,7 +434,7 @@ private do
     let unpacked = "${downloads}/${name}.unpacked"
     FS.Directory.deleteAll(unpacked) if FS.Directory.directory?(unpacked)
     return Error("could not create ${unpacked}") if !FS.Directory.create(unpacked).ok?
-    let extracted = match Process.run("tar", ["-xzf", archive, "-C", unpacked]) do
+    let extracted = match System.run("tar", ["-xzf", archive, "-C", unpacked]) do
       Error(error) => return Error(error)
       Ok(value) => value
     end
@@ -454,7 +454,7 @@ private do
   # wrong. Directories need `-R`; single files must not get it.
   foul copyInto(source: String, staging: String, recursive: Bool) -> Void or! String do
     let args = recursive then ["-R", source, staging] else [source, staging]
-    match Process.run("cp", args) do
+    match System.run("cp", args) do
       Error(error) => return Error(error)
       Ok(result) => do
         return Error("could not stage the new Tey files: ${result.stderr}") if result.exitCode != 0

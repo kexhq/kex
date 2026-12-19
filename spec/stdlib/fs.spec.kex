@@ -318,9 +318,9 @@ describe("File — changePermission") do
     let root = FS.Directory.createTemporary("kex-spec").or("")
     let script = FS.Path.join(root, "hello script")
     FS.File.write(script, "#!/bin/sh\necho hello\n")
-    assert(Process.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "not runnable before")
+    assert(System.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "not runnable before")
     assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable]).ok?, "permission changed")
-    assert(Process.run(script, []).map { |ran| ran.stdout }.or("") == "hello\n", "runs after")
+    assert(System.run(script, []).map { |ran| ran.stdout }.or("") == "hello\n", "runs after")
     FS.Directory.deleteAll(root)
   end
 
@@ -330,7 +330,7 @@ describe("File — changePermission") do
     FS.File.write(script, "#!/bin/sh\necho hello\n")
     assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable, FS.Permission.Executable]).ok?)
     assert(FS.File.changePermission(script, [FS.Permission.Readable, FS.Permission.Writable]).ok?)
-    assert(Process.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "no longer runnable")
+    assert(System.run(script, []).map { |ran| ran.exitCode }.or(-1) != 0, "no longer runnable")
     FS.Directory.deleteAll(root)
   end
 
@@ -352,7 +352,7 @@ describe("File — changeMode") do
     let script = FS.Path.join(root, "script")
     FS.File.write(script, "#!/bin/sh\necho hello\n")
     assert(FS.File.changeMode(script, 0o700).ok?)
-    assert(Process.run(script, []).map { |ran| ran.stdout }.or("") == "hello\n", "owner may run it")
+    assert(System.run(script, []).map { |ran| ran.stdout }.or("") == "hello\n", "owner may run it")
     FS.Directory.deleteAll(root)
   end
 

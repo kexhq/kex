@@ -115,7 +115,7 @@ describe("Tey.Resolver.resolveWorkspace") do
       fi
       exit 2
     `)
-    Process.run("chmod", ["+x", binary])
+    System.run("chmod", ["+x", binary])
     let context = Context {
       workspaceRoot: root,
       members: [Member {

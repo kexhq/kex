@@ -34,12 +34,12 @@ describe("Tey build targets") do
   # kexhq/kex#406: `escript` hands `main` charlists, while `kex --run` hands it
   # binaries. The target sees `[String]` either way.
   it("passes the escript's arguments to main as strings") do
-    let build = Process.run("sh", ["-c",
+    let build = System.run("sh", ["-c",
       "cd \"$1\" && exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
       "tey-targets-spec", root, compiler,
       FS.Path.join(checkout, "tey/src"), "${root}/run-build.kex"]).try
     assert(build.exitCode == 0, build.stderr)
-    let run = Process.run("${root}/ebin/args-tool", ["héllo", "two words"]).try
+    let run = System.run("${root}/ebin/args-tool", ["héllo", "two words"]).try
     assert(run.exitCode == 0, run.stderr)
     assert(run.stdout == "héllo:5\ntwo words:9\n", run.stdout)
   end

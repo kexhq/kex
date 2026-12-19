@@ -72,7 +72,7 @@ end
 # Runs +count+ cases from +seed+: 0 when every case held, 1 on a finding, 2
 # when the run could not start.
 foul drive(run: Run, seed: Integer, count: Integer) -> Integer do
-  let version = Process.run(run.kex, ["--version"], run.budget)
+  let version = System.run(run.kex, ["--version"], run.budget)
   return startFailed("${run.kex} --version failed") if !answered?(version)
   ensureDirectory(run.outDir).try
   IO.printLine("garbage: seed ${seed}, ${count} cases")
@@ -402,7 +402,7 @@ foul sessionSteps(run: Run, entries: [String]) -> [Step] do
 end
 
 foul runStep(run: Run, name: String, args: [String]) -> Step do
-  Step { name: name, outcome: Process.run(run.kex, ["--no-colors", ...args], run.budget) }
+  Step { name: name, outcome: System.run(run.kex, ["--no-colors", ...args], run.budget) }
 end
 
 # --- The oracle -------------------------------------------------------------
