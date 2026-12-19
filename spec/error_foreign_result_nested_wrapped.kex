@@ -1,0 +1,13 @@
+# kex: check-only
+# A BEAM.* result is converted only as a whole: a Binary or Char inside it
+# would hold the raw Erlang value, so the checker says so where it is typed.
+let firstOf(planes: [Binary]) -> Binary? = planes.first
+
+let letters(atom: Atom) -> [Char] = BEAM.erlang.atom_to_list(atom)
+
+main do
+  let planes: [Binary] = BEAM.lists.duplicate(2, BEAM.erlang.list_to_binary([1]))
+  IO.printLine(firstOf(BEAM.lists.duplicate(2, BEAM.erlang.list_to_binary([1]))).to(String))
+  IO.printLine(letters(:hi).to(String))
+  IO.printLine(planes.count.to(String))
+end

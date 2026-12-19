@@ -8308,6 +8308,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                         result ? std::get_if<ast::TrailingIf>(&result->kind) : nullptr) {
                     result = guarded->expr.get();
                 }
+                // `let plane(image) -> Binary = BEAM.wxImage.getAlpha(image)`.
+                adoptForeignResult(result, effectiveReturnType);
                 if (result && literalOutsideSet(*result, effectiveReturnType)) {
                     typeMismatch(
                         result->location, effectiveReturnType,
