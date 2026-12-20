@@ -8546,7 +8546,24 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 if (value) {
                     noteFloatLiteral(*value, effectiveReturnType);
                 }
-                const bool judged = !containsOpenType(actual) || (plainDeclared && shapedActual);
+                // A Result is never one of another shape either, whatever its
+                // open parts: `return Error(Deferred)` from a `-> Reply<Bool>`
+                // slot went unchecked, and BEAM refused the reply the walker
+                // took. A trait the declared type names is left to the
+                // implementations.
+                const auto* declaredNamed = std::get_if<NamedType>(&declared->kind);
+                const bool shapedDeclared =
+                    std::holds_alternative<OptionalType>(declared->kind) ||
+                    std::holds_alternative<ListType>(declared->kind) ||
+                    std::holds_alternative<TupleType>(declared->kind) ||
+                    std::holds_alternative<MapType>(declared->kind) ||
+                    std::holds_alternative<FuncType>(declared->kind) ||
+                    (declaredNamed && declaredNamed->name != kex::names::kResultType &&
+                     !isTrait(declaredNamed->name));
+                const bool resultActual =
+                    actualNamed && actualNamed->name == kex::names::kResultType;
+                const bool judged = !containsOpenType(actual) || (plainDeclared && shapedActual) ||
+                                    (resultActual && shapedDeclared);
                 if (returned != clause.body.back().get() && judged &&
                     !explainedExits.contains(returned) &&
                     !argMatchesParam(actual, effectiveReturnType) &&
