@@ -261,6 +261,9 @@ public:
     auto justArguments() const -> const std::unordered_set<const ast::Expr*>& {
         return m_justArguments;
     }
+    auto calledTypeValues() const -> const std::unordered_set<const ast::Expr*>& {
+        return m_calledTypeValues;
+    }
     auto stringPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
         return m_stringPatterns;
     }
@@ -2355,6 +2358,9 @@ private:
     std::unordered_map<const ast::Expr*, std::string> m_successWrappers;
     // Arguments a defaulted `T?` parameter takes as `Just(value)` (justArguments).
     std::unordered_set<const ast::Expr*> m_justArguments;
+    // The receivers of calls through a type's name that go to the type value
+    // X: a function `make Type<X>` declares, as `Point` in `Point.origin`.
+    std::unordered_set<const ast::Expr*> m_calledTypeValues;
     // A plain `T` argument where every candidate of this arity takes a
     // defaulted `T?` in its slot is passed as `Just(value)` (kexhq/kex#446):
     // its type becomes the Optional, and the argument is recorded for the

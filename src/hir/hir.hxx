@@ -189,6 +189,10 @@ public:
     // Whether an argument is passed as `Just(value)`: a plain `T` given for
     // a defaulted `T?` parameter (kexhq/kex#446). Both backends wrap it.
     auto passedAsJust(const ast::Expr& argument) const -> bool;
+    // Whether a type's name is the receiver of a call that goes to the type
+    // value X: a function `make Type<X>` declares (`Point` in `Point.origin`).
+    // Both backends call it on that value, not on a namespace.
+    auto calledTypeValue(const ast::Expr& receiver) const -> bool;
     // §12 step 7: the letters a function takes its types for (`A` in
     // `total(A is Monoid => …)` when its body says `A.identity`), the types a
     // call of one passes, and the letter a call goes through.
@@ -333,6 +337,7 @@ public:
     auto receiverTypeOf(const ast::Expr& call) const -> std::string;
     auto literalIsFloat(const ast::Expr& literal) const -> bool;
     auto passedAsJust(const ast::Expr& argument) const -> bool;
+    auto calledTypeValue(const ast::Expr& receiver) const -> bool;
     auto typeArgumentsOf(const ast::Expr& call) const -> const std::vector<semantic::TypeArgument>*;
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string;
     auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;

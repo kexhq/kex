@@ -1,0 +1,38 @@
+# A function `make Type<X>` declares is called through X's name on the type
+# value X, as it is on `Type.of(x)`: `Point.origin`, `Komplex.of(10, 22)`.
+# Through the name, it was called on a `Point` value, or on the first argument
+# as a `Komplex`, and no such function was found.
+record Point do
+  x: Integer
+  y: Integer
+end
+
+type Komplex = (Number, Number)
+type Name = String
+type Light = Red | Amber | Green
+
+make Type<Point> do
+  let origin -> Point = Point { x: 0, y: 0 }
+  let at(x: Integer, y: Integer) -> Point = Point { x: x, y: y }
+end
+
+make Type<Komplex> do
+  let of(re: Number, im: Number) -> Komplex = (re, im)
+  let zero -> Komplex = (0, 0)
+end
+
+make Type<Light> do
+  let first -> Light = Red
+end
+
+main do
+  IO.printLine(Point.origin)
+  IO.printLine(Point.at(1, 2))
+  IO.printLine(Type.of(Point { x: 5, y: 6 }).origin)
+  IO.printLine(Komplex.of(10, 22))
+  IO.printLine(Komplex.zero)
+  IO.printLine(Light.first)
+  # A function no `make Type<Name>` declares is still called on the first
+  # argument.
+  IO.printLine(Name.length("abc"))
+end

@@ -331,6 +331,10 @@ auto Program::passedAsJust(const ast::Expr& argument) const -> bool {
     return m_analysis && m_analysis->passedAsJust(argument);
 }
 
+auto Program::calledTypeValue(const ast::Expr& receiver) const -> bool {
+    return m_analysis && m_analysis->calledTypeValue(receiver);
+}
+
 auto Program::typeParametersOf(const ast::FunctionDef& def) const -> std::vector<std::string> {
     return m_analysis ? m_analysis->typeParametersOf(def) : std::vector<std::string>{};
 }
@@ -580,6 +584,12 @@ auto ProgramSet::passedAsJust(const ast::Expr& argument) const -> bool {
         [&](const Program& p) { return p.passedAsJust(argument); }, [](bool f) { return f; });
 }
 
+auto ProgramSet::calledTypeValue(const ast::Expr& receiver) const -> bool {
+    return newestAnswer<bool>(
+        m_owners, &receiver, m_base, false,
+        [&](const Program& p) { return p.calledTypeValue(receiver); }, [](bool f) { return f; });
+}
+
 auto ProgramSet::typeArgumentsOf(const ast::Expr& call) const
     -> const std::vector<semantic::TypeArgument>* {
     return newestAnswer<const std::vector<semantic::TypeArgument>*>(
@@ -596,13 +606,14 @@ auto ProgramSet::typeVariableReceiverOf(const ast::Expr& call) const -> std::str
 
 namespace {
 auto mayNameType(const ast::Expr& expr) -> bool;
-auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
+auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type, bool called = false)
     -> std::optional<semantic::StructuredType>;
 } // namespace
 
 auto ProgramSet::typeValueOf(const ast::Expr& expr) const
     -> std::optional<semantic::StructuredType> {
-    return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr)) : std::nullopt;
+    return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr), calledTypeValue(expr))
+                             : std::nullopt;
 }
 
 auto ProgramSet::recordOf(const ast::Expr& expr) const -> std::string {
@@ -752,8 +763,9 @@ auto mayNameType(const ast::Expr& expr) -> bool {
 }
 
 // A checker type `Type<X>`, as the `Type` record of X. `bareName` says it
-// was written as one bare name, which can name a trait.
-auto typeRecordOf(const semantic::TypePtr& type, bool bareName)
+// was written as one bare name, which can name a trait. `called` says a
+// function `make Type<X>` declares is called on it (calledTypeValue).
+auto typeRecordOf(const semantic::TypePtr& type, bool bareName, bool called = false)
     -> std::optional<semantic::StructuredType> {
     if (!type) {
         return std::nullopt;
@@ -776,16 +788,34 @@ auto typeRecordOf(const semantic::TypePtr& type, bool bareName)
         bound && bareName) {
         return semantic::StructuredType{bound->traitName, {}};
     }
-    return semantic::structuredTypeOf(written);
+    if (auto structured = semantic::structuredTypeOf(written)) {
+        return structured;
+    }
+    if (!called || std::holds_alternative<semantic::ConstrainedType>(written->kind)) {
+        return std::nullopt;
+    }
+    // So is one written inside it: `type Komplex = (Number, Number)` names
+    // the tuple `(Number, Number)`, which no value of it could tell.
+    const std::function<semantic::TypePtr(const semantic::TypePtr&)> traitsByName =
+        [&](const semantic::TypePtr& part) -> semantic::TypePtr {
+        if (!part) {
+            return part;
+        }
+        if (const auto* nested = std::get_if<semantic::ConstrainedType>(&part->kind)) {
+            return semantic::Type::named(nested->traitName);
+        }
+        return semantic::mapTypeChildren(part, traitsByName);
+    };
+    return semantic::structuredTypeOf(semantic::mapTypeChildren(written, traitsByName));
 }
 
 // A type name the checker typed `Type<X>`, as the `Type` record of X.
-auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type)
+auto typeValueFrom(const ast::Expr& expr, const semantic::TypePtr& type, bool called)
     -> std::optional<semantic::StructuredType> {
     if (!mayNameType(expr)) {
         return std::nullopt;
     }
-    return typeRecordOf(type, std::holds_alternative<ast::UpperIdentifier>(expr.kind));
+    return typeRecordOf(type, std::holds_alternative<ast::UpperIdentifier>(expr.kind), called);
 }
 
 } // namespace
@@ -813,7 +843,8 @@ auto Program::boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePt
 }
 
 auto Program::typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType> {
-    return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr)) : std::nullopt;
+    return mayNameType(expr) ? typeValueFrom(expr, typeOf(expr), calledTypeValue(expr))
+                             : std::nullopt;
 }
 
 auto verify(const Program& program) -> std::vector<std::string> {

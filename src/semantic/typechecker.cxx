@@ -109,6 +109,7 @@ auto TypeChecker::check(
     m_formOnlyTypePatterns.clear();
     m_successWrappers.clear();
     m_justArguments.clear();
+    m_calledTypeValues.clear();
     m_functionSignatures.clear();
     m_resolvedCalls.clear();
     m_captureCalls.clear();
@@ -13541,6 +13542,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_importedTypeBindings, nodes);
     forget(m_successWrappers, nodes);
     forget(m_justArguments, nodes);
+    forget(m_calledTypeValues, nodes);
     forget(m_resolvedCalls, calls);
     forget(m_staticTypeOfCalls, calls);
     forget(m_moduleInfoCalls, calls);
