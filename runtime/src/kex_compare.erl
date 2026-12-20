@@ -65,7 +65,7 @@ same_type(TagA, TagB, A, B) when is_atom(TagA), is_atom(TagB) ->
 same_type(_, _, _, _) -> undefined.
 
 owner(Tag) ->
-    maps:get(Tag, persistent_term:get(kex_method_owners, #{}), undefined).
+    kex_io:lookup(kex_method_owners, Tag).
 
 dispatch(Module, A, B) ->
     _ = code:ensure_loaded(Module),

@@ -227,6 +227,11 @@ inline const std::string kDefaultArgument = "$kex_default";
 inline const std::string kRecordDefaultFunction = "__kex_record_default";
 inline const std::string kNoRecordDefault = "kex_no_default";
 
+// What a module tells the runtime about its types, as `__kex_registry()`: a
+// map from each registry table to its entries there. The runtime asks for it
+// the first time a lookup misses (kex_io:lookup/2).
+inline const std::string kRegistryFunction = "__kex_registry";
+
 // The trait whose `showValue` makes a value text (interpolation, printing).
 inline const std::string kShowableTrait = "Showable";
 

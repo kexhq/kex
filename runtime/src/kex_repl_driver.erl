@@ -105,6 +105,8 @@ compile_module(Nonce, CoreFile) ->
 load_binary(Nonce, Mod, From, Bin) ->
     case code:load_binary(Mod, From, Bin) of
         {module, _} ->
+            %% A module defined again may have changed its records.
+            kex_io:register_module(Mod),
             sentinel(Nonce, ok);
         Else ->
             io:format("load failed: ~p~n", [Else]),
@@ -125,7 +127,8 @@ load_module(Nonce, Mod, BeamFile) ->
         {ok, Bin} = file:read_file(BeamFile),
         code:load_binary(list_to_atom(Mod), BeamFile, Bin)
     end of
-        {module, _} ->
+        {module, Loaded} ->
+            kex_io:register_module(Loaded),
             sentinel(Nonce, ok);
         Else ->
             io:format("load failed: ~p~n", [Else]),

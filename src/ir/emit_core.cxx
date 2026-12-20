@@ -310,7 +310,6 @@ struct Emitter {
     // The module being emitted, and the function the BEAM runs when it loads
     // it: a constant's cached value is filed under the module.
     std::string m_moduleName;
-    std::string m_onLoad;
     bool m_returnThrows = false;
     // The Core variable holding the running function's return tag, when a
     // block inside it contains a `return`; empty otherwise.
@@ -1634,7 +1633,7 @@ struct Emitter {
     // makes, costing nothing, and is left as it is.
     auto cachesValue(const FunDef& fn) const -> bool {
         if (fn.arity != 0 || !fn.isFreeFunction || fn.clauses.size() != 1 ||
-            fn.name == names::kMainFunction || fn.name == m_onLoad || fn.name.starts_with("__")) {
+            fn.name == names::kMainFunction || fn.name.starts_with("__")) {
             return false;
         }
         const auto& body = *fn.clauses[0].body;
@@ -1744,7 +1743,6 @@ struct Emitter {
 auto emitCore(const Module& mod) -> EmitResult {
     Emitter em;
     em.m_moduleName = mod.name;
-    em.m_onLoad = mod.onLoad;
     for (const auto& fn : mod.functions) {
         for (const auto& clause : fn.clauses) {
             if (clause.guard) {
@@ -1779,9 +1777,6 @@ auto emitCore(const Module& mod) -> EmitResult {
         out << (firstAttribute ? "" : ", ") << "'" << name << "' = " << value;
         firstAttribute = false;
     };
-    if (!mod.onLoad.empty()) {
-        attribute("on_load", "[{'" + mod.onLoad + "', 0}]");
-    }
     if (auto slots = mod.servingSlots.find(mod.name); slots != mod.servingSlots.end()) {
         std::string value = "[";
         bool firstType = true;

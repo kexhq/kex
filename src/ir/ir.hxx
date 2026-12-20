@@ -527,11 +527,6 @@ struct Module {
     // populated during lowering and needed by subsequent user-program
     // lowerings so they can validate Construct tags against prelude types.
     std::unordered_map<std::string, std::vector<std::string>> typeVariantTags;
-    // The function run when the BEAM loads this module (`-on_load`), or
-    // empty. It registers the record layouts this build knows, so a module
-    // loaded by a hot reload — or onto a node that never ran this program's
-    // `main` — can still update and display its records.
-    std::string onLoad;
     // `serving` slots by the BEAM module that implements them, then by state
     // type name. Each module publishes its own entry as the
     // `kex_serving_slots` attribute, which the serving runtime reads from

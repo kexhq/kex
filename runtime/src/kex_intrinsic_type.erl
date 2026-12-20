@@ -106,13 +106,13 @@ type_of(_) -> named(<<"Any">>).
 %% A user's own atoms start lower case, so an upper-case one is a type
 %% token, a constructor, or an empty record.
 type_token(Name) ->
-    case layout_entry(persistent_term:get(kex_record_layouts, #{}), Name) of
+    case layout_entry(kex_record_layouts, Name) of
         {Key, _} -> named(atom_to_binary(Key, utf8));
         none ->
-            case layout_entry(persistent_term:get(kex_adt_layouts, #{}), Name) of
+            case layout_entry(kex_adt_layouts, Name) of
                 {Key, _} -> named(atom_to_binary(Key, utf8));
                 none ->
-                    case layout_entry(persistent_term:get(kex_distinct_types, #{}), Name) of
+                    case layout_entry(kex_distinct_types, Name) of
                         {_, Backing} -> Backing;
                         none -> named(<<"Atom">>)
                     end
@@ -145,23 +145,18 @@ element_type([H | T]) ->
 %% with the declared types as `Type` records. Only the compiler knows these;
 %% they are what `Type.fields` and `Type.constructors` answer with.
 register_layouts(Records, Adts) ->
-    persistent_term:put(kex_record_layouts,
-                        maps:merge(persistent_term:get(kex_record_layouts, #{}), Records)),
-    persistent_term:put(kex_adt_layouts,
-                        maps:merge(persistent_term:get(kex_adt_layouts, #{}), Adts)),
-    ok.
+    kex_io:register_entries(kex_record_layouts, Records),
+    kex_io:register_entries(kex_adt_layouts, Adts).
 
 %% register_distinct/1 — called when a module loads, with what each distinct
 %% type is erased to (#{Name => Type}). A distinct type has no value of its
 %% own at run time, so whatever names one there means its backing type.
 register_distinct(Backings) ->
-    persistent_term:put(kex_distinct_types,
-                        maps:merge(persistent_term:get(kex_distinct_types, #{}), Backings)),
-    ok.
+    kex_io:register_entries(kex_distinct_types, Backings).
 
 %% The backing type of the distinct type named Name, or `none`.
 distinct_backing(Name) when is_atom(Name) ->
-    case layout_entry(persistent_term:get(kex_distinct_types, #{}), atom_to_binary(Name, utf8)) of
+    case layout_entry(kex_distinct_types, atom_to_binary(Name, utf8)) of
         {_, Backing} -> Backing;
         none -> none
     end;
@@ -170,40 +165,40 @@ distinct_backing(_) -> none.
 'fieldLayoutsOf'(Name) ->
     [{FieldName, Type, Optional, HasDefault}
      || {FieldName, Type, Optional, HasDefault, _Default}
-            <- field_layouts(layout(persistent_term:get(kex_record_layouts, #{}), Name))].
+            <- field_layouts(layout(kex_record_layouts, Name))].
 
 'constructorLayoutsOf'(Name) ->
-    layout(persistent_term:get(kex_adt_layouts, #{}), Name).
+    layout(kex_adt_layouts, Name).
 
 %% A type's layout by the name `Type.of` reports. A type declared inside a
 %% module is registered under one spelling ('Kex.Version') while a value may
 %% report the other ("Version"): a qualified name also matches its bare last
 %% segment, and a bare name the one qualified entry ending in it.
-layout(Layouts, Name) ->
-    case layout_entry(Layouts, Name) of
+layout(Table, Name) ->
+    case layout_entry(Table, Name) of
         {_Key, Found} -> Found;
         none -> []
     end.
 
 %% layout/2 with the key it was found under: the record tag, or the sum
 %% type's own name.
-layout_entry(Layouts, Name) ->
+layout_entry(Table, Name) ->
     Key = binary_to_atom(Name, utf8),
-    case maps:find(Key, Layouts) of
-        {ok, Found} -> {Key, Found};
-        error ->
+    case kex_io:lookup(Table, Key) of
+        undefined ->
             Bare = lists:last(binary:split(Name, <<".">>, [global])),
             BareKey = binary_to_atom(Bare, utf8),
-            case maps:find(BareKey, Layouts) of
-                {ok, Found} when Bare =/= Name -> {BareKey, Found};
+            case kex_io:lookup(Table, BareKey) of
+                Found when Found =/= undefined, Bare =/= Name -> {BareKey, Found};
                 _ ->
                     Suffix = <<".", Name/binary>>,
-                    case [{K, V} || {K, V} <- maps:to_list(Layouts),
+                    case [{K, V} || {K, V} <- kex_io:entries(Table),
                                     ends_with(atom_to_binary(K, utf8), Suffix)] of
                         [Only] -> Only;
                         _ -> none
                     end
-            end
+            end;
+        Found -> {Key, Found}
     end.
 
 %% A layout registered before defaults were published has four elements.
@@ -219,7 +214,7 @@ field_layouts(Fields) ->
 %% a missing required field, an unknown key and a value of the wrong type are
 %% each an error naming the field.
 'construct'(Name, Values) when is_map(Values) ->
-    case layout_entry(persistent_term:get(kex_record_layouts, #{}), Name) of
+    case layout_entry(kex_record_layouts, Name) of
         none -> {'Error', <<"not a record type: ", Name/binary>>};
         {Tag, Layout} ->
             Fields = field_layouts(Layout),
@@ -282,7 +277,7 @@ field_mismatch(Field, Name, Type, Value) ->
 %% constructVariant/3 — the constructor Ctor of the sum type named Name,
 %% applied to Args (kexhq/kex#509). Variant tags are bare at run time.
 'constructVariant'(Name, Ctor, Args) when is_list(Args) ->
-    case layout_entry(persistent_term:get(kex_adt_layouts, #{}), Name) of
+    case layout_entry(kex_adt_layouts, Name) of
         none -> {'Error', <<"not a sum type: ", Name/binary>>};
         {_Owner, Variants} ->
             case lists:keyfind(Ctor, 1, Variants) of
@@ -337,8 +332,8 @@ checkable(Name) ->
     lists:member(Name, [<<"String">>, <<"Integer">>, <<"Float">>, <<"Bool">>,
                         <<"Char">>, <<"List">>, <<"Map">>, <<"Range">>,
                         <<"Result">>, <<"Tuple">>, <<"Function">>]) orelse
-        layout(persistent_term:get(kex_record_layouts, #{}), Name) =/= [] orelse
-        layout(persistent_term:get(kex_adt_layouts, #{}), Name) =/= [].
+        layout(kex_record_layouts, Name) =/= [] orelse
+        layout(kex_adt_layouts, Name) =/= [].
 
 type_name({'Type', Name, [], _}) -> Name;
 type_name({'Type', Name, Args, _}) ->
@@ -354,7 +349,7 @@ ends_with(Binary, Suffix) ->
     Size >= 0 andalso binary:part(Binary, Size, byte_size(Suffix)) =:= Suffix.
 
 record_fields(Tag) when is_atom(Tag) ->
-    maps:get(Tag, persistent_term:get(kex_display_records, #{}), undefined);
+    kex_io:lookup(kex_display_records, Tag);
 record_fields(_) -> undefined.
 
 variant_metadata(Tag, Arity) -> kex_io:variant_metadata(Tag, Arity).

@@ -16,7 +16,8 @@ load(Path) ->
                     %% version before it has to go for the load to succeed.
                     _ = code:soft_purge(Module),
                     case code:load_binary(Module, unicode:characters_to_list(File), Bin) of
-                        {module, Module} -> {'Ok', Module};
+                        %% A replaced module's entries may have changed.
+                        {module, Module} -> kex_io:register_module(Module), {'Ok', Module};
                         {error, Reason} -> failure("cannot load ~ts: ~p", [File, Reason])
                     end;
                 {error, beam_lib, Reason} ->

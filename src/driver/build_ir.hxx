@@ -366,10 +366,10 @@ struct LowerPass : pass::PassInfoMixin<LowerPass> {
     auto run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
-struct LoadOrderPass : pass::PassInfoMixin<LoadOrderPass> {
-    static constexpr std::string_view kName = "load-order";
+struct RegistryForwardsPass : pass::PassInfoMixin<RegistryForwardsPass> {
+    static constexpr std::string_view kName = "registry-forwards";
     static constexpr std::string_view kDescription =
-        "load the file module first, where it registers record layouts";
+        "let each companion answer with its file module's registry";
     auto run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
