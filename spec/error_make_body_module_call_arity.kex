@@ -1,0 +1,26 @@
+# kex: check-only
+# Inside a `make` block, a call whose first argument is a Bool or an Integer
+# was taken for one of the block's own functions, whose tables may still be
+# filling, and its argument count went unchecked: `IO.printLine(true, 0)` in
+# a slot printed `true0` on the walker and was an undefined function on BEAM
+# (found by `make fuzz-metamorphic`). Only the block's own type is lenient,
+# and a module's function, called through its path, is never one of its own.
+record Probe do
+  count : Integer = 0
+end
+
+make Probe do
+  foul shout -> Integer do
+    IO.printLine(true, 0)
+    1
+  end
+end
+
+make Integer do
+  let root -> Float = Math.sqrt(this, 0)
+end
+
+main do
+  IO.printLine(Probe {}.shout)
+  IO.printLine(4.root)
+end
