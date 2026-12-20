@@ -2581,6 +2581,57 @@ int main() {
             assertTrue(!contains(core, "'kex_intrinsic_kex':'show'"), core);
         });
 
+        it("applies a block it can see in place of a closure call", []() {
+            // `f(n)`, `f` bound to a block: the block's body with `x` bound to
+            // `n`, and no closure made at all.
+            const auto core = simplifiedWithPrelude(
+                "let twice(n: Integer) -> Integer do\n"
+                "  let f = { |x| x * 2 }\n"
+                "  f(n) + f(n + 1)\n"
+                "end\n",
+                "simplify_applied_block");
+            const auto body = bodyOf(core, "twice", 1);
+            assertTrue(occurrences(body, "fun (") == 1, body); // twice's own
+            assertTrue(!contains(body, "apply "), body);
+            assertTrue(occurrences(body, "call 'erlang':'*'(") >= 2, body);
+        });
+
+        it("copies a function for each block when one caller passes two", []() {
+            // `twice` passes `rows` a different block each call: each call
+            // goes to its own copy, though `rows` hands its block on to a
+            // copy of its own made first.
+            const auto core = simplifiedWithPrelude(
+                "let rows(u: [Float], matrix: Integer -> Integer -> Float) -> [Float] do\n"
+                "  (0..u.count - 1).map do |i|\n"
+                "    let (_, total) = u.reduce((0, 0.0)) { |(j, sum), x| (j + 1, sum + matrix(i, "
+                "j) * x) }\n"
+                "    total\n"
+                "  end\n"
+                "end\n"
+                "let twice(u: [Float]) -> [Float] do\n"
+                "  let product = rows(u) { |i, j| 1.0 / (i + j + 1) }\n"
+                "  rows(product) { |i, j| 1.0 / (i * j + 1) }\n"
+                "end\n",
+                "specialize_two_blocks", true);
+            const auto body = bodyOf(core, "twice", 1);
+            assertTrue(!contains(body, "apply 'rows'/2"), body);
+            assertTrue(occurrences(body, "apply 'rows__block") == 2, body);
+        });
+
+        it("leaves a block that returns early a closure call", []() {
+            // A `return` in the block leaves the function the block is
+            // written in, which the emitter catches per function: written in
+            // place, it would leave `first` instead.
+            const auto core = simplifiedWithPrelude(
+                "let first(xs: [Integer]) -> Integer do\n"
+                "  let f = { |x| return x if x > 1; 0 }\n"
+                "  f(1) + xs.count\n"
+                "end\n",
+                "simplify_block_returns");
+            const auto body = bodyOf(core, "first", 1);
+            assertTrue(contains(body, "apply "), body);
+        });
+
         it("puts a String into an interpolation as it is", []() {
             // A String's showValue is itself: its UTF-8 was checked where it
             // was read, and Showable's default checked it again.

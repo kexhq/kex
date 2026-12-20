@@ -926,6 +926,10 @@ private:
         int aliasOf = 0; // the binding id `alias` (a variable) named
         // The record built under this name.
         const Construct* shape = nullptr;
+        // The block bound to this name, and the variables it reads from
+        // around it, each with the binding it read (appliedBlock).
+        const Lambda* block = nullptr;
+        std::vector<std::pair<std::string, int>> blockReads;
         std::vector<std::pair<std::string, int>> shapeReads; // its variables' bindings
         // What the checker proved this is: its kind, or the record it is,
         // its fields unknown (Proven).
@@ -1155,6 +1159,9 @@ private:
         } else if (auto* v = std::get_if<Var>(&let.value->node); v && v->name != let.name) {
             b.alias = exprOf(*v);
             b.aliasOf = valueId;
+        } else if (const auto* block = std::get_if<Lambda>(&let.value->node)) {
+            b.block = block;
+            b.blockReads = freeReads(*block);
         } else if (auto* c = std::get_if<Construct>(&let.value->node)) {
             if (c->args.empty()) {
                 b.alias = lit(LitKind::Atom, c->tag);
@@ -1299,11 +1306,92 @@ private:
         }
     }
 
-    auto visit(ExprPtr&, CallIndirect& call) -> void {
-        simplify(call.callee);
+    auto visit(ExprPtr& e, CallIndirect& call) -> void {
         for (auto& a : call.args) {
             simplify(a);
         }
+        if (auto applied = appliedBlock(call)) {
+            replaceWith(e, std::move(applied));
+            simplify(e);
+            return;
+        }
+        simplify(call.callee);
+    }
+
+    // The variables `block` reads from around it, each with the binding it
+    // reads now.
+    auto freeReads(const Lambda& block) -> std::vector<std::pair<std::string, int>> {
+        std::set<std::string> free;
+        collectFree(*block.body, {block.params.begin(), block.params.end()}, free);
+        std::vector<std::pair<std::string, int>> reads;
+        for (const auto& name : free) {
+            reads.emplace_back(name, idOf(name));
+        }
+        return reads;
+    }
+
+    // A fault from a library call in `e` that names no place of its own (the
+    // call `~Math.sqrt` makes) names `site`, the application it is written
+    // in place of. One the program wrote keeps its own, and so does a call
+    // of the program's own functions, as with a forwarded call.
+    static auto placeUnplaced(Expr& e, const std::string& site) -> void {
+        if (auto* c = std::get_if<Call>(&e.node); c && !c->module.empty() && c->faultSite.empty()) {
+            c->faultSite = site;
+        }
+        forEachChild(e, [&](ExprPtr& c) {
+            if (c) {
+                placeUnplaced(*c, site);
+            }
+        });
+    }
+
+    // `f(a)`, where `f` is a block the pass can see (`{ |x| x * 2 }`, or a
+    // name bound to one whose variables still mean what they did): the
+    // block's body, its parameters bound to the arguments, in place of a
+    // closure made and called. Only for as many arguments as it takes (other
+    // counts apply it partly, at run time), a body that leaves by no early
+    // `return` (which would leave this function instead), and one small
+    // enough to copy.
+    auto appliedBlock(const CallIndirect& call) -> ExprPtr {
+        const Lambda* block = std::get_if<Lambda>(&call.callee->node);
+        if (const auto* v = std::get_if<Var>(&call.callee->node)) {
+            const auto* b = current(v->name);
+            if (b && b->aliasOf) {
+                const auto* target = std::get_if<Var>(&b->alias->node);
+                b = target && idOf(target->name) == b->aliasOf ? current(target->name) : nullptr;
+            }
+            if (!b || !b->block) {
+                return nullptr;
+            }
+            for (const auto& [name, id] : b->blockReads) {
+                if (idOf(name) != id) {
+                    return nullptr;
+                }
+            }
+            block = b->block;
+        }
+        if (!block || block->params.size() != call.args.size() || returnsEarly(*block->body) ||
+            sizeOf(*block->body) > kMaxInlinedSize) {
+            return nullptr;
+        }
+        // Each name the copy binds is new; those it reads from around it
+        // stay.
+        const auto suffix = "@a" + std::to_string(++m_copies);
+        std::set<std::string> free;
+        collectFree(*block->body, {block->params.begin(), block->params.end()}, free);
+        const Rename rename = [&](const std::string& n) {
+            return free.contains(n) ? n : n + suffix;
+        };
+        auto out = cloneExpr(*block->body, rename);
+        if (!call.faultSite.empty()) {
+            placeUnplaced(*out, call.faultSite);
+        }
+        for (std::size_t i = block->params.size(); i-- > 0;) {
+            out = exprOf(
+                Let{rename(block->params[i]), cloneExpr(*call.args[i]), std::move(out),
+                    i < block->proven.size() ? block->proven[i] : Proven{}});
+        }
+        return out;
     }
 
     auto visit(ExprPtr&, Construct& c) -> void {

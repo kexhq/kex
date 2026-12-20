@@ -4,6 +4,7 @@
 #include "../walk.hxx"
 
 #include <algorithm>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <map>
@@ -834,6 +835,7 @@ private:
             out.body = std::move(body);
             copy.clauses.push_back(std::move(out));
         }
+        m_copyIndex[{copy.name, copy.arity}] = m_copies.size();
         m_copies.push_back(std::move(copy));
         return std::make_pair(name, arity);
     }
@@ -1057,7 +1059,10 @@ private:
     std::set<std::string> m_names;
     std::map<std::tuple<const FunDef*, std::size_t, const Lambda*>, std::pair<std::string, int>>
         m_made;
-    std::vector<FunDef> m_copies;
+    // The copies made, which a later copy may hand a block on to: a deque, so
+    // a reference to one outlives the next one added.
+    std::deque<FunDef> m_copies;
+    std::map<std::pair<std::string, int>, std::size_t> m_copyIndex;
     int m_counter = 0;
     int m_inlined = 0;
     // A call's callee: another module's through the standard library's
@@ -1068,6 +1073,12 @@ private:
         }
         if (!home.empty()) {
             return foreignCallee(home, call.name, call.arity);
+        }
+        // A copy this pass made: the walk sends a function's own calls to
+        // copies before a caller copies that function in turn.
+        if (const auto copy = m_copyIndex.find({call.name, call.arity});
+            copy != m_copyIndex.end()) {
+            return &m_copies[copy->second];
         }
         const auto local = m_index.find({call.name, call.arity});
         if (local == m_index.end() || local->second == kAmbiguous) {
