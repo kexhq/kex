@@ -1,0 +1,8 @@
+spec/error_clauses_list_shapes.kex:6:1: [KEXET-0582]: Error, non-exhaustive clauses of `size`: no clause takes size([_, _ | _])
+  |
+6 | let size([]) = 0
+  | ^^^^^^^^^^^^^^^^
+spec/error_clauses_list_shapes.kex:9:1: [KEXET-0582]: Error, non-exhaustive clauses of `word`: no clause takes word(_)
+  |
+9 | let word(0) = "zero"
+  | ^^^^^^^^^^^^^^^^^^^^

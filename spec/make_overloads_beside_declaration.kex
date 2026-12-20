@@ -1,0 +1,25 @@
+# A `:>` declaration is the contract for its own arity only. Box's
+# `piece :> String -> String` kept the two-argument `let piece` overloads from
+# registering, so `box.piece("-", 3)` was refused as one argument too many,
+# and the prelude's `this.split(pattern, 2)` beside `split :> String -> [String]`
+# was left to the value at run time.
+record Box do
+  text : String
+end
+
+make Box do
+  piece :> String -> String
+  let piece(sep) = "${@text}${sep}"
+  let piece(sep: String, limit: Integer) -> String = "${@text}${sep}limit ${limit}"
+  let piece(sep: String, keep: Bool) -> String = "${@text}${sep}keep ${keep}"
+
+  let both(sep: String) -> String = "${this.piece(sep, 2)} / ${this.piece(sep, true)}"
+end
+
+main do
+  let box = Box { text: "a" }
+  IO.printLine(box.piece("-"))
+  IO.printLine(box.piece("-", 3))
+  IO.printLine(box.piece("-", false))
+  IO.printLine(box.both("+"))
+end

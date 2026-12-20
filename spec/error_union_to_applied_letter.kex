@@ -1,0 +1,13 @@
+# kex: check-only
+# A type constructor a caller picks is one constructor for the whole call:
+# `M` cannot be Optional for one member of the union and List for the other,
+# since the body has one `M.wrap` to call. The call was accepted and failed
+# at run time with `undefined function: M.wrap` (found by
+# `make fuzz-metamorphic`).
+let rightIdentity(M is Monad => m: M<Integer>) -> Bool = m.into(~M.wrap) == m
+
+main do
+  let mixed : Integer? | [Integer] = Just(1)
+  IO.printLine(rightIdentity(mixed))
+  IO.printLine(rightIdentity([1]))
+end

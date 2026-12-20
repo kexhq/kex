@@ -819,6 +819,21 @@ private:
         -> bool;
     auto checkPatternMatrix(const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc)
         -> void;
+    // One row of a pattern matrix: a pattern for each column (null takes
+    // everything) and whether a guard narrows the row.
+    struct CoverageRow {
+        std::vector<const ast::Pattern*> patterns;
+        bool guarded;
+    };
+    // The values no row takes, each shown as its columns joined by ", ", when
+    // the columns hold `subjects`: a match's one, or a function's arguments.
+    // Empty when every value is taken, or a pattern is past what it can judge.
+    auto uncoveredCases(const std::vector<CoverageRow>& arms, const std::vector<TypePtr>& subjects)
+        -> std::vector<std::string>;
+    // The type the literals of a column of clause patterns take, when they
+    // are all it has to go on.
+    auto literalColumnType(const std::vector<CoverageRow>& arms, std::size_t column) const
+        -> std::optional<TypePtr>;
     // One arm of a coverage question: its pattern (null takes everything),
     // whether a guard narrows it, and whether a pattern other than a
     // constructor leaves the question open rather than being skipped.
@@ -1142,7 +1157,8 @@ private:
     // user type with its own `send` (a WebSocket `Connection`, say) goes
     // through ordinary overload resolution instead (kexhq/kex#398).
     // Whether `name` has an EXPLICIT `:>` contract for a receiver matching
-    // `receiverType` (see m_annotatedReceiverKeys). m_annotatedMethods only
+    // `receiverType`, taking `arity` arguments past it (see
+    // m_annotatedReceiverKeys). m_annotatedMethods only
     // tracks NAMES, so an unrelated type's `:>` contract (Char's
     // `string :> String`) must not stop a different type's own plain `let`
     // method of the same name (Input's `string(expected: String)`) from
@@ -1152,12 +1168,16 @@ private:
     // (a type may overload one name several times, e.g. Date's `+(Duration)`
     // and `+(Period)`), so checking "any signature already there" would make
     // the first overload block every sibling one from ever registering.
-    auto
-    hasAnnotatedSignatureForReceiver(const std::string& name, const TypePtr& receiverType) const
-        -> bool;
-    // A receiver type as m_annotatedReceiverKeys files it: `Set<A>` by its
-    // head, since each pass spells its variables apart; `[Integer]` whole.
-    auto annotatedReceiverKey(const TypePtr& receiverType) const -> std::string;
+    auto hasAnnotatedSignatureForReceiver(
+        const std::string& name, const TypePtr& receiverType, std::size_t arity) const -> bool;
+    // Files `signature`, a `:>` contract for `name` on `receiverType`, under
+    // each arity it takes.
+    auto noteAnnotatedReceiver(
+        const std::string& name, const TypePtr& receiverType, const Signature& signature) -> void;
+    // A receiver type and an arity as m_annotatedReceiverKeys files them:
+    // `Set<A>` by its head, since each pass spells its variables apart;
+    // `[Integer]` whole.
+    auto annotatedReceiverKey(const TypePtr& receiverType, std::size_t arity) const -> std::string;
     auto resolveTypeQuery(const ast::TypeQuery& query) -> TypePtr;
     auto namedFunctionSignature(const ast::Expr& expr) -> const Signature*;
     // Why `written.method(...)` names nothing callable, if it does not: an
@@ -1704,6 +1724,11 @@ private:
         std::vector<std::string> missing;
     };
     std::vector<ClauseCoverageGap> m_clauseCoverageGaps;
+    // The definitions noteClauseCoverage judged, with the types checking
+    // their first clause gave each parameter: what the clauses together must
+    // take, asked once every type is known.
+    std::vector<std::pair<ClauseCoverageKey, const ast::FunctionDef*>> m_clauseCoverageDefs;
+    std::unordered_map<const ast::FunctionDef*, std::vector<TypePtr>> m_clauseParamTypes;
     std::map<ClauseCoverageKey, std::set<ClauseCoverageSite>> m_clauseCoverageSites;
     std::unordered_map<std::string, std::string> m_adtOfConstructor;
     // The program's own top-level types whose names a prelude type also has,
@@ -1784,9 +1809,9 @@ private:
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.
     std::unordered_set<std::string> m_annotatedMethods;
-    // Same idea, scoped by RECEIVER as well as name: method name -> the set
-    // of receiver types (as typeToString) that have their OWN explicit `:>`
-    // contract. m_annotatedMethods alone cannot answer "does THIS type's
+    // Same idea, scoped by RECEIVER and arity as well as name: method name ->
+    // the receiver types (as typeToString) and arities that have their OWN
+    // explicit `:>` contract, as `String/1`. m_annotatedMethods alone cannot answer "does THIS type's
     // method have a contract" — only "does ANY type's method by this name"
     // — which let one type's annotation (Char's `string :> String`) block a
     // same-named plain `let` method on an unrelated type (Input's
