@@ -103,7 +103,8 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
-    "simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,"
+    "simplify,specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
+    "points,"
     "verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.

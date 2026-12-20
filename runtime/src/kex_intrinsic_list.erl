@@ -150,11 +150,20 @@ length(L) -> erlang:length(L).
 %% binary). Tagged Chars normalize to their codepoints; binaries and nested
 %% lists are chardata already. The old prelude form was non-tail recursive
 %% (`x + sep + xs.join(sep)`).
-join(L) ->
-    iolist_to_binary([kex_io:to_string_bin(E) || E <- as_list(L)]).
-join(L, Sep) ->
-    Text = [kex_io:to_string_bin(E) || E <- as_list(L)],
-    iolist_to_binary(lists:join(kex_io:to_string_bin(Sep), Text)).
+%% One walk builds the text with its separators: a String goes in as it is,
+%% without a call to convert it, and `lists:join/2` no longer walks the
+%% converted list again.
+join(L) -> iolist_to_binary(joined(as_list(L), [])).
+join(L, Sep) -> iolist_to_binary(joined(as_list(L), kex_io:to_string_bin(Sep))).
+
+joined([], _Sep) -> [];
+joined([E | Rest], Sep) -> [join_text(E) | joined_rest(Rest, Sep)].
+
+joined_rest([], _Sep) -> [];
+joined_rest([E | Rest], Sep) -> [Sep, join_text(E) | joined_rest(Rest, Sep)].
+
+join_text(E) when is_binary(E) -> E;
+join_text(E) -> kex_io:to_string_bin(E).
 
 %% list_at/2 — `list[i]`, `list.at(i)`, `list.get(i)`: the element wrapped in
 %% Just, or None when the index is out of range — the same shape Map.get's
