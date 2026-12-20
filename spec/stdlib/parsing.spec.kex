@@ -210,6 +210,21 @@ describe("Parsing.string") do
       Error(_) => assert(true)
     end
   end
+
+  it("counts a literal's characters and bytes apart") do
+    match Input { input: "→é", pos: 1 }.advance.string("é") do
+      Ok(_) => assert(false)
+      Error(_) => assert(true)
+    end
+    match Input { input: "日本語!" }.string("日本") do
+      Ok((_, rest)) => do
+        assert(rest.pos == 2)
+        assert(rest.peek == Just('語'))
+        assert(rest.remaining == "語!")
+      end
+      Error(_) => assert(false)
+    end
+  end
 end
 
 describe("Parsing.takeWhile") do
