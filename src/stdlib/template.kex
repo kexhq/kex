@@ -284,28 +284,20 @@ end
 #   Template.renderParsed(Template.scan("<% if x %>y<% end %>").try, {})
 #   # => Error(UnsupportedControl("if x"))
 let renderParsed(parsed: Parsed, context: {String: String}) -> Result<String, TemplateError> do
-  var out = ""
-  var i = 0
+  # Newest first, joined once: adding to the text so far copied all of it.
+  var pieces: [String] = []
+  var nodes = parsed.nodes
   loop do
-    break if i >= parsed.nodes.count
-    match parsed.nodes.at(i).or(Text("")) do
-      Text(text) => out = "${out}${text}"
-      Interpolate(name) => do
-        let value = context.get(name.trim)
-        return Error(UndefinedVariable(name.trim)) if value == None
-        out = "${out}${escapeHtml(value.or(""))}"
+    match nodes do
+      [] => break
+      [node | rest] => do
+        pieces = [renderNode(node, context).try | pieces]
+        nodes = rest
       end
-      InterpolateRaw(name) => do
-        let value = context.get(name.trim)
-        return Error(UndefinedVariable(name.trim)) if value == None
-        out = "${out}${value.or("")}"
-      end
-      Comment(_) => ()
-      Control(body) => return Error(UnsupportedControl(body))
     end
-    i = i + 1
   end
-  Ok(out)
+
+  Ok(pieces.reverse.join(""))
 end
 
 # Scans +source+ and fills it with the values in +context+, as
@@ -368,6 +360,33 @@ let html(source: String) -> Any = Kex.Intrinsic.Template.html(source)
 let text(source: String) -> Any = Kex.Intrinsic.Template.text(source)
 
 private do
+  # The text between two cursors over the same input, cut by their byte
+  # offsets: listing the input's characters to cut it walked all of it.
+  let textBetween(from: Input, to: Input) -> String do
+    let start = from.byteOffset
+
+    Kex.Intrinsic.String.byteSlice(to.input, start, to.byteOffset - start)
+  end
+
+  # What one node adds to the rendered text.
+  let renderNode(node: Node, context: {String: String}) -> Result<String, TemplateError> do
+    match node do
+      Text(text)           => Ok(text)
+      Interpolate(name)    => valueOf(name, context).map(~escapeHtml)
+      InterpolateRaw(name) => valueOf(name, context)
+      Comment(_)           => Ok("")
+      Control(body)        => Error(UnsupportedControl(body))
+    end
+  end
+
+  let valueOf(name: String, context: {String: String}) -> Result<String, TemplateError> do
+    let key = name.trim
+    match context.get(key) do
+      Just(value) => Ok(value)
+      None        => Error(UndefinedVariable(key))
+    end
+  end
+
   # True when `cursor` sits at the very start of the input and that line is
   # exactly `---`: the only place a frontmatter block may open.
   # Hand-rolled peek chain rather than `Input#string("---")`: `string`'s name
@@ -404,19 +423,12 @@ private do
   # O(N). One slice is O(N) total regardless of how many lines are scanned.
   let scanLine(cursor: Input) -> (String, Input) do
     var cur = cursor
-    let start = cur.pos
     loop do
       break if cur.peek == None
       break if cur.peek == Just('\n')
       cur.advance!
     end
-    (cur.input.chars.drop(start).take(cur.pos - start).join(""), cur)
-  end
-
-  # A line's text with any trailing `\r` dropped, for a source that mixes
-  # `\r\n` and `\n` line endings.
-  let stripTrailingCR(text: String) -> String do
-    text.endsWith?("\r") then text.take(text.count - 1) else text
+    (textBetween(cursor, cur), cur)
   end
 
   # Strips one layer of matching `"..."` or `'...'` quotes, if present.
@@ -518,7 +530,7 @@ private do
     loop do
       return Error(UnterminatedFrontmatter) if cur.peek == None
       let (rawLine, afterLine) = scanLine(cur)
-      let line = stripTrailingCR(rawLine).trim
+      let line = rawLine.removeSuffix("\r").trim
       cur = skipOneNewline(afterLine)
       return Ok((tags, cur)) if line == "---"
       if !line.empty?
@@ -550,35 +562,38 @@ private do
   let scanText(cursor: Input) -> (String, Input) do
     var cur = cursor
     var pieces: [String] = []
-    var runStart = cur.pos
+    var runStart = cur
     loop do
       break if cur.peek == None
       break if atTagOpen?(cur)
       if cur.peek == Just('<') && cur.peekAt(1) == Just('%') && cur.peekAt(2) == Just('%')
-        pieces.push!(cur.input.chars.drop(runStart).take(cur.pos - runStart).join(""))
+        pieces.push!(textBetween(runStart, cur))
         pieces.push!("<%")
         cur.advanceBy!(3)
-        runStart = cur.pos
+        runStart = cur
       else
         cur.advance!
         ()
       end
     end
-    pieces.push!(cur.input.chars.drop(runStart).take(cur.pos - runStart).join(""))
+    pieces.push!(textBetween(runStart, cur))
     (pieces.join(""), cur)
   end
 
   # Strips trailing spaces and tabs (not newlines): the indentation a `<%-`
   # opener asks to have removed from the text before it.
+  # A space or a tab is one byte, and no byte of a longer character is
+  # either, so the text is cut by bytes.
   let trimTrailingIndent(text: String) -> String do
-    var chars = text.chars
+    var size = text.byteSize
     loop do
-      break if chars.empty?
-      let Just(last) = chars.last
-      break if last != ' ' && last != '\t'
-      chars = chars.take(chars.count - 1)
+      break if size == 0
+      let last = Kex.Intrinsic.String.byteSlice(text, size - 1, 1)
+      break if last != " " && last != "\t"
+      size = size - 1
     end
-    chars.join("")
+
+    Kex.Intrinsic.String.byteSlice(text, 0, size)
   end
 
   # A tag that emits nothing of its own. Only these can have their whole
@@ -633,17 +648,17 @@ private do
     skipOneNewline(cur)
   end
 
-  # `<%=`, `<%==`, `<%#`, or plain `<%`, which kind of region this is, and
-  # the cursor past the marker.
-  let classifyTag(cursor: Input) -> (String, Input) do
+  # `<%=`, `<%==`, `<%#`, or plain `<%`, the node a body of that kind
+  # makes, and the cursor past the marker.
+  let classifyTag(cursor: Input) -> (String -> Node, Input) do
     if cursor.peek == Just('=') && cursor.peekAt(1) == Just('=')
-      ("raw", cursor.advanceBy(2))
+      ({ |body| InterpolateRaw(body) }, cursor.advanceBy(2))
     elif cursor.peek == Just('=')
-      ("interpolate", cursor.advance)
+      ({ |body| Interpolate(body) }, cursor.advance)
     elif cursor.peek == Just('#')
-      ("comment", cursor.advance)
+      ({ |body| Comment(body) }, cursor.advance)
     else
-      ("control", cursor)
+      ({ |body| Control(body) }, cursor)
     end
   end
 
@@ -658,22 +673,9 @@ private do
     var cur = cursor
     loop do
       return Error(UnterminatedTag(start)) if cur.peek == None
-      return Ok((cur.input.chars.drop(start).take(cur.pos - start).join(""), true, cur.advanceBy(3))) if cur.peek == Just('-') && cur.peekAt(1) == Just('%') && cur.peekAt(2) == Just('>')
-      return Ok((cur.input.chars.drop(start).take(cur.pos - start).join(""), false, cur.advanceBy(2))) if cur.peek == Just('%') && cur.peekAt(1) == Just('>')
+      return Ok((textBetween(cursor, cur), true, cur.advanceBy(3))) if cur.peek == Just('-') && cur.peekAt(1) == Just('%') && cur.peekAt(2) == Just('>')
+      return Ok((textBetween(cursor, cur), false, cur.advanceBy(2))) if cur.peek == Just('%') && cur.peekAt(1) == Just('>')
       cur.advance!
-    end
-  end
-
-  # The node a tag's kind and trimmed body settle into.
-  let tagNode(kind: String, body: String) -> Node do
-    if kind == "raw"
-      InterpolateRaw(body)
-    elif kind == "interpolate"
-      Interpolate(body)
-    elif kind == "comment"
-      Comment(body)
-    else
-      Control(body)
     end
   end
 
@@ -682,9 +684,9 @@ private do
     let opened = cursor.advanceBy(2)
     let leftTrim = opened.peek == Just('-')
     let afterTrim = leftTrim then opened.advance else opened
-    let (kind, afterKind) = classifyTag(afterTrim)
+    let (nodeOf, afterKind) = classifyTag(afterTrim)
     let (body, rightTrim, rest) = scanTagBody(afterKind).try
-    let scanned = TagScan { node: tagNode(kind, body.trim), leftTrim?: leftTrim, rightTrim?: rightTrim }
+    let scanned = TagScan { node: nodeOf(body.trim), leftTrim?: leftTrim, rightTrim?: rightTrim }
     Ok((scanned, rest))
   end
 
@@ -697,23 +699,24 @@ private do
   # tag with real content beside it on the line.
   let scanBody(cursor: Input) -> Result<([Node], Input), TemplateError> do
     var cur = cursor
+    # Newest first, reversed once at the end: appending copied the list.
     var nodes: [Node] = []
     var lineStart = true
     loop do
       let (text, afterText) = scanText(cur)
       if afterText.peek == None
         if !text.empty?
-          nodes.push!(Text(text))
+          nodes = [Text(text) | nodes]
         end
-        return Ok((nodes, afterText))
+        return Ok((nodes.reverse, afterText))
       end
       let (tag, afterTag) = scanTag(afterText).try
       let alone = silent?(tag.node) && atLineStart?(text, lineStart) && blankToLineEnd?(afterTag)
       let keptText = (tag.leftTrim? || alone) then trimTrailingIndent(text) else text
       if !keptText.empty?
-        nodes.push!(Text(keptText))
+        nodes = [Text(keptText) | nodes]
       end
-      nodes.push!(tag.node)
+      nodes = [tag.node | nodes]
       cur = if alone
         skipBlankLineRest(afterTag)
       elif tag.rightTrim?
