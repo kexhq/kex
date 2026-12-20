@@ -88,6 +88,17 @@ describe("Integer — times") do
     0.times { |_| called = true }
     assert(!called)
   end
+
+  it("times without a block is the range of indexes") do
+    assert(3.times.items == [0, 1, 2])
+    assert(3.times.map { |i| i * i } == [0, 1, 4])
+    assert(4.times.reduce(0) { |acc, i| acc + i } == 6)
+  end
+
+  it("times without a block is empty for 0 and below") do
+    assert(0.times.items == [])
+    assert((-2).times.items == [])
+  end
 end
 
 describe("Integer — to") do
