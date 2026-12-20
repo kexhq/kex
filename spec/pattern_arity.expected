@@ -6,7 +6,7 @@ spec/pattern_arity.kex:17:7: [KEXET-0116]: Error, `Pair` record takes 2 value(s)
    |
 17 |   let Pair(only) = Pair { a: 1, b: 2 }
    |       ^^^^^^^^^^
-spec/pattern_arity.kex:21:10: [KEXET-0116]: Error, `NumberFormat` record takes 1 value(s), but the pattern destructures 2
+spec/pattern_arity.kex:21:10: [KEXET-0116]: Error, `NumberFormat` record takes 2 value(s), but the pattern destructures 3
    |
-21 |   let Ok(NumberFormat(pattern, extra)) = NumberFormat.parse("#.00")
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+21 |   let Ok(NumberFormat(pattern, parsed, extra)) = NumberFormat.parse("#.00")
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

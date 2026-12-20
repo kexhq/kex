@@ -155,7 +155,7 @@ module Number do
   format : [String] -> [Any] -> NumberFormat
   let format(parts, values) do
     let rest = values.zip(parts.rest).map { |value, part| "${value}${part}" }
-    return NumberFormat { pattern: parts.first.or("") + rest.join("") }
+    return NumberFormat.prepare(parts.first.or("") + rest.join(""))
   end
 
   private do

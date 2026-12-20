@@ -209,7 +209,7 @@ make Rational do
   #   Rational.of(1, 8).to(String, Number.format`#.00`)      # => Just("0.13")
   #   Rational.of(-201, 2).to(String, Number.format`#,##0`)  # => Just("-101")
   let to(String, format: NumberFormat) -> String? do
-    match NumberFormat.layout(format.pattern) do
+    match NumberFormat.layoutOf(format) do
       Error(_) => return None
       Ok(layout) => return Just(NumberFormat.layOut(this.decimal(layout.mostDecimals), layout))
     end
