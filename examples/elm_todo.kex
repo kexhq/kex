@@ -1,0 +1,179 @@
+# The Elm architecture in Kex: a todo list in the terminal.
+#
+# An Elm program is pure pieces plus a runtime that owns every effect:
+#
+#   init          : the first Model
+#   update        : a Msg and the Model give the next Model (and a Cmd)
+#   view          : the Model gives a description of the screen
+#   subscriptions : turns outside events (here, a typed line) into a Msg
+#
+# The runtime below draws the view, reads a line, turns it into a Msg,
+# feeds it to `update` and goes round again. Only the runtime is `foul`.
+#
+# Try:  add buy milk / add write kex / toggle 1 / show done / remove 2 / quit
+main do
+  run(Program {
+    init:          Model {},
+    update:        ~updateTodos,
+    view:          ~viewTodos,
+    subscriptions: ~readMsg
+  })
+end
+
+# --- The runtime ------------------------------------------------------------
+
+# What `update` asks the runtime to do once the model is stored.
+type Cmd = NoCmd | Quit
+
+# What a view describes; the runtime alone turns it into text.
+type Node = Text(String)
+          | Styled(String, Node)
+          | Column([Node])
+          | Row([Node])
+
+# A whole program: the four functions the runtime needs.
+record Program<M, G> do
+  init          : M
+  update        : G -> M -> (M, Cmd)
+  view          : M -> Node
+  subscriptions : String -> G?
+end
+
+# Runs `program` until its update answers `Quit` or the input ends.
+foul run(program: Program<M, G>) -> Void = step(program, program.init, "")
+
+foul step(program: Program<M, G>, model: M, notice: String) -> Void do
+  # Read into locals first: `program.update(...)` would be taken as the
+  # prelude's `update(program, ...)`.
+  let update        = program.update
+  let view          = program.view
+  let subscriptions = program.subscriptions
+
+  IO.print(Console.CLEAR)
+  IO.printLine(render(view(model)))
+  IO.printLine(Console.colorize(notice, Console.RED)) if !notice.empty?
+  IO.print("> ")
+
+  match IO.readLine do
+    Ok(Just(line)) => do
+      match subscriptions(line.trim) do
+        Just(msg) => do
+          let (nextModel, cmd) = update(msg, model)
+          match cmd do
+            NoCmd => step(program, nextModel, "")
+            Quit  => IO.printLine("bye")
+          end
+        end
+        None => step(program, model, "unknown command: ${line.trim}")
+      end
+    end
+    Ok(None) => IO.printLine("")
+    Error(e) => IO.printError("cannot read stdin: ${e}")
+  end
+end
+
+let render(node: Node) -> String do
+  match node do
+    Text(text)          => text
+    Styled(style, node) => Console.colorize(render(node), style)
+    Column(nodes)       => nodes.map(~render).join("\n")
+    Row(nodes)          => nodes.map(~render).join(" ")
+  end
+end
+
+# --- The program ------------------------------------------------------------
+
+type Visibility = All | Active | Done
+
+record Todo do
+  id    : Integer
+  title : String
+  done? : Bool = false
+end
+
+record Model do
+  todos      : [Todo]     = []
+  nextId     : Integer    = 1
+  visibility : Visibility = All
+end
+
+type Msg = Add(String)
+         | Toggle(Integer)
+         | Remove(Integer)
+         | ClearDone
+         | Show(Visibility)
+         | Leave
+
+# The keyboard subscription: one line of input is one message, or none.
+let readMsg(line: String) -> Msg? do
+  let words = line.split(" ")
+  let rest  = words.drop(1).join(" ").trim
+
+  match words.first.or("") do
+    "add"    => rest.empty? then None else Just(Add(rest))
+    "toggle" => rest.to(Integer).map { |id| Toggle(id) }
+    "remove" => rest.to(Integer).map { |id| Remove(id) }
+    "clear"  => Just(ClearDone)
+    "show"   => visibility(rest).map { |v| Show(v) }
+    "quit"   => Just(Leave)
+    _        => None
+  end
+end
+
+let visibility(word: String) -> Visibility? do
+  match word do
+    "all"    => Just(All)
+    "active" => Just(Active)
+    "done"   => Just(Done)
+    _        => None
+  end
+end
+
+let updateTodos(msg: Msg, model: Model) -> (Model, Cmd) do
+  match msg do
+    Add(title) => do
+      let todo = Todo { id: model.nextId, title }
+      (Model { ...model, todos: [...model.todos, todo], nextId: model.nextId + 1 }, NoCmd)
+    end
+    Toggle(id) => do
+      let todos = model.todos.map { |t| t.id == id then Todo { ...t, done?: !t.done? } else t }
+      (Model { ...model, todos }, NoCmd)
+    end
+    Remove(id) => (Model { ...model, todos: model.todos.filter { |t| t.id != id } }, NoCmd)
+    ClearDone  => (Model { ...model, todos: model.todos.filter { |t| !t.done? } }, NoCmd)
+    Show(v)    => (Model { ...model, visibility: v }, NoCmd)
+    Leave      => (model, Quit)
+  end
+end
+
+let viewTodos(model: Model) -> Node do
+  let shown = model.todos.filter { |t| visible?(t, model.visibility) }
+  let left  = model.todos.filter { |t| !t.done? }.count
+
+  Column([
+    Styled(Console.BOLD, Text("todos")),
+    shown.empty? then Styled(Console.DIM, Text("  nothing here")) else Column(shown.map(~viewTodo)),
+    Text(""),
+    Row([Text("${left} left ·"), viewFilters(model.visibility)]),
+    Styled(Console.DIM, Text("add <title> | toggle <id> | remove <id> | clear | show all|active|done | quit"))
+  ])
+end
+
+let viewTodo(todo: Todo) -> Node do
+  let box   = todo.done? then Styled(Console.GREEN, Text("[x]")) else Text("[ ]")
+  let title = todo.done? then Styled(Console.STRIKETHROUGH, Text(todo.title)) else Text(todo.title)
+  Row([Text("  ${todo.id}."), box, title])
+end
+
+let viewFilters(current: Visibility) -> Node do
+  let label = { |v, name| v == current then Styled(Console.REVERSE, Text(name)) else Text(name) }
+  Row([label(All, "all"), label(Active, "active"), label(Done, "done")])
+end
+
+let visible?(todo: Todo, visibility: Visibility) -> Bool do
+  match visibility do
+    All    => true
+    Active => !todo.done?
+    Done   => todo.done?
+  end
+end
