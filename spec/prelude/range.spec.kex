@@ -48,6 +48,26 @@ describe("Range — Enumerable via reduce") do
     assert((1..5).product == 120)
   end
 
+  it("sums a stepped, descending or empty range") do
+    assert((1..10).by(3).sum == 22)
+    assert((10..1).by(-3).sum == 22)
+    assert((-4..2).sum == -7)
+    assert((5..1).sum == 0)
+  end
+
+  it("finds the first match by its step, and none in an empty range") do
+    assert((1..10).by(3).find { |n| n > 4 } == Just(7))
+    assert((10..1).by(-3).find { |n| n < 5 } == Just(4))
+    assert((5..1).find { |n| n > 0 } == None)
+    assert(!((5..1).any? { |n| n > 0 }))
+    assert((5..1).all? { |n| n > 9 })
+    assert(('a'..'e').find { |c| c > 'b' } == Just('c'))
+  end
+
+  it("stops at the first match") do
+    assert((1..1000000000).any? { |n| n > 3 })
+  end
+
   it("membership is source-owned") do
     assert((1..5).contains?(3))
     assert(!((1..5).contains?(9)))

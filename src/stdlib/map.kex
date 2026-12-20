@@ -193,7 +193,7 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # @example How many settings are still at their default
   #   config.count { |k, v| v == defaults.get(k, v) }
   count :> (K -> V -> Bool) -> Integer
-  let count(pred) = this.matching(pred).count
+  let count(pred) = this.entries.count { |(k, v)| pred(k, v) }
 
   # Returns the map's keys as a sorted list.
   #
@@ -395,7 +395,7 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   #   { a: 1, b: 2 }.any? { |k, v| v > 1 }   # => true
   #   { a: 1, b: 2 }.any? { |k, v| v > 9 }   # => false
   any? :> (K -> V -> Bool) -> Bool
-  let any?(pred) = !this.matching(pred).empty?
+  let any?(pred) = this.entries.any? { |(k, v)| pred(k, v) }
 
   # Returns +true+ when every entry satisfies +pred+, and +true+ for the empty
   # map.
@@ -410,7 +410,7 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # @example Validating a form
   #   fields.all? { |name, value| !value.blank? }
   all? :> (K -> V -> Bool) -> Bool
-  let all?(pred) = this.matching(pred).count == this.count
+  let all?(pred) = this.entries.all? { |(k, v)| pred(k, v) }
 
   # Returns the first entry, in key order, that satisfies +pred+ as a
   # +(key, value)+ tuple, or +None+ when nothing matches.
@@ -425,7 +425,7 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # @example Locating a value without knowing its key
   #   users.find { |id, user| user.email == target }
   find :> (K -> V -> Bool) -> (K, V)?
-  let find(pred) = this.matching(pred).first
+  let find(pred) = this.entries.find { |(k, v)| pred(k, v) }
 
   # Returns +true+ when no entry satisfies +pred+.
   #
@@ -435,7 +435,7 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # @example
   #   { a: 1, b: 2 }.none? { |k, v| v > 5 }   # => true
   none? :> (K -> V -> Bool) -> Bool
-  let none?(pred) = this.matching(pred).empty?
+  let none?(pred) = !this.any?(pred)
 
   # Returns +true+ when exactly one entry satisfies +pred+.
   #
@@ -445,18 +445,8 @@ make Map<K, V>, implement: Enumerable<(K, V)>, Monoid do
   # @example
   #   { a: 1, b: 2 }.one? { |k, v| v > 1 }   # => true
   one? :> (K -> V -> Bool) -> Bool
-  let one?(pred) = this.matching(pred).count == 1
+  let one?(pred) = this.count(pred) == 1
 
-  private do
-    # The entries +pred+ holds for, as (key, value) pairs.
-    let matching(pred: K -> V -> Bool) -> [(K, V)] do
-      return this.entries.filter do |entry|
-        match entry do
-          (k, v) => pred(k, v)
-        end
-      end
-    end
-  end
 end
 
 make Map<K,V>, implement: Blankable do
@@ -470,7 +460,7 @@ make Map<K,V>, implement: Blankable do
   #   {}.blank?         # => true
   #   { a: 1 }.blank?   # => false
   blank? :> Bool
-  let blank? = this.entries.empty?
+  let blank? = this.empty?
 end
 
 module Map do
@@ -484,10 +474,5 @@ module Map do
   #   Map.from([("a", 1), ("b", 2)])   # => { "a": 1, "b": 2 }
   #   Map.from(m.entries) == m         # => true
   from : [(K, V)] -> Map<K, V>
-  let from(entries) do
-    entries.reduce({}) do |acc, entry|
-      let (key, value) = entry
-      acc.put(key, value)
-    end
-  end
+  let from(entries) = Kex.Intrinsic.Map.fromEntries(entries)
 end

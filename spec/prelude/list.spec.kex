@@ -407,6 +407,15 @@ describe("List slices and windows") do
   it("windows gives every overlapping run") do
     assert([1, 2, 3, 4].windows(2) == [[1, 2], [2, 3], [3, 4]])
     assert([1, 2].windows(3) == [])
+    assert([1, 2, 3].windows(1) == [[1], [2], [3]])
+    assert([1, 2, 3].windows(3) == [[1, 2, 3]])
+    assert([1, 2].windows(0) == [])
+  end
+
+  it("findIndex answers the first match's index") do
+    assert([1, 2, 3, 2].findIndex { |n| n == 2 } == Just(1))
+    assert([1].findIndex { |n| n == 3 } == None)
+    assert([].findIndex { |n| n == 3 } == None)
   end
 end
 

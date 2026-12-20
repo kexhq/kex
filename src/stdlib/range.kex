@@ -271,6 +271,28 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
   empty? :> Bool
   let empty? = !Kex.Intrinsic.Range.member(this, this.start)
 
+  # The first value +pred+ holds for. A range of Integers is walked without
+  # being listed, and only up to that value: +(1..1_000_000_000).find { |n|
+  # n > 3 }+ looks at four.
+  find :> (A -> Bool) -> A?
+  let find(pred) do
+    match Kex.Intrinsic.Kex.backend() do
+      Kex.Interpreter => this.items.find(pred)
+      _ => do
+        let (first, last) = Kex.Intrinsic.Range.bounds(this)
+        return this.items.find(pred) if !this.integers?
+
+        this.findBy(first, last, Kex.Intrinsic.Range.step(this), pred)
+      end
+    end
+  end
+
+  any? :> (A -> Bool) -> Bool
+  let any?(pred) = this.find(pred).set?
+
+  all? :> (A -> Bool) -> Bool
+  let all?(pred) = !this.any? { |x| !pred(x) }
+
   # Returns a range of the same elements in the opposite order.
   #
   # It starts at the last element the step reaches, so
@@ -457,6 +479,14 @@ make A is Discrete => Range<A>, implement: Enumerable<A> do
 
     # The list of +f+ applied to each integer from +at+ towards +last+ by
     # +step+, in order.
+    let findBy(at: Integer, last: Integer, step: Integer, pred) do
+      if (step > 0 && at > last) || (step < 0 && at < last)
+        None
+      else
+        pred(at) then Just(at) else this.findBy(at + step, last, step, pred)
+      end
+    end
+
     let mapBy(at: Integer, last: Integer, step: Integer, f) do
       if (step > 0 && at > last) || (step < 0 && at < last)
         []
@@ -486,8 +516,14 @@ make Range<Integer> do
   # @example
   #   (1..10).sum   # => 55
   #   (1..1).sum    # => 1
+  # +count+ terms from the first, +step+ apart: no term is added up.
   sum :> Integer
-  let sum = this.reduce(0) { |acc, n| acc + n }
+  let sum do
+    let (first, _) = Kex.Intrinsic.Range.bounds(this)
+    let n = this.count
+
+    n * first + Kex.Intrinsic.Range.step(this) * n * (n - 1) / 2
+  end
 
   # Returns the product of the range's elements.
   #
