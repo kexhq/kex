@@ -235,6 +235,8 @@ end
 kex -c --define build_tag=2026.12 --define tracing=on app.kex
 ```
 
+In a Tey package the settings are declared in `package.kex`, one `define("build_tag", "dev")` each, and `tey build`, `tey run` and `tey test` pass them on. `-D KEY=VALUE` (or `--define`, repeatable) on those commands overrides one, or adds one, for that build; `tey run` builds `ebin/` again when the settings differ from the ones it was built with.
+
 The settings are strings: convert one in the block (`Kex.BUILD_ARGS.get("port", "8080").to(Integer)`). A later `--define` of the same key wins. `--collapse-report` lists the settings a build was made with.
 
 The settings exist only while the program is built, so only compile-time code reads them. `Kex.BUILD_ARGS` anywhere else, including a helper function in a `compiled do` block (the block's functions are kept for the running program), is a compile error, KEXEC-0061: bind what the program needs to a constant in the block instead.

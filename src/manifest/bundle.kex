@@ -141,6 +141,18 @@ end
 let target(name: String, entrypoint: String = "src/main.kex", default: Bool = false) -> Void do
 end
 
+# A build setting, which compile-time code reads as
+# `Kex.BUILD_ARGS.get(name, fallback)` in a `compiled do` block: Tey passes
+# it to the compiler as `--define name=value` on `tey build`, `tey run` and
+# `tey test`, and `-D name=...` on those commands overrides it for one build.
+# A name is defined once, and holds no `=` or space.
+#
+# @example
+#   define("build_tag", "dev")
+#   define("tracing", "off")
+let define(name: String, value: String) -> Void do
+end
+
 # A project-specific command, run as `tey <name>` and listed by
 # `tey help`. A `run:` whose first word ends in `.kex` goes through the
 # selected toolchain with the package's source roots in place; anything else

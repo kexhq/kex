@@ -42,6 +42,24 @@ describe("OptionParser") do
     end
   end
 
+  it("keeps every value of a repeatable option, in order") do
+    let parser = OptionParser.define("tool", "A tool")
+      .repeated("define", Just('D'), "a build setting")
+      .command("build", "", "build it") do |options|
+        options.list("define").count
+      end
+    match parser.parse(["-D", "a=1", "build", "--define", "b=2", "--define=c=3"]) do
+      Ok(parsed) => do
+        assert(parsed.list("define") == ["a=1", "b=2", "c=3"], "${parsed.list("define")}")
+        assert(parsed.arguments == ["build"])
+        assert(parsed.list("missing") == [])
+      end
+      Error(_) => assert(false)
+    end
+    # The command handler sees them too.
+    assert(parser.run(["build", "-D", "a=1", "-D", "b=2"]) == 2)
+  end
+
   it("fills defaults") do
     match OPTION_PARSER.parse(["--name", "Alice"]) do
       Ok(parsed) => do

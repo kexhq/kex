@@ -85,6 +85,17 @@ record Toolchain do
   toolchainStdlib : String = ""
 end
 
+# A build setting: +define("build_tag", "2026.12")+ in +package.kex+.
+# Compile-time code reads it as +Kex.BUILD_ARGS.get("build_tag", "dev")+,
+# because Tey passes each one to the compiler as +--define build_tag=2026.12+.
+# +tey build -D build_tag=...+ (and +run+, +test+) overrides it for one build.
+#
+# Fields are prefixed, as in +Command+.
+record BuildSetting do
+  settingName : String
+  settingValue : String
+end
+
 record ManifestPackage do
   name : String
   version : String = "0.1.0"
@@ -113,6 +124,40 @@ record ManifestPackage do
   manifestToolchain : Toolchain? = None
   manifestWorkspace : ManifestWorkspace? = None
   plugins : [Plugin] = []
+  # The +define(...)+ settings, in the order written, each name once.
+  buildSettings : [BuildSetting] = []
+end
+
+# Returns +true+ when +name+ can name a build setting: what the compiler's
+# +--define KEY=VALUE+ takes as a key, so not empty, and no +=+ or space.
+let settingName?(name: String) -> Bool do
+  return !name.empty? && !name.contains?("=") && !name.contains?(" ")
+end
+
+# Reads +KEY=VALUE+, as +tey build -D+ takes it, into a +BuildSetting+.
+let settingFrom(text: String) -> BuildSetting or! String do
+  let cut = match text.indexOf('=') do
+    Just(at) => at
+    None => return Error("--define takes KEY=VALUE, got '${text}'")
+  end
+  let name = text.take(cut)
+  return Error("--define takes KEY=VALUE, got '${text}'") if !Tey.Manifest.settingName?(name)
+  Ok(BuildSetting { settingName: name, settingValue: text.drop(cut + 1) })
+end
+
+# Returns +package+ with +overrides+ applied to its build settings: one with
+# a name the package defines replaces that value, and any other is added.
+let withSettings(package: ManifestPackage, overrides: [BuildSetting]) -> ManifestPackage do
+  let settings = overrides.reduce(package.buildSettings) do |current, override|
+    if current.any? { |setting| setting.settingName == override.settingName }
+      current.map do |setting|
+        setting.settingName == override.settingName then override else setting
+      end
+    else
+      [...current, override]
+    end
+  end
+  ManifestPackage { ...package, buildSettings: settings }
 end
 
 # Returns +true+ when +name+ can be a source folder: a plain, non-hidden
@@ -156,6 +201,7 @@ let read(text: String) -> ManifestPackage or! String do
   var toolchain: Toolchain? = None
   var workspace: ManifestWorkspace? = None
   var plugins: [Plugin] = []
+  var settings: [BuildSetting] = []
   var failures: [String] = []
 
   let program = match Kex.AST.parse(text, "package.kex") do
@@ -326,6 +372,31 @@ let read(text: String) -> ManifestPackage or! String do
         toolchainStdlib: Tey.Manifest.named(named, "stdlib").or("")
       })
       ()
+      elif declaration == "define"
+      # One name and one value, both text, as the compiler's --define takes
+      # them. A setting is the whole build's, so a dependency group has none.
+      let given = arguments.map { |item| Tey.Manifest.stringValue(item) }
+      match given do
+        [Just(settingName), Just(settingValue)] => do
+          if !named.empty? || block.set?
+            failures.push!("define takes a name and a value, like define(\"build_tag\", \"dev\")")
+          elif group != ""
+            failures.push!("define `${settingName}` cannot be inside a group: a setting is the whole build's")
+          elif !Tey.Manifest.settingName?(settingName)
+            failures.push!("define `${settingName}`: a setting's name cannot be empty or hold `=` or a space")
+          elif settings.any? { |setting| setting.settingName == settingName }
+            failures.push!("define `${settingName}` is declared twice")
+          else
+            settings.push!(BuildSetting { settingName: settingName, settingValue: settingValue })
+          end
+          ()
+        end
+        _ => do
+          failures.push!("define takes a name and a value, like define(\"build_tag\", \"dev\")")
+          ()
+        end
+      end
+      ()
       elif declaration == "plugin"
       match Tey.Manifest.pluginFrom(arguments, named, block) do
         Error(error) => do failures.push!(error) () end
@@ -374,7 +445,8 @@ let read(text: String) -> ManifestPackage or! String do
                      entrypoint: entrypoint, sourceFolders: sourceFolders,
                      manifestDependencies: dependencies, targets: targets,
                      commands: commands, manifestToolchain: toolchain,
-                     manifestWorkspace: workspace, plugins: plugins })
+                     manifestWorkspace: workspace, plugins: plugins,
+                     buildSettings: settings })
 end
 
 # Reads a virtual-workspace manifest: a +package.kex+ whose root is

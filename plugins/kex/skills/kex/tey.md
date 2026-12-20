@@ -48,6 +48,7 @@ package "shop" do
   version("0.1.0")
   description("A Kex package")
   kex(">= 0.3.0")
+  define("build_tag", "dev")
 
   target("shop", entrypoint: "src/main.kex", default: true)
 end
@@ -57,6 +58,10 @@ end
 - `target("shop", entrypoint: ...)` names a program `tey build` produces in
   `ebin/` and the file it starts from. `tey run` runs the one marked
   `default: true`, or the only one. A library has no target.
+- `define("build_tag", "dev")` is a build setting. Compile-time code reads it
+  as `Kex.BUILD_ARGS.get("build_tag", "dev")` in a `compiled do` block, and
+  `tey build -D build_tag=2026.12` (or `tey run`, `tey test`) overrides it for
+  that build.
 - `command(...)` adds a command of your own; see below.
 
 ## The package's own commands
@@ -160,6 +165,7 @@ tey test                  run every spec/*.spec.kex
 tey test spec/cart.spec.kex
 tey test --only "Cart > counts what was added"
 tey build                 compile the package and its targets into ebin/
+tey build -D tag=v2       ...with a build setting set, or one define(...) overridden
 tey install               fetch dependencies and write tey.lock
 ```
 

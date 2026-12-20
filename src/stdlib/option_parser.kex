@@ -34,7 +34,9 @@ module OptionParser do
   #
   # +StringValue+ takes any text, +IntegerValue+ takes a whole number, and
   # +FlagValue+ takes no value and reads as +"true"+ when given.
-  type OptionKind = StringValue | IntegerValue | FlagValue
+  # +RepeatedValue+ takes text and may be given more than once: every value is
+  # kept, in order (+ParsedOptions.list+).
+  type OptionKind = StringValue | IntegerValue | FlagValue | RepeatedValue
 
   # One declared option. The +OptionConfig+ builders make these, so you rarely
   # write one yourself.
@@ -122,6 +124,10 @@ module OptionParser do
     # The words that were not options, without the matched command's own
     # words.
     arguments : [String]
+
+    # Each repeatable option's values, in the order given, keyed by its long
+    # name. An option given no times has no entry.
+    lists : { String: [String] } = {}
   end
 
   # Why a command line could not be parsed.
@@ -204,6 +210,17 @@ module OptionParser do
         end
       end
     end
+
+    # Returns every value given for the repeatable option named +name+, in the
+    # order given, or +[]+ when it was not given.
+    #
+    # @param name [String] the option's long name, without dashes
+    # @return [[String]] the values
+    #
+    # @example
+    #   # demo -D tag=1 -D trace=on
+    #   options.list("define")   # => ["tag=1", "trace=on"]
+    let list(name: String) -> [String] = @lists.get(name).or([])
   end
 
   make OptionConfig do
@@ -274,6 +291,23 @@ module OptionParser do
     let flag(long: String, short: Char?, description: String) -> OptionConfig do
       let option = OptionSpec { long: long, short: short, kind: FlagValue,
                                 description: description, default: Just("false") }
+      New { options: [...@options, option] }
+    end
+
+    # Declares an option that takes text and may be given more than once, as
+    # in +-D a=1 -D b=2+. Every value is kept, in order; read them with
+    # +ParsedOptions.list+.
+    #
+    # @param long [String] the long spelling, without dashes
+    # @param short [Char?] an optional one-character spelling
+    # @param description [String] the help-text description
+    # @return [OptionConfig] the config, with the option added
+    #
+    # @example
+    #   config.repeated("define", Just('D'), "set a build setting, KEY=VALUE")
+    let repeated(long: String, short: Char?, description: String) -> OptionConfig do
+      let option = OptionSpec { long: long, short: short, kind: RepeatedValue,
+                                description: description }
       New { options: [...@options, option] }
     end
 
@@ -427,7 +461,7 @@ module OptionParser do
           # (`spec.handler(...)`) uses the record as the first argument rather than calling the field and fails
           # on both backends. Binding it is the working spelling.
           let handler = spec.handler
-          return handler(ParsedOptions { values: options.values, arguments: rest })
+          return handler(ParsedOptions { ...options, arguments: rest })
         end
       end
     end
@@ -608,7 +642,7 @@ module OptionParser do
   # @return [Result<ParsedOptions, OptionParseError>] the parse, or why it failed
   let parse(options: [OptionSpec], commands: [CommandSpec], args: [String])
       -> Result<ParsedOptions, OptionParseError> do
-    walk(options, commands, args, {}, [], false)
+    walk(options, commands, args, {}, {}, [], false)
   end
 
   private do
@@ -622,34 +656,34 @@ module OptionParser do
     end
 
     let finish(options: [OptionSpec], commands: [CommandSpec], values: { String: String },
-               arguments: [String]) -> Result<ParsedOptions, OptionParseError> do
+               lists: { String: [String] }, arguments: [String]) -> Result<ParsedOptions, OptionParseError> do
       let missing = options.find { |option| option.required? && !values.has?(option.long) }
-      OptionParser.finishRequired(missing, options, values, arguments)
+      OptionParser.finishRequired(missing, options, values, lists, arguments)
     end
 
-    let finishRequired(Just(option), _, _, _) = Error(MissingRequired(option.long))
-    let finishRequired(None, options, values, arguments) do
+    let finishRequired(Just(option), _, _, _, _) = Error(MissingRequired(option.long))
+    let finishRequired(None, options, values, lists, arguments) do
       let complete = options.reduce(values) do |result, option|
         match option.default do
           Just(value) => result.has?(option.long) then result else Kex.Intrinsic.Map.put(result, option.long, value)
           None => result
         end
       end
-      Ok(ParsedOptions { values: complete, arguments: arguments })
+      Ok(ParsedOptions { values: complete, arguments: arguments, lists: lists })
     end
 
     # `commands` rides along only for the rule in the None branch below.
-    walk : [OptionSpec] -> [CommandSpec] -> [String] -> { String: String } -> [String] -> Bool -> Result<ParsedOptions, OptionParseError>
-    let walk(options, commands, [], values, arguments, _) = OptionParser.finish(options, commands, values, arguments)
-    let walk(options, commands, [argument | rest], values, arguments, stopped?: Bool) do
+    walk : [OptionSpec] -> [CommandSpec] -> [String] -> { String: String } -> { String: [String] } -> [String] -> Bool -> Result<ParsedOptions, OptionParseError>
+    let walk(options, commands, [], values, lists, arguments, _) = OptionParser.finish(options, commands, values, lists, arguments)
+    let walk(options, commands, [argument | rest], values, lists, arguments, stopped?: Bool) do
       if stopped?
-        return OptionParser.walk(options, commands, rest, values, [...arguments, argument], true)
+        return OptionParser.walk(options, commands, rest, values, lists, [...arguments, argument], true)
       end
       if argument == "--"
-        return OptionParser.walk(options, commands, rest, values, arguments, true)
+        return OptionParser.walk(options, commands, rest, values, lists, arguments, true)
       end
       if !argument.startsWith?("-") || argument == "-"
-        return OptionParser.walk(options, commands, rest, values, [...arguments, argument], false)
+        return OptionParser.walk(options, commands, rest, values, lists, [...arguments, argument], false)
       end
 
       # A passthrough command owns the rest of the line. Once its words are
@@ -658,7 +692,7 @@ module OptionParser do
       # parsers declare (`tey --package` and `tey docs --package`) is eaten
       # here and the subcommand silently never sees it.
       if OptionParser.passthrough?(commands, arguments)
-        return OptionParser.walk(options, commands, rest, values, [...arguments, argument], false)
+        return OptionParser.walk(options, commands, rest, values, lists, [...arguments, argument], false)
       end
 
       # `--name=value` splits at its first `=` only: the value may hold more.
@@ -673,40 +707,45 @@ module OptionParser do
         # command word it is still this parser's error to report: nothing
         # else has claimed it.
         None => match OptionParser.commandFor(commands, arguments) do
-          Just(_) => OptionParser.walk(options, commands, rest, values,
+          Just(_) => OptionParser.walk(options, commands, rest, values, lists,
                                        [...arguments, argument], false)
           None => Error(UnknownOption(spelling))
         end
         Just(option) =>
           OptionParser.consume(OptionParser.findOption(options, spelling), options, commands,
-                               rest, values, arguments, inlineValue, spelling)
+                               rest, values, lists, arguments, inlineValue, spelling)
       end
     end
 
-    let consume(None, _, _, _, _, _, _, spelling) = Error(UnknownOption(spelling))
-    let consume(Just(option), options, commands, rest, values, arguments, inlineValue, _) do
+    let consume(None, _, _, _, _, _, _, _, spelling) = Error(UnknownOption(spelling))
+    let consume(Just(option), options, commands, rest, values, lists, arguments, inlineValue, _) do
       match option.kind do
         FlagValue => OptionParser.consumeFlag(inlineValue, option, options, commands,
-                                               rest, values, arguments)
+                                               rest, values, lists, arguments)
         _ => OptionParser.consumeValue(
                OptionParser.valueAndRest(inlineValue, rest), option,
-               options, commands, values, arguments)
+               options, commands, values, lists, arguments)
       end
     end
 
-    let consumeFlag(Just(_), option, _, _, _, _, _) = Error(UnexpectedValue(option.long))
-    let consumeFlag(None, option, options, commands, rest, values, arguments) do
+    let consumeFlag(Just(_), option, _, _, _, _, _, _) = Error(UnexpectedValue(option.long))
+    let consumeFlag(None, option, options, commands, rest, values, lists, arguments) do
       OptionParser.walk(options, commands, rest,
-        Kex.Intrinsic.Map.put(values, option.long, "true"), arguments, false)
+        Kex.Intrinsic.Map.put(values, option.long, "true"), lists, arguments, false)
     end
 
-    let consumeValue(None, option, _, _, _, _) = Error(MissingValue(option.long))
-    let consumeValue(Just((value, remaining)), option, options, commands, values, arguments) do
+    let consumeValue(None, option, _, _, _, _, _) = Error(MissingValue(option.long))
+    let consumeValue(Just((value, remaining)), option, options, commands, values, lists, arguments) do
       if option.kind == IntegerValue && Integer.parse(value).error?
         return Error(InvalidInteger(option.long, value))
       end
+      if option.kind == RepeatedValue
+        let given = [...lists.get(option.long).or([]), value]
+        return OptionParser.walk(options, commands, remaining, values,
+          Kex.Intrinsic.Map.put(lists, option.long, given), arguments, false)
+      end
       OptionParser.walk(options, commands, remaining,
-        Kex.Intrinsic.Map.put(values, option.long, value), arguments, false)
+        Kex.Intrinsic.Map.put(values, option.long, value), lists, arguments, false)
     end
 
     let valueAndRest(Just(value), rest) = Just((value, rest))
