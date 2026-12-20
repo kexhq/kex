@@ -119,6 +119,49 @@ inline auto isTypeTest(std::string_view erlang) -> bool {
     return false;
 }
 
+// What the checker proved a value is, as far as Erlang's type tests tell
+// values apart: a String is a binary, a Bool an atom that is a boolean.
+enum class ValueKind { Unknown, Integer, Float, Binary, Atom, Boolean, List, Map };
+
+// What the type test `erlang` (isTypeTest) answers for a value of `kind`:
+// none where that depends on the value (`is_boolean` of an atom).
+inline auto typeTestAnswer(std::string_view erlang, ValueKind kind) -> std::optional<bool> {
+    if (kind == ValueKind::Unknown) {
+        return std::nullopt;
+    }
+    if (erlang == "is_integer") {
+        return kind == ValueKind::Integer;
+    }
+    if (erlang == "is_float") {
+        return kind == ValueKind::Float;
+    }
+    if (erlang == "is_number") {
+        return kind == ValueKind::Integer || kind == ValueKind::Float;
+    }
+    if (erlang == "is_binary" || erlang == "is_bitstring") {
+        return kind == ValueKind::Binary;
+    }
+    if (erlang == "is_atom") {
+        return kind == ValueKind::Atom || kind == ValueKind::Boolean;
+    }
+    if (erlang == "is_boolean") {
+        if (kind == ValueKind::Atom) {
+            return std::nullopt;
+        }
+        return kind == ValueKind::Boolean;
+    }
+    if (erlang == "is_list") {
+        return kind == ValueKind::List;
+    }
+    if (erlang == "is_map") {
+        return kind == ValueKind::Map;
+    }
+    if (isTypeTest(erlang)) {
+        return false; // a tuple, function, pid, port or reference
+    }
+    return std::nullopt;
+}
+
 inline auto comparisonOp(std::string_view erlang) -> std::optional<Op> {
     for (const auto op : {Op::Eq, Op::Neq, Op::Lt, Op::Gt, Op::Lte, Op::Gte}) {
         if (erlang == intrinsicCall(op)) {
@@ -190,6 +233,10 @@ struct Call {
     // it lives while a module is lowered and simplified.
     std::string receiverRecord;
     int receiverSize = 0;
+    // What else the checker proved the receiver is (`n` of `"${n}"`, an
+    // Integer), for the same use: a type test on it in an inlined copy
+    // answers.
+    ValueKind receiverKind = ValueKind::Unknown;
 };
 
 // Apply a first-class function value (a Var holding a fun) to args.

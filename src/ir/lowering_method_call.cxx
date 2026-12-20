@@ -122,7 +122,22 @@ auto Lowering::noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> vo
         return;
     }
     const auto type = hir->typeOf(*n.receiver);
-    const auto* named = type ? std::get_if<semantic::NamedType>(&type->kind) : nullptr;
+    if (!type) {
+        return;
+    }
+    Expr* at = &lowered;
+    while (auto* let = std::get_if<Let>(&at->node)) {
+        at = let->body.get();
+    }
+    auto* call = std::get_if<Call>(&at->node);
+    if (!call || call->args.empty()) {
+        return;
+    }
+    if (const auto kind = valueKindOf(*type); kind != ValueKind::Unknown) {
+        call->receiverKind = kind;
+        return;
+    }
+    const auto* named = std::get_if<semantic::NamedType>(&type->kind);
     if (!named) {
         return;
     }
@@ -130,14 +145,60 @@ auto Lowering::noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> vo
     if (record == records.end() || conflictingRecordLayouts.count(named->name)) {
         return;
     }
+    call->receiverRecord = named->name;
+    call->receiverSize = static_cast<int>(record->second.fields.size()) + 1;
+}
+
+// `f(x, ...)`, where the checker proved what `x` is: noted on the call as a
+// receiver's is (noteProvenReceiver). Only for a variable the lowered call
+// passes first: a call may pass something before what was written (a
+// capability context).
+auto Lowering::noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> void {
+    const auto* first = n.args.empty() ? nullptr : n.args.front().get();
+    const auto* id = first ? std::get_if<ast::Identifier>(&first->kind) : nullptr;
+    if (!id || !subst.count(id->name)) {
+        return;
+    }
     Expr* at = &lowered;
     while (auto* let = std::get_if<Let>(&at->node)) {
         at = let->body.get();
     }
-    if (auto* call = std::get_if<Call>(&at->node); call && !call->args.empty()) {
-        call->receiverRecord = named->name;
-        call->receiverSize = static_cast<int>(record->second.fields.size()) + 1;
+    auto* call = std::get_if<Call>(&at->node);
+    const auto* passed =
+        call && !call->args.empty() ? std::get_if<Var>(&call->args[0]->node) : nullptr;
+    if (!passed || passed->name != currentName(id->name)) {
+        return;
     }
+    if (const auto type = hir->typeOf(*first)) {
+        call->receiverKind = valueKindOf(*type);
+    }
+}
+
+// How a value of `type` is held, for the types a type test tells apart. A
+// Char is a tagged tuple, and stays unknown.
+auto Lowering::valueKindOf(const semantic::Type& type) -> ValueKind {
+    if (const auto* primitive = std::get_if<semantic::PrimitiveType>(&type.kind)) {
+        switch (primitive->kind) {
+            case semantic::PrimitiveType::Integer: return ValueKind::Integer;
+            case semantic::PrimitiveType::String: return ValueKind::Binary;
+            case semantic::PrimitiveType::Bool: return ValueKind::Boolean;
+            case semantic::PrimitiveType::Atom: return ValueKind::Atom;
+            default: return ValueKind::Unknown;
+        }
+    }
+    if (std::holds_alternative<semantic::SizedIntType>(type.kind)) {
+        return ValueKind::Integer;
+    }
+    if (std::holds_alternative<semantic::SizedFloatType>(type.kind)) {
+        return ValueKind::Float;
+    }
+    if (std::holds_alternative<semantic::ListType>(type.kind)) {
+        return ValueKind::List;
+    }
+    if (std::holds_alternative<semantic::MapType>(type.kind)) {
+        return ValueKind::Map;
+    }
+    return ValueKind::Unknown;
 }
 
 auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {

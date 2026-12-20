@@ -931,6 +931,8 @@ private:
         // (Call::receiverRecord).
         std::string recordTag;
         std::size_t recordSize = 0;
+        // What else the checker proved it is (Call::receiverKind).
+        ValueKind kind = ValueKind::Unknown;
         int reads = 0;
     };
 
@@ -1213,6 +1215,18 @@ private:
                 replaceWith(e, std::move(rewritten));
                 simplify(e);
                 return;
+            }
+        }
+        // A type test of a variable the checker proved the kind of.
+        if (call.module == names::kErlangBifModule && call.args.size() == 1 &&
+            isTypeTest(call.name)) {
+            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
+                if (const auto* b = current(v->name)) {
+                    if (const auto answer = typeTestAnswer(call.name, b->kind)) {
+                        replaceWith(e, litBool(*answer));
+                        return;
+                    }
+                }
             }
         }
         std::vector<TermPtr> args;
@@ -2051,6 +2065,13 @@ private:
                 if (auto* b = current(v->name); b && !b->shape) {
                     b->recordTag = call.receiverRecord;
                     b->recordSize = static_cast<std::size_t>(call.receiverSize);
+                }
+            }
+        }
+        if (call.receiverKind != ValueKind::Unknown && !call.args.empty()) {
+            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
+                if (auto* b = current(v->name)) {
+                    b->kind = call.receiverKind;
                 }
             }
         }

@@ -2499,14 +2499,31 @@ int main() {
         });
 
         it("forwards to a runtime function whose clauses are too many to copy", []() {
-            // `"${n}"` is showValue/Showable, `kex_intrinsic_kex:show(this)`.
+            // `"${c}"` is showValue/Showable, `kex_intrinsic_kex:show(this)`.
             // show's guarded clauses, inlined inside it, made it too big to
-            // take, and the call stayed on the prelude's.
+            // take, and the call stayed on the prelude's. A Char is a tagged
+            // tuple: no type test answers for it.
             const auto core = simplifiedWithPrelude(
-                "let label(n: Integer) -> String = \"${n}\"\n", "simplify_forward_guarded");
+                "let label(c: Char) -> String = \"<${c}>\"\n", "simplify_forward_guarded");
             const auto body = bodyOf(core, "label", 1);
-            assertTrue(callsRemote(body, "call 'kex_intrinsic_kex':'show'(N)"), body);
+            assertTrue(callsRemote(body, "call 'kex_intrinsic_kex':'show'(C)"), body);
             assertTrue(!contains(body, "'kex_prelude'"), body);
+        });
+
+        it("answers an inlined type test where the checker proved the type", []() {
+            // show(Value) when is_integer(Value) -> integer_to_binary(Value):
+            // `n` is an Integer, so the first clause is the one taken.
+            const auto core = simplifiedWithPrelude(
+                "let label(n: Integer) -> String = \"${n}\"\n"
+                "let flag(b: Bool) -> String = \"${b}\"\n",
+                "simplify_type_facts");
+            const auto label = bodyOf(core, "label", 1);
+            assertTrue(callsRemote(label, "call 'erlang':'integer_to_binary'(N)"), label);
+            assertTrue(!contains(label, "'kex_intrinsic_kex'"), label);
+            assertTrue(!contains(label, "is_integer"), label);
+            // A Bool is neither an integer nor a binary: the last clause.
+            const auto flag = bodyOf(core, "flag", 1);
+            assertTrue(!contains(flag, "integer_to_binary") && !contains(flag, "is_binary"), flag);
         });
 
         it("takes [] and [_|_] as every list, true and false as every Bool", []() {

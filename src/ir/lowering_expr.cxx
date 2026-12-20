@@ -1324,6 +1324,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
             }
         },
         e->kind);
+    if (const auto* call = std::get_if<ast::FunctionCall>(&e->kind); call && r) {
+        noteProvenArgument(*call, *r);
+    }
     if (std::holds_alternative<ast::FunctionCall>(e->kind) ||
         std::holds_alternative<ast::MethodCall>(e->kind) ||
         std::holds_alternative<ast::TaggedLiteral>(e->kind)) {
