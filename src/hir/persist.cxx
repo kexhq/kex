@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 13;
+constexpr int kVersion = 14;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -154,6 +154,28 @@ auto patternsOf(const ast::Program& program, const std::vector<const ast::Expr*>
     return patterns;
 }
 
+// Every named parameter of the program, in one fixed order: what persisted
+// parameter types are keyed by. Function clauses' first, then main blocks'.
+auto paramsOf(const ast::Program& program) -> std::vector<const ast::Param*> {
+    std::vector<const ast::Param*> params;
+    const auto add = [&](const std::vector<ast::Param>& list) {
+        for (const auto& param : list) {
+            params.push_back(&param);
+        }
+    };
+    ast::forEachFunction(program, [&](const ast::FunctionDef& function) {
+        for (const auto& clause : function.clauses) {
+            add(clause.params);
+        }
+    });
+    for (const auto& item : program.items) {
+        if (const auto* main = std::get_if<std::unique_ptr<ast::MainBlock>>(&item); main && *main) {
+            add((*main)->params);
+        }
+    }
+    return params;
+}
+
 } // namespace
 
 auto nodeOrder(const ast::Program& program) -> std::vector<const ast::Expr*> {
@@ -270,6 +292,25 @@ auto save(
             formOnly.push_back(Term::integer(static_cast<int64_t>(i)));
         }
     }
+    // The types of the named parameters and of the names patterns bind, by
+    // their positions.
+    const auto params = paramsOf(ast);
+    std::vector<TermPtr> parameterTypes;
+    for (std::size_t i = 0; i < params.size(); ++i) {
+        if (const auto type = program.parameterTypeOf(*params[i])) {
+            parameterTypes.push_back(
+                Term::tuple(
+                    {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(type)}));
+        }
+    }
+    std::vector<TermPtr> boundTypes;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (const auto type = program.boundTypeOf(*patterns[i])) {
+            boundTypes.push_back(
+                Term::tuple(
+                    {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(type)}));
+        }
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -283,6 +324,8 @@ auto save(
             Term::list(std::move(wrappers)),
             Term::list(std::move(typeSelectors)),
             Term::list(std::move(formOnly)),
+            Term::list(std::move(parameterTypes)),
+            Term::list(std::move(boundTypes)),
         }));
 }
 
@@ -292,7 +335,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 11 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != 13 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
@@ -413,6 +456,31 @@ auto load(
                 return nullptr;
             }
             answers->formOnlyTypePatterns.insert(patterns[index]);
+        }
+        sax.endList();
+        const auto params = paramsOf(ast);
+        const auto parameterTypes = sax.beginList();
+        for (size_t i = 0; i < parameterTypes; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= params.size()) {
+                return nullptr;
+            }
+            if (auto type = beam::decodeSemanticType(sax)) {
+                answers->parameterTypes.emplace(params[index], std::move(type));
+            }
+        }
+        sax.endList();
+        const auto boundTypes = sax.beginList();
+        for (size_t i = 0; i < boundTypes; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= patterns.size()) {
+                return nullptr;
+            }
+            if (auto type = beam::decodeSemanticType(sax)) {
+                answers->boundPatternTypes.emplace(patterns[index], std::move(type));
+            }
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

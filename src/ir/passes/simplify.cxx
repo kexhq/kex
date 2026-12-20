@@ -927,12 +927,9 @@ private:
         // The record built under this name.
         const Construct* shape = nullptr;
         std::vector<std::pair<std::string, int>> shapeReads; // its variables' bindings
-        // The record the checker proved this is, its fields unknown
-        // (Call::receiverRecord).
-        std::string recordTag;
-        std::size_t recordSize = 0;
-        // What else the checker proved it is (Call::receiverKind).
-        ValueKind kind = ValueKind::Unknown;
+        // What the checker proved this is: its kind, or the record it is,
+        // its fields unknown (Proven).
+        Proven proven;
         int reads = 0;
     };
 
@@ -995,6 +992,34 @@ private:
             bind(name);
             bound.push_back(name);
         }
+        noteProven(p);
+    }
+
+    // What the checker proved of what `b` is bound to.
+    static auto prove(Binding& b, const Proven& proven) -> void {
+        if (proven.kind != ValueKind::Unknown) {
+            b.proven.kind = proven.kind;
+        } else if (!proven.record.empty() && proven.recordSize > 0 && !b.shape) {
+            b.proven.record = proven.record;
+            b.proven.recordSize = proven.recordSize;
+        }
+    }
+
+    // The same for each variable of `p`, just bound.
+    auto noteProven(const Pattern& p) -> void {
+        if (p.kind == PatKind::Var) {
+            if (auto* b = current(p.name)) {
+                prove(*b, p.proven);
+            }
+        }
+        for (const auto& a : p.args) {
+            if (a) {
+                noteProven(*a);
+            }
+        }
+        if (p.rest) {
+            noteProven(*p.rest);
+        }
     }
 
     // The atomic expression a shape's element is, if its variables still
@@ -1020,11 +1045,11 @@ private:
             return nullptr;
         }
         const auto* b = current(v->name);
-        if (b && !b->shape && !b->recordTag.empty()) {
+        if (b && !b->shape && !b->proven.record.empty()) {
             auto t = std::make_shared<Term>();
             t->kind = Term::Kind::Tuple;
-            t->elements.resize(b->recordSize);
-            t->elements[0] = atomTerm(b->recordTag);
+            t->elements.resize(static_cast<std::size_t>(b->proven.recordSize));
+            t->elements[0] = atomTerm(b->proven.record);
             return t;
         }
         if (!b || !b->shape) {
@@ -1123,6 +1148,7 @@ private:
             return v ? idOf(v->name) : 0;
         }();
         auto& b = bind(let.name);
+        prove(b, let.proven);
         if (auto* l = std::get_if<Lit>(&let.value->node);
             l && (l->kind != LitKind::String || l->text.size() <= kMaxCopiedString)) {
             b.alias = exprOf(*l);
@@ -1222,7 +1248,7 @@ private:
             isTypeTest(call.name)) {
             if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
                 if (const auto* b = current(v->name)) {
-                    if (const auto answer = typeTestAnswer(call.name, b->kind)) {
+                    if (const auto answer = typeTestAnswer(call.name, b->proven.kind)) {
                         replaceWith(e, litBool(*answer));
                         return;
                     }
@@ -1303,9 +1329,12 @@ private:
 
     auto visit(ExprPtr&, Lambda& l) -> void {
         std::vector<std::string> bound;
-        for (const auto& p : l.params) {
-            bind(p);
-            bound.push_back(p);
+        for (std::size_t i = 0; i < l.params.size(); ++i) {
+            auto& b = bind(l.params[i]);
+            if (i < l.proven.size()) {
+                prove(b, l.proven[i]);
+            }
+            bound.push_back(l.params[i]);
         }
         simplify(l.body);
         unbindAll(bound);
@@ -1974,8 +2003,8 @@ private:
             for (std::size_t i = first.params.size(); i-- > 0;) {
                 if (first.params[i]->kind == PatKind::Var) {
                     out = exprOf(
-                        Let{rename(first.params[i]->name), cloneExpr(*call.args[i]),
-                            std::move(out)});
+                        Let{rename(first.params[i]->name), cloneExpr(*call.args[i]), std::move(out),
+                            first.params[i]->proven});
                 }
             }
         } else {
@@ -2058,21 +2087,27 @@ private:
             return;
         }
         m_budget -= size;
-        // What the checker proved of the receiver holds wherever its
-        // variable does.
-        if (!call.receiverRecord.empty() && call.receiverSize > 0 && !call.args.empty()) {
-            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
-                if (auto* b = current(v->name); b && !b->shape) {
-                    b->recordTag = call.receiverRecord;
-                    b->recordSize = static_cast<std::size_t>(call.receiverSize);
+        // What the checker proved of the receiver holds in the copy made for
+        // this call, and no further: a dispatcher's arms test one variable
+        // for a type each, and what one arm's call proved is not so in the
+        // next.
+        struct Restore {
+            Simplifier& simplifier;
+            std::string name;
+            int id = 0;
+            Proven before;
+            ~Restore() {
+                if (auto* b = simplifier.current(name); b && b->id == id) {
+                    b->proven = before;
                 }
             }
-        }
-        if (call.receiverKind != ValueKind::Unknown && !call.args.empty()) {
-            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
-                if (auto* b = current(v->name)) {
-                    b->kind = call.receiverKind;
-                }
+        } restore{*this, {}, 0, {}};
+        if (const auto* v = call.args.empty() ? nullptr : std::get_if<Var>(&call.args[0]->node)) {
+            if (auto* b = current(v->name)) {
+                restore.name = v->name;
+                restore.id = b->id;
+                restore.before = b->proven;
+                prove(*b, call.receiver);
             }
         }
         // The callee simplified, with what it calls inlined in turn when

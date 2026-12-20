@@ -85,6 +85,10 @@ struct Answers {
     // The parameters written as a bare type name, each with the name of the
     // `Type` record it matches (typeSelectorOf).
     std::unordered_map<const ast::Pattern*, std::string> typeSelectors;
+    // The type each named parameter, and each name a pattern binds, was
+    // given (parameterTypeOf, boundTypeOf).
+    std::unordered_map<const ast::Param*, semantic::TypePtr> parameterTypes;
+    std::unordered_map<const ast::Pattern*, semantic::TypePtr> boundPatternTypes;
 };
 
 class Program {
@@ -221,6 +225,11 @@ public:
     // matches: the type's identity, `Rational.Rational` for `Rational` in
     // `module Rational`. "" for any other pattern.
     auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
+    // The static type the checker gave a named parameter (`width` in
+    // `let area(width: Integer)`), or null.
+    auto parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr;
+    // The same for the name a variable pattern binds (`x` in `(x, _)`).
+    auto boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr;
     // The traits a `make` block implements, each as the checker resolved its
     // `implement:` name, in written order; null when it names none.
     auto traitsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
@@ -272,6 +281,8 @@ private:
     const decltype(Answers::typeSelectors)* m_typeSelectors = nullptr;
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
     const decltype(Answers::successWrappers)* m_successWrappers = nullptr;
+    const decltype(Answers::parameterTypes)* m_parameterTypes = nullptr;
+    const decltype(Answers::boundPatternTypes)* m_boundPatternTypes = nullptr;
     std::unique_ptr<Answers> m_owned;
     std::vector<CallSite> m_sites;
     // Keyed by the call node (the Expr, and the MethodCall / BinaryOp inside
@@ -348,6 +359,8 @@ public:
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
     auto testsFormOnly(const ast::Pattern& pattern) const -> bool;
     auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
+    auto parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr;
+    auto boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr;
 
 private:
     std::vector<const Program*> m_programs;

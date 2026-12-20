@@ -6,6 +6,32 @@
 namespace kex::ir {
 
 // A single param → an IR pattern (var name or a destructuring pattern).
+// A parameter with no type written, here or on a signature line, takes
+// whatever each call passes: `let bumped(v) = v + 1` adds to an Integer and
+// to a Float. The checker types the clause's body for one of them (`v + 1`
+// an Integer, for the literal), which another call contradicts, so nothing
+// it proved there may change the code. `_` reads nothing; a receiver pattern
+// (`@Just(x)`) is of the type being made.
+auto Lowering::typesHoldThroughout(const ast::FunctionClause& clause) -> bool {
+    return std::all_of(clause.params.begin(), clause.params.end(), [](const ast::Param& p) {
+        return dispatchParamType(p) || (p.name && names::isWildcard(*p.name)) ||
+               (p.pattern && *p.pattern &&
+                std::holds_alternative<ast::ThisPattern>((*p.pattern)->kind));
+    });
+}
+
+auto Lowering::forgetProven(Pattern& p) -> void {
+    p.proven = {};
+    for (auto& a : p.args) {
+        if (a) {
+            forgetProven(*a);
+        }
+    }
+    if (p.rest) {
+        forgetProven(*p.rest);
+    }
+}
+
 auto Lowering::lowerParam(const ast::Param& p) -> PatternPtr {
     // A `_` parameter is a wildcard, like an unnamed one: as a variable,
     // two of them (`let seventh(_: Integer, _: Integer)`) were a
@@ -14,6 +40,11 @@ auto Lowering::lowerParam(const ast::Param& p) -> PatternPtr {
         auto pat = std::make_unique<Pattern>();
         pat->kind = PatKind::Var;
         pat->name = *p.name;
+        // One left out arrives as a placeholder, its default put in by the
+        // body: the type holds only after that.
+        if (!p.defaultValue) {
+            pat->proven = provenOf(hir ? hir->parameterTypeOf(p) : nullptr);
+        }
         subst[*p.name] = *p.name;
         return pat;
     }
@@ -222,6 +253,7 @@ auto Lowering::lowerFunctionGroup(
         for (const auto& clause : fn->clauses) {
             subst.clear(); // fresh scope per clause
             traitDictionaries = savedTraitDictionaries;
+            trustsTypes = typesHoldThroughout(clause);
             FunClause fc;
             if (!implicitThisName.empty()) {
                 subst[implicitThisName] = implicitThisName;
@@ -334,6 +366,12 @@ auto Lowering::lowerFunctionGroup(
                     }
                 }
                 auto lowered = lowerParam(p);
+                // Overloads told apart by their parameters' types are one
+                // function whose type tests choose the clause: what a
+                // clause's parameter is holds only once it is chosen.
+                if (overloadedByParamType) {
+                    forgetProven(*lowered);
+                }
                 // `@B(n)` binds `this` beside its parts. Only the first
                 // parameter is the receiver; a later `@TimeUnit.Hour` is an
                 // argument's shape. In a make function that takes its receiver
@@ -527,6 +565,7 @@ auto Lowering::lowerFunctionGroup(
     typeParameterVars = std::move(savedTypeParameterVars);
     currentModulePath = std::move(savedModulePath);
     currentFunctionSymbol = std::move(savedFunctionSymbol);
+    trustsTypes = true;
     return def;
 }
 

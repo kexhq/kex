@@ -965,6 +965,16 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     lam.params.push_back(p.name);
                     subst[p.name] = p.name;
                 }
+                // What the checker proved each parameter is, from the
+                // block's own type.
+                if (const auto type = hir->typeOf(*e)) {
+                    const auto* fn = std::get_if<semantic::FuncType>(&type->kind);
+                    if (fn && fn->params.size() == lam.params.size()) {
+                        for (const auto& param : fn->params) {
+                            lam.proven.push_back(provenOf(param));
+                        }
+                    }
+                }
                 if (n.collection) {
                     auto singleton = [&](const ast::ExprPtr& item) {
                         std::vector<Binding> binds;

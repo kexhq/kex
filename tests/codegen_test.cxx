@@ -394,7 +394,9 @@ auto callsPrelude(const std::string& out, const std::string& name) -> bool {
 #ifdef KEX_RUNTIME_BEAM_DIR
 // `source` checked against the built prelude, lowered, simplified with the
 // prelude's inlinable functions (its KxIn chunk) and emitted.
-auto simplifiedWithPrelude(const std::string& source, const std::string& stem) -> std::string {
+// With `specialize`, blocks are written into copies first, as a build does.
+auto simplifiedWithPrelude(
+    const std::string& source, const std::string& stem, bool specialize = false) -> std::string {
     const auto beam =
         kex::beam::readBeamFile(std::string(KEX_RUNTIME_BEAM_DIR) + "/kex_prelude.beam");
     const auto* chunk = beam.findChunk("KxIn");
@@ -419,6 +421,9 @@ auto simplifiedWithPrelude(const std::string& source, const std::string& stem) -
     auto external = kex::preludeRegistry(KEX_RUNTIME_BEAM_DIR).buildExternalModules();
     const kex::hir::Program hir(program, analyzer);
     auto module = kex::ir::lowerProgram(program, stem, {.externals = &external, .hir = &hir});
+    if (specialize) {
+        kex::ir::specializeBlocks(module);
+    }
     kex::ir::simplifyModule(module);
     kex::ir::setInlinableFunctions({});
     return emitted(std::move(module)).source;
@@ -2550,6 +2555,30 @@ int main() {
             // A Bool is neither an integer nor a binary: the last clause.
             const auto flag = bodyOf(core, "flag", 1);
             assertTrue(!contains(flag, "integer_to_binary") && !contains(flag, "is_binary"), flag);
+        });
+
+        it("trusts no type in a function whose parameter has none written", []() {
+            // `bumped(1.5)` adds to a Float. The checker types `w` an Integer
+            // for the literal `1`, which held for one call only:
+            // integer_to_binary of 2.5 was a badarg.
+            const auto core = simplifiedWithPrelude(
+                "let bumped(v) do\n  let w = v + 1\n  \"${w}\"\nend\n",
+                "simplify_untyped_parameter");
+            const auto body = bodyOf(core, "bumped", 1);
+            assertTrue(!contains(body, "integer_to_binary"), body);
+        });
+
+        it("knows a block's parameters in the copy it is written into", []() {
+            // `apply(n + 1)` passes a computed value, and the copy of `both`
+            // with the block in place cloned the block's `"${x}"`: what the
+            // checker proved of `x` must reach the copy.
+            const auto core = simplifiedWithPrelude(
+                "let both(a: Integer, apply: Integer -> String) -> String = apply(a) + apply(a + "
+                "1)\n"
+                "let label(n: Integer) -> String = both(n) { |x| \"<${x}>\" }\n",
+                "simplify_block_facts", true);
+            assertTrue(occurrences(core, "call 'erlang':'integer_to_binary'(") >= 2, core);
+            assertTrue(!contains(core, "'kex_intrinsic_kex':'show'"), core);
         });
 
         it("puts a String into an interpolation as it is", []() {

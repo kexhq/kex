@@ -484,6 +484,7 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
             } else if constexpr (std::is_same_v<T, ast::VarPattern>) {
                 out->kind = PatKind::Var;
                 out->name = pn.name;
+                out->proven = provenOf(hir ? hir->boundTypeOf(*p) : nullptr);
                 subst[pn.name] = pn.name; // pattern vars are binding sites
             } else if constexpr (std::is_same_v<T, ast::TypePattern>) {
                 // `s : String =>` binds like a variable and tests like a

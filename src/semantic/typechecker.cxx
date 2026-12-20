@@ -101,6 +101,8 @@ auto TypeChecker::check(
     m_scopeContextIds.clear();
     m_namespaceRoots.clear();
     m_patternBindings.clear();
+    m_parameterTypes.clear();
+    m_boundPatternTypes.clear();
     m_recordKeys.clear();
     m_typeReferences.clear();
     m_stringPatterns.clear();
@@ -1079,6 +1081,12 @@ auto TypeChecker::check(
     // what it is.
     for (auto& binding : m_patternBindings) {
         binding.type = resolvedThroughout(binding.type);
+    }
+    for (auto& [_, type] : m_parameterTypes) {
+        type = resolvedThroughout(type);
+    }
+    for (auto& [_, type] : m_boundPatternTypes) {
+        type = resolvedThroughout(type);
     }
     decideOperators(program);
 
@@ -7061,6 +7069,7 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 if (node.name != "_") {
                     auto bound = expected ? expected : freshTypeVar();
                     declareVar(node.name, bound, m_patternBindsVar, pat.location);
+                    m_boundPatternTypes[&pat] = bound;
                     // Kept so tooling can answer for the binding itself. Types are
                     // resolved once at the end of check(), because a fresh
                     // variable here may only learn what it is from a later use.
@@ -8243,6 +8252,11 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             }
             paramTypes.push_back(paramType);
             if (param.name.has_value() && *param.name != "_") {
+                // Only a written type: an unannotated parameter takes what
+                // each call passes (`twice(2)`, `twice(2.5)`).
+                if (param.type || param.signatureType) {
+                    m_parameterTypes[&param] = paramType;
+                }
                 defineVar(
                     *param.name, paramType,
                     {false, false, param.location.line, param.location.column});

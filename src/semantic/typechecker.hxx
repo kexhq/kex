@@ -384,6 +384,16 @@ public:
     auto typeSelectorPatterns() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_typeSelectorPatterns;
     }
+    // The type each binding the program writes was given: a named
+    // parameter's, and the name a pattern binds (`x` in `(x, _)`). Neither
+    // is an expression, so typeMap has none of them. Resolved once checking
+    // ends, as typeMap's are.
+    auto parameterTypes() const -> const std::unordered_map<const ast::Param*, TypePtr>& {
+        return m_parameterTypes;
+    }
+    auto boundPatternTypes() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
+        return m_boundPatternTypes;
+    }
     // The trait each parameter declared as one names, which the parameter
     // takes a dictionary for.
     auto parameterTraits() const -> const std::unordered_map<const ast::Param*, std::string>& {
@@ -1555,6 +1565,8 @@ private:
     ShownThrough m_shownThroughDistinct;
     std::unordered_map<const ast::Expr*, DecidedCall> m_decidedCalls;
     std::unordered_map<const ast::Pattern*, TypePtr> m_typeSelectorPatterns;
+    std::unordered_map<const ast::Param*, TypePtr> m_parameterTypes;
+    std::unordered_map<const ast::Pattern*, TypePtr> m_boundPatternTypes;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;

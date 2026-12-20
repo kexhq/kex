@@ -291,6 +291,10 @@ struct Lowering {
     // names are not globally unique, so `this.field` must select the layout
     // owned by this type rather than the first same-named field in the file.
     std::string currentMakeType;
+    // Whether the checker's types hold for every call of the clause being
+    // lowered (typesHoldThroughout). Where they do not, provenOf proves
+    // nothing.
+    bool trustsTypes = true;
     // The `serving` block whose functions are being lowered, for a slot's `::>`
     // declaration; null elsewhere.
     const ast::MakeDef* currentServing = nullptr;
@@ -614,8 +618,13 @@ struct Lowering {
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
     auto lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr;
     // Marks the call `lowered` ends in with the record the checker proved
-    // `n`'s receiver is (Call::receiverRecord).
+    // `n`'s receiver is (Call::receiver).
     static auto valueKindOf(const semantic::Type& type) -> ValueKind;
+    // What a value of `type` is known to be (Proven): its kind, else the
+    // record it is. Nothing for a null type.
+    auto provenOf(const semantic::TypePtr& type) const -> Proven;
+    static auto typesHoldThroughout(const ast::FunctionClause& clause) -> bool;
+    static auto forgetProven(Pattern& p) -> void;
     auto noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> void;
     auto noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> void;
     // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for

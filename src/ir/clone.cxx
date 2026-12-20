@@ -34,6 +34,7 @@ struct Cloner {
         }
         out->ofString = p.ofString;
         out->alias = p.alias.empty() ? p.alias : renamed(p.alias);
+        out->proven = p.proven;
         return out;
     }
 
@@ -79,14 +80,15 @@ struct Cloner {
                     out->node = Intrinsic{n.op, copyEach(n.args), n.overflowSite, n.floats};
                 } else if constexpr (std::is_same_v<T, Call>) {
                     const bool local = n.module.empty() && localFunctions.contains(n.name);
-                    out->node = Call{n.module, local ? renamed(n.name) : n.name,
-                                     n.arity,  copyEach(n.args),
-                                     n.tail,   n.faultSite};
+                    out->node = Call{n.module,  local ? renamed(n.name) : n.name,
+                                     n.arity,   copyEach(n.args),
+                                     n.tail,    n.faultSite,
+                                     n.receiver};
                 } else if constexpr (std::is_same_v<T, CallIndirect>) {
                     out->node =
                         CallIndirect{maybe(n.callee), copyEach(n.args), n.tail, n.faultSite};
                 } else if constexpr (std::is_same_v<T, Let>) {
-                    out->node = Let{renamed(n.name), maybe(n.value), maybe(n.body)};
+                    out->node = Let{renamed(n.name), maybe(n.value), maybe(n.body), n.proven};
                 } else if constexpr (std::is_same_v<T, Seq>) {
                     out->node = Seq{copyEach(n.exprs)};
                 } else if constexpr (std::is_same_v<T, Match>) {
@@ -107,7 +109,8 @@ struct Cloner {
                     for (const auto& p : n.params) {
                         params.push_back(renamed(p));
                     }
-                    out->node = Lambda{std::move(params), maybe(n.body), n.ownReturnScope, n.pure};
+                    out->node = Lambda{
+                        std::move(params), maybe(n.body), n.ownReturnScope, n.pure, n.proven};
                 } else if constexpr (std::is_same_v<T, Return>) {
                     out->node = Return{maybe(n.value)};
                 } else if constexpr (std::is_same_v<T, TryThrow>) {
