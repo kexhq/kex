@@ -28,6 +28,9 @@ foul parser -> OptionConfig do
     .string("without", None, "Dependency group to omit", None, false)
     .string("package", None, "Select one workspace package", None, false)
     .string("jobs", Just('j'), "Maximum parallel workspace jobs", None, false)
+    # Repeatable: `-D build_tag=2026.12 -D tracing=on`. Each overrides, or adds
+    # to, the package's `define(...)` settings for this run, build or test.
+    .repeated("define", Just('D'), "Set a build setting for `tey build`, `tey run` and `tey test`, KEY=VALUE")
     .flag("workspace", None, "Operate on every workspace package")
     .flag("cache", None, "Remove the complete cache with `tey clean`")
     .flag("remove", None, "Remove configuration installed by `tey setup`")
@@ -82,12 +85,14 @@ foul parser -> OptionConfig do
     .command("run", "[args...]", "build ebin/ if out of date and run it on the BEAM") do |options|
       Tey.Commands.runPackage(options.arguments,
                               options.flagEnabled?("interpret"),
-                              options.value("package", ""))
+                              options.value("package", ""),
+                              options.list("define"))
     end
     .command("build", "[--package <name>] [--workspace]", "compile selected workspace packages and their targets") do |options|
       Tey.Commands.buildSelected(options.value("package", ""),
                                  options.flagEnabled?("workspace"),
-                                 options.value("jobs", ""))
+                                 options.value("jobs", ""),
+                                 options.list("define"))
     end
     # A named spec runs alone; with none named the whole `spec/` directory
     # runs, which is what `tey test` has always meant. `--json`/`--list`/
@@ -100,7 +105,8 @@ foul parser -> OptionConfig do
                                 options.flagEnabled?("workspace"),
                                 options.flagEnabled?("interpret"),
                                 options.flagEnabled?("json"), options.flagEnabled?("list"),
-                                options.value("only", ""), options.value("jobs", ""))
+                                options.value("only", ""), options.value("jobs", ""),
+                                options.list("define"))
     end
     # Docgen is part of Tey rather than a package: `tey test` and `tey docs`
     # are the same kind of thing — commands that must mean the same thing in

@@ -85,6 +85,28 @@ record Toolchain do
   toolchainStdlib : String = ""
 end
 
+# A build setting, from +package.kex+:
+#
+#   define("build_tag", default: "dev")
+#   define("api_url", env: "SHOP_API_URL", default: "http://localhost:4000")
+#   define("release", env: "SHOP_RELEASE")
+#
+# Compile-time code reads it as +Kex.BUILD_ARGS.get("api_url", ...)+, because
+# Tey passes each one to the compiler as +--define api_url=...+. Its value is
+# +-D api_url=...+ on +tey build+, +run+ or +test+ when given, else the
+# +env:+ variable when it is set, else +default:+; one with none of them fails
+# the build. +Tey.Commands.resolvedSettings+ decides, when the package is
+# built, so reading a manifest never depends on the shell.
+#
+# Fields are prefixed, as in +Command+.
+record BuildSetting do
+  settingName : String
+  # The +default:+ value; for a resolved setting or a +-D+ one, the value.
+  settingValue : String? = None
+  # The environment variable it is read from, if any.
+  settingEnv : String? = None
+end
+
 record ManifestPackage do
   name : String
   version : String = "0.1.0"
@@ -113,6 +135,43 @@ record ManifestPackage do
   manifestToolchain : Toolchain? = None
   manifestWorkspace : ManifestWorkspace? = None
   plugins : [Plugin] = []
+  # The +define(...)+ settings, in the order written, each name once.
+  buildSettings : [BuildSetting] = []
+end
+
+# Returns +true+ when +name+ can name a build setting: what the compiler's
+# +--define KEY=VALUE+ takes as a key, so not empty, and no +=+ or space.
+let settingName?(name: String) -> Bool do
+  return !name.empty? && !name.contains?("=") && !name.contains?(" ")
+end
+
+# What a +define(...)+ that cannot be read is told.
+let defineUsage -> String = "define takes a name and default:, env: or both, like define(\"api_url\", env: \"API_URL\", default: \"http://localhost\")"
+
+# Reads +KEY=VALUE+, as +tey build -D+ takes it, into a +BuildSetting+.
+let settingFrom(text: String) -> BuildSetting or! String do
+  let cut = match text.indexOf('=') do
+    Just(at) => at
+    None => return Error("--define takes KEY=VALUE, got '${text}'")
+  end
+  let name = text.take(cut)
+  return Error("--define takes KEY=VALUE, got '${text}'") if !Tey.Manifest.settingName?(name)
+  Ok(BuildSetting { settingName: name, settingValue: Just(text.drop(cut + 1)) })
+end
+
+# Returns +package+ with +overrides+ applied to its build settings: one with
+# a name the package defines replaces that value, and any other is added.
+let withSettings(package: ManifestPackage, overrides: [BuildSetting]) -> ManifestPackage do
+  let settings = overrides.reduce(package.buildSettings) do |current, override|
+    if current.any? { |setting| setting.settingName == override.settingName }
+      current.map do |setting|
+        setting.settingName == override.settingName then override else setting
+      end
+    else
+      [...current, override]
+    end
+  end
+  ManifestPackage { ...package, buildSettings: settings }
 end
 
 # Returns +true+ when +name+ can be a source folder: a plain, non-hidden
@@ -156,6 +215,7 @@ let read(text: String) -> ManifestPackage or! String do
   var toolchain: Toolchain? = None
   var workspace: ManifestWorkspace? = None
   var plugins: [Plugin] = []
+  var settings: [BuildSetting] = []
   var failures: [String] = []
 
   let program = match Kex.AST.parse(text, "package.kex") do
@@ -326,6 +386,46 @@ let read(text: String) -> ManifestPackage or! String do
         toolchainStdlib: Tey.Manifest.named(named, "stdlib").or("")
       })
       ()
+      elif declaration == "define"
+      # A name, then default:, env: or both, all text. A setting is the whole
+      # build's, so a dependency group has none.
+      let given = arguments.map { |item| Tey.Manifest.stringValue(item) }
+      let defaultValue = Tey.Manifest.named(named, "default")
+      let variable = Tey.Manifest.named(named, "env")
+      let shape = Tey.Manifest.validateNamed(named, ["default", "env"], "define")
+      match given do
+        [Just(settingName)] => do
+          if block.set?
+            failures.push!(Tey.Manifest.defineUsage)
+          elif shape.error?
+            failures.push!(match shape do
+              Error(message) => message
+              Ok(_) => Tey.Manifest.defineUsage
+            end)
+          elif named.count != [defaultValue, variable].filter(&.set?).count
+            failures.push!("define `${settingName}`: default: and env: take text")
+          elif defaultValue.none? && variable.none?
+            failures.push!("define `${settingName}` needs default:, env: or both")
+          elif variable == Just("")
+            failures.push!("define `${settingName}`: env: names a variable, so it cannot be empty")
+          elif group != ""
+            failures.push!("define `${settingName}` cannot be inside a group: a setting is the whole build's")
+          elif !Tey.Manifest.settingName?(settingName)
+            failures.push!("define `${settingName}`: a setting's name cannot be empty or hold `=` or a space")
+          elif settings.any? { |setting| setting.settingName == settingName }
+            failures.push!("define `${settingName}` is declared twice")
+          else
+            settings.push!(BuildSetting { settingName: settingName, settingValue: defaultValue,
+                                          settingEnv: variable })
+          end
+          ()
+        end
+        _ => do
+          failures.push!(Tey.Manifest.defineUsage)
+          ()
+        end
+      end
+      ()
       elif declaration == "plugin"
       match Tey.Manifest.pluginFrom(arguments, named, block) do
         Error(error) => do failures.push!(error) () end
@@ -374,7 +474,8 @@ let read(text: String) -> ManifestPackage or! String do
                      entrypoint: entrypoint, sourceFolders: sourceFolders,
                      manifestDependencies: dependencies, targets: targets,
                      commands: commands, manifestToolchain: toolchain,
-                     manifestWorkspace: workspace, plugins: plugins })
+                     manifestWorkspace: workspace, plugins: plugins,
+                     buildSettings: settings })
 end
 
 # Reads a virtual-workspace manifest: a +package.kex+ whose root is

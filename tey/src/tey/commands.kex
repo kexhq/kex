@@ -5,7 +5,7 @@ using Tey.Cache, only: [fetch, packagePath, root, verify]
 using Tey.Generator, only: [Operation]
 using Tey.Lockfile, only: [LockState, decode, encode]
 using Tey.Local, only: [Override, load, remove, set, validateAgainstLock]
-using Tey.Manifest, only: [Command, ManifestPackage, Plugin, PluginOperation, read]
+using Tey.Manifest, only: [BuildSetting, Command, ManifestPackage, Plugin, PluginOperation, read]
 using Tey.Resolver, only: [resolvePackage, resolveWorkspace]
 using Tey.Plugin, only: [approved?, Binding]
 using Tey.Programs, only: [Claim, GitSource, InstallOptions, InstalledName, PathSource, Receipt]
@@ -896,11 +896,87 @@ let backendFlags(interpret?: Bool) -> [String] do
   return interpret? then ["-R"] else []
 end
 
+# Returns +package+ with each build setting given its value for this build:
+# a +-D+ override (already applied, +withOverrides+), else its +env:+
+# variable when that is set, else its +default:+. A setting with none of them
+# is an error naming the variable, so a release build cannot quietly bake in
+# an empty value.
+#
+# The variables are read here, when the package is built, and not when the
+# manifest is read: +tey list+ or +tey add+ do not depend on the shell.
+foul resolvedSettings(package: ManifestPackage) -> ManifestPackage or! String do
+  var settings: [BuildSetting] = []
+  package.buildSettings.each do |setting|
+    let fromEnvironment = match setting.settingEnv do
+      Just(variable) => ENV.get(variable)
+      None => None
+    end
+    let value = match fromEnvironment do
+      Just(given) => Just(given)
+      None => setting.settingValue
+    end
+    match value do
+      Just(given) => settings.push!(BuildSetting { settingName: setting.settingName,
+                                                   settingValue: Just(given) })
+      None => return Error("build setting `${setting.settingName}` has no value: set ${setting.settingEnv.or("its env: variable")}, or pass -D ${setting.settingName}=...")
+    end
+  end
+  Ok(ManifestPackage { ...package, buildSettings: settings })
+end
+
+# Returns the compiler flags for a package whose settings are resolved
+# (+resolvedSettings+): one +--define NAME=VALUE+ each. Compile-time code
+# reads them as +Kex.BUILD_ARGS+.
+let defineFlags(package: ManifestPackage) -> [String] do
+  return package.buildSettings.into do |setting|
+    ["--define", "${setting.settingName}=${setting.settingValue.or("")}"]
+  end
+end
+
+# The flags for +package+'s settings, resolved for this build.
+foul settingFlags(package: ManifestPackage) -> [String] or! String do
+  return Ok(Tey.Commands.defineFlags(Tey.Commands.resolvedSettings(package).try))
+end
+
+# Where +ebin/+ records the settings it was built with, one +NAME=VALUE+ a
+# line, so that +tey run+ builds again when they change: a new +-D+ or
+# environment variable, or the same build without one, is a different
+# program.
+let builtSettings -> String = "${Tey.Commands.outputDirectory}/.settings"
+
+# The record of a package whose settings are resolved (+resolvedSettings+).
+let settingsText(package: ManifestPackage) -> String do
+  return package.buildSettings.map { |setting| "${setting.settingName}=${setting.settingValue.or("")}\n" }.join("")
+end
+
+# Returns +members+ with +overrides+ (+tey build -D+) applied to each one's
+# build settings, or the first override that is not +KEY=VALUE+.
+let withOverrides(members: [Member], overrides: [String]) -> [Member] or! String do
+  var settings: [BuildSetting] = []
+  overrides.each do |text|
+    match Tey.Manifest.settingFrom(text) do
+      Ok(setting) => settings.push!(setting)
+      Error(error) => return Error(error)
+    end
+  end
+  Ok(members.map do |member|
+    Member { ...member, memberManifest: Tey.Manifest.withSettings(member.memberManifest, settings) }
+  end)
+end
+
 foul runPackage(extra: [String], interpret?: Bool,
-                packageName: String = "") -> Integer do
-  let member = match Tey.Commands.selectedMember(packageName) do
+                packageName: String = "", overrides: [String] = []) -> Integer do
+  let selected = match Tey.Commands.selectedMember(packageName) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
+  end
+  let overridden = match Tey.Commands.withOverrides([selected], overrides) do
+    Ok(members) => members.first.or(selected)
+    Error(error) => return Tey.Commands.fail(error)
+  end
+  let member = match Tey.Commands.resolvedSettings(overridden.memberManifest) do
+    Ok(resolved) => Member { ...overridden, memberManifest: resolved }
+    Error(error) => return Tey.Commands.fail(error)
   end
   let package: ManifestPackage = member.memberManifest
   if package.entrypoint == ""
@@ -933,6 +1009,7 @@ foul runPackage(extra: [String], interpret?: Bool,
     member.memberRoot, Tey.Toolchain.kex,
     [...Tey.Commands.backendFlags(interpret?),
      ...Tey.Commands.sourceRootsAt(member.memberRoot),
+     ...Tey.Commands.defineFlags(package),
      package.entrypoint, "--", ...extra]
   ))
 end
@@ -953,12 +1030,17 @@ foul runCommand(command: Command, extra: [String], interpret?: Bool) -> Integer 
   let words = command.commandRun.split(" ").filter { |word| word != "" }
   let entry = words.first.or("")
   if entry.endsWith?(".kex")
+    let defines = match Tey.Commands.settingFlags(member.memberManifest) do
+      Ok(flags) => flags
+      Error(error) => return Tey.Commands.fail(error)
+    end
     # `entry` stays relative to `member.memberRoot` — see the comment on
     # `librarySourcesAt` for why an absolute entry file breaks the compiler.
     return Tey.Commands.report(Tey.Commands.streamAt(
       member.memberRoot, Tey.Toolchain.kex,
       [...Tey.Commands.backendFlags(interpret?),
-       ...Tey.Commands.sourceRootsAt(member.memberRoot), entry, "--",
+       ...Tey.Commands.sourceRootsAt(member.memberRoot),
+       ...defines, entry, "--",
        ...words.drop(1), ...extra]
     ))
   end
@@ -1035,12 +1117,16 @@ foul build -> Integer do
 end
 
 foul buildSelected(packageName: String, workspace?: Bool,
-                   requestedJobs: String = "") -> Integer do
+                   requestedJobs: String = "", overrides: [String] = []) -> Integer do
   let context = match Tey.Workspace.discover(FS.Directory.current) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
-  let members = match Tey.Workspace.select(context, packageName, workspace?) do
+  let selected = match Tey.Workspace.select(context, packageName, workspace?) do
+    Error(error) => return Tey.Commands.fail(error)
+    Ok(value) => value
+  end
+  let members = match Tey.Commands.withOverrides(selected, overrides) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
@@ -1063,7 +1149,10 @@ end
 # Compiles the package into +ebin/+: its entrypoint and every module that
 # reaches, or, for a library, each of its modules. Targets are not built.
 foul buildProgramAt(member: Member) -> Integer do
-  let package: ManifestPackage = member.memberManifest
+  let package: ManifestPackage = match Tey.Commands.resolvedSettings(member.memberManifest) do
+    Ok(resolved) => resolved
+    Error(error) => return Tey.Commands.fail(error)
+  end
   let packageRoot = member.memberRoot
   # A library declares no entrypoint, so there is no `src/main.kex` to reach
   # its modules from — every one of them is a root. Compiling them by name is
@@ -1084,10 +1173,18 @@ foul buildProgramAt(member: Member) -> Integer do
   if !FS.Directory.create(output).ok?
     return Tey.Commands.fail("could not create ${output}")
   end
-  Tey.Commands.report(
+  let status = Tey.Commands.report(
     Tey.Commands.streamAt(packageRoot, Tey.Toolchain.kex,
       ["--compile", "-o", output,
-       ...Tey.Commands.sourceRootsAt(packageRoot), ...units]))
+       ...Tey.Commands.sourceRootsAt(packageRoot),
+       ...Tey.Commands.defineFlags(package), ...units]))
+  return status if status != 0
+  # Read by `buildStale?`: the settings are as much an input as the sources.
+  if FS.File.write(FS.Path.join(packageRoot, Tey.Commands.builtSettings),
+                   Tey.Commands.settingsText(package)).error?
+    return Tey.Commands.fail("could not write ${Tey.Commands.builtSettings}")
+  end
+  0
 end
 
 # Returns the compiler flags for how +tey test+ reports (kexhq/kex#199).
@@ -1126,12 +1223,17 @@ end
 
 foul testSelected(requested: [String], packageName: String, workspace?: Bool,
                   interpret?: Bool, json?: Bool, list?: Bool,
-                  only: String, requestedJobs: String = "") -> Integer do
+                  only: String, requestedJobs: String = "",
+                  overrides: [String] = []) -> Integer do
   let context = match Tey.Workspace.discover(FS.Directory.current) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
-  let members = match Tey.Workspace.select(context, packageName, workspace?) do
+  let selected = match Tey.Workspace.select(context, packageName, workspace?) do
+    Error(error) => return Tey.Commands.fail(error)
+    Ok(value) => value
+  end
+  let members = match Tey.Commands.withOverrides(selected, overrides) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
@@ -1146,8 +1248,11 @@ foul testSelected(requested: [String], packageName: String, workspace?: Bool,
   ).runStatus
 end
 
+# +defines+ are the package's build settings as compiler flags
+# (+defineFlags+): a spec is compiled the way the package is.
 foul testAt(packageRoot: String, requested: [String], interpret?: Bool,
-            json?: Bool, list?: Bool, only: String) -> Integer do
+            json?: Bool, list?: Bool, only: String,
+            defines: [String] = []) -> Integer do
   let specs = if requested.empty?
     FS.Directory.files(FS.Path.join(packageRoot, "spec")).or([])
       .filter { |path| path.endsWith?(".spec.kex") }
@@ -1173,7 +1278,7 @@ foul testAt(packageRoot: String, requested: [String], interpret?: Bool,
   # function`, which reads like a bug in the package rather than a missing
   # compiler flag.
   let roots = [...Tey.Commands.backendFlags(interpret?), ...Tey.Commands.sourceRootsAt(packageRoot),
-               ...Tey.Commands.testReportingFlags(json?, list?, only)]
+               ...defines, ...Tey.Commands.testReportingFlags(json?, list?, only)]
   specs.each do |spec|
     # A spec that could not even be STARTED is reported and counted as a
     # failure like any other, rather than abandoning the files after it: a
@@ -1257,13 +1362,21 @@ end
 # Whether +ebin/+ needs building again for +tey run+: its program missing, or
 # older than something it is built from (a source file of the package or of a
 # dependency, the manifest, the lock or the compiler). Times are to the whole
-# second, so a change in the same second as the build counts as newer.
+# second, so a change in the same second as the build counts as newer. A
+# build made with other settings (+define+, +-D+) is stale too.
 foul buildStale?(member: Member) -> Bool do
   let root = member.memberRoot
   let built = match FS.File.info(FS.Path.join(root, Tey.Commands.builtProgram)) do
     Error(_) => return true
     Ok(info) => info.modified.epochSeconds
   end
+  let recorded = FS.File.read(FS.Path.join(root, Tey.Commands.builtSettings)).or("")
+  # Settings with no value cannot be built: the build reports why.
+  let resolved = match Tey.Commands.resolvedSettings(member.memberManifest) do
+    Ok(value) => value
+    Error(_) => return true
+  end
+  return true if recorded != Tey.Commands.settingsText(resolved)
   # The roots come as `--source-root <dir>` pairs.
   let sourceDirectories = Tey.Commands.sourceRootsAt(root).slices(2).map { |pair| pair.last.or("") }
   let sources = sourceDirectories.into do |directory|
@@ -1390,8 +1503,11 @@ private do
     let batch = members.take(jobs)
     let tasks = batch.map do |member|
       (member, Task.start do
-        Tey.Commands.testAt(member.memberRoot, requested, interpret?, json?,
-                            list?, only)
+        match Tey.Commands.settingFlags(member.memberManifest) do
+          Ok(defines) => Tey.Commands.testAt(member.memberRoot, requested, interpret?,
+                                             json?, list?, only, defines)
+          Error(error) => Tey.Commands.fail(error)
+        end
       end)
     end
     let nextState = tasks.reduce(state) do |current, item|
@@ -1627,8 +1743,12 @@ private do
   # because the compiler names every entry module `kex_main`: archiving one
   # shared `ebin/` would give every target the same program under a different
   # name.
-  foul buildTargets(package: ManifestPackage) -> Integer do
-    return 0 if package.targets.empty?
+  foul buildTargets(declared: ManifestPackage) -> Integer do
+    return 0 if declared.targets.empty?
+    let package = match Tey.Commands.resolvedSettings(declared) do
+      Ok(resolved) => resolved
+      Error(error) => return Tey.Commands.fail(error)
+    end
     var status = 0
     package.targets.each do |target|
       let staging = "${Tey.Commands.outputDirectory}/.${target.name}"
@@ -1637,7 +1757,8 @@ private do
       end
       let outcome = match System.run(Tey.Toolchain.kex,
                                        ["--compile", "-o", staging,
-                                        ...Tey.Commands.sourceRoots, target.entrypoint]) do
+                                        ...Tey.Commands.sourceRoots,
+                                        ...Tey.Commands.defineFlags(package), target.entrypoint]) do
         Error(error) => Tey.Commands.fail(error)
         Ok(result) => do
           IO.error.print(result.stderr) if result.stderr != ""
@@ -1657,8 +1778,12 @@ private do
     return status
   end
 
-  foul buildTargetsAt(package: ManifestPackage, packageRoot: String) -> Integer do
-    return 0 if package.targets.empty?
+  foul buildTargetsAt(declared: ManifestPackage, packageRoot: String) -> Integer do
+    return 0 if declared.targets.empty?
+    let package = match Tey.Commands.resolvedSettings(declared) do
+      Ok(resolved) => resolved
+      Error(error) => return Tey.Commands.fail(error)
+    end
     let outputDirectory = FS.Path.join(packageRoot, Tey.Commands.outputDirectory)
     var status = 0
     package.targets.each do |target|
@@ -1670,7 +1795,8 @@ private do
       # below `cd`s into — see the comment on `librarySourcesAt`.
       let outcome = match Tey.Commands.runAt(packageRoot, Tey.Toolchain.kex,
                                        ["--compile", "-o", staging,
-                                        ...Tey.Commands.sourceRootsAt(packageRoot), target.entrypoint]) do
+                                        ...Tey.Commands.sourceRootsAt(packageRoot),
+                                        ...Tey.Commands.defineFlags(package), target.entrypoint]) do
         Error(error) => Tey.Commands.fail(error)
         Ok(result) => do
           IO.error.print(result.stderr) if result.stderr != ""

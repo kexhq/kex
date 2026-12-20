@@ -1,0 +1,239 @@
+using Tey.Manifest, only: [BuildSetting, ManifestPackage]
+
+# Build settings (kexhq/kex#1059): `define("tag", env: ..., default: ...)` in
+# package.kex, and `-D tag=...` on `tey build`, `run` and `test`, reach
+# compile-time code as `Kex.BUILD_ARGS`, because Tey passes each one to the
+# compiler as `--define tag=...`.
+
+let settingsOf(text: String) -> [(String, String?, String?)] or! String do
+  let package = Tey.Manifest.read(text).try
+  Ok(package.buildSettings.map do |setting|
+    (setting.settingName, setting.settingValue, setting.settingEnv)
+  end)
+end
+
+let failureOf(text: String) -> String = match Tey.Manifest.read(text) do
+  Ok(_) => ""
+  Error(message) => message
+end
+
+let settingOf(name: String, value: String?, variable: String?) -> BuildSetting do
+  BuildSetting { settingName: name, settingValue: value, settingEnv: variable }
+end
+
+# Runs `tey <arguments>` in +root+, through Tey's own CLI. +environment+ is
+# put before the command, as in `NAME=value`.
+foul tey(root: String, checkout: String, compiler: String, arguments: String,
+         environment: String = "") -> RunResult or! String do
+  System.run("sh", ["-c",
+    "cd \"$1\" && ${environment} exec \"$2\" --no-colors --source-root \"$3\" \"$4\" -- ${arguments}",
+    "tey-build-settings-spec", root, compiler,
+    FS.Path.join(checkout, "tey/src"), "${root}/run-tey.kex"])
+end
+
+describe("Tey.Manifest.read — define") do
+  it("reads each setting, in the order written") do
+    let settings = settingsOf(`
+      package "app" do
+        define("build_tag", default: "2026.12")
+        define("api_url", env: "SHOP_API_URL", default: "http://localhost:4000")
+        define("release", env: "SHOP_RELEASE")
+      end
+    `).try
+    assert(settings == [("build_tag", Just("2026.12"), None),
+                        ("api_url", Just("http://localhost:4000"), Just("SHOP_API_URL")),
+                        ("release", None, Just("SHOP_RELEASE"))], "${settings}")
+  end
+
+  it("has no settings when none are defined") do
+    assert(settingsOf(`package "app" do end`).try == [])
+  end
+
+  it("rejects a setting defined twice") do
+    let failure = failureOf(`
+      package "app" do
+        define("tag", default: "a")
+        define("tag", env: "TAG")
+      end
+    `)
+    assert(failure.contains?("declared twice"), failure)
+  end
+
+  it("needs default:, env: or both") do
+    let failure = failureOf(`package "app" do define("tag") end`)
+    assert(failure.contains?("needs default:, env: or both"), failure)
+  end
+
+  it("rejects any other shape") do
+    assert(failureOf(`package "app" do define("tag", "a") end`).contains?("default:, env: or both"))
+    assert(failureOf(`package "app" do define("tag", default: "a", other: "b") end`).contains?("does not accept other:"))
+    assert(failureOf(`package "app" do define("tag", default: 1) end`).contains?("take text"))
+    assert(failureOf(`package "app" do define("tag", env: "") end`).contains?("cannot be empty"))
+  end
+
+  it("rejects a name the compiler's --define cannot take") do
+    assert(failureOf(`package "app" do define("a=b", default: "c") end`).contains?("cannot be empty or hold"))
+    assert(failureOf(`package "app" do define("", default: "c") end`).contains?("cannot be empty or hold"))
+  end
+
+  it("rejects a define inside a dependency group") do
+    let failure = failureOf(`
+      package "app" do
+        group(:test) do
+          define("tag", default: "a")
+        end
+      end
+    `)
+    assert(failure.contains?("cannot be inside a group"), failure)
+  end
+end
+
+describe("Build setting values") do
+  it("reads an override, KEY=VALUE, the value holding any further =") do
+    let setting = Tey.Manifest.settingFrom("url=http://x/?a=b").try
+    assert(setting.settingName == "url" && setting.settingValue == Just("http://x/?a=b"))
+    assert(Tey.Manifest.settingFrom("tag=").try.settingValue == Just(""))
+  end
+
+  it("rejects an override without a name or an =") do
+    assert(Tey.Manifest.settingFrom("tag").error?)
+    assert(Tey.Manifest.settingFrom("=value").error?)
+  end
+
+  it("replaces a defined setting in place and adds a new one") do
+    let package = ManifestPackage {
+      name: "app",
+      buildSettings: [settingOf("a", Just("1"), None),
+                      settingOf("b", Just("2"), Just("TEY_SPEC_B"))]
+    }
+    let overridden = Tey.Manifest.withSettings(package, [
+      settingOf("b", Just("two"), None),
+      settingOf("c", Just("3"), None)
+    ])
+    assert(Tey.Commands.defineFlags(overridden) ==
+           ["--define", "a=1", "--define", "b=two", "--define", "c=3"],
+           "${Tey.Commands.defineFlags(overridden)}")
+  end
+
+  it("takes the env: variable when it is set, else default:") do
+    ENV.set("TEY_SPEC_SET", "from-env")
+    let package = ManifestPackage {
+      name: "app",
+      buildSettings: [settingOf("set", Just("fallback"), Just("TEY_SPEC_SET")),
+                      settingOf("unset", Just("fallback"), Just("TEY_SPEC_NEVER_SET")),
+                      settingOf("fixed", Just("value"), None)]
+    }
+    let flags = Tey.Commands.settingFlags(package).try
+    assert(flags == ["--define", "set=from-env", "--define", "unset=fallback",
+                     "--define", "fixed=value"], "${flags}")
+  end
+
+  it("fails a setting whose variable is unset and that has no default, naming the variable") do
+    let package = ManifestPackage {
+      name: "app",
+      buildSettings: [settingOf("release", None, Just("TEY_SPEC_NEVER_SET"))]
+    }
+    match Tey.Commands.settingFlags(package) do
+      Ok(flags) => assert(false, "unexpectedly resolved: ${flags}")
+      Error(message) => assert(message.contains?("TEY_SPEC_NEVER_SET"), message)
+    end
+  end
+end
+
+describe("Tey build settings, end to end") do
+  let root = "/tmp/tey_build_settings_spec_${DateTime.epochNanos()}"
+  let checkout = FS.Directory.current
+  let compiler = FS.Path.join(checkout, "build/kex")
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create("${root}/src")
+    FS.Directory.create("${root}/spec")
+    FS.File.write("${root}/package.kex", `
+      package "app" do
+        kex(">= 0.3.0")
+        define("tag", env: "TEY_SPEC_TAG", default: "manifest")
+      end
+    `)
+    FS.File.write("${root}/src/main.kex", `
+      compiled do
+        let TAG = Kex.BUILD_ARGS.get("tag", "none")
+      end
+
+      main do
+        IO.printLine(TAG)
+      end
+    `)
+    FS.File.write("${root}/spec/tag.spec.kex", `
+      compiled do
+        let TAG = Kex.BUILD_ARGS.get("tag", "none")
+      end
+
+      describe("the tag") do
+        it("is the manifest's") do
+          assert(TAG == "manifest")
+        end
+      end
+    `)
+    FS.File.write("${root}/run-tey.kex", `
+      using Tey.Cli
+
+      main(args) do
+        System.exit(Tey.Cli.dispatch(args))
+      end
+    `)
+    ENV.set("TEY_KEX", compiler)
+  end
+
+  after { FS.Directory.deleteAll(root) }
+
+  it("builds with the default, and -D overrides it for one run") do
+    let plain = tey(root, checkout, compiler, "run").try
+    assert(plain.exitCode == 0, plain.stderr)
+    assert(plain.stdout.trim == "manifest", plain.stdout)
+
+    # ebin/ was built with other settings, so it is built again.
+    let overridden = tey(root, checkout, compiler, "run -D tag=cli").try
+    assert(overridden.exitCode == 0, overridden.stderr)
+    assert(overridden.stdout.trim == "cli", overridden.stdout)
+
+    let again = tey(root, checkout, compiler, "run").try
+    assert(again.stdout.trim == "manifest", again.stdout)
+  end
+
+  it("takes the env: variable, and -D over it") do
+    let fromEnvironment = tey(root, checkout, compiler, "run", "TEY_SPEC_TAG=env").try
+    assert(fromEnvironment.exitCode == 0, fromEnvironment.stderr)
+    assert(fromEnvironment.stdout.trim == "env", fromEnvironment.stdout)
+
+    let overridden = tey(root, checkout, compiler, "run -D tag=cli", "TEY_SPEC_TAG=env").try
+    assert(overridden.stdout.trim == "cli", overridden.stdout)
+  end
+
+  it("fails the build when a required variable is unset") do
+    FS.File.write("${root}/package.kex", `
+      package "app" do
+        kex(">= 0.3.0")
+        define("tag", env: "TEY_SPEC_NEVER_SET")
+      end
+    `)
+    let result = tey(root, checkout, compiler, "build").try
+    assert(result.exitCode != 0)
+    assert(result.stderr.contains?("TEY_SPEC_NEVER_SET"), result.stderr)
+    let given = tey(root, checkout, compiler, "run", "TEY_SPEC_NEVER_SET=now").try
+    assert(given.stdout.trim == "now", "${given.stdout}${given.stderr}")
+  end
+
+  it("compiles specs with the settings") do
+    let result = tey(root, checkout, compiler, "test").try
+    assert(result.exitCode == 0, "${result.stdout}${result.stderr}")
+    let overridden = tey(root, checkout, compiler, "test --define tag=cli").try
+    assert(overridden.exitCode != 0, "the spec should see tag=cli: ${overridden.stdout}")
+  end
+
+  it("refuses an override that is not KEY=VALUE") do
+    let result = tey(root, checkout, compiler, "build -D tag").try
+    assert(result.exitCode != 0)
+    assert(result.stderr.contains?("--define takes KEY=VALUE"), result.stderr)
+  end
+end
