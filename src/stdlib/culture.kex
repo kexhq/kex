@@ -155,6 +155,7 @@ module Culture do
     let (decimalSeparator, groups, dateOrder, dateSeparator, timeSeparator) = PRESETS.get(name).try
     let names = languageNames(name.take(2))
     let time = TimeSettings { dateOrder, dateSeparator, timeSeparator, twelveHour?: twelveHour?(name), names }
+
     Just(Culture { name, numbers: NumberSettings { decimalSeparator, groups }, time: Just(time) })
   end
 
