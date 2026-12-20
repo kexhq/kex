@@ -433,11 +433,7 @@ make DateTime, implement: Inspectable, Showable, Comparable do
   # @example Sorting events by when they happened
   #   events.sortBy { |e| e.at }
   let compare(other: DateTime) -> Ordering do
-    return Less if this.epochSeconds < other.epochSeconds
-    return Greater if this.epochSeconds > other.epochSeconds
-    return Less if this.time.nanosecond < other.time.nanosecond
-    return Greater if this.time.nanosecond > other.time.nanosecond
-    return Equal
+    this.epochSeconds.compare(other.epochSeconds).thenBy { @time.nanosecond.compare(other.time.nanosecond) }
   end
 end
 
