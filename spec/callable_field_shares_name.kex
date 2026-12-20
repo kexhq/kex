@@ -1,0 +1,67 @@
+# A record field holding a function, called on a record of that type, calls
+# the field, even when some other function shares the field's name
+# (kexhq/kex#1326).
+#
+# Such a function reaches the record only through UFCS, which the receiver's
+# own field outranks, as it does for a field READ
+# (spec/field_name_foul_collision.kex). Both backends used to get this wrong
+# the same way: the checker accepted the program, then the BEAM build stopped
+# with KEXEB-0038 ("the checker left `parse/2` undecided") and the walker
+# quietly called the top-level `parse` instead of the field.
+#
+# Only a function of the record's own `make` block keeps its name before the
+# field.
+
+# A top-level function shares the field's name.
+record Parser do
+  parse : String -> Integer?
+end
+
+let parse(text: String) -> Integer? = text.to(Integer)
+
+# Only prelude functions share these names (`update`, `view` is free).
+record Program<M> do
+  init   : M
+  update : M -> M
+  view   : M -> String
+end
+
+# A curried field takes both arguments in one call.
+record Pair do
+  combine : Integer -> Integer -> Integer
+end
+
+# A field whose function takes a block.
+record Runner do
+  each : [Integer] -> (Integer -> Integer) -> [Integer]
+end
+
+# The record's own `make` function keeps its name.
+record Box do
+  f : Integer -> Integer
+end
+
+make Box do
+  let f(n: Integer) -> Integer = n * 100
+end
+
+let counted(text: String) -> Integer? = Just(text.count)
+
+let run(program: Program<M>) -> String = program.view(program.update(program.init))
+
+main do
+  let parser = Parser { parse: ~counted }
+  IO.printLine(parser.parse("12345").or(-1))
+  IO.printLine(parse("12345").or(-1))
+
+  let program = Program { init: 1, update: { |n| n + 41 }, view: { |n| "model ${n}" } }
+  IO.printLine(run(program))
+
+  let pair = Pair { combine: { |a, b| a * 10 + b } }
+  IO.printLine(pair.combine(4, 2))
+
+  let runner = Runner { each: { |items, f| items.map(f) } }
+  IO.printLine(runner.each([1, 2, 3]) { |n| n * n })
+
+  IO.printLine(Box { f: { |n| n + 1 } }.f(1))
+end

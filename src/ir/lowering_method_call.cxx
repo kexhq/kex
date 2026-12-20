@@ -281,6 +281,9 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
             if (auto field = staticFieldRead(n)) {
                 return field;
             }
+            if (auto call = staticFieldCall(n)) {
+                return call;
+            }
             break;
         default: break;
     }

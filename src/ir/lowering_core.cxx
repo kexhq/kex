@@ -428,10 +428,11 @@ auto Lowering::undefinedMethod(const std::string& method, ExprPtr receiver, cons
 
 // Same message, but a record field holding a function gets to answer
 // first: `d.fetch(url)` should call it when nothing else claims the name.
-// The method keeps precedence — reaching here means nothing did. The
+// A call the checker decided as the field's never reaches here
+// (staticFieldCall); this is for a receiver whose type it did not know. The
 // walker's dispatch fallback does the same (kexhq/kex#176). The field is
-// read by name at runtime because the reason this call is unresolved is
-// that lowering does not know the receiver's type.
+// read by name at runtime because lowering does not know the receiver's
+// type.
 auto Lowering::undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver) -> ExprPtr {
     const auto loc = faultPrefix();
     std::vector<Binding> binds;

@@ -4364,6 +4364,25 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                 }
 
+                // A record field holding a function, called, as the checker
+                // decided it (`FieldRead` with arguments): the field's function,
+                // before any function sharing its name, which would take the
+                // record through UFCS (kexhq/kex#1326). UFCS put the receiver at
+                // args[0]; the field's function takes only what follows.
+                if (receiver && !node.args.empty() &&
+                    m_programs.targetOf(node).kind == hir::TargetKind::FieldRead) {
+                    if (auto* record = std::get_if<RecordValue>(&receiver->data)) {
+                        if (auto field = record->fields.find(node.method);
+                            field != record->fields.end() && field->second) {
+                            if (auto* function = std::get_if<FunctionValue>(&field->second->data);
+                                function && function->native) {
+                                return function->native(
+                                    std::vector<ValuePtr>(args.begin() + 1, args.end()));
+                            }
+                        }
+                    }
+                }
+
                 // The function the checker decided the call reaches, as the walker
                 // binds it (decidedFunction); otherwise the value decides, by its
                 // run-time type.
@@ -4406,10 +4425,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // Result", not as a missing global. The BEAM dispatcher's
                 // fallback clause words it identically.
                 // A record field may hold a function, and `d.fetch(url)` should
-                // call it. The method keeps precedence — this is only consulted
-                // when nothing answered the name — which matches the field/method
-                // rule spec/record_field_method_collision.kex fixes for READS
-                // (kexhq/kex#176). `args` is moved into callFunction below, so
+                // call it. A call the checker decided as the field's was made
+                // above; this is the fallback for a receiver whose type it did not
+                // know, consulted only when nothing answered the name, which
+                // matches the field/method rule spec/record_field_method_collision.kex
+                // fixes for READS (kexhq/kex#176). `args` is moved into callFunction below, so
                 // copy it first, and only when such a field actually exists.
                 const FunctionValue* callableField = nullptr;
                 if (receiver) {

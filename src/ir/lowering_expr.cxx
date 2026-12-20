@@ -1903,29 +1903,27 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
     return entry;
 }
 
-// `value.field` the checker decided is a read of a record's field
-// (`decidedFieldReads`): read the slot. The name is not looked up at all, so a function
-// or another type's make function that shares it cannot take the call
-// — `incoming.target` beside a `target(incoming)` function ran the
-// function (kexhq/kex#448, kexhq/kex#476). Returns nullptr for anything
-// else, including a call the checker bound to a make function.
-auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
-    if (!n.receiver || n.mutating || n.parenthesized || !n.args.empty() || !n.namedArgs.empty() ||
-        n.block) {
-        return nullptr;
+// The slot of the record field the checker decided `value.field` reads
+// (`decidedFieldReads`), as its 1-based tuple position: the name is not looked
+// up at all, so a function or another type's make function that shares it
+// cannot take the call (kexhq/kex#448, kexhq/kex#476, kexhq/kex#1326). Null
+// for anything else, including a call the checker bound to a make function.
+auto Lowering::decidedFieldPosition(const ast::MethodCall& n) -> std::optional<int> {
+    if (!n.receiver || n.mutating || !n.namedArgs.empty()) {
+        return std::nullopt;
     }
     if (hir->resolvedTargetOf(n)) {
-        return nullptr;
+        return std::nullopt;
     }
     if (std::holds_alternative<ast::UpperIdentifier>(n.receiver->kind)) {
-        return nullptr;
+        return std::nullopt;
     }
     // The record read, as the checker decided it. Lowering used to work it
     // out again from the receiver's recorded type; every read that found
     // came from a field read the checker had already decided.
     const auto& target = hir->targetOf(n);
     if (target.kind != hir::TargetKind::FieldRead) {
-        return nullptr;
+        return std::nullopt;
     }
     const auto& recordName = target.owner;
     // A name this unit and an interface lay out differently says too little:
@@ -1933,17 +1931,31 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
     // checker, with the field at different positions. The accessor tells
     // them apart by tuple size. One layout, seen twice, is one record.
     if (conflictingRecordLayouts.count(recordName)) {
-        return nullptr;
+        return std::nullopt;
     }
     auto record = records.find(recordName);
     if (record == records.end()) {
-        return nullptr;
+        return std::nullopt;
     }
     const auto& fields = record->second.fields;
     const auto found = std::find(fields.begin(), fields.end(), n.method);
     if (found == fields.end()) {
+        return std::nullopt;
+    }
+    return static_cast<int>(found - fields.begin()) + 2;
+}
+
+// `value.field` the checker decided is a read of a record's field: read the
+// slot. Returns nullptr for anything else.
+auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
+    if (n.parenthesized || !n.args.empty() || n.block) {
         return nullptr;
     }
+    const auto position = decidedFieldPosition(n);
+    if (!position) {
+        return nullptr;
+    }
+    const auto& recordName = hir->targetOf(n).owner;
     const auto dot = recordName.rfind('.');
     const auto bare = dot == std::string::npos ? recordName : recordName.substr(dot + 1);
     if (ownsMethod(recordName, n.method) || ownsMethod(bare, n.method)) {
@@ -1952,10 +1964,36 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
     std::vector<Binding> binds;
     auto receiver = atomize(n.receiver, binds);
     return wrapLets(
-        binds,
-        callE(
-            "erlang", "element", 2,
-            two(litInt(static_cast<int64_t>(found - fields.begin()) + 2), std::move(receiver))));
+        binds, callE("erlang", "element", 2, two(litInt(*position), std::move(receiver))));
+}
+
+// `value.field(args)` the checker decided calls the function a record field
+// holds: read the slot and apply what it holds to the arguments. The checker
+// already let a function of the record's own `make` block take the name
+// before the field, so no function is consulted here. Returns nullptr for
+// anything else.
+auto Lowering::staticFieldCall(const ast::MethodCall& n) -> ExprPtr {
+    if (n.args.empty() && !n.block) {
+        return nullptr;
+    }
+    const auto position = decidedFieldPosition(n);
+    if (!position) {
+        return nullptr;
+    }
+    std::vector<Binding> binds;
+    auto receiver = atomize(n.receiver, binds);
+    auto function = atomize_ir(
+        callE("erlang", "element", 2, two(litInt(*position), std::move(receiver))), binds);
+    std::vector<ExprPtr> args;
+    for (const auto& argument : n.args) {
+        args.push_back(atomize(argument, binds));
+    }
+    if (n.block) {
+        args.push_back(atomize(*n.block, binds));
+    }
+    auto call = std::make_unique<Expr>();
+    call->node = CallIndirect{std::move(function), std::move(args), false};
+    return wrapLets(binds, std::move(call));
 }
 
 // Whether `Type.name(...)` is a static call on a type of this unit. A

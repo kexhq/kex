@@ -9246,8 +9246,29 @@ auto TypeChecker::checkCallCore(
     }
     // A field holding a function, called (`route.handler(request)`): that
     // function is the call's one candidate, matched as any other is, its
-    // receiver the record. Lowered as the field read it is.
-    if (!sigs && isMethodCall && argTypes.size() > 1) {
+    // receiver the record. Lowered as the field read it is. It answers before
+    // every function sharing its name, as a field read does: those reach the
+    // record only through UFCS, which a field of the receiver's own type
+    // outranks (`program.update(msg, model)` beside the prelude's `update`,
+    // kexhq/kex#1326). A function of the record's own `make` block still
+    // owns its name.
+    const auto ownMakeFunction = [&] {
+        const auto* record = std::get_if<NamedType>(&resolve(argTypes.front())->kind);
+        if (!sigs || !record) {
+            return false;
+        }
+        // A receiver a `make` block prepended has no source name
+        // (Signature::paramNames).
+        return std::any_of(sigs->begin(), sigs->end(), [&](const Signature& signature) {
+            if (signature.params.empty() ||
+                signature.paramNames.size() >= signature.params.size()) {
+                return false;
+            }
+            const auto* owner = std::get_if<NamedType>(&resolve(signature.params.front())->kind);
+            return owner && owner->name == record->name;
+        });
+    };
+    if (!answeredByRequirement && isMethodCall && argTypes.size() > 1 && !ownMakeFunction()) {
         if (auto field = calledFieldSignature(name, argTypes)) {
             merged = {std::move(field->first)};
             sigs = &merged;

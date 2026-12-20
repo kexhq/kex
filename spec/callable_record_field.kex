@@ -1,13 +1,13 @@
-# A record field holding a function is callable with dot syntax. The method
-# keeps precedence — the field is consulted only when nothing answered the
-# name — which is the call-side counterpart of the field/method rule
-# spec/record_field_method_collision.kex pins for READS (kexhq/kex#176).
+# A record field holding a function is callable with dot syntax
+# (kexhq/kex#176). On a receiver the checker knows to be the record, the call
+# is decided as the field's, and both backends read the slot and apply what it
+# holds, even beside a function of the same name
+# (spec/callable_field_shares_name.kex, kexhq/kex#1326).
 #
-# Both backends agree, which is the point: the walker consults the field in its
-# dispatch fallback, and BEAM does the same through kex_io:call_field_or_fail/4,
-# reading the field by name from the layout registry because the reason such a
-# call is unresolved is that lowering does not know the receiver's type. A name
-# that really is missing still raises the identical message on both.
+# A receiver whose type is not known keeps the run-time fallback: the walker
+# consults the field in its dispatch fallback, and BEAM does the same through
+# kex_io:call_field_or_fail/4, reading the field by name from the layout
+# registry. A name that really is missing raises the identical message on both.
 
 record Deps do
   fetch : String -> String
