@@ -56,6 +56,13 @@ make Showable do
   let to(String) -> String? = Just(this.showValue)
 end
 
+# A String is its own text. It is valid UTF-8 wherever it came from: files,
+# sockets and the rest check as they read. The default above checked again on
+# every show, as long as the String.
+make String, implement: Showable do
+  let showValue -> String = this
+end
+
 # An +Optional+ on its own shows what it holds, and +None+ shows as nothing:
 # +Just("a")+ shows as +a+. Inside another value it is written as it inspects,
 # +[Just("a")]+.

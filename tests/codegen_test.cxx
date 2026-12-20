@@ -2526,6 +2526,16 @@ int main() {
             assertTrue(!contains(flag, "integer_to_binary") && !contains(flag, "is_binary"), flag);
         });
 
+        it("puts a String into an interpolation as it is", []() {
+            // A String's showValue is itself: its UTF-8 was checked where it
+            // was read, and Showable's default checked it again.
+            const auto core = simplifiedWithPrelude(
+                "let label(s: String) -> String = \"<${s}>\"\n", "simplify_string_hole");
+            const auto body = bodyOf(core, "label", 1);
+            assertTrue(contains(body, "#<S>('all'"), body);
+            assertTrue(!contains(body, "call '"), body);
+        });
+
         it("takes [] and [_|_] as every list, true and false as every Bool", []() {
             const auto core = simplifiedWithPrelude(
                 "let none?(xs: [Integer]) -> Bool = xs.empty?\n", "simplify_cover");
