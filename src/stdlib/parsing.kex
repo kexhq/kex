@@ -221,14 +221,9 @@ make Input do
   # @example Skipping space between tokens
   #   let (value, rest) = parseValue(cursor.whiteSpaces).try
   let whiteSpaces -> Input do
-    var cursor = this
-    loop do
-      break if cursor.peek == None
-      let Just(c) = cursor.peek
-      break if !c.space?
-      cursor = cursor.advance
-    end
-    return cursor
+    let (_, cursor) = this.takeWhile(&.space?)
+
+    cursor
   end
 
   # Applies +f+ as many times as it succeeds and collects the results.
@@ -247,15 +242,16 @@ make Input do
   #   Input { input: "123" }.many { |p| p.charWhen(~alpha?) }
   #   # => ([], Parsing.Input { pos: 0, input: "123", offset: -1 })
   let many(f: Input -> Result<(T, Input), ParseError>) -> ([T], Input) do
+    # Newest first, reversed once at the end: appending to a list copies it.
     var results: [T] = []
     var p = this
     loop do
       trying do
         let (value, advanced) = f(p).try
-        return (results, p) if advanced.pos == p.pos
-        results.push!(value)
+        return (results.reverse, p) if advanced.pos == p.pos
+        results = [value | results]
         p = advanced
-      rescue return (results, p)
+      rescue return (results.reverse, p)
       end
     end
   end
@@ -295,15 +291,12 @@ make Input do
   # @example Matching a keyword
   #   let (_, rest) = cursor.string("version(").try
   let string(expected: String) -> (String, Input) or! ParseError do
-    var cursor = this
-    var rest = expected
-    loop do
-      break if rest.empty?
-      return Error(Expected(expected, @pos)) if cursor.peek != rest.first
-      cursor = cursor.advance
-      rest = rest.drop(1)
-    end
-    Ok((expected, cursor))
+    return Ok((expected, this)) if expected.empty?
+    let at = this.byteOffset
+    let here = Kex.Intrinsic.String.byteSlice(@input, at, expected.byteSize)
+    return Error(Expected(expected, @pos)) if @pos < 0 || here != expected
+
+    Ok((expected, Input { input: @input, pos: @pos + expected.count, offset: at + expected.byteSize }))
   end
 
   # Reads characters while +pred+ holds and returns them as a +String+.
@@ -352,17 +345,9 @@ make Input do
   #   ])
   #   # => Ok(('x', Parsing.Input { pos: 1, input: "x1", offset: 1 })) for input "x1"
   let choice(alts: [Input -> Result<(T, Input), ParseError>]) -> (T, Input) or! ParseError do
-    var index = 0
-    loop do
-      break if index >= alts.count
-      trying do
-        let f = alts.at(index).try
-        let result = f(this).try
-        return Ok(result)
-      rescue
-        _ => index = index + 1
-      end
+    match alts do
+      [] => Error(NoMatch(@pos))
+      [f | rest] => f(this).recover { |_| this.choice(rest) }
     end
-    Error(NoMatch(@pos))
   end
 end
