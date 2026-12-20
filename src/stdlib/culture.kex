@@ -153,7 +153,7 @@ module Culture do
   let of(code) do
     let name = normalizeTag(code)
     let (decimalSeparator, groups, dateOrder, dateSeparator, timeSeparator) = PRESETS.get(name).try
-    let names = languageNames(name.take(2))
+    let names = LANGUAGE_NAMES.get(name.take(2))
     let time = TimeSettings { dateOrder, dateSeparator, timeSeparator, twelveHour?: twelveHour?(name), names }
 
     Just(Culture { name, numbers: NumberSettings { decimalSeparator, groups }, time: Just(time) })
@@ -761,47 +761,41 @@ make DateTime do
 end
 
 private do
-    # +c+ from a laid-out number in a culture: +,+ becomes +group+, +.+ becomes
-    # +decimal+, and a digit or sign stays.
-    let separatorIn(c: Char, group: Char, decimal: Char) -> String do
-      return match c do
-        ',' => group.string
-        '.' => decimal.string
-        _ => c.string
-      end
+  # +c+ from a laid-out number in a culture: +,+ becomes +group+, +.+ becomes
+  # +decimal+, and a digit or sign stays.
+  let separatorIn(c: Char, group: Char, decimal: Char) -> String do
+    match c do
+      ',' => group.string
+      '.' => decimal.string
+      _ => c.string
     end
+  end
 
-    # A text piece safe to splice into a pattern: letters are quoted.
-    let quoted(text: String) -> String do
-      let special = text.chars.any? { |c| c.in?('a'..'z') || c.in?('A'..'Z') || c == '\'' }
-      return special then "'${text.replace("'", "''")}'" else text
-    end
+  # A text piece safe to splice into a pattern: letters are quoted.
+  let quoted(text: String) -> String do
+    let special = text.chars.any? { |c| c.in?('a'..'z') || c.in?('A'..'Z') || c == '\'' }
+    special then "'${text.replace("'", "''")}'" else text
+  end
 
-    let fieldPattern(field: Atom) -> String do
-      return "yyyy" if field == :year
-      return "MM" if field == :month
-      return "dd" if field == :day
-      return ""
-    end
+  let fieldPattern(field: Atom) -> String = { year: "yyyy", month: "MM", day: "dd" }.get(field).or("")
 
   # The presets that read the time of day on a 12-hour clock by default.
   let twelveHour?(tag: String) -> Bool do
     ["EN", "EN_US", "EN_AU", "EN_CA", "EN_NZ", "EN_PH", "EN_IN"].contains?(tag)
   end
 
-  # Date and time names by language, the part of the tag before any "_".
-  # +None+ for a language this table does not cover yet.
-  let languageNames(language: String) -> TimeNames? do
-    return Just(DateFormat.ENGLISH_NAMES) if language == "EN"
-    return Just(HUNGARIAN_NAMES) if language == "HU"
-    return Just(GERMAN_NAMES) if language == "DE"
-    return Just(FRENCH_NAMES) if language == "FR"
-    return Just(SPANISH_NAMES) if language == "ES"
-    return Just(ITALIAN_NAMES) if language == "IT"
-    return Just(PORTUGUESE_NAMES) if language == "PT"
-    return Just(DUTCH_NAMES) if language == "NL"
-    return None
-  end
+  # Date and time names by language, the two letters a tag starts with. A
+  # language not here has none, and writes dates with English names.
+  let LANGUAGE_NAMES = {
+    "EN": DateFormat.ENGLISH_NAMES,
+    "HU": HUNGARIAN_NAMES,
+    "DE": GERMAN_NAMES,
+    "FR": FRENCH_NAMES,
+    "ES": SPANISH_NAMES,
+    "IT": ITALIAN_NAMES,
+    "PT": PORTUGUESE_NAMES,
+    "NL": DUTCH_NAMES
+  }
 
   let HUNGARIAN_NAMES = TimeNames {
     months: ["január", "február", "március", "április", "május", "június",
@@ -881,11 +875,11 @@ private do
   }
 
   # Upper-cases a lookup tag and reads +-+ as +_+, so +"hu-HU"+ finds +HU_HU+.
-  let normalizeTag(code: String) -> String = code.upperCase.split("-").join("_")
+  let normalizeTag(code: String) -> String = code.upperCase.replace("-", "_")
 
   # Answers +true+ for a non-empty list of positive group sizes.
   let validSizes?(sizes: [Integer]) -> Bool do
-    return !sizes.empty? && sizes.all? { |n| n >= 1 }
+    !sizes.empty? && sizes.all? { |n| n >= 1 }
   end
 
   # Inserts the culture's group separators into integer +digits+.
