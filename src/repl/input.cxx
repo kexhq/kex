@@ -1401,7 +1401,12 @@ auto classifyReplInput(const std::string& source) -> ReplInput {
             const bool doBody =
                 afterName != std::string::npos && source.compare(afterName, 2, "do") == 0 &&
                 (afterName + 2 == source.size() || !kex::isNameByte(source[afterName + 2]));
-            if (doBody) {
+            // `let nice -> String = "nice"` declares a function, as it does in a
+            // file, where naming it bare calls it. Taken for a binding, it held
+            // the function as a value, and `nice` echoed `<function>`.
+            const bool resultAnnotation =
+                afterName != std::string::npos && source.compare(afterName, 2, "->") == 0;
+            if (doBody || resultAnnotation) {
                 eqPos = std::string::npos;
             }
             bool hasParenBeforeEq =

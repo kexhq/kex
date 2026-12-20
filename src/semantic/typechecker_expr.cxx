@@ -13035,6 +13035,7 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
     m_declaredAliases.clear();
     m_structuralAliases.clear();
     m_moduleTypeIdentities.clear();
+    m_opaqueModuleTypes.clear();
     m_typeDeclaringModules.clear();
     m_topLevelTypeNames.clear();
     m_declaredTypeNames.clear();
@@ -13049,6 +13050,9 @@ auto TypeChecker::registerDeclaredAliases(const ast::Program& program) -> void {
     kex::forEachTypeDef(program.items, [&](const ast::TypeDef& def, const std::string& module) {
         if (!module.empty()) {
             m_moduleTypeIdentities.insert(module + "." + def.name);
+            if (!def.variants) {
+                m_opaqueModuleTypes.insert(module + "." + def.name);
+            }
             m_typeDeclaringModules.emplace(def.name, module);
         } else {
             m_topLevelTypeNames.insert(def.name);

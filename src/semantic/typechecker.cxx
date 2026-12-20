@@ -1612,8 +1612,12 @@ auto TypeChecker::qualifiedNominalType(const std::string& qualified) const
                (m_importedInterfaces && m_importedInterfaces->recordArities.count(candidate));
     };
     // The spelling in full names exactly one type, whatever the module being
-    // checked declares under the same last segment.
-    if (nominal(qualified)) {
+    // checked declares under the same last segment. An opaque `type` a module
+    // declares is named by its identity too: `Process.Shared<String>` resolved
+    // to a bare `Shared`, which `make Shared<X>` in `Process` does not answer,
+    // so `site.get` was an `A?`.
+    if (nominal(qualified) || m_opaqueModuleTypes.count(qualified) ||
+        (m_importedInterfaces && m_importedInterfaces->typeNames.count(qualified))) {
         return qualified;
     }
     auto resolved = resolveRecordName(qualified);
@@ -1955,7 +1959,13 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
         return m_recordFields.count(candidate) || m_adtVariants.count(candidate) ||
                (m_importedInterfaces && m_importedInterfaces->recordArities.count(candidate));
     };
-    if (auto scoped = resolve_core::resolveInScopes(m_currentModulePath, name, recordExists)) {
+    // So does an opaque `type` an enclosing module declares: `make Cell<X>` in
+    // `module Store` is `Store.Cell`'s block, where `this` was a bare `Cell`
+    // that no `Store.Cell` value matched.
+    if (auto scoped = resolve_core::resolveInScopes(
+            m_currentModulePath, name, [&](const std::string& candidate) {
+                return recordExists(candidate) || m_opaqueModuleTypes.count(candidate);
+            })) {
         return *scoped;
     }
     auto importedRecord = [&](const ImportSelection& import) -> std::optional<std::string> {
