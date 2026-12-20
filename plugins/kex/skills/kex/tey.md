@@ -48,7 +48,7 @@ package "shop" do
   version("0.1.0")
   description("A Kex package")
   kex(">= 0.3.0")
-  define("build_tag", "dev")
+  define("api_url", env: "SHOP_API_URL", default: "http://localhost:4000")
 
   target("shop", entrypoint: "src/main.kex", default: true)
 end
@@ -58,10 +58,12 @@ end
 - `target("shop", entrypoint: ...)` names a program `tey build` produces in
   `ebin/` and the file it starts from. `tey run` runs the one marked
   `default: true`, or the only one. A library has no target.
-- `define("build_tag", "dev")` is a build setting. Compile-time code reads it
-  as `Kex.BUILD_ARGS.get("build_tag", "dev")` in a `compiled do` block, and
-  `tey build -D build_tag=2026.12` (or `tey run`, `tey test`) overrides it for
-  that build.
+- `define("api_url", env: ..., default: ...)` is a build setting, which
+  compile-time code reads as `Kex.BUILD_ARGS.get("api_url", "")` in a
+  `compiled do` block. Its value is `-D api_url=...` on `tey build`, `run` or
+  `test` when given, else the `env:` variable when it is set, else `default:`.
+  Both are optional, but one is needed. It is baked into the program, so never
+  use one for a secret.
 - `command(...)` adds a command of your own; see below.
 
 ## The package's own commands

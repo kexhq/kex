@@ -896,23 +896,57 @@ let backendFlags(interpret?: Bool) -> [String] do
   return interpret? then ["-R"] else []
 end
 
-# Returns the compiler flags for +package+'s build settings: one
-# +--define NAME=VALUE+ per +define(...)+, with any +tey build -D+ override
-# already applied (+Tey.Manifest.withSettings+). Compile-time code reads them
-# as +Kex.BUILD_ARGS+.
+# Returns +package+ with each build setting given its value for this build:
+# a +-D+ override (already applied, +withOverrides+), else its +env:+
+# variable when that is set, else its +default:+. A setting with none of them
+# is an error naming the variable, so a release build cannot quietly bake in
+# an empty value.
+#
+# The variables are read here, when the package is built, and not when the
+# manifest is read: +tey list+ or +tey add+ do not depend on the shell.
+foul resolvedSettings(package: ManifestPackage) -> ManifestPackage or! String do
+  var settings: [BuildSetting] = []
+  package.buildSettings.each do |setting|
+    let fromEnvironment = match setting.settingEnv do
+      Just(variable) => ENV.get(variable)
+      None => None
+    end
+    let value = match fromEnvironment do
+      Just(given) => Just(given)
+      None => setting.settingValue
+    end
+    match value do
+      Just(given) => settings.push!(BuildSetting { settingName: setting.settingName,
+                                                   settingValue: Just(given) })
+      None => return Error("build setting `${setting.settingName}` has no value: set ${setting.settingEnv.or("its env: variable")}, or pass -D ${setting.settingName}=...")
+    end
+  end
+  Ok(ManifestPackage { ...package, buildSettings: settings })
+end
+
+# Returns the compiler flags for a package whose settings are resolved
+# (+resolvedSettings+): one +--define NAME=VALUE+ each. Compile-time code
+# reads them as +Kex.BUILD_ARGS+.
 let defineFlags(package: ManifestPackage) -> [String] do
   return package.buildSettings.into do |setting|
-    ["--define", "${setting.settingName}=${setting.settingValue}"]
+    ["--define", "${setting.settingName}=${setting.settingValue.or("")}"]
   end
 end
 
+# The flags for +package+'s settings, resolved for this build.
+foul settingFlags(package: ManifestPackage) -> [String] or! String do
+  return Ok(Tey.Commands.defineFlags(Tey.Commands.resolvedSettings(package).try))
+end
+
 # Where +ebin/+ records the settings it was built with, one +NAME=VALUE+ a
-# line, so that +tey run+ builds again when they change: a new +-D+, or the
-# same build without one, is a different program.
+# line, so that +tey run+ builds again when they change: a new +-D+ or
+# environment variable, or the same build without one, is a different
+# program.
 let builtSettings -> String = "${Tey.Commands.outputDirectory}/.settings"
 
+# The record of a package whose settings are resolved (+resolvedSettings+).
 let settingsText(package: ManifestPackage) -> String do
-  return package.buildSettings.map { |setting| "${setting.settingName}=${setting.settingValue}\n" }.join("")
+  return package.buildSettings.map { |setting| "${setting.settingName}=${setting.settingValue.or("")}\n" }.join("")
 end
 
 # Returns +members+ with +overrides+ (+tey build -D+) applied to each one's
@@ -936,8 +970,12 @@ foul runPackage(extra: [String], interpret?: Bool,
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
-  let member = match Tey.Commands.withOverrides([selected], overrides) do
+  let overridden = match Tey.Commands.withOverrides([selected], overrides) do
     Ok(members) => members.first.or(selected)
+    Error(error) => return Tey.Commands.fail(error)
+  end
+  let member = match Tey.Commands.resolvedSettings(overridden.memberManifest) do
+    Ok(resolved) => Member { ...overridden, memberManifest: resolved }
     Error(error) => return Tey.Commands.fail(error)
   end
   let package: ManifestPackage = member.memberManifest
@@ -992,13 +1030,17 @@ foul runCommand(command: Command, extra: [String], interpret?: Bool) -> Integer 
   let words = command.commandRun.split(" ").filter { |word| word != "" }
   let entry = words.first.or("")
   if entry.endsWith?(".kex")
+    let defines = match Tey.Commands.settingFlags(member.memberManifest) do
+      Ok(flags) => flags
+      Error(error) => return Tey.Commands.fail(error)
+    end
     # `entry` stays relative to `member.memberRoot` — see the comment on
     # `librarySourcesAt` for why an absolute entry file breaks the compiler.
     return Tey.Commands.report(Tey.Commands.streamAt(
       member.memberRoot, Tey.Toolchain.kex,
       [...Tey.Commands.backendFlags(interpret?),
        ...Tey.Commands.sourceRootsAt(member.memberRoot),
-       ...Tey.Commands.defineFlags(member.memberManifest), entry, "--",
+       ...defines, entry, "--",
        ...words.drop(1), ...extra]
     ))
   end
@@ -1107,7 +1149,10 @@ end
 # Compiles the package into +ebin/+: its entrypoint and every module that
 # reaches, or, for a library, each of its modules. Targets are not built.
 foul buildProgramAt(member: Member) -> Integer do
-  let package: ManifestPackage = member.memberManifest
+  let package: ManifestPackage = match Tey.Commands.resolvedSettings(member.memberManifest) do
+    Ok(resolved) => resolved
+    Error(error) => return Tey.Commands.fail(error)
+  end
   let packageRoot = member.memberRoot
   # A library declares no entrypoint, so there is no `src/main.kex` to reach
   # its modules from — every one of them is a root. Compiling them by name is
@@ -1326,7 +1371,12 @@ foul buildStale?(member: Member) -> Bool do
     Ok(info) => info.modified.epochSeconds
   end
   let recorded = FS.File.read(FS.Path.join(root, Tey.Commands.builtSettings)).or("")
-  return true if recorded != Tey.Commands.settingsText(member.memberManifest)
+  # Settings with no value cannot be built: the build reports why.
+  let resolved = match Tey.Commands.resolvedSettings(member.memberManifest) do
+    Ok(value) => value
+    Error(_) => return true
+  end
+  return true if recorded != Tey.Commands.settingsText(resolved)
   # The roots come as `--source-root <dir>` pairs.
   let sourceDirectories = Tey.Commands.sourceRootsAt(root).slices(2).map { |pair| pair.last.or("") }
   let sources = sourceDirectories.into do |directory|
@@ -1453,9 +1503,11 @@ private do
     let batch = members.take(jobs)
     let tasks = batch.map do |member|
       (member, Task.start do
-        Tey.Commands.testAt(member.memberRoot, requested, interpret?, json?,
-                            list?, only,
-                            Tey.Commands.defineFlags(member.memberManifest))
+        match Tey.Commands.settingFlags(member.memberManifest) do
+          Ok(defines) => Tey.Commands.testAt(member.memberRoot, requested, interpret?,
+                                             json?, list?, only, defines)
+          Error(error) => Tey.Commands.fail(error)
+        end
       end)
     end
     let nextState = tasks.reduce(state) do |current, item|
@@ -1691,8 +1743,12 @@ private do
   # because the compiler names every entry module `kex_main`: archiving one
   # shared `ebin/` would give every target the same program under a different
   # name.
-  foul buildTargets(package: ManifestPackage) -> Integer do
-    return 0 if package.targets.empty?
+  foul buildTargets(declared: ManifestPackage) -> Integer do
+    return 0 if declared.targets.empty?
+    let package = match Tey.Commands.resolvedSettings(declared) do
+      Ok(resolved) => resolved
+      Error(error) => return Tey.Commands.fail(error)
+    end
     var status = 0
     package.targets.each do |target|
       let staging = "${Tey.Commands.outputDirectory}/.${target.name}"
@@ -1722,8 +1778,12 @@ private do
     return status
   end
 
-  foul buildTargetsAt(package: ManifestPackage, packageRoot: String) -> Integer do
-    return 0 if package.targets.empty?
+  foul buildTargetsAt(declared: ManifestPackage, packageRoot: String) -> Integer do
+    return 0 if declared.targets.empty?
+    let package = match Tey.Commands.resolvedSettings(declared) do
+      Ok(resolved) => resolved
+      Error(error) => return Tey.Commands.fail(error)
+    end
     let outputDirectory = FS.Path.join(packageRoot, Tey.Commands.outputDirectory)
     var status = 0
     package.targets.each do |target|

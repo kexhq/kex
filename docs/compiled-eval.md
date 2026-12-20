@@ -235,7 +235,15 @@ end
 kex -c --define build_tag=2026.12 --define tracing=on app.kex
 ```
 
-In a Tey package the settings are declared in `package.kex`, one `define("build_tag", "dev")` each, and `tey build`, `tey run` and `tey test` pass them on. `-D KEY=VALUE` (or `--define`, repeatable) on those commands overrides one, or adds one, for that build; `tey run` builds `ebin/` again when the settings differ from the ones it was built with.
+In a Tey package the settings are declared in `package.kex`, and `tey build`, `tey run` and `tey test` pass them on:
+
+```kex
+define("build_tag", default: "dev")
+define("api_url", env: "SHOP_API_URL", default: "http://localhost:4000")
+define("release", env: "SHOP_RELEASE")
+```
+
+A setting's value is `-D KEY=VALUE` (or `--define`, repeatable) on those commands when given, else its `env:` variable when that is set, else its `default:`; one with none of them fails the build, naming the variable. `-D` can also add a setting the manifest does not declare. `tey run` builds `ebin/` again when the settings differ from the ones it was built with. A value is baked into the program, so never make a secret a setting: read it with `ENV.get` when the program runs.
 
 The settings are strings: convert one in the block (`Kex.BUILD_ARGS.get("port", "8080").to(Integer)`). A later `--define` of the same key wins. `--collapse-report` lists the settings a build was made with.
 
