@@ -184,11 +184,11 @@ layout(Table, Name) ->
 %% type's own name.
 layout_entry(Table, Name) ->
     Key = binary_to_atom(Name, utf8),
-    case persistent_term:get({Table, Key}, undefined) of
+    case kex_io:lookup(Table, Key) of
         undefined ->
             Bare = lists:last(binary:split(Name, <<".">>, [global])),
             BareKey = binary_to_atom(Bare, utf8),
-            case persistent_term:get({Table, BareKey}, undefined) of
+            case kex_io:lookup(Table, BareKey) of
                 Found when Found =/= undefined, Bare =/= Name -> {BareKey, Found};
                 _ ->
                     Suffix = <<".", Name/binary>>,
@@ -349,7 +349,7 @@ ends_with(Binary, Suffix) ->
     Size >= 0 andalso binary:part(Binary, Size, byte_size(Suffix)) =:= Suffix.
 
 record_fields(Tag) when is_atom(Tag) ->
-    persistent_term:get({kex_display_records, Tag}, undefined);
+    kex_io:lookup(kex_display_records, Tag);
 record_fields(_) -> undefined.
 
 variant_metadata(Tag, Arity) -> kex_io:variant_metadata(Tag, Arity).

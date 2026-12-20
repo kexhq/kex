@@ -634,6 +634,9 @@ current(State0) ->
     case erlang:get(kex_serving_version) of
         Version -> State0;
         _ ->
+            %% A new version may lay its records out differently: its own
+            %% entries replace the old ones before the state is migrated.
+            kex_io:register_module(Module),
             erlang:put(kex_serving_version, Version),
             erlang:put(kex_serving_slots,
                        lists:usort(erlang:get(kex_serving_slots) ++
@@ -641,10 +644,9 @@ current(State0) ->
             upgrade(Module, migrate(Module, State0))
     end.
 
-%% The field names of a record value, from the layout registry each module
-%% refreshes when it is loaded (its `on_load`).
+%% The field names of a record value, from the registry (kex_io:lookup/2).
 record_fields(State) when is_tuple(State), tuple_size(State) > 0 ->
-    persistent_term:get({kex_display_records, element(1, State)}, undefined);
+    kex_io:lookup(kex_display_records, element(1, State));
 record_fields(_) -> undefined.
 
 migrate(Module, State) ->

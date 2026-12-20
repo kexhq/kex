@@ -160,29 +160,50 @@ auto Lowering::withTestSummary(ExprPtr body) -> ExprPtr {
         makeLet(fresh("Sum"), callE("kex_test", "maybe_print_summary", 0, {}), var(r)));
 }
 
-// Prepend a kex_io:register_display/2 call carrying this module's record
-// layouts and variant arities — only the compiler knows which tuples are
-// records/variants, and the runtime needs that to render
-// `Name { field: value }` / `Tag(args)` instead of plain tuples.
+// What this module tells the runtime about its types, as the body of its
+// `__kex_registry/0`: a map from each registry table (kex_io's
+// register_entries/2) to this module's entries in it, or nullptr when it has
+// none. Only the compiler knows which tuples are records and variants, and the
+// runtime needs that to render `Name { field: value }` / `Tag(args)` instead of
+// plain tuples, to dispatch on a value's type and to answer `Type.fields`.
+//
+// The runtime asks for it the first time a lookup misses; a program that never
+// displays a record or asks a type about itself never does. Registering as
+// each module loaded (`on_load`) made the VM load those modules one by one,
+// and cost a large program most of its start.
 //
 // Only for the types this module declares or extends, and those of another
-// module it constructs values of (`built`): every other module registers its
-// own when it is loaded. Registering everything it could see put every
-// stdlib record into every module, and rewrote the whole table, a
-// persistent_term every process is scanned for, on each module load.
-auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, const BuiltTags& built)
-    -> ExprPtr {
+// module it constructs values of (`built`): every other module answers for
+// its own. Registering everything it could see put every stdlib record into
+// every module.
+auto Lowering::registryOf(const std::string& moduleName, const BuiltTags& built) -> ExprPtr {
+    // A type this module declares answers for how its values show; one it
+    // extends or only builds values of is answered for under `built`, which
+    // the runtime keeps only where the declaring module has said nothing. The
+    // two may spell the type's name apart, and which loaded last decided
+    // which a value showed. Methods are owned by the modules that declare or
+    // extend a type.
+    const auto declaresRecord = [&](const std::string& name) {
+        return !externalRecordNames.count(name) || localRecordNames.count(name);
+    };
+    const auto ownsRecord = [&](const std::string& name) {
+        return declaresRecord(name) || localTypeModules.count(name);
+    };
     const auto registersRecord = [&](const std::string& name) {
-        return !externalRecordNames.count(name) || localRecordNames.count(name) ||
-               localTypeModules.count(name) || built.tuples.count(name);
+        return ownsRecord(name) || built.tuples.count(name);
+    };
+    const auto declaresVariant = [&](const std::string& tag) {
+        return variantTagSet.count(tag) > 0;
+    };
+    const auto ownsVariant = [&](const std::string& tag, const std::string& type) {
+        return declaresVariant(tag) || localTypeModules.count(type);
     };
     const auto registersVariant = [&](const std::string& tag, const std::string& type) {
-        return variantTagSet.count(tag) || localTypeModules.count(type) ||
-               built.tuples.count(tag) || built.atoms.count(tag);
+        return ownsVariant(tag, type) || built.tuples.count(tag) || built.atoms.count(tag);
     };
     bool anyVariant = !variantArity.empty();
     if (records.empty() && !anyVariant && distinctTypes.empty()) {
-        return body;
+        return nullptr;
     }
     auto atomLit = [&](const std::string& s) { return lit(LitKind::Atom, s); };
     auto mapFrom = [&](std::vector<ExprPtr> pairs) {
@@ -190,7 +211,20 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
         lst->node = MakeList{std::move(pairs), std::nullopt};
         return callE("maps", "from_list", 1, one(std::move(lst)));
     };
+    // Each table this module has entries in, as {Table, #{Key => Entry}}.
+    std::vector<ExprPtr> tables;
+    std::vector<ExprPtr> builtTables;
+    auto addTable = [&](std::vector<ExprPtr>& into, const std::string& table,
+                        std::vector<ExprPtr> entries) {
+        if (entries.empty()) {
+            return;
+        }
+        auto pair = std::make_unique<Expr>();
+        pair->node = MakeTuple{two(atomLit(table), mapFrom(std::move(entries)))};
+        into.push_back(std::move(pair));
+    };
     std::vector<ExprPtr> recPairs;
+    std::vector<ExprPtr> builtRecPairs;
     for (const auto& [name, info] : records) {
         if (!registersRecord(name)) {
             continue;
@@ -203,9 +237,10 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
         fl->node = MakeList{std::move(fields), std::nullopt};
         auto t = std::make_unique<Expr>();
         t->node = MakeTuple{two(atomLit(name), std::move(fl))};
-        recPairs.push_back(std::move(t));
+        (declaresRecord(name) ? recPairs : builtRecPairs).push_back(std::move(t));
     }
     std::vector<ExprPtr> varPairs;
+    std::vector<ExprPtr> builtVarPairs;
     for (const auto& [tag, ar] : variantArity) {
         if (!registersVariant(tag, variantOwner[tag])) {
             continue;
@@ -214,7 +249,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
         metadata->node = MakeTuple{two(litInt(ar), atomLit(variantOwner[tag]))};
         auto t = std::make_unique<Expr>();
         t->node = MakeTuple{two(atomLit(tag), std::move(metadata))};
-        varPairs.push_back(std::move(t));
+        (declaresVariant(tag) ? varPairs : builtVarPairs).push_back(std::move(t));
     }
     // The same metadata keyed by `{Tag, Arity}`, for every shape a tag is
     // declared with. A tag shared by two types (JSON's `InvalidEscape(String,
@@ -231,7 +266,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
         key->node = MakeTuple{two(atomLit(shape.first), litInt(shape.second))};
         auto t = std::make_unique<Expr>();
         t->node = MakeTuple{two(std::move(key), std::move(metadata))};
-        varPairs.push_back(std::move(t));
+        (declaresVariant(shape.first) ? varPairs : builtVarPairs).push_back(std::move(t));
     }
     // Which module implements the methods of the records and ADTs defined
     // here. A capability's override branch cannot name a local function —
@@ -272,6 +307,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
     };
     if (!moduleName.empty() && (!records.empty() || anyVariant)) {
         std::vector<ExprPtr> ownerPairs;
+        std::vector<ExprPtr> builtOwnerPairs;
         for (const auto& [name, info] : records) {
             (void)info;
             // A unit compiled apart knows the records of the units below it
@@ -287,7 +323,7 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
             }
             auto t = std::make_unique<Expr>();
             t->node = MakeTuple{two(atomLit(name), atomLit(ownerModuleFor(name)))};
-            ownerPairs.push_back(std::move(t));
+            (ownsRecord(name) ? ownerPairs : builtOwnerPairs).push_back(std::move(t));
         }
         // An ADT's methods hang off the TYPE, but a value carries the
         // VARIANT's tag — a nullary one is a bare atom, with no tuple to
@@ -303,12 +339,10 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
             }
             auto t = std::make_unique<Expr>();
             t->node = MakeTuple{two(atomLit(tag), atomLit(ownerModuleFor(type)))};
-            ownerPairs.push_back(std::move(t));
+            (ownsVariant(tag, type) ? ownerPairs : builtOwnerPairs).push_back(std::move(t));
         }
-        body = makeLet(
-            fresh("Own"),
-            callE("kex_io", "register_method_owners", 1, one(mapFrom(std::move(ownerPairs)))),
-            std::move(body));
+        addTable(tables, "kex_method_owners", std::move(ownerPairs));
+        addTable(builtTables, "kex_method_owners", std::move(builtOwnerPairs));
     }
     if (!recordLayouts.empty() || !adtLayouts.empty()) {
         auto binaryLit = [&](const std::string& text) { return lit(LitKind::String, text); };
@@ -362,12 +396,8 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
             }
             adtEntries.push_back(tupleOf(two(atomLit(owner), listOf(std::move(described)))));
         }
-        body = makeLet(
-            fresh("Layouts"),
-            callE(
-                "kex_intrinsic_type", "register_layouts", 2,
-                two(mapFrom(std::move(recordEntries)), mapFrom(std::move(adtEntries)))),
-            std::move(body));
+        addTable(tables, "kex_record_layouts", std::move(recordEntries));
+        addTable(tables, "kex_adt_layouts", std::move(adtEntries));
     }
     if (!distinctTypes.empty()) {
         // What each distinct type is erased to, for code that names one
@@ -385,21 +415,22 @@ auto Lowering::withDisplayInfo(ExprPtr body, const std::string& moduleName, cons
             pair->node = MakeTuple{two(atomLit(name), structuredTypeLiteral(backing))};
             backings.push_back(std::move(pair));
         }
-        if (!backings.empty()) {
-            body = makeLet(
-                fresh("Distinct"),
-                callE(
-                    "kex_intrinsic_type", "register_distinct", 1,
-                    one(mapFrom(std::move(backings)))),
-                std::move(body));
-        }
+        addTable(tables, "kex_distinct_types", std::move(backings));
     }
-    return makeLet(
-        fresh("Disp"),
-        callE(
-            "kex_io", "register_display", 2,
-            two(mapFrom(std::move(recPairs)), mapFrom(std::move(varPairs)))),
-        std::move(body));
+    addTable(tables, "kex_display_records", std::move(recPairs));
+    addTable(tables, "kex_display_variants", std::move(varPairs));
+    addTable(builtTables, "kex_display_records", std::move(builtRecPairs));
+    addTable(builtTables, "kex_display_variants", std::move(builtVarPairs));
+    if (!builtTables.empty()) {
+        auto pair = std::make_unique<Expr>();
+        pair->node = MakeTuple{two(atomLit("built"), mapFrom(std::move(builtTables)))};
+        tables.push_back(std::move(pair));
+    }
+    if (tables.empty()) {
+        return nullptr;
+    }
+
+    return mapFrom(std::move(tables));
 }
 
 auto Lowering::makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr {

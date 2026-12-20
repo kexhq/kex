@@ -677,8 +677,7 @@ struct Lowering {
 
     // `built`: the record and variant tags this module's code constructs
     // (collectBuiltTags), the only ones of another module's it registers.
-    auto withDisplayInfo(ExprPtr body, const std::string& moduleName, const BuiltTags& built)
-        -> ExprPtr;
+    auto registryOf(const std::string& moduleName, const BuiltTags& built) -> ExprPtr;
 
     // ---- Constructors -----------------------------------------------------
     auto makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr;

@@ -807,8 +807,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
         if (m_kexiRegistry.isLoaded(described.entryBeamAtom)) {
             continue;
         }
-        // Its own module first: its `on_load` registers the record layouts
-        // its companions' functions build.
+        // Its own module first, then the companions that forward to it.
         for (const auto& module : unit->emitted) {
             if (!compileInVm(module)) {
                 throw std::runtime_error(

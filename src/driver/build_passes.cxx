@@ -790,40 +790,38 @@ auto LowerPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Preserve
     return preservesAll();
 }
 
-// The unit's own module registers its records' layouts as it loads, but only
-// the entry's `main` used to run, and a call goes to a companion
-// (`Kex.RecordValue.Sessions`): its loading loads that module first, or
-// `Type.of(Session)` met a record nothing had registered.
-auto LoadOrderPass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnalyses {
+// The unit's own module answers for its records and variants
+// (`__kex_registry/0`), but a companion builds them too
+// (`Kex.Conditions:'||'` makes a `Cond`) while the file module may never be
+// loaded. Each companion answers with the file module's registry, so asking
+// it loads that module, and only when a lookup needs it.
+auto RegistryForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnalyses {
     auto& modules = unit.modules;
     const auto& fileModule = unit.fileModule;
+    const auto answers = [](const ir::Module& module) {
+        return std::any_of(
+            module.functions.begin(), module.functions.end(),
+            [](const auto& function) { return function.name == names::kRegistryFunction; });
+    };
     const auto registers = std::any_of(modules.begin(), modules.end(), [&](const auto& module) {
-        return module.name == fileModule && !module.onLoad.empty();
+        return module.name == fileModule && answers(module);
     });
     if (!registers) {
         return preservesAll();
     }
     for (auto& module : modules) {
-        if (module.name == fileModule || !module.onLoad.empty()) {
+        if (module.name == fileModule || answers(module)) {
             continue;
         }
-        auto load = std::make_unique<ir::Expr>();
-        std::vector<ir::ExprPtr> args;
-        args.push_back(std::make_unique<ir::Expr>());
-        args.back()->node = ir::Lit{ir::LitKind::Atom, fileModule};
-        load->node = ir::Call{"code", "ensure_loaded", 1, std::move(args), false};
-        auto ok = std::make_unique<ir::Expr>();
-        ok->node = ir::Lit{ir::LitKind::Atom, "ok"};
-        auto body = std::make_unique<ir::Expr>();
-        body->node = ir::Let{"_Loaded", std::move(load), std::move(ok)};
-        ir::FunDef onLoad;
-        onLoad.name = "__kex_on_load";
-        onLoad.exported = false;
+        auto ask = std::make_unique<ir::Expr>();
+        ask->node = ir::Call{fileModule, names::kRegistryFunction, 0, {}, false};
+        ir::FunDef forward;
+        forward.name = names::kRegistryFunction;
+        forward.exported = true;
         ir::FunClause clause;
-        clause.body = std::move(body);
-        onLoad.clauses.push_back(std::move(clause));
-        module.functions.push_back(std::move(onLoad));
-        module.onLoad = "__kex_on_load";
+        clause.body = std::move(ask);
+        forward.clauses.push_back(std::move(clause));
+        module.functions.push_back(std::move(forward));
     }
     return changedModulesOnly();
 }
@@ -1249,7 +1247,7 @@ auto unitPassRegistry() -> const pass::PassRegistry<Unit>& {
         passes.registerPass<AssemblePass>();
         passes.registerPass<CheckPass>();
         passes.registerPass<LowerPass>();
-        passes.registerPass<LoadOrderPass>();
+        passes.registerPass<RegistryForwardsPass>();
         passes.registerPass<CompanionForwardsPass>();
         passes.registerPass<ReceiverForwardsPass>();
         passes.registerPass<EmitCorePass>();
@@ -1282,7 +1280,8 @@ auto defaultProgramPipeline() -> std::string {
     const auto modules =
         pass::pipelineText(pass::IRUnitLevel<ir::Module>::kName, ir::kDefaultModulePipeline);
     return "spec-base,load-dependencies,run-cache,"
-           "unit(unit-cache,assemble,check,lower,load-order,companion-forwards,receiver-forwards,"
+           "unit(unit-cache,assemble,check,lower,registry-forwards,companion-forwards,receiver-"
+           "forwards,"
            "module(" +
            modules +
            "),emit-core,describe,store-unit,return-items),"

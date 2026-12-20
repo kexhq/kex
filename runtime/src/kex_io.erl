@@ -6,7 +6,13 @@
            mock_start/0, mock_input/1, mock_output/0, mock_clear/0,
            mock_stop/0, value_type_name/1, call_field_or_fail/4,
            register_method_owners/1, dispatch_method/3, dispatch_method/4,
-           method_owner/1, register_entries/2, entries/1]).
+           method_owner/1, register_entries/2, entries/1, lookup/2,
+           register_module/1]).
+
+%% The registry: what the compiler knows about a program's types, which the
+%% runtime needs to display a value, dispatch on its type and answer
+%% `Type.fields`. Each module that has entries answers them from
+%% `__kex_registry/0`; nothing is registered until a lookup misses.
 
 %% register_entries/2 — stores each of Entries as its own persistent term,
 %% {Table, Key}. A table held as one term was put again on every module load,
@@ -20,7 +26,69 @@ register_entries(Table, Entries) ->
 %% entries/1 — every entry registered in Table, for the rare lookup that is
 %% not by key.
 entries(Table) ->
+    ask_loaded(),
     [{Key, Value} || {{T, Key}, Value} <- persistent_term:get(), T =:= Table].
+
+%% lookup/2 — Key's entry in Table, or `undefined`. A miss first asks the
+%% modules loaded since the last miss for their entries.
+lookup(Table, Key) ->
+    case persistent_term:get({Table, Key}, undefined) of
+        undefined ->
+            ask_loaded(),
+            persistent_term:get({Table, Key}, undefined);
+        Found -> Found
+    end.
+
+%% register_module/1 — stores Module's entries, again after a reload has
+%% replaced it: kex_intrinsic_code, kex_intrinsic_node and the REPL call it
+%% once they load a module.
+register_module(Module) ->
+    _ = case erlang:function_exported(Module, '__kex_registry', 0) of
+        true -> maps:foreach(fun register_table/2, Module:'__kex_registry'());
+        false -> ok
+    end,
+    persistent_term:put({kex_registry_asked, Module}, true).
+
+%% The entries a module has for types it declares replace what is there; those
+%% for types it only builds values of (`built`) fill in only what nothing has
+%% said yet, so the declaring module's always wins.
+register_table(built, Tables) ->
+    maps:foreach(fun(Table, Entries) ->
+                         maps:foreach(fun(Key, Value) -> fill_entry(Table, Key, Value) end,
+                                      Entries)
+                 end, Tables);
+register_table(Table, Entries) ->
+    register_entries(Table, Entries).
+
+fill_entry(Table, Key, Value) ->
+    case persistent_term:get({Table, Key}, undefined) of
+        undefined -> persistent_term:put({Table, Key}, Value);
+        _ -> ok
+    end.
+
+%% Asks each loaded module not asked yet. Nothing to do while the count of
+%% loaded modules is the one the last ask saw; it is kept in an atomic, not a
+%% persistent term, which replacing would cost every process a scan.
+ask_loaded() ->
+    Seen = asked_count(),
+    Loaded = erlang:loaded(),
+    Count = length(Loaded),
+    case atomics:get(Seen, 1) of
+        Count -> ok;
+        _ ->
+            [register_module(M) || M <- Loaded,
+                                   not persistent_term:get({kex_registry_asked, M}, false)],
+            atomics:put(Seen, 1, Count)
+    end.
+
+asked_count() ->
+    case persistent_term:get(kex_registry_asked_count, undefined) of
+        undefined ->
+            Seen = atomics:new(1, []),
+            persistent_term:put(kex_registry_asked_count, Seen),
+            Seen;
+        Seen -> Seen
+    end.
 
 %% register_method_owners/1 — each compiled unit reports which BEAM module
 %% owns the methods of the record tags it defines. Capability substitution
@@ -34,7 +102,7 @@ register_method_owners(Owners) when is_map(Owners) ->
 %% this value's record tag, or `undefined`. A call whose receiver type is only
 %% known at run time picks, by it, between dispatchers of several units.
 method_owner(Receiver) when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
-    persistent_term:get({kex_method_owners, element(1, Receiver)}, undefined);
+    lookup(kex_method_owners, element(1, Receiver));
 method_owner(_) ->
     undefined.
 
@@ -54,7 +122,7 @@ dispatch_method(Receiver, Method, Args, Key) ->
     case receiver_tag(Receiver) of
         undefined -> undefined_method(Receiver, Method, <<>>);
         Tag ->
-            case persistent_term:get({kex_method_owners, Tag}, undefined) of
+            case lookup(kex_method_owners, Tag) of
                 undefined -> undefined_method(Receiver, Method, <<>>);
                 Module -> apply_owned(Module, Tag, Receiver, Method, Args, Key)
             end
@@ -118,7 +186,7 @@ call_field_or_fail(Receiver, Field, Args, LocPrefix)
   when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
     Tag = element(1, Receiver),
     Fields = case is_atom(Tag) of
-        true -> persistent_term:get({kex_display_records, Tag}, undefined);
+        true -> lookup(kex_display_records, Tag);
         false -> undefined
     end,
     case Fields of
@@ -664,7 +732,7 @@ inspect_string(X) when is_tuple(X), tuple_size(X) >= 2,
                        is_atom(element(1, X)) ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    case persistent_term:get({kex_display_records, Tag}, undefined) of
+    case lookup(kex_display_records, Tag) of
         %% Fields in declaration order, the record's own layout; the walker
         %% keeps the same order (recordFieldOrder in value.cxx).
         Fields when is_list(Fields), length(Fields) =:= Arity ->
@@ -728,8 +796,8 @@ nullary_type_name(X) ->
 %% Arity}` for each of them, as well as once under the bare tag, which only
 %% one of them can own; the shape is what tells them apart.
 variant_metadata(Tag, Arity) when is_atom(Tag) ->
-    case persistent_term:get({kex_display_variants, {Tag, Arity}}, undefined) of
-        undefined -> persistent_term:get({kex_display_variants, Tag}, undefined);
+    case lookup(kex_display_variants, {Tag, Arity}) of
+        undefined -> lookup(kex_display_variants, Tag);
         Shape -> Shape
     end;
 variant_metadata(_, _) -> undefined.
@@ -794,7 +862,7 @@ value_type_name(X) when is_tuple(X) ->
             %% registered layout; its type is the tag. Without this the REPL
             %% reported the lowered representation ("Tuple", or
             %% "Result<?, Tuple>") for every record.
-            case is_atom(Tag) andalso persistent_term:get({kex_display_records, Tag}, undefined) of
+            case is_atom(Tag) andalso lookup(kex_display_records, Tag) of
                 Fields when is_list(Fields), length(Fields) =:= Arity ->
                     atom_to_list(Tag);
                 _ -> "Tuple"

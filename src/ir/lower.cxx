@@ -1943,26 +1943,24 @@ auto lowerProgram(
     }
     mod.typeVariantTags = L.typeVariantTags;
 
-    // Register record layouts when the module is loaded, not only when its
-    // `main` runs: a hot reload never calls `main` again, and neither does a
-    // cluster node that only received this code.
+    // What the runtime may ask this module about its types: asked for when
+    // first needed, so a module loaded by a hot reload, or onto a node that
+    // never ran this program's `main`, still answers for its records.
     BuiltTags built;
     for (const auto& function : mod.functions) {
         for (const auto& clause : function.clauses) {
             collectBuiltTags(*clause.body, built);
         }
     }
-    if (auto registration = L.withDisplayInfo(lit(LitKind::Atom, "ok"), mod.name, built);
-        !std::holds_alternative<Lit>(registration->node)) {
-        FunDef onLoad;
-        onLoad.name = "__kex_on_load";
-        onLoad.arity = 0;
-        onLoad.exported = false;
+    if (auto registry = L.registryOf(mod.name, built)) {
+        FunDef answer;
+        answer.name = names::kRegistryFunction;
+        answer.arity = 0;
+        answer.exported = true;
         FunClause clause;
-        clause.body = std::move(registration);
-        onLoad.clauses.push_back(std::move(clause));
-        mod.functions.push_back(std::move(onLoad));
-        mod.onLoad = "__kex_on_load";
+        clause.body = std::move(registry);
+        answer.clauses.push_back(std::move(clause));
+        mod.functions.push_back(std::move(answer));
     }
 
     // `__kex_record_default(Tag, Field)`, in the module that declares the

@@ -379,7 +379,7 @@ spreadable(_, _) ->
 is_record_term(Item) ->
     case element(1, Item) of
         Tag when is_atom(Tag) ->
-            persistent_term:get({kex_display_records, Tag}, undefined) =/= undefined;
+            kex_io:lookup(kex_display_records, Tag) =/= undefined;
         _ ->
             false
     end.
