@@ -81,10 +81,7 @@ capability Unix do
   #   let daemon = Unix.connect("/tmp/my-app.sock").try
   connect : String -> Result<UnixConnection, NetError>
   foul connect(path) do
-    match Address.path(path) do
-      Ok(address) => connect(address)
-      Error(e) => Error(e)
-    end
+    Address.path(path).into { |address| connect(address) }
   end
   # Connects to the socket at +path+, runs the block with the connection, and
   # closes it.
@@ -103,13 +100,11 @@ capability Unix do
   #   end
   connect : String -> (UnixConnection -> A) -> Result<A, NetError>
   foul connect(path, block) do
-    match connect(path) do
-      Error(e) => Error(e)
-      Ok(conn) => do
-        let result = block(conn)
-        conn.close
-        Ok(result)
-      end
+    connect(path).map do |conn|
+      let result = block(conn)
+      conn.close
+
+      result
     end
   end
   # Starts listening at +path+.
@@ -118,10 +113,7 @@ capability Unix do
   #   let listener = Unix.bind("/tmp/my-app.sock").try
   bind : String -> Result<UnixListener, NetError>
   foul bind(path) do
-    match Address.path(path) do
-      Ok(address) => bind(address)
-      Error(e) => Error(e)
-    end
+    Address.path(path).into { |address| bind(address) }
   end
   # Starts listening at +path+, runs the block with the listener, and closes
   # it.
@@ -140,13 +132,11 @@ capability Unix do
   #   end
   bind : String -> (UnixListener -> A) -> Result<A, NetError>
   foul bind(path, block) do
-    match bind(path) do
-      Error(e) => Error(e)
-      Ok(listener) => do
-        let result = block(listener)
-        listener.close
-        Ok(result)
-      end
+    bind(path).map do |listener|
+      let result = block(listener)
+      listener.close
+
+      result
     end
   end
 

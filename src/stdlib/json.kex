@@ -311,10 +311,7 @@ private do
   end
 
   let validateOptions(options: {Atom: Bool}) -> JSONError? do
-    match Kex.Intrinsic.Map.keys(options).find { |key| key != allowCommentsKey() } do
-      Just(key) => return Just(UnknownOption(key))
-      None => return None
-    end
+    Kex.Intrinsic.Map.keys(options).find { |key| key != allowCommentsKey() }.map { |key| UnknownOption(key) }
   end
 
   let skipIgnored(cursor: Input, allowComments: Bool) -> Result<Input, JSONError> do

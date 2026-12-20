@@ -319,10 +319,7 @@ make Type<T> do
       "Bool" => Type.parsed(text == "true" then Just(true) else (text == "false" then Just(false) else None), this, text)
       "Char" => Type.parsed(text.count == 1 then text.at(0) else None, this, text)
       "Optional" => match this.args.first do
-        Just(inner) => match inner.parse(text) do
-          Ok(value) => Ok(Just(value))
-          Error(message) => Error(message)
-        end
+        Just(inner) => inner.parse(text).map { |value| Just(value) }
         None => Error("expected ${this.showValue}, got \"${text}\"")
       end
       _ => match this.nullaryNamed(text) do
