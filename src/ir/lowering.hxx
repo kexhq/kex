@@ -519,7 +519,9 @@ struct Lowering {
 
     auto makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod*;
 
+    auto decidedFieldPosition(const ast::MethodCall& n) -> std::optional<int>;
     auto staticFieldRead(const ast::MethodCall& n) -> ExprPtr;
+    auto staticFieldCall(const ast::MethodCall& n) -> ExprPtr;
 
     auto typeOwnsStaticFunction(const std::string& type, const std::string& method) const -> bool;
 
