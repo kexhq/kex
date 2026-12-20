@@ -521,7 +521,7 @@ end
 #   Culture.renderFormatted("1,234.50", Number.format`#,##0.00`, de)
 #   # => Just("1.234,50")
 let renderFormatted(text: String, format: NumberFormat, culture: Culture) -> String? do
-  let groupSize = NumberFormat.layout(format.pattern).to(Optional).into(&.groupSize)
+  let groupSize = NumberFormat.layoutOf(format).to(Optional).into(&.groupSize)
   return renderNumber(text, culture) if !groupSize.set?
   return None if !valid?(culture)
   let group = culture.numbers.groups.map { |(separator, _)| separator }.or(',')

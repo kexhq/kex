@@ -10,7 +10,16 @@ using Time, only: [Time]
 record DateFormat do
   # The CLDR pattern, such as +"yyyy-MM-dd"+.
   pattern : String
+
+  # The pattern split into its pieces, kept so a format used many times is
+  # read once. +DateFormat.prepare+, +DateFormat.parse+ and +Date.format+ fill it
+  # in; a format built without it is read each time it writes a value.
+  parsed : [Piece]? = None
 end
+
+# One piece of a pattern: a field letter written +width+ times, or text
+# written as it stands.
+type Piece = PatternField(Char, Integer) | PatternText(String)
 
 # The words dates and times are written with, which +MMMM+, +MMM+,
 # +EEEE+, +EEE+ and +a+ in a +Date.format+ pattern produce.
@@ -53,10 +62,28 @@ let ENGLISH_NAMES = TimeNames {
 #   pattern goes wrong
 #
 # @example
-#   DateFormat.parse("yyyy-MM-dd")   # => Ok(DateFormat { pattern: "yyyy-MM-dd" })
+#   DateFormat.parse("yyyy-MM-dd").map(&.pattern)   # => Ok("yyyy-MM-dd")
 #   DateFormat.parse("yyyy-QQ")      # => Error(Format.PatternError { position: 5, message: "..." })
 let parse(pattern: String) -> Result<DateFormat, Format.PatternError> do
-  return pieces(pattern).map { |_| DateFormat { pattern: pattern } }
+  return pieces(pattern).map { |read| DateFormat { pattern: pattern, parsed: Just(read) } }
+end
+
+# Returns +pattern+ as a +DateFormat+, read now so it is not read again each
+# time it writes a value. A pattern that is not valid makes a format that
+# writes nothing: +to(String, format)+ answers +None+.
+#
+# @param pattern [String] the pattern
+# @return [DateFormat] the format
+#
+# @example
+#   Date.of(2026, 11, 7).try.to(String, DateFormat.prepare("d MMM"))   # => Just("7 Nov")
+let prepare(pattern: String) -> DateFormat do
+  let read = match pieces(pattern) do
+    Ok(found) => Just(found)
+    Error(_)  => None
+  end
+
+  DateFormat { pattern: pattern, parsed: read }
 end
 
 # Writes whichever of +date+, +time+ and +offset+ are given by a pattern,
@@ -74,7 +101,11 @@ end
 # @return [String?] the text, or +None+
 renderParts : DateFormat -> Date? -> Time? -> Duration? -> TimeNames -> String?
 let renderParts(format, date, time, offset, names) do
-  match pieces(format.pattern) do
+  let read = match format.parsed do
+    Just(kept) => Ok(kept)
+    None       => pieces(format.pattern)
+  end
+  match read do
     Error(_) => return None
     Ok(found) => do
       let parts = found.map { |piece| renderPiece(piece, date, time, offset, names) }
@@ -84,10 +115,6 @@ let renderParts(format, date, time, offset, names) do
 end
 
 private do
-  # One piece of a pattern: a field letter written +width+ times, or text
-  # written as it stands.
-  type Piece = PatternField(Char, Integer) | PatternText(String)
-
   # Splits a pattern into its fields and its literal text. For a bad
   # pattern it returns where it goes wrong.
   let pieces(pattern: String) -> Result<[Piece], Format.PatternError> = scanPattern(pattern.chars, 0, [])

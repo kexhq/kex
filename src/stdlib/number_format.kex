@@ -5,6 +5,12 @@
 record NumberFormat do
   # The digit pattern, such as +"#.00"+.
   pattern : String
+
+  # The pattern as +NumberFormat.layout+ reads it, kept so a format used
+  # many times is read once. +NumberFormat.prepare+, +NumberFormat.parse+ and
+  # +Number.format+ fill it in; a format built without it is read each time
+  # it writes a number.
+  parsed : NumberFormat.Layout? = None
 end
 
 module NumberFormat do
@@ -32,10 +38,44 @@ module NumberFormat do
   #   the pattern goes wrong
   #
   # @example
-  #   NumberFormat.parse("#.00")   # => Ok(NumberFormat { pattern: "#.00" })
+  #   NumberFormat.parse("#.00").map(&.pattern)   # => Ok("#.00")
   #   NumberFormat.parse("#.#0")   # => Error(Format.PatternError { position: 3, message: "..." })
   let parse(pattern: String) -> Result<NumberFormat, Format.PatternError> do
-    return layout(pattern).map { |_| NumberFormat { pattern: pattern } }
+    return layout(pattern).map { |read| NumberFormat { pattern: pattern, parsed: Just(read) } }
+  end
+
+  # Returns +pattern+ as a +NumberFormat+, read now so it is not read again
+  # each time it writes a number. A pattern that is not valid makes a format
+  # that writes nothing: +to(String, format)+ answers +None+.
+  #
+  # @param pattern [String] the pattern
+  # @return [NumberFormat] the format
+  #
+  # @example
+  #   1.5.to(String, NumberFormat.prepare("#.00"))   # => Just("1.50")
+  let prepare(pattern: String) -> NumberFormat do
+    let read = match layout(pattern) do
+      Ok(found) => Just(found)
+      Error(_)  => None
+    end
+
+    NumberFormat { pattern: pattern, parsed: read }
+  end
+
+  # The layout +format+ writes by: the one it keeps, else its pattern read
+  # now.
+  #
+  # @param format [NumberFormat] the format
+  # @return [Result<NumberFormat.Layout, Format.PatternError>] the layout, or
+  #   where the pattern goes wrong
+  #
+  # @example
+  #   NumberFormat.layoutOf(NumberFormat.prepare("#,##0")).map(&.groupSize)   # => Ok(Just(3))
+  let layoutOf(format: NumberFormat) -> Result<NumberFormat.Layout, Format.PatternError> do
+    match format.parsed do
+      Just(read) => Ok(read)
+      None       => layout(format.pattern)
+    end
   end
 
   # Returns what a pattern writes: the fewest integer digits, the fewest and
@@ -177,7 +217,7 @@ make Number do
   #   (-0.001).to(String, Number.format`#.#`)     # => Just("0")
   #   42.to(String, Number.format`0000.0`)        # => Just("0042.0")
   let to(String, format: NumberFormat) -> String? do
-    match NumberFormat.layout(format.pattern) do
+    match NumberFormat.layoutOf(format) do
       Error(_) => return None
       Ok(layout) => do
         let text = Kex.Intrinsic.Kex.kind(this) == :float

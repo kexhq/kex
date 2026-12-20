@@ -77,7 +77,7 @@ end
 format : [String] -> [Any] -> DateFormat
 let format(parts, values) do
   let rest = values.zip(parts.rest).map { |value, part| "${value}${part}" }
-  return DateFormat { pattern: parts.first.or("") + rest.join("") }
+  return DateFormat.prepare(parts.first.or("") + rest.join(""))
 end
 
 # Checks a +Date.format+ pattern during compilation and reports the first
