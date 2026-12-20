@@ -30,6 +30,10 @@ const std::string kDefault = "default";
 const std::string kAndalso = "andalso";
 const std::string kOrelse = "orelse";
 const std::string kSend = "!";
+// Comparing numbers by value (`1 == 1.0`), where `=:=` and `=/=` compare
+// terms exactly.
+const std::string kNumericEqual = "==";
+const std::string kNumericNotEqual = "/=";
 const std::string kDebugInfoV1 = "debug_info_v1";
 const std::string kAbstractCode = "erl_abstract_code";
 const std::string kModule = "module";
@@ -165,13 +169,11 @@ public:
         fn.exported = true;
         for (const auto& clause : at(form, 4)->asList()) {
             const auto& c = tupleOf(clause);
-            if (!at(c, 3)->asList().empty()) {
-                throw Unsupported{}; // a guard
-            }
             FunClause out;
             for (const auto& p : at(c, 2)->asList()) {
                 out.params.push_back(pattern(p));
             }
+            out.guard = guard(at(c, 3)->asList());
             out.body = body(at(c, 4)->asList(), 0);
             fn.clauses.push_back(std::move(out));
         }
@@ -429,18 +431,20 @@ private:
             m.subjects.push_back(atomic(at(e, 2), binds));
             for (const auto& clause : at(e, 3)->asList()) {
                 const auto& c = tupleOf(clause);
-                if (at(c, 2)->asList().size() != 1 || !at(c, 3)->asList().empty()) {
+                if (at(c, 2)->asList().size() != 1) {
                     throw Unsupported{};
                 }
                 MatchClause out;
                 out.patterns.push_back(pattern(at(c, 2)->asList()[0]));
+                out.guard = guard(at(c, 3)->asList());
                 out.body = body(at(c, 4)->asList(), 0);
                 m.clauses.push_back(std::move(out));
             }
             // What Erlang raises for a value no clause takes: a Core `case`
             // must take every value.
             const auto& last = *m.clauses.back().patterns[0];
-            if (last.kind != PatKind::Var && last.kind != PatKind::Wild) {
+            if (m.clauses.back().guard ||
+                (last.kind != PatKind::Var && last.kind != PatKind::Wild)) {
                 m.clauses.push_back(caseClauseFallback());
             }
             auto out = std::make_unique<Expr>();
@@ -448,6 +452,103 @@ private:
             return wrap(std::move(binds), std::move(out));
         }
         throw Unsupported{};
+    }
+
+    // A clause's guard: alternatives (`;`), each a list of tests (`,`), as
+    // one expression of `and`, `or` and `not`. Those evaluate every operand,
+    // where Erlang stops at the first that decides, and a test that raises
+    // in a Core guard can escape it (emit_core's takePatGuards), so only
+    // tests that cannot raise are taken: type tests and comparisons, of
+    // variables and literals. With nothing to raise, evaluating them all
+    // answers as Erlang does. None when the clause has no guard.
+    auto guard(const std::vector<TermPtr>& alternatives) -> std::optional<ExprPtr> {
+        if (alternatives.empty()) {
+            return std::nullopt;
+        }
+        ExprPtr any;
+        for (const auto& alternative : alternatives) {
+            ExprPtr all;
+            for (const auto& test : alternative->asList()) {
+                all = joined(Op::And, std::move(all), guardTest(test));
+            }
+            if (!all) {
+                throw Unsupported{};
+            }
+            any = joined(Op::Or, std::move(any), std::move(all));
+        }
+        return any;
+    }
+
+    // `left op right`, or `right` alone when there is no `left` yet.
+    static auto joined(Op op, ExprPtr left, ExprPtr right) -> ExprPtr {
+        if (!left) {
+            return right;
+        }
+        return bif(intrinsicCall(op), std::move(left), std::move(right));
+    }
+
+    template <typename... Args>
+    static auto bif(const std::string& fn, Args... args) -> ExprPtr {
+        Call c{names::kErlangBifModule, fn, static_cast<int>(sizeof...(Args)), {}};
+        (c.args.push_back(std::move(args)), ...);
+        auto out = std::make_unique<Expr>();
+        out->node = std::move(c);
+        return out;
+    }
+
+    auto guardTest(const TermPtr& t) -> ExprPtr {
+        const auto& e = tupleOf(t);
+        const auto kind = formOf(e);
+        if (kind == Form::Var || kind == Form::Atom) {
+            return guardOperand(t);
+        }
+        if (kind == Form::Op) {
+            const auto& op = atomOf(at(e, 2));
+            if (e.size() == 4 && op == intrinsicCall(Op::Not)) {
+                return bif(op, guardTest(at(e, 3)));
+            }
+            if (e.size() != 5) {
+                throw Unsupported{};
+            }
+            if (op == atoms::kAndalso || op == intrinsicCall(Op::And)) {
+                return joined(Op::And, guardTest(at(e, 3)), guardTest(at(e, 4)));
+            }
+            if (op == atoms::kOrelse || op == intrinsicCall(Op::Or)) {
+                return joined(Op::Or, guardTest(at(e, 3)), guardTest(at(e, 4)));
+            }
+            if (comparisonOp(op) || op == atoms::kNumericEqual || op == atoms::kNumericNotEqual) {
+                return bif(op, guardOperand(at(e, 3)), guardOperand(at(e, 4)));
+            }
+            throw Unsupported{};
+        }
+        if (kind == Form::Call) {
+            const auto& callee = tupleOf(at(e, 2));
+            const auto& args = at(e, 3)->asList();
+            std::string fn;
+            if (formOf(callee) == Form::Atom) {
+                fn = atomOf(at(callee, 2));
+            } else if (
+                formOf(callee) == Form::Remote && formOf(tupleOf(at(callee, 2))) == Form::Atom &&
+                atomOf(at(tupleOf(at(callee, 2)), 2)) == names::kErlangBifModule &&
+                formOf(tupleOf(at(callee, 3))) == Form::Atom) {
+                fn = atomOf(at(tupleOf(at(callee, 3)), 2));
+            }
+            if (args.size() == 1 && isTypeTest(fn)) {
+                return bif(fn, guardOperand(args[0]));
+            }
+        }
+        throw Unsupported{};
+    }
+
+    // What a guard test reads: a variable or a literal.
+    auto guardOperand(const TermPtr& t) -> ExprPtr {
+        switch (formOf(tupleOf(t))) {
+            case Form::Var:
+            case Form::Integer:
+            case Form::Atom:
+            case Form::Nil: return expr(t);
+            default: throw Unsupported{};
+        }
     }
 
     static auto caseClauseFallback() -> MatchClause {
