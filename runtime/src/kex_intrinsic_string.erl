@@ -27,14 +27,36 @@ lowerCase(S) -> string:lowercase(S).
 %% trim/1, trimStart/1, trimEnd/1 — strip what `Char.space?` calls whitespace,
 %% so the trims and the predicate never disagree (string:trim's own set leaves
 %% NBSP behind).
+%% Each steps over the spaces at its end and keeps the rest as it is, without
+%% decoding the whole String to a codepoint list and encoding it again.
 trim(S) -> trimEnd(trimStart(S)).
-trimStart(S) ->
-    Cps = unicode:characters_to_list(S),
-    unicode:characters_to_binary(lists:dropwhile(fun kex_unicode_category:is_space/1, Cps)).
-trimEnd(S) ->
-    Rev = lists:reverse(unicode:characters_to_list(S)),
-    Kept = lists:dropwhile(fun kex_unicode_category:is_space/1, Rev),
-    unicode:characters_to_binary(lists:reverse(Kept)).
+
+trimStart(<<C/utf8, Rest/binary>> = S) ->
+    case kex_unicode_category:is_space(C) of
+        true -> trimStart(Rest);
+        false -> S
+    end;
+trimStart(S) -> S.
+
+trimEnd(S) -> trim_end(S, byte_size(S)).
+
+%% `End` is the byte offset the kept text ends at; the codepoint before it
+%% starts at the last byte that does not continue one (10xxxxxx).
+trim_end(_S, 0) -> <<>>;
+trim_end(S, End) ->
+    Start = codepoint_start(S, End - 1),
+    <<_:Start/binary, C/utf8, _/binary>> = S,
+    case kex_unicode_category:is_space(C) of
+        true -> trim_end(S, Start);
+        false -> binary:part(S, 0, End)
+    end.
+
+codepoint_start(S, At) when At > 0 ->
+    case binary:at(S, At) band 16#C0 of
+        16#80 -> codepoint_start(S, At - 1);
+        _ -> At
+    end;
+codepoint_start(_S, At) -> At.
 
 %% find/2 — the codepoint index of the first occurrence of Sub, as Just, or
 %% None. binary:match answers a BYTE offset, so count the codepoints before it.
@@ -42,7 +64,7 @@ find(S, <<>>) when is_binary(S) -> {'Just', 0};
 find(S, Sub) ->
     case binary:match(S, Sub) of
         nomatch -> 'None';
-        {Pos, _} -> {'Just', erlang:length(unicode:characters_to_list(binary:part(S, 0, Pos)))}
+        {Pos, _} -> {'Just', count_codepoints(binary:part(S, 0, Pos), 0)}
     end.
 
 %% chars/1 — the string's characters as a real [Char] (tagged tuples).
@@ -72,20 +94,24 @@ count_codepoints(<<Byte, Rest/binary>>, N) when Byte band 16#C0 =:= 16#80 ->
     count_codepoints(Rest, N);
 count_codepoints(<<_, Rest/binary>>, N) -> count_codepoints(Rest, N + 1);
 count_codepoints(<<>>, N) -> N.
+%% take/2, drop/2 and at/2 step over the first N codepoints and no further:
+%% decoding the whole String made `s.take(1)` as slow as the String is long.
 take(_S, N) when N =< 0 -> <<>>;
-take(S, N) -> unicode:characters_to_binary(lists:sublist(unicode:characters_to_list(S), N)).
+take(S, N) -> binary:part(S, 0, byte_size(S) - byte_size(after_codepoints(S, N))).
 drop(S, N) when N =< 0 -> S;
-drop(S, N) ->
-    Cs = unicode:characters_to_list(S),
-    unicode:characters_to_binary(lists:nthtail(min(N, erlang:length(Cs)), Cs)).
+drop(S, N) -> after_codepoints(S, N).
 %% The character at a 0-based index, in Just, or None past either end.
 at(S, I) when is_integer(I), I >= 0 ->
-    Cs = unicode:characters_to_list(S),
-    case I < erlang:length(Cs) of
-        true -> {'Just', {'Char', lists:nth(I + 1, Cs)}};
-        false -> 'None'
+    case after_codepoints(S, I) of
+        <<C/utf8, _/binary>> -> {'Just', {'Char', C}};
+        _ -> 'None'
     end;
 at(_S, _I) -> 'None'.
+
+%% What follows the first N codepoints of S: empty when S has fewer.
+after_codepoints(S, 0) -> S;
+after_codepoints(<<_/utf8, Rest/binary>>, N) -> after_codepoints(Rest, N - 1);
+after_codepoints(S, _N) -> S.
 
 %% A cursor's view of a String by byte offset, for `Parsing.Input`.
 %% charAtByte/2 is the Char whose encoding starts at byte Offset, or None at
