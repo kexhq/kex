@@ -1,0 +1,8 @@
+spec/error_make_body_module_call_arity.kex:14:17: [KEXET-0472]: Error, `IO.printLine` expects 1 argument(s), got 2
+   |
+14 |     IO.printLine(true, 0)
+   |     ^^^^^^^^^^^^^^^^^^^^^
+spec/error_make_body_module_call_arity.kex:20:32: [KEXET-0472]: Error, `Math.sqrt` expects 1 argument(s), got 2
+   |
+20 |   let root -> Float = Math.sqrt(this, 0)
+   |                       ^^^^^^^^^^^^^^^^^^

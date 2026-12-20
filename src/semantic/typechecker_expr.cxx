@@ -9932,13 +9932,26 @@ auto TypeChecker::checkCallCore(
         // slot, `self` a `Server<Guard>` inside `make Guard`, checked clean
         // and failed to lower (kexhq/kex#1158).
         const bool ownTypeReceiver = [&] {
-            if (!m_inMakeBlock || !m_currentMakeType) {
+            // A module's function, called through its path (`Math.sqrt(this,
+            // 0)` in `make Integer`), is none of the block's own.
+            if (!m_inMakeBlock || !m_currentMakeType || kex::mangle::hasScope(name)) {
                 return false;
             }
-            const auto* receiver = std::get_if<NamedType>(&resolve(argTypes[0])->kind);
-            const auto* own = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
-            return !receiver || !own ||
-                   ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
+            const auto receiverType = resolve(argTypes[0]);
+            const auto ownType = resolve(m_currentMakeType);
+            const auto* receiver = std::get_if<NamedType>(&receiverType->kind);
+            const auto* own = std::get_if<NamedType>(&ownType->kind);
+            if (receiver && own) {
+                return ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
+            }
+            // A Bool or an Integer is the block's own type only in `make Bool`
+            // or `make Integer`: `IO.printLine(true, 0)` in `make Probe`
+            // checked clean, then printed `true0` on the walker and was an
+            // undefined function on BEAM (found by `make fuzz-metamorphic`).
+            if (!receiver && isFullyConcrete(ownType)) {
+                return typesEqual(receiverType, ownType);
+            }
+            return true;
         }();
         const bool provableMismatch = (!ownTypeReceiver || ownBlockCall || slotCall) &&
                                       isFullyConcrete(headShapeOf(argTypes[0])) &&
@@ -11444,6 +11457,12 @@ auto TypeChecker::checkCallCore(
             {{"name", sourceName(name)},
              {"expected", std::to_string((*sigs)[0].params.size())},
              {"actual", std::to_string(argTypes.size())}});
+        // A slot's declared result is not what calling it answers (a Result,
+        // or an Optional), so it would blame what is chained on the call:
+        // `this.add().or(0)` was an `or` taking no Integer too.
+        if (isMethodCall && !argTypes.empty() && servingSlotWaits(argTypes[0], name).has_value()) {
+            return Type::unknown();
+        }
         return (*sigs)[0].result;
     }
 
