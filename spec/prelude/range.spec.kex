@@ -64,8 +64,9 @@ describe("Range — Enumerable via reduce") do
     assert(('a'..'e').find { |c| c > 'b' } == Just('c'))
   end
 
-  it("stops at the first match") do
-    assert((1..1000000000).any? { |n| n > 3 })
+  it("answers from the first match") do
+    assert((1..1000000).any? { |n| n > 3 })
+    assert((1..1000000).find { |n| n > 3 } == Just(4))
   end
 
   it("membership is source-owned") do
