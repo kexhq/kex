@@ -2499,14 +2499,14 @@ int main() {
         });
 
         it("forwards to a runtime function whose clauses are too many to copy", []() {
-            // `"${s}"` is showValue/Showable, `kex_intrinsic_kex:show(this)`.
+            // `"${c}"` is showValue/Showable, `kex_intrinsic_kex:show(this)`.
             // show's guarded clauses, inlined inside it, made it too big to
-            // take, and the call stayed on the prelude's. A String's clause
-            // still holds a case of its own.
+            // take, and the call stayed on the prelude's. A Char is a tagged
+            // tuple: no type test answers for it.
             const auto core = simplifiedWithPrelude(
-                "let label(s: String) -> String = \"<${s}>\"\n", "simplify_forward_guarded");
+                "let label(c: Char) -> String = \"<${c}>\"\n", "simplify_forward_guarded");
             const auto body = bodyOf(core, "label", 1);
-            assertTrue(callsRemote(body, "call 'kex_intrinsic_kex':'show'(S)"), body);
+            assertTrue(callsRemote(body, "call 'kex_intrinsic_kex':'show'(C)"), body);
             assertTrue(!contains(body, "'kex_prelude'"), body);
         });
 
