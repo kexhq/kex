@@ -7194,15 +7194,27 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
 }
 
 auto TypeChecker::hasAnnotatedSignatureForReceiver(
-    const std::string& name, const TypePtr& receiverType) const -> bool {
+    const std::string& name, const TypePtr& receiverType, std::size_t arity) const -> bool {
     auto it = m_annotatedReceiverKeys.find(name);
     if (it == m_annotatedReceiverKeys.end()) {
         return false;
     }
-    return it->second.count(annotatedReceiverKey(receiverType)) > 0;
+    return it->second.count(annotatedReceiverKey(receiverType, arity)) > 0;
 }
 
-auto TypeChecker::annotatedReceiverKey(const TypePtr& receiverType) const -> std::string {
+auto TypeChecker::noteAnnotatedReceiver(
+    const std::string& name, const TypePtr& receiverType, const Signature& signature) -> void {
+    // Past the receiver; a defaulted trailing parameter makes the contract one
+    // for each arity from the required ones to all of them.
+    const auto all = signature.params.size() - 1;
+    const auto required = signature.requiredParams.value_or(signature.params.size()) - 1;
+    for (auto arity = std::min(required, all); arity <= all; ++arity) {
+        m_annotatedReceiverKeys[name].insert(annotatedReceiverKey(receiverType, arity));
+    }
+}
+
+auto TypeChecker::annotatedReceiverKey(const TypePtr& receiverType, std::size_t arity) const
+    -> std::string {
     const auto receiver = resolve(receiverType);
     const auto* named = std::get_if<NamedType>(&receiver->kind);
     const bool generic =
@@ -7210,7 +7222,7 @@ auto TypeChecker::annotatedReceiverKey(const TypePtr& receiverType) const -> std
         std::all_of(named->typeArgs.begin(), named->typeArgs.end(), [&](const TypePtr& arg) {
             return std::holds_alternative<TypeVar>(resolve(arg)->kind);
         });
-    return typeToString(generic ? headShapeOf(receiver) : receiver);
+    return typeToString(generic ? headShapeOf(receiver) : receiver) + "/" + std::to_string(arity);
 }
 
 auto TypeChecker::bindThis(const TypePtr& type, const TypePtr& receiver) -> TypePtr {

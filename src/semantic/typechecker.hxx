@@ -1142,7 +1142,8 @@ private:
     // user type with its own `send` (a WebSocket `Connection`, say) goes
     // through ordinary overload resolution instead (kexhq/kex#398).
     // Whether `name` has an EXPLICIT `:>` contract for a receiver matching
-    // `receiverType` (see m_annotatedReceiverKeys). m_annotatedMethods only
+    // `receiverType`, taking `arity` arguments past it (see
+    // m_annotatedReceiverKeys). m_annotatedMethods only
     // tracks NAMES, so an unrelated type's `:>` contract (Char's
     // `string :> String`) must not stop a different type's own plain `let`
     // method of the same name (Input's `string(expected: String)`) from
@@ -1152,12 +1153,16 @@ private:
     // (a type may overload one name several times, e.g. Date's `+(Duration)`
     // and `+(Period)`), so checking "any signature already there" would make
     // the first overload block every sibling one from ever registering.
-    auto
-    hasAnnotatedSignatureForReceiver(const std::string& name, const TypePtr& receiverType) const
-        -> bool;
-    // A receiver type as m_annotatedReceiverKeys files it: `Set<A>` by its
-    // head, since each pass spells its variables apart; `[Integer]` whole.
-    auto annotatedReceiverKey(const TypePtr& receiverType) const -> std::string;
+    auto hasAnnotatedSignatureForReceiver(
+        const std::string& name, const TypePtr& receiverType, std::size_t arity) const -> bool;
+    // Files `signature`, a `:>` contract for `name` on `receiverType`, under
+    // each arity it takes.
+    auto noteAnnotatedReceiver(
+        const std::string& name, const TypePtr& receiverType, const Signature& signature) -> void;
+    // A receiver type and an arity as m_annotatedReceiverKeys files them:
+    // `Set<A>` by its head, since each pass spells its variables apart;
+    // `[Integer]` whole.
+    auto annotatedReceiverKey(const TypePtr& receiverType, std::size_t arity) const -> std::string;
     auto resolveTypeQuery(const ast::TypeQuery& query) -> TypePtr;
     auto namedFunctionSignature(const ast::Expr& expr) -> const Signature*;
     // Why `written.method(...)` names nothing callable, if it does not: an
@@ -1784,9 +1789,9 @@ private:
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.
     std::unordered_set<std::string> m_annotatedMethods;
-    // Same idea, scoped by RECEIVER as well as name: method name -> the set
-    // of receiver types (as typeToString) that have their OWN explicit `:>`
-    // contract. m_annotatedMethods alone cannot answer "does THIS type's
+    // Same idea, scoped by RECEIVER and arity as well as name: method name ->
+    // the receiver types (as typeToString) and arities that have their OWN
+    // explicit `:>` contract, as `String/1`. m_annotatedMethods alone cannot answer "does THIS type's
     // method have a contract" — only "does ANY type's method by this name"
     // — which let one type's annotation (Char's `string :> String`) block a
     // same-named plain `let` method on an unrelated type (Input's

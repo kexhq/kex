@@ -4260,7 +4260,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             // this makes the source agree.
             generalizeSignature(*sig, targetVarMark, nullptr, true);
             m_annotatedMethods.insert(ann->name);
-            m_annotatedReceiverKeys[ann->name].insert(annotatedReceiverKey(receiver));
+            noteAnnotatedReceiver(ann->name, receiver, *sig);
             // Skip a signature already registered with the same parameters —
             // the same guard checkFunctionDef applies. A prelude type whose
             // method is registered both from the imported interface and from
@@ -4317,13 +4317,6 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                                  bool inherited = false,
                                  std::unordered_map<std::string, TypePtr>* letters = nullptr) {
         auto& vars = letters ? *letters : targetVars;
-        // Only THIS type's own `:>` contract for `method.name` should defer
-        // to it — an unrelated type's same-named annotation (Char's
-        // `string :> String` vs. Input's own plain `let string(...)`) must
-        // not block this type's method from registering at all (#251).
-        if (hasAnnotatedSignatureForReceiver(method.name, receiver)) {
-            return;
-        }
         // After an explicit receiver if the method matches one (`let
         // factor(@Px)` in `make CssUnit`): that first parameter IS the receiver,
         // so the arity gains none. A parameter matched by a literal, `_` or a
@@ -4334,6 +4327,18 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         const bool explicitReceiver =
             !clause.params.empty() && clause.params.front().pattern &&
             std::holds_alternative<ast::ThisPattern>((*clause.params.front().pattern)->kind);
+        // Only THIS type's own `:>` contract for `method.name` at this arity
+        // should defer to it — an unrelated type's same-named annotation
+        // (Char's `string :> String` vs. Input's own plain `let string(...)`)
+        // must not block this type's method from registering at all (#251),
+        // and neither must its own contract for another arity: String's
+        // `split :> String -> [String]` kept `split(sep, limit: Integer)`
+        // from registering, and `this.split(pattern, 2)` in the prelude was
+        // left to the value at run time.
+        if (hasAnnotatedSignatureForReceiver(
+                method.name, receiver, clause.params.size() - (explicitReceiver ? 1 : 0))) {
+            return;
+        }
         const auto takesAnyValue = [](const ast::Param& param) {
             if (!param.pattern) {
                 return param.name.has_value();
@@ -4564,7 +4569,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     generalizeSignature(*signature, varMark, nullptr, true);
                     // The declaration is this type's contract for it, as a `:>` of
                     // its own would be: checking the body does not retype it.
-                    m_annotatedReceiverKeys[inherited->name].insert(annotatedReceiverKey(applied));
+                    noteAnnotatedReceiver(inherited->name, applied, *signature);
                     // In place of an untyped one an earlier pass registered.
                     auto& existing = m_methodSignatures[inherited->name];
                     if (const auto same = std::find_if(
@@ -8825,7 +8830,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     // generic `to` instead — on BEAM that lowered to `kex_prelude:to`, ignoring
     // the module's own `to__Vec2`.
     if (m_inMakeBlock && m_currentMakeType &&
-        !hasAnnotatedSignatureForReceiver(def.name, m_currentMakeType)) {
+        !hasAnnotatedSignatureForReceiver(
+            def.name, m_currentMakeType,
+            def.clauses.empty() ? 0
+                                : def.clauses[0].params.size() - (receiverIsFirstParam ? 1 : 0))) {
         // A method reaches its receiver implicitly through `this`, or as a
         // first parameter that MATCHES the receiver: `let head(@[x | _])`,
         // `let rangeStart(x.._)`. Only the implicit form needs a receiver
