@@ -181,6 +181,10 @@ public:
     auto displayTypeOf(const ast::Expr* expr) const -> TypePtr;
     // A binding's type, widened alike — see TypeChecker::displayBindingTypeOf.
     auto displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePtr;
+    // A shown type as text, as a hover and the REPL write it: what inference left
+    // undetermined written `?` (or a letter, when it recurs), names as this
+    // program reads them. None when nothing is known.
+    auto displayTypeText(const TypePtr& type) const -> std::optional<std::string>;
     auto typeMap() const -> const std::unordered_map<const ast::Expr*, TypePtr>&;
     auto assignmentTargetTypeOf(const ast::Expr* expr) const -> TypePtr;
     // Why a function needs a capability: the callee that carried the

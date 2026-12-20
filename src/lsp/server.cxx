@@ -3939,14 +3939,7 @@ private:
                 }
                 auto location = expression->location;
                 auto length = identifierLengthAt(document.text, location);
-                semantic::Signature expressionSignature;
-                expressionSignature.name = "_";
-                expressionSignature.result = semantic::undeterminedShown(type);
-                auto renderedType = analyzer.displaySignature("_", expressionSignature);
-                const auto typeSeparator = renderedType.find(": ");
-                std::string detail = typeSeparator == std::string::npos
-                                         ? semantic::typeToString(semantic::undeterminedShown(type))
-                                         : renderedType.substr(typeSeparator + 2);
+                std::string detail = analyzer.displayTypeText(type).value_or("");
                 bool completeDetail = false;
                 if (const auto* identifier = std::get_if<ast::Identifier>(&expression->kind)) {
                     detail = identifier->name + " : " + detail;

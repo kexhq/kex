@@ -137,6 +137,49 @@ auto Analyzer::displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePt
     return m_checker.displayBindingTypeOf(pattern);
 }
 
+auto Analyzer::displayTypeText(const TypePtr& type) const -> std::optional<std::string> {
+    if (!type || std::holds_alternative<UnknownType>(type->kind)) {
+        return std::nullopt;
+    }
+    // Nested in a known shape, what inference left open is a `?`: an
+    // undetermined one (`Result<Integer, ?>`) and an unknown alike, which
+    // otherwise printed as the word `Unknown` (`[Unknown]` for `[]`). An
+    // optional of one is `Optional<?>`, not `??`.
+    std::function<TypePtr(const TypePtr&)> open = [&](const TypePtr& node) -> TypePtr {
+        if (!node) {
+            return node;
+        }
+        if (const auto* unknown = std::get_if<UnknownType>(&node->kind);
+            unknown && !unknown->written) {
+            return Type::named("?");
+        }
+        auto shown = mapTypeChildren(node, open);
+        if (const auto* optional = std::get_if<OptionalType>(&shown->kind)) {
+            const auto* inner =
+                optional->inner ? std::get_if<NamedType>(&optional->inner->kind) : nullptr;
+            if (inner && inner->name == "?") {
+                return Type::named(std::string(kex::names::kOptionalType), {optional->inner});
+            }
+        }
+        return shown;
+    };
+    const auto shown = open(undeterminedShown(type));
+    // A function type is shown as the signature it is (`A -> A`): as a
+    // signature's result it would be parenthesized.
+    Signature signature;
+    signature.name = "_";
+    if (const auto* function = std::get_if<FuncType>(&shown->kind);
+        function && !function->block && !function->params.empty()) {
+        signature.params = function->params;
+        signature.result = function->result;
+    } else {
+        signature.result = shown;
+    }
+    const auto rendered = displaySignature("_", signature);
+    const auto separator = rendered.find(": ");
+    return separator == std::string::npos ? typeToString(shown) : rendered.substr(separator + 2);
+}
+
 auto Analyzer::typeMap() const -> const std::unordered_map<const ast::Expr*, TypePtr>& {
     return m_checker.typeMap();
 }

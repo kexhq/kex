@@ -1584,6 +1584,9 @@ private:
     // The types modules declare: each by its identity, and the module that
     // declares each name first.
     std::unordered_set<std::string> m_moduleTypeIdentities;
+    // The identities of the opaque types modules declare (`type Shared<X>` in
+    // `Process`): no alias, no constructors, so nominal by identity alone.
+    std::unordered_set<std::string> m_opaqueModuleTypes;
     // Every type name the program declares (kex::collectDeclaredTypeNames).
     std::set<std::string> m_declaredTypeNames;
     // The same, before `make` targets are added: a `make` declares its

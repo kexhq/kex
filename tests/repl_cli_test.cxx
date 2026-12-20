@@ -829,8 +829,21 @@ int main() {
                 "let site : Process.Shared<String> = Process.Shared.named(\"repl.site\")\n"
                 "site.put(\"hi\")\n"
                 "site.get\n");
-            assertTrue(out.find("=> Just(\"hi\") : Optional<String>") != std::string::npos, out);
+            assertTrue(out.find("=> Just(\"hi\") : String?") != std::string::npos, out);
             assertTrue(out.find("undefined function") == std::string::npos, out);
+        });
+
+        // `->` declares a function, as in a file: named bare it is called, and
+        // a binding of the bare name holds the result, not the function.
+        it("calls a function with no parameters named bare", []() {
+            const std::string input = "let nice -> String = \"nice\"\n"
+                                      "nice\n"
+                                      "let x = nice\n"
+                                      "x\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("<function>") == std::string::npos, out);
+                assertTrue(out.find("=> \"nice\" : String") != std::string::npos, out);
+            }
         });
 
         it("persists var bindings, reassignment, and ! mutation", []() {
@@ -1810,7 +1823,7 @@ int main() {
                 "config[\"missing\"]\n");
             assertTrue(out.find("if_clause") == std::string::npos, out);
             assertTrue(out.find("Just(true)") != std::string::npos, out);
-            assertTrue(out.find("None : Optional") != std::string::npos, out);
+            assertTrue(out.find("None : Any?") != std::string::npos, out);
         });
 
         it("exposes parser combinators on BEAM", []() {

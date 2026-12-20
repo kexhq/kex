@@ -1220,7 +1220,7 @@ int main() {
                 result.find("Just : Integer?") != std::string::npos,
                 "Just constructor hover did not show Optional payload type");
             assertTrue(
-                result.find("None : ??") != std::string::npos,
+                result.find("None : Optional<?>") != std::string::npos,
                 "None constructor hover did not show generic Optional type");
             assertTrue(
                 result.find(R"("label":"File")") != std::string::npos,

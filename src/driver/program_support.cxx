@@ -279,31 +279,21 @@ auto expandReplProgram(kex::ast::Program& program) -> void {
     throw std::runtime_error("compile-time expansion failed");
 }
 
-// The checked type of a REPL expression, when it is worth showing. Both REPLs
-// otherwise derive the type from the VALUE, which cannot recover what runtime
-// representation erases (a typestate parameter, an empty list's element type,
-// the unused half of a Result). A gradual/unannotated expression checks as
-// `?`/`A`/`N`, and there the value is the better source — hence the
-// concreteness gate rather than "always prefer static".
-namespace {
-auto shownType(const kex::semantic::TypePtr& type) -> std::optional<std::string> {
-    if (!type || !kex::semantic::isFullyConcrete(type)) {
-        return std::nullopt;
-    }
-    return kex::semantic::typeToString(type);
-}
-} // namespace
-
+// The checked type of a REPL expression, written as a hover writes it: the
+// checker decides, the value does not (a value cannot know what was declared,
+// and erases a typestate parameter, an empty list's element type, the unused
+// half of a Result). Only when the checker knows nothing does the REPL fall
+// back to naming the value's type.
 auto displayTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Expr* expr)
     -> std::optional<std::string> {
-    return expr ? shownType(analyzer.displayTypeOf(expr)) : std::nullopt;
+    return expr ? analyzer.displayTypeText(analyzer.displayTypeOf(expr)) : std::nullopt;
 }
 
 // The type a `let` or `var` binds, as the REPL echoes it: `let o: Integer? =
 // None` is an `Integer?`, though `None` alone checks as a bare `Optional`.
 auto displayBindingTypeOf(const kex::semantic::Analyzer& analyzer, const kex::ast::Pattern& pattern)
     -> std::optional<std::string> {
-    return shownType(analyzer.displayBindingTypeOf(pattern));
+    return analyzer.displayTypeText(analyzer.displayBindingTypeOf(pattern));
 }
 
 // Runs semantic analysis (undefined-name detection + type checking) and
