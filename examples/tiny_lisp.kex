@@ -45,10 +45,10 @@ type Value = Num(Integer)
            | Lambda([String], Value, Env)
            | Prim(Primitive)
 
-# The built-in functions. The global scope binds a name to each one.
 # Names bound to values: the globals, or the locals a lambda captured.
 type Env = Map<String, Value>
 
+# The built-in functions. The global scope binds a name to each one.
 type Primitive = Plus | Minus | Times | Quotient
                | Less | Greater | NumEqual
                | MakeList | First | Rest | Prepend | IsNull
@@ -100,26 +100,26 @@ end
 
 # --- Reader -----------------------------------------------------------------
 
-let tokenize(source: String) -> [String] = source.replace("(", " ( ").replace(")", " ) ").split
+let tokenize(source: String) -> [String]
+  = source.replace("(", " ( ").replace(")", " ) ").split
 
 # Reads every form in `source`.
-let readForms(source: String) -> [Value] or! LispError = readMany(tokenize(source), [])
+let readForms(source: String) -> [Value] or! LispError
+  = readMany(tokenize(source), [])
 
 let readMany(tokens: [String], forms: [Value]) -> [Value] or! LispError do
   return Ok(forms) if tokens.empty?
+
   let (form, rest) = readForm(tokens).try
-  readMany(rest, [...forms, form])
+  return readMany(rest, [...forms, form])
 end
 
 # Reads one form off the front of `tokens`, answering it and what is left.
-let readForm(tokens: [String]) -> (Value, [String]) or! LispError do
-  match tokens do
-    []             => Error(Unbalanced)
-    ["(" | rest]   => readList(rest, [])
-    [")" | _]      => Error(UnexpectedClose)
-    [token | rest] => Ok((atom(token), rest))
-  end
-end
+readForm : [String] -> (Value, [String]) or! LispError
+let readForm([])             = Error(Unbalanced)
+let readForm(["(" | rest])   = readList(rest, [])
+let readForm([")" | _])      = Error(UnexpectedClose)
+let readForm([token | rest]) = Ok((atom(token), rest))
 
 let readList(tokens: [String], items: [Value]) -> (Value, [String]) or! LispError do
   match tokens do
@@ -132,13 +132,10 @@ let readList(tokens: [String], items: [Value]) -> (Value, [String]) or! LispErro
   end
 end
 
-let atom(token: String) -> Value do
-  match token do
-    "#t" => Truth(true)
-    "#f" => Truth(false)
-    _    => token.to(Integer).map { |n| Num(n) }.or(Sym(token))
-  end
-end
+atom : String -> Value
+let atom("#t")  = Truth(true)
+let atom("#f")  = Truth(false)
+let atom(token) = token.to(Integer).map { |n| Num(n) }.or(Sym(token))
 
 # --- Evaluator --------------------------------------------------------------
 
@@ -176,21 +173,15 @@ let lookup(name: String, scope: Env, globals: Env) -> Value or! LispError do
 end
 
 # Only #f is false; every other value counts as true.
-let holds?(value: Value) -> Bool do
-  match value do
-    Truth(false) => false
-    _            => true
-  end
-end
+holds? : Value -> Bool
+let holds?(Truth(false)) = false
+let holds?(_)            = true
 
 # The parameter names of a lambda, each of which must be a symbol.
-let names(params: [Value]) -> [String] or! LispError do
-  match params do
-    []                 => Ok([])
-    [Sym(name) | rest] => names(rest).map { |ns| [name | ns] }
-    [other | _]        => Error(BadArgument("lambda parameter", other))
-  end
-end
+names : [Value] -> [String] or! LispError
+let names([])                 = Ok([])
+let names([Sym(name) | rest]) = names(rest).map { |ns| [name | ns] }
+let names([other | _])        = Error(BadArgument("lambda parameter", other))
 
 # Adds `((name expr) ...)` to `inner`, each expr evaluated in `outer`.
 let bind(bindings: [Value], outer: Env, globals: Env, inner: Env) -> Env or! LispError do
@@ -259,29 +250,20 @@ let applyPrimitive(primitive: Primitive, args: [Value]) -> Value or! LispError d
   end
 end
 
-let numbers(args: [Value]) -> [Integer] or! LispError do
-  match args do
-    []              => Ok([])
-    [Num(n) | rest] => numbers(rest).map { |ns| [n | ns] }
-    [other | _]     => Error(NotANumber(other))
-  end
-end
+numbers : [Value] -> [Integer] or! LispError
+let numbers([])              = Ok([])
+let numbers([Num(n) | rest]) = numbers(rest).map { |ns| [n | ns] }
+let numbers([other | _])     = Error(NotANumber(other))
 
-let subtract(ns: [Integer]) -> Value or! LispError do
-  match ns do
-    []         => Error(WrongArity(1, 0))
-    [n]        => Ok(Num(-n))
-    [n | rest] => Ok(Num(n - rest.sum))
-  end
-end
+subtract : [Integer] -> Value or! LispError
+let subtract([])         = Error(WrongArity(1, 0))
+let subtract([n])        = Ok(Num(-n))
+let subtract([n | rest]) = Ok(Num(n - rest.sum))
 
-let divide(ns: [Integer]) -> Value or! LispError do
-  match ns do
-    [_, 0] => Error(DivisionByZero)
-    [a, b] => Ok(Num(a / b))
-    _      => Error(WrongArity(2, ns.count))
-  end
-end
+divide : [Integer] -> Value or! LispError
+let divide([_, 0]) = Error(DivisionByZero)
+let divide([a, b]) = Ok(Num(a / b))
+let divide(ns)     = Error(WrongArity(2, ns.count))
 
 let compare(args: [Value], test: Integer -> Integer -> Bool) -> Value or! LispError do
   match numbers(args).try do
