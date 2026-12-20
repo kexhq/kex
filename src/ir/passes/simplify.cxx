@@ -383,6 +383,10 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
         return nullptr;
     }
     if (args.size() == 2) {
+        if (name == "is_function") {
+            // `is_function(F, 0)`, a block's test: a known value is no fun.
+            return args[0] ? boolTerm(false) : nullptr;
+        }
         const auto& a = args[0];
         const auto& b = args[1];
         if (name == "=:=") {
@@ -534,7 +538,9 @@ auto irrefutablePattern(const Pattern& p) -> bool {
 // Whether the first `count` clauses of `m` take every value its one subject
 // can hold: the last takes anything, or together they take `[]` and `[_|_]`
 // (a List) or `true` and `false` (a Bool), which the checker proved the
-// subject is. Variant tags are left out: two types can share one.
+// subject is. Variant tags are left out, two types can share one, but for
+// `Just(_)` and `None`, or `Ok(_)` and `Error(_)`: no type but the prelude's
+// Optional and Result may declare those (KEXET-0580).
 auto exhaustive(const Match& m, std::size_t count) -> bool {
     if (count == 0 || count > m.clauses.size()) {
         return false;
@@ -542,19 +548,38 @@ auto exhaustive(const Match& m, std::size_t count) -> bool {
     if (irrefutable(m.clauses[count - 1])) {
         return true;
     }
-    if (m.subjects.size() != 1) {
+    // The one subject the clauses tell apart: every other one each clause
+    // takes whole (`or`'s receiver beside its default).
+    std::optional<std::size_t> column;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& patterns = m.clauses[i].patterns;
+        if (patterns.size() != m.subjects.size()) {
+            return false;
+        }
+        for (std::size_t k = 0; k < patterns.size(); ++k) {
+            if (patterns[k] && irrefutablePattern(*patterns[k])) {
+                continue;
+            }
+            if (column && *column != k) {
+                return false;
+            }
+            column = k;
+        }
+    }
+    if (!column) {
         return false;
     }
     bool empty = false;
     bool nonEmpty = false;
     bool yes = false;
     bool no = false;
+    std::set<std::string> tags;
     for (std::size_t i = 0; i < count; ++i) {
         const auto& clause = m.clauses[i];
         if (clause.guard && *clause.guard) {
             continue;
         }
-        const auto& p = clause.patterns.at(0);
+        const auto& p = clause.patterns.at(*column);
         if (!p) {
             continue;
         }
@@ -568,9 +593,21 @@ auto exhaustive(const Match& m, std::size_t count) -> bool {
             }
         } else if (p->kind == PatKind::Lit && p->litKind == LitKind::Bool) {
             (p->litBool ? yes : no) = true;
+        } else if (p->kind == PatKind::Lit && p->litKind == LitKind::Atom) {
+            tags.insert(p->litText);
+        } else if (
+            p->kind == PatKind::Construct && std::ranges::all_of(p->args, [](const PatternPtr& a) {
+                return a && irrefutablePattern(*a);
+            })) {
+            tags.insert(p->tag + "/" + std::to_string(p->args.size()));
         }
     }
-    return (empty && nonEmpty) || (yes && no);
+    const auto takes = [&](const std::string& tag, std::size_t size) {
+        return tags.contains(tag + "/" + std::to_string(size)) || (size == 0 && tags.contains(tag));
+    };
+    return (empty && nonEmpty) || (yes && no) ||
+           (takes(names::kJustConstructor, 1) && takes(names::kNoneConstructor, 0)) ||
+           (takes(names::kOkConstructor, 1) && takes(names::kErrorConstructor, 1));
 }
 
 // A clause body that only raises: the fallback a match keeps for the values

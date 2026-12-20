@@ -163,9 +163,13 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
                 // with: `make Float` methods are `name/Float`.
                 return TargetHead{kex::names::kFloatType};
             } else if constexpr (std::is_same_v<T, NamedType>) {
-                if (node.name.empty() || node.name == kex::names::kBlockType ||
-                    node.name == kex::names::kOptionalType) {
+                if (node.name.empty() || node.name == kex::names::kBlockType) {
                     return std::nullopt;
+                }
+                // `make Optional<X>` methods are `name/Optional`; Optional is
+                // built in, so no declaration need be found for it.
+                if (node.name == kex::names::kOptionalType) {
+                    return TargetHead{kex::names::kOptionalType};
                 }
                 return TargetHead{node.name, true};
             } else if constexpr (std::is_same_v<T, ConstrainedType>) {
@@ -177,6 +181,8 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
                     return TargetHead{node.traitName};
                 }
                 return std::nullopt;
+            } else if constexpr (std::is_same_v<T, OptionalType>) {
+                return TargetHead{kex::names::kOptionalType};
             } else if constexpr (std::is_same_v<T, ListType>) {
                 return TargetHead{"List"};
             } else if constexpr (std::is_same_v<T, MapType>) {

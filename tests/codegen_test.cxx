@@ -2654,6 +2654,26 @@ int main() {
             assertTrue(contains(body, "apply "), body);
         });
 
+        it("writes an Optional's or in place, its argument test answered", []() {
+            // `o.or(0)` reaches `or/Optional`, which picks `or/Optional,X` by
+            // its argument: 0 is no block, and the copy is the match on
+            // `Just`/`None`, which takes every Optional.
+            const auto core = simplifiedWithPrelude(
+                "let pick(o: Integer?) -> Integer = o.or(0)\n", "simplify_optional_or", true);
+            const auto body = bodyOf(core, "pick", 1);
+            assertTrue(!contains(body, "kex_prelude"), body);
+            assertTrue(contains(body, "{'Just', "), body);
+        });
+
+        it("calls an Optional's own into for an Optional receiver", []() {
+            const auto core = simplifiedWithPrelude(
+                "let next(o: Integer?) -> Integer? = o.into { |n| n > 0 then Just(n - 1) else None "
+                "}\n",
+                "simplify_optional_into", true);
+            const auto body = bodyOf(core, "next", 1);
+            assertTrue(!contains(body, "'kex_prelude':'into'("), body);
+        });
+
         it("puts a String into an interpolation as it is", []() {
             // A String's showValue is itself: its UTF-8 was checked where it
             // was read, and Showable's default checked it again.
