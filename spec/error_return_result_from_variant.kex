@@ -1,0 +1,27 @@
+# An early `return` of a Result from a function declared to return another
+# variant type is an error, whatever the Result's open parts: the walker and
+# BEAM disagreed on `return Error(Deferred)` from a `-> Reply<Bool>` slot.
+type Shape = Circle(Float) | Square(Float)
+
+let reply(n: Integer) -> Reply<Integer> do
+  return Error(:nope) if n == 0
+  Answer(n)
+end
+
+let shape(n: Integer) -> Shape do
+  return Error(:nope)
+end
+
+let found(n: Integer) -> Integer? do
+  return Ok(n) if n == 0
+  Just(n)
+end
+
+let checked(n: Integer) -> Integer or! Atom do
+  return Error(:nope) if n == 0
+  Ok(n)
+end
+
+main do
+  IO.inspect([reply(1), shape(1), found(1), checked(1)])
+end

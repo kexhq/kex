@@ -1,0 +1,15 @@
+spec/error_return_result_from_variant.kex:7:3: [KEXET-0124]: Error, `reply` declared to return Reply<Integer> but returns Result<A, Atom> here
+  |
+7 |   return Error(:nope) if n == 0
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_return_result_from_variant.kex:12:10: [KEXET-0127]: Error, `shape` declared to return Shape but body returns Result<A, Atom>
+   |
+11 | let shape(n: Integer) -> Shape do
+   |                          ----- expected because of this return type
+12 |   return Error(:nope)
+   |          ^^^^^^^^^^^^ this has type Result<T3, Atom>
+spec/error_return_result_from_variant.kex:16:3: [KEXET-0124]: Error, `found` declared to return Integer? but returns Result<Integer, A> here
+   |
+16 |   return Ok(n) if n == 0
+   |   ^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 3 type errors. Fix them before running, or skip the check with --no-check.
