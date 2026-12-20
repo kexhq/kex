@@ -644,8 +644,7 @@ current(State0) ->
 %% The field names of a record value, from the layout registry each module
 %% refreshes when it is loaded (its `on_load`).
 record_fields(State) when is_tuple(State), tuple_size(State) > 0 ->
-    maps:get(element(1, State), persistent_term:get(kex_display_records, #{}),
-             undefined);
+    persistent_term:get({kex_display_records, element(1, State)}, undefined);
 record_fields(_) -> undefined.
 
 migrate(Module, State) ->

@@ -6,7 +6,21 @@
            mock_start/0, mock_input/1, mock_output/0, mock_clear/0,
            mock_stop/0, value_type_name/1, call_field_or_fail/4,
            register_method_owners/1, dispatch_method/3, dispatch_method/4,
-           method_owner/1]).
+           method_owner/1, register_entries/2, entries/1]).
+
+%% register_entries/2 — stores each of Entries as its own persistent term,
+%% {Table, Key}. A table held as one term was put again on every module load,
+%% and replacing a persistent term makes the VM check every process for the
+%% old value: a module loaded while a process held a large heap collected
+%% that heap. A new key costs nothing global, and putting a value equal to
+%% the stored one changes nothing.
+register_entries(Table, Entries) ->
+    maps:foreach(fun(Key, Value) -> persistent_term:put({Table, Key}, Value) end, Entries).
+
+%% entries/1 — every entry registered in Table, for the rare lookup that is
+%% not by key.
+entries(Table) ->
+    [{Key, Value} || {{T, Key}, Value} <- persistent_term:get(), T =:= Table].
 
 %% register_method_owners/1 — each compiled unit reports which BEAM module
 %% owns the methods of the record tags it defines. Capability substitution
@@ -14,16 +28,13 @@
 %% replacing it is implemented in another (the test), so the override cannot
 %% name a local function at compile time (kexhq/kex#181).
 register_method_owners(Owners) when is_map(Owners) ->
-    persistent_term:put(kex_method_owners,
-                        maps:merge(persistent_term:get(kex_method_owners, #{}),
-                                   Owners)),
-    ok.
+    register_entries(kex_method_owners, Owners).
 
 %% method_owner/1 — the module a unit registered as owning the methods of
 %% this value's record tag, or `undefined`. A call whose receiver type is only
 %% known at run time picks, by it, between dispatchers of several units.
 method_owner(Receiver) when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
-    maps:get(element(1, Receiver), persistent_term:get(kex_method_owners, #{}), undefined);
+    persistent_term:get({kex_method_owners, element(1, Receiver)}, undefined);
 method_owner(_) ->
     undefined.
 
@@ -43,7 +54,7 @@ dispatch_method(Receiver, Method, Args, Key) ->
     case receiver_tag(Receiver) of
         undefined -> undefined_method(Receiver, Method, <<>>);
         Tag ->
-            case maps:get(Tag, persistent_term:get(kex_method_owners, #{}), undefined) of
+            case persistent_term:get({kex_method_owners, Tag}, undefined) of
                 undefined -> undefined_method(Receiver, Method, <<>>);
                 Module -> apply_owned(Module, Tag, Receiver, Method, Args, Key)
             end
@@ -107,8 +118,7 @@ call_field_or_fail(Receiver, Field, Args, LocPrefix)
   when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
     Tag = element(1, Receiver),
     Fields = case is_atom(Tag) of
-        true -> maps:get(Tag, persistent_term:get(kex_display_records, #{}),
-                         undefined);
+        true -> persistent_term:get({kex_display_records, Tag}, undefined);
         false -> undefined
     end,
     case Fields of
@@ -142,11 +152,8 @@ index_of(Wanted, [_ | T], N) -> index_of(Wanted, T, N + 1).
 %% them a record and a plain tuple are the same term, so to_string falls back
 %% to tuple rendering.
 register_display(Records, Variants) ->
-    Old_R = persistent_term:get(kex_display_records, #{}),
-    Old_V = persistent_term:get(kex_display_variants, #{}),
-    persistent_term:put(kex_display_records, maps:merge(Old_R, Records)),
-    persistent_term:put(kex_display_variants, maps:merge(Old_V, Variants)),
-    ok.
+    register_entries(kex_display_records, Records),
+    register_entries(kex_display_variants, Variants).
 
 %% IO.printLine(x) — print x followed by a newline to stdout.
 print_line(X) ->
@@ -657,8 +664,7 @@ inspect_string(X) when is_tuple(X), tuple_size(X) >= 2,
                        is_atom(element(1, X)) ->
     Tag = element(1, X),
     Arity = tuple_size(X) - 1,
-    Records = persistent_term:get(kex_display_records, #{}),
-    case maps:get(Tag, Records, undefined) of
+    case persistent_term:get({kex_display_records, Tag}, undefined) of
         %% Fields in declaration order, the record's own layout; the walker
         %% keeps the same order (recordFieldOrder in value.cxx).
         Fields when is_list(Fields), length(Fields) =:= Arity ->
@@ -722,9 +728,8 @@ nullary_type_name(X) ->
 %% Arity}` for each of them, as well as once under the bare tag, which only
 %% one of them can own; the shape is what tells them apart.
 variant_metadata(Tag, Arity) when is_atom(Tag) ->
-    Variants = persistent_term:get(kex_display_variants, #{}),
-    case maps:get({Tag, Arity}, Variants, undefined) of
-        undefined -> maps:get(Tag, Variants, undefined);
+    case persistent_term:get({kex_display_variants, {Tag, Arity}}, undefined) of
+        undefined -> persistent_term:get({kex_display_variants, Tag}, undefined);
         Shape -> Shape
     end;
 variant_metadata(_, _) -> undefined.
@@ -789,8 +794,7 @@ value_type_name(X) when is_tuple(X) ->
             %% registered layout; its type is the tag. Without this the REPL
             %% reported the lowered representation ("Tuple", or
             %% "Result<?, Tuple>") for every record.
-            Records = persistent_term:get(kex_display_records, #{}),
-            case is_atom(Tag) andalso maps:get(Tag, Records, undefined) of
+            case is_atom(Tag) andalso persistent_term:get({kex_display_records, Tag}, undefined) of
                 Fields when is_list(Fields), length(Fields) =:= Arity ->
                     atom_to_list(Tag);
                 _ -> "Tuple"
