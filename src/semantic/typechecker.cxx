@@ -5071,6 +5071,45 @@ auto TypeChecker::noteClauseCoverage(const ast::FunctionDef& def) -> void {
             return;
         }
     }
+    // Every constructor taken in each position on its own; what the
+    // positions take together, and the shapes of a list or a literal, are
+    // the matrix's to say once the parameters' types are known.
+    m_clauseCoverageDefs.emplace_back(key, &def);
+}
+
+// The type a parameter takes where nothing but its clauses' literals says:
+// `let word(0)`, `let word(1)` take Integers, and a `2` is a value no clause
+// has. An atom is left open: clauses on `:ok` and `:error` name the tags
+// their callers send, as a match on a message does.
+auto TypeChecker::literalColumnType(const std::vector<CoverageRow>& arms, std::size_t column) const
+    -> std::optional<TypePtr> {
+    std::optional<TypePtr> taken;
+    for (const auto& arm : arms) {
+        const auto* pattern = arm.patterns[column];
+        if (!pattern || std::holds_alternative<ast::WildcardPattern>(pattern->kind) ||
+            std::holds_alternative<ast::VarPattern>(pattern->kind)) {
+            continue;
+        }
+        const auto* literal = std::get_if<ast::LiteralPattern>(&pattern->kind);
+        if (!literal) {
+            return std::nullopt;
+        }
+        TypePtr type;
+        switch (literal->literal.type) {
+            case TokenType::Integer: type = Type::integer(); break;
+            case TokenType::String: type = Type::string(); break;
+            case TokenType::Char: type = Type::charT(); break;
+            case TokenType::True:
+            case TokenType::False: type = Type::boolean(); break;
+            default: return std::nullopt;
+        }
+        if (taken && !typesEqual(*taken, type)) {
+            return std::nullopt;
+        }
+        taken = type;
+    }
+
+    return taken;
 }
 
 auto TypeChecker::checkClauseCoverage() -> void {
@@ -5086,7 +5125,41 @@ auto TypeChecker::checkClauseCoverage() -> void {
             labelLast("", declared->second, "`" + gap.type + "` is declared here");
         }
     }
+    // `let size([])` and `let size([_])` take no longer list, and
+    // `let word(0)`, `let word(1)` no other number: such a call failed on
+    // BEAM with `function_clause`.
+    for (const auto& [key, def] : m_clauseCoverageDefs) {
+        const auto types = m_clauseParamTypes.find(def);
+        if (m_clauseCoverageSites[key].size() != 1 || types == m_clauseParamTypes.end()) {
+            continue;
+        }
+        std::vector<CoverageRow> arms;
+        for (const auto& clause : def->clauses) {
+            CoverageRow row{{}, false};
+            for (const auto& param : clause.params) {
+                row.patterns.push_back(param.pattern ? param.pattern->get() : nullptr);
+            }
+            arms.push_back(std::move(row));
+        }
+        std::vector<TypePtr> subjects;
+        for (std::size_t column = 0; column < types->second.size(); ++column) {
+            const auto type = resolvedThroughout(types->second[column]);
+            subjects.push_back(
+                isUndetermined(type) ? literalColumnType(arms, column).value_or(type) : type);
+        }
+        const auto missing = uncoveredCases(arms, subjects);
+        if (missing.empty()) {
+            continue;
+        }
+        std::string cases;
+        for (const auto& row : missing) {
+            cases += (cases.empty() ? "" : ", ") + def->name + "(" + row + ")";
+        }
+        error(diag::Code::UncoveredClauses, def->location, {{"name", def->name}, {"cases", cases}});
+    }
     m_clauseCoverageGaps.clear();
+    m_clauseCoverageDefs.clear();
+    m_clauseParamTypes.clear();
     m_clauseCoverageSites.clear();
 }
 
@@ -5419,7 +5492,6 @@ auto TypeChecker::checkTypePatternCoverage(
 // question open, as does a constructor the checker has no siblings for.
 auto TypeChecker::checkPatternMatrix(
     const ast::MatchExpr& node, const TypePtr& subject, SourceLocation loc) -> void {
-    using exhaustiveness::Space;
     // Whatever the value, arms that are all guarded may all refuse it.
     if (!node.clauses.empty() &&
         std::all_of(node.clauses.begin(), node.clauses.end(), [](const auto& clause) {
@@ -5428,20 +5500,33 @@ auto TypeChecker::checkPatternMatrix(
         error(diag::Code::MatchArmsAllGuarded, loc);
         return;
     }
-    // A value the checker knows nothing of proves nothing missing: its arms
-    // may be the cases it can take (`(:updated, n)`, `(:error, reason)`).
-    if (!subject || isUndetermined(resolve(subject))) {
+    std::vector<CoverageRow> arms;
+    for (const auto& clause : node.clauses) {
+        const bool guarded = clause.guard && *clause.guard;
+        for (const auto& pattern : clause.patterns) {
+            if (pattern) {
+                arms.push_back({{pattern.get()}, guarded});
+            }
+        }
+    }
+    const auto missing = uncoveredCases(arms, {subject});
+    if (missing.empty()) {
         return;
     }
+    std::string list;
+    for (const auto& row : missing) {
+        list += (list.empty() ? "" : ", ") + row;
+    }
+    error(diag::Code::NonExhaustiveMatch, loc, {{"cases", list}});
+}
+
+auto TypeChecker::uncoveredCases(
+    const std::vector<CoverageRow>& arms, const std::vector<TypePtr>& subjects)
+    -> std::vector<std::string> {
+    using exhaustiveness::Space;
     // A String matched by list patterns is its characters: `""` is the empty
-    // list there, and `"hi"` two characters.
-    const bool characterLists =
-        std::any_of(node.clauses.begin(), node.clauses.end(), [](const auto& clause) {
-            return std::any_of(
-                clause.patterns.begin(), clause.patterns.end(), [](const auto& pattern) {
-                    return pattern && std::holds_alternative<ast::ListPattern>(pattern->kind);
-                });
-        });
+    // list there, and `"hi"` two characters. Asked of each column in turn.
+    bool characterLists = false;
     const std::string tuple = "(,";
     const std::string empty = "[]";
     const std::string cons = "::";
@@ -5748,68 +5833,83 @@ auto TypeChecker::checkPatternMatrix(
             pattern.kind);
     };
 
-    // A map is never taken whole by `{ k }`: `match` does not destructure
-    // a map (spec/record_pattern_anonymous.kex), and one can lack the key.
-    // Such an arm covers what a literal does, so a fallback is still owed.
-    const bool mapSubject = std::holds_alternative<MapType>(resolve(subject)->kind);
-    // A named record pattern asserts the record's type, so `Pt { x }` takes
-    // no `Qt` even where the two share their fields
-    // (spec/named_record_pattern.kex). Against a subject of one record type,
-    // a pattern naming another covers what a literal does, and a fallback is
-    // still owed. Dropping the `_` beside such an arm was accepted, and failed
-    // at run time with no matching clause (found by `make fuzz-metamorphic`).
-    std::string subjectRecord;
-    if (const auto* named = std::get_if<NamedType>(&resolve(subject)->kind)) {
-        if (const auto name = resolveRecordName(named->name); m_recordFields.contains(name)) {
-            subjectRecord = name;
+    std::vector<std::vector<Space>> rows(arms.size());
+    for (std::size_t column = 0; column < subjects.size(); ++column) {
+        const auto& subject = subjects[column];
+        // A value the checker knows nothing of proves nothing missing: its
+        // arms may be the cases it can take (`(:updated, n)`, `(:error, reason)`).
+        const bool undetermined = !subject || isUndetermined(resolve(subject));
+        characterLists = std::any_of(arms.begin(), arms.end(), [&](const CoverageRow& arm) {
+            const auto* pattern = arm.patterns[column];
+            return pattern && std::holds_alternative<ast::ListPattern>(pattern->kind);
+        });
+        // A map is never taken whole by `{ k }`: `match` does not destructure
+        // a map (spec/record_pattern_anonymous.kex), and one can lack the key.
+        // Such an arm covers what a literal does, so a fallback is still owed.
+        const bool mapSubject =
+            !undetermined && std::holds_alternative<MapType>(resolve(subject)->kind);
+        // A named record pattern asserts the record's type, so `Pt { x }` takes
+        // no `Qt` even where the two share their fields
+        // (spec/named_record_pattern.kex). Against a subject of one record type,
+        // a pattern naming another covers what a literal does, and a fallback is
+        // still owed. Dropping the `_` beside such an arm was accepted, and failed
+        // at run time with no matching clause (found by `make fuzz-metamorphic`).
+        std::string subjectRecord;
+        if (const auto* named =
+                undetermined ? nullptr : std::get_if<NamedType>(&resolve(subject)->kind)) {
+            if (const auto name = resolveRecordName(named->name); m_recordFields.contains(name)) {
+                subjectRecord = name;
+            }
         }
-    }
-    // On a number or a Char a range pattern asks whether the value is within
-    // its bounds (kexhq/kex#880): it covers what a literal does, so the
-    // value missing is `_`, not a Range `(_.._)`.
-    const auto resolvedSubject = resolve(subject);
-    const auto* primitiveSubject = std::get_if<PrimitiveType>(&resolvedSubject->kind);
-    const bool scalarSubject =
-        (primitiveSubject && primitiveSubject->kind == PrimitiveType::Char) ||
-        isNumericType(resolvedSubject);
-    std::vector<std::vector<Space>> rows;
-    for (const auto& clause : node.clauses) {
-        if (clause.guard && *clause.guard) {
-            continue;
-        }
-        for (const auto& pattern : clause.patterns) {
+        // On a number or a Char a range pattern asks whether the value is within
+        // its bounds (kexhq/kex#880): it covers what a literal does, so the
+        // value missing is `_`, not a Range `(_.._)`.
+        const auto resolvedSubject = undetermined ? nullptr : resolve(subject);
+        const auto* primitiveSubject =
+            resolvedSubject ? std::get_if<PrimitiveType>(&resolvedSubject->kind) : nullptr;
+        const bool scalarSubject =
+            (primitiveSubject && primitiveSubject->kind == PrimitiveType::Char) ||
+            (resolvedSubject && isNumericType(resolvedSubject));
+        for (std::size_t at = 0; at < arms.size(); ++at) {
+            const auto* pattern = arms[at].patterns[column];
+            if (arms[at].guarded) {
+                continue;
+            }
+            // A parameter written as a name takes everything.
             if (!pattern) {
+                rows[at].push_back(Space{});
                 continue;
             }
             if (scalarSubject && std::holds_alternative<ast::RangePattern>(pattern->kind)) {
-                rows.push_back({Space{literal + "..", {}}});
+                rows[at].push_back(Space{literal + "..", {}});
                 continue;
             }
             if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
                 mapSubject && structural && structural->typeName.empty()) {
-                rows.push_back({Space{literal + "{}", {}}});
+                rows[at].push_back(Space{literal + "{}", {}});
                 continue;
             }
             if (const auto* named = std::get_if<ast::RecordPattern>(&pattern->kind);
                 named && !subjectRecord.empty() && !named->typeName.empty() &&
                 resolveRecordName(named->typeName) != subjectRecord) {
-                rows.push_back({Space{literal + named->typeName + "{}", {}}});
+                rows[at].push_back(Space{literal + named->typeName + "{}", {}});
                 continue;
             }
             if (const auto* structural = std::get_if<ast::RecordPattern>(&pattern->kind);
                 structural && structural->typeName.empty() && !subjectRecord.empty()) {
-                armStructuralRecord = pattern.get();
+                armStructuralRecord = pattern;
                 armRecordName = subjectRecord;
             }
             auto space = spaceOf(*pattern, subject);
-            if (!space) {
-                return;
+            if (!space || (undetermined && !space->constructor.empty())) {
+                return {};
             }
-            rows.push_back({std::move(*space)});
+            rows[at].push_back(std::move(*space));
         }
     }
+    std::erase_if(rows, [&](const auto& row) { return row.size() != subjects.size(); });
     if (rows.empty()) {
-        return;
+        return {};
     }
 
     const exhaustiveness::Siblings siblings = [&](const std::string& constructor)
@@ -5877,10 +5977,7 @@ auto TypeChecker::checkPatternMatrix(
         }
         return all;
     };
-    const auto missing = exhaustiveness::uncovered(rows, 1, siblings, 4);
-    if (missing.empty()) {
-        return;
-    }
+    const auto missing = exhaustiveness::uncovered(rows, subjects.size(), siblings, 4);
 
     std::function<std::string(const Space&)> shown = [&](const Space& space) -> std::string {
         const auto joined = [&](const std::vector<Space>& parts) {
@@ -5937,11 +6034,16 @@ auto TypeChecker::checkPatternMatrix(
         }
         return space.constructor + "(" + joined(space.arguments) + ")";
     };
-    std::string list;
+    std::vector<std::string> cases;
     for (const auto& row : missing) {
-        list += (list.empty() ? "" : ", ") + shown(row.front());
+        std::string columns;
+        for (const auto& space : row) {
+            columns += (columns.empty() ? "" : ", ") + shown(space);
+        }
+        cases.push_back(std::move(columns));
     }
-    error(diag::Code::NonExhaustiveMatch, loc, {{"cases", list}});
+
+    return cases;
 }
 
 auto TypeChecker::expandTypeAliases(const TypePtr& type, int depth) const -> TypePtr {
@@ -8690,6 +8792,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // params via unifyVar (e.g. `n * 2` → n : Number).
         for (auto& pt : paramTypes) {
             pt = resolve(pt);
+        }
+        if (ci == 0) {
+            m_clauseParamTypes[&def] = paramTypes;
         }
         popScope();
         // Prefer the declared/annotated return type for annotated functions —

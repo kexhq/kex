@@ -13770,6 +13770,13 @@ auto TypeChecker::unionArgumentCovered(
         const bool covered = std::all_of(
             unionArg->members.begin(), unionArg->members.end(), [&](const TypePtr& member) {
                 for (const auto* candidate : candidates) {
+                    // A generic parameter is one type for the whole call, so
+                    // it takes the union whole or not at all: `M<Integer>`
+                    // is not Optional for one member and List for another.
+                    if (i < candidate->params.size() &&
+                        containsOpenType(resolve(candidate->params[i]))) {
+                        continue;
+                    }
                     bool takes = true;
                     for (size_t j = 0; takes && j < argTypes.size() && j < candidate->params.size();
                          ++j) {

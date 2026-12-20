@@ -1,0 +1,15 @@
+# kex: check-only
+# A function's clauses are the arms of a match on its arguments, and are
+# checked as one: list shapes and literals as well as variants. `size([1, 2])`
+# was accepted and failed on BEAM with `function_clause`.
+size : [Integer] -> Integer
+let size([]) = 0
+let size([_]) = 1
+
+let word(0) = "zero"
+let word(1) = "one"
+
+main do
+  IO.printLine(size([1, 2]))
+  IO.printLine(word(2))
+end

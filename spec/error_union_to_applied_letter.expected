@@ -1,0 +1,9 @@
+spec/error_union_to_applied_letter.kex:11:30: [KEXET-0491]: Error, `rightIdentity` expects argument 1 to be M<Integer>, but got Integer? | [Integer]
+
+rightIdentity : M<Integer> -> Bool
+   |
+ 7 | let rightIdentity(M is Monad => m: M<Integer>) -> Bool = m.into(~M.wrap) == m
+   |                                    ---------- expected because of this parameter
+  ...
+11 |   IO.printLine(rightIdentity(mixed))
+   |                              ^^^^^ this has type Integer? | [Integer]
