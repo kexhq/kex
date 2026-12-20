@@ -12759,6 +12759,46 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
             const auto shaped = [&](const TypePtr& type) {
                 return instantiate(applyVariable(substituteThis(type, variable)));
             };
+            // unify leaves a variable unbound against a type holding a generic
+            // letter, so a callee's letters don't leak out of its call. The
+            // letters reaching here are the body's own (`x: T` in
+            // `M.wrap(x)`), fixed throughout it, so the call's own variables
+            // take them: `M.wrap(x)` answers an `M<T>`, not an `M<?>` that
+            // any return type would accept.
+            std::function<void(const TypePtr&, const TypePtr&)> bindCallLetters =
+                [&](const TypePtr& param, const TypePtr& given) {
+                    const auto wanted = resolve(param);
+                    const auto actual = resolve(given);
+                    if (const auto* var = std::get_if<TypeVar>(&wanted->kind)) {
+                        const bool own = std::ranges::any_of(fresh, [&](const auto& entry) {
+                            const auto* mine = std::get_if<TypeVar>(&entry.second->kind);
+                            return mine && mine->id == var->id;
+                        });
+                        if (own && wanted != actual && !anyType(actual, [](const TypePtr& part) {
+                                return std::holds_alternative<UnknownType>(part->kind) ||
+                                       std::holds_alternative<TypeVar>(part->kind);
+                            })) {
+                            unifyVar(var->id, actual);
+                        }
+                        return;
+                    }
+                    if (wanted->kind.index() != actual->kind.index() ||
+                        std::holds_alternative<UnionType>(wanted->kind) ||
+                        std::holds_alternative<IntersectionType>(wanted->kind)) {
+                        return;
+                    }
+                    std::vector<TypePtr> expected;
+                    std::vector<TypePtr> passed;
+                    forEachTypeChild(
+                        wanted, [&](const TypePtr& child) { expected.push_back(child); });
+                    forEachTypeChild(
+                        actual, [&](const TypePtr& child) { passed.push_back(child); });
+                    if (expected.size() == passed.size()) {
+                        for (std::size_t i = 0; i < expected.size(); ++i) {
+                            bindCallLetters(expected[i], passed[i]);
+                        }
+                    }
+                };
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 if (!call.args[i]) {
                     continue;
@@ -12767,6 +12807,7 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
                 const auto given = inferExpr(*call.args[i]);
                 if (argMatchesParam(given, param)) {
                     unify(param, given, /*bindRight=*/false);
+                    bindCallLetters(param, given);
                 } else {
                     typeMismatch(call.args[i]->location, resolvedThroughout(param), given);
                 }

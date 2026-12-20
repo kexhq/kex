@@ -3493,6 +3493,18 @@ int main() {
                 "expected Integer?, got String?"));
         });
 
+        it("holds a bound letter's call to the body's own letters", []() {
+            assertTrue(noErrors(
+                "let bump(T is Number, M is Monad => xs: M<T>, by: T) -> M<T> =\n"
+                "  xs.into { |x| M.wrap(x + by) }\n"
+                "main do IO.printLine(bump([1, 2], 1)) end\n"));
+            assertTrue(hasError(
+                "let bad(T is Number, M is Monad => xs: M<T>) -> M<String> =\n"
+                "  xs.into { |x| M.wrap(x) }\n"
+                "main do IO.printLine(bad([1, 2])) end\n",
+                "body returns M<T>"));
+        });
+
         it("inline return type mismatch is an error", []() {
             assertTrue(hasError(
                 "let getNum -> String = 42\n"
