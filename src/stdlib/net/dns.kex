@@ -196,10 +196,7 @@ module Resolver do
 
   private do
     foul launch(cache: CacheOptions, servers: ResolverOptions?) -> Result<Server<Resolver>, NetError> do
-      match Kex.Intrinsic.NetDNS.check(cache, servers) do
-        Ok(_) => Ok(Process.spawn(Resolver { cache, servers }))
-        Error(e) => Error(e)
-      end
+      Kex.Intrinsic.NetDNS.check(cache, servers).map { |_| Process.spawn(Resolver { cache, servers }) }
     end
   end
 end

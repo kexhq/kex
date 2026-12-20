@@ -96,10 +96,7 @@ capability UDP do
   #   let socket = UDP.bind("127.0.0.1:0").try
   bind : String -> Result<Socket, NetError>
   foul bind(address) do
-    match Endpoint.parse(address) do
-      Ok(endpoint) => bind(endpoint)
-      Error(e) => Error(e)
-    end
+    Endpoint.parse(address).into { |endpoint| bind(endpoint) }
   end
   # Opens a datagram socket bound to +address+, runs the block with it, and
   # closes it.
@@ -118,13 +115,11 @@ capability UDP do
   #   end
   bind : String -> (Socket -> A) -> Result<A, NetError>
   foul bind(address, block) do
-    match bind(address) do
-      Error(e) => Error(e)
-      Ok(socket) => do
-        let result = block(socket)
-        socket.close
-        Ok(result)
-      end
+    bind(address).map do |socket|
+      let result = block(socket)
+      socket.close
+
+      result
     end
   end
 

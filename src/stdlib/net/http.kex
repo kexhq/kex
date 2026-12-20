@@ -511,10 +511,7 @@ module Client do
 
   private do
     foul start(options: ClientOptions) -> Result<Server<Client>, NetError> do
-      match Kex.Intrinsic.NetHTTPClient.open(options) do
-        Ok(checked) => Ok(Process.spawn(Client { options: checked }))
-        Error(e) => Error(e)
-      end
+      Kex.Intrinsic.NetHTTPClient.open(options).map { |checked| Process.spawn(Client { options: checked }) }
     end
   end
 end

@@ -244,13 +244,11 @@ module FS do
     open : FilePath -> FileMode.Append -> (FileHandle<CannotRead, CanWrite> -> A) -> Result<A, FileError>
     open : FilePath -> FileMode.ReadWrite -> (FileHandle<CanRead, CanWrite> -> A) -> Result<A, FileError>
     foul open(path, mode, block) do
-      match Kex.Intrinsic.File.open(path, mode) do
-        Error(e) => Error(e)
-        Ok(handle) => do
-          let result = block(handle)
-          handle.close
-          Ok(result)
-        end
+      Kex.Intrinsic.File.open(path, mode).map do |handle|
+        let result = block(handle)
+        handle.close
+
+        result
       end
     end
 
@@ -1001,10 +999,13 @@ module FS do
         return acc.push("..")
       end
 
+      # Walks both lists together: counting them and reading by index at
+      # every step was quadratic.
       let sharedPrefix(a: [String], b: [String], index: Integer) -> Integer do
-        return index if index >= a.count || index >= b.count
-        return index if a.at(index) != b.at(index)
-        return FS.Path.sharedPrefix(a, b, index + 1)
+        match (a, b) do
+          ([x | xs], [y | ys]) when x == y => FS.Path.sharedPrefix(xs, ys, index + 1)
+          _ => index
+        end
       end
     end
   end

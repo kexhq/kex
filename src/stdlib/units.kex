@@ -417,43 +417,41 @@ make Measure<D>, implement: Showable do
     end
 
     let scaledMeasureFamily(base: UnitDefinition, binary: Bool) -> [UnitDefinition] do
-      if base.dimension == :time
-        return [
-          (1.0, "ns"), (1000.0, "μs"), (1000000.0, "ms"),
-          (1000000000.0, "s"), (60000000000.0, "min"), (3600000000000.0, "h"),
-          (86400000000000.0, "d"), (604800000000000.0, "wk")
-        ].map do |factor, symbol|
-          UnitDefinition {
-            conversionFactor: factor, dimension: :time, notation: symbol
-          }
+      match base.dimension do
+        :time => [
+            (1.0, "ns"), (1000.0, "μs"), (1000000.0, "ms"),
+            (1000000000.0, "s"), (60000000000.0, "min"), (3600000000000.0, "h"),
+            (86400000000000.0, "d"), (604800000000000.0, "wk")
+          ].map do |factor, symbol|
+            UnitDefinition {
+              conversionFactor: factor, dimension: :time, notation: symbol
+            }
+          end
+        :data => do
+          let radix = binary then 1024.0 else 1000.0
+          let symbols = binary then ["B", "KiB", "MiB", "GiB", "TiB"] else
+            ["B", "KB", "MB", "GB", "TB"]
+
+          (0..4).map do |power|
+            UnitDefinition {
+              conversionFactor: Math.pow(radix, power),
+              dimension: :data,
+              notation: symbols[power].or("")
+            }
+          end
         end
-      end
-      if base.dimension == :data
-        let radix = binary then 1024.0 else 1000.0
-        let symbols = binary then ["B", "KiB", "MiB", "GiB", "TiB"] else
-          ["B", "KB", "MB", "GB", "TB"]
-        return (0..4).map do |power|
-          UnitDefinition {
-            conversionFactor: Math.pow(radix, power),
-            dimension: :data,
-            notation: symbols[power].or("")
-          }
-        end
-      end
-      if ![:length, :mass, :volume, :temperature, :force, :energy,
-           :power, :voltage, :current, :resistance, :charge]
-            .contains?(base.dimension)
-        return [base]
-      end
-      return [
-        (0.000000001, "n"), (0.000001, "μ"), (0.001, "m"),
-        (1.0, ""), (1000.0, "k"), (1000000.0, "M"), (1000000000.0, "G")
-      ].map do |factor, prefix|
-        UnitDefinition {
-          conversionFactor: base.conversionFactor * factor,
-          dimension: base.dimension,
-          notation: "${prefix}${base.notation}"
-        }
+        :length, :mass, :volume, :temperature, :force, :energy,
+        :power, :voltage, :current, :resistance, :charge => [
+            (0.000000001, "n"), (0.000001, "μ"), (0.001, "m"),
+            (1.0, ""), (1000.0, "k"), (1000000.0, "M"), (1000000000.0, "G")
+          ].map do |factor, prefix|
+            UnitDefinition {
+              conversionFactor: base.conversionFactor * factor,
+              dimension: base.dimension,
+              notation: "${prefix}${base.notation}"
+            }
+          end
+        _ => [base]
       end
     end
   end

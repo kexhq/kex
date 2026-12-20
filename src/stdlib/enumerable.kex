@@ -117,9 +117,7 @@ trait Enumerable<T> do
   #
   # @example Validating every field of a form
   #   fields.all? { |name, value| !value.blank? }
-  let all?(pred: T -> Bool) -> Bool = this.reduce(true) do |acc, item|
-    acc && Kex.Intrinsic.Fun.applyItem(pred, item)
-  end
+  let all?(pred: T -> Bool) -> Bool = this.items.all? { |item| Kex.Intrinsic.Fun.applyItem(pred, item) }
 
   # Returns +true+ when at least one item satisfies +pred+, and +false+ for an
   # empty collection.
@@ -133,9 +131,7 @@ trait Enumerable<T> do
   #
   # @example Detecting a flag among arguments
   #   args.any? { |a| a == "--verbose" }
-  let any?(pred: T -> Bool) -> Bool = this.reduce(false) do |acc, item|
-    acc || Kex.Intrinsic.Fun.applyItem(pred, item)
-  end
+  let any?(pred: T -> Bool) -> Bool = this.items.any? { |item| Kex.Intrinsic.Fun.applyItem(pred, item) }
 
   # Returns +true+ when no item satisfies +pred+, the opposite of +any?+. An
   # empty collection gives +true+.
@@ -169,12 +165,7 @@ trait Enumerable<T> do
   #
   # @example Looking a record up by one of its fields
   #   users.find { |u| u.email == target }.map { |u| u.name }.or("unknown")
-  let find(pred: T -> Bool) -> T? = this.reduce(None) do |acc, item|
-    match acc do
-      Just(_) => acc
-      None    => Kex.Intrinsic.Fun.applyItem(pred, item) then Just(item) else None
-    end
-  end
+  let find(pred: T -> Bool) -> T? = this.items.find { |item| Kex.Intrinsic.Fun.applyItem(pred, item) }
 
   # Returns how many items satisfy +pred+.
   #
@@ -264,9 +255,7 @@ trait Enumerable<T> do
   #
   # @example Every tag used across a list of posts
   #   posts.into { |p| p.tags }
-  let into(f: T -> [B]) -> [B] = this.reduce([]) do |acc, item|
-    acc + Kex.Intrinsic.Fun.applyItem(f, item)
-  end
+  let into(f: T -> [B]) -> [B] = this.items.into { |item| Kex.Intrinsic.Fun.applyItem(f, item) }
 
   # Applies +f+, which returns an +Optional+, to each item and returns the
   # present values, unwrapped.

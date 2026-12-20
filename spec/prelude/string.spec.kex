@@ -341,6 +341,9 @@ describe("String searching by substring") do
   it("replaceFirst replaces only the first match") do
     assert("a-b-c".replaceFirst("-", "+") == "a+b-c")
     assert("abc".replaceFirst("x", "y") == "abc")
+    assert("abc".replaceFirst("", "-") == "-abc")
+    assert("ab".replaceFirst("ab", "") == "")
+    assert("日本日本".replaceFirst("本", "ö") == "日ö日本")
   end
 end
 
@@ -356,6 +359,10 @@ describe("String trimming and affixes") do
     assert("v1.2".removePrefix("v") == "1.2")
     assert("1.2".removePrefix("v") == "1.2")
     assert("notes.txt".removeSuffix(".txt") == "notes")
+    assert("notes.txt".removeSuffix("") == "notes.txt")
+    assert("éa".removePrefix("é") == "a")
+    assert("aé".removeSuffix("é") == "a")
+    assert("日本".removeSuffix("日本") == "")
   end
 
   it("repeats, takes and drops while") do

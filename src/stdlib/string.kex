@@ -774,9 +774,10 @@ make String, implement: Enumerable<Char> do
   #   "abc".replaceFirst("x", "y")     # => "abc"
   replaceFirst :> String -> String -> String
   let replaceFirst(pattern, replacement) do
-    match this.indexOf(pattern) do
-      Just(i) => this.take(i) + replacement + this.drop(i + pattern.count)
-      None => this
+    return replacement + this if pattern.empty?
+    match this.split(pattern, 2) do
+      [before, after] => before + replacement + after
+      _ => this
     end
   end
 
@@ -855,7 +856,12 @@ make String, implement: Enumerable<Char> do
   #   "v1.2.0".removePrefix("v")   # => "1.2.0"
   #   "1.2.0".removePrefix("v")    # => "1.2.0"
   removePrefix :> String -> String
-  let removePrefix(prefix) = this.startsWith?(prefix) then this.drop(prefix.count) else this
+  let removePrefix(prefix) do
+    return this if !this.startsWith?(prefix)
+    let size = this.byteSize - prefix.byteSize
+
+    Kex.Intrinsic.String.byteSlice(this, prefix.byteSize, size)
+  end
 
   # Removes +suffix+ from the end of the string if it is there. Ruby calls
   # this +delete_suffix+.
@@ -866,7 +872,11 @@ make String, implement: Enumerable<Char> do
   # @example
   #   "notes.txt".removeSuffix(".txt")   # => "notes"
   removeSuffix :> String -> String
-  let removeSuffix(suffix) = this.endsWith?(suffix) then this.take(this.count - suffix.count) else this
+  let removeSuffix(suffix) do
+    return this if !this.endsWith?(suffix)
+
+    Kex.Intrinsic.String.byteSlice(this, 0, this.byteSize - suffix.byteSize)
+  end
 
   # Pads the string on the left with spaces until it is +width+ characters
   # long. A string already that long is returned unchanged. Ruby calls this
