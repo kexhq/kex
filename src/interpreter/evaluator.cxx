@@ -3885,6 +3885,12 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // a value (a constructor, a constant): only an untyped one, or a
                 // type named as a value (`Type<Roles>`), names a module or a type.
                 const bool receiverIsValue = [&] {
+                    // A function `make Type<X>` declares, through X's name
+                    // (`Point.origin`): called on the type value X.
+                    if (!m_programs.empty() && node.receiver &&
+                        m_programs.calledTypeValue(*node.receiver)) {
+                        return true;
+                    }
                     if (!node.receiver ||
                         m_programs.targetOf(node).kind == hir::TargetKind::Undecided) {
                         return false;

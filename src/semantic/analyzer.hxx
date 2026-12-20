@@ -332,6 +332,11 @@ public:
     auto passedAsJust(const ast::Expr& argument) const -> bool {
         return m_checker.justArguments().contains(&argument);
     }
+    // Whether a type's name is the receiver of a call that goes to the type
+    // value: a function `make Type<X>` declares (`Point` in `Point.origin`).
+    auto calledTypeValue(const ast::Expr& receiver) const -> bool {
+        return m_checker.calledTypeValues().contains(&receiver);
+    }
     // The letters a function takes its types for, the types a call passes,
     // and the letter a call goes through (§12 step 7: `A.identity`).
     auto typeParametersOf(const ast::FunctionDef& def) const -> std::vector<std::string> {

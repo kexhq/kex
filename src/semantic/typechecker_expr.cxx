@@ -2785,6 +2785,62 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // Through a structural alias (`Komplex.of(10, 22)`), the type the first
                 // argument must have: it is the value the function is called on.
                 TypePtr aliasShape;
+                // A function `make Type<X>` declares for that very type is
+                // called through X's name on the type value X, as `t.origin` is
+                // on `t = Type.of(point)`: `Point.origin`, `Komplex.of(10, 22)`
+                // (`type Komplex = (Number, Number)`). Through the name, the
+                // call went to a `Point` value, or to the first argument as a
+                // `Komplex`, and no such function was found.
+                if (isNamespaceCall && !isLocalNamespace &&
+                    std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) &&
+                    !namesModule(std::get<ast::UpperIdentifier>(node.receiver->kind).name) &&
+                    !kex::startsUppercase(node.method) && [&] {
+                        // A name that is a type, not a constant or a constructor
+                        // spelled like one (`PRESETS.get(key)`).
+                        const auto& written =
+                            std::get<ast::UpperIdentifier>(node.receiver->kind).name;
+                        return namesKnownType(written) && !constantType(written) &&
+                               !nullaryConstructorType(written);
+                    }()) {
+                    if (const auto named = typeNameReference(*node.receiver)) {
+                        const auto type = expandTypeAliases(resolve(named));
+                        // A concrete type on both sides: a letter (`A.identity`)
+                        // is a type passed in, and `make Type<T>` is every type's.
+                        const auto concrete = [](const TypePtr& t) {
+                            return !anyType(t, [](const TypePtr& part) {
+                                return std::holds_alternative<TypeVar>(part->kind) ||
+                                       std::holds_alternative<UnknownType>(part->kind);
+                            });
+                        };
+                        const auto onThisType = [&](const Signature& signature) {
+                            if (signature.params.empty()) {
+                                return false;
+                            }
+                            const auto* receiver =
+                                std::get_if<NamedType>(&resolve(signature.params.front())->kind);
+                            if (!receiver || receiver->name != kex::names::kTypeRecord ||
+                                receiver->typeArgs.size() != 1) {
+                                return false;
+                            }
+                            const auto declared =
+                                expandTypeAliases(resolve(receiver->typeArgs.front()));
+                            return concrete(declared) && typesEqual(declared, type);
+                        };
+                        const auto own = m_methodSignatures.find(node.method);
+                        const auto imported = importedCandidates(node.method);
+                        if ((own != m_methodSignatures.end() &&
+                             std::any_of(own->second.begin(), own->second.end(), onThisType)) ||
+                            std::any_of(
+                                imported.begin(), imported.end(),
+                                [&](const ImportedFunction* function) {
+                                    return onThisType(function->signature);
+                                })) {
+                            isNamespaceCall = false;
+                            isImportedNamespace = false;
+                            m_calledTypeValues.insert(node.receiver.get());
+                        }
+                    }
+                }
                 // The same through an alias read as the module (`Team.handle?(text)`
                 // under `using App.Models.Team, as: Team`): a module named like its
                 // type, the function its `make` block's, not an export.

@@ -1151,6 +1151,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 if (hir->targetOf(n).kind == hir::TargetKind::Foreign) {
                     return wrapForeignResult(*e, lowerMethodCall(n));
                 }
+                // A function `make Type<X>` declares, through X's name
+                // (`Point.origin`): called on the type value X, not the namespace.
+                if (n.receiver && hir->calledTypeValue(*n.receiver)) {
+                    return lowerValueReceiverCall(n);
+                }
                 return lowerMethodCall(n);
             } else if constexpr (std::is_same_v<T, ast::UsingExpr>) {
                 // A bare `using M, as: Alias` statement (no `do`) reaches

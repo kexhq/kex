@@ -1,0 +1,7 @@
+Point { x: 0, y: 0 }
+Point { x: 1, y: 2 }
+Point { x: 0, y: 0 }
+(10, 22)
+(0, 0)
+Red
+3
