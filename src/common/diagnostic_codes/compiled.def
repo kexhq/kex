@@ -18,7 +18,7 @@ KEX_DIAGNOSTIC(TemplateBlockNotCall, "KEXEC-0016", "template block `{text}` is n
 KEX_DIAGNOSTIC(TemplateParamNotType, "KEXEC-0017", "in a template's `params:` frontmatter, `{text}` is not a type: expected a type")
 KEX_DIAGNOSTIC(TemplateUnbalanced, "KEXEC-0018", "template's control regions do not balance: an `end`, `else` or `elif` has no opener")
 KEX_DIAGNOSTIC(TemplateArity, "KEXEC-0019", "template.{method} takes exactly one argument: the template's source text")
-KEX_DIAGNOSTIC(TemplateSourceNotKnown, "KEXEC-0020", "template.{method}'s argument must be a compile-time-known string (a plain literal, or Kex.embed(...)). The template's text has to be known to the compiler, not only to the running program")
+KEX_DIAGNOSTIC(TemplateSourceNotKnown, "KEXEC-0020", "template.{method}'s argument must be a compile-time-known string (a plain literal, or Kex.embed(...)). The template's text has to be known to the compiler, not only to the running program. For a template read at run time, use Template.render(source, context)")
 KEX_DIAGNOSTIC(ConstantNotInlinable, "KEXEC-0021", "compile-time constant `{name}` cannot be inlined")
 KEX_DIAGNOSTIC(ConstantNotInlinableNoValue, "KEXEC-0022", "compile-time constant `{name}` cannot be inlined: no value")
 KEX_DIAGNOSTIC(ConstantNotInlinablePlaceholder, "KEXEC-0023", "compile-time constant `{name}` cannot be inlined: `{placeholder}` is not known at compile time and has no expression to fall back on")

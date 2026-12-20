@@ -1,14 +1,19 @@
-# ERB-style templates: scanning template text into nodes, and filling simple
-# templates at run time.
+# ERB-style templates: scanning template text into nodes, compiling templates
+# into functions, and rendering templates chosen at run time.
 #
 # Nothing here is in scope until +using Template+.
 #
 # +Template.scan+ turns template text into its frontmatter and a flat list of
 # +Node+s: plain text and the four kinds of +<% %>+ region. It does not run
 # anything or parse Kex; the text inside a tag is kept as written.
-# +Template.render+ fills a template that only substitutes values, from a
-# map. A template with Kex control flow is compiled instead, with
-# +Template.html(Kex.embed(path))+ or +Template.text(Kex.embed(path))+.
+#
+# A template known while compiling is compiled into a function, with
+# +Template.html(Kex.embed(path))+ or +Template.text(Kex.embed(path))+: its
+# tags are Kex, type-checked with the program. A template chosen at run time,
+# such as a theme read from a user's directory, is rendered by
+# +Template.render+ from a map of +JSON.Value+s. Its tags are a small part of
+# Kex: names and fields, literals, comparisons, +if+, loops and +let+ (see
+# +Template.render+).
 #
 #   using Template
 #
@@ -139,13 +144,27 @@ type Tag = Scalar(String)
 #
 # +UnterminatedTag+ carries the character position of the tag that is not
 # closed. +MalformedFrontmatterLine+ carries the offending line.
-# +UndefinedVariable+ and +UnsupportedControl+ come from +Template.render+
-# and +Template.renderParsed+, and carry the tag's text.
+#
+# The rest come from +Template.render+ and +Template.renderParsed+:
+#
+# - +UndefinedVariable+: a name the context does not hold, or a field its
+#   value does not have. It carries the name.
+# - +UnsupportedControl+: a control tag that is not +if+, +elif+, +else+,
+#   +end+, +let+ or a loop. It carries the tag's text.
+# - +InvalidExpression+: a tag whose text does not parse. It carries the text.
+# - +UnexpectedValue+: a value of the wrong kind, such as a condition that is
+#   no +Bool+. It carries the value as shown and the kind expected.
+# - +UnmatchedControl+: an +end+, +else+ or +elif+ with nothing open.
+# - +UnclosedControl+: an +if+ or a loop with no +end+.
 type TemplateError = UnterminatedTag(Integer)
                     | UnterminatedFrontmatter
                     | MalformedFrontmatterLine(String)
                     | UndefinedVariable(String)
                     | UnsupportedControl(String)
+                    | InvalidExpression(String)
+                    | UnexpectedValue(String, String)
+                    | UnmatchedControl(String)
+                    | UnclosedControl(String)
 
 make TemplateError, implement: Errorable do
   # Returns the failure as a sentence for a person to read.
@@ -160,6 +179,10 @@ make TemplateError, implement: Errorable do
   let message(@MalformedFrontmatterLine(line)) -> String = "malformed frontmatter line: ${line}"
   let message(@UndefinedVariable(name)) -> String = "undefined variable: ${name}"
   let message(@UnsupportedControl(tag)) -> String = "unsupported control tag: ${tag}"
+  let message(@InvalidExpression(text)) -> String = "invalid expression: ${text}"
+  let message(@UnexpectedValue(shown, wanted)) -> String = "expected ${wanted}, got: ${shown}"
+  let message(@UnmatchedControl(tag)) -> String = "nothing open for: ${tag}"
+  let message(@UnclosedControl(tag)) -> String = "no end for: ${tag}"
 end
 
 # One entry of a +params: [...]+ frontmatter list: a name and its type.
@@ -254,20 +277,11 @@ let escapeHtml(text: String) -> String do
       .replace("'", "&#39;")
 end
 
-# Fills a scanned template with the values in +context+.
-#
-# +<%= %>+ inserts the value HTML-escaped, and +<%== %>+ inserts it as is.
-# Only substitution is supported: a +<% ... %>+ control tag gives an
-# +UnsupportedControl+ error. For templates with control flow, use
-# +Template.html+ or +Template.text+, which compile the template.
-#
-# Each tag's trimmed text is looked up as a key, whole. +<%= dep.name %>+
-# reads the +"dep.name"+ key; it does not read a field of a value under
-# +"dep"+.
+# Renders a scanned template with the values in +context+, as
+# +Template.render+ does.
 #
 # @param parsed [Parsed] a template scanned by +Template.scan+
-# @param context [{String: String}] a value for every +<%= %>+ and
-#   +<%== %>+ tag, keyed by the tag's trimmed text
+# @param context [{String: JSON.Value}] the values the template's names read
 # @return [Result<String, TemplateError>] the rendered text, or why it could
 #   not be rendered
 #
@@ -276,43 +290,71 @@ end
 #   Template.renderParsed(parsed, { "name": "<Ada>" })
 #   # => Ok("Hi &lt;Ada&gt;!")
 #
-# @example A tag that +context+ has no value for
+# @example A name that +context+ has no value for
 #   Template.renderParsed(Template.scan("<%= missing %>").try, {})
 #   # => Error(UndefinedVariable("missing"))
-#
-# @example A control tag
-#   Template.renderParsed(Template.scan("<% if x %>y<% end %>").try, {})
-#   # => Error(UnsupportedControl("if x"))
-let renderParsed(parsed: Parsed, context: {String: String}) -> Result<String, TemplateError> do
-  # Newest first, joined once: adding to the text so far copied all of it.
-  var pieces: [String] = []
-  var nodes = parsed.nodes
-  loop do
-    match nodes do
-      [] => break
-      [node | rest] => do
-        pieces = [renderNode(node, context).try | pieces]
-        nodes = rest
-      end
-    end
-  end
+let renderParsed(parsed: Parsed, context: {String: JSON.Value}) -> Result<String, TemplateError> do
+  let parts = partsOf(parsed.nodes).try
+  let (pieces, _) = renderParts(parts, context, []).try
 
+  # Newest first, joined once: adding to the text so far copied all of it.
   Ok(pieces.reverse.join(""))
 end
 
-# Scans +source+ and fills it with the values in +context+, as
-# +Template.renderParsed+ does.
+# Renders a template chosen at run time, with the values in +context+.
+#
+# A template known while compiling is better compiled, with +Template.html+
+# or +Template.text+: its tags are then any Kex, checked with the program.
+# This one reads its tags at run time, so they are a small part of Kex, and
+# a mistake in one is an error when rendering.
+#
+# +<%= %>+ inserts a value HTML-escaped, and +<%== %>+ inserts it as is. A
+# string is inserted as it is, a number or a +Bool+ as written, +JSON.Null+
+# as nothing, and a list or a map as JSON.
+#
+# Inside a tag:
+#
+# - a name, read from +context+ or bound by a loop or a +let+: +title+
+# - a field of a map: +post.author.name+
+# - +count+ and +empty?+ of a list, a map or a string, +first+ and +last+ of
+#   a list, and +length+ of a string: +posts.count+. A map's own field of
+#   the same name comes first.
+# - a string in double quotes, a number, +true+ and +false+
+# - +==+, +!=+, +<+, +>+, +<=+ and +>=+, ordering two numbers or two strings
+# - +&&+, +||+, +!+ on +Bool+s, and parentheses
+#
+# The control tags:
+#
+# - +if+ and +elif+ with a condition that is a +Bool+, then +else+ and +end+
+# - +list.each do |item|+ (or +map+) repeats its body for each item of a
+#   list, up to +end+. Over a map, +do |key, value|+ binds each entry, in
+#   key order.
+# - +let name = value+ binds a name for the rest of the template, or of the
+#   body it is in
+#
+# Any other control tag is an +UnsupportedControl+ error.
 #
 # @param source [String] the template's full text
-# @param context [{String: String}] a value for every +<%= %>+ and
-#   +<%== %>+ tag, keyed by the tag's trimmed text
+# @param context [{String: JSON.Value}] the values the template's names read
 # @return [Result<String, TemplateError>] the rendered text, or why it could
 #   not be scanned or rendered
 #
 # @example
 #   Template.render("Hi <%= name %>!", { "name": "Ada" })
 #   # => Ok("Hi Ada!")
-let render(source: String, context: {String: String}) -> Result<String, TemplateError> do
+#
+# @example Control flow, from a map of JSON values
+#   let page = "<% posts.each do |p| %><%= p.title %><% if p.draft %> (draft)<% end %>;<% end %>"
+#   let context: {String: JSON.Value} = {
+#     "posts": [{ "title": "One", "draft": false }, { "title": "Two", "draft": true }]
+#   }
+#   Template.render(page, context)
+#   # => Ok("One;Two (draft);")
+#
+# @example A condition that is no Bool
+#   Template.render("<% if count %>some<% end %>", { "count": 2 })
+#   # => Error(UnexpectedValue("2", "Bool"))
+let render(source: String, context: {String: JSON.Value}) -> Result<String, TemplateError> do
   let parsed = scan(source).try
   renderParsed(parsed, context)
 end
@@ -368,22 +410,479 @@ private do
     Kex.Intrinsic.String.byteSlice(to.input, start, to.byteOffset - start)
   end
 
-  # What one node adds to the rendered text.
-  let renderNode(node: Node, context: {String: String}) -> Result<String, TemplateError> do
-    match node do
-      Text(text)           => Ok(text)
-      Interpolate(name)    => valueOf(name, context).map(~escapeHtml)
-      InterpolateRaw(name) => valueOf(name, context)
-      Comment(_)           => Ok("")
-      Control(body)        => Error(UnsupportedControl(body))
+  # Template.render reads a template in two steps. First it turns the nodes
+  # into parts: a tag's text is parsed once, and the control tags become the
+  # scopes they open and close. Then it renders the parts with the names in
+  # scope.
+
+  # A token of a tag's text.
+  type Token = NameToken(String)
+             | StringToken(String)
+             | NumberToken(JSON.Value)
+             | SymbolToken(String)
+
+  # An expression in a tag.
+  type TemplateExpr = Lookup(String)
+                    | Constant(JSON.Value)
+                    | Negated(TemplateExpr)
+                    | Combined(String, TemplateExpr, TemplateExpr)
+                    | Member(TemplateExpr, String)
+
+  # A piece of a template body: text, a value inserted (escaped or not), the
+  # arms of an `if` and its `else`, a loop's source, names and body, or a
+  # `let`.
+  type Part = Literal(String)
+            | Insert(TemplateExpr, Bool)
+            | Branch([(TemplateExpr, [Part])], [Part])
+            | Repeat(TemplateExpr, [String], [Part])
+            | Bind(String, TemplateExpr)
+
+  # What ended a scope's parts.
+  type Stop = AtFinish
+            | AtEnd
+            | AtElse
+            | AtElif(TemplateExpr, String)
+
+  let nameChar?(ch: Char) -> Bool = ch.letter? || ch.digit? || ch == '_'
+
+  let validName?(name: String) -> Bool = !name.empty? && name.chars.all?(~nameChar?)
+
+  # The run of characters from `start` that `pred` takes: where it ends.
+  let runEnd(chars: [Char], start: Integer, pred: Char -> Bool) -> Integer do
+    var at = start
+    loop do
+      break if at >= chars.count || !pred(chars.at(at).or(' '))
+      at = at + 1
+    end
+    at
+  end
+
+  let tokenize(text: String) -> Result<[Token], TemplateError> do
+    let chars = text.chars
+    var tokens: [Token] = []
+    var i = 0
+    loop do
+      break if i >= chars.count
+      let ch = chars.at(i).or(' ')
+      if ch.space?
+        i = i + 1
+      elif ch.letter? || ch == '_'
+        var j = runEnd(chars, i, ~nameChar?)
+        j = j + 1 if chars.at(j) == Just('?')
+        tokens.push!(NameToken(text.slice(i, j - i)))
+        i = j
+      elif ch.digit?
+        let j = runEnd(chars, i) { |c| c.digit? || c == '.' }
+        let written = text.slice(i, j - i)
+        let number: JSON.Value? = written.contains?(".")
+          then Float.parse(written).to(Optional).map { |f| f }
+          else Integer.parse(written).to(Optional).map { |n| n }
+        match number do
+          Just(value) => tokens.push!(NumberToken(value))
+          None => return Error(InvalidExpression(text))
+        end
+        i = j
+      elif ch == '"'
+        let (value, after) = quoted(chars, i + 1).to(Result, InvalidExpression(text)).try
+        tokens.push!(StringToken(value))
+        i = after
+      else
+        let pair = text.slice(i, 2)
+        if ["==", "!=", "<=", ">=", "&&", "||"].contains?(pair)
+          tokens.push!(SymbolToken(pair))
+          i = i + 2
+        elif ['.', '(', ')', '!', '<', '>'].contains?(ch)
+          tokens.push!(SymbolToken("${ch}"))
+          i = i + 1
+        else
+          return Error(InvalidExpression(text))
+        end
+      end
+    end
+    Ok(tokens)
+  end
+
+  # A double-quoted string's value, from just after its opening quote, and
+  # where it ends. A backslash takes the next character as it is.
+  let quoted(chars: [Char], start: Integer) -> (String, Integer)? do
+    var j = start
+    var pieces: [String] = []
+    loop do
+      return None if j >= chars.count
+      let c = chars.at(j).or(' ')
+      return Just((pieces.join(""), j + 1)) if c == '"'
+      if c == '\\' && j + 1 < chars.count
+        pieces.push!("${chars.at(j + 1).or(' ')}")
+        j = j + 2
+      else
+        pieces.push!("${c}")
+        j = j + 1
+      end
     end
   end
 
-  let valueOf(name: String, context: {String: String}) -> Result<String, TemplateError> do
-    let key = name.trim
-    match context.get(key) do
-      Just(value) => Ok(value)
-      None        => Error(UndefinedVariable(key))
+  # A whole tag's text as one expression.
+  let expressionOf(text: String) -> Result<TemplateExpr, TemplateError> do
+    let tokens = tokenize(text).try
+    let (expr, rest) = parseOr(tokens, text).try
+    rest.empty? then Ok(expr) else Error(InvalidExpression(text.trim))
+  end
+
+  # Each parsing step takes the tokens left and answers an expression and the
+  # tokens after it. `text` is the tag's, for the error.
+  let parseOr(tokens: [Token], text: String) -> Result<(TemplateExpr, [Token]), TemplateError> do
+    var (left, rest) = parseAnd(tokens, text).try
+    loop do
+      break if rest.first != Just(SymbolToken("||"))
+      let (right, after) = parseAnd(rest.drop(1), text).try
+      left = Combined("||", left, right)
+      rest = after
+    end
+    Ok((left, rest))
+  end
+
+  let parseAnd(tokens: [Token], text: String) -> Result<(TemplateExpr, [Token]), TemplateError> do
+    var (left, rest) = parseComparison(tokens, text).try
+    loop do
+      break if rest.first != Just(SymbolToken("&&"))
+      let (right, after) = parseComparison(rest.drop(1), text).try
+      left = Combined("&&", left, right)
+      rest = after
+    end
+    Ok((left, rest))
+  end
+
+  let parseComparison(
+    tokens: [Token],
+    text: String
+  ) -> Result<(TemplateExpr, [Token]), TemplateError> do
+    let (left, rest) = parseUnary(tokens, text).try
+    match rest.first do
+      Just(SymbolToken(op)) when ["==", "!=", "<", ">", "<=", ">="].contains?(op) => do
+        let (right, after) = parseUnary(rest.drop(1), text).try
+        Ok((Combined(op, left, right), after))
+      end
+      _ => Ok((left, rest))
+    end
+  end
+
+  let parseUnary(tokens: [Token], text: String) -> Result<(TemplateExpr, [Token]), TemplateError> do
+    if tokens.first == Just(SymbolToken("!"))
+      let (operand, rest) = parseUnary(tokens.drop(1), text).try
+      return Ok((Negated(operand), rest))
+    end
+    var (value, rest) = parsePrimary(tokens, text).try
+    loop do
+      break if rest.first != Just(SymbolToken("."))
+      match rest.at(1) do
+        Just(NameToken(name)) => do
+          value = Member(value, name)
+          rest = rest.drop(2)
+        end
+        _ => return Error(InvalidExpression(text.trim))
+      end
+    end
+    Ok((value, rest))
+  end
+
+  let parsePrimary(tokens: [Token], text: String) -> Result<(TemplateExpr, [Token]), TemplateError> do
+    match tokens do
+      [NameToken("true") | rest] => Ok((Constant(true), rest))
+      [NameToken("false") | rest] => Ok((Constant(false), rest))
+      [NameToken(name) | rest] => Ok((Lookup(name), rest))
+      [StringToken(value) | rest] => Ok((Constant(value), rest))
+      [NumberToken(value) | rest] => Ok((Constant(value), rest))
+      [SymbolToken("(") | rest] => do
+        let (inner, after) = parseOr(rest, text).try
+        return Error(InvalidExpression(text.trim)) if after.first != Just(SymbolToken(")"))
+        Ok((inner, after.drop(1)))
+      end
+      _ => Error(InvalidExpression(text.trim))
+    end
+  end
+
+  # The parts of a whole template body.
+  let partsOf(nodes: [Node]) -> Result<[Part], TemplateError> do
+    let (parts, _, stop) = scopeOf(nodes).try
+    match stop do
+      AtFinish => Ok(parts)
+      AtEnd => Error(UnmatchedControl("end"))
+      AtElse => Error(UnmatchedControl("else"))
+      AtElif(_, tag) => Error(UnmatchedControl(tag))
+    end
+  end
+
+  # The parts up to the `end`, `else` or `elif` that closes the scope, or to
+  # the end of the template, and the nodes after it.
+  let scopeOf(nodes: [Node]) -> Result<([Part], [Node], Stop), TemplateError> do
+    var parts: [Part] = []
+    var rest = nodes
+    loop do
+      match rest do
+        [] => return Ok((parts, [], AtFinish))
+        [node | after] => do
+          rest = after
+          match node do
+            Text(text) => parts.push!(Literal(text))
+            Comment(_) => ()
+            Interpolate(text) => parts.push!(Insert(expressionOf(text).try, true))
+            InterpolateRaw(text) => parts.push!(Insert(expressionOf(text).try, false))
+            Control(tag) => do
+              let keyword = tag.split(" ").first.or("")
+              match keyword do
+                "end" => return Ok((parts, rest, AtEnd))
+                "else" => return Ok((parts, rest, AtElse))
+                "elif" => return Ok((parts, rest, AtElif(expressionOf(tag.drop(4)).try, tag)))
+                "if" => do
+                  let (part, following) = branchOf(expressionOf(tag.drop(2)).try, tag, rest).try
+                  parts.push!(part)
+                  rest = following
+                end
+                "let" => parts.push!(bindingOf(tag).try)
+                _ => do
+                  let (part, following) = loopOf(tag, rest).try
+                  parts.push!(part)
+                  rest = following
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  # An `if`, from the nodes after its tag up to its `end`.
+  let branchOf(
+    condition: TemplateExpr,
+    tag: String,
+    nodes: [Node]
+  ) -> Result<(Part, [Node]), TemplateError> do
+    var arms: [(TemplateExpr, [Part])] = []
+    var test = condition
+    var rest = nodes
+    loop do
+      let (body, after, stop) = scopeOf(rest).try
+      arms.push!((test, body))
+      rest = after
+      match stop do
+        AtEnd => return Ok((Branch(arms, []), rest))
+        AtFinish => return Error(UnclosedControl(tag))
+        AtElif(following, _) => test = following
+        AtElse => do
+          let (otherwise, afterElse, closing) = scopeOf(rest).try
+          return Error(UnclosedControl(tag)) if closing != AtEnd
+          return Ok((Branch(arms, otherwise), afterElse))
+        end
+      end
+    end
+  end
+
+  # `let name = value`.
+  let bindingOf(tag: String) -> Result<Part, TemplateError> do
+    let equals = tag.findIndex { |c| c == '=' }.or(-1)
+    let name = equals > 3 then tag.slice(3, equals - 3).trim else ""
+    return Error(InvalidExpression(tag)) if !validName?(name)
+    Ok(Bind(name, expressionOf(tag.drop(equals + 1)).try))
+  end
+
+  # `items.each do |item|` or `items.map do |item|`, and `do |key, value|`
+  # over a map, from the nodes after its tag up to its `end`.
+  let loopOf(tag: String, nodes: [Node]) -> Result<(Part, [Node]), TemplateError> do
+    let doAt = tag.indexOf(" do ").or(tag.endsWith?(" do") then tag.count - 3 else -1)
+    return Error(UnsupportedControl(tag)) if doAt < 0
+    let head = tag.take(doAt).trim
+    let params = tag.drop(doAt + 3).trim
+    let source = if head.endsWith?(".each")
+      head.removeSuffix(".each")
+    elif head.endsWith?(".map")
+      head.removeSuffix(".map")
+    else
+      return Error(UnsupportedControl(tag))
+    end
+    return Error(InvalidExpression(tag)) if !params.startsWith?("|") || !params.endsWith?("|")
+    let names = params.drop(1).take(params.count - 2).split(",").map(~trim)
+    return Error(InvalidExpression(tag)) if names.count > 2 || !names.all?(~validName?)
+    let (body, rest, stop) = scopeOf(nodes).try
+    return Error(UnclosedControl(tag)) if stop != AtEnd
+    Ok((Repeat(expressionOf(source).try, names, body), rest))
+  end
+
+  # Renders the parts onto `pieces`, newest first, and answers the names in
+  # scope after them: a `let` binds for the rest of its scope.
+  let renderParts(
+    parts: [Part],
+    scope: {String: JSON.Value},
+    pieces: [String]
+  ) -> Result<([String], {String: JSON.Value}), TemplateError> do
+    var out = pieces
+    var names = scope
+    var left = parts
+    loop do
+      match left do
+        [] => break
+        [part | after] => do
+          left = after
+          match part do
+            Literal(text) => out = [text | out]
+            Insert(expr, escaped) => do
+              let text = shown(evaluate(expr, names).try)
+              out = [escaped then escapeHtml(text) else text | out]
+            end
+            Bind(name, expr) => names = names.put(name, evaluate(expr, names).try)
+            Branch(arms, otherwise) => do
+              let (more, _) = renderParts(chosenArm(arms, otherwise, names).try, names, out).try
+              out = more
+            end
+            Repeat(source, params, body) => out = repeated(body, loopScopes(source, params, names).try, out).try
+          end
+        end
+      end
+    end
+    Ok((out, names))
+  end
+
+  # The body of the first arm whose condition holds, or the `else` body.
+  let chosenArm(
+    arms: [(TemplateExpr, [Part])],
+    otherwise: [Part],
+    names: {String: JSON.Value}
+  ) -> Result<[Part], TemplateError> do
+    var left = arms
+    loop do
+      match left do
+        [] => return Ok(otherwise)
+        [(test, body) | after] => do
+          return Ok(body) if truth(test, names).try
+          left = after
+        end
+      end
+    end
+  end
+
+  # The names in scope for each round of a loop.
+  let loopScopes(
+    source: TemplateExpr,
+    params: [String],
+    names: {String: JSON.Value}
+  ) -> Result<[{String: JSON.Value}], TemplateError> do
+    let first = params.first.or("")
+    match evaluate(source, names).try do
+      items: [JSON.Value] => Ok(items.map { |item| names.put(first, item) })
+      fields: {String: JSON.Value} => Ok(fields.entries.map do |key, item|
+        params.count == 2 then names.put(first, key).put(params.last.or(""), item) else names.put(first, item)
+      end)
+      other => Error(UnexpectedValue(shown(other), "a list or a map"))
+    end
+  end
+
+  let repeated(
+    body: [Part],
+    scopes: [{String: JSON.Value}],
+    pieces: [String]
+  ) -> Result<[String], TemplateError> do
+    var out = pieces
+    var left = scopes
+    loop do
+      match left do
+        [] => return Ok(out)
+        [scope | after] => do
+          let (more, _) = renderParts(body, scope, out).try
+          out = more
+          left = after
+        end
+      end
+    end
+  end
+
+  let evaluate(expr: TemplateExpr, scope: {String: JSON.Value}) -> Result<JSON.Value, TemplateError> do
+    match expr do
+      Constant(value) => Ok(value)
+      Lookup(name) => scope.get(name).to(Result, UndefinedVariable(name))
+      Negated(operand) => Ok(!truth(operand, scope).try)
+      Combined("&&", left, right) => Ok(truth(left, scope).try && truth(right, scope).try)
+      Combined("||", left, right) => Ok(truth(left, scope).try || truth(right, scope).try)
+      Combined("==", left, right) => Ok(evaluate(left, scope).try == evaluate(right, scope).try)
+      Combined("!=", left, right) => Ok(evaluate(left, scope).try != evaluate(right, scope).try)
+      Combined(op, left, right) => ordered(op, evaluate(left, scope).try, evaluate(right, scope).try)
+      Member(target, name) => member(evaluate(target, scope).try, name)
+    end
+  end
+
+  let truth(expr: TemplateExpr, scope: {String: JSON.Value}) -> Result<Bool, TemplateError> do
+    match evaluate(expr, scope).try do
+      flag: Bool => Ok(flag)
+      other => Error(UnexpectedValue(shown(other), "Bool"))
+    end
+  end
+
+  let numberOf(value: JSON.Value) -> Float? do
+    match value do
+      number: Integer => Just(number * 1.0)
+      number: Float => Just(number)
+      _ => None
+    end
+  end
+
+  let textOf(value: JSON.Value) -> String? do
+    match value do
+      text: String => Just(text)
+      _ => None
+    end
+  end
+
+  # `<`, `>`, `<=` or `>=` of two numbers or two strings.
+  let ordered(op: String, left: JSON.Value, right: JSON.Value) -> Result<JSON.Value, TemplateError> do
+    let order = match (numberOf(left), numberOf(right), textOf(left), textOf(right)) do
+      (Just(a), Just(b), _, _) => a.compare(b)
+      (_, _, Just(a), Just(b)) => a.compare(b)
+      _ => return Error(UnexpectedValue("${shown(left)} ${op} ${shown(right)}", "two numbers or two strings"))
+    end
+    match op do
+      "<" => Ok(order == Less)
+      ">" => Ok(order == Greater)
+      "<=" => Ok(order != Greater)
+      _ => Ok(order != Less)
+    end
+  end
+
+  # A map's field, or one of the few functions a tag may call.
+  let member(value: JSON.Value, name: String) -> Result<JSON.Value, TemplateError> do
+    match value do
+      fields: {String: JSON.Value} => match fields.get(name) do
+        Just(field) => Ok(field)
+        None => match name do
+          "count" => Ok(fields.count)
+          "empty?" => Ok(fields.empty?)
+          _ => Error(UndefinedVariable(name))
+        end
+      end
+      items: [JSON.Value] => match name do
+        "count" => Ok(items.count)
+        "empty?" => Ok(items.empty?)
+        "first" => items.first.to(Result, UndefinedVariable(name))
+        "last" => items.last.to(Result, UndefinedVariable(name))
+        _ => Error(UndefinedVariable(name))
+      end
+      text: String => match name do
+        "count" => Ok(text.count)
+        "length" => Ok(text.count)
+        "empty?" => Ok(text.empty?)
+        _ => Error(UndefinedVariable(name))
+      end
+      _ => Error(UndefinedVariable(name))
+    end
+  end
+
+  # A value as a template inserts it.
+  let shown(value: JSON.Value) -> String do
+    match value do
+      text: String => text
+      number: Integer => "${number}"
+      number: Float => "${number}"
+      flag: Bool => "${flag}"
+      JSON.Null => ""
+      other => JSON.stringify(other)
     end
   end
 

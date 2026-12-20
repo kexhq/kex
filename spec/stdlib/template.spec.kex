@@ -328,9 +328,9 @@ describe("Template.render / renderParsed") do
       Error(UndefinedVariable("missing")))
   end
 
-  it("refuses a control region rather than skipping it") do
-    assert(Template.render("<% if x %>y<% end %>", {}) ==
-      Error(UnsupportedControl("if x")))
+  it("refuses a control tag it does not run rather than skipping it") do
+    assert(Template.render("<% match x do %>y<% end %>", { "x": 1 }) ==
+      Error(UnsupportedControl("match x do")))
   end
 
   it("renders from an already-scanned Parsed via renderParsed") do
@@ -361,5 +361,116 @@ describe("Template.render / renderParsed") do
   it("resolves every hole when context covers all of them") do
     assert(Template.render("<%= a %>-<%= b %>-<%== c %>", { "a": "1", "b": "2", "c": "<3>" }) ==
       Ok("1-2-<3>"))
+  end
+end
+
+describe("Template.render: values and expressions") do
+  it("inserts numbers, Bools and Null as written, and a list as JSON") do
+    let context: {String: JSON.Value} = { "n": 3, "x": 2.5, "ok": true, "none": JSON.Null, "xs": [1, "a"] }
+    assert(Template.render("<%= n %>|<%= x %>|<%= ok %>|<%= none %>|<%== xs %>", context) ==
+      Ok("3|2.5|true||[1,\"a\"]"))
+  end
+
+  it("reads a field of a map, nested") do
+    let context: {String: JSON.Value} = { "post": { "author": { "name": "<Ada>" } } }
+    assert(Template.render("<%= post.author.name %>", context) == Ok("&lt;Ada&gt;"))
+  end
+
+  it("reports a field the map lacks by its name") do
+    let context: {String: JSON.Value} = { "post": {} }
+    assert(Template.render("<%= post.title %>", context) == Error(UndefinedVariable("title")))
+  end
+
+  it("answers count, empty?, first, last and length") do
+    let context: {String: JSON.Value} = { "xs": [4, 5, 6], "m": {}, "s": "héllo" }
+    assert(Template.render("<%= xs.count %> <%= xs.first %> <%= xs.last %> <%= m.empty? %> <%= s.length %>", context) ==
+      Ok("3 4 6 true 5"))
+  end
+
+  it("prefers a map's own field to a function of the same name") do
+    let context: {String: JSON.Value} = { "stats": { "count": "many" } }
+    assert(Template.render("<%= stats.count %>", context) == Ok("many"))
+  end
+
+  it("compares numbers, strings and any values") do
+    let context: {String: JSON.Value} = { "n": 2, "x": 2.5, "s": "b" }
+    let source = "<%= n < x %> <%= n >= 2 %> <%= s > \"a\" %> <%= s == \"b\" %> <%= n != 2 %>"
+    assert(Template.render(source, context) == Ok("true true true true false"))
+  end
+
+  it("combines Bools with &&, || and !, in parentheses") do
+    let context: {String: JSON.Value} = { "a": true, "b": false }
+    assert(Template.render("<%= !(a && b) || b %>", context) == Ok("true"))
+  end
+
+  it("refuses to order values of different kinds") do
+    assert(Template.render("<%= n < \"a\" %>", { "n": 1 }) ==
+      Error(UnexpectedValue("1 < a", "two numbers or two strings")))
+  end
+
+  it("reports a tag that does not parse") do
+    assert(Template.render("<%= a + b %>", { "a": 1, "b": 2 }) == Error(InvalidExpression("a + b")))
+  end
+end
+
+describe("Template.render: control tags") do
+  it("takes the first arm whose condition holds") do
+    let source = "<% if n > 10 %>big<% elif n > 1 %>some<% else %>few<% end %>"
+    assert(Template.render(source, { "n": 5 }) == Ok("some"))
+    assert(Template.render(source, { "n": 50 }) == Ok("big"))
+    assert(Template.render(source, { "n": 0 }) == Ok("few"))
+  end
+
+  it("renders nothing for an if whose condition fails and that has no else") do
+    assert(Template.render("a<% if x %>b<% end %>c", { "x": false }) == Ok("ac"))
+  end
+
+  it("requires a Bool condition") do
+    assert(Template.render("<% if n %>y<% end %>", { "n": 2 }) == Error(UnexpectedValue("2", "Bool")))
+  end
+
+  it("repeats a body for each item of a list, with map as each") do
+    let context: {String: JSON.Value} = { "xs": [1, 2, 3] }
+    assert(Template.render("<% xs.each do |x| %>[<%= x %>]<% end %>", context) == Ok("[1][2][3]"))
+    assert(Template.render("<% xs.map do |x| %><%= x %>;<% end %>", context) == Ok("1;2;3;"))
+  end
+
+  it("binds a map's key and value, in key order") do
+    let context: {String: JSON.Value} = { "m": { "b": 2, "a": 1 } }
+    assert(Template.render("<% m.each do |k, v| %><%= k %>=<%= v %> <% end %>", context) == Ok("a=1 b=2 "))
+  end
+
+  it("nests loops and ifs, and keeps the outer names inside") do
+    let context: {String: JSON.Value} = {
+      "title": "T",
+      "posts": [{ "name": "one", "tags": ["x", "y"] }, { "name": "two", "tags": [] }]
+    }
+    let source = "<% posts.each do |p| %><%= title %>:<%= p.name %><% if p.tags.empty? %>-<% else %><% p.tags.each do |t| %>#<%= t %><% end %><% end %>;<% end %>"
+    assert(Template.render(source, context) == Ok("T:one#x#y;T:two-;"))
+  end
+
+  it("binds a name with let for the rest of its scope") do
+    assert(Template.render("<% let n = xs.count %><%= n %><% if n > 1 %>!<% end %>", { "xs": [1, 2] }) == Ok("2!"))
+  end
+
+  it("drops the lines that only hold control tags") do
+    let source = "<ul>\n<% xs.each do |x| %>\n  <li><%= x %></li>\n<% end %>\n</ul>\n"
+    assert(Template.render(source, { "xs": ["a", "b"] }) == Ok("<ul>\n  <li>a</li>\n  <li>b</li>\n</ul>\n"))
+  end
+
+  it("refuses to loop over a value that is no list or map") do
+    assert(Template.render("<% n.each do |x| %><% end %>", { "n": 3 }) ==
+      Error(UnexpectedValue("3", "a list or a map")))
+  end
+
+  it("reports an if or a loop with no end") do
+    assert(Template.render("<% if x %>y", { "x": true }) == Error(UnclosedControl("if x")))
+    assert(Template.render("<% xs.each do |x| %>y", { "xs": [] }) == Error(UnclosedControl("xs.each do |x|")))
+  end
+
+  it("reports an end, else or elif with nothing open") do
+    assert(Template.render("a<% end %>", {}) == Error(UnmatchedControl("end")))
+    assert(Template.render("a<% else %>", {}) == Error(UnmatchedControl("else")))
+    assert(Template.render("a<% elif x %>", { "x": true }) == Error(UnmatchedControl("elif x")))
   end
 end

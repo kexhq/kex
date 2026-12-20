@@ -1,4 +1,4 @@
-spec/error_template_text_dynamic_source.kex:8:29: [KEXEC-0020]: Error, template.text's argument must be a compile-time-known string (a plain literal, or Kex.embed(...)). The template's text has to be known to the compiler, not only to the running program
+spec/error_template_text_dynamic_source.kex:8:29: [KEXEC-0020]: Error, template.text's argument must be a compile-time-known string (a plain literal, or Kex.embed(...)). The template's text has to be known to the compiler, not only to the running program. For a template read at run time, use Template.render(source, context)
   |
 8 |   IO.printLine(Template.text(source))
   |                ^^^^^^^^^^^^^^^^^^^^^
