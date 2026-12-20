@@ -422,10 +422,7 @@ private do
   # the full input: +Time.parse("2:03 pm")+ should report "2:03 pm", not
   # "03 pm".
   let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
-    match digitsToInteger(fragment) do
-      Ok(value) => return Ok(value)
-      Error(_) => return Error(InvalidFormat(whole))
-    end
+    digitsToInteger(fragment).mapError { |_| InvalidFormat(whole) }
   end
 
   # Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.

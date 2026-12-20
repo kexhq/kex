@@ -291,16 +291,20 @@ module Random do
         die("Random.sample: count must not be negative")
       end
       var pool = items
+      # Newest first, reversed once at the end; `taken` saves counting it.
       var selected: [X] = []
+      var taken = 0
       var generator = source
-      while !pool.empty? && selected.count < count do
+      while !pool.empty? && taken < count do
         let (index, advanced) = below(generator, pool.count)
         generator = advanced
         let Just(picked) = pool.at(index)
-        selected.push!(picked)
+        selected = [picked | selected]
+        taken += 1
         pool = pool.take(index) + pool.drop(index + 1)
       end
-      (selected, generator)
+
+      (selected.reverse, generator)
     end
 
     integerBetween : Generator -> Integer -> Integer -> (Integer, Generator)

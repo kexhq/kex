@@ -202,13 +202,7 @@ module OptionParser do
     # @example
     #   let times = options.integerValue("times").or(1)
     let integerValue(name: String) -> Integer? do
-      match @values.get(name) do
-        None => None
-        Just(value) => match Integer.parse(value) do
-          Ok(number) => Just(number)
-          Error(_) => None
-        end
-      end
+      @values.get(name).into { |value| Integer.parse(value).to(Optional) }
     end
 
     # Returns every value given for the repeatable option named +name+, in the
@@ -581,14 +575,11 @@ module OptionParser do
   #   # => Just((docsBuildSpec, ["src"]))
   let commandFor(commands: [CommandSpec], arguments: [String])
       -> (CommandSpec, [String])? do
-    let ordered = commands.sort { |a, b| b.name.split(" ").count.compare(a.name.split(" ").count) }
-    match ordered.find { |command| OptionParser.opensWith?(arguments, command.name) } do
-      None => return None
-      Just(command) => do
-        let words = command.name.split(" ").count
-        return Just((command, arguments.drop(words)))
-      end
-    end
+    # Longest name first, so `docs build` wins over `docs`.
+    let ordered = commands.sortBy { |command| 0 - command.name.split(" ").count }
+    ordered
+      .find { |command| OptionParser.opensWith?(arguments, command.name) }
+      .map { |command| (command, arguments.drop(command.name.split(" ").count)) }
   end
 
   # Returns whether the command that +arguments+ names is a passthrough
@@ -712,13 +703,11 @@ module OptionParser do
           None => Error(UnknownOption(spelling))
         end
         Just(option) =>
-          OptionParser.consume(OptionParser.findOption(options, spelling), options, commands,
-                               rest, values, lists, arguments, inlineValue, spelling)
+          OptionParser.consume(option, options, commands, rest, values, lists, arguments, inlineValue)
       end
     end
 
-    let consume(None, _, _, _, _, _, _, _, spelling) = Error(UnknownOption(spelling))
-    let consume(Just(option), options, commands, rest, values, lists, arguments, inlineValue, _) do
+    let consume(option, options, commands, rest, values, lists, arguments, inlineValue) do
       match option.kind do
         FlagValue => OptionParser.consumeFlag(inlineValue, option, options, commands,
                                                rest, values, lists, arguments)

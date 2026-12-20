@@ -113,12 +113,11 @@ module Number do
   #   Number.readNumber("1 500 Ft", ',', Just((' ', [3])), 10, false) { |digits, _| digits.to(Integer) }
   #   # => Error(NumberParseError.Trailing(1500, " Ft"))
   let readNumber(text: String, decimal: Char, groups: (Char, [Integer])?, radix: Integer, fractional: Bool, convert: String -> String -> T?) -> Result<T, NumberParseError<T>> do
-    match scanNumber(text, decimal, groups, radix, fractional) do
-      Ok((digits, tail, length)) => match convert(digits, tail) do
+    scanNumber(text, decimal, groups, radix, fractional).into do |(digits, tail, length)|
+      match convert(digits, tail) do
         Just(value) => length == text.count then Ok(value) else Error(NumberParseError.Trailing(value, text.drop(length)))
         None => Error(NumberParseError.OutOfRange)
       end
-      Error(problem) => Error(problem)
     end
   end
 

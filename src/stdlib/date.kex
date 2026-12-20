@@ -758,10 +758,8 @@ private do
   # "2026-7-30", not "7".
   let digitsIn(fragment: String, whole: String) -> Result<Integer, TimeError> do
     return Error(InvalidFormat(whole)) if fragment.empty? || fragment.chars.any? { |c| !c.in?('0'..'9') }
-    match Integer.parse(fragment) do
-      Ok(value) => return Ok(value)
-      Error(_) => return Error(InvalidFormat(whole))
-    end
+
+    Integer.parse(fragment).mapError { |_| InvalidFormat(whole) }
   end
 
   # Reads +fragment+ as exactly +width+ ASCII digits, as +digitsIn+ does.

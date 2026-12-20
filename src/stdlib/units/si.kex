@@ -243,10 +243,7 @@ make Measure do
   # @example A mismatched dimension gives None
   #   1500.watt.to(String, in: Kilo(Meter))   # => None
   let to(String, in: SIPrefix) -> String? do
-    match this.rescaled(in.factor, in.kind, in.symbol) do
-      Just(converted) => return Just(converted.showValue)
-      None => return None
-    end
+    this.rescaled(in.factor, in.kind, in.symbol).map(&.showValue)
   end
 
   # Renders the measure in a prefixed unit, formatting the number with a
@@ -263,10 +260,8 @@ make Measure do
   #   1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.00`)   # => Just("1.50 kW")
   #   1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.##`)   # => Just("1.5 kW")
   let to(String, in: SIPrefix, format: NumberFormat) -> String? do
-    match this.rescaled(in.factor, in.kind, in.symbol) do
-      Just(converted) =>
-        return converted.value.to(String, format).map { |text| "${text} ${converted.unit.notation}" }
-      None => return None
+    this.rescaled(in.factor, in.kind, in.symbol).into do |converted|
+      converted.value.to(String, format).map { |text| "${text} ${converted.unit.notation}" }
     end
   end
 

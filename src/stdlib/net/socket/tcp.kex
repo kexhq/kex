@@ -113,10 +113,7 @@ capability TCP do
   #   let connection = TCP.connect("127.0.0.1:12321").try
   connect : String -> Result<TCPConnection, NetError>
   foul connect(address) do
-    match Endpoint.parse(address) do
-      Ok(endpoint) => connect(endpoint)
-      Error(e) => Error(e)
-    end
+    Endpoint.parse(address).into { |endpoint| connect(endpoint) }
   end
   # Connects to +address+, runs the block with the connection, and closes
   # it.
@@ -135,13 +132,11 @@ capability TCP do
   #   end
   connect : String -> (TCPConnection -> A) -> Result<A, NetError>
   foul connect(address, block) do
-    match connect(address) do
-      Error(e) => Error(e)
-      Ok(conn) => do
-        let result = block(conn)
-        conn.close
-        Ok(result)
-      end
+    connect(address).map do |conn|
+      let result = block(conn)
+      conn.close
+
+      result
     end
   end
   # Starts listening on an endpoint, which must have a numeric address.
@@ -163,10 +158,7 @@ capability TCP do
   #   let listener = TCP.bind("127.0.0.1:12321").try
   bind : String -> Result<TCPListener, NetError>
   foul bind(address) do
-    match Endpoint.parse(address) do
-      Ok(endpoint) => bind(endpoint)
-      Error(e) => Error(e)
-    end
+    Endpoint.parse(address).into { |endpoint| bind(endpoint) }
   end
   # Starts listening on +address+, runs the block with the listener, and
   # closes it.
@@ -185,13 +177,11 @@ capability TCP do
   #   end
   bind : String -> (TCPListener -> A) -> Result<A, NetError>
   foul bind(address, block) do
-    match bind(address) do
-      Error(e) => Error(e)
-      Ok(listener) => do
-        let result = block(listener)
-        listener.close
-        Ok(result)
-      end
+    bind(address).map do |listener|
+      let result = block(listener)
+      listener.close
+
+      result
     end
   end
 
