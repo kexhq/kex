@@ -687,6 +687,9 @@ struct Emitter {
             return "call 'kex_intrinsic_number':'" + std::string(name) + "'(" + left + ", " +
                    right + ", " + erlByteString(in.overflowSite) + ")";
         }
+        if (in.floats && m_floatsProven) {
+            return "call 'erlang':'" + std::string(bif) + "'(" + left + ", " + right + ")";
+        }
         if (in.floats) {
             return floatTested(in, bif, name, left, right);
         }
@@ -701,10 +704,25 @@ struct Emitter {
                (in->op == Op::Add || in->op == Op::Sub || in->op == Op::Mul || in->op == Op::Div);
     }
     // What a run may hold: an intrinsic over atomic operands, which only
-    // computes, so the handler can compute it again.
+    // computes, so the handler can compute it again; and a record's field
+    // read (`erlang:element`), which raises no `badarith`, so a run may go on
+    // past it (`a.x - b.x`).
     static auto recomputable(const Expr& e) -> bool {
         return std::holds_alternative<Intrinsic>(e.node) || std::holds_alternative<Var>(e.node) ||
-               std::holds_alternative<Lit>(e.node);
+               std::holds_alternative<Lit>(e.node) || fieldRead(e);
+    }
+    static auto fieldRead(const Expr& e) -> bool {
+        const auto* c = std::get_if<Call>(&e.node);
+        return c && c->module == names::kErlangBifModule && c->name == "element" &&
+               c->args.size() == 2 && c->faultSite.empty() &&
+               std::ranges::all_of(c->args, [](const ExprPtr& a) {
+                   return std::holds_alternative<Var>(a->node) ||
+                          std::holds_alternative<Lit>(a->node);
+               });
+    }
+    static auto floatOp(const Expr& e) -> const Intrinsic* {
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        return in && in->floats ? in : nullptr;
     }
     struct Binding {
         const std::string* name;
@@ -781,18 +799,21 @@ struct Emitter {
         for (const auto& b : run) {
             names += (names.empty() ? "" : ", ") + erlVar(*b.name);
         }
+        auto lets = [&](std::span<const Binding> part) {
+            std::string text;
+            for (const auto& b : part) {
+                text += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
+            }
+            return text;
+        };
         auto body = [&](ArithMode mode) {
             const auto saved = arithMode;
             arithMode = mode;
-            std::string text;
-            for (const auto& b : run) {
-                text += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
-            }
-            text += result ? emit(*result) : "<" + names + ">";
+            auto text = lets(run) + (result ? emit(*result) : "<" + names + ">");
             arithMode = saved;
             return text;
         };
-        const auto bare = body(ArithMode::Bare);
+        const auto bare = floatsTestedOnce(run, result, names).value_or(body(ArithMode::Bare));
         const auto checked = body(ArithMode::Checked);
         if (result) {
             return tryHandling(
@@ -816,6 +837,102 @@ struct Emitter {
                "\n      <" + c + ", " + r + "> when 'true' ->\n        let <" + raised +
                "> = primop 'raise'(" + trc + ", " + rsn + ") in <" + reraised + ">\n    end\nin\n";
     }
+    // The run's Float ops computed in float registers from end to end. An
+    // `is_float` test on each op's operands (floatTested) makes erlc box
+    // every result to test it again at the next op: an allocation per op.
+    // Here the values the run reads are tested once, up front, rebound under
+    // their own names so erlc knows them floats, and every op is the bare
+    // BIF. A value no test answers takes the run's checked ops, as each op's
+    // own test did. The run's other bindings that read no op's result (the
+    // field reads `a.x - b.x` takes) are bound first, so their values can be
+    // tested too. Nothing when the run has no Float op.
+    auto
+    floatsTestedOnce(std::span<const Binding> run, const ExprPtr* result, const std::string& names)
+        -> std::optional<std::string> {
+        std::set<std::string> computed;
+        for (const auto& b : run) {
+            if (floatOp(**b.value)) {
+                computed.insert(*b.name);
+            }
+        }
+        if (computed.empty()) {
+            return std::nullopt;
+        }
+        auto reads = [](const Expr& e, const std::set<std::string>& names) {
+            bool found = false;
+            forEachChild(e, [&](const ExprPtr& c) {
+                const auto* v = c ? std::get_if<Var>(&c->node) : nullptr;
+                found = found || (v && names.contains(v->name));
+            });
+            return found;
+        };
+        // Bindings first that need no op's result; then the rest in order.
+        std::vector<Binding> first;
+        std::vector<Binding> then;
+        std::set<std::string> later = computed;
+        for (const auto& b : run) {
+            if (!floatOp(**b.value) && !reads(**b.value, later)) {
+                first.push_back(b);
+            } else {
+                then.push_back(b);
+                later.insert(*b.name);
+            }
+        }
+        std::vector<std::string> tested;
+        auto note = [&](const ExprPtr& operand) {
+            const auto* v = std::get_if<Var>(&operand->node);
+            if (v && !later.contains(v->name) &&
+                std::ranges::find(tested, v->name) == tested.end()) {
+                tested.push_back(v->name);
+            }
+        };
+        for (const auto& b : then) {
+            if (const auto* in = floatOp(**b.value)) {
+                std::ranges::for_each(in->args, note);
+            }
+        }
+        if (result) {
+            if (const auto* in = floatOp(**result)) {
+                std::ranges::for_each(in->args, note);
+            }
+        }
+        if (tested.empty()) {
+            return std::nullopt;
+        }
+        auto part = [&](ArithMode mode) {
+            const auto saved = arithMode;
+            arithMode = mode;
+            std::string text;
+            for (const auto& b : then) {
+                text += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
+            }
+            text += result ? emit(*result) : "<" + names + ">";
+            arithMode = saved;
+            return text;
+        };
+        std::string head;
+        for (const auto& b : first) {
+            head += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
+        }
+        std::string values;
+        std::string guard;
+        std::string others;
+        for (const auto& name : tested) {
+            const auto v = erlVar(name);
+            values += (values.empty() ? "" : ", ") + v;
+            const auto test = "call 'erlang':'is_float'(" + v + ")";
+            guard = guard.empty() ? test : "call 'erlang':'and'(" + guard + ", " + test + ")";
+            others += (others.empty() ? "" : ", ") + uniq("_Nf");
+        }
+        m_floatsProven = true;
+        const auto proven = part(ArithMode::Bare);
+        m_floatsProven = false;
+        const auto checked = part(ArithMode::Checked);
+        return head + "case <" + values + "> of\n  <" + values + "> when " + guard + " ->\n    " +
+               proven + "\n  <" + others + "> when 'true' ->\n    " + checked + "\nend";
+    }
+    bool m_floatsProven = false;
+
     auto caughtBif(
         const Intrinsic& in,
         const char* bif,

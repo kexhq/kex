@@ -635,10 +635,32 @@ int main() {
                 catches++;
             }
             assertTrue(catches == 1, out);
-            // The run's ops are the BIF; the handler checks each again.
-            assertTrue(callsRemote(out, "call 'erlang':'*'(_Fl"), out);
+            // The values the run reads are tested once, then every op is the
+            // bare BIF, computed in float registers from end to end; values
+            // no test answers, and the handler, check each op again.
+            assertTrue(contains(out, "case <X, Y, Z> of\n  <X, Y, Z> when"), out);
+            assertTrue(occurrences(out, "call 'erlang':'is_float'(") == 3, out);
+            assertTrue(callsRemote(out, "call 'erlang':'*'(X, X)"), out);
+            assertTrue(!contains(out, "_Fl"), out);
             assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'mul'(X, X, "), out);
             assertTrue(callsRemote(out, "call 'kex_intrinsic_number':'add'(_ir_T"), out);
+        });
+
+        it("reads a record's fields into a run of Float ops", []() {
+            // `a.x - b.x` reads two fields: the run goes on past the reads,
+            // so one test covers both values and one try the whole run.
+            const auto out = simplifiedWithPrelude(
+                "record Point do\n  x : Float\n  y : Float\nend\n"
+                "let gap(a: Point, b: Point) -> Float do\n"
+                "  let dx = a.x - b.x\n"
+                "  let dy = a.y - b.y\n"
+                "  dx * dx + dy * dy\n"
+                "end\n",
+                "float_run_fields");
+            const auto body = bodyOf(out, "gap", 2);
+            assertTrue(occurrences(body, "'badarith'") == 1, body);
+            assertTrue(occurrences(body, "call 'erlang':'is_float'(") == 4, body);
+            assertTrue(!contains(body, "_Fl"), body);
         });
 
         it("emits polymorphic equality through the number intrinsic", []() {
