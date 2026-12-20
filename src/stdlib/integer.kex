@@ -177,6 +177,19 @@ make Integer do
     end
   end
 
+  # Without a block, returns the indexes +times+ would pass: 0 up to one
+  # less than this integer, as a range. Chain +map+, +filter+, +reduce+ and
+  # the rest onto it. It is empty when this integer is 0 or negative.
+  #
+  # @return [Range<Integer>] the indexes from 0 to this integer minus 1
+  #
+  # @example
+  #   3.times.items                   # => [0, 1, 2]
+  #   3.times.map { |i| i * i }       # => [0, 1, 4]
+  #   0.times.items                   # => []
+  times :> Range<Integer>
+  let times -> Range<Integer> = 0..(this - 1)
+
   # Returns the range from this integer down to +last+, both included,
   # counting by -1. It is empty when +last+ is larger.
   #
