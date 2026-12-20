@@ -1599,6 +1599,24 @@ int main() {
         });
     });
 
+    describe("IR Core Erlang emitter — constants", []() {
+        it("builds a constant that calls a function once", []() {
+            auto out = emit(
+                "let SQUARES = [1, 2, 3].map { |n| n * n }\nmain do\n  IO.inspect(SQUARES)\nend\n");
+            const auto squares = bodyOf(out, "SQUARES");
+            assertTrue(contains(squares, "call 'persistent_term':'get'"), squares);
+            assertTrue(contains(squares, "call 'persistent_term':'put'"), squares);
+            const auto main = bodyOf(out, "main");
+            assertTrue(!contains(main, "persistent_term"), main);
+        });
+
+        it("leaves a constant of data alone, which erlc makes a literal", []() {
+            auto out = emit("let PAIR = (1, [2, 3])\nmain do\n  IO.inspect(PAIR)\nend\n");
+            const auto pair = bodyOf(out, "PAIR");
+            assertTrue(!contains(pair, "persistent_term"), pair);
+        });
+    });
+
     describe("IR Core Erlang emitter — tuples and lists", []() {
         it("tuple literal emits {...}", []() {
             auto out = emit("main do\n  (1, 2, 3)\nend\n");
@@ -1613,6 +1631,14 @@ int main() {
         it("list literal emits [...]", []() {
             auto out = emit("main do\n  [1, 2, 3]\nend\n");
             assertTrue(contains(out, "[1, 2, 3]"), out);
+        });
+
+        it("writes a map literal with literal keys as a Core map", []() {
+            // erlc folds `~{...}~` of constants into one literal, where it ran
+            // `maps:from_list` on every evaluation.
+            auto out = emit("let TABLE = { \"a\": 1, \"b\": (2, [3]) }\nmain do\n  TABLE\nend\n");
+            const auto table = bodyOf(out, "TABLE");
+            assertTrue(contains(table, "~{") && !contains(table, "from_list"), table);
         });
     });
 

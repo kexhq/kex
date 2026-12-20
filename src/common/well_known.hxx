@@ -197,6 +197,15 @@ inline const std::string kErlangError = "error";
 inline const std::string kFunctionClause = "function_clause";
 inline const std::string kCaseClause = "case_clause";
 
+// A program's entry function.
+inline const std::string kMainFunction = "main";
+
+// A constant built once keeps its value in `persistent_term` under
+// `{kConstantKey, Module, Name, Digest}`; `kConstantUnset` answers a lookup
+// before it is built.
+inline const std::string kConstantKey = "$kex_constant";
+inline const std::string kConstantUnset = "$kex_unset";
+
 // The two Bool values, spelled as constructors in a pattern.
 inline const std::string kTrue = "True";
 inline const std::string kFalse = "False";
