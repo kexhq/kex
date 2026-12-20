@@ -345,11 +345,7 @@ make Time, implement: Inspectable, Showable, Comparable do
   # @example
   #   Time.of(14, 3, 0).try.compare(Time.of(15, 0, 0).try)   # => Less
   let compare(other: Time) -> Ordering do
-    return Less if this.secondsSinceMidnight < other.secondsSinceMidnight
-    return Greater if this.secondsSinceMidnight > other.secondsSinceMidnight
-    return Less if this.nanosecond < other.nanosecond
-    return Greater if this.nanosecond > other.nanosecond
-    return Equal
+    this.secondsSinceMidnight.compare(other.secondsSinceMidnight).thenBy { @nanosecond.compare(other.nanosecond) }
   end
 end
 

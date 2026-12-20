@@ -137,21 +137,25 @@ private do
   end
 
   let widestField(c: Char) -> Integer? do
-    return Just(9) if c == 'y' || c == 'S'
-    return Just(4) if c == 'M' || c == 'E'
-    return Just(3) if c == 'X' || c == 'x'
-    return Just(1) if c == 'a'
-    return Just(2) if "dHhms".chars.contains?(c)
-    return None
+    match c do
+      'y', 'S'                => Just(9)
+      'M', 'E'                => Just(4)
+      'X', 'x'                => Just(3)
+      'a'                     => Just(1)
+      'd', 'H', 'h', 'm', 's' => Just(2)
+      _                       => None
+    end
   end
 
   let renderPiece(piece: Piece, date: Date?, time: Time?, offset: Duration?, names: TimeNames) -> String? do
     match piece do
       PatternText(text) => return Just(text)
       PatternField(c, width) => do
-        return date.map { |d| dateField(c, width, d, names) } if "yMdE".chars.contains?(c)
-        return time.map { |t| timeField(c, width, t, names) } if "HhmsSa".chars.contains?(c)
-        return offset.map { |o| offsetField(c, width, o) }
+        match c do
+          'y', 'M', 'd', 'E'           => date.map { |d| dateField(c, width, d, names) }
+          'H', 'h', 'm', 's', 'S', 'a' => time.map { |t| timeField(c, width, t, names) }
+          _                            => offset.map { |o| offsetField(c, width, o) }
+        end
       end
     end
   end
@@ -164,27 +168,36 @@ private do
   end
 
   let dateField(c: Char, width: Integer, date: Date, names: TimeNames) -> String do
-    # +yy+ keeps a negative year's sign, as +yyyy+ does: -5 is "-05", not "95".
-    return (width == 2 then digits(date.year % 100, 2) else digits(date.year, width)) if c == 'y'
-    return digits(date.day, width) if c == 'd'
-    if c == 'M'
-      return names.months.get(date.month - 1, "") if width == 4
-      return names.shortMonths.get(date.month - 1, "") if width == 3
-      return digits(date.month, width)
+    match (c, width) do
+      # +yy+ keeps a negative year's sign, as +yyyy+ does: -5 is "-05", not "95".
+      ('y', 2) => digits(date.year % 100, 2)
+      ('y', _) => digits(date.year, width)
+      ('d', _) => digits(date.day, width)
+      ('M', 4) => names.months.get(date.month - 1, "")
+      ('M', 3) => names.shortMonths.get(date.month - 1, "")
+      ('M', _) => digits(date.month, width)
+      (_, 4)   => names.weekdays.get(date.weekday.number - 1, "")
+      _        => names.shortWeekdays.get(date.weekday.number - 1, "")
     end
-    let weekday = date.weekday.number - 1
-    return width == 4 then names.weekdays.get(weekday, "") else names.shortWeekdays.get(weekday, "")
   end
 
   let timeField(c: Char, width: Integer, time: Time, names: TimeNames) -> String do
-    return digits(time.hour, width) if c == 'H'
-    return digits(time.minute, width) if c == 'm'
-    return digits(time.second, width) if c == 's'
-    return digits(time.nanosecond, 9).take(width) if c == 'S'
-    let (am, pm) = names.dayPeriods
-    return (time.hour < 12 then am else pm) if c == 'a'
-    let twelve = time.hour.modulo(12)
-    return digits(twelve == 0 then 12 else twelve, width)
+    match c do
+      'H' => digits(time.hour, width)
+      'm' => digits(time.minute, width)
+      's' => digits(time.second, width)
+      'S' => digits(time.nanosecond, 9).take(width)
+      'a' => do
+        let (am, pm) = names.dayPeriods
+
+        time.hour < 12 then am else pm
+      end
+      _   => do
+        let twelve = time.hour.modulo(12)
+
+        digits(twelve == 0 then 12 else twelve, width)
+      end
+    end
   end
 
   # +X+ writes UTC as +Z+, +x+ as +00+; one letter is +HH+ (with +mm+ only

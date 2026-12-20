@@ -574,11 +574,7 @@ make Date, implement: Inspectable, Showable, Comparable do
   #
   # @example Sorting dates
   #   dates.sort   # earliest first
-  let compare(other: Date) -> Ordering do
-    return Less if this.epochDay < other.epochDay
-    return Greater if this.epochDay > other.epochDay
-    return Equal
-  end
+  let compare(other: Date) -> Ordering = this.epochDay.compare(other.epochDay)
 
   # Returns the date as ISO 8601 text, such as +2026-07-30+.
   #
@@ -670,11 +666,11 @@ private do
   #
   # Use +Date.daysInMonth+ for a month from outside the program.
   let daysInValidMonth(year: Integer, month: Integer) -> Integer do
-    return 31 if month == 1 || month == 3 || month == 5 || month == 7
-    return 31 if month == 8 || month == 10 || month == 12
-    return 30 if month == 4 || month == 6 || month == 9 || month == 11
-    return 29 if Date.leapYear?(year)
-    return 28
+    match month do
+      1, 3, 5, 7, 8, 10, 12 => 31
+      4, 6, 9, 11           => 30
+      _                     => Date.leapYear?(year) then 29 else 28
+    end
   end
 
   # Returns the number of days from 1970-01-01 to a calendar date, negative
@@ -710,14 +706,15 @@ private do
 
   # Returns the weekday of the date a number of days after 1970-01-01.
   let weekdayFromEpochDay(epochDay: Integer) -> Weekday do
-    let index = (epochDay + 3).modulo(7)
-    return Weekday.Monday if index == 0
-    return Weekday.Tuesday if index == 1
-    return Weekday.Wednesday if index == 2
-    return Weekday.Thursday if index == 3
-    return Weekday.Friday if index == 4
-    return Weekday.Saturday if index == 5
-    return Weekday.Sunday
+    match (epochDay + 3).modulo(7) do
+      0 => Weekday.Monday
+      1 => Weekday.Tuesday
+      2 => Weekday.Wednesday
+      3 => Weekday.Thursday
+      4 => Weekday.Friday
+      5 => Weekday.Saturday
+      _ => Weekday.Sunday
+    end
   end
 
   # Returns the ISO number of a weekday: 1 for Monday through 7 for Sunday.
