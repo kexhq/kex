@@ -65,7 +65,9 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_stringPatterns(&analysis.checker().stringPatterns()),
       m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
-      m_successWrappers(&analysis.checker().successWrappers()) {
+      m_successWrappers(&analysis.checker().successWrappers()),
+      m_parameterTypes(&analysis.checker().parameterTypes()),
+      m_boundPatternTypes(&analysis.checker().boundPatternTypes()) {
     // An imported target names the function; what else the checker decided
     // fills in the rest. Keyed by node and by expression alike.
     const auto record = [&](const ast::Expr& expr, Target target) {
@@ -133,6 +135,8 @@ Program::Program(
     m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
     m_successWrappers = &m_owned->successWrappers;
+    m_parameterTypes = &m_owned->parameterTypes;
+    m_boundPatternTypes = &m_owned->boundPatternTypes;
     for (const auto& [expr, target] : targets) {
         if (const auto* node = callNodeOf(*expr)) {
             m_targets.emplace(node, target);
@@ -724,6 +728,12 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
             visit(expr);
         }
     }
+    for (const auto& [param, _] : *m_parameterTypes) {
+        visit(param);
+    }
+    for (const auto& [pattern, _] : *m_boundPatternTypes) {
+        visit(pattern);
+    }
 }
 
 auto Program::typeOf(const ast::Expr& expr) const -> semantic::TypePtr {
@@ -790,6 +800,16 @@ auto Program::typeSelectorOf(const ast::Pattern& pattern) const -> std::string {
     }
     const auto found = m_typeSelectors->find(&pattern);
     return found == m_typeSelectors->end() ? std::string{} : found->second;
+}
+
+auto Program::parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr {
+    const auto found = m_parameterTypes->find(&param);
+    return found == m_parameterTypes->end() ? nullptr : found->second;
+}
+
+auto Program::boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr {
+    const auto found = m_boundPatternTypes->find(&pattern);
+    return found == m_boundPatternTypes->end() ? nullptr : found->second;
 }
 
 auto Program::typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType> {
@@ -865,6 +885,20 @@ auto ProgramSet::typeSelectorOf(const ast::Pattern& pattern) const -> std::strin
         m_owners, &pattern, m_base, std::string{},
         [&](const Program& p) { return p.typeSelectorOf(pattern); },
         [](const std::string& name) { return !name.empty(); });
+}
+
+auto ProgramSet::parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr {
+    return newestAnswer<semantic::TypePtr>(
+        m_owners, &param, m_base, nullptr,
+        [&](const Program& p) { return p.parameterTypeOf(param); },
+        [](const semantic::TypePtr& t) { return t != nullptr; });
+}
+
+auto ProgramSet::boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr {
+    return newestAnswer<semantic::TypePtr>(
+        m_owners, &pattern, m_base, nullptr,
+        [&](const Program& p) { return p.boundTypeOf(pattern); },
+        [](const semantic::TypePtr& t) { return t != nullptr; });
 }
 
 } // namespace kex::hir

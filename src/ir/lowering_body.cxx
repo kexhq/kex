@@ -327,7 +327,9 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 curryOrigin.erase(vp->name);
             }
             auto rest = isLast ? last(var(ssa)) : lowerBodyFrom(body, i + 1);
-            return wrapLets(hoisted, makeLet(ssa, std::move(val), std::move(rest)));
+            auto let = makeLet(ssa, std::move(val), std::move(rest));
+            std::get<Let>(let->node).proven = provenOf(hir->boundTypeOf(*le->pattern));
+            return wrapLets(hoisted, std::move(let));
         }
         // Record destructure `let { f, g: { h } } = value`: fields are read
         // by name, not structurally — bind the value then prepend accessors.

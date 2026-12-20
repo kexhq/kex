@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 4;
+constexpr int64_t kFormat = 5;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);
@@ -66,6 +66,11 @@ auto clauses(const std::vector<MatchClause>& cs) -> TermPtr {
     return Term::list(std::move(out));
 }
 
+auto encodeProven(const Proven& p) -> TermPtr {
+    return Term::tuple(
+        {integer(static_cast<int64_t>(p.kind)), str(p.record), integer(p.recordSize)});
+}
+
 auto encodePattern(const PatternPtr& p) -> TermPtr {
     if (!p) {
         return absent();
@@ -73,7 +78,7 @@ auto encodePattern(const PatternPtr& p) -> TermPtr {
     return Term::tuple(
         {integer(static_cast<int64_t>(p->kind)), integer(static_cast<int64_t>(p->litKind)),
          str(p->litText), boolean(p->litBool), str(p->name), str(p->tag), patterns(p->args),
-         encodePattern(p->rest), boolean(p->ofString), str(p->alias)});
+         encodePattern(p->rest), boolean(p->ofString), str(p->alias), encodeProven(p->proven)});
 }
 
 auto encodeExpr(const ExprPtr& e) -> TermPtr {
@@ -96,14 +101,15 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
             } else if constexpr (std::is_same_v<T, Call>) {
                 return Term::tuple(
                     {Term::atom("call"), str(n.module), str(n.name), integer(n.arity),
-                     exprs(n.args), boolean(n.tail), str(n.faultSite)});
+                     exprs(n.args), boolean(n.tail), str(n.faultSite), encodeProven(n.receiver)});
             } else if constexpr (std::is_same_v<T, CallIndirect>) {
                 return Term::tuple(
                     {Term::atom("apply"), encodeExpr(n.callee), exprs(n.args), boolean(n.tail),
                      str(n.faultSite)});
             } else if constexpr (std::is_same_v<T, Let>) {
                 return Term::tuple(
-                    {Term::atom("let"), str(n.name), encodeExpr(n.value), encodeExpr(n.body)});
+                    {Term::atom("let"), str(n.name), encodeExpr(n.value), encodeExpr(n.body),
+                     encodeProven(n.proven)});
             } else if constexpr (std::is_same_v<T, Seq>) {
                 return Term::tuple({Term::atom("seq"), exprs(n.exprs)});
             } else if constexpr (std::is_same_v<T, Match>) {
@@ -121,9 +127,13 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
                     {Term::atom("field"), encodeExpr(n.record), integer(n.position),
                      str(n.fieldName)});
             } else if constexpr (std::is_same_v<T, Lambda>) {
+                std::vector<TermPtr> proven;
+                for (const auto& p : n.proven) {
+                    proven.push_back(encodeProven(p));
+                }
                 return Term::tuple(
                     {Term::atom("lambda"), strings(n.params), encodeExpr(n.body),
-                     boolean(n.ownReturnScope), boolean(n.pure)});
+                     boolean(n.ownReturnScope), boolean(n.pure), Term::list(std::move(proven))});
             } else if constexpr (std::is_same_v<T, Return>) {
                 return Term::tuple({Term::atom("return"), encodeExpr(n.value)});
             } else if constexpr (std::is_same_v<T, TryThrow>) {
@@ -232,6 +242,13 @@ auto decodeClauses(const TermPtr& t) -> std::vector<MatchClause> {
     return out;
 }
 
+auto decodeProven(const TermPtr& t) -> Proven {
+    const auto& f = t->asTuple();
+    return Proven{
+        static_cast<ValueKind>(at(f, 0)->asInt()), text(at(f, 1)),
+        static_cast<int>(at(f, 2)->asInt())};
+}
+
 auto decodePattern(const TermPtr& t) -> PatternPtr {
     beam::ensureStackForDecoding();
     if (isAbsent(t)) {
@@ -248,9 +265,8 @@ auto decodePattern(const TermPtr& t) -> PatternPtr {
     p->args = decodePatterns(at(f, 6));
     p->rest = decodePattern(at(f, 7));
     p->ofString = flag(at(f, 8));
-    if (f.size() > 9) {
-        p->alias = text(at(f, 9));
-    }
+    p->alias = text(at(f, 9));
+    p->proven = decodeProven(at(f, 10));
     return p;
 }
 
@@ -272,12 +288,14 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
             flag(at(f, 4))};
     } else if (kind == "call") {
         e->node = Call{text(at(f, 1)),        text(at(f, 2)), static_cast<int>(at(f, 3)->asInt()),
-                       decodeExprs(at(f, 4)), flag(at(f, 5)), text(at(f, 6))};
+                       decodeExprs(at(f, 4)), flag(at(f, 5)), text(at(f, 6)),
+                       decodeProven(at(f, 7))};
     } else if (kind == "apply") {
         e->node = CallIndirect{
             decodeExpr(at(f, 1)), decodeExprs(at(f, 2)), flag(at(f, 3)), text(at(f, 4))};
     } else if (kind == "let") {
-        e->node = Let{text(at(f, 1)), decodeExpr(at(f, 2)), decodeExpr(at(f, 3))};
+        e->node =
+            Let{text(at(f, 1)), decodeExpr(at(f, 2)), decodeExpr(at(f, 3)), decodeProven(at(f, 4))};
     } else if (kind == "seq") {
         e->node = Seq{decodeExprs(at(f, 1))};
     } else if (kind == "match") {
@@ -297,8 +315,13 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
         e->node =
             FieldGet{decodeExpr(at(f, 1)), static_cast<int>(at(f, 2)->asInt()), text(at(f, 3))};
     } else if (kind == "lambda") {
-        e->node =
-            Lambda{decodeStrings(at(f, 1)), decodeExpr(at(f, 2)), flag(at(f, 3)), flag(at(f, 4))};
+        std::vector<Proven> proven;
+        for (const auto& p : at(f, 5)->asList()) {
+            proven.push_back(decodeProven(p));
+        }
+        e->node = Lambda{
+            decodeStrings(at(f, 1)), decodeExpr(at(f, 2)), flag(at(f, 3)), flag(at(f, 4)),
+            std::move(proven)};
     } else if (kind == "return") {
         e->node = Return{decodeExpr(at(f, 1))};
     } else if (kind == "throw") {

@@ -123,6 +123,15 @@ inline auto isTypeTest(std::string_view erlang) -> bool {
 // values apart: a String is a binary, a Bool an atom that is a boolean.
 enum class ValueKind { Unknown, Integer, Float, Binary, Atom, Boolean, List, Map };
 
+// What the checker proved the value a name is bound to is: its kind, else the
+// record it is, its fields unknown (`recordSize` counts the tag). Nothing,
+// for a value of any other type.
+struct Proven {
+    ValueKind kind = ValueKind::Unknown;
+    std::string record;
+    int recordSize = 0;
+};
+
 // What the type test `erlang` (isTypeTest) answers for a value of `kind`:
 // none where that depends on the value (`is_boolean` of an atom).
 inline auto typeTestAnswer(std::string_view erlang, ValueKind kind) -> std::optional<bool> {
@@ -227,16 +236,10 @@ struct Call {
     // leads into library code: a fault from there that names no place is
     // given this one (kex_intrinsic_fun:locate). "" for none.
     std::string faultSite;
-    // The record the checker proved the first argument is (a receiver typed
-    // `Server<X>`): its tag and tuple size, so the `simplify` pass can decide
-    // the callee's receiver test. Empty when not proven. Never serialized:
-    // it lives while a module is lowered and simplified.
-    std::string receiverRecord;
-    int receiverSize = 0;
-    // What else the checker proved the receiver is (`n` of `"${n}"`, an
-    // Integer), for the same use: a type test on it in an inlined copy
-    // answers.
-    ValueKind receiverKind = ValueKind::Unknown;
+    // What the checker proved the first argument is: a receiver typed
+    // `Server<X>`, or `n` of `"${n}"`, an Integer. The `simplify` pass
+    // answers the receiver tests and type tests of an inlined copy with it.
+    Proven receiver;
 };
 
 // Apply a first-class function value (a Var holding a fun) to args.
@@ -254,6 +257,9 @@ struct Let {
     std::string name;
     ExprPtr value;
     ExprPtr body;
+    // What the checker proved `value` is, where the value itself does not
+    // show it (a block's parameter, once the block is written in place).
+    Proven proven;
 };
 
 // A sequence of effectful expressions; the value is the last one. Lowering
@@ -288,6 +294,8 @@ struct Pattern {
     // the checker decided (hir::Program::destructuresString). The elements
     // bind Chars, the tail the rest of the String.
     bool ofString = false;
+    // Var: what the checker proved the bound value is.
+    Proven proven;
 };
 
 struct MatchClause {
@@ -344,6 +352,9 @@ struct Lambda {
     // A block with no effect a fused loop could reorder (hir::Program::
     // pureBlock): the list passes may run it in another order.
     bool pure = false;
+    // What the checker proved each parameter is, in order; empty when it
+    // proved nothing.
+    std::vector<Proven> proven;
 };
 
 // ---- Control --------------------------------------------------------------

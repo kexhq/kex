@@ -34,6 +34,11 @@ auto sizeOf(const Expr& e) -> std::size_t {
     return n;
 }
 
+// What the checker proved a block's `i`th parameter is.
+auto provenParam(const Lambda& lambda, std::size_t i) -> Proven {
+    return i < lambda.proven.size() ? lambda.proven[i] : Proven{};
+}
+
 auto isVarNamed(const ExprPtr& e, const std::string& name) -> bool {
     const auto* v = e ? std::get_if<Var>(&e->node) : nullptr;
     return v && v->name == name;
@@ -876,7 +881,9 @@ private:
             auto body = cloneExpr(*lambda.body, rename);
             if (state) {
                 auto let = std::make_unique<Expr>();
-                let->node = Let{rename(lambda.params.back()), var(*state), std::move(body)};
+                let->node =
+                    Let{rename(lambda.params.back()), var(*state), std::move(body),
+                        provenParam(lambda, lambda.params.size() - 1)};
                 body = std::move(let);
             }
             if (site.blockArity == 0) {
@@ -886,7 +893,8 @@ private:
                 for (std::size_t i = site.blockArity; i-- > 0;) {
                     auto let = std::make_unique<Expr>();
                     let->node =
-                        Let{rename(lambda.params[i]), std::move(apply->args[i]), std::move(body)};
+                        Let{rename(lambda.params[i]), std::move(apply->args[i]), std::move(body),
+                            provenParam(lambda, i)};
                     body = std::move(let);
                 }
                 return body;
@@ -898,6 +906,7 @@ private:
                 auto p = std::make_unique<Pattern>();
                 p->kind = PatKind::Var;
                 p->name = rename(lambda.params[i]);
+                p->proven = provenParam(lambda, i);
                 pattern->args.push_back(std::move(p));
             }
             Match match;

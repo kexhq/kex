@@ -133,20 +133,27 @@ auto Lowering::noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> vo
     if (!call || call->args.empty()) {
         return;
     }
-    if (const auto kind = valueKindOf(*type); kind != ValueKind::Unknown) {
-        call->receiverKind = kind;
-        return;
+    call->receiver = provenOf(type);
+}
+
+auto Lowering::provenOf(const semantic::TypePtr& type) const -> Proven {
+    Proven proven;
+    if (!type || !trustsTypes) {
+        return proven;
     }
+    proven.kind = valueKindOf(*type);
     const auto* named = std::get_if<semantic::NamedType>(&type->kind);
-    if (!named) {
-        return;
+    if (proven.kind != ValueKind::Unknown || !named) {
+        return proven;
     }
+    // A record only where this module knows one layout of it.
     const auto record = records.find(named->name);
     if (record == records.end() || conflictingRecordLayouts.count(named->name)) {
-        return;
+        return proven;
     }
-    call->receiverRecord = named->name;
-    call->receiverSize = static_cast<int>(record->second.fields.size()) + 1;
+    proven.record = named->name;
+    proven.recordSize = static_cast<int>(record->second.fields.size()) + 1;
+    return proven;
 }
 
 // `f(x, ...)`, where the checker proved what `x` is: noted on the call as a
@@ -169,9 +176,7 @@ auto Lowering::noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> 
     if (!passed || passed->name != currentName(id->name)) {
         return;
     }
-    if (const auto type = hir->typeOf(*first)) {
-        call->receiverKind = valueKindOf(*type);
-    }
+    call->receiver = provenOf(hir->typeOf(*first));
 }
 
 // How a value of `type` is held, for the types a type test tells apart. A
