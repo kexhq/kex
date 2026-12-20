@@ -208,7 +208,7 @@ int main() {
             assertEqual(writtenTargetHead(Type::float64())->spelling, std::string("Float"));
             assertEqual(writtenTargetHead(Type::float32())->spelling, std::string("Float"));
         });
-        it("spells nominals as written except Block and Optional", []() {
+        it("spells nominals as written except Block, and Optional as built in", []() {
             const auto point = writtenTargetHead(Type::named("Point"));
             assertTrue(point.has_value());
             assertEqual(point->spelling, std::string("Point"));
@@ -217,16 +217,23 @@ int main() {
             assertTrue(dotted.has_value());
             assertTrue(dotted->nominal);
             assertFalse(writtenTargetHead(Type::named("Block")).has_value());
-            assertFalse(writtenTargetHead(Type::named("Optional")).has_value());
+            // `make Optional<X>` methods are `name/Optional`: built in, so not
+            // nominal (no declaration is looked for).
+            const auto optional = writtenTargetHead(Type::named("Optional"));
+            assertTrue(optional.has_value());
+            assertEqual(optional->spelling, std::string("Optional"));
+            assertFalse(optional->nominal);
         });
-        it("spells List and Map kinds, nothing else", []() {
+        it("spells List, Map and Optional kinds, nothing else", []() {
             assertEqual(
                 writtenTargetHead(Type::list(Type::integer()))->spelling, std::string("List"));
             assertFalse(writtenTargetHead(Type::list(Type::integer()))->nominal);
             assertEqual(
                 writtenTargetHead(Type::map(Type::string(), Type::integer()))->spelling,
                 std::string("Map"));
-            assertFalse(writtenTargetHead(Type::optional(Type::integer())).has_value());
+            assertEqual(
+                writtenTargetHead(Type::optional(Type::integer()))->spelling,
+                std::string("Optional"));
             assertFalse(writtenTargetHead(Type::tuple({})).has_value());
             assertFalse(writtenTargetHead(Type::func({}, Type::integer())).has_value());
             assertFalse(writtenTargetHead(Type::record({})).has_value());

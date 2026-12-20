@@ -55,6 +55,10 @@ stateStep(Block, Key) ->
 
 %% A `Type` VALUE names its target too: `x.to(Type.of(y))`. Its name is a
 %% binary, so it routes back through the atom-keyed clauses below.
+%% The common targets by their name, without making an atom of it first.
+convertTo(V, {'Type', <<"Integer">>, _Args, _Pure}) -> kex_intrinsic_number:to_integer(V);
+convertTo(V, {'Type', <<"Float">>, _Args, _Pure}) -> kex_intrinsic_number:to_float(V);
+convertTo(V, {'Type', <<"String">>, _Args, _Pure}) -> convertTo(V, 'String');
 convertTo(V, {'Type', Name, _Args, _Pure}) -> convertTo(V, binary_to_atom(Name, utf8));
 convertTo({'Binary', V}, 'String') ->
     case unicode:characters_to_binary(V, utf8, utf8) of

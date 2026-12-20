@@ -1,6 +1,8 @@
 #include "lower.hxx"
 #include "lower_internal.hxx"
 #include "lowering.hxx"
+#include "clone.hxx"
+#include "walk.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/well_known.hxx"
 #include "../common/type_def_utils.hxx"
@@ -12,6 +14,51 @@
 #include <unordered_set>
 
 namespace kex::ir {
+
+namespace {
+
+// How large a receiver's own clauses may be and still be kept under its
+// `name/Owner` when its method's owners are merged into one dispatcher.
+// Twice the `simplify` pass's bound for a copy (kMaxInlinedSize): that pass
+// measures what is left once the arguments are known, and an argument
+// dispatcher (`or/Optional`, 50) loses every clause but one.
+constexpr std::size_t kMaxOwnClausesSize = 80;
+
+auto nodeCount(const Expr& e) -> std::size_t {
+    std::size_t n = 1;
+    forEachChild(e, [&](const ExprPtr& c) {
+        if (c) {
+            n += nodeCount(*c);
+        }
+    });
+    return n;
+}
+
+auto ownedSmall(const FunDef& f) -> bool {
+    std::size_t size = 0;
+    for (const auto& c : f.clauses) {
+        size += c.body ? nodeCount(*c.body) : 0;
+        if (c.guard && *c.guard) {
+            size += nodeCount(**c.guard);
+        }
+    }
+    return !f.clauses.empty() && size <= kMaxOwnClausesSize;
+}
+
+auto cloneClause(const FunClause& c) -> FunClause {
+    FunClause out;
+    for (const auto& p : c.params) {
+        out.params.push_back(p ? clonePattern(*p) : nullptr);
+    }
+    if (c.guard && *c.guard) {
+        out.guard = cloneExpr(**c.guard);
+    }
+    out.body = c.body ? cloneExpr(*c.body) : nullptr;
+    out.routes = c.routes;
+    return out;
+}
+
+} // namespace
 
 using namespace kex::ir::detail;
 
@@ -1297,6 +1344,10 @@ auto lowerProgram(
     // The `name/Owner` argument dispatchers emitted below for named methods,
     // by name, owner and arity: the collision dispatcher may route to these.
     std::set<std::tuple<std::string, std::string, int>> namedArgumentDispatchers;
+    // Each one's clauses without the test on the receiver: what it keeps when
+    // the collision dispatcher takes a copy of its clauses, the receiver
+    // being of its owner wherever it is called.
+    std::map<std::pair<std::string, int>, std::vector<FunClause>> receiverTrusting;
     for (const auto* overloadEntry : overloadEntries) {
         const auto& key = overloadEntry->first;
         const auto& overloads = overloadEntry->second;
@@ -1351,6 +1402,8 @@ auto lowerProgram(
             namedArgumentDispatchers.emplace(name, owner, dispatchArity);
             auto def = L.makeArgumentDispatcher(
                 mangleReceiverImplementation(name, owner), dispatchArity, dispatched);
+            auto trusting = L.makeArgumentDispatcher(
+                mangleReceiverImplementation(name, owner), dispatchArity, dispatched, {}, true);
             // A conversion none of the owner's overloads takes continues to
             // the generic one, as a single per-type `to` does (see
             // lowerMakeGroup): `1500.gram.to(String, 0)` matched neither
@@ -1374,8 +1427,10 @@ auto lowerProgram(
                 auto body = std::make_unique<Expr>();
                 body->node = Call{"", "to$generic", dispatchArity, std::move(args), false};
                 fallback.body = std::move(body);
+                trusting.clauses.push_back(cloneClause(fallback));
                 def.clauses.push_back(std::move(fallback));
             }
+            receiverTrusting[{def.name, def.arity}] = std::move(trusting.clauses);
             mod.functions.push_back(std::move(def));
             // A name only this owner answers for has no collision dispatcher
             // to route the bare `name/arity` to `name/Owner`, yet a call from
@@ -1585,7 +1640,23 @@ auto lowerProgram(
                         ++i;
                         continue;
                     }
-                    if (f.name.rfind(prefix, 0) == 0 && f.arity == arity) {
+                    if (f.name.rfind(prefix, 0) == 0 && f.arity == arity && ownedSmall(f)) {
+                        // Small enough to inline: `or/Optional`, which picks
+                        // `or/Optional,X` or `or/Optional,Block<X>` by its
+                        // argument. It keeps its clauses, and the merged
+                        // function takes a copy: a call the checker sent to
+                        // `name/Owner` reaches them, and the `simplify` pass
+                        // can copy them in, where a forwarder took it back to
+                        // the whole dispatcher.
+                        routes.push_back(f.name);
+                        for (const auto& c : f.clauses) {
+                            merged.clauses.push_back(cloneClause(c));
+                        }
+                        if (auto trusting = receiverTrusting.find({f.name, f.arity});
+                            trusting != receiverTrusting.end()) {
+                            f.clauses = std::move(trusting->second);
+                        }
+                    } else if (f.name.rfind(prefix, 0) == 0 && f.arity == arity) {
                         routes.push_back(f.name);
                         for (auto& c : f.clauses) {
                             merged.clauses.push_back(std::move(c));

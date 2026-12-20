@@ -171,7 +171,19 @@ words(Cps) ->
 %% lines/1 — the fields between `\n`s, each without a trailing `\r`, and
 %% without the empty field after a final newline: one binary:split, where
 %% `lines` written in Kex took a removeSuffix per line and three more walks.
-lines(S) -> lines_of(binary:split(S, <<"\n">>, [global])).
+%% Text with no `\r` has no line to strip one from: only its last, empty
+%% line is dropped, without a look at every line's end.
+lines(S) ->
+    Parts = binary:split(S, <<"\n">>, [global]),
+    case binary:match(S, <<"\r">>) of
+        nomatch -> drop_last_empty(Parts);
+        _ -> lines_of(Parts)
+    end.
+
+drop_last_empty([<<>>]) -> [];
+drop_last_empty([Line]) -> [Line];
+drop_last_empty([Line | Rest]) -> [Line | drop_last_empty(Rest)];
+drop_last_empty([]) -> [].
 
 lines_of([Last]) ->
     case strip_cr(Last) of

@@ -951,11 +951,14 @@ struct Lowering {
     // The element half of typePatternTest, or null when every element passes.
     auto elementTypeTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr;
 
+    // `trustsReceiver`: no test on the first argument, for `name/Owner`,
+    // which only a value of that owner reaches.
     auto makeArgumentDispatcher(
         const std::string& name,
         int arity,
         const std::vector<std::pair<std::string, std::vector<std::string>>>& overloads,
-        const std::string& fallbackModule = {}) -> FunDef;
+        const std::string& fallbackModule = {},
+        bool trustsReceiver = false) -> FunDef;
 
     auto makeDispatcher(
         const std::string& name,

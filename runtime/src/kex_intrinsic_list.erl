@@ -159,18 +159,23 @@ join(L, Sep) ->
 %% list_at/2 — `list[i]`, `list.at(i)`, `list.get(i)`: the element wrapped in
 %% Just, or None when the index is out of range — the same shape Map.get's
 %% 2-arg form answers with.
-list_at(List, Idx) ->
-    case list_get(List, Idx, 'kex_missing') of
-        'kex_missing' -> 'None';
-        Element -> {'Just', Element}
-    end.
+%% One walk to the index: `length/1` first walked the whole list on every
+%% call, and `lists:nth/2` walked it again.
+list_at(List, Idx) when is_integer(Idx), Idx >= 0 -> at_walk(List, Idx);
+list_at(_List, _Idx) -> 'None'.
+
+at_walk([Element | _], 0) -> {'Just', Element};
+at_walk([_ | Rest], N) -> at_walk(Rest, N - 1);
+at_walk(_, _) -> 'None'.
 
 %% list_get/3 — `list.get(i, default)`, the total form: the raw element, or
 %% Default when the index is out of range.
-list_get(List, Idx, _Default) when is_integer(Idx), Idx >= 0, Idx < erlang:length(List) ->
-    lists:nth(Idx + 1, List);
-list_get(_List, _Idx, Default) ->
-    Default.
+list_get(List, Idx, Default) when is_integer(Idx), Idx >= 0 -> get_walk(List, Idx, Default);
+list_get(_List, _Idx, Default) -> Default.
+
+get_walk([Element | _], 0, _Default) -> Element;
+get_walk([_ | Rest], N, Default) -> get_walk(Rest, N - 1, Default);
+get_walk(_, _, Default) -> Default.
 
 %% list.indexOf(value) -> Just(index) | None (0-based). A number or measure is
 %% found by Kex `==`, as `uniq` keys it; anything else exactly. No

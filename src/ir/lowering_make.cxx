@@ -531,7 +531,8 @@ auto Lowering::makeArgumentDispatcher(
     const std::string& name,
     int arity,
     const std::vector<std::pair<std::string, std::vector<std::string>>>& overloads,
-    const std::string& fallbackModule) -> FunDef {
+    const std::string& fallbackModule,
+    bool trustsReceiver) -> FunDef {
     FunDef def;
     def.name = name;
     def.arity = arity;
@@ -551,7 +552,7 @@ auto Lowering::makeArgumentDispatcher(
             // An untyped position (`Any`) admits every value; guarding
             // on it would compare the value's tag with 'Any'.
             const auto& written = types[static_cast<size_t>(i)];
-            if (!discriminatingType(written)) {
+            if (!discriminatingType(written) || (trustsReceiver && i == 0)) {
                 continue;
             }
             auto next = typeGuard(written, var("_a" + std::to_string(i)));

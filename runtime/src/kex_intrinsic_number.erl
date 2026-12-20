@@ -219,7 +219,11 @@ toInteger(N)  -> erlang:trunc(N).
 to_integer({'Char', C}) -> {'Just', C};
 to_integer(X) when is_integer(X) -> {'Just', X};
 to_integer(X) when is_float(X) -> {'Just', erlang:trunc(X)};
-to_integer(X) when is_binary(X); is_list(X) ->
+to_integer(X) when is_binary(X) ->
+    try {'Just', binary_to_integer(X)}
+    catch error:badarg -> 'None'
+    end;
+to_integer(X) when is_list(X) ->
     case kex_intrinsic_integer:parse_in_base(X, 10) of
         {ok, Int} -> {'Just', Int};
         error -> 'None'
