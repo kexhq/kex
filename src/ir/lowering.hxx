@@ -615,6 +615,8 @@ struct Lowering {
     auto lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr;
     // Marks the call `lowered` ends in with the record the checker proved
     // `n`'s receiver is (Call::receiverRecord).
+    static auto valueKindOf(const semantic::Type& type) -> ValueKind;
+    auto noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> void;
     auto noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> void;
     // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
     // the BEAM (#856); null for any other call, or when it cannot fold.
