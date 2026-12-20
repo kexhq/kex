@@ -245,8 +245,72 @@ auto charCodepoint(const std::string& text) -> unsigned {
     return codepoints.empty() ? 0u : static_cast<unsigned>(codepoints.front());
 }
 
+// The pairs of a `maps:from_list` call whose keys are distinct literals, as a
+// map literal lowers: Core writes those as its own map, which erlc folds into
+// one literal when the values are constant too. Null for any other call.
+auto literalKeyedPairs(const Call& c) -> const MakeList* {
+    if (c.module != "maps" || c.name != "from_list" || c.args.size() != 1) {
+        return nullptr;
+    }
+    const auto* list = std::get_if<MakeList>(&c.args[0]->node);
+    if (!list || list->rest || list->elements.empty()) {
+        return nullptr;
+    }
+    std::set<std::pair<LitKind, std::string>> keys;
+    for (const auto& element : list->elements) {
+        const auto* pair = std::get_if<MakeTuple>(&element->node);
+        const auto* key = pair && pair->elements.size() == 2
+                              ? std::get_if<Lit>(&pair->elements[0]->node)
+                              : nullptr;
+        if (!key || !keys.insert({key->kind, key->text}).second) {
+            return nullptr;
+        }
+    }
+    return list;
+}
+
+// Does `e` do work beyond building data and arithmetic: a call, or a loop?
+auto doesWork(const Expr& e) -> bool {
+    const auto* call = std::get_if<Call>(&e.node);
+    if ((call && !literalKeyedPairs(*call)) || std::holds_alternative<CallIndirect>(e.node) ||
+        std::holds_alternative<LetRec>(e.node)) {
+        return true;
+    }
+    bool found = false;
+    forEachChild(e, [&](const ExprPtr& child) { found = found || doesWork(*child); });
+    return found;
+}
+
+// Does `e` leave or wait other than by answering a value: a `return`, a
+// failed `.try`, a catch around them, or a receive? Such a body is not wrapped
+// in another expression.
+auto leavesOrWaits(const Expr& e) -> bool {
+    if (std::holds_alternative<Return>(e.node) || std::holds_alternative<TryThrow>(e.node) ||
+        std::holds_alternative<TryCatch>(e.node) || std::holds_alternative<Receive>(e.node)) {
+        return true;
+    }
+    bool found = false;
+    forEachChild(e, [&](const ExprPtr& child) { found = found || leavesOrWaits(*child); });
+    return found;
+}
+
+// FNV-1a, as hex: the same text gives the same digest in every build.
+auto digest(const std::string& text) -> std::string {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const unsigned char c : text) {
+        hash = (hash ^ c) * 1099511628211ULL;
+    }
+    std::ostringstream out;
+    out << std::hex << hash;
+    return out.str();
+}
+
 struct Emitter {
     int wildCounter = 0;
+    // The module being emitted, and the function the BEAM runs when it loads
+    // it: a constant's cached value is filed under the module.
+    std::string m_moduleName;
+    std::string m_onLoad;
     bool m_returnThrows = false;
     // The Core variable holding the running function's return tag, when a
     // block inside it contains a `return`; empty otherwise.
@@ -886,7 +950,25 @@ struct Emitter {
         return "'undefined'";
     }
 
+    // A map literal, written as Core's own map (literalKeyedPairs).
+    auto emitLiteralKeyedMap(const Call& c) -> std::optional<std::string> {
+        const auto* list = literalKeyedPairs(c);
+        if (!list) {
+            return std::nullopt;
+        }
+        std::string pairs;
+        for (const auto& element : list->elements) {
+            const auto& pair = std::get<MakeTuple>(element->node);
+            pairs += (pairs.empty() ? "" : ", ") + emit(pair.elements[0]) + " => " +
+                     emit(pair.elements[1]);
+        }
+        return "~{" + pairs + "}~";
+    }
+
     auto emitCall(const Call& c) -> std::string {
+        if (auto map = emitLiteralKeyedMap(c)) {
+            return *map;
+        }
         std::string args;
         for (size_t i = 0; i < c.args.size(); i++) {
             if (i) {
@@ -1428,6 +1510,34 @@ struct Emitter {
             e->node);
     }
 
+    // A constant, a free function of no parameters, is pure: it answers the
+    // same value every time. One that does work to build it (calls, loops)
+    // builds it once, on first use, and keeps it in `persistent_term`, which
+    // answers it without a copy. A constant of data alone is a literal erlc
+    // makes, costing nothing, and is left as it is.
+    auto cachesValue(const FunDef& fn) const -> bool {
+        if (fn.arity != 0 || !fn.isFreeFunction || fn.clauses.size() != 1 ||
+            fn.name == names::kMainFunction || fn.name == m_onLoad || fn.name.starts_with("__")) {
+            return false;
+        }
+        const auto& body = *fn.clauses[0].body;
+        return doesWork(body) && !leavesOrWaits(body);
+    }
+
+    // `body`, built once: filed under this module, the constant and the
+    // body's digest, so a module reloaded with another body does not answer
+    // the old value. A second process building it first puts an equal
+    // value, which `persistent_term:put` leaves as it is.
+    auto cachedConstant(const FunDef& fn, const std::string& body) const -> std::string {
+        const auto key = "{'" + names::kConstantKey + "', '" + m_moduleName + "', '" + fn.name +
+                         "', '" + digest(body) + "'}";
+        return "case call 'persistent_term':'get'(" + key + ", '" + names::kConstantUnset +
+               "') of\n      <'" + names::kConstantUnset +
+               "'> when 'true' ->\n        let <_Built> =\n    " + body +
+               "\n        in do call 'persistent_term':'put'(" + key +
+               ", _Built) _Built\n      <_Kept> when 'true' -> _Kept\n    end";
+    }
+
     auto emitFunction(const FunDef& fn, std::vector<std::pair<std::string, int>>& exports)
         -> std::string {
         exports.push_back({fn.name, fn.arity});
@@ -1452,7 +1562,9 @@ struct Emitter {
                                                              : erlVar(cl0.params[i]->name);
             }
             head += ")";
-            out << "  fun " << head << " ->\n    " << emitClauseBody(cl0.body) << "\n";
+            const auto body = emitClauseBody(cl0.body);
+            out << "  fun " << head << " ->\n    "
+                << (cachesValue(fn) ? cachedConstant(fn, body) : body) << "\n";
             return out.str();
         }
 
@@ -1514,6 +1626,8 @@ struct Emitter {
 
 auto emitCore(const Module& mod) -> EmitResult {
     Emitter em;
+    em.m_moduleName = mod.name;
+    em.m_onLoad = mod.onLoad;
     for (const auto& fn : mod.functions) {
         for (const auto& clause : fn.clauses) {
             if (clause.guard) {
