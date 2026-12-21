@@ -7,6 +7,7 @@
 #include "../src/beam/term_builder.hxx"
 #include "../src/ast/convert.hxx"
 #include "../src/common/artifact_versions.hxx"
+#include "../src/common/prelude_loader.hxx"
 #include "../src/lexer/lexer.hxx"
 #include "../src/interpreter/value_builder.hxx"
 #include "../src/parser/parser.hxx"
@@ -649,6 +650,124 @@ int main() {
             test::assertTrue(rt->kind == KexiType::Optional);
             test::assertTrue(rt->typeArgs[0]->kind == KexiType::List);
             test::assertTrue(rt->typeArgs[0]->typeArgs[0]->kind == KexiType::Map);
+        });
+
+        // Where each function is declared, for tooling to read its
+        // documentation: a stdlib file by its path under the library root.
+        test::it("round-trips where functions are declared", []() {
+            KexiChunk chunk;
+            chunk.metadata.moduleAtom = "kex_declared";
+            KexiExport exp;
+            exp.name = "parse";
+            exp.beamArity = 1;
+            exp.paramTypes = {kexiPrimitive("String")};
+            exp.returnType = kexiPrimitive("Integer");
+            exp.declaration = {
+                .file = "parse.kex", .inStandardLibrary = true, .line = 12, .column = 5};
+            chunk.typeInterface.exports.push_back(std::move(exp));
+            KexiExport undeclared;
+            undeclared.name = "loose";
+            undeclared.returnType = kexiPrimitive("Integer");
+            chunk.typeInterface.exports.push_back(std::move(undeclared));
+            KexiReceiverFunction method;
+            method.name = "count";
+            method.beamFunction = "count";
+            method.beamArity = 1;
+            method.receiverType = kexiList(kexiNamed("a"));
+            method.returnType = kexiPrimitive("Integer");
+            method.declaration = {.file = "/work/app.kex", .line = 40, .column = 3};
+            chunk.typeInterface.receiverFunctions.push_back(std::move(method));
+            chunk.interfaceHash = computeInterfaceHash(chunk);
+
+            const auto decoded = deserializeKexi(serializeKexi(chunk));
+
+            const auto& declared = decoded.typeInterface.exports[0].declaration;
+            test::assertEqual(declared.file, std::string("parse.kex"));
+            test::assertTrue(declared.inStandardLibrary);
+            test::assertEqual(declared.line, 12);
+            test::assertEqual(declared.column, 5);
+            const auto& loose = decoded.typeInterface.exports[1].declaration;
+            test::assertEqual(loose.line, 0);
+            test::assertTrue(loose.file.empty());
+            const auto& receiver = decoded.typeInterface.receiverFunctions[0].declaration;
+            test::assertEqual(receiver.file, std::string("/work/app.kex"));
+            test::assertFalse(receiver.inStandardLibrary);
+            test::assertEqual(receiver.line, 40);
+            test::assertEqual(receiver.column, 3);
+        });
+
+        test::it("collects where each function and clause is declared", []() {
+            const std::string source = "let double(n: Integer) -> Integer = n * 2\n"
+                                       "make String do\n"
+                                       "  let shout -> String = this\n"
+                                       "end\n"
+                                       "# Implemented elsewhere: a signature line alone.\n"
+                                       "elsewhere : Integer -> Integer\n"
+                                       "trait Sized do\n"
+                                       "  size : This -> Integer\n"
+                                       "  let tiny?() -> Bool = this.size < 2\n"
+                                       "end\n"
+                                       "record Box do\n"
+                                       "  n: Integer\n"
+                                       "end\n"
+                                       "make Box, implement: Sized do\n"
+                                       "  let size -> Integer = this.n\n"
+                                       "end\n";
+            const auto collected = [&](const std::string& path) {
+                kex::Lexer lexer(source, path);
+                kex::Parser parser(lexer.tokenizeAll(), path);
+                auto program = parser.parseProgram();
+                CollectOptions options;
+                options.moduleAtom = "kex_declared";
+                return collectMetadata(program, options);
+            };
+            // A program's own file is kept as it is.
+            const auto own = collected("/work/app.kex");
+            const auto exported = [&](const std::string& name) {
+                for (const auto& exp : own.typeInterface.exports) {
+                    if (exp.name == name) {
+                        return exp.declaration;
+                    }
+                }
+                test::assertTrue(false, "no export " + name);
+                return KexiDeclaration{};
+            };
+            // Every receiver function of this name and receiver type.
+            const auto onReceiver = [&](const std::string& name, const std::string& receiver) {
+                std::vector<KexiDeclaration> found;
+                for (const auto& fn : own.typeInterface.receiverFunctions) {
+                    if (fn.name == name && fn.receiverType && fn.receiverType->name == receiver) {
+                        found.push_back(fn.declaration);
+                    }
+                }
+                return found;
+            };
+            const auto doubled = exported("double");
+            test::assertEqual(doubled.file, std::string("/work/app.kex"));
+            test::assertFalse(doubled.inStandardLibrary);
+            test::assertEqual(doubled.line, 1);
+            const auto shout = onReceiver("shout", "String");
+            test::assertEqual(shout.size(), size_t(1));
+            test::assertEqual(shout[0].line, 3);
+            // A signature line alone is declared where it is written.
+            test::assertEqual(exported("elsewhere").line, 6);
+            // A trait's default and its requirement are declared in the
+            // trait; the copies its implementors receive at load carry it.
+            const auto tiny = onReceiver("tiny?", "_");
+            test::assertEqual(tiny.size(), size_t(1));
+            test::assertEqual(tiny[0].line, 9);
+            const auto required = onReceiver("size", "_");
+            test::assertEqual(required.size(), size_t(1));
+            test::assertEqual(required[0].line, 8);
+            // A standard-library file is stored under the library root, so an
+            // installed toolchain finds it in its own copy.
+            const auto root = kex::standardLibraryRoot();
+            test::assertTrue(root.has_value(), "no standard library root");
+            const auto stdlib = collected((*root / "declared.kex").string());
+            const auto& inLibrary = stdlib.typeInterface.exports.front().declaration;
+            test::assertEqual(inLibrary.file, std::string("declared.kex"));
+            test::assertTrue(inLibrary.inStandardLibrary);
+            test::assertEqual(inLibrary.line, 1);
         });
 
         test::it("round-trips intersections and open records", []() {

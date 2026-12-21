@@ -936,6 +936,15 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     target_link_libraries(lsp_test PRIVATE kex_lib lsp)
     target_include_directories(lsp_test PRIVATE tests)
     add_test(NAME lsp_test COMMAND lsp_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    # Against the compiled standard library, as the editor runs: its interface
+    # is the one hover and completion read. From source, a call's overload
+    # documented itself by a key the compiled one never produces, so the
+    # hover tests passed while the editor showed Bits.count's prose for a list.
+    if(TARGET kex_prelude_beam)
+        add_dependencies(lsp_test kex_prelude_beam)
+        set_tests_properties(lsp_test PROPERTIES
+            ENVIRONMENT "KEX_RUNTIME_DIR=${KEX_RUNTIME_BEAM_DIR}")
+    endif()
 
     # A search over the corpus, not a test: `make fuzz-lsp`.
     add_executable(lsp_sweep tests/lsp_sweep.cxx)

@@ -162,7 +162,9 @@ auto signaturesEqual(const Signature& a, const Signature& b) -> bool {
     return a.name == b.name && typeVecEqual(a.params, b.params) &&
            typesExactlyEqual(a.result, b.result) && a.isFoul == b.isFoul &&
            a.requiredParams == b.requiredParams && a.paramNames == b.paramNames &&
-           a.makeModule == b.makeModule && a.declaringModule == b.declaringModule;
+           a.makeModule == b.makeModule && a.declaringModule == b.declaringModule &&
+           a.declaredAt.file == b.declaredAt.file && a.declaredAt.line == b.declaredAt.line &&
+           a.declaredAt.column == b.declaredAt.column;
 }
 
 auto functionsEqual(const ImportedFunction& a, const ImportedFunction& b) -> bool {
@@ -427,6 +429,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     sig.paramNames = {"input", "radix"};
     sig.makeModule = "Maker";
     sig.declaringModule = "Decl";
+    sig.declaredAt = {"/stdlib/parsing.kex", 42, 5};
 
     ImportedFunction fn;
     fn.sourceName = "parse";

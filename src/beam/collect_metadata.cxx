@@ -531,12 +531,7 @@ auto trailingDefaults(const std::vector<kex::ast::Param>& params, size_t skip) -
 
 // Where `fd`'s clause `clause` is declared (KexiDeclaration): a standard
 // library file relative to the library's root.
-auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclaration {
-    const auto& at =
-        clause > 0 && clause < fd.clauses.size() && fd.clauses[clause].location.line > 0
-            ? fd.clauses[clause].location
-        : fd.nameLocation.line > 0 ? fd.nameLocation
-                                   : fd.location;
+auto declarationAt(const kex::SourceLocation& at) -> KexiDeclaration {
     KexiDeclaration declaration{.file = std::string(at.file), .line = at.line, .column = at.column};
     if (declaration.file.empty()) {
         return declaration;
@@ -554,6 +549,14 @@ auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclar
         }
     }
     return declaration;
+}
+
+auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclaration {
+    return declarationAt(
+        clause > 0 && clause < fd.clauses.size() && fd.clauses[clause].location.line > 0
+            ? fd.clauses[clause].location
+        : fd.nameLocation.line > 0 ? fd.nameLocation
+                                   : fd.location);
 }
 
 // A function folded from several typed declarations exports one entry per
@@ -1216,10 +1219,13 @@ void collectFromMakeDef(
     // the `make` target's (`map :> (A -> B) -> [B]` on `make [A]`), which the
     // checker resolves per contract.
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
+    // Where each of them is written, entry for entry.
+    std::unordered_map<std::string, std::vector<KexiDeclaration>> standaloneAt;
     for (const auto& item : md.body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann && (*ann)->type) {
             standaloneSigs[(*ann)->name].push_back(convertTypeExpr((*ann)->type));
+            standaloneAt[(*ann)->name].push_back(declarationAt((*ann)->location));
         }
     }
 
@@ -1307,9 +1313,10 @@ void collectFromMakeDef(
     // dispatch (e.g. `to` → `kex_io:to_string_optional`).
     for (const auto& [name, sigs] : standaloneSigs) {
         if (!seenImpls.count(name)) {
-            for (const auto& sigType : sigs) {
+            for (size_t i = 0; i < sigs.size(); ++i) {
                 iface.receiverFunctions.push_back(
-                    receiverFunctionFromSig(name, receiverType, sigType));
+                    receiverFunctionFromSig(name, receiverType, sigs[i]));
+                iface.receiverFunctions.back().declaration = standaloneAt.at(name)[i];
             }
         }
     }
@@ -1383,6 +1390,8 @@ void collectFromMakeDef(
                     substituteNamed(written, ownLetters(written, targetLetters)), filled);
                 iface.receiverFunctions.push_back(
                     receiverFunctionFromSig((*fd)->name, receiverType, sig));
+                iface.receiverFunctions.back().declaration =
+                    declarationOf(**fd, static_cast<size_t>(clause - (*fd)->clauses.data()));
             }
         }
     }
@@ -1427,10 +1436,13 @@ void collectFromTraitDef(
     // named `T` took it over.
     auto receiverType = kexiConstrained(kex::names::kWildcard, identity);
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
+    // Where each of them is written, entry for entry.
+    std::unordered_map<std::string, std::vector<KexiDeclaration>> standaloneAt;
     for (const auto& item : trait.body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann && (*ann)->type) {
             standaloneSigs[(*ann)->name].push_back(convertTypeExpr((*ann)->type));
+            standaloneAt[(*ann)->name].push_back(declarationAt((*ann)->location));
         }
     }
 
@@ -1465,9 +1477,10 @@ void collectFromTraitDef(
     // trait) as type-only functions — no functionOwnership entry.
     for (const auto& [name, sigs] : standaloneSigs) {
         if (!seenImpls.count(name)) {
-            for (const auto& sigType : sigs) {
+            for (size_t i = 0; i < sigs.size(); ++i) {
                 iface.receiverFunctions.push_back(
-                    receiverFunctionFromSig(name, receiverType, sigType));
+                    receiverFunctionFromSig(name, receiverType, sigs[i]));
+                iface.receiverFunctions.back().declaration = standaloneAt.at(name)[i];
             }
         }
     }
@@ -1679,10 +1692,13 @@ void collectFromModuleBody(
     const kex::semantic::Analyzer* analysis,
     const std::string& modulePath = std::string{}) {
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
+    // Where each of them is written, entry for entry.
+    std::unordered_map<std::string, std::vector<KexiDeclaration>> standaloneAt;
     for (const auto& item : body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann && (*ann)->type) {
             standaloneSigs[(*ann)->name].push_back(contractType(**ann, analysis));
+            standaloneAt[(*ann)->name].push_back(declarationAt((*ann)->location));
         }
     }
     // What the module's own types answer as receivers. A free function of
@@ -1818,8 +1834,9 @@ void collectFromModuleBody(
     }
     for (const auto& [name, sigs] : standaloneSigs) {
         if (!seenImpls.count(name)) {
-            for (const auto& sigType : sigs) {
-                iface.exports.push_back(exportFromSig(name, sigType));
+            for (size_t i = 0; i < sigs.size(); ++i) {
+                iface.exports.push_back(exportFromSig(name, sigs[i]));
+                iface.exports.back().declaration = standaloneAt.at(name)[i];
                 meta.publicExports.push_back(name);
             }
         }
@@ -1832,10 +1849,13 @@ void collectFromTopLevel(
     KexiStructuralMetadata& meta,
     const kex::semantic::Analyzer* analysis) {
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
+    // Where each of them is written, entry for entry.
+    std::unordered_map<std::string, std::vector<KexiDeclaration>> standaloneAt;
     for (const auto& item : program.items) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann && (*ann)->type) {
             standaloneSigs[(*ann)->name].push_back(contractType(**ann, analysis));
+            standaloneAt[(*ann)->name].push_back(declarationAt((*ann)->location));
         }
     }
 
@@ -1933,8 +1953,9 @@ void collectFromTopLevel(
     // each produce a separate export.
     for (const auto& [name, sigs] : standaloneSigs) {
         if (!seenImpls.count(name)) {
-            for (const auto& sigType : sigs) {
-                iface.exports.push_back(exportFromSig(name, sigType));
+            for (size_t i = 0; i < sigs.size(); ++i) {
+                iface.exports.push_back(exportFromSig(name, sigs[i]));
+                iface.exports.back().declaration = standaloneAt.at(name)[i];
                 meta.publicExports.push_back(name);
             }
         }
@@ -1954,10 +1975,13 @@ void collectFlattenedModuleBody(
     }
 
     std::unordered_map<std::string, std::vector<KexiTypePtr>> standaloneSigs;
+    // Where each of them is written, entry for entry.
+    std::unordered_map<std::string, std::vector<KexiDeclaration>> standaloneAt;
     for (const auto& item : body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann && (*ann)->type) {
             standaloneSigs[(*ann)->name].push_back(contractType(**ann, analysis));
+            standaloneAt[(*ann)->name].push_back(declarationAt((*ann)->location));
         }
     }
 
@@ -2012,8 +2036,9 @@ void collectFlattenedModuleBody(
     // Pure signatures at module scope (e.g. Math constant decls).
     for (const auto& [name, sigs] : standaloneSigs) {
         if (!seenImpls.count(name)) {
-            for (const auto& sigType : sigs) {
-                auto exp = exportFromSig(name, sigType);
+            for (size_t i = 0; i < sigs.size(); ++i) {
+                auto exp = exportFromSig(name, sigs[i]);
+                exp.declaration = standaloneAt.at(name)[i];
                 exp.name = modulePath + "." + name;
                 exp.beamFunction = emittedPrefix + "__" + name;
                 iface.exports.push_back(std::move(exp));
