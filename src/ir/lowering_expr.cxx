@@ -350,8 +350,14 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     const bool isAnd = n.op == TokenType::AmpAmp;
                     const std::string sym = isAnd ? "&&" : "||";
                     if (!dispatches || !overloadedOps.count(sym)) {
-                        return isAnd ? matchBool(lower(n.left), lower(n.right), litBool(false))
-                                     : matchBool(lower(n.left), litBool(true), lower(n.right));
+                        // The left first: an assignment in it switches the
+                        // variable the right reads. As two arguments of one
+                        // call, the order was the C++ compiler's, and GCC
+                        // lowered the right first.
+                        auto left = lower(n.left);
+                        auto right = lower(n.right);
+                        return isAnd ? matchBool(std::move(left), std::move(right), litBool(false))
+                                     : matchBool(std::move(left), litBool(true), std::move(right));
                     }
                     std::vector<Binding> binds;
                     auto l = atomize(n.left, binds);

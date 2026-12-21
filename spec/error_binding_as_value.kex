@@ -1,0 +1,11 @@
+# kex: check-only
+# A `let` or `var` binds a name for the statements after it and has no value,
+# so one where a value is used is refused: an argument, the value of another
+# binding, a branch of `then ... else`. The check passed it and BEAM lowering
+# then had no form for it ("unimplemented expr node LetExpr", found by
+# `make fuzz-garbage`, where a `#` turned a call's rest into a comment).
+main do
+  IO.printLine(let shown = 1)
+  let outer = (var inner = 2)
+  let picked = true then let one = 1 else 2
+end

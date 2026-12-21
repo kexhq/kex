@@ -14,6 +14,8 @@ KEX_DIAGNOSTIC(TryingRescueMismatch, "KEXET-0410", "`trying` body returns {body}
 KEX_DIAGNOSTIC(AssignToImmutable, "KEXET-0411", "cannot assign to immutable binding: {name}")
 KEX_DIAGNOSTIC(NestedFieldAssignment, "KEXET-0412", "nested record-field assignment is not supported yet")
 KEX_DIAGNOSTIC(FieldAssignmentNeedsRecord, "KEXET-0413", "field assignment requires a record binding")
+KEX_DIAGNOSTIC(BindingAsValue, "KEXET-0585", "`{keyword}` binds a name for the statements after it, and has no value to use here. Bind it in a statement of its own, then use `{name}`")
+KEX_DIAGNOSTIC(ConditionalAssignment, "KEXET-0584", "this assigns `{name}` {where}, which may not run, so whether `{name}` changes would depend on what runs before it. Assign in a statement of its own, or use `if` for one that depends on a condition")
 KEX_DIAGNOSTIC(RecordHasNoField, "KEXET-0414", "record `{record}` has no field `{field}`")
 KEX_DIAGNOSTIC(OperatorNotDefined, "KEXET-0415", "`{operator}` is not defined for {left} and {right}")
 KEX_DIAGNOSTIC(OperatorNotDefinedDeclareInMake, "KEXET-0416", "`{operator}` is not defined for {left} and {right}; declare it in a `make {left}` block")
