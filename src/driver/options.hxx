@@ -84,6 +84,8 @@ struct Options {
     std::vector<std::string> usingModules;
     // `--init`: a file whose lines boot the REPL before its first prompt.
     std::string initFile;
+    // `--beam-dir`: directories of compiled modules the BEAM REPL starts on.
+    std::vector<std::string> beamDirs;
     // Any of the three was given: their lines are queued in g_replScript.
     bool replEval = false;
     bool compileRun = false;

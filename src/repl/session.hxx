@@ -4,8 +4,12 @@
 // (the tree-walker). Each reads inputs until EOF or `/quit`.
 
 #include <string>
+#include <vector>
 
-auto runBeamRepl(bool skipPrelude, bool inspect = true) -> int;
+// `beamDirs`: directories of compiled modules (`--beam-dir`) the session
+// starts on.
+auto runBeamRepl(
+    bool skipPrelude, bool inspect = true, const std::vector<std::string>& beamDirs = {}) -> int;
 auto runWalkerRepl(bool skipPrelude, bool inspect = true) -> int;
 
 // A line `--init`, `--eval` or `--using` queues, read by the REPL before the

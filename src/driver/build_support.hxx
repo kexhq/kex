@@ -15,12 +15,17 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
+
+namespace kex::beam {
+class KexiRegistry;
+}
 
 // The prelude's interfaces, from the prebuilt runtime.
 auto preludeSemanticInterfaces() -> const kex::semantic::ImportedInterfaces&;
@@ -30,6 +35,20 @@ auto loadPreludeRecordLayouts() -> std::vector<kex::ir::ExternalRecordLayout>;
 auto loadPreludeVariantTags() -> std::vector<kex::ir::ExternalVariantTag>;
 auto preludeRecordLayouts() -> const std::vector<kex::ir::ExternalRecordLayout>&;
 auto preludeVariantTags() -> const std::vector<kex::ir::ExternalVariantTag>&;
+// Where each type's `make` functions are among the units `registry` has, for
+// the runtime's dispatch on a value: its declaring module may have none, and
+// another unit may. A `make` over a union (`make TypeRef | PatternRef`) owns
+// each member.
+auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
+    -> std::map<std::string, std::string>;
+// Adds the record layouts and variant tags of the units `registry` has, so a
+// program constructs and matches their types: `methodOwners` is
+// `unitMethodOwners` of the same registry.
+auto addUnitLayouts(
+    const kex::beam::KexiRegistry& registry,
+    const std::map<std::string, std::string>& methodOwners,
+    std::vector<kex::ir::ExternalRecordLayout>& layouts,
+    std::vector<kex::ir::ExternalVariantTag>& variants) -> void;
 // The prelude's functions a caller may copy with its block in place
 // (ir/passes/specialize), read from the prebuilt runtime when first needed.
 auto useStandardLibrarySpecializations() -> void;

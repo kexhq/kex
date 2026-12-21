@@ -681,6 +681,60 @@ describe("Tey.Manifest.read — commands") do
     end
   end
 
+  it("refuses a command named console, which Tey runs itself") do
+    let outcome: ManifestPackage or! String = Tey.Manifest.read(`
+      package "app" do
+        command("console", run: "sh bin/console")
+      end
+    `)
+    match outcome do
+      Error(message) => assert(message.contains?("built-in"), "unexpected error: ${message}")
+      Ok(_) => assert(false, "unexpectedly accepted a command shadowing `tey console`")
+    end
+  end
+
+  it("reads the file tey console starts from") do
+    let package = Tey.Manifest.read(`
+      package "app" do
+        console(init: "config/console.init")
+      end
+    `).try
+    assert(package.consoleInit == "config/console.init")
+  end
+
+  it("has no console file when the manifest declares none") do
+    let package = Tey.Manifest.read(`
+      package "app" do
+        version("0.1.0")
+      end
+    `).try
+    assert(package.consoleInit == "")
+  end
+
+  it("refuses a console that names no file") do
+    let outcome: ManifestPackage or! String = Tey.Manifest.read(`
+      package "app" do
+        console(init: "")
+      end
+    `)
+    match outcome do
+      Error(message) => assert(message.contains?("init:"), "unexpected error: ${message}")
+      Ok(_) => assert(false, "unexpectedly accepted a console with no file")
+    end
+  end
+
+  it("refuses an unknown name on console") do
+    let outcome: ManifestPackage or! String = Tey.Manifest.read(`
+      package "app" do
+        console(init: "config/console.init", run: "sh bin/console")
+      end
+    `)
+    match outcome do
+      Error(message) => assert(message.contains?("run"), "unexpected error: ${message}")
+      Ok(_) => assert(false, "unexpectedly accepted console(run:)")
+    end
+  end
+
   it("takes a colon-namespaced name") do
     # `:` is the separator every other package manager already taught people,
     # and it survives a shell without quoting.
