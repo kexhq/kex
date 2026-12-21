@@ -2818,8 +2818,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // on `t = Type.of(point)`: `Point.origin`, `Komplex.of(10, 22)`
                 // (`type Komplex = (Number, Number)`). Through the name, the
                 // call went to a `Point` value, or to the first argument as a
-                // `Komplex`, and no such function was found.
-                if (isNamespaceCall && !isLocalNamespace &&
+                // `Komplex`, and no such function was found. A name the scope
+                // resolves to a module (`Table` under `using Shelf.Table, as:
+                // Table`) names that module, whatever type shares its spelling.
+                if (isNamespaceCall && !isLocalNamespace && !isImportedNamespace &&
                     std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) &&
                     !namesModule(std::get<ast::UpperIdentifier>(node.receiver->kind).name) &&
                     !kex::startsUppercase(node.method) && [&] {
