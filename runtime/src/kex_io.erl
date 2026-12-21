@@ -7,7 +7,7 @@
            mock_stop/0, value_type_name/1, call_field_or_fail/4,
            register_method_owners/1, dispatch_method/3, dispatch_method/4,
            method_owner/1, register_entries/2, entries/1, lookup/2,
-           register_module/1]).
+           register_module/1, generation/0]).
 
 %% The registry: what the compiler knows about a program's types, which the
 %% runtime needs to display a value, dispatch on its type and answer
@@ -17,6 +17,12 @@
 %% What a key no loaded module has is kept as, in place of its entry.
 -define(ABSENT, kex_registry_absent).
 
+%% The registry's counters: the loaded modules the last ask saw, and how
+%% many times entries were stored (generation/0).
+-define(LOADED, 1).
+-define(GENERATION, 2).
+-define(COUNTERS, 2).
+
 %% register_entries/2 — stores each of Entries as its own persistent term,
 %% {Table, Key}. A table held as one term was put again on every module load,
 %% and replacing a persistent term makes the VM check every process for the
@@ -24,7 +30,8 @@
 %% that heap. A new key costs nothing global, and putting a value equal to
 %% the stored one changes nothing.
 register_entries(Table, Entries) ->
-    maps:foreach(fun(Key, Value) -> persistent_term:put({Table, Key}, Value) end, Entries).
+    maps:foreach(fun(Key, Value) -> persistent_term:put({Table, Key}, Value) end, Entries),
+    changed().
 
 %% entries/1 — every entry registered in Table, for the rare lookup that is
 %% not by key.
@@ -81,8 +88,8 @@ register_table(Table, Entries) ->
 
 fill_entry(Table, Key, Value) ->
     case persistent_term:get({Table, Key}, undefined) of
-        undefined -> persistent_term:put({Table, Key}, Value);
-        ?ABSENT -> persistent_term:put({Table, Key}, Value);
+        undefined -> persistent_term:put({Table, Key}, Value), changed();
+        ?ABSENT -> persistent_term:put({Table, Key}, Value), changed();
         _ -> ok
     end.
 
@@ -93,18 +100,28 @@ ask_loaded() ->
     Seen = asked_count(),
     Loaded = erlang:loaded(),
     Count = length(Loaded),
-    case atomics:get(Seen, 1) of
+    case atomics:get(Seen, ?LOADED) of
         Count -> ok;
         _ ->
             [register_module(M) || M <- Loaded,
                                    not persistent_term:get({kex_registry_asked, M}, false)],
-            atomics:put(Seen, 1, Count)
+            atomics:put(Seen, ?LOADED, Count)
     end.
+
+%% generation/0 — how many times entries were stored. An answer worked out
+%% from the entries holds while this stays the same. It does not ask the
+%% modules loaded since: listing them costs as much as the answer saves. A
+%% module loaded later is asked on the next miss, as lookup/2's marks are.
+generation() ->
+    atomics:get(asked_count(), ?GENERATION).
+
+changed() ->
+    atomics:add(asked_count(), ?GENERATION, 1).
 
 asked_count() ->
     case persistent_term:get(kex_registry_asked_count, undefined) of
         undefined ->
-            Seen = atomics:new(1, []),
+            Seen = atomics:new(?COUNTERS, []),
             persistent_term:put(kex_registry_asked_count, Seen),
             Seen;
         Seen -> Seen
