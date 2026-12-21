@@ -14,6 +14,9 @@
 %% `Type.fields`. Each module that has entries answers them from
 %% `__kex_registry/0`; nothing is registered until a lookup misses.
 
+%% What a key no loaded module has is kept as, in place of its entry.
+-define(ABSENT, kex_registry_absent).
+
 %% register_entries/2 — stores each of Entries as its own persistent term,
 %% {Table, Key}. A table held as one term was put again on every module load,
 %% and replacing a persistent term makes the VM check every process for the
@@ -27,15 +30,31 @@ register_entries(Table, Entries) ->
 %% not by key.
 entries(Table) ->
     ask_loaded(),
-    [{Key, Value} || {{T, Key}, Value} <- persistent_term:get(), T =:= Table].
+    [{Key, Value} || {{T, Key}, Value} <- persistent_term:get(), T =:= Table,
+                     Value =/= ?ABSENT].
 
 %% lookup/2 — Key's entry in Table, or `undefined`. A miss first asks the
-%% modules loaded since the last miss for their entries.
+%% modules loaded since the last miss for their entries; one that still
+%% misses is kept as ?ABSENT, so asking again is one read. Many lookups miss
+%% by design (a record asked for as a variant first, a plain tuple's tag),
+%% and each rescanned every loaded module: json-roundtrip, which shows a
+%% record per item, ran 2.6 times slower.
+%%
+%% A module that declares the key later puts its entry over the mark. One
+%% loaded after the mark is asked only on another key's miss, so a value
+%% built outside any Kex module whose tag a later module declares keeps
+%% reading as undeclared until then.
 lookup(Table, Key) ->
     case persistent_term:get({Table, Key}, undefined) of
+        ?ABSENT -> undefined;
         undefined ->
             ask_loaded(),
-            persistent_term:get({Table, Key}, undefined);
+            case persistent_term:get({Table, Key}, undefined) of
+                undefined ->
+                    persistent_term:put({Table, Key}, ?ABSENT),
+                    undefined;
+                Found -> Found
+            end;
         Found -> Found
     end.
 
@@ -63,6 +82,7 @@ register_table(Table, Entries) ->
 fill_entry(Table, Key, Value) ->
     case persistent_term:get({Table, Key}, undefined) of
         undefined -> persistent_term:put({Table, Key}, Value);
+        ?ABSENT -> persistent_term:put({Table, Key}, Value);
         _ -> ok
     end.
 
