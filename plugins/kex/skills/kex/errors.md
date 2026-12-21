@@ -33,7 +33,8 @@ foul report(settings: Map<String, String>) -> Void do
 end
 
 # `rescue |error|` catches whatever `.try` let go of. It shares the
-# function's `end`.
+# function's `end`, and reads the parameters, never the body's locals:
+# the failure can come before they are bound (`trying` after them can).
 foul firstLine(path: String) -> String do
   using FS
   let text = FS.File.read(path).try

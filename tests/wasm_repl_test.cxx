@@ -8,8 +8,7 @@ extern "C" {
 auto kex_repl_create() -> KexReplSession*;
 auto kex_repl_destroy(KexReplSession* session) -> void;
 auto kex_repl_set_inspect(KexReplSession* session, int inspect) -> void;
-auto kex_repl_eval(KexReplSession* session, const char* source) -> void;
-auto kex_repl_last_result(KexReplSession* session) -> const char*;
+auto kex_repl_eval(KexReplSession* session, const char* source) -> const char*;
 auto kex_repl_complete(KexReplSession* session, const char* line, int start, const char* text)
     -> const char*;
 }
@@ -19,8 +18,7 @@ using namespace test;
 namespace {
 
 auto eval(KexReplSession* session, const std::string& source) -> std::string {
-    kex_repl_eval(session, source.c_str());
-    return kex_repl_last_result(session);
+    return kex_repl_eval(session, source.c_str());
 }
 
 auto importsUnitsSi(KexReplSession* session) -> void {

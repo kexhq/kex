@@ -1,0 +1,74 @@
+# The plugin SDK (`tey/sdk/tey_plugin.kex`) is compiled by plugins, never by
+# Tey itself, so these run a plugin against it: the invocation and Tey's
+# answers on stdin, its requests read back from stdout.
+
+# Runs `source` as a plugin entrypoint against the SDK in `sdk`, with `input`
+# as its stdin, one line per element.
+foul ran(compiler: String, sdk: String, plugin: String, source: String,
+         input: [String]) -> RunResult or! String do
+  FS.File.write(plugin, source).mapError { |error| error.message }.try
+  return System.run("sh", ["-c",
+    "sdk=$1 plugin=$2; shift 2; printf '%s\\n' \"$@\" | exec \"$0\" --run --no-colors --source-root \"$sdk\" \"$plugin\"",
+    compiler, sdk, plugin, ...input])
+end
+
+describe("TeyPlugin, the plugin SDK") do
+  let root = "/tmp/tey_plugin_sdk_spec_${DateTime.epochNanos()}"
+  let checkout = FS.Directory.current
+  let compiler = FS.Path.join(checkout, "build/kex")
+  let sdk = FS.Path.join(checkout, "tey/sdk")
+  let plugin = "${root}/plugin.kex"
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create(root)
+  end
+
+  after { FS.Directory.deleteAll(root) }
+
+  it("type-checks") do
+    let result = System.run(compiler, ["-C", FS.Path.join(sdk, "tey_plugin.kex")]).try
+    assert(result.exitCode == 0, "${result.stdout}${result.stderr}")
+  end
+
+  it("reads the invocation's options and asks Tey to print") do
+    let result = ran(compiler, sdk, plugin, `
+      main do
+        let invocation = TeyPlugin.invocation()
+        let name = TeyPlugin.option(invocation, "name")
+        let count = TeyPlugin.option(invocation, "count")
+        let missing = TeyPlugin.option(invocation, "missing")
+        TeyPlugin.print("hello ${name} ${count}|${missing}|")
+      end
+    `, [
+      "{\"context\": {\"workspaceRoot\": \"/work\", \"options\": {\"name\": \"Ada\", \"count\": 3}}}",
+      "{\"ok\": true}"
+    ]).try
+    assert(result.exitCode == 0, "${result.stdout}${result.stderr}")
+    assert(result.stdout.trim == "{\"op\":\"print\",\"text\":\"hello Ada 3||\"}", result.stdout)
+  end
+
+  it("reads Tey's answer to a request, and its refusal") do
+    let result = ran(compiler, sdk, plugin, `
+      main do
+        let _invocation = TeyPlugin.invocation()
+        match TeyPlugin.run("git", ["status"]) do
+          Ok(status) => IO.printLine("ran ${status.exitCode} ${status.stdout}")
+          Error(reason) => IO.printLine("not run: ${reason}")
+        end
+        match TeyPlugin.write("notes.txt", "hi") do
+          Ok(_) => IO.printLine("written")
+          Error(reason) => IO.printLine("refused: ${reason}")
+        end
+      end
+    `, [
+      "{\"context\": {}}",
+      "{\"ok\": true, \"exitCode\": 3, \"stdout\": \"clean\", \"stderr\": \"\"}",
+      "{\"ok\": false, \"error\": \"FS.Write.workspace is not granted\"}"
+    ]).try
+    assert(result.exitCode == 0, "${result.stdout}${result.stderr}")
+    let lines = result.stdout.trim.lines
+    assert(lines.contains?("ran 3 clean"), result.stdout)
+    assert(lines.contains?("refused: FS.Write.workspace is not granted"), result.stdout)
+  end
+end

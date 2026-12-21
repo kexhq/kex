@@ -54,6 +54,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"feed.of_stream", "runtime helper: a Feed over a stream"},
     {"fun.applyFlexible", "compiled code's call of a function value of unknown arity"},
     {"fun.applyPredicate", "compiled code's call of a predicate block"},
+    {"fun.internalError", "the BEAM runners' report of a raw BEAM fault"},
     {"fun.items", "Enumerable.each's compiled branch (the walker's iterates in place)"},
     {"fun.located", "compiled code's located re-raise of a library fault"},
     {"fun.placed", "compiled code's rescue and runners placing a fault from its stack trace"},

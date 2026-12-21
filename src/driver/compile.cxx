@@ -206,7 +206,8 @@ auto runCompiledBeam(
         "io:format(standard_error, \"Error: ~ts~n\", [_R]); "
         "{kex_try_error, _E} -> io:format(standard_error, \"Error: .try failed with no rescue "
         "handler: ~ts~n\", [kex_io:to_string(_E)]); "
-        "_R -> io:format(standard_error, \"Internal error: runtime error: ~p~n\", [_R]) "
+        "_ -> io:format(standard_error, \"~ts~n\", [kex_intrinsic_fun:internalError(Fault, "
+        "Trace)]) "
         "end, halt(1) end";
     // Erlang prepends each -pa directory, so add the toolchain first and the
     // compiled unit last. A source module intentionally shadows a stdlib
@@ -444,7 +445,8 @@ auto runBuiltProgram(
                             "io:format(standard_error, \"Error: ~ts~n\", [_R]); "
                             "{kex_try_error, _E} -> io:format(standard_error, \"Error: .try failed "
                             "with no rescue handler: ~ts~n\", [kex_io:to_string(_E)]); "
-                            "_R -> io:format(standard_error, \"Internal error: ~p~n\", [_R]) "
+                            "_ -> io:format(standard_error, \"~ts~n\", "
+                            "[kex_intrinsic_fun:internalError(Fault, Trace)]) "
                             "end";
     // Same UTF-8 pinning as the `.beam` runner above.
     const std::string utf8Io = "io:setopts(standard_io, [{encoding, unicode}]), "

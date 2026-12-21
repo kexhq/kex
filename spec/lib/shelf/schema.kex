@@ -1,0 +1,7 @@
+module Shelf.Schema
+
+record Table do
+  label : String
+end
+
+let table(name: String) -> Table = Table { label: name }

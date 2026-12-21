@@ -1,0 +1,15 @@
+# A `using`'s alias names its module wherever it is written, even when an
+# imported module also declares a type of that spelling: `Table` here is
+# `Shelf.Table`, never the `Table` record `Shelf.Schema` declares (which
+# `Shelf.Table` imports, and this file does not). Compiled apart, the call
+# through the alias was read as one through that type, out of reach here.
+using Shelf.Table, as: Table
+
+main do
+  let columns = Table.define :users do |t|
+    t.text(:id)
+    t.text(:email)
+  end
+  IO.printLine(columns)
+  IO.printLine(Table.schema(:users).label)
+end

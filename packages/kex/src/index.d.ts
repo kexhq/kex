@@ -10,6 +10,9 @@ export interface KexModuleOptions {
  * A Kex REPL session backed by the wasm interpreter. Internal state (the
  * Emscripten module and the C-side session handle) is fully private —
  * construct instances via Kex.create(), not `new Kex(...)`.
+ *
+ * Every method is asynchronous, and the calls made on one session run one
+ * after another, in the order they were made.
  */
 export class Kex {
   private constructor(module: unknown, session: number);
@@ -37,17 +40,20 @@ export class Kex {
    * Tab completion, reusing the same logic the native REPL's readline
    * integration uses. `line` is the current input line, `start` is the
    * index where the word under the cursor begins, `text` is that word
-   * itself. Returns the list of completions (already rewritten to what
+   * itself. Resolves to the list of completions (already rewritten to what
    * should be inserted in place of `text`).
    */
-  complete(line: string, start: number, text: string): string[];
+  complete(line: string, start: number, text: string): Promise<string[]>;
 
-  /** Frees this session's underlying interpreter state. Safe to call more than once. */
-  destroy(): void;
+  /**
+   * Frees this session's underlying interpreter state, after the calls
+   * already made on it. Safe to call more than once.
+   */
+  destroy(): Promise<void>;
 
   /** The REPL banner with version info, matching the native CLI exactly. */
-  banner(): string;
+  banner(): Promise<string>;
 
   /** Kex version string (e.g. "0.2.0"). */
-  version(): string;
+  version(): Promise<string>;
 }

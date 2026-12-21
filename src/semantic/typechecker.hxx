@@ -1197,6 +1197,27 @@ private:
     // in: TimeUnit)`), or null for any other parameter.
     auto namesKnownType(const std::string& name) const -> bool;
     auto typeSelectorParameter(const ast::Param& param) -> TypePtr;
+    // What a function's or a block's body is about to bind: the scope it
+    // binds in and the names already there (its parameters). Taken just
+    // before the body is checked, for its `rescue`.
+    struct BodyBindings {
+        bool tracked = false;
+        std::size_t scope = 0;
+        std::unordered_set<std::string> before;
+    };
+    auto bodyBindings() const -> BodyBindings;
+    // A `rescue` cannot read what the body it rescues binds: the failure can
+    // come before the binding, and BEAM's `try` has no such value to give
+    // it. One frame per rescue being checked: the scope the body bound in
+    // and the names it bound there.
+    struct RescueBlind {
+        std::size_t scope = 0;
+        std::unordered_set<std::string> names;
+    };
+    std::vector<RescueBlind> m_rescueBlind;
+    // Reports `name` read at `at` inside a rescue that cannot see it, a
+    // local of the body it rescues; true when it did.
+    auto rescueCannotSee(const std::string& name, SourceLocation at) -> bool;
     // A `rescue` block's arms, each in its own scope; `onArm` gets the type and
     // the value of every arm that does not leave the enclosing function. A
     // `rescue return x` leaves it: `x` is one of the clause's `return`s.
@@ -1204,8 +1225,11 @@ private:
     // error a sum type of theirs can fail with needs an arm (kexhq/kex#879).
     // `ownBlock`: the rescue of a `do ... end` block itself, where `rescue
     // return x` makes `x` the block call's value and leaves no function.
+    // `body`: what the rescued body bound, which the arms cannot read; null
+    // for `trying`, whose body's scope is gone by then.
     auto checkRescue(
         const ast::RescueBlock& rescue,
+        const BodyBindings* body,
         const std::function<void(const TypePtr&, const ast::Expr&)>& onArm = {},
         const std::vector<std::pair<SourceLocation, TypePtr>>* tries = nullptr,
         bool ownBlock = false) -> void;
