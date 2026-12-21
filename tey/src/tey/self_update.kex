@@ -216,6 +216,7 @@ foul installPaired(kexVersion: String) -> String? or! String do
   let staged = "${ebin}.partial"
   FS.Directory.deleteAll(staged) if FS.Directory.directory?(staged)
   let copied = Tey.SelfUpdate.copyInto("${unpacked}/tey-${version}/lib/kex/tey/ebin", staged, true)
+  Tey.SelfUpdate.carrySdk("${unpacked}/tey-${version}", "${parent}/sdk")
   FS.Directory.deleteAll(unpacked)
   match copied do
     Error(error) => do
@@ -403,6 +404,7 @@ private do
       end
       Ok(_) => ()
     end
+    Tey.SelfUpdate.carrySdk(tree, "${prefix}/lib/kex/tey/sdk")
     FS.Directory.deleteAll(unpacked)
     # The launchers sit beside binaries Tey does not own, so only the two
     # files move — never their directory. A rename overwrites atomically.
@@ -461,6 +463,22 @@ private do
         return Ok(())
       end
     end
+  end
+
+  # Puts the plugin SDK of the unpacked release `tree` at `sdk`, beside the
+  # ebin/ it ships with, where `Tey.Commands.sdkRoot` looks. Best effort: a
+  # release from before the SDK shipped has none, and the old one is kept.
+  foul carrySdk(tree: String, sdk: String) -> Void do
+    let source = "${tree}/lib/kex/tey/sdk"
+    return () if !FS.Directory.directory?(source)
+    let staged = "${sdk}.partial"
+    FS.Directory.deleteAll(staged) if FS.Directory.directory?(staged)
+    if Tey.SelfUpdate.copyInto(source, staged, true).ok?
+      Tey.Toolchain.publish(staged, sdk)
+    else
+      FS.Directory.deleteAll(staged)
+    end
+    return ()
   end
 
   # Removes every staging leftover after a failed swap. Best effort throughout:
