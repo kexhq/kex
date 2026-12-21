@@ -24,6 +24,7 @@
   },
   "license": "MIT",
   "scripts": {
-    "prepack": "bash scripts/build.sh"
+    "prepack": "bash scripts/build.sh",
+    "test": "node --test test/repl.test.mjs"
   }
 }

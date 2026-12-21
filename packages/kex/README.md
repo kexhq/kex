@@ -56,8 +56,14 @@ console.log(await session.eval("x + 10"));
 console.log(await session.complete("IO.printL", 0, "IO.printL"));
 // => ["IO.printLine"]
 
-session.destroy();
+await session.destroy();
 ```
+
+Every method returns a Promise: the interpreter runs Kex code on fibers, and
+under Asyncify a value can only come back from the wasm module
+asynchronously. Calls made on one session run one after another, in the
+order they were made, so a `complete` made while an `eval` is still running
+waits for that `eval` to finish.
 
 Ships with TypeScript definitions (`Kex`, `KexModuleOptions`) — no `@types`
 package needed, and no `new Kex(...)`: the constructor is private, use
@@ -89,3 +95,14 @@ cd packages/kex
 npm run prepack   # builds build-wasm/ if needed, assembles dist/
 npm pack          # produces a .tgz you can npm install locally to test
 ```
+
+Then `npm test` loads `dist/` in Node and runs `test/repl.test.mjs` against it
+(`make test-wasm` in the main repo does both).
+
+## Changes
+
+- **0.4.0** (unreleased): every method is asynchronous. `complete`,
+  `destroy`, `banner` and `version` now return Promises, as `create` and
+  `eval` already did. This also fixes `create`, which since 0.4.0-rc.3
+  returned a session that did not exist, so every `eval` answered
+  `error: __next_prime overflow`.

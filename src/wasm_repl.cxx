@@ -38,7 +38,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -51,6 +50,26 @@ namespace {
 // session, same convention main.cxx's REPL uses (`replPrograms`, `new
 // kex::ast::Program(...)`, never deleted).
 std::vector<std::unique_ptr<kex::ast::Program>> g_programs;
+
+// What an export that may run Kex code returns: `value`, after a zero-length
+// sleep. JS calls these exports with ccall(..., {async: true}), whose promise
+// takes the export's return value from the rewind that ends an Asyncify sleep.
+// The interpreter runs Kex code on fibers (fiber.cxx), and a fiber switch
+// unwinds the export too, but its rewind goes through Emscripten's fiber
+// trampoline, which settles no promise. ccall then answered with whatever value
+// the unwind left behind: a session pointer of 0 from 0.4.0-rc.3 on, and
+// output repeated or lost from an eval whose process blocked. One sleep as the
+// last step leaves the promise to Asyncify's own path, which resolves it with
+// this value (emscripten-core/emscripten#13302). It costs one turn of the
+// event loop. Every call goes through here, whether or not it switched
+// fibers, because whether one does depends on the Kex code that runs.
+template <typename T>
+auto settled(T value) -> T {
+#ifdef __EMSCRIPTEN__
+    emscripten_sleep(0);
+#endif
+    return value;
+}
 
 } // namespace
 
@@ -88,21 +107,12 @@ const char* kex_repl_banner() {
     return g_banner.c_str();
 }
 
-// The session kex_repl_create built, until kex_repl_created hands it over.
-static KexReplSession* g_created = nullptr;
-
-// Builds a session, for kex_repl_created to hand over. Void, and called as
-// kex_repl_eval is (ccall's {async: true}), for kex_repl_eval's reason:
-// building a session runs Kex code on the interpreter's fibers. The first
-// one reads the standard library's interfaces from its source
-// (preludeSemanticInterfaces), which evaluates the `compiled do` blocks in
-// it; under Asyncify every fiber switch unwinds the wasm stack back to JS. A
-// value returned through that does not reach the caller: a synchronous ccall
-// got 0 for the session from 0.4.0-rc.3 on, and every later call worked on a
-// null session, corrupting memory (`error: __next_prime overflow` in Node, an
-// uncaught exception from Kex.create() in a browser).
+// A new session. Building one runs Kex code: the first reads the standard
+// library's interfaces from its source (preludeSemanticInterfaces), which
+// evaluates the `compiled do` blocks in it on the interpreter's fibers. Hence
+// settled, as every export that runs Kex code (see there).
 EMSCRIPTEN_KEEPALIVE
-void kex_repl_create() {
+KexReplSession* kex_repl_create() {
     // web/index.html renders this through a real terminal emulator
     // (xterm.js), so leave ANSI colors on (the default) — output matches
     // the native REPL's coloring exactly, rendered by the terminal instead
@@ -124,18 +134,7 @@ void kex_repl_create() {
     // manifest selects the files indexed automatically.
     session->preludeSymbols = kex::semantic::symbolsOfFiles(
         kex::preludeFilesFromRoot("/stdlib"), kex::standardLibraryModuleRoots());
-    g_created = session;
-#ifdef __EMSCRIPTEN__
-    // As at the end of kex_repl_eval (emscripten-core/emscripten#13302).
-    emscripten_sleep(0);
-#endif
-}
-
-// The session the last kex_repl_create built; a plain synchronous call, as
-// kex_repl_last_result is. Each session is handed over once.
-EMSCRIPTEN_KEEPALIVE
-KexReplSession* kex_repl_created() {
-    return std::exchange(g_created, nullptr);
+    return settled(session);
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -184,18 +183,8 @@ auto looksLikeTopLevelDef(const std::string& source) -> bool {
 } // namespace
 
 // Evaluates one chunk of Kex source against this session's persistent
-// Evaluator, storing the result in the session (see kex_repl_last_result)
-// rather than returning it directly. Deliberately split this way: this
-// function's call chain runs through execute()'s Asyncify-based fiber
-// machinery, and a direct return value
-// from an Asyncify-instrumented export was not reliably reaching the JS
-// caller through ccall's async plumbing (confirmed with a hardcoded
-// static-string return — still came back as a null pointer on the JS
-// side, ruling out a memory-ownership bug specifically). Fetching the
-// result via a separate, ordinary synchronous call sidesteps the issue
-// entirely, since that call never touches Asyncify at all.
-EMSCRIPTEN_KEEPALIVE
-void kex_repl_eval(KexReplSession* session, const char* sourceIn) {
+// Evaluator, leaving what it printed and its value in session->lastResult.
+static void evaluate(KexReplSession* session, const char* sourceIn) {
     using namespace kex;
     using namespace kex::interpreter;
 
@@ -364,33 +353,14 @@ void kex_repl_eval(KexReplSession* session, const char* sourceIn) {
     }
 
     session->lastResult = std::move(result);
-
-#ifdef __EMSCRIPTEN__
-    // Works around a real, documented Emscripten bug
-    // (emscripten-core/emscripten#13302): a ccall(..., {async: true})'d
-    // export that performs a Fiber-based context switch (fiber.cxx's
-    // emscripten_fiber_swap — exactly what happens above whenever
-    // `receive`/`receive timeout:`/`Task.await` actually blocks and the
-    // scheduler switches processes) returns garbage to JS and can leave the
-    // call replayed/duplicated, unless something Asyncify itself recognizes
-    // (like emscripten_sleep) also runs before the function returns.
-    // `emscripten_sleep(0)` is the issue's own documented workaround: it
-    // still defers one tick to the browser event loop (imperceptible at
-    // 0ms) but "kicks" Asyncify's return-value/rewind plumbing back onto
-    // the right track. This resolves the yield-crossing Asyncify/JS-interop
-    // bug that previously caused duplicated output and lost state.
-    emscripten_sleep(0);
-#endif
 }
 
-// Ordinary synchronous call, no Asyncify involvement — fetches whatever
-// kex_repl_eval most recently produced. The returned pointer is owned by
-// the session and only valid until the next kex_repl_eval call (or
-// kex_repl_destroy); callers must copy it out immediately, matching the
-// usual UTF8ToString(ptr)-right-after-the-call usage pattern.
+// What one chunk of Kex source printed and its value, as main.cxx's REPL
+// shows them. The pointer is the session's, valid until its next eval.
 EMSCRIPTEN_KEEPALIVE
-const char* kex_repl_last_result(KexReplSession* session) {
-    return session->lastResult.c_str();
+const char* kex_repl_eval(KexReplSession* session, const char* source) {
+    evaluate(session, source);
+    return settled(session->lastResult.c_str());
 }
 
 // Tab completion through the same analysis main.cxx's REPLs and the LSP use
@@ -400,13 +370,12 @@ const char* kex_repl_last_result(KexReplSession* session) {
 // line, `start` where the word being completed begins (as GNU readline's own
 // word-break scan would find it — web/index.html ports that scan to JS using
 // the break-char set main.cxx configures), and `text` the word up to the
-// cursor. Each result is a whole replacement for that word, one per line, for
-// kex_repl_last_completions to hand over. Void and called async, as
-// kex_repl_create and kex_repl_eval are: the check expands the session's
-// `compiled do` blocks, which runs Kex code on the interpreter's fibers, and a
-// value returned across a fiber switch does not reach a synchronous ccall.
+// cursor. Each result is a whole replacement for that word, one per line. The
+// check expands the session's `compiled do` blocks, which runs Kex code:
+// hence settled. The pointer is the session's, valid until its next complete.
 EMSCRIPTEN_KEEPALIVE
-void kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const char* textIn) {
+const char*
+kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const char* textIn) {
     using namespace kex;
 
     std::string line(lineIn ? lineIn : "");
@@ -445,18 +414,7 @@ void kex_repl_complete(KexReplSession* session, const char* lineIn, int start, c
         joined += '\n';
     }
     session->lastCompletions = std::move(joined);
-#ifdef __EMSCRIPTEN__
-    // As at the end of kex_repl_eval (emscripten-core/emscripten#13302).
-    emscripten_sleep(0);
-#endif
-}
-
-// What kex_repl_complete last found, fetched as kex_repl_last_result is: a
-// plain synchronous call. The pointer is the session's, valid until the next
-// kex_repl_complete.
-EMSCRIPTEN_KEEPALIVE
-const char* kex_repl_last_completions(KexReplSession* session) {
-    return session->lastCompletions.c_str();
+    return settled(session->lastCompletions.c_str());
 }
 
 } // extern "C"

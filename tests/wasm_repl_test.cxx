@@ -5,30 +5,20 @@
 struct KexReplSession;
 
 extern "C" {
-auto kex_repl_create() -> void;
-auto kex_repl_created() -> KexReplSession*;
+auto kex_repl_create() -> KexReplSession*;
 auto kex_repl_destroy(KexReplSession* session) -> void;
 auto kex_repl_set_inspect(KexReplSession* session, int inspect) -> void;
-auto kex_repl_eval(KexReplSession* session, const char* source) -> void;
-auto kex_repl_last_result(KexReplSession* session) -> const char*;
+auto kex_repl_eval(KexReplSession* session, const char* source) -> const char*;
 auto kex_repl_complete(KexReplSession* session, const char* line, int start, const char* text)
-    -> void;
-auto kex_repl_last_completions(KexReplSession* session) -> const char*;
+    -> const char*;
 }
 
 using namespace test;
 
 namespace {
 
-// As the npm package and web/index.html create one: built, then handed over.
-auto createSession() -> KexReplSession* {
-    kex_repl_create();
-    return kex_repl_created();
-}
-
 auto eval(KexReplSession* session, const std::string& source) -> std::string {
-    kex_repl_eval(session, source.c_str());
-    return kex_repl_last_result(session);
+    return kex_repl_eval(session, source.c_str());
 }
 
 auto importsUnitsSi(KexReplSession* session) -> void {
@@ -48,7 +38,7 @@ int main() {
     // kexhq/kex#89: the browser's `--no-inspect`.
     describe("Wasm REPL without the value echo", []() {
         it("prints what the program prints, and no value", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             kex_repl_set_inspect(session, 0);
             const auto value = eval(session, "1 + 1");
             const auto printed = eval(session, "IO.printLine(\"hi\")");
@@ -61,7 +51,7 @@ int main() {
 
     describe("Wasm REPL session", []() {
         it("resolves embedded standard-library modules", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             importsUnitsSi(session);
             kex_repl_destroy(session);
         });
@@ -70,7 +60,7 @@ int main() {
         // `Process.Shared` is an erased String at run time, and without them
         // `site.put` went to String ("Undefined method: put for String").
         it("runs an input on the checker's decisions", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             eval(
                 session, "let site : Process.Shared<String> = "
                          "Process.Shared.named(\"wasm.site\")");
@@ -85,14 +75,14 @@ int main() {
         });
 
         it("restores standard-library module roots after reset", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             eval(session, "/reset");
             importsUnitsSi(session);
             kex_repl_destroy(session);
         });
 
         it("clears the screen with an ANSI escape sequence", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             auto cleared = eval(session, "/clear");
             // xterm.js renders the same escape as a real terminal; the bare
             // \x1b[2J (ED 2) is the part that actually wipes the screen.
@@ -103,12 +93,11 @@ int main() {
         // The same analysis as the native REPLs and the editor: a binding's
         // type comes from replaying it, not from reading its name as a type.
         it("completes a binding's members by its type", []() {
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             // A session record: the embedded prelude is absent natively.
             eval(session, "record Box do\n  size : Integer\nend");
             eval(session, "let b = Box { size: 1 }");
-            kex_repl_complete(session, "b.si", 0, "b.si");
-            const std::string completed = kex_repl_last_completions(session);
+            const std::string completed = kex_repl_complete(session, "b.si", 0, "b.si");
             assertTrue(completed.find("b.size\n") != std::string::npos, completed);
             kex_repl_destroy(session);
         });
@@ -116,7 +105,7 @@ int main() {
         // kexhq/kex#728, #729: the browser answers as the native REPLs do.
         it("answers /type and /help from the checker", []() {
             kex::color::enabled = false;
-            auto* session = createSession();
+            auto* session = kex_repl_create();
             eval(session, "let xs = [1, 2]");
             const auto first = eval(session, "/type List.first");
             const auto bound = eval(session, "/type xs");

@@ -1,0 +1,65 @@
+// The package as an embedder uses it: dist/ (assembled by scripts/build.sh
+// from the wasm build), loaded by Node, every call crossing into the wasm
+// module through ccall. `make test-wasm` runs this. Neither interpreter_test
+// (the evaluator, driven from C++) nor wasm_repl_test (the C API, called from
+// C++ natively) crosses that boundary, and from 0.4.0-rc.3 to rc.6 the package
+// got a session of 0 there: every eval answered `__next_prime overflow`.
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Kex } from "../dist/index.mjs";
+
+const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
+
+describe("a Kex session", () => {
+  let kex;
+  before(async () => {
+    kex = await Kex.create();
+  });
+  after(async () => {
+    await kex.destroy();
+  });
+
+  it("evaluates an expression", async () => {
+    assert.match(plain(await kex.eval("1 + 2")), /=> 3 : Integer/);
+  });
+
+  it("keeps a binding from one eval for the next", async () => {
+    assert.match(plain(await kex.eval("let x = 1 + 2")), /=> 3 : Integer/);
+    assert.match(plain(await kex.eval("x * 10")), /=> 30 : Integer/);
+  });
+
+  it("answers an error as a result", async () => {
+    const answer = plain(await kex.eval("undefinedName + 1"));
+    assert.match(answer, /error/);
+    assert.match(answer, /undefinedName/);
+    // and the session goes on
+    assert.match(plain(await kex.eval("x + 1")), /=> 4 : Integer/);
+  });
+
+  it("completes a name", async () => {
+    assert.ok((await kex.complete("IO.printL", 0, "IO.printL")).includes("IO.printLine"));
+  });
+
+  it("runs calls made together one after another", async () => {
+    const [value, completions] = await Promise.all([
+      kex.eval("x * 100"),
+      kex.complete("IO.printL", 0, "IO.printL"),
+    ]);
+    assert.match(plain(value), /=> 300 : Integer/);
+    assert.ok(completions.includes("IO.printLine"));
+  });
+
+  it("states its version and banner", async () => {
+    assert.match(await kex.version(), /^\d+\.\d+\.\d+/);
+    assert.ok((await kex.banner()).length > 0);
+  });
+});
+
+describe("a destroyed session", () => {
+  it("refuses further calls", async () => {
+    const kex = await Kex.create();
+    await kex.destroy();
+    await kex.destroy();
+    await assert.rejects(kex.eval("1"), /destroyed/);
+  });
+});

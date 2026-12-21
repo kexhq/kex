@@ -176,35 +176,13 @@ build-wasm:
 # (repl_cli_test, color_cli_test) shell out to a native `kex` executable
 # path that doesn't exist in a wasm build, so they're a native-only concern.
 #
-# Then the browser REPL (kex_repl_wasm) as the npm package ships it: its own
-# index.mjs, loaded by Node, across the JS boundary every embedder crosses.
-# interpreter_test drives the evaluator from C++, and wasm_repl_test (native)
-# calls the C API from C++ too, so neither sees what a ccall receives: from
-# 0.4.0-rc.3 to rc.6 Kex.create() got a null session and every eval failed.
-define WASM_PACKAGE_CHECK
-import { Kex } from "./packages/kex/dist/index.mjs";
-const kex = await Kex.create();
-const first = await kex.eval("let x = 1 + 2");
-// Asked together: the package runs them one after another.
-const [later, completed] = await Promise.all([
-  kex.eval("x * 10"),
-  kex.complete("IO.printL", 0, "IO.printL"),
-]);
-kex.destroy();
-const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
-if (!plain(first).includes("=> 3 : Integer") || !plain(later).includes("=> 30 : Integer") ||
-    !completed.includes("IO.printLine")) {
-  console.error("npm package REPL: " + JSON.stringify([first, later, completed]));
-  process.exit(1);
-}
-console.log("npm package REPL: ok");
-endef
-export WASM_PACKAGE_CHECK
-
+# Then the browser REPL (kex_repl_wasm) as the npm package ships it: the
+# package assembled from this build, and its own tests (packages/kex/test)
+# run in Node against it, across the JS boundary every embedder crosses.
 test-wasm: build-wasm
 	@node $(WASM_BUILD_DIR)/interpreter_test.js
 	@bash packages/kex/scripts/build.sh >/dev/null
-	@node --input-type=module -e "$$WASM_PACKAGE_CHECK"
+	@npm test --silent --prefix packages/kex
 
 # Serves the repo root so web/index.html can load ../build-wasm/kex_repl_wasm.js
 # (see that file's own relative import) — must run from the repo root, not
