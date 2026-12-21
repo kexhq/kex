@@ -36,7 +36,12 @@ export class Kex {
       },
       ...moduleOptions,
     });
-    const session = module.ccall("kex_repl_create", "number", [], []);
+    // Asynchronous and void, as kex_repl_eval is (see src/wasm_repl.cxx):
+    // building a session runs Kex code on fibers, and a value returned
+    // across that never reaches a synchronous ccall.
+    await module.ccall("kex_repl_create", null, [], [], { async: true });
+    const session = module.ccall("kex_repl_created", "number", [], []);
+    if (!session) throw new Error("the Kex wasm module did not create a session");
     return new Kex(module, session);
   }
 

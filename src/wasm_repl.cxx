@@ -38,6 +38,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -87,8 +88,21 @@ const char* kex_repl_banner() {
     return g_banner.c_str();
 }
 
+// The session kex_repl_create built, until kex_repl_created hands it over.
+static KexReplSession* g_created = nullptr;
+
+// Builds a session, for kex_repl_created to hand over. Void, and called as
+// kex_repl_eval is (ccall's {async: true}), for kex_repl_eval's reason:
+// building a session runs Kex code on the interpreter's fibers. The first
+// one reads the standard library's interfaces from its source
+// (preludeSemanticInterfaces), which evaluates the `compiled do` blocks in
+// it; under Asyncify every fiber switch unwinds the wasm stack back to JS. A
+// value returned through that does not reach the caller: a synchronous ccall
+// got 0 for the session from 0.4.0-rc.3 on, and every later call worked on a
+// null session, corrupting memory (`error: __next_prime overflow` in Node, an
+// uncaught exception from Kex.create() in a browser).
 EMSCRIPTEN_KEEPALIVE
-KexReplSession* kex_repl_create() {
+void kex_repl_create() {
     // web/index.html renders this through a real terminal emulator
     // (xterm.js), so leave ANSI colors on (the default) — output matches
     // the native REPL's coloring exactly, rendered by the terminal instead
@@ -110,7 +124,18 @@ KexReplSession* kex_repl_create() {
     // manifest selects the files indexed automatically.
     session->preludeSymbols = kex::semantic::symbolsOfFiles(
         kex::preludeFilesFromRoot("/stdlib"), kex::standardLibraryModuleRoots());
-    return session;
+    g_created = session;
+#ifdef __EMSCRIPTEN__
+    // As at the end of kex_repl_eval (emscripten-core/emscripten#13302).
+    emscripten_sleep(0);
+#endif
+}
+
+// The session the last kex_repl_create built; a plain synchronous call, as
+// kex_repl_last_result is. Each session is handed over once.
+EMSCRIPTEN_KEEPALIVE
+KexReplSession* kex_repl_created() {
+    return std::exchange(g_created, nullptr);
 }
 
 EMSCRIPTEN_KEEPALIVE

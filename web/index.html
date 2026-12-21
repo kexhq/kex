@@ -335,7 +335,9 @@
       } finally {
         globalThis.TextDecoder = NativeTextDecoder;
       }
-      session = Module.ccall("kex_repl_create", "number", [], []);
+      // Asynchronous and void, as kex_repl_eval is (see src/wasm_repl.cxx).
+      await Module.ccall("kex_repl_create", null, [], [], { async: true });
+      session = Module.ccall("kex_repl_created", "number", [], []);
       const banner = Module.ccall("kex_repl_banner", "string", [], []);
       // xterm treats bare LF as a vertical move only; normalize the native
       // REPL's Unix newlines so the prompt returns to column zero.
