@@ -150,6 +150,9 @@ jobs:
         run: |
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm-20.list
+          # packages.microsoft.com refuses the runners (403, "no longer signed"),
+          # which fails the whole update; nothing here comes from it.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y clang-format-20
 
@@ -171,6 +174,9 @@ jobs:
 
       - name: Install Vim and Neovim
         run: |
+          # packages.microsoft.com refuses the runners (403, "no longer signed"),
+          # which fails the whole update; nothing here comes from it.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y vim neovim
 
@@ -216,6 +222,9 @@ jobs:
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
+          # packages.microsoft.com refuses the runners (403, "no longer signed"),
+          # which fails the whole update; nothing here comes from it.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libssl-dev libboost-context-dev
 
@@ -428,6 +437,9 @@ jobs:
 
       - name: Install dependencies
         run: |
+          # packages.microsoft.com refuses the runners (403, "no longer signed"),
+          # which fails the whole update; nothing here comes from it.
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libssl-dev libboost-context-dev
 

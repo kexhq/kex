@@ -1,0 +1,12 @@
+spec/error_binding_as_value.kex:8:16: [KEXET-0585]: Error, `let` binds a name for the statements after it, and has no value to use here. Bind it in a statement of its own, then use `shown`
+  |
+8 |   IO.printLine(let shown = 1)
+  |                ^^^^^^^^^^^^^
+spec/error_binding_as_value.kex:9:16: [KEXET-0585]: Error, `var` binds a name for the statements after it, and has no value to use here. Bind it in a statement of its own, then use `inner`
+  |
+9 |   let outer = (var inner = 2)
+  |               ^^^^^^^^^^^^^^^
+spec/error_binding_as_value.kex:10:26: [KEXET-0585]: Error, `let` binds a name for the statements after it, and has no value to use here. Bind it in a statement of its own, then use `one`
+   |
+10 |   let picked = true then let one = 1 else 2
+   |                          ^^^^^^^^^^^

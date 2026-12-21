@@ -57,7 +57,9 @@ end
 - `kex(">= 0.3.0")` is the compiler version the package needs.
 - `target("shop", entrypoint: ...)` names a program `tey build` produces in
   `ebin/` and the file it starts from. `tey run` runs the one marked
-  `default: true`, or the only one. A library has no target.
+  `default: true`, or the only one. A library has no target. Add
+  `install: true` to a command-line program: `tey install <path>` puts only
+  those on PATH. Leave it off a server or anything else run with `tey run`.
 - `define("api_url", env: ..., default: ...)` is a build setting, which
   compile-time code reads as `Kex.BUILD_ARGS.get("api_url", "")` in a
   `compiled do` block. Its value is `-D api_url=...` on `tey build`, `run` or
@@ -170,6 +172,7 @@ tey test --only "Cart > counts what was added"
 tey build                 compile the package and its targets into ebin/
 tey build -D tag=v2       ...with a build setting set, or one define(...) overridden
 tey install               fetch dependencies and write tey.lock
+tey install .             put this package's install: true targets on PATH
 ```
 
 - `tey run` and `tey test` use the BEAM. Add `--interpret` to use the built-in

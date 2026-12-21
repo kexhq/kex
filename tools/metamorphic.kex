@@ -1464,8 +1464,10 @@ let typeCrash?(Error(_))  = false
 # undefined result; a Float that leaves the finite range (`1.0e308 * 0.5` as
 # `1.0e308 / 0.5`), which both report as an overflow; a `.try` that fails
 # with no `rescue` (`number as 0` makes `Date.of(-5, 1, 1)` a day 0), the
-# program handing its own Error on as it was written to.
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed", "failed with no rescue handler"]
+# program handing its own Error on as it was written to; a deadlock (a message
+# widened to `(:seen, tickets, 0)` that no `receive` takes), which the walker
+# reports and BEAM waits out until the timeout: a mailbox is not typed.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed", "failed with no rescue handler", "deadlock"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
 

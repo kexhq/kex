@@ -936,12 +936,12 @@ auto Lowering::lowerAssignmentValue(const ast::AssignExpr& assignment) -> ExprPt
 // inside the call would be out of scope for every statement after it, so
 // lowering had no form for it at all ("unimplemented expr node AssignExpr",
 // kexhq/kex#614). One reached through operands only (ast::forEachOperand,
-// short-circuit operands excepted) is bound
+// the right of `&&`/`||` excepted) is bound
 // ahead of its statement instead, its value seeing the assignments before
 // it; lowering the node itself then switches the variable to that name, so
 // what the statement evaluates after it sees the new value, and what before
-// it the old. One in a block, a branch or a short-circuit operand is not
-// hoisted: it may run any number of times.
+// it the old. One in a block, a branch or the right of `&&`/`||` is not
+// hoisted: it may run any number of times, or not at all.
 auto Lowering::hoistNestedAssignments(const ast::ExprPtr& statement, std::vector<Binding>& binds)
     -> std::vector<std::pair<std::string, std::string>> {
     std::vector<const ast::AssignExpr*> found;

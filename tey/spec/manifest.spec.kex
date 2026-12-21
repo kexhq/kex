@@ -385,6 +385,16 @@ describe("Tey.Manifest.read — the whole format") do
     assert(package.entrypoint == "src/main.kex")
   end
 
+  it("installs only a target marked install: true") do
+    let package = Tey.Manifest.read(`
+      package "tools" do
+        target("serve", entrypoint: "src/serve.kex", default: true)
+        target("tool", entrypoint: "src/tool.kex", install: true)
+      end
+    `).try
+    assert(package.targets.map { |target| (target.name, target.install?) } == [("serve", false), ("tool", true)])
+  end
+
   it("runs the target marked default: true") do
     let package = Tey.Manifest.read(`
       package "tools" do

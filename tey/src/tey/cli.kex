@@ -63,7 +63,7 @@ foul parser -> OptionConfig do
         Just(name) => Tey.Commands.add(name, options)
       end
     end
-    .command("install", "[<path> | <git-url> | <name>...] [--package <name>] [--workspace]", "install the workspace, a program from a path or Git URL, or update installed programs") do |options|
+    .command("install", "[<path> | <git-url> | <name>...]", "fetch the workspace's dependencies, install a program from a path or Git URL, or update installed programs") do |options|
       Tey.Cli.installCommand(options)
     end
     .command("uninstall", "<name>...", "remove installed programs") do |options|
@@ -522,9 +522,6 @@ private do
       })
     end
     return Tey.Commands.installWorkspace(options.value("without", ""),
-                                         options.value("package", ""),
-                                         options.flagEnabled?("workspace"),
-                                         options.flagEnabled?("force"),
                                          options.flagEnabled?("approve-plugins"))
   end
 

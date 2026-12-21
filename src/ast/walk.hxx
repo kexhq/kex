@@ -178,8 +178,8 @@ auto forEachChild(E& expr, Visit&& visit) -> void {
 // block), operands, and the elements of a literal. An assignment among them
 // is an expression with the value assigned (`send(total = total + i)`); one
 // in a body is a statement. `shortCircuit` false leaves out the right
-// operand of `&&`/`||`, along with the left, for a caller that needs each
-// operand evaluated exactly once whenever `expr` is.
+// operand of `&&`/`||`, which may not run, for a caller that needs each
+// operand evaluated exactly once whenever `expr` is; the left always runs.
 template <typename Visit>
 auto forEachOperand(const Expr& expr, Visit&& visit, bool shortCircuit = true) -> void {
     std::visit(
@@ -211,6 +211,8 @@ auto forEachOperand(const Expr& expr, Visit&& visit, bool shortCircuit = true) -
                 if (shortCircuit ||
                     (node.op != TokenType::AmpAmp && node.op != TokenType::PipePipe)) {
                     kex::ast::forEachChild(expr, visit);
+                } else if (node.left) {
+                    visit(node.left);
                 }
             } else if constexpr (
                 std::is_same_v<T, UnaryOp> || std::is_same_v<T, TupleExpr> ||

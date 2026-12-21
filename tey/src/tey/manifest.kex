@@ -25,6 +25,10 @@ end
 record Target do
   name : String
   entrypoint : String
+  # Whether +tey install <path>+ puts it in Tey's bin directory. A target is a
+  # program the package builds, which is not always one to put on PATH: an
+  # application's server is started with +tey run+ from its checkout.
+  install? : Bool = false
 end
 
 record PluginCapability do
@@ -266,7 +270,7 @@ let read(text: String) -> ManifestPackage or! String do
           end
         end
       elif declaration == "target"
-      match Tey.Manifest.validateNamed(named, ["entrypoint", "default"], "target") do
+      match Tey.Manifest.validateNamed(named, ["entrypoint", "default", "install"], "target") do
         Error(error) => do
           failures.push!(error)
           ()
@@ -274,7 +278,8 @@ let read(text: String) -> ManifestPackage or! String do
         Ok(_) => do
           let target = Target {
             name: Tey.Manifest.argument(arguments).or("default"),
-            entrypoint: Tey.Manifest.named(named, "entrypoint").or("src/main.kex")
+            entrypoint: Tey.Manifest.named(named, "entrypoint").or("src/main.kex"),
+            install?: Tey.Manifest.namedBool(named, "install").or(false)
           }
           targets.push!(target)
           if Tey.Manifest.namedBool(named, "default") == Just(true)
