@@ -22,7 +22,7 @@ namespace {
 
 // The largest integer BEAM keeps unboxed on a 64-bit machine (2^59 - 1):
 // one inside it converts to a Float, and the JIT compares it inline.
-constexpr long kSmallIntegerLimit = (1L << 59) - 1;
+constexpr std::int64_t kSmallIntegerLimit = (std::int64_t{1} << 59) - 1;
 
 } // namespace
 
