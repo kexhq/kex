@@ -97,28 +97,27 @@ foul localOverride(name: String, path: String, remove?: Bool,
   end
 end
 
-# +tey install+ in a package: installs its dependencies, then its targets.
+# +tey install+ in a package: installs its dependencies and writes the lock.
+# It puts nothing on PATH: +tey install <path>+ does that, for the targets
+# marked +install: true+.
 #
 # +--without dev+ skips fetching a group's dependencies. The lockfile still
 # lists them, so dropping the flag later needs no new resolve.
-foul install(without: String, packageName: String = "") -> Integer do
-  return Tey.Commands.installWorkspace(without, packageName, false, false)
+foul install(without: String) -> Integer do
+  return Tey.Commands.installWorkspace(without, false)
 end
 
-# Does what +install+ does. +force?+ lets targets replace programs Tey does
-# not own (see +Tey.Programs.refusal+), and +approveAll?+ approves every
-# plugin without asking.
-foul installWorkspace(without: String, packageName: String, force?: Bool,
-                      approveAll?: Bool) -> Integer do
+# Does what +install+ does. +approveAll?+ approves every plugin without
+# asking.
+foul installWorkspace(without: String, approveAll?: Bool) -> Integer do
   let context = match Tey.Workspace.discover(FS.Directory.current) do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
   match Tey.Commands.installDependencies(context, without, approveAll?) do
     Error(error) => return Tey.Commands.fail(error)
-    Ok(_) => ()
+    Ok(_) => 0
   end
-  Tey.Commands.installTargetsSelected(context, packageName, force?)
 end
 
 # Does everything +tey install+ does before building: resolves the
@@ -392,6 +391,9 @@ foul installProgramMember(context: Context, member: Member,
   if !unknown.empty?
     return Tey.Commands.fail("`${package.name}` has no target ${unknown.join(", ")} (it declares ${declared.join(", ")})")
   end
+  if Tey.Commands.installedTargets(package, options.targets).empty?
+    return Tey.Commands.fail("`${package.name}` marks no target `install: true`; mark one in its package.kex, or name one with --target (it declares ${declared.join(", ")})")
+  end
   let staging = match Tey.Programs.stagingDirectory do
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
@@ -458,8 +460,8 @@ foul installStaged(context: Context, member: Member, staging: String,
   end
   let recorded = Receipt { ...origin, name: package.name, sourceDigest: digest,
                            selectedTargets: options.targets }
-  let status = Tey.Commands.installMemberTargetsFrom(stagedMember, options.force?,
-                                                     recorded, options.targets)
+  let status = Tey.Commands.installMemberTargets(stagedMember, options.force?,
+                                                 recorded, options.targets)
   return status if status != 0
   match Tey.Programs.publishBuild(package.name, staging) do
     Error(error) => return Tey.Commands.fail(error)
@@ -589,47 +591,29 @@ let updateScopeMembers(context: Context) -> [Member] do
   end
 end
 
-foul installTargetsSelected(context: Context, packageName: String,
-                            force?: Bool = false) -> Integer do
-  let members = match Tey.Workspace.select(context, packageName, false) do
-    Error(error) => return Tey.Commands.fail(error)
-    Ok(value) => value
+# The targets a program install puts on PATH: those +--target+ names, or
+# else those marked +install: true+.
+let installedTargets(package: ManifestPackage, selected: [String]) -> [Target] do
+  package.targets.filter do |target|
+    selected.empty? then target.install? else selected.contains?(target.name)
   end
-  var failures = 0
-  members.each do |member|
-    let outcome = Tey.Commands.installMemberTargets(member, force?)
-    failures = outcome if outcome != 0
-    ()
-  end
-  return failures
 end
 
-# Installs the package's +target(...)+ executables into +${TEY_HOME}/bin+,
-# beside the +kex+ shim, and records them in the package's receipt (see
-# +Tey.Programs+). That directory is already on PATH for anyone who set up
-# Tey.
+# Installs the package's +target(...)+ executables that +installedTargets+
+# picks into +${TEY_HOME}/bin+, beside the +kex+ shim, and records them in a
+# receipt with +origin+'s source (see +Tey.Programs+), since the program was
+# built in a staging copy. That directory is already on PATH for anyone who
+# set up Tey.
 #
-# A package without targets, such as a library, is left alone. Every name is
-# checked before anything is built, so a refused install changes nothing.
-foul installMemberTargets(member: Member, force?: Bool = false) -> Integer do
-  return Tey.Commands.installMemberTargetsFrom(member, force?, Receipt {
-    name: "", sourceKind: "path", sourcePath: member.memberRoot
-  }, [])
-end
-
-# Does what +installMemberTargets+ does, but records +origin+'s source in the
-# receipt, since a program built in a staging copy came from somewhere
-# else.
-#
-# +selected+ limits the targets installed (+--target+); empty means all.
-foul installMemberTargetsFrom(member: Member, force?: Bool, origin: Receipt,
-                              selected: [String]) -> Integer do
+# Every name is checked before anything is built, so a refused install
+# changes nothing.
+foul installMemberTargets(member: Member, force?: Bool, origin: Receipt,
+                          selected: [String]) -> Integer do
   let declaredPackage: ManifestPackage = member.memberManifest
-  let package = selected.empty? then declaredPackage else ManifestPackage {
+  let package = ManifestPackage {
     ...declaredPackage,
-    targets: declaredPackage.targets.filter { |target| selected.contains?(target.name) }
+    targets: Tey.Commands.installedTargets(declaredPackage, selected)
   }
-  return 0 if package.targets.empty?
   let binDirectory = Tey.Toolchain.binDirectory
   let receipts = Tey.Programs.all
   let claims = package.targets.map do |target|

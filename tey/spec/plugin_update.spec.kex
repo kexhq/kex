@@ -25,7 +25,7 @@ describe("Tey plugin update transaction integration") do
       using Tey.Commands
 
       main do
-        System.exit(Tey.Commands.install("", ""))
+        System.exit(Tey.Commands.install(""))
       end
     `)
     FS.File.write("${root}/update.kex", `

@@ -45,7 +45,7 @@ describe("Tey workspace command scope integration") do
       using Tey.Commands
 
       main do
-        System.exit(Tey.Commands.install("", ""))
+        System.exit(Tey.Commands.install(""))
       end
     `)
     FS.File.write("${root}/run-test.kex", `
@@ -122,7 +122,7 @@ describe("Tey workspace command scope integration") do
            result.stderr)
   end
 
-  it("installs only member targets locally while sharing the root lock") do
+  it("fetches dependencies into the root lock and installs no program") do
     let child = "${root}/packages/child"
     let result = System.run("sh", ["-c",
       "cd \"$1\" && TEY_HOME=\"$5\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
@@ -131,8 +131,8 @@ describe("Tey workspace command scope integration") do
       "${root}/home"]).try
     assert(result.exitCode == 0, result.stderr)
     assert(FS.File.file?("${root}/tey.lock"))
-    assert(FS.File.file?("${root}/home/bin/child-tool"))
-    assert(!FS.File.file?("${root}/home/bin/root-tool"))
+    assert(!FS.File.file?("${root}/packages/child/tey.lock"), "wrote a member lock")
+    assert(!FS.Directory.directory?("${root}/home/bin"), "installed a program")
   end
 
   it("tests unaffected members but skips dependents of failed members") do
@@ -185,17 +185,6 @@ describe("Tey workspace command scope integration") do
            "dependent child tests ran after their dependency failed")
     assert(result.stderr.contains?("Skipping child because broken failed"),
            result.stderr)
-  end
-
-  it("installs every member target at the workspace root") do
-    let result = System.run("sh", ["-c",
-      "cd \"$1\" && TEY_HOME=\"$5\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
-      "tey-workspace-spec", root, compiler,
-      FS.Path.join(checkout, "tey/src"), "${root}/run-install.kex",
-      "${root}/home"]).try
-    assert(result.exitCode == 0, result.stderr)
-    assert(FS.File.file?("${root}/home/bin/root-tool"))
-    assert(FS.File.file?("${root}/home/bin/child-tool"))
   end
 
   it("discovers member package commands from a nested directory") do
