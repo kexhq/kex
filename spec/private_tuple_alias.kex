@@ -1,0 +1,19 @@
+# A type alias declared in a `private do` block is the type it names, as one
+# declared outside it is: `[Row]` held no tuple (kexhq/kex#1301).
+
+module Codes do
+  let find(code: String) -> Integer? = ROWS.find { |(tag, _)| tag == code }.map { |(_, n)| n }
+  let names -> [Name] = ROWS.map { |(tag, _)| tag }
+
+  private do
+    type Row = (String, Integer)
+    type Name = String
+    let ROWS : [Row] = [("a", 1), ("b", 2)]
+  end
+end
+
+main do
+  IO.printLine(Codes.find("b").or(0))
+  IO.printLine(Codes.find("z").or(0))
+  IO.printLine(Codes.names)
+end

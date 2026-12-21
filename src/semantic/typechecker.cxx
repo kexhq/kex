@@ -3738,85 +3738,90 @@ auto TypeChecker::registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void
     m_currentModulePath = previousModule.empty() || mod.name.rfind(previousModule + ".", 0) == 0
                               ? mod.name
                               : previousModule + "." + mod.name;
-    for (const auto& item : mod.body) {
-        std::visit(
-            [this](const auto& node) {
-                using T = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
-                    if (!node->variants) {
-                        return;
-                    }
-                    if (node->isDistinct) {
-                        std::unordered_map<std::string, TypePtr> vars;
-                        for (size_t i = 0; i < node->typeParams.size(); ++i) {
-                            vars[node->typeParams[i]] =
-                                Type::genericLetter(-static_cast<int>(i + 1));
-                        }
-                        ImportedDistinctType info{
-                            node->typeParams, resolveTypeExpr(*node->variants->front(), vars)};
-                        m_programDistinctTypes.insert(node->name);
-                        m_programDistinctTypes.insert(m_currentModulePath + "." + node->name);
-                        m_distinctTypes[node->name] = info;
-                        m_distinctTypes[m_currentModulePath + "." + node->name] = std::move(info);
-                        return;
-                    }
-                    // `type Row = Type.returnedBy(parseRow)` resolves against
-                    // function signatures, which are registered after this pass —
-                    // so it is deferred rather than resolved here.
-                    if (node->variants->size() == 1) {
-                        if (auto* query =
-                                std::get_if<ast::TypeQuery>(&(*node->variants)[0]->kind)) {
-                            // Resolved after the builtin type names are
-                            // registered — before them, `String` is just a name
-                            // and the alias would bind NamedType("String")
-                            // instead of the real string type.
-                            m_computedAliases.push_back({node->name, query, m_currentModulePath});
-                            return;
-                        }
-                    }
-                    // Transparent type alias: single bare TypeName — register
-                    // immediately, before falling through to the constructor check.
-                    // A leading `|` opts out, declaring a one-variant ADT instead.
-                    if (node->variants->size() == 1 && !node->leadingPipe) {
-                        const auto& only = (*node->variants)[0]->kind;
-                        // An APPLIED generic is transparent too. `type ReadOnlyFile
-                        // = FileHandle<CanRead, CannotWrite>` looks
-                        // constructor-shaped to the check below — `Name<args>`
-                        // parses much like `Name(args)` — so it fell through and
-                        // became an opaque type of its own, matching not even the
-                        // type it aliases (kexhq/kex#173).
-                        const auto* generic = std::get_if<ast::GenericType>(&only);
-                        if (std::holds_alternative<ast::TypeName>(only) ||
-                            (generic && generic->applied)) {
-                            m_typeAliases[node->name] = typeDefToType(*node);
-                            return;
-                        }
-                    }
-                    // ADT, not an alias — but only when EVERY variant is
-                    // constructor-shaped, which is the same bar `registerAdt`
-                    // sets. A union mixing a bare name with a QUALIFIED one
-                    // (`type Reply = String | Web.Flat`) satisfied neither: this
-                    // loop saw `String`, called it an ADT and skipped the alias,
-                    // while registerAdt saw `Web.Flat`, could not name a
-                    // constructor for it and registered nothing. `Reply` then
-                    // existed nowhere and refused every member. A qualified
-                    // member means a union of TYPES, so it belongs here.
-                    if (std::all_of(
-                            node->variants->begin(), node->variants->end(),
-                            [](const auto& v) { return extractConstructorName(v).has_value(); })) {
-                        return;
-                    }
-                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
-                    // names itself, which is no type yet while the body is read, and inside
-                    // a module the name went on to whatever else it reached (the prelude's
-                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
-                    m_typeAliases[node->name] = Type::named(node->name);
-                    m_typeAliases[node->name] = typeDefToType(*node);
-                } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
-                    registerTypeAliasesInModule(*node);
+    const auto registerItem = [this](const auto& node) {
+        using T = std::decay_t<decltype(node)>;
+        if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
+            if (!node->variants) {
+                return;
+            }
+            if (node->isDistinct) {
+                std::unordered_map<std::string, TypePtr> vars;
+                for (size_t i = 0; i < node->typeParams.size(); ++i) {
+                    vars[node->typeParams[i]] = Type::genericLetter(-static_cast<int>(i + 1));
                 }
-            },
-            item);
+                ImportedDistinctType info{
+                    node->typeParams, resolveTypeExpr(*node->variants->front(), vars)};
+                m_programDistinctTypes.insert(node->name);
+                m_programDistinctTypes.insert(m_currentModulePath + "." + node->name);
+                m_distinctTypes[node->name] = info;
+                m_distinctTypes[m_currentModulePath + "." + node->name] = std::move(info);
+                return;
+            }
+            // `type Row = Type.returnedBy(parseRow)` resolves against
+            // function signatures, which are registered after this pass —
+            // so it is deferred rather than resolved here.
+            if (node->variants->size() == 1) {
+                if (auto* query = std::get_if<ast::TypeQuery>(&(*node->variants)[0]->kind)) {
+                    // Resolved after the builtin type names are
+                    // registered — before them, `String` is just a name
+                    // and the alias would bind NamedType("String")
+                    // instead of the real string type.
+                    m_computedAliases.push_back({node->name, query, m_currentModulePath});
+                    return;
+                }
+            }
+            // Transparent type alias: single bare TypeName — register
+            // immediately, before falling through to the constructor check.
+            // A leading `|` opts out, declaring a one-variant ADT instead.
+            if (node->variants->size() == 1 && !node->leadingPipe) {
+                const auto& only = (*node->variants)[0]->kind;
+                // An APPLIED generic is transparent too. `type ReadOnlyFile
+                // = FileHandle<CanRead, CannotWrite>` looks
+                // constructor-shaped to the check below — `Name<args>`
+                // parses much like `Name(args)` — so it fell through and
+                // became an opaque type of its own, matching not even the
+                // type it aliases (kexhq/kex#173).
+                const auto* generic = std::get_if<ast::GenericType>(&only);
+                if (std::holds_alternative<ast::TypeName>(only) || (generic && generic->applied)) {
+                    m_typeAliases[node->name] = typeDefToType(*node);
+                    return;
+                }
+            }
+            // ADT, not an alias — but only when EVERY variant is
+            // constructor-shaped, which is the same bar `registerAdt`
+            // sets. A union mixing a bare name with a QUALIFIED one
+            // (`type Reply = String | Web.Flat`) satisfied neither: this
+            // loop saw `String`, called it an ADT and skipped the alias,
+            // while registerAdt saw `Web.Flat`, could not name a
+            // constructor for it and registered nothing. `Reply` then
+            // existed nowhere and refused every member. A qualified
+            // member means a union of TYPES, so it belongs here.
+            if (std::all_of(node->variants->begin(), node->variants->end(), [](const auto& v) {
+                    return extractConstructorName(v).has_value();
+                })) {
+                return;
+            }
+            // The alias is in scope in its own body: `type Value = Integer | [Value]`
+            // names itself, which is no type yet while the body is read, and inside
+            // a module the name went on to whatever else it reached (the prelude's
+            // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
+            m_typeAliases[node->name] = Type::named(node->name);
+            m_typeAliases[node->name] = typeDefToType(*node);
+        } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+            registerTypeAliasesInModule(*node);
+        }
+    };
+    for (const auto& item : mod.body) {
+        std::visit(registerItem, item);
+        // A `private do ... end` block declares its aliases for the module as
+        // the rest do: `type Row = (String, Integer)` inside one was never
+        // registered, and `[Row]` matched no tuple (kexhq/kex#1301).
+        if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+            block && *block) {
+            for (const auto& inner : (*block)->items) {
+                std::visit(registerItem, inner);
+            }
+        }
     }
     m_currentModulePath = previousModule;
 }
