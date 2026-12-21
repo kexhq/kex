@@ -8463,6 +8463,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // Variables made from here on are the body's own; the parameters'
         // came before, and stay in a joined result (kexhq/kex#1237).
         const int bodyVarMark = m_nextTypeVar;
+        const auto bound = bodyBindings();
         auto bodyType = inferBody(clause.body, expectsResult ? effectiveReturnType : nullptr);
         m_bodyTypeVars = outerBodyTypeVars;
         // With no declared result, an early `return` answers the call as the
@@ -8491,7 +8492,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // `return`s, so both are held to the declared result (kexhq/kex#876).
         if (clause.rescue) {
             checkRescue(
-                *clause.rescue,
+                *clause.rescue, &bound,
                 [&](const TypePtr& arm, const ast::Expr& value) {
                     if (!effectiveReturnType || containsOpenType(effectiveReturnType)) {
                         return;
@@ -9840,9 +9841,10 @@ auto TypeChecker::checkMainBlock(const ast::MainBlock& block) -> void {
             bindPatternVars(**param.pattern);
         }
     }
+    const auto bound = bodyBindings();
     inferBody(block.body);
     if (block.rescue) {
-        checkRescue(*block.rescue);
+        checkRescue(*block.rescue, block.synthetic ? nullptr : &bound);
     }
     if (!block.synthetic) {
         popScope();
