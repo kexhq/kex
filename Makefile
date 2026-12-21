@@ -185,11 +185,16 @@ define WASM_PACKAGE_CHECK
 import { Kex } from "./packages/kex/dist/index.mjs";
 const kex = await Kex.create();
 const first = await kex.eval("let x = 1 + 2");
-const later = await kex.eval("x * 10");
+// Asked together: the package runs them one after another.
+const [later, completed] = await Promise.all([
+  kex.eval("x * 10"),
+  kex.complete("IO.printL", 0, "IO.printL"),
+]);
 kex.destroy();
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
-if (!plain(first).includes("=> 3 : Integer") || !plain(later).includes("=> 30 : Integer")) {
-  console.error("npm package REPL: " + JSON.stringify([first, later]));
+if (!plain(first).includes("=> 3 : Integer") || !plain(later).includes("=> 30 : Integer") ||
+    !completed.includes("IO.printLine")) {
+  console.error("npm package REPL: " + JSON.stringify([first, later, completed]));
   process.exit(1);
 }
 console.log("npm package REPL: ok");

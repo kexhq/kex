@@ -12,7 +12,8 @@ auto kex_repl_set_inspect(KexReplSession* session, int inspect) -> void;
 auto kex_repl_eval(KexReplSession* session, const char* source) -> void;
 auto kex_repl_last_result(KexReplSession* session) -> const char*;
 auto kex_repl_complete(KexReplSession* session, const char* line, int start, const char* text)
-    -> const char*;
+    -> void;
+auto kex_repl_last_completions(KexReplSession* session) -> const char*;
 }
 
 using namespace test;
@@ -106,7 +107,8 @@ int main() {
             // A session record: the embedded prelude is absent natively.
             eval(session, "record Box do\n  size : Integer\nend");
             eval(session, "let b = Box { size: 1 }");
-            const std::string completed = kex_repl_complete(session, "b.si", 0, "b.si");
+            kex_repl_complete(session, "b.si", 0, "b.si");
+            const std::string completed = kex_repl_last_completions(session);
             assertTrue(completed.find("b.size\n") != std::string::npos, completed);
             kex_repl_destroy(session);
         });

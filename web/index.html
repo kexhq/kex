@@ -349,7 +349,17 @@
       return;
     }
 
-    evalSource = async function (src) {
+    // Asyncify runs one asynchronous export at a time: one started while
+    // another is suspended (an eval waiting on a fiber) corrupts both. Eval
+    // and completion therefore run one after another, in the order asked.
+    let wasmQueue = Promise.resolve();
+    function serialized(call) {
+      const result = wasmQueue.then(call);
+      wasmQueue = result.catch(() => {});
+      return result;
+    }
+
+    evalSource = (src) => serialized(async () => {
       // kex_repl_eval is void-returning on purpose — see src/wasm_repl.cxx's
       // doc comment: a direct return value from an Asyncify-instrumented
       // export wasn't reliably reaching the JS caller, so the result is
@@ -361,19 +371,27 @@
         { async: true }
       );
       return Module.ccall("kex_repl_last_result", "string", ["number"], [session]);
-    };
+    });
 
     completeWord = async function () {
+      const asked = line;
+      const askedCursor = cursor;
       const start = findWordStart(line, cursor);
       const word = line.slice(start, cursor);
-      // kex_repl_complete is a plain synchronous export (no evaluator.execute()
-      // involved, so no Asyncify boundary to cross) — unlike kex_repl_eval it
-      // can return its result directly, no split fetch call needed.
-      const raw = Module.ccall(
-        "kex_repl_complete", "string",
-        ["number", "string", "number", "string"],
-        [session, line, start, word]
-      );
+      // Asynchronous and void, as kex_repl_eval is: completion checks the
+      // session's definitions, which can run Kex code (`compiled do`) on
+      // the interpreter's fibers. See src/wasm_repl.cxx.
+      const raw = await serialized(async () => {
+        await Module.ccall(
+          "kex_repl_complete", null,
+          ["number", "string", "number", "string"],
+          [session, asked, start, word],
+          { async: true }
+        );
+        return Module.ccall("kex_repl_last_completions", "string", ["number"], [session]);
+      });
+      // Typed on meanwhile: these completions are for a line no longer there.
+      if (line !== asked || cursor !== askedCursor) return;
       const matches = raw.split("\n").filter((m) => m.length > 0);
 
       if (matches.length === 0) {

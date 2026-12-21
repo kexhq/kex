@@ -14,6 +14,10 @@ export class Kex {
   #module;
   #session;
   #destroyed = false;
+  // Asyncify runs one asynchronous export at a time: a second started while
+  // the first is suspended (an eval waiting on a fiber) corrupts both. eval
+  // and complete therefore run one after another, in the order called.
+  #queue = Promise.resolve();
 
   // Not called directly — use Kex.create(), since standing up the wasm
   // module is inherently async and a constructor can't await.
@@ -49,6 +53,12 @@ export class Kex {
     if (this.#destroyed) throw new Error("this Kex session has already been destroyed");
   }
 
+  #serialized(call) {
+    const result = this.#queue.then(call);
+    this.#queue = result.catch(() => {});
+    return result;
+  }
+
   /**
    * Evaluates one chunk of Kex source against this session's persistent
    * interpreter state. State (`let`/`var` bindings, spawned processes)
@@ -70,12 +80,14 @@ export class Kex {
     // export wasn't reliably reaching the JS caller through ccall's async
     // plumbing, so the result is fetched via a second, ordinary synchronous
     // call instead (kex_repl_last_result never touches Asyncify).
-    await this.#module.ccall(
-      "kex_repl_eval", null,
-      ["number", "string"], [this.#session, source],
-      { async: true }
-    );
-    return this.#module.ccall("kex_repl_last_result", "string", ["number"], [this.#session]);
+    return this.#serialized(async () => {
+      await this.#module.ccall(
+        "kex_repl_eval", null,
+        ["number", "string"], [this.#session, source],
+        { async: true }
+      );
+      return this.#module.ccall("kex_repl_last_result", "string", ["number"], [this.#session]);
+    });
   }
 
   /**
@@ -84,22 +96,32 @@ export class Kex {
    * index where the word under the cursor begins, `text` is that word
    * itself. Returns the list of completions (already rewritten to what
    * should be inserted in place of `text`).
+   *
+   * Asynchronous, as eval is: completion checks the session's definitions,
+   * which can run Kex code (`compiled do`) on the interpreter's fibers.
    */
-  complete(line, start, text) {
+  async complete(line, start, text) {
     this.#assertAlive();
-    const raw = this.#module.ccall(
-      "kex_repl_complete", "string",
-      ["number", "string", "number", "string"],
-      [this.#session, line, start, text]
-    );
+    const raw = await this.#serialized(async () => {
+      await this.#module.ccall(
+        "kex_repl_complete", null,
+        ["number", "string", "number", "string"],
+        [this.#session, line, start, text],
+        { async: true }
+      );
+      return this.#module.ccall(
+        "kex_repl_last_completions", "string", ["number"], [this.#session]);
+    });
     return raw.split("\n").filter((m) => m.length > 0);
   }
 
   /** Frees this session's underlying interpreter state. Safe to call more than once. */
   destroy() {
     if (this.#destroyed) return;
-    this.#module.ccall("kex_repl_destroy", null, ["number"], [this.#session]);
     this.#destroyed = true;
+    // After whatever eval or complete is still running on the session.
+    this.#serialized(() =>
+      this.#module.ccall("kex_repl_destroy", null, ["number"], [this.#session]));
   }
 
   /** The REPL banner with version info, matching the native CLI exactly. */

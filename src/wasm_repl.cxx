@@ -400,12 +400,13 @@ const char* kex_repl_last_result(KexReplSession* session) {
 // line, `start` where the word being completed begins (as GNU readline's own
 // word-break scan would find it — web/index.html ports that scan to JS using
 // the break-char set main.cxx configures), and `text` the word up to the
-// cursor. Each result is a whole replacement for that word. A plain
-// synchronous call — never touches evaluator.execute()/Asyncify — so unlike
-// kex_repl_eval this can return its result directly.
+// cursor. Each result is a whole replacement for that word, one per line, for
+// kex_repl_last_completions to hand over. Void and called async, as
+// kex_repl_create and kex_repl_eval are: the check expands the session's
+// `compiled do` blocks, which runs Kex code on the interpreter's fibers, and a
+// value returned across a fiber switch does not reach a synchronous ccall.
 EMSCRIPTEN_KEEPALIVE
-const char*
-kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const char* textIn) {
+void kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const char* textIn) {
     using namespace kex;
 
     std::string line(lineIn ? lineIn : "");
@@ -444,6 +445,17 @@ kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const 
         joined += '\n';
     }
     session->lastCompletions = std::move(joined);
+#ifdef __EMSCRIPTEN__
+    // As at the end of kex_repl_eval (emscripten-core/emscripten#13302).
+    emscripten_sleep(0);
+#endif
+}
+
+// What kex_repl_complete last found, fetched as kex_repl_last_result is: a
+// plain synchronous call. The pointer is the session's, valid until the next
+// kex_repl_complete.
+EMSCRIPTEN_KEEPALIVE
+const char* kex_repl_last_completions(KexReplSession* session) {
     return session->lastCompletions.c_str();
 }
 

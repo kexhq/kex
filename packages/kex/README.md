@@ -53,7 +53,7 @@ console.log(await session.eval("x + 10"));
 
 // Tab completion — see web/index.html in the main repo for a full
 // reference client (word-break-character scanning, history, line editing).
-console.log(session.complete("IO.printL", 0, "IO.printL"));
+console.log(await session.complete("IO.printL", 0, "IO.printL"));
 // => ["IO.printLine"]
 
 session.destroy();

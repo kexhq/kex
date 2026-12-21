@@ -39,8 +39,9 @@ export class Kex {
    * index where the word under the cursor begins, `text` is that word
    * itself. Returns the list of completions (already rewritten to what
    * should be inserted in place of `text`).
+   * Asynchronous, as eval is, and run after any eval still in progress.
    */
-  complete(line: string, start: number, text: string): string[];
+  complete(line: string, start: number, text: string): Promise<string[]>;
 
   /** Frees this session's underlying interpreter state. Safe to call more than once. */
   destroy(): void;
