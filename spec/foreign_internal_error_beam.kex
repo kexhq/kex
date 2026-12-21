@@ -1,0 +1,12 @@
+# A fault that is no Kex failure (a raw BEAM error, here from a foreign result
+# the annotation misdescribes) is reported with the frames it happened in, not
+# the bare reason alone. The runner's own frames are left out.
+# kex: run-beam — calls Erlang through BEAM.*
+
+let bump(n: Integer) -> Integer = n + 1
+
+main do
+  let n: Integer = BEAM.erlang.list_to_atom([97])
+  IO.printLine("before")
+  IO.printLine(bump(n))
+end
