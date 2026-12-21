@@ -447,54 +447,6 @@ auto loadPreludeVariantTags() -> std::vector<kex::ir::ExternalVariantTag> {
     return tags;
 }
 
-// Display info for everything the PRELUDE declares, in the shape
-// kex_io:register_display/2 expects. A compiled module registers its own
-// records and variants (see lower.cxx's withDisplayInfo), and `/load`
-// registers a loaded unit's — but the prelude's were registered by nobody, so
-// the BEAM REPL printed every prelude ADT as raw data: `(:InvalidFormat, "x")`
-// instead of `InvalidFormat("x")`.
-auto preludeDisplayRegistration() -> std::string {
-    auto runtimeDir = prebuiltRuntimeBeamDir();
-    if (runtimeDir.empty()) {
-        return "";
-    }
-    std::string records;
-    std::string variants;
-    const auto& registry = kex::preludeRegistry(runtimeDir);
-    for (const auto* module : registry.allLoadedModules()) {
-        for (const auto& record : module->chunk.metadata.records) {
-            std::string fields;
-            for (size_t i = 0; i < record.fields.size(); i++) {
-                if (i) {
-                    fields += ", ";
-                }
-                fields += "'" + record.fields[i].name + "'";
-            }
-            // Keyed by the value's RUNTIME tag, which the metadata records: a
-            // record declared inside a `module` block is tagged with its qualified
-            // identity, one at a file's top level with its bare name.
-            if (!records.empty()) {
-                records += ", ";
-            }
-            records += "'" + (record.tagAtom.empty() ? record.name : record.tagAtom) + "' => [" +
-                       fields + "]";
-        }
-        for (const auto& adt : module->chunk.metadata.adts) {
-            for (const auto& constructor : adt.constructors) {
-                if (!variants.empty()) {
-                    variants += ", ";
-                }
-                variants += "'" + constructor.tagAtom + "' => {" +
-                            std::to_string(constructor.arity) + ", '" + adt.name + "'}";
-            }
-        }
-    }
-    if (records.empty() && variants.empty()) {
-        return "";
-    }
-    return "kex_io:register_display(#{" + records + "}, #{" + variants + "})";
-}
-
 // `--build-prelude DIR`: compile the standard library into DIR, attach each
 // module's KexI interface, and drop artifacts of modules that no longer exist.
 auto buildPrelude(const std::string& dir, bool verifyHir) -> int {

@@ -23,6 +23,11 @@ public:
     auto parent() const -> std::shared_ptr<Environment>;
     // Names bound directly in this environment (not parents).
     auto names() const -> std::vector<std::string>;
+    // Every `var` binding visible from here, innermost first, the one a name
+    // resolves to and none it shadows. A spawned process starts from copies
+    // of them: it sees their values at the spawn and nothing the parent
+    // assigns afterwards, and its own assignments stay in it.
+    auto visibleMutableBindings() const -> std::vector<std::pair<std::string, ValuePtr>>;
     // The function call a `return` evaluated in this scope leaves: the
     // nearest one set on this environment or a parent. A block's environment
     // chains to the function it was WRITTEN in, which is what makes a

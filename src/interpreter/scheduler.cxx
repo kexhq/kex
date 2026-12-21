@@ -213,6 +213,15 @@ auto Scheduler::spawn(
     // process must never leak into the parent or siblings (same
     // closure-capture convention LambdaValue already uses).
     proc->env = std::make_shared<Environment>(closureEnv);
+    // Nothing is shared between processes: the child reads the `var`s around
+    // it through copies made now, so the parent's later assignments do not
+    // reach it, and its own assignments do not reach the parent. The values
+    // themselves are immutable; copying the binding is the whole copy.
+    if (closureEnv) {
+        for (auto& [name, value] : closureEnv->visibleMutableBindings()) {
+            proc->env->define(name, std::move(value), true);
+        }
+    }
     proc->savedEnv = proc->env;
     proc->savedCapabilities = m_evaluator.m_capabilityBindings;
     Process* procPtr = proc.get();

@@ -190,15 +190,32 @@ layout_entry(Table, Name) ->
             BareKey = binary_to_atom(Bare, utf8),
             case kex_io:lookup(Table, BareKey) of
                 Found when Found =/= undefined, Bare =/= Name -> {BareKey, Found};
-                _ ->
-                    Suffix = <<".", Name/binary>>,
-                    case [{K, V} || {K, V} <- kex_io:entries(Table),
+                _ -> suffix_entry(Table, Name)
+            end;
+        Found -> {Key, Found}
+    end.
+
+%% The one entry of Table whose key ends in ".Name", or `none`. Finding it
+%% reads every persistent term, and a name no type is declared under misses
+%% every time: distinct_backing/1 asks for each type name that is not a
+%% distinct type, once per column of each row Harmat decodes, so a post in
+%% Slick read every persistent term some 3,000 times. The answer is kept
+%% with the registry's generation, and found again once a module has
+%% registered since, as it may declare the type.
+suffix_entry(Table, Name) ->
+    Generation = kex_io:generation(),
+    Memo = {kex_layout_suffix, Table, Name},
+    case persistent_term:get(Memo, undefined) of
+        {Generation, Entry} -> Entry;
+        _ ->
+            Suffix = <<".", Name/binary>>,
+            Entry = case [{K, V} || {K, V} <- kex_io:entries(Table),
                                     ends_with(atom_to_binary(K, utf8), Suffix)] of
                         [Only] -> Only;
                         _ -> none
-                    end
-            end;
-        Found -> {Key, Found}
+                    end,
+            persistent_term:put(Memo, {Generation, Entry}),
+            Entry
     end.
 
 %% A layout registered before defaults were published has four elements.
