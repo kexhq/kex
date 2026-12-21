@@ -828,6 +828,34 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
                          ofModule ? qualified : kex::mangle::qualify(ce->module, ce->name),
                          paramTypes, blockExpr.location,
                          /*isMethodCall=*/false);
+        // The form it names is the one taking what it is passed: written
+        // alone, `~Lookup.find` recorded the first form declared, and BEAM
+        // built a function of that form's arity (kexhq/kex#1302).
+        if (ofModule) {
+            const auto candidates = m_userSignatures.count(qualified)
+                                        ? m_userSignatures.at(qualified)
+                                        : importedCandidateSignatures(qualified);
+            const Signature* chosen = nullptr;
+            for (const auto& signature : candidates) {
+                if (signature.params.size() != paramTypes.size()) {
+                    continue;
+                }
+                bool fits = true;
+                for (std::size_t i = 0; i < paramTypes.size() && fits; ++i) {
+                    const auto passed = resolve(paramTypes[i]);
+                    fits = containsOpenType(passed) || argMatchesParam(passed, signature.params[i]);
+                }
+                if (!chosen || fits) {
+                    chosen = &signature;
+                }
+                if (fits) {
+                    break;
+                }
+            }
+            if (chosen) {
+                m_captureSignatures[&blockExpr] = *chosen;
+            }
+        }
         // Passed where a function of several parameters is expected, the call
         // it stands for takes the rest as arguments: `reduce(0,
         // ~Integer.combine)` is `__capture.combine(__capture1)` (kexhq/kex#909).
