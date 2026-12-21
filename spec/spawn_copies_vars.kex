@@ -5,14 +5,14 @@
 
 main do
   var tickets = 100
-  let parent = self
+  let parent = Process.self
 
   let child = spawn do
     receive do
       :go => do
         IO.printLine("Inside: ${tickets}")
         tickets = 7
-        parent.send(tickets)
+        parent.send((:seen, tickets))
       end
     end
   end
@@ -20,7 +20,7 @@ main do
   tickets = 50
   child.send(:go)
   receive do
-    seen: Integer => IO.printLine("Child's own copy: ${seen}")
+    (:seen, seen) => IO.printLine("Child's own copy: ${seen}")
   end
   IO.printLine("Outside: ${tickets}")
 end
