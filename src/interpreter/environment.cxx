@@ -1,5 +1,7 @@
 #include "environment.hxx"
 
+#include <unordered_set>
+
 namespace kex::interpreter {
 
 Environment::Environment(std::shared_ptr<Environment> parent) : m_parent(std::move(parent)) {}
@@ -77,6 +79,19 @@ auto Environment::names() const -> std::vector<std::string> {
     out.reserve(m_bindings.size());
     for (const auto& [name, b] : m_bindings) {
         out.push_back(name);
+    }
+    return out;
+}
+
+auto Environment::visibleMutableBindings() const -> std::vector<std::pair<std::string, ValuePtr>> {
+    std::vector<std::pair<std::string, ValuePtr>> out;
+    std::unordered_set<std::string> seen;
+    for (const auto* scope = this; scope; scope = scope->m_parent.get()) {
+        for (const auto& [name, binding] : scope->m_bindings) {
+            if (seen.insert(name).second && binding.isMutable) {
+                out.emplace_back(name, binding.value);
+            }
+        }
     }
     return out;
 }

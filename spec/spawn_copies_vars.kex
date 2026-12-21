@@ -1,0 +1,26 @@
+# A spawned process gets a copy of the `var`s it reads, taken at the spawn:
+# the parent's later assignments do not reach it, and its own do not reach
+# the parent. The walker used to share the parent's binding, so the child
+# read whatever the parent had assigned since.
+
+main do
+  var tickets = 100
+  let parent = Process.self
+
+  let child = spawn do
+    receive do
+      :go => do
+        IO.printLine("Inside: ${tickets}")
+        tickets = 7
+        parent.send((:seen, tickets))
+      end
+    end
+  end
+
+  tickets = 50
+  child.send(:go)
+  receive do
+    (:seen, seen) => IO.printLine("Child's own copy: ${seen}")
+  end
+  IO.printLine("Outside: ${tickets}")
+end
