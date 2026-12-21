@@ -175,8 +175,14 @@ build-wasm:
 # throughout the process-model/wasm work; the CLI-driving test binaries
 # (repl_cli_test, color_cli_test) shell out to a native `kex` executable
 # path that doesn't exist in a wasm build, so they're a native-only concern.
+#
+# Then the browser REPL (kex_repl_wasm) as the npm package ships it: the
+# package assembled from this build, and its own tests (packages/kex/test)
+# run in Node against it, across the JS boundary every embedder crosses.
 test-wasm: build-wasm
 	@node $(WASM_BUILD_DIR)/interpreter_test.js
+	@bash packages/kex/scripts/build.sh >/dev/null
+	@npm test --silent --prefix packages/kex
 
 # Serves the repo root so web/index.html can load ../build-wasm/kex_repl_wasm.js
 # (see that file's own relative import) — must run from the repo root, not

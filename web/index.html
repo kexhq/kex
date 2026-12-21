@@ -326,6 +326,20 @@
       }
     }
 
+    // Every call into the wasm module goes through ccall's {async: true},
+    // whose promise resolves with the C function's own return value once
+    // Asyncify has rewound it: the interpreter runs Kex code on fibers, and a
+    // synchronous ccall would get the value a fiber switch's unwind left
+    // behind (see src/wasm_repl.cxx's `settled`). Asyncify runs one such call
+    // at a time, so they run one after another, in the order made.
+    let wasmQueue = Promise.resolve();
+    function call(name, returnType, argTypes, args) {
+      const result = wasmQueue.then(() =>
+        Module.ccall(name, returnType, argTypes, args, { async: true }));
+      wasmQueue = result.catch(() => {});
+      return result;
+    }
+
     try {
       globalThis.TextDecoder = ResizableMemoryTextDecoder;
       try {
@@ -335,8 +349,8 @@
       } finally {
         globalThis.TextDecoder = NativeTextDecoder;
       }
-      session = Module.ccall("kex_repl_create", "number", [], []);
-      const banner = Module.ccall("kex_repl_banner", "string", [], []);
+      session = await call("kex_repl_create", "number", [], []);
+      const banner = await call("kex_repl_banner", "string", [], []);
       // xterm treats bare LF as a vertical move only; normalize the native
       // REPL's Unix newlines so the prompt returns to column zero.
       term.write(banner.replace(/\n/g, "\r\n"));
@@ -347,31 +361,20 @@
       return;
     }
 
-    evalSource = async function (src) {
-      // kex_repl_eval is void-returning on purpose — see src/wasm_repl.cxx's
-      // doc comment: a direct return value from an Asyncify-instrumented
-      // export wasn't reliably reaching the JS caller, so the result is
-      // fetched via a second, ordinary synchronous call instead
-      // (kex_repl_last_result never touches Asyncify, so it's unaffected).
-      await Module.ccall(
-        "kex_repl_eval", null,
-        ["number", "string"], [session, src],
-        { async: true }
-      );
-      return Module.ccall("kex_repl_last_result", "string", ["number"], [session]);
-    };
+    evalSource = (src) => call("kex_repl_eval", "string", ["number", "string"], [session, src]);
 
     completeWord = async function () {
+      const asked = line;
+      const askedCursor = cursor;
       const start = findWordStart(line, cursor);
       const word = line.slice(start, cursor);
-      // kex_repl_complete is a plain synchronous export (no evaluator.execute()
-      // involved, so no Asyncify boundary to cross) — unlike kex_repl_eval it
-      // can return its result directly, no split fetch call needed.
-      const raw = Module.ccall(
+      const raw = await call(
         "kex_repl_complete", "string",
         ["number", "string", "number", "string"],
-        [session, line, start, word]
+        [session, asked, start, word]
       );
+      // Typed on meanwhile: these completions are for a line no longer there.
+      if (line !== asked || cursor !== askedCursor) return;
       const matches = raw.split("\n").filter((m) => m.length > 0);
 
       if (matches.length === 0) {

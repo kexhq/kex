@@ -10,10 +10,21 @@ import createKexReplModule from "./kex_repl_wasm.js";
 // Private fields keep the raw Emscripten Module and the C-side session
 // pointer out of the public API entirely — callers only ever see eval/
 // complete/destroy, never the ccall plumbing underneath.
+//
+// Every call into the wasm module is asynchronous and returns a Promise. It
+// goes through ccall's {async: true}, whose promise resolves with the C
+// function's own return value once Asyncify has rewound it. The interpreter
+// runs Kex code on fibers, and each fiber switch unwinds the wasm stack back
+// to JS: a synchronous ccall would get the unwind's value instead, which is how
+// 0.4.0-rc.3 to rc.6 got a session of 0. See src/wasm_repl.cxx's `settled`.
 export class Kex {
   #module;
   #session;
   #destroyed = false;
+  // Asyncify runs one asynchronous call at a time: a second one started while
+  // the first is suspended (an eval whose process waits) corrupts both. Calls
+  // on a session therefore run one after another, in the order they were made.
+  #queue = Promise.resolve();
 
   // Not called directly — use Kex.create(), since standing up the wasm
   // module is inherently async and a constructor can't await.
@@ -36,12 +47,20 @@ export class Kex {
       },
       ...moduleOptions,
     });
-    const session = module.ccall("kex_repl_create", "number", [], []);
+    const session = await module.ccall("kex_repl_create", "number", [], [], { async: true });
+    if (!session) throw new Error("the Kex wasm module did not create a session");
     return new Kex(module, session);
   }
 
-  #assertAlive() {
-    if (this.#destroyed) throw new Error("this Kex session has already been destroyed");
+  // One call into the module, after the ones before it.
+  #call(name, returnType, argTypes, args) {
+    if (this.#destroyed) {
+      return Promise.reject(new Error("this Kex session has already been destroyed"));
+    }
+    const result = this.#queue.then(() =>
+      this.#module.ccall(name, returnType, argTypes, args, { async: true }));
+    this.#queue = result.catch(() => {});
+    return result;
   }
 
   /**
@@ -58,52 +77,43 @@ export class Kex {
    * emulator (e.g. xterm.js) rather than stripping them, unless you
    * specifically want plain text.
    */
-  async eval(source) {
-    this.#assertAlive();
-    // kex_repl_eval is void-returning on purpose — see src/wasm_repl.cxx's
-    // own doc comment: a direct return value from an Asyncify-instrumented
-    // export wasn't reliably reaching the JS caller through ccall's async
-    // plumbing, so the result is fetched via a second, ordinary synchronous
-    // call instead (kex_repl_last_result never touches Asyncify).
-    await this.#module.ccall(
-      "kex_repl_eval", null,
-      ["number", "string"], [this.#session, source],
-      { async: true }
-    );
-    return this.#module.ccall("kex_repl_last_result", "string", ["number"], [this.#session]);
+  eval(source) {
+    return this.#call("kex_repl_eval", "string", ["number", "string"], [this.#session, source]);
   }
 
   /**
    * Tab completion, reusing the same logic the native REPL's readline
    * integration uses. `line` is the current input line, `start` is the
    * index where the word under the cursor begins, `text` is that word
-   * itself. Returns the list of completions (already rewritten to what
+   * itself. Resolves to the list of completions (already rewritten to what
    * should be inserted in place of `text`).
    */
-  complete(line, start, text) {
-    this.#assertAlive();
-    const raw = this.#module.ccall(
+  async complete(line, start, text) {
+    const raw = await this.#call(
       "kex_repl_complete", "string",
       ["number", "string", "number", "string"],
-      [this.#session, line, start, text]
-    );
+      [this.#session, line, start, text]);
     return raw.split("\n").filter((m) => m.length > 0);
   }
 
-  /** Frees this session's underlying interpreter state. Safe to call more than once. */
-  destroy() {
+  /**
+   * Frees this session's underlying interpreter state, after the calls
+   * already made on it. Safe to call more than once.
+   */
+  async destroy() {
     if (this.#destroyed) return;
-    this.#module.ccall("kex_repl_destroy", null, ["number"], [this.#session]);
+    const done = this.#call("kex_repl_destroy", null, ["number"], [this.#session]);
     this.#destroyed = true;
+    await done;
   }
 
   /** The REPL banner with version info, matching the native CLI exactly. */
   banner() {
-    return this.#module.ccall("kex_repl_banner", "string", [], []);
+    return this.#call("kex_repl_banner", "string", [], []);
   }
 
   /** Kex version string (e.g. "0.2.0"). */
   version() {
-    return this.#module.ccall("kex_version", "string", [], []);
+    return this.#call("kex_version", "string", [], []);
   }
 }
