@@ -76,11 +76,21 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
         }
         m_targets.emplace(&expr, std::move(target));
     };
+    // A function reference takes the arity of the form the checker chose
+    // (`~ENV.get` is `get(key)`, not `get(key, default)`), -1 when it chose
+    // none (kexhq/kex#1302).
+    const auto& captured = analysis.checker().captureSignatures();
+    const auto referenceArity = [&](const ast::Expr& expr) {
+        const auto found = captured.find(&expr);
+        return found == captured.end() ? -1 : static_cast<int>(found->second.params.size());
+    };
     for (const auto& [expr, decided] : analysis.decidedCalls()) {
         record(
             *expr,
-            {kindOf(decided.kind), decided.backendModule, decided.function, 0, decided.owner, false,
-             decided.operands, decided.negated, decided.onThis, false, false, decided.swapped});
+            {kindOf(decided.kind), decided.backendModule, decided.function,
+             (decided.kind == semantic::CallKind::FunctionReference ? referenceArity(*expr) : 0),
+             decided.owner, false, decided.operands, decided.negated, decided.onThis, false, false,
+             decided.swapped});
     }
     for (const auto& [expr, signature] : analysis.selectedCallSignatures()) {
         (void)signature;

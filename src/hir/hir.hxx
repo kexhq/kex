@@ -33,6 +33,7 @@ struct Target {
     TargetKind kind = TargetKind::Undecided;
     // An imported target's backend module ("" for this unit's own) and
     // function, and the arity it is called at.
+    // A FunctionReference's arity is the form the checker chose, -1 for none.
     std::string module;
     std::string function;
     int arity = 0;

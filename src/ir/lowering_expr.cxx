@@ -1463,10 +1463,14 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // through an alias, an enclosing module or a `using` (captureModule). A
     // local binding captured is lowering's own: the value it holds.
     std::string owningModule;
+    // And the arity of the form it chose: `~ENV.get` is `get(key)`, while a
+    // table keyed by the name holds only one of its forms (kexhq/kex#1302).
+    int chosenArity = -1;
     if (!n.isOperator && !subst.count(n.name)) {
         if (const auto& target = hir->targetOf(e);
             target.kind == hir::TargetKind::FunctionReference) {
             owningModule = kex::mangle::scopeOf(target.owner);
+            chosenArity = target.arity;
         }
     }
     const std::string qualKey = owningModule.empty() ? n.name : owningModule + "." + n.name;
@@ -1477,11 +1481,11 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     if (n.isOperator) {
         arity = isUnaryOp ? 1 : 2;
     } else if (auto it = fnParamNames.find(qualKey); it != fnParamNames.end()) {
-        arity = static_cast<int>(it->second.size());
+        arity = chosenArity >= 0 ? chosenArity : static_cast<int>(it->second.size());
     } else if (!owningModule.empty() && externalModules) {
         auto pit = externalModules->exportParamNames.find(qualKey);
         if (pit != externalModules->exportParamNames.end()) {
-            arity = static_cast<int>(pit->second.size());
+            arity = chosenArity >= 0 ? chosenArity : static_cast<int>(pit->second.size());
         }
     }
 

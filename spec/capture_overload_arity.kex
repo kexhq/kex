@@ -1,0 +1,15 @@
+# `~ENV.get` is the form the checker chose, `get(key)`, on both backends:
+# BEAM captured whichever form a table keyed by the name held last, and the
+# call failed with `badarity` (kexhq/kex#1302).
+
+module Lookup do
+  let find(key: String) -> String? = if key == "a" then Just("one") else None end
+  let find(key: String, default: String) -> String = find(key).or(default)
+end
+
+main do
+  IO.printLine(["KEX_SPEC_UNSET_1", "KEX_SPEC_UNSET_2"].filterMap(~ENV.get))
+  IO.printLine(["KEX_SPEC_UNSET_1"].map(~ENV.get))
+  IO.printLine(["a", "b"].filterMap(~Lookup.find))
+  IO.printLine(["a", "b"].map(~Lookup.find(_, "none")))
+end
