@@ -64,13 +64,15 @@ codepoint_start(_S, At) -> At.
 %% binary:match given the text compile it again on every call, which cost
 %% more than the search itself on a short line (a split per line took half
 %% again Erlang's time, a `contains?` six times its cached one). One entry
-%% per kind, so the dictionary never grows with the texts searched for.
+%% per kind, so the dictionary never grows with the texts searched for. It
+%% keeps a copy of the text: a separator sliced out of a large binary would
+%% otherwise keep all of that binary alive for as long as the entry stays.
 compiled(Kind, Text) ->
     case get(Kind) of
         {Text, Compiled} -> Compiled;
         _ ->
             Compiled = binary:compile_pattern(Text),
-            put(Kind, {Text, Compiled}),
+            put(Kind, {binary:copy(Text), Compiled}),
             Compiled
     end.
 
