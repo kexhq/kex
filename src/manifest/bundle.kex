@@ -137,8 +137,10 @@ let sources(folders: [String]) -> Void do
 end
 
 # A program `tey build` makes, started from `entrypoint:`. The one marked
-# `default: true`, or the only one, is what `tey run` runs.
-let target(name: String, entrypoint: String = "src/main.kex", default: Bool = false) -> Void do
+# `default: true`, or the only one, is what `tey run` runs. Only one marked
+# `install: true` is put on PATH by `tey install <path>`.
+let target(name: String, entrypoint: String = "src/main.kex", default: Bool = false,
+           install: Bool = false) -> Void do
 end
 
 # A build setting, which compile-time code reads as

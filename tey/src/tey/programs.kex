@@ -23,8 +23,8 @@ record Receipt do
   sourcePath : String = ""
   # The content digest of the tree the program was built from (see
   # +Tey.Snapshot.contentDigest+), so reinstalling an unchanged path can say
-  # there is nothing to do. Empty for a project's own +tey install+, which
-  # builds in place.
+  # there is nothing to do. Empty in a receipt an older Tey wrote for a
+  # project's own +tey install+, which built in place.
   sourceDigest : String = ""
   # A Git source's pin: the selector (+tag+, +branch+ or +ref+), the name
   # that was asked for, and the commit it resolved to. Empty for a path.

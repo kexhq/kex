@@ -5,7 +5,7 @@ describe("Tey program receipts integration") do
   let compiler = FS.Path.join(checkout, "build/kex")
 
   let writePackage(name: String, targets: [String]) -> Void do
-    let declarations = targets.map { |target| "  target(\"${target}\")" }.join("\n")
+    let declarations = targets.map { |target| "  target(\"${target}\", install: true)" }.join("\n")
     FS.Directory.create("${root}/${name}/src")
     FS.File.write("${root}/${name}/package.kex",
                   "package \"${name}\" do\n  kex(\">= 0.3.0\")\n${declarations}\nend\n")
@@ -40,7 +40,7 @@ describe("Tey program receipts integration") do
 
   it("records a receipt and lists the program outside any project") do
     writePackage("alpha", ["alpha"])
-    let installed = tey("${root}/alpha", "install").try
+    let installed = tey("${root}/alpha", "install .").try
     assert(installed.exitCode == 0, installed.stderr)
     assert(FS.File.file?("${home}/bin/alpha"))
     # A `main do` program compiles to main/0; the escript must still start it.
@@ -59,14 +59,14 @@ describe("Tey program receipts integration") do
   it("refuses another package's program unless forced, then transfers it") do
     writePackage("alpha", ["shared"])
     writePackage("beta", ["shared"])
-    assert(tey("${root}/alpha", "install").try.exitCode == 0)
+    assert(tey("${root}/alpha", "install .").try.exitCode == 0)
 
-    let refused = tey("${root}/beta", "install").try
+    let refused = tey("${root}/beta", "install .").try
     assert(refused.exitCode != 0, "took over another package's program")
     assert(refused.stderr.contains?("already installed by `alpha`"), refused.stderr)
     assert(!FS.Directory.directory?("${home}/programs/beta"))
 
-    let forced = tey("${root}/beta", "install --force").try
+    let forced = tey("${root}/beta", "install . --force").try
     assert(forced.exitCode == 0, forced.stderr)
     assert(forced.stdout.contains?("Took over shared"), forced.stdout)
     assert(FS.File.file?("${home}/programs/beta/receipt.json"))
@@ -78,23 +78,23 @@ describe("Tey program receipts integration") do
     writePackage("alpha", ["alpha"])
     FS.Directory.create("${home}/bin")
     FS.File.write("${home}/bin/alpha", "#!/bin/sh\necho mine\n")
-    let refused = tey("${root}/alpha", "install").try
+    let refused = tey("${root}/alpha", "install .").try
     assert(refused.exitCode != 0, "replaced a file Tey did not write")
     assert(FS.File.read("${home}/bin/alpha").try.contains?("echo mine"))
 
     FS.File.write("${home}/bin/alpha", "#!/usr/bin/env escript\n%%!-escript main kex_main\n")
-    let adopted = tey("${root}/alpha", "install").try
+    let adopted = tey("${root}/alpha", "install .").try
     assert(adopted.exitCode == 0, adopted.stderr)
     assert(FS.File.file?("${home}/programs/alpha/receipt.json"))
   end
 
   it("removes a program the package no longer declares") do
     writePackage("alpha", ["alpha", "alpha-extra"])
-    assert(tey("${root}/alpha", "install").try.exitCode == 0)
+    assert(tey("${root}/alpha", "install .").try.exitCode == 0)
     assert(FS.File.file?("${home}/bin/alpha-extra"))
 
     writePackage("alpha", ["alpha"])
-    let reinstalled = tey("${root}/alpha", "install").try
+    let reinstalled = tey("${root}/alpha", "install .").try
     assert(reinstalled.exitCode == 0, reinstalled.stderr)
     assert(!FS.File.file?("${home}/bin/alpha-extra"))
     let receipt = Tey.Programs.decode(FS.File.read("${home}/programs/alpha/receipt.json").try).try
@@ -115,6 +115,41 @@ describe("Tey program receipts integration") do
     assert(!FS.Directory.directory?("${root}/alpha/ebin"), "built inside the checkout")
     assert(!FS.File.file?("${root}/alpha/tey.lock"), "wrote a lock into the checkout")
     assert(FS.Directory.directories("${home}/staging").or([]).empty?, "left a staging tree behind")
+  end
+
+  it("puts on PATH only the targets marked install: true, or named") do
+    FS.Directory.create("${root}/site/src")
+    FS.File.write("${root}/site/package.kex", `
+      package "site" do
+        kex(">= 0.3.0")
+        target("server", entrypoint: "src/main.kex", default: true)
+        target("site-admin", entrypoint: "src/main.kex", install: true)
+      end
+    `)
+    FS.File.write("${root}/site/src/main.kex", "main do\n  IO.printLine(\"site\")\nend\n")
+    let installed = tey(root, "install ./site").try
+    assert(installed.exitCode == 0, installed.stdout + installed.stderr)
+    assert(FS.File.file?("${home}/bin/site-admin"))
+    assert(!FS.File.file?("${home}/bin/server"), "installed a target not marked install: true")
+
+    let named = tey(root, "install ./site --target server").try
+    assert(named.exitCode == 0, named.stdout + named.stderr)
+    assert(FS.File.file?("${home}/bin/server"))
+  end
+
+  it("refuses a package that marks no target to install") do
+    FS.Directory.create("${root}/server/src")
+    FS.File.write("${root}/server/package.kex", `
+      package "server" do
+        kex(">= 0.3.0")
+        target("server")
+      end
+    `)
+    FS.File.write("${root}/server/src/main.kex", "main do\n  IO.printLine(\"server\")\nend\n")
+    let refused = tey(root, "install ./server").try
+    assert(refused.exitCode != 0, "installed a target not marked install: true")
+    assert(refused.stderr.contains?("install: true") && refused.stderr.contains?("--target"), refused.stderr)
+    assert(!FS.Directory.directory?("${home}/programs/server"))
   end
 
   it("refuses a library with a pointer to `tey add`") do
@@ -138,7 +173,7 @@ describe("Tey program receipts integration") do
     FS.File.write("${root}/ws/packages/cli/package.kex", `
       package "cli" do
         kex(">= 0.3.0")
-        target("cli")
+        target("cli", install: true)
       end
     `)
     FS.File.write("${root}/ws/packages/cli/src/main.kex", "main do\n  IO.printLine(\"cli\")\nend\n")
@@ -169,7 +204,7 @@ describe("Tey program receipts integration") do
       package "hello" do
         kex(">= 0.3.0")
         tey("greeting", path: "../greeting")
-        target("hello")
+        target("hello", install: true)
       end
     `)
     FS.File.write("${root}/hello/src/main.kex",
@@ -185,7 +220,7 @@ describe("Tey program receipts integration") do
   # file:// URL to install from.
   let gitRepository(name: String, targets: [String]) -> String or! String do
     let repo = "${root}/${name}.git"
-    let declarations = targets.map { |target| "  target(\"${target}\", entrypoint: \"src/${target}.kex\")" }.join("\n")
+    let declarations = targets.map { |target| "  target(\"${target}\", entrypoint: \"src/${target}.kex\", install: true)" }.join("\n")
     FS.Directory.create("${repo}/src")
     FS.File.write("${repo}/package.kex",
                   "package \"${name}\" do\n  kex(\">= 0.3.0\")\n${declarations}\nend\n")
@@ -356,7 +391,7 @@ describe("Tey program receipts integration") do
       package "app" do
         kex(">= 0.3.0")
         tey("provider", path: "../provider")
-        target("app")
+        target("app", install: true)
       end
     `)
     FS.File.write("${root}/app/src/main.kex", "main do\n  IO.printLine(\"app\")\nend\n")
