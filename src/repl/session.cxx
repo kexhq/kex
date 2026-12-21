@@ -55,6 +55,7 @@ using kex::driver::g_dependencyFailureThrows;
 using kex::driver::LoadedDep;
 using kex::driver::sourceModulesNamedBy;
 using kex::process::BeamVm;
+using kex::process::VmReply;
 
 // An error as the REPL prints it: a diagnostic with its code, otherwise the
 // exception's message, both colored like the compiler's (kexhq/kex#656).
@@ -302,6 +303,10 @@ private:
     // spawned processes and registered names survive across inputs, and turns
     // session recompiles into hot-loads instead of cold re-runs.
     BeamVm m_vm;
+    // The handshake's request id while its reply is still to be read: `-e`
+    // checks and compiles its line while the VM boots, and reads the reply
+    // before its first request (awaitVm).
+    std::optional<std::string> m_pendingHandshake;
     // Completion's index (prelude + session) and the one inputs are checked in.
     ReplCompletionBase m_completionBase;
     // Top-level definitions, tracked by name so redefining a function
@@ -388,6 +393,12 @@ private:
     // Compiles one emitted module in the VM and loads it; false when it did
     // not build, having said why.
     auto compileInVm(const kex::ir::EmitResult& module) -> bool;
+    // Reads the handshake's reply if it is still pending: whether the VM
+    // started. Prints its OTP line in an interactive session.
+    auto awaitVm() -> bool;
+    // A driver request once the VM has answered its handshake; `eof` if it
+    // never did.
+    auto request(const std::string& verb, const std::string& payload = "") -> VmReply;
 
     auto isMutableBind(const std::string& name) const -> bool {
         return std::find(m_mutableBinds.begin(), m_mutableBinds.end(), name) !=
@@ -490,7 +501,7 @@ auto BeamReplSession::load(const std::string& filePath) -> ReplStep {
         // VM's "load" protocol command.
         bool loadOk = true;
         for (const auto& mod : unit->modules) {
-            if (!vmRequest(m_vm, "load", mod.beamAtom + " " + mod.beamPath).ok()) {
+            if (!request("load", mod.beamAtom + " " + mod.beamPath).ok()) {
                 std::cerr << "  /load: failed to hot-load " << mod.beamAtom << "\n";
                 loadOk = false;
                 break;
@@ -502,7 +513,7 @@ auto BeamReplSession::load(const std::string& filePath) -> ReplStep {
 
         auto displayExpr = m_kexiRegistry.generateDisplayRegistration(*unit);
         if (!displayExpr.empty()) {
-            vmRequest(m_vm, "exec", displayExpr);
+            request("exec", displayExpr);
         }
 
         auto stubs = m_kexiRegistry.generateCompletionStubs(*unit);
@@ -750,7 +761,7 @@ auto BeamReplSession::loadModules(const std::vector<kex::ir::EmitResult>& result
         // Whatever the compiler had to say arrives above the sentinel;
         // it is the only account of WHY a module did not build, so it
         // reaches the terminal rather than being dropped.
-        auto compiled = vmRequest(m_vm, "compile", corePath);
+        auto compiled = request("compile", corePath);
         const std::string& diagnostics = compiled.output;
         std::filesystem::remove(corePath);
         // A successful compile prints nothing, so what arrived here is
@@ -776,6 +787,42 @@ auto BeamReplSession::loadModules(const std::vector<kex::ir::EmitResult>& result
     return loaded;
 }
 
+auto BeamReplSession::awaitVm() -> bool {
+    if (!m_pendingHandshake) {
+        return m_vm.pid != -1;
+    }
+    auto info = vmReceive(m_vm, *m_pendingHandshake);
+    m_pendingHandshake.reset();
+    // The VM died before answering the first handshake — an OTP too old for
+    // the bundled beams (the floor guard has already said so on stderr), a
+    // missing runtime module, a broken erl. Without this the REPL prints its
+    // banner over the corpse and answers every input with "failed to load
+    // session module".
+    if (info.status == "eof") {
+        m_vm.close();
+        std::cerr << "error: the BEAM runtime did not start; cannot run the REPL\n";
+        return false;
+    }
+    auto otpInfo = std::move(info.output);
+    while (!otpInfo.empty() && otpInfo.back() == '\n') {
+        otpInfo.pop_back();
+    }
+    if (!otpInfo.empty() && !replScriptOnly()) {
+        std::cout << kex::color::apply(kex::color::gray) << otpInfo
+                  << kex::color::apply(kex::color::reset) << "\n";
+    }
+
+    return true;
+}
+
+auto BeamReplSession::request(const std::string& verb, const std::string& payload) -> VmReply {
+    if (!awaitVm()) {
+        return VmReply{.status = "eof"};
+    }
+
+    return vmRequest(m_vm, verb, payload);
+}
+
 auto BeamReplSession::compileInVm(const kex::ir::EmitResult& module) -> bool {
     const auto corePath = m_beamDir + "/" + module.moduleName + ".core";
     {
@@ -786,7 +833,7 @@ auto BeamReplSession::compileInVm(const kex::ir::EmitResult& module) -> bool {
         }
         out << module.source;
     }
-    auto compiled = vmRequest(m_vm, "compile", corePath);
+    auto compiled = request("compile", corePath);
     std::filesystem::remove(corePath);
     if (!compiled.ok()) {
         std::cerr << compiled.output;
@@ -858,7 +905,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
         const auto display = m_kexiRegistry.generateDisplayRegistration(described);
         m_kexiRegistry.registerUnit(described);
         if (!display.empty()) {
-            vmRequest(m_vm, "exec", display);
+            request("exec", display);
         }
         added = true;
     }
@@ -1257,7 +1304,7 @@ auto BeamReplSession::evaluate(
         }
         return ReplStep::Next;
     }
-    auto evaluated = vmRequest(m_vm, "eval", result.moduleName);
+    auto evaluated = request("eval", result.moduleName);
     std::cout << sourceMap.rewrite(evaluated.output) << std::flush;
     if (!evaluated.ok()) {
         // What the input printed before it failed stays above the error, as
@@ -1394,38 +1441,17 @@ auto BeamReplSession::run() -> int {
         }
     }
 
-    {
-        auto info = vmRequest(m_vm, "info");
-        std::string otpInfo = std::move(info.output);
-        // The VM died before answering the first handshake — an OTP too old for
-        // the bundled beams (the floor guard has already said so on stderr), a
-        // missing runtime module, a broken erl. Without this the REPL prints
-        // its banner over the corpse and answers every input with "failed to
-        // load session module".
-        if (info.status == "eof") {
-            m_vm.close();
-            std::cerr << "error: the BEAM runtime did not start; cannot run the REPL\n";
+    m_pendingHandshake = vmSend(m_vm, "info");
+    // `-e` prints no banner, so its handshake is read at its first request,
+    // and the VM boots while the line is checked and compiled.
+    if (!replScriptOnly()) {
+        if (!awaitVm()) {
             std::filesystem::remove_all(m_beamDir);
             return 1;
         }
-        while (!otpInfo.empty() && otpInfo.back() == '\n') {
-            otpInfo.pop_back();
-        }
-        if (!otpInfo.empty() && !replScriptOnly()) {
-            std::cout << kex::color::apply(kex::color::gray) << otpInfo
-                      << kex::color::apply(kex::color::reset) << "\n";
-        }
-    }
-    if (!replScriptOnly()) {
         kex::printReplBanner(std::cout, "BEAM");
     }
 
-    if (!m_skipPrelude) {
-        const auto preludeDisplay = preludeDisplayRegistration();
-        if (!preludeDisplay.empty()) {
-            vmRequest(m_vm, "exec", preludeDisplay);
-        }
-    }
     if (!loadBeamDirs()) {
         m_vm.close();
         std::filesystem::remove_all(m_beamDir);
@@ -1563,8 +1589,8 @@ auto BeamReplSession::run() -> int {
             auto* unit = m_kexiRegistry.getUnit(entryAtom);
             if (unit) {
                 for (const auto& mod : unit->modules) {
-                    vmRequest(
-                        m_vm, "exec",
+                    request(
+                        "exec",
                         "code:purge('" + mod.beamAtom + "'), code:delete('" + mod.beamAtom + "')");
                 }
             }

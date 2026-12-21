@@ -39,12 +39,20 @@ build: $(VERSION_SOURCE)
 	mkdir -p $(EBIN)
 	$(KEX) --compile -o $(EBIN) src/main.kex
 
+# The plugin SDK is checked too: Tey never compiles it, a plugin does, so a
+# compiler change that breaks it would otherwise first show in someone's
+# plugin.
 check: $(VERSION_SOURCE)
 	$(KEX) -C --source-root src src/main.kex
+	$(KEX) -C sdk/tey_plugin.kex
 
 install: build
 	install -d $(DESTDIR)$(LIBDIR)/ebin $(DESTDIR)$(BINDIR)
 	install -m 644 $(EBIN)/*.beam $(DESTDIR)$(LIBDIR)/ebin/
+	# The plugin SDK (`TeyPlugin`) is source a plugin compiles against; Tey
+	# finds it in sdk/ beside ebin/ (see Tey.Commands.sdkRoot).
+	install -d $(DESTDIR)$(LIBDIR)/sdk
+	install -m 644 sdk/*.kex $(DESTDIR)$(LIBDIR)/sdk/
 	sed 's|@ERL@|$(ERL)|' bin/tey > $(EBIN)/tey.launcher
 	install -m 755 $(EBIN)/tey.launcher $(DESTDIR)$(BINDIR)/tey
 	# The `kex` command ships with Tey and dispatches to the toolchain Tey

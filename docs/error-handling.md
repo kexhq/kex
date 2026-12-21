@@ -110,6 +110,31 @@ rescue |reason|
 end
 ```
 
+A `rescue` reads the parameters of the function or block it rescues, and
+what its own arms bind, but not what the body binds: the failure can come
+before the binding, so the checker refuses such a read. To use a local of
+the body, rescue the step that fails with `trying` after the binding:
+
+```kex
+# Refused: the rescue cannot read `host`.
+let served(port: Integer) -> String do
+  let host = Environment.host()
+  start(host, port).try
+rescue |reason|
+  "failed on ${host}: ${reason}"
+end
+
+# The `trying` rescues the step that has `host`.
+let served(port: Integer) -> String do
+  let host = Environment.host()
+  trying do
+    start(host, port).try
+  rescue
+    reason => "failed on ${host}: ${reason}"
+  end
+end
+```
+
 A function that declares no result takes the failure into the result it
 infers. `.try` on an `Optional` makes the result `T?`; `.try` on a
 `Result<T, E>` makes it `T or! E`. The success comes back wrapped as `Just(v)`

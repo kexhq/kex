@@ -1,0 +1,30 @@
+# What a `rescue` reads, the same on both backends: the parameters of the
+# function or block it rescues, its own bindings (one may reuse a body
+# local's name), and, for a local of the body, a `trying` after the binding.
+# The body's locals themselves it cannot read (error_rescue_reads_body_local).
+
+let risky(host: String, port: Integer) -> String or! String = port > 0 then Ok("${host}:${port}") else Error("bad port")
+
+let served(host: String, port: Integer) -> String do
+  let bindHost = host == "" then "0.0.0.0" else host
+  let reached = trying do
+    risky(bindHost, port).try
+  rescue
+    reason => "failed on ${bindHost}: ${reason}"
+  end
+  reached + " " + risky(bindHost, port + 1).try
+rescue |bindHost|
+  "failed on ${host}:${port}: ${bindHost}"
+end
+
+main do
+  IO.printLine(served("", 0))
+  IO.printLine(served("", -1))
+  let tagged = do |label|
+    let shown = "<${label}>"
+    risky(shown, 0).try
+  rescue
+    reason => "${label} ${reason}"
+  end
+  IO.printLine(tagged("block"))
+end

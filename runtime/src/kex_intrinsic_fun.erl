@@ -10,8 +10,14 @@
 %% the index.
 -module(kex_intrinsic_fun).
 -export([applyFlexible/2, applyItem/2, applyIndexed/3, applyPredicate/2, truthy/1,
-         patternMismatch/2, located/2, located/3, placed/2,
+         patternMismatch/2, located/2, located/3, placed/2, internalError/2,
          convertTo/2, convertTo/3, items/1, threadState/3, threadStates/3]).
+
+%% How many frames of a trace internalError/2 shows.
+-define(SHOWN_FRAMES, 6).
+
+%% The modules that start a program, whose frames internalError/2 leaves out.
+-define(RUNNER_MODULES, [erl_eval, init, escript, kex_escript]).
 
 %% A statement passing a block that reassigns variables of the code it is
 %% written in, for a callee the compiler did not copy (ir/passes/specialize):
@@ -285,6 +291,33 @@ placed(Reason, Trace) when is_binary(Reason) ->
 placed(Reason, _Trace) ->
     Reason.
 
+%% What a program's runner says of a fault that is no Kex failure (a raw BEAM
+%% error such as `function_clause`, which the checker or codegen should have
+%% stopped): the reason, the place in the program the innermost call it wrote
+%% was at, and the top frames of Trace, so the report says where it happened.
+internalError(Fault, Trace) ->
+    Site = case innermostSite(Trace) of
+        none -> [];
+        Place -> [<<"\n  at ">>, Place]
+    end,
+    Frames = [[<<"\n  in ">>, frame(Frame)] || Frame <- lists:sublist(ownFrames(Trace), ?SHOWN_FRAMES)],
+    unicode:characters_to_binary(
+        [<<"Internal error: ">>, io_lib:format("~tp", [Fault]), Site, Frames]).
+
+frame({Module, Function, Arity, Location}) ->
+    Count = case is_list(Arity) of
+        true -> length(Arity);
+        false -> Arity
+    end,
+    Called = io_lib:format("~tw:~tw/~w", [Module, Function, Count]),
+    case {proplists:get_value(file, Location), proplists:get_value(line, Location)} of
+        {File, Line} when is_list(File), is_integer(Line) ->
+            [Called, io_lib:format(" (~ts:~w)", [File, Line])];
+        _ -> Called
+    end;
+frame(Other) ->
+    io_lib:format("~tp", [Other]).
+
 placedAlready(<<"assertion failed", _/binary>>) -> true;
 placedAlready(Reason) when is_binary(Reason) ->
     re:run(Reason, "^.*?:[0-9]+:[0-9]+: runtime error: ", [{capture, none}]) =:= match;
@@ -302,6 +335,11 @@ innermostSite(Trace) ->
         [] -> []
     end,
     firstSite(inside(Trace, Callers)).
+
+%% The frames of Trace the program ran: those of the modules that start it (the
+%% `-eval` runner's `erl_eval` and `init`, an escript's) are dropped.
+ownFrames(Trace) ->
+    [Frame || {Module, _, _, _} = Frame <- Trace, not lists:member(Module, ?RUNNER_MODULES)].
 
 inside(Trace, []) ->
     Trace;

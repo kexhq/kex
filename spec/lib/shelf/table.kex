@@ -1,0 +1,15 @@
+module Shelf.Table
+
+using Shelf.Schema, only: [Table]
+
+record Builder do
+  table : String
+end
+
+make Builder do
+  let text(name: Atom) -> String = "${this.table}.${name}"
+end
+
+let define(label: Atom, columns: Block<Builder, [String]>) -> [String] = columns(Builder { table: "${label}" })
+
+let schema(label: Atom) -> Table = Shelf.Schema.table("${label}")

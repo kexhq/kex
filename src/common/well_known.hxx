@@ -193,6 +193,8 @@ inline const std::string kGleamModule = "Gleam";
 // The BEAM's own: the module of its built-in functions, the one that raises,
 // and the reasons it raises with when no clause takes a value.
 inline const std::string kErlangBifModule = "erlang";
+// OTP's map functions, which a Kex `Map` is backed by.
+inline const std::string kErlangMapsModule = "maps";
 inline const std::string kErlangError = "error";
 inline const std::string kFunctionClause = "function_clause";
 inline const std::string kCaseClause = "case_clause";

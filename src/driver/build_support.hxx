@@ -52,8 +52,6 @@ auto addUnitLayouts(
 // The prelude's functions a caller may copy with its block in place
 // (ir/passes/specialize), read from the prebuilt runtime when first needed.
 auto useStandardLibrarySpecializations() -> void;
-// The Core Erlang that registers the prelude's types for display.
-auto preludeDisplayRegistration() -> std::string;
 // The prelude's names, read once from its sources, for completion.
 auto preludeCompletionSymbols() -> const std::vector<kex::semantic::SymbolInfo>&;
 
