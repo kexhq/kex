@@ -418,6 +418,10 @@ private:
         buildStdlibUnits(program);
         resolveBeamDeps(
             program, m_replProjectRoots, sessionInterfaces(), sourceModulesToLoad(program));
+        // Again, now that the project modules are in: one may use an opt-in
+        // module the input never names (Harmat's `DateTime`), and it ran into
+        // `undef` until a later input named that module itself.
+        buildStdlibUnits(program);
     }
     // The modules `program` names that are loaded from source: not one a unit
     // of the session has, which is used as compiled rather than found again
