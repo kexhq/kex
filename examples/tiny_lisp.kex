@@ -147,7 +147,7 @@ readForm : [String] -> (Value, [String]) or! LispError
 let readForm([])             = Error(Unbalanced)
 let readForm(["(" | rest])   = readList(rest, [])
 let readForm([")" | _])      = Error(UnexpectedClose)
-let readForm(["'" | rest])   = readForm(rest).map { |(form, after)| (SList([Sym("quote"), form]), after) }
+let readForm(["'" | rest])   = readForm(rest).map { |(form, remaining)| (SList([Sym("quote"), form]), remaining) }
 let readForm([token | rest]) = Ok((atom(token), rest))
 
 readList : [String] -> [Value] -> (Value, [String]) or! LispError
@@ -349,12 +349,12 @@ foul runAll([], globals, _) = Just(globals)
 foul runAll([form | rest], globals, echo) do
   IO.printLine(Console.colorize("lisp> ${display(form)}", Console.DIM)) if echo
   match runForm(form, globals) do
-    Ok((Exited, _))      => None
-    Ok((outcome, after)) => do
+    Ok((Exited, _))        => None
+    Ok((outcome, updated)) => do
       report(outcome)
-      runAll(rest, after, echo)
+      runAll(rest, updated, echo)
     end
-    Error(error)         => do
+    Error(error)           => do
       reportError(error)
       runAll(rest, globals, echo)
     end
@@ -377,8 +377,8 @@ foul repl(globals: Env, pending: String) -> Void do
       let source = pending.empty? then line else "${pending}\n${line}"
       match readForms(source) do
         Ok(forms)         => match runAll(forms, globals, false) do
-          Just(after) => repl(after, "")
-          None        => ()
+          Just(updated) => repl(updated, "")
+          None          => ()
         end
         Error(Unbalanced) => repl(globals, source)
         Error(error)      => do
