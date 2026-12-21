@@ -346,30 +346,36 @@ value(_) -> throw(unsupported).
 %% `recordValues` and `fieldLayoutsOf` answer. A record anywhere in a value
 %% used to send all of it down that walk (kexhq/kex#1102).
 record(V) ->
-    case kex_intrinsic_type:'recordValues'(V) of
-        {'Just', Values} ->
-            Names = field_names(element(1, V), length(Values)),
-            [${, lists:join($,, lists:zipwith(fun(Name, Item) -> [Name, $:, value(Item)] end,
-                                              Names, Values)), $}];
-        'None' -> throw(unsupported)
-    end.
+    Names = field_names(V),
+    [${, lists:join($,, fields(Names, tl(tuple_to_list(V)))), $}].
+
+fields([Name | Names], [Item | Items]) -> [[Name, $:, value(Item)] | fields(Names, Items)];
+fields([], []) -> [].
 
 %% A record type's field names, encoded as JSON strings, looked up once per
-%% type per `encode` rather than once per value. A layout that does not name
-%% every field is left to json.kex.
-field_names(Tag, Arity) ->
+%% tag and arity per `encode` rather than once per value: whether the tuple is
+%% a record at all (`recordValues`) included, which took registry lookups for
+%% every value. A layout that does not name every field is left to json.kex.
+field_names(V) ->
+    Key = {element(1, V), tuple_size(V) - 1},
     Cache = case get(?FIELD_NAMES) of undefined -> #{}; Found -> Found end,
     case Cache of
-        #{Tag := Names} when is_list(Names) -> Names;
-        #{Tag := unsupported} -> throw(unsupported);
+        #{Key := Names} when is_list(Names) -> Names;
+        #{Key := unsupported} -> throw(unsupported);
         _ ->
-            Layout = kex_intrinsic_type:'fieldLayoutsOf'(atom_to_binary(Tag, utf8)),
-            Names = case length(Layout) of
-                        Arity -> [iolist_to_binary(string(Name)) || {Name, _, _, _} <- Layout];
-                        _ -> unsupported
-                    end,
-            put(?FIELD_NAMES, Cache#{Tag => Names}),
-            field_names(Tag, Arity)
+            put(?FIELD_NAMES, Cache#{Key => record_names(V)}),
+            field_names(V)
+    end.
+
+record_names(V) ->
+    case kex_intrinsic_type:'recordValues'(V) of
+        {'Just', Values} ->
+            Layout = kex_intrinsic_type:'fieldLayoutsOf'(atom_to_binary(element(1, V), utf8)),
+            case length(Layout) =:= length(Values) of
+                true -> [iolist_to_binary(string(Name)) || {Name, _, _, _} <- Layout];
+                false -> unsupported
+            end;
+        'None' -> unsupported
     end.
 
 %% json.kex's objectKey: a String key as-is; anything else by its text, minus
