@@ -38,8 +38,8 @@ main(Arguments) ->
             io:format(standard_error, "Internal error: ~ts~n",
                       [kex_intrinsic_fun:placed(Reason, Trace)]),
             halt(1);
-        _:Reason ->
-            io:format(standard_error, "Internal error: ~p~n", [Reason]),
+        _:Reason:Trace ->
+            io:format(standard_error, "~ts~n", [kex_intrinsic_fun:internalError(Reason, Trace)]),
             halt(1)
     end.
 

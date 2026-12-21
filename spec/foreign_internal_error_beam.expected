@@ -1,0 +1,4 @@
+before
+Internal error: badarith
+  in erlang:'+'/2
+  in kex_foreign_internal_error_beam:main/0
