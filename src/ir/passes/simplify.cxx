@@ -463,9 +463,19 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
 // ---- What cannot fail -------------------------------------------------------
 
 // Erlang's functions that answer from their arguments and, on the values a
-// checked program passes them, cannot fail.
+// checked program passes them, cannot fail. A `Map` is an Erlang map, so the
+// `maps` functions that read or rebuild one cannot fail on it either: with
+// them `Map.get` (`kex_intrinsic_map:get`, a `case` on `maps:find`) inlines
+// into a program as the case it is.
 auto pureBif(const Call& call) -> bool {
-    if (call.module != "erlang") {
+    if (call.module == names::kErlangMapsModule) {
+        static const std::set<std::pair<std::string, int>> maps = {
+            {"find", 2},  {"is_key", 2}, {"get", 3},  {"put", 3},    {"remove", 2},
+            {"merge", 2}, {"size", 1},   {"keys", 1}, {"values", 1},
+        };
+        return maps.contains({call.name, call.arity});
+    }
+    if (call.module != names::kErlangBifModule) {
         return false;
     }
     static const std::set<std::string> names = {

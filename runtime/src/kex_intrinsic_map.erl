@@ -28,11 +28,14 @@ delete(M, K) -> maps:remove(K, M).
 'count'(M) -> maps:size(M).
 
 %% get/2 — lookup returning Just(value) or None (matching the list.get semantics
-%% used elsewhere in the prelude). Receiver is the first argument.
+%% used elsewhere in the prelude). Receiver is the first argument. The second
+%% clause takes whatever is not `{ok, V}`, which is only `error`: so the case
+%% takes every value, and a program inlines it without a `case_clause` raise
+%% that would keep the copy from counting as one that cannot fail.
 'get'(M, K) ->
     case maps:find(K, M) of
         {ok, V} -> {'Just', V};
-        error   -> 'None'
+        _ -> 'None'
     end.
 
 %% getWithDefault/3 — lookup with fallback, returning the raw value.
