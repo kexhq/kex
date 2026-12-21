@@ -1,0 +1,75 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A route declared with `streaming: true` takes its request body as a feed of
+# chunks read as the handler pulls them; with `streaming: false`, as one chunk
+# read whole first (kexhq/kex#488). The body limit still applies before any of
+# it is read, and a handler that stops reading early leaves the connection
+# fit for the next request.
+
+using Net
+using Net.HTTP
+using Net.Socket
+
+foul count(
+  request: Request<Feed<Binary>>,
+  _context: Context
+) -> Response<Binary> do
+  let sizes = request.body.map { |chunk| chunk.length }.items
+  let split = match sizes.count do
+    0 => "no chunks"
+    1 => "one chunk"
+    _ => "several chunks"
+  end
+  return Response.text(200, "${sizes.sum} bytes in ${split}")
+end
+
+foul peek(
+  request: Request<Feed<Binary>>,
+  _context: Context
+) -> Response<Binary> do
+  let first = request.body.pull.map { |chunk| chunk.length > 0 }.or(false)
+  return Response.text(200, "read a chunk: ${first}")
+end
+
+let answer(result: Result<Response<Binary>, NetError>) -> String = match result do
+  Ok(response) => "${response.status.code} ${response.body.to(String).or("?")}"
+  Error(error) => "${error.kind}"
+end
+
+main do
+  let router = Router.build
+    .put("/count", ~count, streaming: true)
+    .put("/whole", ~count, streaming: false)
+    .put("/peek", ~peek, streaming: true)
+    .put("/small", ~count, streaming: true, maximumBodyBytes: 64)
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
+    gracefulShutdown: 100.millisecond
+  }).try
+  let base = server.url
+  let large = "z".repeat(300000).to(Binary).try
+
+  let client = Client.open().try
+  IO.printLine("streamed: ${answer(client.request("PUT", "${base}/count", Headers.empty, large))}")
+  IO.printLine("whole: ${answer(client.request("PUT", "${base}/whole", Headers.empty, large))}")
+  IO.printLine("empty: ${answer(client.request("PUT", "${base}/count", Headers.empty, Binary.empty))}")
+  IO.printLine("route limit: ${answer(client.request("PUT", "${base}/small", Headers.empty, large))}")
+  IO.printLine("left unread: ${answer(client.request("PUT", "${base}/peek", Headers.empty, large))}")
+  IO.printLine("next request: ${answer(client.request("PUT", "${base}/count", Headers.empty, large))}")
+  client.close.try
+
+  # A client that stops partway through its body: the handler, mid-read, ends
+  # with the connection and never answers, and the server goes on serving.
+  let port = Net.Port.from(base.port.or(0)).try
+  let raw = TCP.connect(TCP.Endpoint.loopback(port)).try
+  raw.sendAll("PUT /count HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\npartial".to(Binary).try).try
+  raw.shutdownWrite.try
+  let cut = match raw.receiveChunk(4096, 5.second) do
+    Ok(bytes) => bytes.length == 0 then "no answer" else "answered"
+    Error(_) => "no answer"
+  end
+  raw.close
+  IO.printLine("cut-off body: ${cut}")
+  IO.printLine("after it: ${answer(HTTP.request("PUT", "${base}/count", Headers.empty, large))}")
+
+  Server.stop(server).try
+end

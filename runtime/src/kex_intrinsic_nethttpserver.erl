@@ -6,6 +6,8 @@
 -define(REQUEST_LINE_LIMIT, 8192).
 -define(HEADER_FIELDS_LIMIT, 100).
 -define(TIMEOUT, 30000).
+%% The largest chunk a streaming route's body feed reads at a time.
+-define(BODY_CHUNK, 65536).
 
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _}) ->
@@ -38,8 +40,8 @@ start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
 start(_, _, _) -> net_error('Parse', <<"invalid HTTP server configuration">>).
 
 valid_route_limits({'Net.HTTP.Router', Routes}) ->
-    lists:all(fun({'Net.HTTP.Route', _, _, _, 'None'}) -> true;
-                 ({'Net.HTTP.Route', _, _, _, {'Just', Limit}}) -> is_integer(Limit) andalso Limit >= 0;
+    lists:all(fun({'Net.HTTP.Route', _, _, _, 'None', _, _}) -> true;
+                 ({'Net.HTTP.Route', _, _, _, {'Just', Limit}, _, _}) -> is_integer(Limit) andalso Limit >= 0;
                  (_) -> false
               end, Routes).
 
@@ -294,6 +296,20 @@ finish_shutdown(#{completed := Completed, failed := Failed}, Forced, From, Ref, 
 
 handle_connection(Socket, Service, Buffered, Owner) ->
     case next_request(Socket, Buffered, Service, Owner) of
+        {streamed, Request, Method, Found, Rest, KeepAlive, Feed, Received, Unread} ->
+            Response = dispatch(Request, Method, Found),
+            %% The handler has answered: nothing reads its body any more, and
+            %% what it left unread is dropped so the next request can be read.
+            kex_owned:kill(Feed),
+            case send_response(Socket, Response, Method, KeepAlive) of
+                ok when KeepAlive ->
+                    case drain(Socket, Unread - atomics:get(Received, 1)) of
+                        ok -> handle_connection(Socket, Service, Rest, Owner);
+                        _ -> error
+                    end;
+                ok -> ok;
+                _ -> error
+            end;
         {ok, Request, Method, Found, Rest, KeepAlive} ->
             case dispatch(Request, Method, Found) of
                 {'Net.HTTP.WebSocket.UpgradeResponse', Response, HandlerFun, Selected} ->
@@ -322,7 +338,8 @@ handle_connection(Socket, Service, Buffered, Owner) ->
 %% build_request, where it also chose the body limit.
 dispatch(Request, Method, Found) ->
     case Found of
-        {route, {'Net.HTTP.Route', _, _, Handler, _}, Parameters} ->
+        {route, Route, Parameters} ->
+            Handler = handler(Route),
             Context = {'Net.HTTP.Context', {'Net.HTTP.RouteContext', Parameters}},
             try Handler(Request, Context) of
                 Value = {'Net.HTTP.Response', _, _, _} -> Value;
@@ -347,7 +364,7 @@ find_route(Method, Path, Routes) ->
     case Matches of
         [{Route, Parameters} | _] -> {route, Route, Parameters};
         [] ->
-            Declared = [M || {'Net.HTTP.Route', M, Pattern, _, _} <- Routes,
+            Declared = [M || {'Net.HTTP.Route', M, Pattern, _, _, _, _} <- Routes,
                                {ok, _} <- [match_path(Pattern, Path)]],
             Methods = case lists:member(<<"GET">>, Declared) of
                 true -> Declared ++ [<<"HEAD">>, <<"OPTIONS">>];
@@ -357,7 +374,7 @@ find_route(Method, Path, Routes) ->
     end.
 
 route_matches(Method, Path, Routes) ->
-    [{R, Parameters} || R = {'Net.HTTP.Route', M, Pattern, _, _} <- Routes,
+    [{R, Parameters} || R = {'Net.HTTP.Route', M, Pattern, _, _, _, _} <- Routes,
                          M =:= Method,
                          {ok, Parameters} <- [match_path(Pattern, Path)]].
 
@@ -451,13 +468,26 @@ build_request(Socket, Method, Target, Version, Lines, Buffered, Service) ->
             Lowered = [{string:lowercase(K), V} || {K, V} <- Headers],
             case valid_host(Version, Lowered) andalso body_length(Lowered) of
                 Length when is_integer(Length), Length >= 0, Length =< BodyLimit ->
-                    case read_body(Socket, Buffered, Length) of
-                        {ok, Body, Rest} ->
-                            Request = {'Net.HTTP.Request', Method, {'URI.URI', Target},
-                                       {'Net.HTTP.Headers', Headers}, {'Binary', Body}},
-                            {ok, Request, Method, Found, Rest,
-                             keep_alive(Version, Lowered)};
-                        Error -> Error
+                    Request = fun(Body) ->
+                        {'Net.HTTP.Request', Method, {'URI.URI', Target},
+                         {'Net.HTTP.Headers', Headers}, Body}
+                    end,
+                    KeepAlive = keep_alive(Version, Lowered),
+                    case body_kind(Found) of
+                        streamed ->
+                            {Feed, Received, Unread, Rest} = body_feed(Socket, Buffered, Length),
+                            {streamed, Request(Feed), Method, Found, Rest, KeepAlive,
+                             element(2, Feed), Received, Unread};
+                        Kind ->
+                            case read_body(Socket, Buffered, Length) of
+                                {ok, Body, Rest} ->
+                                    Whole = case Kind of
+                                        whole -> {'Binary', Body};
+                                        fed -> kex_intrinsic_feed:elements([{'Binary', Body}])
+                                    end,
+                                    {ok, Request(Whole), Method, Found, Rest, KeepAlive};
+                                Error -> Error
+                            end
                     end;
                 Length when is_integer(Length), Length > BodyLimit -> {error, too_large};
                 _ -> {error, invalid_framing}
@@ -470,12 +500,66 @@ build_request(Socket, Method, Target, Version, Lines, Buffered, Service) ->
 %% routed or not, gets the server's.
 body_limit(Found, {_Router, ServerLimit, _HeaderTimeout}) ->
     case Found of
-        {route, {'Net.HTTP.Route', _, _, _, {'Just', RouteLimit}}, _} -> RouteLimit;
+        {route, {'Net.HTTP.Route', _, _, _, {'Just', RouteLimit}, _, _}, _} -> RouteLimit;
         _ -> ServerLimit
     end.
 
 routes({{'Net.HTTP.Router', Routes}, _ServerLimit, _HeaderTimeout}) -> Routes.
 header_timeout({_Router, _ServerLimit, HeaderTimeout}) -> HeaderTimeout.
+
+%% The function a route's request runs: its streaming handler when it has one
+%% (kexhq/kex#488).
+handler({'Net.HTTP.Route', _, _, _, _, {'Just', Streaming}, _}) -> Streaming;
+handler({'Net.HTTP.Route', _, _, Handler, _, 'None', _}) -> Handler.
+
+%% How the matched route takes its body: whole, as a feed of one chunk read
+%% whole first, or streamed as the handler pulls it.
+body_kind({route, {'Net.HTTP.Route', _, _, _, _, {'Just', _}, true}, _}) -> streamed;
+body_kind({route, {'Net.HTTP.Route', _, _, _, _, {'Just', _}, false}, _}) -> fed;
+body_kind(_) -> whole.
+
+%% A feed over a request body of `Length` bytes: whatever of it is already
+%% buffered first, then the rest read from the socket a chunk at a time when
+%% the handler pulls it, through a stream's thunk (`of_stream`). `Received`
+%% counts the bytes read from the socket, so the connection can drop the
+%% `Unread` ones the handler left. A read that fails ends the feed's process,
+%% and with it the connection's (they are linked): a handler never takes a
+%% cut-off body for a whole one.
+body_feed(Socket, Buffered, Length) when byte_size(Buffered) >= Length ->
+    First = binary:part(Buffered, 0, Length),
+    Rest = binary:part(Buffered, Length, byte_size(Buffered) - Length),
+    Received = atomics:new(1, []),
+    {kex_intrinsic_feed:of_stream(body_source(Socket, First, Length, Received)),
+     Received, 0, Rest};
+body_feed(Socket, Buffered, Length) ->
+    Received = atomics:new(1, []),
+    {kex_intrinsic_feed:of_stream(body_source(Socket, Buffered, Length, Received)),
+     Received, Length - byte_size(Buffered), <<>>}.
+
+%% `Left` is how much of the body the feed has still to hand over, `Pending`
+%% the part of it already in memory.
+body_source(_, _, 0, _) -> {'Stream', fun() -> done end};
+body_source(Socket, <<>>, Left, Received) ->
+    {'Stream', fun() ->
+        case gen_tcp:recv(Socket, min(Left, ?BODY_CHUNK), ?TIMEOUT) of
+            {ok, Chunk} ->
+                atomics:add(Received, 1, byte_size(Chunk)),
+                Next = body_source(Socket, <<>>, Left - byte_size(Chunk), Received),
+                {{'Binary', Chunk}, Next};
+            {error, Reason} -> exit({request_body, Reason})
+        end
+    end};
+body_source(Socket, Pending, Left, Received) ->
+    Next = body_source(Socket, <<>>, Left - byte_size(Pending), Received),
+    {'Stream', fun() -> {{'Binary', Pending}, Next} end}.
+
+%% Reads and drops the `Left` bytes of a body its handler did not read.
+drain(_, Left) when Left =< 0 -> ok;
+drain(Socket, Left) ->
+    case gen_tcp:recv(Socket, min(Left, ?BODY_CHUNK), ?TIMEOUT) of
+        {ok, Chunk} -> drain(Socket, Left - byte_size(Chunk));
+        Error -> Error
+    end.
 
 parse_headers([], Acc) -> {ok, lists:reverse(Acc)};
 parse_headers([Line | Rest], Acc) ->
