@@ -643,6 +643,13 @@ Good starting points:
 - `examples/streams.kex` - lazy ranges and streams
 - `examples/template_stdlib.kex` - DSL-style template blocks (see also `examples/templates/`)
 - `examples/error_handling.kex` - `Result`, optional values, and `Result` handling
+- `examples/orders.kex` - a sum type, with one function clause per case
+- `examples/tab.kex` - `make` functions, and `!` on a `var`
+- `examples/christmas.kex` - dates and times, formatted for a culture
+- `examples/kettle.kex` - units of measure: power times time is energy
+- `examples/functor.kex`, `examples/monad.kex` - one function for every `Functor` or `Monad`
+- `examples/brew.kex` - tasks running at the same time
+- `examples/shopping_list.kex` - a typed OTP server with `serving`
 - `spec/type_dispatch.kex` - dispatch through `make` and receiver patterns
 - `spec/operator_overloading.kex` - overloading `+`, `*`, `==` per receiver type
 - `spec/at_field_shorthand.kex` - `@field`/`@function(...)` inside `make` blocks

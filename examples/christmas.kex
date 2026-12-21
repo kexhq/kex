@@ -1,0 +1,20 @@
+using Culture
+
+main do
+  let christmas = Date.of(2026, 12, 25).try
+  let newYear = christmas + 1.week
+
+  IO.printLine(christmas.weekday.name)
+  IO.printLine(newYear.iso)
+
+  # Dinner at seven, home six hours later:
+  let dinner = DateTime.parse("2026-12-25T19:00Z").try
+  let home = dinner + 6.hour
+
+  # Use different cultures to format the date and time:
+  let hu = Culture.of("hu_HU").try
+  let long = Date.format`yyyy. MMMM d., EEEE`
+  IO.printLine(home.date.weekday.name)
+  IO.printLine(home.date.to(String, long, culture: hu))
+  IO.printLine(home.time.iso)
+end

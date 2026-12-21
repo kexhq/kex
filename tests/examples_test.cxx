@@ -144,6 +144,14 @@ int main() {
         it("parser_combinators/lib/combinators.kex",
            []() { assertTrue(parseFile("examples/parser_combinators/lib/combinators.kex")); });
         it("parsing_stdlib.kex", []() { assertTrue(parseFile("examples/parsing_stdlib.kex")); });
+        it("brew.kex", []() { assertTrue(parseFile("examples/brew.kex")); });
+        it("christmas.kex", []() { assertTrue(parseFile("examples/christmas.kex")); });
+        it("functor.kex", []() { assertTrue(parseFile("examples/functor.kex")); });
+        it("kettle.kex", []() { assertTrue(parseFile("examples/kettle.kex")); });
+        it("monad.kex", []() { assertTrue(parseFile("examples/monad.kex")); });
+        it("orders.kex", []() { assertTrue(parseFile("examples/orders.kex")); });
+        it("shopping_list.kex", []() { assertTrue(parseFile("examples/shopping_list.kex")); });
+        it("tab.kex", []() { assertTrue(parseFile("examples/tab.kex")); });
     });
 
     // Parsing is not enough to catch regressions like a stdlib function
@@ -245,6 +253,52 @@ int main() {
             // Mock/before/MyServer/Config/dividesBy?, none of which exist.
             auto output = runFile("examples/testing.kex");
             assertTrue(output.find("5 passed, 0 failed") != std::string::npos, output);
+        });
+    });
+
+    // These are shown on kex.run with their output, so the output is part of
+    // the example. IO.inspect writes to stderr, which runFile leaves out.
+    describe("Examples — Shown on kex.run", []() {
+        it("christmas.kex", []() {
+            assertEqual(
+                runFile("examples/christmas.kex"), std::string(
+                                                       "Friday\n2027-01-01\nSaturday\n"
+                                                       "2026. december 26., szombat\n01:00:00\n"));
+        });
+        it("orders.kex", []() {
+            assertEqual(
+                runFile("examples/orders.kex"),
+                std::string(
+                    "shipped: Shipped(\"1Z999\")\nrefused: not paid yet\n"
+                    "refused: cancelled: no stock\n"));
+        });
+        it("kettle.kex", []() {
+            assertEqual(
+                runFile("examples/kettle.kex"),
+                std::string("480000.0 J\n48.67 kWh\n€14.60 a year\n"));
+        });
+        it("tab.kex", []() {
+            assertEqual(
+                runFile("examples/tab.kex"),
+                std::string("table 4: 3 items, 1050 cents\ntable 4: 0 items, 0 cents\n"));
+        });
+        it("functor.kex", []() {
+            assertEqual(runFile("examples/functor.kex"), std::string("[360, 280]\n[800, 200]\n"));
+        });
+        it("monad.kex", []() { assertTrue(runFileOk("examples/monad.kex")); });
+        it("brew.kex", []() {
+            // The last line has the time it took.
+            auto output = runFile("examples/brew.kex");
+            assertTrue(
+                output.starts_with(
+                    "latte after 300 ms\ntea after 100 ms\n"
+                    "mocha after 200 ms\nall three in "),
+                output);
+        });
+        it("shopping_list.kex", []() {
+            assertEqual(
+                runFile("examples/shopping_list.kex"),
+                std::string("1\n2\n[\"milk\", \"coffee\"]\n"));
         });
     });
 

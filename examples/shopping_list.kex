@@ -1,0 +1,23 @@
+record ShoppingList do
+  items : [String] = []
+end
+
+serving ShoppingList do
+  slot items -> [String] = @items
+
+  slot add(item: String) -> Integer do
+    new.items = [item | @items]
+    new.items.count
+  end
+
+  async slot clear do
+    new.items = []
+  end
+end
+
+main do
+  let groceries = Process.spawn(ShoppingList {})
+  IO.printLine(groceries.add("coffee", within: 10_000))
+  IO.printLine(groceries.add("milk", within: 10_000))
+  IO.printLine(groceries.items(within: 10_000))
+end
