@@ -2,14 +2,14 @@
 # (kexhq/kex#143).
 #
 # This is the one that matters most for testing, and it was the last to
-# convert. `IO` has eight `foul` members and one PURE one — `inspect`, which is
+# convert. `IO` has nine `foul` members and one PURE one — `inspect`, which is
 # deliberately exempt from purity checking so it can be dropped into a pure
 # pipeline. Requiring a stand-in to implement it would have meant either making
 # it `foul`, destroying the reason it exists, or leaving `IO` a plain module.
 #
 # The rule: a capability's INTERFACE is its `foul` members. A pure member
 # performs no effect, so there is nothing to substitute. `Canned` below
-# implements the eight and not `inspect`, and that is a complete implementation.
+# implements the nine and not `inspect`, and that is a complete implementation.
 
 record Canned do
   stdin : String
@@ -24,6 +24,7 @@ make Canned, implement: IO do
   foul printError(msg) = @stdin
   foul printError = @stdin
   foul readLine = Ok(Just(@stdin))
+  foul prompt(text, completions) = Ok(Just(@stdin))
   foul readChar = Ok(Just("c"))
 end
 

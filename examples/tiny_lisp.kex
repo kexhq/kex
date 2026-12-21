@@ -10,12 +10,16 @@
 # it and carries on with the definitions it had. Integers are arbitrary
 # precision, so `(fact 30)` is exact.
 #
-# The demo runs first; then the REPL reads stdin until it ends. An expression
-# may span several lines: the REPL waits for its closing parenthesis.
+# The demo runs first; then the REPL reads stdin until `(exit)` or its end. An
+# expression may span several lines: the REPL waits for its closing
+# parenthesis. On a terminal under BEAM the line can be edited, earlier lines
+# come back with the arrow keys, and Tab completes the names in scope.
 main do
-  IO.printLine("; a tiny Lisp in Kex. Demo first, then your turn (Ctrl-D quits).")
-  let globals = runAll(readForms(DEMO).or([]), primitives, echo: true)
-  repl(globals, "")
+  IO.printLine("; a tiny Lisp in Kex. Demo first, then your turn ((exit) quits).")
+  match runAll(readForms(DEMO).or([]), primitives, true) do
+    Just(globals) => repl(globals, "")
+    None          => ()
+  end
 end
 
 let DEMO = `
@@ -121,15 +125,12 @@ let readForm(["(" | rest])   = readList(rest, [])
 let readForm([")" | _])      = Error(UnexpectedClose)
 let readForm([token | rest]) = Ok((atom(token), rest))
 
-let readList(tokens: [String], items: [Value]) -> (Value, [String]) or! LispError do
-  match tokens do
-    []           => Error(Unbalanced)
-    [")" | rest] => Ok((SList(items), rest))
-    _            => do
-      let (item, rest) = readForm(tokens).try
-      readList(rest, [...items, item])
-    end
-  end
+readList : [String] -> [Value] -> (Value, [String]) or! LispError
+let readList([], _)               = Error(Unbalanced)
+let readList([")" | rest], items) = Ok((SList(items), rest))
+let readList(tokens, items) do
+  let (item, rest) = readForm(tokens).try
+  readList(rest, [...items, item])
 end
 
 atom : String -> Value
@@ -274,11 +275,14 @@ end
 
 # --- Top level --------------------------------------------------------------
 
-# What one top-level form did.
-type Outcome = Defined(String) | Evaluated(Value)
+# The words that are not bound to values but read as forms.
+let SPECIAL_FORMS = ["quote", "if", "lambda", "let", "define", "exit"]
 
-# Runs one top-level form: `define` adds to the globals, anything else is
-# evaluated against them.
+# What one top-level form did.
+type Outcome = Defined(String) | Evaluated(Value) | Exited
+
+# Runs one top-level form: `define` adds to the globals, `(exit)` ends the
+# session, and anything else is evaluated against them.
 let runForm(form: Value, globals: Env) -> (Outcome, Env) or! LispError do
   match form do
     SList([Sym("define"), Sym(name), expr]) => do
@@ -290,43 +294,53 @@ let runForm(form: Value, globals: Env) -> (Outcome, Env) or! LispError do
       Ok((Defined(name), globals.put(name, lambda)))
     end
     SList([Sym("define") | _]) => Error(BadForm("(define name expr) or (define (name params...) body)"))
+    SList([Sym("exit")])       => Ok((Exited, globals))
     _                          => evaluate(form, {}, globals).map { |value| (Evaluated(value), globals) }
   end
 end
 
-# Runs `forms` in order, printing each outcome, and answers the globals
-# they leave. A failing form is reported and changes nothing.
-foul runAll(forms: [Value], globals: Env, echo: Bool = false) -> Env do
-  forms.reduce(globals) do |env, form|
-    IO.printLine(Console.colorize("lisp> ${display(form)}", Console.DIM)) if echo
-    match runForm(form, env) do
-      Ok((Defined(name), after))    => do
-        IO.printLine(Console.colorize("defined ${name}", Console.GRAY))
-        after
-      end
-      Ok((Evaluated(value), after)) => do
-        IO.printLine(display(value))
-        after
-      end
-      Error(error)                  => do
-        IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
-        env
-      end
+# Runs `forms` in order, printing each outcome, and answers the globals they
+# leave, or `None` once one of them is `(exit)`. A failing form is reported
+# and changes nothing.
+runAll : [Value] -> Env -> Bool -> Env?
+foul runAll([], globals, _) = Just(globals)
+foul runAll([form | rest], globals, echo) do
+  IO.printLine(Console.colorize("lisp> ${display(form)}", Console.DIM)) if echo
+  match runForm(form, globals) do
+    Ok((Exited, _))      => None
+    Ok((outcome, after)) => do
+      report(outcome)
+      runAll(rest, after, echo)
+    end
+    Error(error)         => do
+      reportError(error)
+      runAll(rest, globals, echo)
     end
   end
 end
 
+report : Outcome -> Void
+foul report(Defined(name))    = IO.printLine(Console.colorize("defined ${name}", Console.GRAY))
+foul report(Evaluated(value)) = IO.printLine(display(value))
+foul report(Exited)           = ()
+
+foul reportError(error: LispError) -> Void
+  = IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
+
 # Reads lines until a whole expression is in, runs it, and goes round again.
 foul repl(globals: Env, pending: String) -> Void do
-  IO.print(pending.empty? then "lisp> " else "  ... ")
-  match IO.readLine do
+  let prompt = pending.empty? then "lisp> " else "  ... "
+  match IO.prompt(prompt, completions: [...SPECIAL_FORMS, ...globals.keys]) do
     Ok(Just(line)) => do
       let source = pending.empty? then line else "${pending}\n${line}"
       match readForms(source) do
-        Ok(forms)         => repl(runAll(forms, globals), "")
+        Ok(forms)         => match runAll(forms, globals, false) do
+          Just(after) => repl(after, "")
+          None        => ()
+        end
         Error(Unbalanced) => repl(globals, source)
         Error(error)      => do
-          IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
+          reportError(error)
           repl(globals, "")
         end
       end

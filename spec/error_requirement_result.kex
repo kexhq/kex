@@ -19,6 +19,7 @@ make Canned, implement: IO do
   foul printError = @stdin
   foul readLine = Ok(Just(@stdin))
   foul readChar = "c"
+  foul prompt(text, completions) = Ok(Just(@stdin))
 end
 
 main do

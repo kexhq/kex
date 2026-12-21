@@ -11,7 +11,7 @@
          basename/1, dirname/1, extension/1, join/2, absolute/1,
          canonical/1, strip_newline/1, 'symlink?'/1, info/1, changeMode/2,
          'file?'/1, 'directory?'/1, copy/2, rename/2,
-         handle_readLine/1, handle_readChar/1,
+         handle_readLine/1, handle_readChar/1, optional_text_result/1,
          handle_printLine/2, handle_print/2,
          handle_read/1, handle_read_bytes/1, handle_put/2, handle_get_chunk/2,
          'handle_atEnd?'/1, handle_close/1, handle_seek/2, handle_reset/1,

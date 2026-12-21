@@ -122,6 +122,36 @@ capability IO do
   readChar : Result<String?, ReadError>
   foul readChar = Kex.Intrinsic.FileHandle.readChar(Kex.Intrinsic.IO.stdin)
 
+  # Writes +text+ and reads the line typed after it, without its line ending.
+  #
+  # On BEAM, when stdin and stdout are a terminal, the line can be edited as
+  # it is typed: arrow keys, Home and End, the history of earlier answers
+  # (up and down, Ctrl-R to search), and Tab completing the word before the
+  # cursor from +completions+. There Ctrl-D deletes forward rather than ending
+  # the input, so a program that prompts in a loop should offer its own way
+  # out. Elsewhere, and in the interpreter, it is +IO.print+ then
+  # +IO.readLine+.
+  #
+  # @param text [String] the prompt, written without a newline
+  # @param completions [[String]] the words Tab completes to
+  # @return [Result<String?, ReadError>] the line, +Ok(None)+ at end of input,
+  #   or why it could not be read
+  #
+  # @example A question with a default answer
+  #   let name = IO.prompt("name? ").try.or("world")
+  #
+  # @example Completing commands
+  #   let command = IO.prompt("> ", completions: ["help", "list", "quit"])
+  foul prompt(text: String, completions: [String] = []) -> Result<String?, ReadError> do
+    match Kex.Intrinsic.Kex.backend() do
+      Kex.Interpreter => do
+        print(text)
+        readLine
+      end
+      _ => Kex.Intrinsic.IO.prompt(text, completions)
+    end
+  end
+
   # Writes +msg+ to stderr followed by a newline.
   #
   # Diagnostics go to stderr so that the program's output on stdout can be

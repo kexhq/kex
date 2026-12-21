@@ -64,6 +64,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"integer.parse_in_base", "runtime helper shared by number and fun parsing"},
     {"io.inspectRepl", "the BEAM REPL's display of a result"},
     {"io.inspectTyped", "the BEAM REPL's display of a typed result"},
+    {"io.prompt", "IO.prompt's line editor (edlin); the walker's IO.prompt is print and readLine"},
     {"list.as_list", "runtime helper: any enumerable as an Erlang list"},
     {"math.float_of", "runtime helper: a number as a float, for kex_intrinsic_number"},
     {"math.raise_nan", "runtime helper: the error a NaN result raises"},
