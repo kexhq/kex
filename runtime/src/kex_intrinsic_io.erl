@@ -1,7 +1,7 @@
 %% Kex.Intrinsic.IO — BEAM primitive backend for IO.* and System.* functions.
 -module(kex_intrinsic_io).
 -export([printLine/1, print/1, putLine/1, put/1, inspect/1, inspectRendered/2, inspectRepl/1, inspectTyped/2,
-         printError/1, printErrorRaw/1, warn/1, warning/1, getLine/0, get/0,
+         printError/1, printErrorRaw/1, warn/1, warning/1, getLine/0, get/0, prompt/2,
          stdout/0, stderr/0, stdin/0,
          ioMockStart/0, ioMockStop/0, ioMockOutput/0, ioMockClear/0, ioMockInput/1]).
 
@@ -27,6 +27,9 @@ stdin()  -> {'FileHandle', stdin, <<"<stdin>">>}.
 
 getLine()       -> kex_io:read_line().
 get()           -> kex_io:read_char().
+%% IO.prompt on BEAM: the line, edited on a terminal (kex_io:prompt/2),
+%% as `Result<String?, ReadError>` like IO.readLine.
+prompt(Text, Completions) -> kex_file:optional_text_result(kex_io:prompt(Text, Completions)).
 %% Mock.IO — capturing the console is as much a lie as faking a file, so
 %% the whole family is test-only like every other Mock.* intrinsic
 %% (issue #144, kex_test:require_mocks_allowed/1).

@@ -1,21 +1,28 @@
 # A tiny Lisp: reader, evaluator and REPL in one file.
 #
-# Text goes through three pure steps, then a loop that owns the I/O:
+# Text goes through two pure steps, the evaluator, and a loop that owns the
+# input:
 #
 #   tokenize   "(+ 1 2)"            -> ["(", "+", "1", "2", ")"]
 #   readForms  tokens               -> [SList([Sym("+"), Num(1), Num(2)])]
 #   evaluate   form, scope, globals -> Num(3)
 #
+# The evaluator is `foul` because `print` writes from inside a program.
+#
 # Every failure is a `LispError` value: nothing throws, and the REPL reports
 # it and carries on with the definitions it had. Integers are arbitrary
 # precision, so `(fact 30)` is exact.
 #
-# The demo runs first; then the REPL reads stdin until it ends. An expression
-# may span several lines: the REPL waits for its closing parenthesis.
+# The demo runs first; then the REPL reads stdin until `(exit)` or its end. An
+# expression may span several lines: the REPL waits for its closing
+# parenthesis. On a terminal under BEAM the line can be edited, earlier lines
+# come back with the arrow keys, and Tab completes the names in scope.
 main do
-  IO.printLine("; a tiny Lisp in Kex. Demo first, then your turn (Ctrl-D quits).")
-  let globals = runAll(readForms(DEMO).or([]), primitives, echo: true)
-  repl(globals, "")
+  IO.printLine("; a tiny Lisp in Kex. Demo first, then your turn ((exit) quits).")
+  match runAll(readForms(DEMO).or([]), primitives, true) do
+    Just(globals) => repl(globals, "")
+    None          => ()
+  end
 end
 
 let DEMO = `
@@ -28,8 +35,11 @@ let DEMO = `
   (add5 10)
   (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs)))))
   (map square (list 1 2 3 4 5))
-  (map (make-adder 100) (quote (1 2 3)))
+  (map (make-adder 100) '(1 2 3))
   (let ((a 3) (b 4)) (+ (square a) (square b)))
+  (define (countdown n) (if (< n 1) (quote liftoff) (countdown (- (print n) 1))))
+  (countdown 3)
+  (print "hello, world")
   (car (quote ()))
   (/ 1 0)
   (frobnicate 1 2)
@@ -40,6 +50,7 @@ let DEMO = `
 # Everything a program is made of, and everything it computes.
 type Value = Num(Integer)
            | Truth(Bool)
+           | Str(String)
            | Sym(String)
            | SList([Value])
            | Lambda([String], Value, Env)
@@ -52,6 +63,7 @@ type Env = Map<String, Value>
 type Primitive = Plus | Minus | Times | Quotient
                | Less | Greater | NumEqual
                | MakeList | First | Rest | Prepend | IsNull
+               | Print
 
 type LispError = Unbound(String)
                | NotCallable(Value)
@@ -68,7 +80,8 @@ let primitives -> Env do
     ("+", Prim(Plus)), ("-", Prim(Minus)), ("*", Prim(Times)), ("/", Prim(Quotient)),
     ("<", Prim(Less)), (">", Prim(Greater)), ("=", Prim(NumEqual)),
     ("list", Prim(MakeList)), ("car", Prim(First)), ("cdr", Prim(Rest)),
-    ("cons", Prim(Prepend)), ("null?", Prim(IsNull))
+    ("cons", Prim(Prepend)), ("null?", Prim(IsNull)),
+    ("print", Prim(Print))
   ])
 end
 
@@ -77,6 +90,7 @@ let display(value: Value) -> String do
   match value do
     Num(n)               => n.to(String).or("?")
     Truth(b)             => b then "#t" else "#f"
+    Str(text)            => "\"${text}\""
     Sym(name)            => name
     SList(items)         => "(${items.map(~display).join(" ")})"
     Lambda(params, _, _) => "#<lambda (${params.join(" ")})>"
@@ -100,12 +114,26 @@ end
 
 # --- Reader -----------------------------------------------------------------
 
-let tokenize(source: String) -> [String]
-  = source.replace("(", " ( ").replace(")", " ) ").split
+# Splitting at `"` leaves code and string literals taking turns, so an even
+# number of pieces means a string that is still open. A string becomes one
+# token, its text behind the `"` that marks it.
+let tokenize(source: String) -> [String] or! LispError do
+  let pieces = source.split("\"")
+  return Error(Unbalanced) if pieces.count.even?
+  Ok(tokens(pieces))
+end
+
+tokens : [String] -> [String]
+let tokens([])                  = []
+let tokens([code])              = codeTokens(code)
+let tokens([code, text | rest]) = [...codeTokens(code), "\"${text}", ...tokens(rest)]
+
+let codeTokens(code: String) -> [String]
+  = code.replace("(", " ( ").replace(")", " ) ").replace("'", " ' ").split
 
 # Reads every form in `source`.
 let readForms(source: String) -> [Value] or! LispError
-  = readMany(tokenize(source), [])
+  = readMany(tokenize(source).try, [])
 
 let readMany(tokens: [String], forms: [Value]) -> [Value] or! LispError do
   return Ok(forms) if tokens.empty?
@@ -119,30 +147,31 @@ readForm : [String] -> (Value, [String]) or! LispError
 let readForm([])             = Error(Unbalanced)
 let readForm(["(" | rest])   = readList(rest, [])
 let readForm([")" | _])      = Error(UnexpectedClose)
+let readForm(["'" | rest])   = readForm(rest).map { |(form, after)| (SList([Sym("quote"), form]), after) }
 let readForm([token | rest]) = Ok((atom(token), rest))
 
-let readList(tokens: [String], items: [Value]) -> (Value, [String]) or! LispError do
-  match tokens do
-    []           => Error(Unbalanced)
-    [")" | rest] => Ok((SList(items), rest))
-    _            => do
-      let (item, rest) = readForm(tokens).try
-      readList(rest, [...items, item])
-    end
-  end
+readList : [String] -> [Value] -> (Value, [String]) or! LispError
+let readList([], _)               = Error(Unbalanced)
+let readList([")" | rest], items) = Ok((SList(items), rest))
+let readList(tokens, items) do
+  let (item, rest) = readForm(tokens).try
+  readList(rest, [...items, item])
 end
 
 atom : String -> Value
 let atom("#t")  = Truth(true)
 let atom("#f")  = Truth(false)
-let atom(token) = token.to(Integer).map { |n| Num(n) }.or(Sym(token))
+let atom(token) do
+  return Str(token.drop(1)) if token.startsWith?("\"")
+  token.to(Integer).map { |n| Num(n) }.or(Sym(token))
+end
 
 # --- Evaluator --------------------------------------------------------------
 
 # Evaluates `form`. `scope` holds the local bindings a lambda captured, and
 # `globals` the definitions, looked up when the call happens: that is what
 # lets a function defined at the top level call itself.
-let evaluate(form: Value, scope: Env, globals: Env) -> Value or! LispError do
+foul evaluate(form: Value, scope: Env, globals: Env) -> Value or! LispError do
   match form do
     Sym(name)                                   => lookup(name, scope, globals)
     SList([])                                   => Ok(form)
@@ -156,7 +185,12 @@ let evaluate(form: Value, scope: Env, globals: Env) -> Value or! LispError do
       let inner = bind(bindings, scope, globals, scope).try
       evaluate(body, inner, globals)
     end
+    SList([Sym("quote") | _])                   => Error(BadForm("(quote expr)"))
+    SList([Sym("if") | _])                      => Error(BadForm("(if test then else)"))
+    SList([Sym("lambda") | _])                  => Error(BadForm("(lambda (params...) body)"))
+    SList([Sym("let") | _])                     => Error(BadForm("(let ((name expr) ...) body)"))
     SList([Sym("define") | _])                  => Error(BadForm("define only at the top level"))
+    SList([Sym("exit") | _])                    => Error(BadForm("(exit), only at the top level"))
     SList([head | args])                        => do
       let function = evaluate(head, scope, globals).try
       invoke(function, evaluateEach(args, scope, globals).try, globals)
@@ -184,7 +218,7 @@ let names([Sym(name) | rest]) = names(rest).map { |ns| [name | ns] }
 let names([other | _])        = Error(BadArgument("lambda parameter", other))
 
 # Adds `((name expr) ...)` to `inner`, each expr evaluated in `outer`.
-let bind(bindings: [Value], outer: Env, globals: Env, inner: Env) -> Env or! LispError do
+foul bind(bindings: [Value], outer: Env, globals: Env, inner: Env) -> Env or! LispError do
   match bindings do
     []                                => Ok(inner)
     [SList([Sym(name), expr]) | rest] => do
@@ -195,17 +229,14 @@ let bind(bindings: [Value], outer: Env, globals: Env, inner: Env) -> Env or! Lis
   end
 end
 
-let evaluateEach(forms: [Value], scope: Env, globals: Env) -> [Value] or! LispError do
-  match forms do
-    []            => Ok([])
-    [form | rest] => do
-      let value = evaluate(form, scope, globals).try
-      evaluateEach(rest, scope, globals).map { |values| [value | values] }
-    end
-  end
+evaluateEach : [Value] -> Env -> Env -> [Value] or! LispError
+foul evaluateEach([], _, _) = Ok([])
+foul evaluateEach([form | rest], scope, globals) do
+  let value = evaluate(form, scope, globals).try
+  evaluateEach(rest, scope, globals).map { |values| [value | values] }
 end
 
-let invoke(function: Value, args: [Value], globals: Env) -> Value or! LispError do
+foul invoke(function: Value, args: [Value], globals: Env) -> Value or! LispError do
   match function do
     Prim(primitive)                => applyPrimitive(primitive, args)
     Lambda(params, body, captured) => do
@@ -217,7 +248,7 @@ let invoke(function: Value, args: [Value], globals: Env) -> Value or! LispError 
   end
 end
 
-let applyPrimitive(primitive: Primitive, args: [Value]) -> Value or! LispError do
+foul applyPrimitive(primitive: Primitive, args: [Value]) -> Value or! LispError do
   match primitive do
     Plus     => numbers(args).map { |ns| Num(ns.sum) }
     Times    => numbers(args).map { |ns| Num(ns.reduce(1) { |product, n| product * n }) }
@@ -247,8 +278,20 @@ let applyPrimitive(primitive: Primitive, args: [Value]) -> Value or! LispError d
       [_]         => Ok(Truth(false))
       _           => Error(WrongArity(1, args.count))
     end
+    Print    => match args do
+      [value] => do
+        IO.printLine(printed(value))
+        Ok(value)
+      end
+      _       => Error(WrongArity(1, args.count))
+    end
   end
 end
+
+# What `print` writes: a string's text as it is, anything else as source.
+printed : Value -> String
+let printed(Str(text)) = text
+let printed(value)     = display(value)
 
 numbers : [Value] -> [Integer] or! LispError
 let numbers([])              = Ok([])
@@ -274,12 +317,15 @@ end
 
 # --- Top level --------------------------------------------------------------
 
-# What one top-level form did.
-type Outcome = Defined(String) | Evaluated(Value)
+# The words that are not bound to values but read as forms.
+let SPECIAL_FORMS = ["quote", "if", "lambda", "let", "define", "exit"]
 
-# Runs one top-level form: `define` adds to the globals, anything else is
-# evaluated against them.
-let runForm(form: Value, globals: Env) -> (Outcome, Env) or! LispError do
+# What one top-level form did.
+type Outcome = Defined(String) | Evaluated(Value) | Exited
+
+# Runs one top-level form: `define` adds to the globals, `(exit)` ends the
+# session, and anything else is evaluated against them.
+foul runForm(form: Value, globals: Env) -> (Outcome, Env) or! LispError do
   match form do
     SList([Sym("define"), Sym(name), expr]) => do
       let value = evaluate(expr, {}, globals).try
@@ -290,43 +336,53 @@ let runForm(form: Value, globals: Env) -> (Outcome, Env) or! LispError do
       Ok((Defined(name), globals.put(name, lambda)))
     end
     SList([Sym("define") | _]) => Error(BadForm("(define name expr) or (define (name params...) body)"))
+    SList([Sym("exit")])       => Ok((Exited, globals))
     _                          => evaluate(form, {}, globals).map { |value| (Evaluated(value), globals) }
   end
 end
 
-# Runs `forms` in order, printing each outcome, and answers the globals
-# they leave. A failing form is reported and changes nothing.
-foul runAll(forms: [Value], globals: Env, echo: Bool = false) -> Env do
-  forms.reduce(globals) do |env, form|
-    IO.printLine(Console.colorize("lisp> ${display(form)}", Console.DIM)) if echo
-    match runForm(form, env) do
-      Ok((Defined(name), after))    => do
-        IO.printLine(Console.colorize("defined ${name}", Console.GRAY))
-        after
-      end
-      Ok((Evaluated(value), after)) => do
-        IO.printLine(display(value))
-        after
-      end
-      Error(error)                  => do
-        IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
-        env
-      end
+# Runs `forms` in order, printing each outcome, and answers the globals they
+# leave, or `None` once one of them is `(exit)`. A failing form is reported
+# and changes nothing.
+runAll : [Value] -> Env -> Bool -> Env?
+foul runAll([], globals, _) = Just(globals)
+foul runAll([form | rest], globals, echo) do
+  IO.printLine(Console.colorize("lisp> ${display(form)}", Console.DIM)) if echo
+  match runForm(form, globals) do
+    Ok((Exited, _))      => None
+    Ok((outcome, after)) => do
+      report(outcome)
+      runAll(rest, after, echo)
+    end
+    Error(error)         => do
+      reportError(error)
+      runAll(rest, globals, echo)
     end
   end
 end
 
+report : Outcome -> Void
+foul report(Defined(name))    = IO.printLine(Console.colorize("defined ${name}", Console.GRAY))
+foul report(Evaluated(value)) = IO.printLine(display(value))
+foul report(Exited)           = ()
+
+foul reportError(error: LispError) -> Void
+  = IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
+
 # Reads lines until a whole expression is in, runs it, and goes round again.
 foul repl(globals: Env, pending: String) -> Void do
-  IO.print(pending.empty? then "lisp> " else "  ... ")
-  match IO.readLine do
+  let prompt = pending.empty? then "lisp> " else "  ... "
+  match IO.prompt(prompt, completions: [...SPECIAL_FORMS, ...globals.keys]) do
     Ok(Just(line)) => do
       let source = pending.empty? then line else "${pending}\n${line}"
       match readForms(source) do
-        Ok(forms)         => repl(runAll(forms, globals), "")
+        Ok(forms)         => match runAll(forms, globals, false) do
+          Just(after) => repl(after, "")
+          None        => ()
+        end
         Error(Unbalanced) => repl(globals, source)
         Error(error)      => do
-          IO.printLine(Console.colorize("error: ${explain(error)}", Console.RED))
+          reportError(error)
           repl(globals, "")
         end
       end

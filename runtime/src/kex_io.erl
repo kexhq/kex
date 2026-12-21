@@ -1,6 +1,6 @@
 -module(kex_io).
 -export([print_line/1, print/1, print_error/1, print_error_raw/1, variant_metadata/2,
-           print_binary/1, print_error_binary/1, read_line/0, read_char/0,
+           print_binary/1, print_error_binary/1, read_line/0, read_char/0, prompt/2, line_editor_shell/2,
            inspect/1, inspect_rendered/2, inspect_repl/1, inspect_value/1, inspect_plain/1, inspect_typed/2, to_string/1, to_string_optional/1,
            to_string_bin/1, env_map/0, register_display/2,
            mock_start/0, mock_input/1, mock_output/0, mock_clear/0,
@@ -274,13 +274,122 @@ print_error_binary(Bin) when is_binary(Bin) ->
 read_line() ->
     case mock_active() of
         true -> mock_take_line();
+        false -> line_result(io:get_line(""))
+    end.
+
+line_result(eof) -> 'None';
+line_result({error, _}) -> 'None';
+line_result(Line) -> {'Just', unicode:characters_to_binary(string:trim(Line, trailing, "\n"))}.
+
+%% IO.prompt — writes Prompt and reads the answer typed next to it. When stdin
+%% and stdout are a terminal, the line goes through Erlang's own line editor
+%% (edlin): arrow keys, Home/End, history, Ctrl-R search, and Tab completing
+%% the word before the cursor from Completions. Anywhere else (a pipe, a
+%% file, Mock.IO) it is IO.print then IO.readLine.
+%%
+%% A program runs under `erl -noshell`, whose group leader reads lines with no
+%% editing at all. The editor belongs to the interactive shell's group, so
+%% the first prompt starts one (shell:start_interactive/1, OTP 26+) around a
+%% "shell" that only idles, and reads from that group from then on. Output
+%% keeps going through the original group leader, which still reaches the
+%% terminal. In this mode Ctrl-D is edlin's delete-forward rather than the
+%% end of input, and `+Bi` makes Ctrl-C do nothing: a program that prompts
+%% should offer a command to quit.
+prompt(Prompt, Completions) ->
+    case mock_active() of
+        true ->
+            print(Prompt),
+            mock_take_line();
         false ->
-            case io:get_line("") of
-                eof -> 'None';
-                {error, _} -> 'None';
-                Line -> {'Just', unicode:characters_to_binary(string:trim(Line, trailing, "\n"))}
+            case line_editor() of
+                none ->
+                    print(Prompt),
+                    read_line();
+                Editor ->
+                    ok = io:setopts(Editor, [{expand_fun, completer(Completions)}]),
+                    line_result(io:get_line(Editor, Prompt))
             end
     end.
+
+%% The editing group, started by the first prompt, or `none` when stdin or
+%% stdout is not a terminal (or this OTP cannot start one).
+line_editor() ->
+    case persistent_term:get(kex_line_editor, undefined) of
+        undefined ->
+            global:trans({kex_line_editor, self()}, fun start_line_editor/0, [node()]);
+        Editor ->
+            Editor
+    end.
+
+start_line_editor() ->
+    case persistent_term:get(kex_line_editor, undefined) of
+        undefined ->
+            Editor = start_line_editor(io:getopts(user)),
+            persistent_term:put(kex_line_editor, Editor),
+            Editor;
+        Editor ->
+            Editor
+    end.
+
+start_line_editor(Opts) when is_list(Opts) ->
+    Terminal = lists:member({stdin, true}, Opts) andalso lists:member({stdout, true}, Opts),
+    if
+        Terminal ->
+            %% Starting the shell prints its slogan and a newline. The slogan
+            %% moves the cursor up a line, so the newline lands where the
+            %% cursor was and the program's output stays as it was.
+            application:set_env(stdlib, shell_slogan, "\e[A"),
+            Ref = make_ref(),
+            try shell:start_interactive({?MODULE, line_editor_shell, [self(), Ref]}) of
+                ok ->
+                    receive {Ref, Editor} -> Editor after 5000 -> none end;
+                _ ->
+                    none
+            catch
+                error:undef -> none
+            end;
+        true ->
+            none
+    end;
+start_line_editor(_) ->
+    none.
+
+%% Run by the new group as its shell: tells the first prompt which group that
+%% is, then idles, since the group goes with its shell.
+line_editor_shell(Requester, Ref) ->
+    spawn(fun() ->
+        Requester ! {Ref, group_leader()},
+        receive after infinity -> ok end
+    end).
+
+%% edlin's expand_fun: gets the text before the cursor, reversed, and answers
+%% what to insert and which candidates to list. The word being completed is
+%% the run of characters back to whitespace or a bracket, quote or comma.
+completer(Completions) ->
+    Words = lists:usort([unicode:characters_to_list(W) || W <- Completions]),
+    fun(Before) ->
+        Prefix = lists:reverse(lists:takewhile(fun word_char/1, Before)),
+        case [W || W <- Words, lists:prefix(Prefix, W)] of
+            [] ->
+                {no, "", []};
+            [Only] ->
+                {yes, lists:nthtail(length(Prefix), Only) ++ " ", []};
+            Matches ->
+                case lists:nthtail(length(Prefix), common_prefix(Matches)) of
+                    "" -> {no, "", Matches};
+                    More -> {yes, More, []}
+                end
+        end
+    end.
+
+word_char(C) ->
+    not lists:member(C, " \t\n()[]{}\"'`,;").
+
+common_prefix([First | Rest]) ->
+    lists:foldl(fun(W, Acc) -> shared(Acc, W) end, First, Rest).
+
+shared([C | A], [C | B]) -> [C | shared(A, B)];
+shared(_, _) -> [].
 
 %% IO.get — read one Unicode character, sharing the mock input queue used by
 %% read_line/0. The terminal fallback asks the IO server for one character.
