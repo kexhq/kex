@@ -95,11 +95,20 @@ struct VmReply {
     }
 };
 
-inline auto vmRequest(BeamVm& vm, const std::string& verb, const std::string& payload = "")
-    -> VmReply {
+// Sends a request and answers its id, for vmReceive to collect the reply:
+// a caller with work of its own does it while the driver answers.
+inline auto vmSend(BeamVm& vm, const std::string& verb, const std::string& payload = "")
+    -> std::string {
     static unsigned long long nextId = 0;
     const auto id = std::to_string(++nextId);
     vm.writeLine(payload.empty() ? verb + " " + id : verb + " " + id + " " + payload);
+
+    return id;
+}
+
+// The reply to the request vmSend answered `id` for. Replies come in the
+// order of the requests, so every earlier one has to be collected first.
+inline auto vmReceive(BeamVm& vm, const std::string& id) -> VmReply {
     VmReply reply;
     reply.output = vm.readUntilSentinel("KEX_REPL_DONE " + id + " ", reply.status);
     const auto marker = "KEX_REPL_ERROR " + id + "\n";
@@ -114,6 +123,11 @@ inline auto vmRequest(BeamVm& vm, const std::string& verb, const std::string& pa
         reply.output.erase(from);
     }
     return reply;
+}
+
+inline auto vmRequest(BeamVm& vm, const std::string& verb, const std::string& payload = "")
+    -> VmReply {
+    return vmReceive(vm, vmSend(vm, verb, payload));
 }
 
 } // namespace kex::process
