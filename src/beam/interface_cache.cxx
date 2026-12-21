@@ -3,6 +3,7 @@
 #include "etf.hxx"
 
 #include "../common/timings.hxx"
+#include "../lexer/lexer.hxx"
 #include "../semantic/imported_interfaces.hxx"
 #include "../semantic/traits.hxx"
 #include "../semantic/types.hxx"
@@ -34,7 +35,7 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // it was written `Float64`; 12: a function keeps whether it is a private
 // slot; 13: an alias keeps its module and declared name): old files must
 // read as bad-version, never misparse.
-constexpr int kVersion = 14;
+constexpr int kVersion = 15;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -49,7 +50,7 @@ namespace schema {
 constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
-constexpr size_t kSignature = 13;
+constexpr size_t kSignature = 14;
 constexpr size_t kFn = 19;
 constexpr size_t kTrait = 6;
 constexpr size_t kAdt = 9;
@@ -418,7 +419,10 @@ auto signatureToTerm(const kex::semantic::Signature& sig) -> TermPtr {
          typeToTerm(sig.result), Term::boolean(sig.isFoul), required, Term::list(std::move(names)),
          Term::binary(sig.makeModule), Term::binary(sig.declaringModule),
          stringsTerm(sig.requiredCapabilities), boundsTerm(sig.receiverBounds),
-         stringsTerm(sig.typeParameters), stringsTerm(sig.reachedIntrinsics)},
+         stringsTerm(sig.typeParameters), stringsTerm(sig.reachedIntrinsics),
+         Term::tuple(
+             {Term::binary(std::string(sig.declaredAt.file)), Term::integer(sig.declaredAt.line),
+              Term::integer(sig.declaredAt.column)})},
         schema::kSignature, "signature");
 }
 
@@ -469,6 +473,15 @@ auto signatureFromSax(SaxReader& sax) -> kex::semantic::Signature {
         sig.reachedIntrinsics.push_back(sax.readBinary());
     }
     sax.endList();
+    if (sax.beginTuple() != 3) {
+        throw EtfError("signature: declaration shape");
+    }
+    const auto file = sax.readBinary();
+    const auto line = static_cast<int>(sax.readInt());
+    const auto column = static_cast<int>(sax.readInt());
+    if (line > 0 && !file.empty()) {
+        sig.declaredAt = {internFilename(file), line, column};
+    }
     return sig;
 }
 

@@ -56,10 +56,17 @@ struct Document {
         unsigned int byteLength = 0;
         std::string detail;
         std::string documentationKey;
+        // Where the function a call selected is declared (Signature::declaredAt):
+        // its documentation is read there. `declaredLine` 0 when unknown.
+        std::string declaredFile;
+        int declaredLine = 0;
         bool completeDetail = false;
         // A name a `let`, a parameter or a pattern binds here: declares nothing
         // another file documents.
         bool localBinding = false;
+        // A function call, recorded at its callee's name: `detail` is what the
+        // call answers, not the callee's type.
+        bool callResult = false;
     };
 
     // Where a typed expression ENDS, and what to complete against there.
@@ -853,6 +860,11 @@ auto completionPrefix(const std::string& source, unsigned int line, unsigned int
             while (receiver > start) {
                 const unsigned char c = source[receiver - 1];
                 if (!std::isalnum(c) && c != '_' && c != '.') {
+                    break;
+                }
+                // A `.` beside another one is a range or a spread (`1..n`,
+                // `[...items`), not a member access: the receiver starts after it.
+                if (c == '.' && receiver - 1 > start && source[receiver - 2] == '.') {
                     break;
                 }
                 --receiver;
@@ -1968,6 +1980,80 @@ auto qualifiedSourceDocumentation(const std::string& source, const std::string& 
     return result;
 }
 
+// The documentation of each function `program` declares, by the line each of
+// its clauses starts on: the comment above its signature line where that is
+// documented (kexhq/kex#1013), else the one above its first `let`. A block's
+// signature line and definitions pair by the block they share.
+auto documentationByDeclaration(const ast::Program& program, std::string_view source)
+    -> std::unordered_map<int, std::string> {
+    std::unordered_map<int, std::string> result;
+    const auto block = [&](const auto& items, const auto& self) -> void {
+        std::unordered_map<std::string, std::string> signatures;
+        // Each signature line, and what its definition says when it says nothing.
+        std::vector<const ast::TypeAnnotation*> annotations;
+        std::unordered_map<std::string, std::string> definitions;
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
+                        if (node) {
+                            annotations.push_back(node.get());
+                            if (auto docs = documentationBeforeSource(source, node->location);
+                                !docs.empty()) {
+                                signatures.emplace(node->name, std::move(docs));
+                            }
+                        }
+                    }
+                },
+                item);
+        }
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if (!node) {
+                        return;
+                    }
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                        const auto signature = signatures.find(node->name);
+                        const auto docs = signature != signatures.end()
+                                              ? signature->second
+                                              : documentationBeforeSource(source, node->location);
+                        if (docs.empty()) {
+                            return;
+                        }
+                        definitions.emplace(node->name, docs);
+                        result.emplace(node->nameLocation.line, docs);
+                        result.emplace(node->location.line, docs);
+                        for (const auto& clause : node->clauses) {
+                            result.emplace(clause.location.line, docs);
+                        }
+                    } else if constexpr (
+                        std::is_same_v<T, std::unique_ptr<ast::ModuleDef>> ||
+                        std::is_same_v<T, std::unique_ptr<ast::MakeDef>> ||
+                        std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
+                        self(node->body, self);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
+                        self(node->items, self);
+                    }
+                },
+                item);
+        }
+        for (const auto* annotation : annotations) {
+            if (const auto documented = signatures.find(annotation->name);
+                documented != signatures.end()) {
+                result.emplace(annotation->location.line, documented->second);
+            } else if (const auto defined = definitions.find(annotation->name);
+                       defined != definitions.end()) {
+                result.emplace(annotation->location.line, defined->second);
+            }
+        }
+    };
+    block(program.items, block);
+    return result;
+}
+
 auto standardLibraryDocumentation() -> std::unordered_map<std::string, std::vector<std::string>> {
     std::unordered_map<std::string, std::vector<std::string>> result;
     auto files = standardLibrarySourceFiles();
@@ -2101,17 +2187,25 @@ auto functionDetail(
     const semantic::Analyzer& analyzer,
     const std::string& servingTarget = {}) -> std::string {
     std::string result;
+    // Clauses under one declaration all answer its signature: once, not per clause.
+    std::vector<std::string> shown;
     for (const auto& signature : signatures) {
+        std::string line;
+        if (signature.isFoul || function.isFoul) {
+            line += "foul ";
+        }
+        if (function.isSlot) {
+            line += "slot ";
+        }
+        line += analyzer.displaySignature(function.name, signature);
+        if (std::find(shown.begin(), shown.end(), line) != shown.end()) {
+            continue;
+        }
         if (!result.empty()) {
             result += '\n';
         }
-        if (signature.isFoul || function.isFoul) {
-            result += "foul ";
-        }
-        if (function.isSlot) {
-            result += "slot ";
-        }
-        result += analyzer.displaySignature(function.name, signature);
+        result += line;
+        shown.push_back(std::move(line));
     }
     // A slot is called by its sender, through the server: what it answers
     // there (requirement 14 of kexhq/kex#1023).
@@ -2703,9 +2797,16 @@ void enrichFunctionSymbols(FileState& state, const semantic::Analyzer& analyzer)
         // The symbol is declared at the name, where collectSymbols puts it.
         const auto& declared =
             function.nameLocation.line > 0 ? function.nameLocation : function.location;
+        // Found by where this `let` is written: a symbol sits at its first
+        // definition, or at the declaration (`f : A -> B`) when there is one.
+        const auto writtenHere = [&](const SourceLocation& at) {
+            return at.line == declared.line && at.column == declared.column;
+        };
         for (auto& symbol : state.symbols) {
-            if (symbol.name != function.name || symbol.definition.line != declared.line ||
-                symbol.definition.column != declared.column) {
+            if (symbol.name != function.name ||
+                std::none_of(
+                    symbol.functionDefinitions.begin(), symbol.functionDefinitions.end(),
+                    writtenHere)) {
                 continue;
             }
             symbol.detail = functionDetail(function, *signatures, analyzer, symbol.makeTarget);
@@ -2796,11 +2897,14 @@ void recordNavigation(
         document.moduleReferences.clear();
     }
     for (const auto& [use, bound] : analyzer.checker().localDefinitions()) {
+        // A name read, or a call through a local binding (`f(2)`).
         const auto* identifier = use ? std::get_if<ast::Identifier>(&use->kind) : nullptr;
-        if (!identifier || use->location.file != document.path) {
+        const auto* call = use ? std::get_if<ast::FunctionCall>(&use->kind) : nullptr;
+        if ((!identifier && !call) || use->location.file != document.path) {
             continue;
         }
-        const auto declared = atDeclaredName(document.text, bound, identifier->name);
+        const auto declared =
+            atDeclaredName(document.text, bound, identifier ? identifier->name : call->name);
         document.localDefinitions.insert_or_assign(
             Document::receiverKey(
                 static_cast<unsigned int>(use->location.line),
@@ -3992,12 +4096,23 @@ private:
                 if (!length) {
                     continue;
                 }
+                // A call of a function: its type is the answer, not the function.
+                // A constructor's is the value it builds, which is what it shows.
+                const auto callResult = [&](const ast::Expr* call) {
+                    if (!std::holds_alternative<ast::FunctionCall>(call->kind)) {
+                        return false;
+                    }
+                    const auto decided = analyzer.checker().decidedCalls().find(call);
+                    return decided == analyzer.checker().decidedCalls().end() ||
+                           decided->second.kind != semantic::CallKind::Constructor;
+                };
                 document.hoverEntries.push_back({
                     .line = static_cast<unsigned int>(location.line),
                     .byteColumn = static_cast<unsigned int>(location.column),
                     .byteLength = length,
                     .detail = std::move(detail),
                     .completeDetail = completeDetail,
+                    .callResult = callResult(expression),
                 });
             }
             // A name a pattern introduces is not an expression, so it has no
@@ -4091,6 +4206,8 @@ private:
                     .detail = (signature.isFoul ? "foul " : "") +
                               analyzer.displaySignature(name, signature),
                     .documentationKey = std::move(documentationKey),
+                    .declaredFile = std::string(signature.declaredAt.file),
+                    .declaredLine = signature.declaredAt.line,
                     .completeDetail = true,
                 });
             }
@@ -4970,6 +5087,32 @@ private:
         return result;
     }
 
+    // The documentation of the function declared at `line` of `file`: a file
+    // being edited as it now reads, any other (the standard library's) as it
+    // was read the first time.
+    auto documentationDeclaredAt(const std::string& file, int line) -> std::string {
+        if (const auto* state = m_db.fileState(file)) {
+            const auto docs = documentationByDeclaration(state->ast, state->source);
+            const auto found = docs.find(line);
+            return found == docs.end() ? std::string{} : found->second;
+        }
+        auto cached = m_declarationDocumentation.find(file);
+        if (cached == m_declarationDocumentation.end()) {
+            std::unordered_map<int, std::string> docs;
+            if (std::ifstream input(file); input) {
+                const std::string source(
+                    (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+                Lexer lexer(source, file);
+                Parser parser(lexer.tokenizeAll(), file);
+                const auto program = parser.parseProgram();
+                docs = documentationByDeclaration(program, source);
+            }
+            cached = m_declarationDocumentation.emplace(file, std::move(docs)).first;
+        }
+        const auto found = cached->second.find(line);
+        return found == cached->second.end() ? std::string{} : found->second;
+    }
+
     auto hover(::lsp::HoverParams&& params) -> ::lsp::requests::TextDocument_Hover::Result {
         verifyInitialized();
         const auto key = params.textDocument.uri.toString();
@@ -5405,7 +5548,7 @@ private:
         } else if (importedAdt && typeReference) {
             detail = importedAdtDetail(*importedAdt);
         } else if (
-            expressionHover &&
+            expressionHover && !expressionHover->callResult &&
             (expressionHover->completeDetail || (!selectedCallHover && moduleQualifier.empty()) ||
              (!word.text.empty() && kex::startsUppercase(word.text)))) {
             detail = expressionHover->completeDetail ? expressionHover->detail
@@ -5535,7 +5678,12 @@ private:
         bool detailFromExpression = false;
         // A name bound here is its binding, whatever a same-named stdlib
         // function says: `let name = ...` hovered with Culture's prose.
-        if (detail.empty() || (expressionHover && expressionHover->localBinding)) {
+        // At a call, the expression's type is the call's result, not the
+        // callee's: `f(x)` hovered as `f : Integer`, an overload that does not
+        // exist. The function's own signature, or the checker's choice, answers.
+        const bool callResultOnly = expressionHover && expressionHover->callResult;
+        if ((detail.empty() && !callResultOnly) ||
+            (expressionHover && expressionHover->localBinding)) {
             if (expressionHover) {
                 detail = expressionHover->completeDetail
                              ? expressionHover->detail
@@ -5579,22 +5727,46 @@ private:
         bool documentationDecided = false;
         if (selectedCallHover) {
             selectedCallDetail = selectedCallHover->detail;
+            // The detail is signatures, each `[foul ][slot ]name : …`, and notes
+            // on the function (`requires IO`, the chain under it): the notes
+            // are about the one chosen, not other overloads of it.
+            const auto signatureName = [](std::string_view line) {
+                for (const std::string_view prefix : {"foul ", "slot "}) {
+                    if (line.starts_with(prefix)) {
+                        line.remove_prefix(prefix.size());
+                    }
+                }
+                const auto colon = line.find(" : ");
+                return colon == std::string_view::npos ? std::string_view{} : line.substr(0, colon);
+            };
+            const auto chosen = std::string(signatureName(selectedCallHover->detail));
             std::string remaining;
+            std::string notes;
             std::istringstream existing(detail);
             std::string overload;
             while (std::getline(existing, overload)) {
                 if (overload.empty() || overload == selectedCallHover->detail) {
                     continue;
                 }
-                if (!remaining.empty()) {
-                    remaining += '\n';
+                auto& into =
+                    !chosen.empty() && signatureName(overload) == chosen ? remaining : notes;
+                if (!into.empty()) {
+                    into += '\n';
                 }
-                remaining += overload;
+                into += overload;
+            }
+            if (!notes.empty() && selectedCallDetail.find(notes) == std::string::npos) {
+                selectedCallDetail += "\n" + notes;
             }
             detail = std::move(remaining);
-            // The function the checker chose is the one documented, where its
-            // prose is filed under it: not a same-named one found by the name.
-            if (!selectedCallHover->documentationKey.empty()) {
+            // The function the checker chose is the one documented, where it
+            // is declared: not a same-named one found by the name. `count` on
+            // a list showed Bits.count's prose, filed first under `count`.
+            if (selectedCallHover->declaredLine > 0) {
+                documentationDecided = true;
+                documentation = documentationDeclaredAt(
+                    selectedCallHover->declaredFile, selectedCallHover->declaredLine);
+            } else if (!selectedCallHover->documentationKey.empty()) {
                 if (auto docs = m_standardDocumentation.find(selectedCallHover->documentationKey);
                     docs != m_standardDocumentation.end()) {
                     documentationDecided = true;
@@ -6696,6 +6868,10 @@ private:
     ::lsp::MessageHandler m_handler;
     semantic::ImportedInterfaces m_interfaces;
     std::unordered_map<std::string, std::vector<std::string>> m_standardDocumentation;
+    // documentationByDeclaration of each file outside the workspace a call
+    // reached (the standard library's), read once.
+    std::unordered_map<std::string, std::unordered_map<int, std::string>>
+        m_declarationDocumentation;
     std::unordered_map<std::string, std::vector<std::vector<std::string>>> m_standardParameterNames;
     Workspace m_db;
     Workspace m_referenceDb;

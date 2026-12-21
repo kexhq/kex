@@ -71,6 +71,18 @@ auto kexiAny() -> KexiTypePtr;
 
 // ── Type interface section ───────────────────────────────────────────
 
+// Where a function is declared: its name in its source. A standard-library
+// file is given relative to the library's root, so a toolchain built
+// elsewhere still finds it under its own; any other file as it was written.
+// Tooling reads what the declaration says there (its documentation).
+// `line` 0 when unknown, as in chunks written before it existed.
+struct KexiDeclaration {
+    std::string file;
+    bool inStandardLibrary = false;
+    int line = 0;
+    int column = 0;
+};
+
 struct KexiExport {
     std::string name;
     std::string beamFunction; // emitted function name
@@ -93,6 +105,7 @@ struct KexiExport {
     std::vector<std::string> typeParameters;
     // The intrinsics calling it reaches (Signature::reachedIntrinsics).
     std::vector<std::string> reachedIntrinsics;
+    KexiDeclaration declaration;
 };
 
 struct KexiConstant {
@@ -161,6 +174,7 @@ struct KexiReceiverFunction {
     // String, implement: Blankable`. Its importers reach it only through a
     // `using` of that module. "" when the chunk's own module declared it.
     std::string declaringModule;
+    KexiDeclaration declaration;
 };
 
 struct KexiTypeInterface {

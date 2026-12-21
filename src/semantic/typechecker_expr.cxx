@@ -8303,6 +8303,13 @@ auto TypeChecker::checkCallCore(
         // `Just(rule) => rule()` the `Block<DateTime>` `rule` holds.
         if (resolvedLocal && callExpr) {
             m_decidedCalls[callExpr] = {CallKind::ValueCall, name};
+            // Where the called binding is, as for a name read (tooling's hover
+            // and go-to-definition on `f` in `f(2)`).
+            if (const auto* binding = bindingOf(name);
+                m_recordsNames && binding && binding->line > 0) {
+                m_localDefinitions[callExpr] = {
+                    callExpr->location.file, binding->line, binding->column};
+            }
         }
         if (resolvedLocal) {
             if (auto* function = std::get_if<FuncType>(&resolvedLocal->kind)) {

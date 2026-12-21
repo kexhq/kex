@@ -3890,6 +3890,7 @@ auto TypeChecker::annotationToSignature(
     // type IS the annotated type. Recorded per contract, so an interface
     // states the contract as the checker resolved it.
     Signature signature{ann.name, std::move(params), result};
+    signature.declaredAt = ann.location;
     m_contractSignatures[&ann] = quantifiedContract(signature);
     return signature;
 }
@@ -4408,6 +4409,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             signature.paramNames.push_back(clause.params[i].name.value_or(""));
         }
         signature.clause = &clause;
+        signature.declaredAt = clause.location;
         // Trailing defaults are optional from the start, not only once the
         // body has been checked: a top-level function calling
         // `t.string(:name, nullable: true)` is checked before the make block.
@@ -8827,6 +8829,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             checkedSignature.paramNames.push_back(param.name ? *param.name : "");
         }
         checkedSignature.clause = &clause;
+        checkedSignature.declaredAt =
+            ci == 0 && def.nameLocation.line > 0 ? def.nameLocation : clause.location;
         // The pre-pass's result variable for this clause gets the body's
         // answer, before generalizing renames the clause's own variables.
         if (auto pending = m_pendingResults.find(&clause); pending != m_pendingResults.end()) {

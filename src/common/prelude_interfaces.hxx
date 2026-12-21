@@ -473,6 +473,7 @@ inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic
                 kex::semantic::Signature sig;
                 sig.name = (*ann)->name;
                 sig.isFoul = (*ann)->isFoul;
+                sig.declaredAt = (*ann)->location;
                 result.requiredMethods.push_back(std::move(sig));
             }
         }
@@ -674,6 +675,7 @@ inline auto sourceSemanticInterfaces(
         kex::semantic::Signature sig;
         sig.name = ann.name;
         sig.isFoul = ann.isFoul;
+        sig.declaredAt = ann.location;
         if (!ann.type) {
             sig.result = kex::semantic::Type::unknown();
             return sig;
@@ -706,6 +708,7 @@ inline auto sourceSemanticInterfaces(
         kex::semantic::Signature sig;
         sig.name = fn.name;
         sig.isFoul = fn.isFoul;
+        sig.declaredAt = clause.location;
         if (selfType) {
             sig.params.push_back(selfType);
         }
@@ -766,6 +769,7 @@ inline auto sourceSemanticInterfaces(
         kex::semantic::Signature sig;
         sig.name = fn.name;
         sig.isFoul = fn.isFoul;
+        sig.declaredAt = clause.location;
         sig.params.push_back(selfType ? selfType : kex::semantic::Type::unknown());
         const size_t arity = clause.params.size();
         for (size_t i = 0; i < arity; i++) {
@@ -1025,6 +1029,7 @@ inline auto sourceSemanticInterfaces(
                         }
                         kex::semantic::Signature sig;
                         sig.name = (*fn)->name;
+                        sig.declaredAt = clause->location;
                         sig.params.push_back(selfType ? selfType : kex::semantic::Type::unknown());
                         for (const auto& param : clause->params) {
                             sig.params.push_back(

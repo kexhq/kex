@@ -1,5 +1,6 @@
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
+#include "../common/prelude_loader.hxx"
 #include "../common/well_known.hxx"
 #include <algorithm>
 #include "collect_metadata.hxx"
@@ -528,6 +529,33 @@ auto trailingDefaults(const std::vector<kex::ast::Param>& params, size_t skip) -
     return count;
 }
 
+// Where `fd`'s clause `clause` is declared (KexiDeclaration): a standard
+// library file relative to the library's root.
+auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclaration {
+    const auto& at =
+        clause > 0 && clause < fd.clauses.size() && fd.clauses[clause].location.line > 0
+            ? fd.clauses[clause].location
+        : fd.nameLocation.line > 0 ? fd.nameLocation
+                                   : fd.location;
+    KexiDeclaration declaration{.file = std::string(at.file), .line = at.line, .column = at.column};
+    if (declaration.file.empty()) {
+        return declaration;
+    }
+    if (const auto root = kex::standardLibraryRoot()) {
+        std::error_code ec;
+        const auto file = std::filesystem::weakly_canonical(declaration.file, ec);
+        const auto base = std::filesystem::weakly_canonical(*root, ec);
+        if (!ec) {
+            const auto relative = file.lexically_relative(base);
+            if (!relative.empty() && *relative.begin() != "..") {
+                declaration.file = relative.generic_string();
+                declaration.inStandardLibrary = true;
+            }
+        }
+    }
+    return declaration;
+}
+
 // A function folded from several typed declarations exports one entry per
 // signature it declares (`clause` picks which), as separate declarations did.
 void collectFromFunctionDef(
@@ -538,6 +566,7 @@ void collectFromFunctionDef(
     KexiExport exp;
     exp.name = fd.name;
     exp.beamFunction = fd.name;
+    exp.declaration = declarationOf(fd, clause);
     exp.isFoul = fd.isFoul;
     exp.requiredCapabilities =
         analysis ? analysis->capabilitiesToCall(fd) : std::vector<std::string>{};
@@ -694,6 +723,7 @@ auto receiverFunctionFromDef(
         receiverType = kexiConstrained(receiverTrait, receiverTrait);
     }
     receiverFunction.name = fd.name;
+    receiverFunction.declaration = declarationOf(fd, clause);
     receiverFunction.receiverType = std::move(receiverType);
     receiverFunction.isFoul = fd.isFoul;
     receiverFunction.requiredCapabilities =

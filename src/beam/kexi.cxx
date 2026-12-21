@@ -346,6 +346,21 @@ auto termToHash(const TermPtr& term) -> Hash128 {
     return h;
 }
 
+auto declarationToTerm(const KexiDeclaration& declaration) -> TermPtr {
+    return Term::tuple(
+        {Term::binary(declaration.file), Term::boolean(declaration.inStandardLibrary),
+         Term::integer(declaration.line), Term::integer(declaration.column)});
+}
+
+auto termToDeclaration(const TermPtr& term) -> KexiDeclaration {
+    const auto& t = term->asTuple();
+    return {
+        .file = t[0]->asBinaryStr(),
+        .inStandardLibrary = t[1]->isAtom("true"),
+        .line = static_cast<int>(t[2]->asInt()),
+        .column = static_cast<int>(t[3]->asInt())};
+}
+
 auto exportToTerm(const KexiExport& exp) -> TermPtr {
     std::vector<TermPtr> params;
     for (const auto& p : exp.paramTypes) {
@@ -373,6 +388,7 @@ auto exportToTerm(const KexiExport& exp) -> TermPtr {
     fields.push_back(stringsToTerm(exp.requiredCapabilities));
     fields.push_back(stringsToTerm(exp.typeParameters));
     fields.push_back(stringsToTerm(exp.reachedIntrinsics));
+    fields.push_back(declarationToTerm(exp.declaration));
     return Term::tuple(std::move(fields));
 }
 
@@ -406,6 +422,9 @@ auto termToExport(const TermPtr& term) -> KexiExport {
     }
     if (t.size() > 11) {
         e.reachedIntrinsics = termToStrings(t[11]);
+    }
+    if (t.size() > 12) {
+        e.declaration = termToDeclaration(t[12]);
     }
     return e;
 }
@@ -487,6 +506,7 @@ auto receiverFunctionToTerm(const KexiReceiverFunction& m) -> TermPtr {
     fields.push_back(Term::binary(m.declaringModule));
     fields.push_back(Term::boolean(m.privateSlot));
     fields.push_back(stringsToTerm(m.defaultImplementations));
+    fields.push_back(declarationToTerm(m.declaration));
     return Term::tuple(std::move(fields));
 }
 
@@ -546,6 +566,9 @@ auto termToReceiverFunction(const TermPtr& term) -> KexiReceiverFunction {
     }
     if (t.size() > 21) {
         m.defaultImplementations = termToStrings(t[21]);
+    }
+    if (t.size() > 22) {
+        m.declaration = termToDeclaration(t[22]);
     }
     return m;
 }

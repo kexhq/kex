@@ -209,6 +209,11 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
         if (before == 0 || source[before - 1] != '.') {
             break;
         }
+        // Unless that dot is the end of a range or a spread (`1..n`,
+        // `[...items`): the receiver starts at the name.
+        if (before > 1 && source[before - 2] == '.') {
+            break;
+        }
         // Lowercase: a capitalized name after a dot is a namespace or a
         // constructor (`FS.File`), not a member call.
         if (atEnd && std::islower(static_cast<unsigned char>(source[i]))) {
