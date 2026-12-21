@@ -1003,6 +1003,34 @@ auto TypeChecker::refuseConditionalAssignments(const ast::Expr& expr) -> void {
     }
 }
 
+auto TypeChecker::refuseBindingsAsValues(const ast::Expr& expr) -> void {
+    const auto refuse = [this](const ast::ExprPtr& operand) {
+        if (!operand) {
+            return;
+        }
+        std::string keyword;
+        const ast::Pattern* pattern = nullptr;
+        if (const auto* let = std::get_if<ast::LetExpr>(&operand->kind)) {
+            keyword = "let";
+            pattern = let->pattern.get();
+        } else if (const auto* var = std::get_if<ast::VarExpr>(&operand->kind)) {
+            keyword = "var";
+            pattern = var->pattern.get();
+        } else {
+            return;
+        }
+        const auto* named = pattern ? std::get_if<ast::VarPattern>(&pattern->kind) : nullptr;
+        error(
+            diag::Code::BindingAsValue, operand->location,
+            {{"keyword", keyword}, {"name", named ? named->name : "it"}});
+    };
+    ast::forEachOperand(expr, refuse);
+    if (const auto* branches = std::get_if<ast::ThenElseExpr>(&expr.kind)) {
+        refuse(branches->thenExpr);
+        refuse(branches->elseExpr);
+    }
+}
+
 auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
     if (outOfStack(expr.location)) {
         return Type::unknown();
@@ -1020,6 +1048,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
         }
     });
     refuseConditionalAssignments(expr);
+    refuseBindingsAsValues(expr);
     // A block or a capture where a function is expected (a typed `let`, a
     // declared result, a record field) takes its parameters from it, as one
     // passed as an argument does: `let f: String -> Integer = { |s| s + 1 }`

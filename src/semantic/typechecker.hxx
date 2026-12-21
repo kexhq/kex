@@ -987,6 +987,10 @@ private:
     // for a change that may not happen (KEXEB-0019 at build time, after the
     // check had passed it).
     auto refuseConditionalAssignments(const ast::Expr& expr) -> void;
+    // Refuses a `let` or `var` where `expr` uses a value (an argument, an
+    // operand, a branch of `then ... else`): it binds for the statements after
+    // it and has none, and lowering has no form for one there (KEXEB-0020).
+    auto refuseBindingsAsValues(const ast::Expr& expr) -> void;
     // Check mode for a condition: infers `condition` and requires Bool,
     // reporting `code` at the condition itself. Every place the language
     // decides on a Bool goes through here (`if`, `elif`, `while`, the inline
