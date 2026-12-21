@@ -51,6 +51,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     // compiled code, never from Kex source.
     {"feed.of_device", "runtime helper: a Feed over an Erlang IO device"},
     {"feed.of_handle", "runtime helper: a Feed over a file handle"},
+    {"feed.source", "runtime helper: a Feed over a source fun, the HTTP server's streamed body"},
     {"feed.of_stream", "runtime helper: a Feed over a stream"},
     {"fun.applyFlexible", "compiled code's call of a function value of unknown arity"},
     {"fun.applyPredicate", "compiled code's call of a predicate block"},

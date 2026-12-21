@@ -1918,6 +1918,13 @@ private:
         const std::vector<TypePtr>& argTypes,
         SourceLocation loc,
         const std::string& scope = {}) -> void;
+    // A value handed to a constructor flows into its payload, as an argument
+    // flows into a parameter (noteCaptureFlow): `Buffered(~home)` hands a foul
+    // function to a `Handler`, where a foul one is expected.
+    auto noteConstructorCaptures(
+        const std::string& name,
+        const std::vector<ast::ExprPtr>& args,
+        const std::string& scope = {}) -> void;
     // Errors when a constructor pattern names an arm of a DIFFERENT ADT than
     // the value being matched — `if let Ok(x) = anOptional`.
     auto checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected) -> void;

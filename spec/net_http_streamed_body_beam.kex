@@ -1,0 +1,106 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A streaming route (`Router.stream`) reads its request body as it arrives,
+# a chunk at a time, instead of whole before the handler runs
+# (kexhq/kex#488). A body cut off before its Content-Length ends in an
+# `Error`, never in what looks like a whole one, and a handler that answers
+# without reading the body still leaves the connection usable.
+
+using Net
+using Net.HTTP
+using Net.Socket
+
+# Counts the chunks and bytes as they come, holding none of them.
+foul count(
+  request: Request<StreamedBody>,
+  _context: Context
+) -> Response<Binary> do
+  var chunks = 0
+  var bytes = 0
+  loop do
+    match request.body.pull do
+      Just(Ok(chunk)) => do
+        chunks += 1
+        bytes += chunk.count
+      end
+      Just(Error(error)) => return Response.text(400, "cut off after ${bytes}: ${error.kind}")
+      None => break
+    end
+  end
+  Response.text(200, "${bytes} bytes in ${chunks > 1 then "several chunks" else "${chunks} chunk"}")
+end
+
+# Answers without reading the body.
+foul ignore(
+  _request: Request<StreamedBody>,
+  _context: Context
+) -> Response<Binary> = Response.text(200, "ignored")
+
+foul echo(
+  request: Request<Binary>,
+  _context: Context
+) -> Response<Binary> = Response.binary(200, request.body, Headers.empty)
+
+# Everything the server sends until it closes the connection.
+foul readToClose(connection: TCP.TCPConnection) -> String do
+  var text = ""
+  loop do
+    match connection.receiveChunk(65536, 5.second) do
+      Ok(chunk) => text = text + chunk.to(String).or("")
+      Error(_) => break
+    end
+  end
+  text
+end
+
+foul status(result: Result<Response<Binary>, NetError>) -> String = match result do
+  Ok(response) => "${response.status.code} ${response.body.to(String).or("")}"
+  Error(error) => "${error.kind}"
+end
+
+main do
+  let router = Router.build
+    .stream("PUT", "/count", ~count, maximumBodyBytes: 1048576)
+    .stream("PUT", "/small", ~count)
+    .stream("PUT", "/ignore", ~ignore, maximumBodyBytes: 1048576)
+    .post("/echo", ~echo)
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
+    gracefulShutdown: 100.millisecond,
+    maximumBodyBytes: 64
+  }).try
+  let base = server.url
+  let large = "z".repeat(300000).to(Binary).try
+
+  let client = Client.open().try
+  IO.printLine("streamed: ${status(client.request("PUT", "${base}/count", Headers.empty, large))}")
+  IO.printLine("empty: ${status(client.request("PUT", "${base}/count", Headers.empty, Binary.empty))}")
+  IO.printLine("server limit: ${status(client.request("PUT", "${base}/small", Headers.empty, large))}")
+  IO.printLine("unread, small: ${status(client.request("PUT", "${base}/ignore", Headers.empty, "abc".to(Binary).try))}")
+  IO.printLine("unread, large: ${status(client.request("PUT", "${base}/ignore", Headers.empty, large))}")
+  IO.printLine("buffered still: ${status(client.request("POST", "${base}/echo", Headers.empty, "hi".to(Binary).try))}")
+  client.close.try
+
+  # A small unread body is read and dropped, so the same connection carries
+  # the next request.
+  let port = Net.Port.from(server.localAddress.port.value).try
+  let kept = TCP.connect(TCP.Endpoint.loopback(port)).try
+  kept.sendAll("PUT /ignore HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabcGET /none HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".to(Binary).try).try
+  let both = readToClose(kept)
+  IO.printLine("kept alive: ${both.contains?("Connection: keep-alive\r\n\r\nignoredHTTP/1.1 404 Not Found")}")
+
+  # A large unread body is not read just to be dropped: the answer closes
+  # the connection.
+  let closing = TCP.connect(TCP.Endpoint.loopback(port)).try
+  closing.sendAll("PUT /ignore HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\nabc".to(Binary).try).try
+  let closed = readToClose(closing)
+  IO.printLine("large unread closes: ${closed.contains?("Connection: close")}")
+
+  # The client declares ten bytes, sends four and stops sending.
+  let cut = TCP.connect(TCP.Endpoint.loopback(port)).try
+  cut.sendAll("PUT /count HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabcd".to(Binary).try).try
+  cut.shutdownWrite.try
+  let answer = readToClose(cut)
+  IO.printLine("cut off: ${answer.lines.last.or("")}")
+
+  Server.stop(server).try
+end

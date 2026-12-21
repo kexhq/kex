@@ -12,7 +12,7 @@
 %% cursor over the inner feed rather than a second cursor over its source, so
 %% consuming the result consumes the receiver — one pass, as on the walker.
 -module(kex_intrinsic_feed).
--export([empty/0, elements/1, of_device/1, of_handle/1, of_stream/1, pull/1,
+-export([empty/0, elements/1, source/1, of_device/1, of_handle/1, of_stream/1, pull/1,
          'spent?'/1, take/2, drop/2, map/2, filter/2, each/2, collect/1,
          toStream/1]).
 
@@ -64,6 +64,10 @@ ask(Pid, Tag) ->
     end.
 
 empty() -> start(fun() -> done end).
+
+%% source/1: a feed over a source fun another runtime module builds, such as
+%% the HTTP server streamed request body.
+source(Source) -> start(Source).
 
 %% elements/1 — a feed over a list already in hand.
 elements(Xs) -> start(list_source(Xs)).

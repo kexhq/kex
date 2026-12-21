@@ -1,0 +1,18 @@
+# A constructor whose payload is a plain function type runs what it holds
+# wherever it is taken apart, so pure code may not hand it a foul function,
+# as it may not hand one to `map` (spec/error_capture_foul_in_pure, #640).
+# Only a payload typed as a foul function, such as a `Handler`, takes one.
+foul shout(text: String) -> String do
+  IO.printLine(text)
+  text
+end
+
+type Shouter = Wrap(String -> String)
+
+let wrapped(label: String) -> Shouter = Wrap(~shout)
+
+main do
+  IO.printLine(match wrapped("a") do
+    Wrap(speak) => speak("a")
+  end)
+end

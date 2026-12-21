@@ -76,11 +76,27 @@ end
 # database or send messages.
 type Handler = Type.of(handlerType)
 
+# A request body read as it arrives, a chunk at a time, rather than whole
+# before the handler runs. Each element is the next chunk; when the client
+# stops sending, or is too slow, before the +Content-Length+ it declared, the
+# last element is an +Error+ saying so, so a cut-off upload never looks like a
+# whole one. The feed ends after the last chunk or the error.
+type StreamedBody = Feed<Result<Binary, NetError>>
+
+# A streaming route's handler: a +foul+ function from a
+# +Request<StreamedBody>+ and its +Context+ to a +Response<Binary>+. See
+# +Router.stream+.
+type StreamHandler = Type.of(streamHandlerType)
+
+# How a route's handler gets the request body: whole (+Buffered+), or as a
+# feed of chunks it reads while the body arrives (+Streamed+).
+type RouteHandler = Buffered(Handler) | Streamed(StreamHandler)
+
 # One declared route.
 record Route do
   method : String
   path : String
-  handler : Handler
+  handler : RouteHandler
   # The largest request body this route reads, in bytes, or +None+ for the
   # server's +ServerOptions.maximumBodyBytes+.
   maximumBodyBytes : Integer? = None
@@ -365,7 +381,7 @@ make Router do
   #
   # @example Adding a custom method
   #   router.route("PURGE", "/cache/:key", ~purge)
-  let route(method: String, path: String, handler: Handler) -> Router = this.limited(method, path, handler, None)
+  let route(method: String, path: String, handler: Handler) -> Router = this.limited(method, path, Buffered(handler), None)
   # Adds a route with its own request body limit, replacing the server's
   # +ServerOptions.maximumBodyBytes+ for this route.
   #
@@ -376,7 +392,39 @@ make Router do
   #   Router.build
   #     .post("/avatar", ~avatar, maximumBodyBytes: 2097152)
   #     .post("/upload", ~upload, maximumBodyBytes: 524288000)
-  let route(method: String, path: String, handler: Handler, maximumBodyBytes: Integer) -> Router = this.limited(method, path, handler, Just(maximumBodyBytes))
+  let route(method: String, path: String, handler: Handler, maximumBodyBytes: Integer) -> Router = this.limited(method, path, Buffered(handler), Just(maximumBodyBytes))
+  # Adds a route whose handler reads the request body as it arrives, in
+  # chunks, instead of whole before it runs. An upload can then be written to
+  # its destination, and checksummed, without being held in memory.
+  #
+  # The body limit is the server's +ServerOptions.maximumBodyBytes+, as for any
+  # route; a request declaring a longer body gets +413 Payload Too Large+
+  # before the handler runs. The body must declare its +Content-Length+.
+  #
+  # A handler that answers before reading the whole body may do so: the
+  # server reads and drops a small rest, and closes the connection after the
+  # response when more is left, so it is never read in full.
+  #
+  # @example Writing an upload to a file as it arrives
+  #   foul upload(request: Request<StreamedBody>, _context: Context) -> Response<Binary> do
+  #     let file = FS.File.open("upload.bin", FS.Write).try
+  #     loop do
+  #       match request.body.pull do
+  #         Just(Ok(chunk)) => file.put(chunk).try
+  #         Just(Error(_)) => return Response.text(400, "upload cut off")
+  #         None => break
+  #       end
+  #     end
+  #     file.close
+  #     Response.text(201, "stored")
+  #   rescue return Response.text(500, "cannot store")
+  #   end
+  #
+  #   Router.build.stream("PUT", "/upload", ~upload, maximumBodyBytes: 524288000)
+  let stream(method: String, path: String, handler: StreamHandler) -> Router = this.limited(method, path, Streamed(handler), None)
+  # Adds a streaming route with its own request body limit, replacing the
+  # server's +ServerOptions.maximumBodyBytes+ for this route.
+  let stream(method: String, path: String, handler: StreamHandler, maximumBodyBytes: Integer) -> Router = this.limited(method, path, Streamed(handler), Just(maximumBodyBytes))
   # Adds a GET route, which also answers HEAD requests unless a HEAD route is
   # declared.
   let get(path: String, handler: Handler) -> Router = this.route("GET", path, handler)
@@ -402,7 +450,7 @@ make Router do
   let delete(path: String, handler: Handler) -> Router = this.route("DELETE", path, handler)
 
   private do
-    let limited(method: String, path: String, handler: Handler, maximumBodyBytes: Integer?) -> Router = Router {
+    let limited(method: String, path: String, handler: RouteHandler, maximumBodyBytes: Integer?) -> Router = Router {
       routes: @routes + [Route { method: method, path: path, handler: handler, maximumBodyBytes: maximumBodyBytes }]
     }
   end
@@ -954,6 +1002,11 @@ end
 private do
   foul handlerType(
     _request: Request<Binary>,
+    _context: Context
+  ) -> Response<Binary> = Kex.Intrinsic.NetHTTP.responseEmpty(500)
+
+  foul streamHandlerType(
+    _request: Request<StreamedBody>,
     _context: Context
   ) -> Response<Binary> = Kex.Intrinsic.NetHTTP.responseEmpty(500)
 end

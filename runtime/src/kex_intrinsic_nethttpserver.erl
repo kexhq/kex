@@ -6,6 +6,12 @@
 -define(REQUEST_LINE_LIMIT, 8192).
 -define(HEADER_FIELDS_LIMIT, 100).
 -define(TIMEOUT, 30000).
+%% A streamed body is read in pieces of at most this many bytes.
+-define(BODY_CHUNK, 65536).
+%% What a streaming handler left unread is read and dropped when it is at most
+%% this much, so the connection can carry the next request; past it the
+%% connection is closed after the response instead.
+-define(DRAIN_LIMIT, 65536).
 
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _}) ->
@@ -120,7 +126,11 @@ open(Address, Port, Router, MaximumHandlers, Backlog, Grace) ->
     end.
 
 init(Parent, Ref, Address, Port, Router, MaximumHandlers, Backlog) ->
-    Options = [binary, {packet, raw}, {active, false}, {reuseaddr, true},
+    %% exit_on_close false: a client that has sent all it will and shut its
+    %% side (a cut-off body, say) can still read the answer, where by default
+    %% the recv that sees the half-close closes the socket for sending too.
+    %% The acceptor closes every connection itself.
+    Options = [binary, {packet, raw}, {active, false}, {reuseaddr, true}, {exit_on_close, false},
                {nodelay, true}, {backlog, Backlog}, {ip, Address}],
     case gen_tcp:listen(Port, Options) of
         {ok, Listener} ->
@@ -294,8 +304,10 @@ finish_shutdown(#{completed := Completed, failed := Failed}, Forced, From, Ref, 
 
 handle_connection(Socket, Service, Buffered, Owner) ->
     case next_request(Socket, Buffered, Service, Owner) of
-        {ok, Request, Method, Found, Rest, KeepAlive} ->
-            case dispatch(Request, Method, Found) of
+        {ok, Request, Method, Found, Rest, KeepAlive0, Streamed} ->
+            Dispatched = dispatch(Request, Method, Found),
+            KeepAlive = settle_body(Socket, Streamed) andalso KeepAlive0,
+            case Dispatched of
                 {'Net.HTTP.WebSocket.UpgradeResponse', Response, HandlerFun, Selected} ->
                     case send_upgrade_response(Socket, Response) of
                         ok ->
@@ -322,7 +334,7 @@ handle_connection(Socket, Service, Buffered, Owner) ->
 %% build_request, where it also chose the body limit.
 dispatch(Request, Method, Found) ->
     case Found of
-        {route, {'Net.HTTP.Route', _, _, Handler, _}, Parameters} ->
+        {route, {'Net.HTTP.Route', _, _, {_Kind, Handler}, _}, Parameters} ->
             Context = {'Net.HTTP.Context', {'Net.HTTP.RouteContext', Parameters}},
             try Handler(Request, Context) of
                 Value = {'Net.HTTP.Response', _, _, _} -> Value;
@@ -451,12 +463,12 @@ build_request(Socket, Method, Target, Version, Lines, Buffered, Service) ->
             Lowered = [{string:lowercase(K), V} || {K, V} <- Headers],
             case valid_host(Version, Lowered) andalso body_length(Lowered) of
                 Length when is_integer(Length), Length >= 0, Length =< BodyLimit ->
-                    case read_body(Socket, Buffered, Length) of
-                        {ok, Body, Rest} ->
+                    case body(Socket, Buffered, Length, streamed(Found)) of
+                        {ok, Body, Rest, Streamed} ->
                             Request = {'Net.HTTP.Request', Method, {'URI.URI', Target},
-                                       {'Net.HTTP.Headers', Headers}, {'Binary', Body}},
+                                       {'Net.HTTP.Headers', Headers}, Body},
                             {ok, Request, Method, Found, Rest,
-                             keep_alive(Version, Lowered)};
+                             keep_alive(Version, Lowered), Streamed};
                         Error -> Error
                     end;
                 Length when is_integer(Length), Length > BodyLimit -> {error, too_large};
@@ -533,6 +545,74 @@ trim_trailing(Value) ->
         C when C =:= $\s; C =:= $\t -> trim_trailing(binary:part(Value, 0, byte_size(Value) - 1));
         _ -> Value
     end.
+%% A buffered route's body is read whole before its handler runs; a streamed
+%% route's (`Router.stream`, kexhq/kex#488) is a feed that reads it from the
+%% socket as the handler pulls. What the head's read took past the body is
+%% the next request's, and stays with the connection either way.
+streamed({route, {'Net.HTTP.Route', _, _, {'Streamed', _}, _}, _}) -> true;
+streamed(_) -> false.
+
+body(Socket, Buffered, Length, false) ->
+    case read_body(Socket, Buffered, Length) of
+        {ok, Body, Rest} -> {ok, {'Binary', Body}, Rest, none};
+        Error -> Error
+    end;
+body(Socket, Buffered, Length, true) ->
+    Taken = min(byte_size(Buffered), Length),
+    Prefix = binary:part(Buffered, 0, Taken),
+    Rest = binary:part(Buffered, Taken, byte_size(Buffered) - Taken),
+    %% How much of the body is still on the socket, shared with the worker,
+    %% which reads and drops it once the handler has answered (settle_body).
+    %% The prefix came with the head and is off the socket already.
+    Left = atomics:new(1, [{signed, true}]),
+    atomics:put(Left, 1, Length - Taken),
+    Feed = kex_intrinsic_feed:source(body_source(Socket, Prefix, Left)),
+    {ok, Feed, Rest, {Feed, Left}}.
+
+%% Each pull answers the next chunk as `Ok`, or, when the client stops short
+%% of its Content-Length, an `Error` and then the end: a cut-off upload must
+%% never read like a whole one.
+body_source(Socket, Prefix, Left) ->
+    fun() ->
+        case atomics:get(Left, 1) of
+            _ when Prefix =/= <<>> ->
+                {{'Ok', {'Binary', Prefix}}, body_source(Socket, <<>>, Left)};
+            0 -> done;
+            Remaining ->
+                case gen_tcp:recv(Socket, min(Remaining, ?BODY_CHUNK), ?TIMEOUT) of
+                    {ok, Chunk} ->
+                        atomics:put(Left, 1, Remaining - byte_size(Chunk)),
+                        {{'Ok', {'Binary', Chunk}}, body_source(Socket, <<>>, Left)};
+                    {error, Reason} ->
+                        {{'Error', body_error(Reason)}, fun() -> done end}
+                end
+        end
+    end.
+
+body_error(Reason) ->
+    Kind = kex_intrinsic_net:failure_kind('Closed', Reason),
+    Message = <<"request body cut off: ", (diagnostic(Reason))/binary>>,
+    {'Net.NetError', Kind, 'HTTPServer', Message, 'None', 'None'}.
+
+%% After a streaming handler answers: its feed is stopped first, so nothing
+%% else reads the socket, and then whatever of the body it left unread is
+%% read and dropped if that is little. Answers whether the connection can
+%% carry another request.
+settle_body(Socket, {{'Feed', Pid}, Left}) ->
+    Monitor = erlang:monitor(process, Pid),
+    Pid ! stop,
+    receive {'DOWN', Monitor, process, Pid, _} -> ok end,
+    case atomics:get(Left, 1) of
+        0 -> true;
+        Remaining when Remaining =< ?DRAIN_LIMIT ->
+            case gen_tcp:recv(Socket, Remaining, ?TIMEOUT) of
+                {ok, _} -> true;
+                _ -> false
+            end;
+        _ -> false
+    end;
+settle_body(_, none) -> true.
+
 read_body(_, Buffered, Length) when byte_size(Buffered) >= Length ->
     {ok, binary:part(Buffered, 0, Length),
      binary:part(Buffered, Length, byte_size(Buffered) - Length)};

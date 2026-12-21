@@ -1975,6 +1975,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 if (auto constructed = constructorResultType(node.name, argTypes)) {
                     checkConstructorPayloads(node.name, argTypes, expr.location);
+                    noteConstructorCaptures(node.name, node.args);
                     const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
                     m_decidedCalls[&expr] = {CallKind::Constructor, adt ? adt->name : node.name};
                     // A module's constructor is its function, `FS.ReadFailed`.
@@ -3347,6 +3348,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             constructorResultType(node.method, argTypes, *importedPath)) {
                         checkConstructorPayloads(
                             node.method, argTypes, expr.location, *importedPath);
+                        noteConstructorCaptures(node.method, node.args, *importedPath);
                         const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
                         m_decidedCalls[&expr] = {
                             CallKind::Constructor, adt ? adt->name : node.method};

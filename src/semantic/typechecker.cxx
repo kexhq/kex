@@ -2886,6 +2886,40 @@ auto TypeChecker::checkConstructorPayloads(
     }
 }
 
+auto TypeChecker::noteConstructorCaptures(
+    const std::string& name, const std::vector<ast::ExprPtr>& args, const std::string& scope)
+    -> void {
+    const auto* info = constructorInfo(name, scope);
+    if (!info) {
+        return;
+    }
+    // An imported constructor keeps no payload types here: its interface
+    // signature has them, as a call of it through its module reads them.
+    const ImportedFunction* imported = nullptr;
+    if (!info->declaredHere && !info->modulePath.empty() && m_importedInterfaces) {
+        if (const auto module = m_importedInterfaces->modules.find(info->modulePath);
+            module != m_importedInterfaces->modules.end()) {
+            if (const auto exports = module->second.exports.find(name);
+                exports != module->second.exports.end()) {
+                for (const auto& function : exports->second) {
+                    if (function.isConstructor && function.signature.params.size() == args.size()) {
+                        imported = &function;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const auto payload = info->declaredHere ? declaredPayload(*info, i)
+                             : imported         ? imported->signature.params[i]
+                                                : nullptr;
+        if (payload) {
+            noteCaptureFlow(args[i].get(), payload);
+        }
+    }
+}
+
 auto TypeChecker::constructorResultType(
     const std::string& name, const std::vector<TypePtr>& argTypes, const std::string& scope)
     -> TypePtr {
