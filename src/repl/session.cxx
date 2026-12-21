@@ -401,6 +401,10 @@ private:
         buildStdlibUnits(program);
         resolveBeamDeps(
             program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program));
+        // Again, now that the project modules are in: one may use an opt-in
+        // module the input never names (Harmat's `DateTime`), and it ran into
+        // `undef` until a later input named that module itself.
+        buildStdlibUnits(program);
     }
     auto topDefsStr() const -> std::string {
         std::string s;
