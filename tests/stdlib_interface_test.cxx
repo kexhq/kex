@@ -6,6 +6,8 @@
 #include "../src/driver/stdlib_interfaces.hxx"
 #include "../src/semantic/types.hxx"
 #include <algorithm>
+#include <fstream>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -73,6 +75,74 @@ int main() {
                 listed += "\n  " + line;
             }
             assertTrue(untyped.empty(), "stdlib signatures with an Unknown:" + listed);
+        });
+        // Tooling reads a function's documentation where it is declared: a
+        // declaration missing, or off by a line, shows nothing or another
+        // function's prose (a list's `count` hovered as Bits.count's).
+        it("says where each function is declared", []() {
+            driver::registerCheckedStdlibInterfaces();
+            const auto& interfaces = preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
+            std::unordered_map<std::string, std::vector<std::string>> files;
+            const auto lineOf = [&](const std::string& file, int line) -> std::string {
+                auto found = files.find(file);
+                if (found == files.end()) {
+                    std::vector<std::string> lines;
+                    std::ifstream input(file);
+                    for (std::string text; std::getline(input, text);) {
+                        lines.push_back(text);
+                    }
+                    found = files.emplace(file, std::move(lines)).first;
+                }
+                return line >= 1 && static_cast<std::size_t>(line) <= found->second.size()
+                           ? found->second[static_cast<std::size_t>(line) - 1]
+                           : std::string{};
+            };
+            std::vector<std::string> wrong;
+            std::size_t checked = 0;
+            const auto check = [&](const semantic::ImportedFunction& function) {
+                if (function.isConstructor) {
+                    return;
+                }
+                const auto& at = function.signature.declaredAt;
+                const auto text = lineOf(std::string(at.file), at.line);
+                // The line declares it: `let name`, `name :`, `foul name`, ... A
+                // module's function is named there as its module writes it.
+                const auto& name = function.signature.name;
+                const auto written =
+                    name.substr(name.rfind('.') == std::string::npos ? 0 : name.rfind('.') + 1);
+                // A name a compile-time template generates (`let %{...}`) is
+                // declared at the template.
+                if (at.line <= 0 || (text.find(written) == std::string::npos &&
+                                     text.find("%{") == std::string::npos)) {
+                    wrong.push_back(
+                        shown(function) + " at " + std::string(at.file) + ":" +
+                        std::to_string(at.line) + " `" + text + "`");
+                }
+                ++checked;
+            };
+            for (const auto& [_, functions] : interfaces.receiverFunctions) {
+                for (const auto& function : functions) {
+                    check(function);
+                }
+            }
+            for (const auto& [_, module] : interfaces.modules) {
+                for (const auto& [__, functions] : module.exports) {
+                    for (const auto& function : functions) {
+                        if (!function.isReceiverMethod) {
+                            check(function);
+                        }
+                    }
+                }
+            }
+            std::sort(wrong.begin(), wrong.end());
+            wrong.erase(std::unique(wrong.begin(), wrong.end()), wrong.end());
+            std::string listed;
+            for (const auto& line : wrong) {
+                listed += "\n  " + line;
+            }
+            assertTrue(checked > 1000, "too few stdlib functions: " + std::to_string(checked));
+            assertTrue(
+                wrong.empty(), std::to_string(wrong.size()) + " misplaced declarations:" + listed);
         });
     });
 

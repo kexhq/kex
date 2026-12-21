@@ -196,12 +196,14 @@ auto CollectPass::collectFunction(
     // conservatively left separate) still arrives as its own call, so the
     // "already in symbols" merge below is still needed for those.
     const auto clauseCount = static_cast<int>(def.clauses.empty() ? 1 : def.clauses.size());
+    const auto written = def.nameLocation.line > 0 ? def.nameLocation : def.location;
     for (auto& sym : *m_symbols) {
         // The same type's function only: merged by name alone, `Box`'s `render`
         // became `Tag`'s, and navigation to it fell back to the text.
         if (sym.name == def.name && sym.module == module && sym.kind == SymbolKind::Function &&
             sym.makeTarget == makeTarget) {
             sym.clauseCount += clauseCount;
+            sym.functionDefinitions.push_back(written);
             return;
         }
     }
@@ -212,7 +214,8 @@ auto CollectPass::collectFunction(
     // At the name as written, which is where `symbolAt` looks for it: at the
     // `let`, a function declared in a module was found at neither its
     // declaration nor its call sites, and references fell back to text.
-    info.definition = def.nameLocation.line > 0 ? def.nameLocation : def.location;
+    info.definition = written;
+    info.functionDefinitions.push_back(written);
     info.module = module;
     info.makeTarget = makeTarget;
     info.isFoul = def.isFoul;

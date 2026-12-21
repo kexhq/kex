@@ -2,6 +2,8 @@
 #include "../common/well_known.hxx"
 #include "beam_file.hxx"
 #include "../common/artifact_versions.hxx"
+#include "../common/prelude_loader.hxx"
+#include "../lexer/lexer.hxx"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -11,6 +13,23 @@
 namespace kex::beam {
 
 namespace {
+
+// A function's declaration as the semantic layer knows a location: a
+// standard-library file under this toolchain's own library root.
+auto declaredAt(const KexiDeclaration& declaration) -> SourceLocation {
+    if (declaration.line <= 0 || declaration.file.empty()) {
+        return {};
+    }
+    auto file = declaration.file;
+    if (declaration.inStandardLibrary) {
+        const auto root = kex::standardLibraryRoot();
+        if (!root) {
+            return {};
+        }
+        file = (*root / file).lexically_normal().string();
+    }
+    return {internFilename(file), declaration.line, declaration.column};
+}
 
 auto incompatibleBuild(const KexiChunk& chunk, const std::string& label)
     -> std::optional<LoadError> {
@@ -219,6 +238,7 @@ auto importedFunction(
     result.signature.paramNames = exported.paramNames;
     result.signature.requiredCapabilities = exported.requiredCapabilities;
     result.signature.reachedIntrinsics = exported.reachedIntrinsics;
+    result.signature.declaredAt = declaredAt(exported.declaration);
     result.signature.typeParameters = exported.typeParameters;
     if (exported.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - exported.defaultedParams;
@@ -302,6 +322,7 @@ auto importedReceiverFunction(
     result.signature.paramNames = receiver.paramNames;
     result.signature.requiredCapabilities = receiver.requiredCapabilities;
     result.signature.reachedIntrinsics = receiver.reachedIntrinsics;
+    result.signature.declaredAt = declaredAt(receiver.declaration);
     result.signature.receiverBounds = receiver.receiverBounds;
     if (receiver.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - receiver.defaultedParams;

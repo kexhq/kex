@@ -33,6 +33,10 @@ struct SymbolInfo {
     // until the file is checked, then as the checker resolved it.
     std::vector<std::pair<std::string, std::string>> fields;
     int clauseCount = 1;
+    // Where the name of each `let` merged into this symbol is written. A
+    // function with a separate declaration (`f : A -> B`) has its symbol at
+    // the declaration, and these are how its definitions find it.
+    std::vector<SourceLocation> functionDefinitions;
     std::string makeTarget; // set for functions inside a `make TypeName do` block
     // Kex source-shaped declaration text used by editor hover. This is
     // populated when syntax alone carries useful structure (notably records)

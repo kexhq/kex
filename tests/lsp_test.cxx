@@ -1992,6 +1992,164 @@ int main() {
                 called.find("Other overloads") == std::string::npos,
                 "slot call hover lists the handler as another overload: " + called);
         });
+        it("hovers a declared function's clauses and calls with its signature", []() {
+            // The clauses merge into the declaration's symbol, and a call's own
+            // type is what it answers: `tally(xs)` hovered as `tally : Integer`,
+            // and a call elsewhere listed that as another overload.
+            const std::string uri = "file:///tmp/kex-lsp-clause-hover.kex";
+            const std::string text = "tally : [Integer] -> Integer\n"
+                                     "let tally([])       = 0\n"
+                                     "let tally([_ | xs]) = 1 + tally(xs)\n"
+                                     "main do\n"
+                                     "  IO.printLine(tally([1, 2]))\n"
+                                     "end\n";
+            const auto signature = std::string("tally : [Integer] -> Integer");
+            const auto clause = askAt(uri, text, "hover", 1, 5);
+            assertTrue(
+                clause.find(signature) != std::string::npos,
+                "a clause's name hovered without the declared signature: " + clause);
+            const auto recursive = askAt(uri, text, "hover", 2, 27);
+            assertTrue(
+                recursive.find(signature) != std::string::npos &&
+                    recursive.find("tally : Integer") == std::string::npos,
+                "a recursive call hovered as what it answers: " + recursive);
+            const auto called = askAt(uri, text, "hover", 4, 15);
+            assertTrue(
+                called.find(signature) != std::string::npos &&
+                    called.find("Other overloads") == std::string::npos,
+                "a call listed an overload the function does not have: " + called);
+        });
+        it("keeps a called function's capability notes off its other overloads", []() {
+            // `requires IO` and the chain under it are lines of the detail, and
+            // each line was listed as another overload of the function.
+            const std::string uri = "file:///tmp/kex-lsp-capability-notes.kex";
+            const std::string text = "foul shout(s: String) -> Void = IO.printLine(s)\n"
+                                     "main do\n"
+                                     "  shout(\"hi\")\n"
+                                     "end\n";
+            const auto hover = askAt(uri, text, "hover", 2, 3);
+            assertTrue(
+                hover.find("requires IO") != std::string::npos &&
+                    hover.find("Other overloads") == std::string::npos,
+                "a capability note was listed as another overload: " + hover);
+        });
+        it("documents the overload a call selected, not a same-named one", []() {
+            // Every stdlib `count` filed its prose under the one name, and
+            // Bits.count's came first: a list's count hovered as "set bits".
+            const std::string uri = "file:///tmp/kex-lsp-selected-docs.kex";
+            const std::string text = "main do\n"
+                                     "  IO.printLine([1, 2].count)\n"
+                                     "  IO.printLine(Ok(1).or { |e| 0 })\n"
+                                     "end\n";
+            const auto count = askAt(uri, text, "hover", 1, 22);
+            assertTrue(
+                count.find("number of elements") != std::string::npos &&
+                    count.find("set bits") == std::string::npos,
+                "a list's count hovered with another count's documentation: " + count);
+            const auto orElse = askAt(uri, text, "hover", 2, 22);
+            const std::string inheritedUri = "file:///tmp/kex-lsp-inherited-docs.kex";
+            const std::string all = "main do\n"
+                                    "  IO.printLine(\"ab\".all? { |c| c == 'a' })\n"
+                                    "  IO.printLine([1].all? { |n| n > 0 })\n"
+                                    "end\n";
+            const auto inherited = askAt(inheritedUri, all, "hover", 1, 21);
+            // String takes Enumerable's default; a list declares its own.
+            assertTrue(
+                inherited.find("every item satisfies") != std::string::npos,
+                "a string's all? hovered without Enumerable's documentation: " + inherited);
+            const auto listed = askAt(inheritedUri, all, "hover", 2, 20);
+            assertTrue(
+                listed.find("every item satisfies") == std::string::npos &&
+                    listed.find("Returns") != std::string::npos,
+                "a list's all? hovered with Enumerable's documentation: " + listed);
+            assertTrue(
+                orElse.find("bitwise") == std::string::npos &&
+                    orElse.find("Ok") != std::string::npos,
+                "a result's or hovered with another or's documentation: " + orElse);
+        });
+        it("documents a program's own function where it is declared", []() {
+            // A multi-clause function documented on its signature line: that
+            // comment is the function's, not a stdlib function's of the same
+            // name, and not the one above a clause.
+            const std::string uri = "file:///tmp/kex-lsp-own-docs.kex";
+            const std::string text = "# Counts the leaves of a tree.\n"
+                                     "count : [Integer] -> Integer\n"
+                                     "# The empty case.\n"
+                                     "let count([]) = 0\n"
+                                     "let count([_, ...rest]) = 1 + count(rest)\n"
+                                     "main do\n"
+                                     "  IO.printLine(count([1, 2]))\n"
+                                     "end\n";
+            const auto hover = askAt(uri, text, "hover", 6, 15);
+            assertTrue(
+                hover.find("Counts the leaves of a tree.") != std::string::npos &&
+                    hover.find("The empty case.") == std::string::npos &&
+                    hover.find("number of elements") == std::string::npos,
+                "a declared function hovered without its own documentation: " + hover);
+        });
+        it("documents a type's own function over the library's of that name", []() {
+            const std::string uri = "file:///tmp/kex-lsp-own-receiver-docs.kex";
+            const std::string text = "record Basket do\n"
+                                     "  items: [String]\n"
+                                     "end\n"
+                                     "make Basket do\n"
+                                     "  # How many items the basket holds.\n"
+                                     "  let count -> Integer = this.items.count\n"
+                                     "end\n"
+                                     "main do\n"
+                                     "  IO.printLine(Basket(items: [\"a\"]).count)\n"
+                                     "end\n";
+            const auto hover = askAt(uri, text, "hover", 8, 37);
+            assertTrue(
+                hover.find("How many items the basket holds.") != std::string::npos &&
+                    hover.find("number of elements") == std::string::npos &&
+                    hover.find("set bits") == std::string::npos,
+                "a type's count hovered with the library's documentation: " + hover);
+        });
+        it("documents a module function called by its qualified name", []() {
+            const std::string uri = "file:///tmp/kex-lsp-qualified-docs.kex";
+            const std::string text = "main do\n"
+                                     "  IO.printLine(\"hi\")\n"
+                                     "end\n";
+            const auto hover = askAt(uri, text, "hover", 1, 6);
+            assertTrue(
+                hover.find("followed by a newline") != std::string::npos,
+                "IO.printLine hovered without its documentation: " + hover);
+        });
+        it("hovers a call through a local binding as the binding", []() {
+            const std::string uri = "file:///tmp/kex-lsp-local-call-hover.kex";
+            const std::string text = "let local -> Integer do\n"
+                                     "  let f = { |n| n * 2 }\n"
+                                     "  f(2)\n"
+                                     "end\n"
+                                     "main do\n"
+                                     "  IO.printLine(local)\n"
+                                     "end\n";
+            const auto hover = askAt(uri, text, "hover", 2, 2);
+            assertTrue(
+                hover.find("f : (") != std::string::npos &&
+                    hover.find("-> Integer)") != std::string::npos,
+                "a call through a local hovered without the local's type: " + hover);
+            const auto definition = askAt(uri, text, "definition", 2, 2);
+            assertTrue(
+                definition.find(R"("line":1)") != std::string::npos,
+                "a call through a local did not go to its binding: " + definition);
+        });
+        it("completes a member after a spread or a range", []() {
+            // The receiver scan stopped only at a non-name character, and `.`
+            // counted as one: `[...env.` asked what `...env` has, which is nothing.
+            const std::string uri = "file:///tmp/kex-lsp-spread-completion.kex";
+            const std::string text = "let g(env: Map<String, Integer>) -> [String] do\n"
+                                     "  [...env.keys]\n"
+                                     "end\n"
+                                     "main do\n"
+                                     "  IO.printLine(g({\"a\": 1}))\n"
+                                     "end\n";
+            const auto spread = askAt(uri, text, "completion", 1, 10);
+            assertTrue(
+                spread.find(R"("label":"keys")") != std::string::npos,
+                "no member completion after a spread: " + spread.substr(0, 400));
+        });
 
         it("provides signature help for methods and serving slots", []() {
             std::string messages;

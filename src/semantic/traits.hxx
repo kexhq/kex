@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../lexer/token.hxx"
 #include "types.hxx"
 
 namespace kex::ast {
@@ -68,6 +69,10 @@ struct Signature {
     // is Monoid => …)` when its body says `A.identity`), for a function known
     // only through its interface. Passed after its other arguments.
     std::vector<std::string> typeParameters;
+    // Where the function is declared, its name in its source: a clause of
+    // this program's, or what an imported interface says (KexiDeclaration).
+    // Tooling reads its documentation there. `line` 0 when unknown.
+    SourceLocation declaredAt;
     // The clause it was made from, for a signature of a FunctionDef: lowering
     // places a call's arguments into it (hir::Program::selectedSignatureOf).
     const ast::FunctionClause* clause = nullptr;
