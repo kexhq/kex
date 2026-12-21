@@ -58,11 +58,27 @@ codepoint_start(S, At) when At > 0 ->
     end;
 codepoint_start(_S, At) -> At.
 
+%% The compiled search for `Text`, kept in the process dictionary under
+%% `Kind` from the last search of that kind for the same text. A program
+%% splits or searches many strings for one separator: binary:split and
+%% binary:match given the text compile it again on every call, which cost
+%% more than the search itself on a short line (a split per line took half
+%% again Erlang's time, a `contains?` six times its cached one). One entry
+%% per kind, so the dictionary never grows with the texts searched for.
+compiled(Kind, Text) ->
+    case get(Kind) of
+        {Text, Compiled} -> Compiled;
+        _ ->
+            Compiled = binary:compile_pattern(Text),
+            put(Kind, {Text, Compiled}),
+            Compiled
+    end.
+
 %% find/2 — the codepoint index of the first occurrence of Sub, as Just, or
 %% None. binary:match answers a BYTE offset, so count the codepoints before it.
 find(S, <<>>) when is_binary(S) -> {'Just', 0};
 find(S, Sub) ->
-    case binary:match(S, Sub) of
+    case binary:match(S, compiled(kex_search_pattern, Sub)) of
         nomatch -> 'None';
         {Pos, _} -> {'Just', count_codepoints(binary:part(S, 0, Pos), 0)}
     end.
@@ -254,13 +270,14 @@ split(S, <<>>, Limit, _Trim) ->
 %% separator the walker found. Both sides are valid UTF-8, so a byte match
 %% can only start and end on codepoint boundaries.
 split(S, Sep, Limit, Trim) when Limit > 0 -> split_capped(S, Sep, Limit, Trim, []);
-split(S, Sep, _NoLimit, false) -> binary:split(S, Sep, [global]);
-split(S, Sep, _NoLimit, true) -> [F || F <- binary:split(S, Sep, [global]), F =/= <<>>].
+split(S, Sep, _NoLimit, false) -> binary:split(S, compiled(kex_split_pattern, Sep), [global]);
+split(S, Sep, _NoLimit, true) ->
+    [F || F <- binary:split(S, compiled(kex_split_pattern, Sep), [global]), F =/= <<>>].
 
 split_capped(S, _Sep, Limit, Trim, Acc) when length(Acc) >= Limit - 1 ->
     lists:reverse(keep_field(S, Trim, Acc));
 split_capped(S, Sep, Limit, Trim, Acc) ->
-    case binary:split(S, Sep) of
+    case binary:split(S, compiled(kex_split_pattern, Sep)) of
         [Field, Rest] -> split_capped(Rest, Sep, Limit, Trim, keep_field(Field, Trim, Acc));
         [Whole] -> lists:reverse(keep_field(Whole, Trim, Acc))
     end.
@@ -281,7 +298,7 @@ replace(S, <<>>, Replacement) ->
       [Replacement,
        [[unicode:characters_to_binary([C]), Replacement] || C <- Chars]]);
 replace(S, Pattern, Replacement) ->
-    binary:replace(S, Pattern, Replacement, [global]).
+    binary:replace(S, compiled(kex_replace_pattern, Pattern), Replacement, [global]).
 
 'startsWith?'(S, Pre) ->
     Sz = byte_size(Pre),
@@ -293,5 +310,6 @@ replace(S, Pattern, Replacement) ->
 %% `string:find/2` matches grapheme clusters, so `"e\x{301}"` did not
 %% contain `"e"` on BEAM while its `indexOf("e")` was `Just(0)`.
 'contains?'(_S, <<>>) -> true;
-'contains?'(S, Sub) when is_binary(S), is_binary(Sub) -> binary:match(S, Sub) =/= nomatch;
+'contains?'(S, Sub) when is_binary(S), is_binary(Sub) ->
+    binary:match(S, compiled(kex_search_pattern, Sub)) =/= nomatch;
 'contains?'(S, Sub) -> string:find(S, Sub) =/= nomatch.
