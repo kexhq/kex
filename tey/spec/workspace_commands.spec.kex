@@ -48,6 +48,13 @@ describe("Tey workspace command scope integration") do
         System.exit(Tey.Commands.install("", ""))
       end
     `)
+    FS.File.write("${root}/run-install-workspace.kex", `
+      using Tey.Commands
+
+      main do
+        System.exit(Tey.Commands.install("", "", true))
+      end
+    `)
     FS.File.write("${root}/run-test.kex", `
       using Tey.Commands
 
@@ -187,11 +194,25 @@ describe("Tey workspace command scope integration") do
            result.stderr)
   end
 
-  it("installs every member target at the workspace root") do
+  # A bare `tey install` at the root fetches the workspace's dependencies, and
+  # installs no member's programs — an example's, say — onto PATH.
+  it("installs only the root package's targets at the workspace root") do
     let result = System.run("sh", ["-c",
       "cd \"$1\" && TEY_HOME=\"$5\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
       "tey-workspace-spec", root, compiler,
       FS.Path.join(checkout, "tey/src"), "${root}/run-install.kex",
+      "${root}/home"]).try
+    assert(result.exitCode == 0, result.stderr)
+    assert(FS.File.file?("${root}/tey.lock"))
+    assert(FS.File.file?("${root}/home/bin/root-tool"))
+    assert(!FS.File.file?("${root}/home/bin/child-tool"))
+  end
+
+  it("installs every member target at the workspace root with --workspace") do
+    let result = System.run("sh", ["-c",
+      "cd \"$1\" && TEY_HOME=\"$5\" exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
+      "tey-workspace-spec", root, compiler,
+      FS.Path.join(checkout, "tey/src"), "${root}/run-install-workspace.kex",
       "${root}/home"]).try
     assert(result.exitCode == 0, result.stderr)
     assert(FS.File.file?("${root}/home/bin/root-tool"))
