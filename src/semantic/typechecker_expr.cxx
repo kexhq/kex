@@ -661,6 +661,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         m_blockDepth++;
         BlockTries blockTries(m_clauseTries, m_clauseTriesDepth, m_blockDepth);
         TypePtr bodyType;
+        const auto bound = bodyBindings();
         if (lam->collection) {
             TypePtr element = freshTypeVar();
             bool haveElement = false;
@@ -698,7 +699,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
             bodyType = inferBody(lam->body);
         }
         if (lam->rescue) {
-            checkRescue(*lam->rescue, {}, &blockTries.tries, true);
+            checkRescue(*lam->rescue, &bound, {}, &blockTries.tries, true);
         }
         m_blockDepth--;
         auto resultType = resolve(bodyType);
@@ -1022,6 +1023,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 return Type::atom();
             } else if constexpr (std::is_same_v<T, ast::Identifier>) {
                 if (reportOtherFilesTopLevel("name", node.name, expr.location)) {
+                    return Type::unknown();
+                }
+                if (rescueCannotSee(node.name, expr.location)) {
                     return Type::unknown();
                 }
                 // A local binding is never a zero-parameter function, even an
@@ -1358,7 +1362,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             {{"body", typeToString(result)}, {"rescue", typeToString(candidate)}});
                     }
                 };
-                checkRescue(node.rescue, merge);
+                checkRescue(node.rescue, nullptr, merge);
                 return result;
             } else if constexpr (std::is_same_v<T, ast::LetExpr>) {
                 if (hasNoValue(node.value.get())) {
@@ -1491,6 +1495,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::voidType();
             } else if constexpr (std::is_same_v<T, ast::AssignExpr>) {
+                rescueCannotSee(node.name, expr.location);
                 auto valueType = node.value ? inferExpr(*node.value) : Type::unknown();
                 auto varType = lookupVar(node.name);
                 if (varType) {
@@ -1889,6 +1894,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::FunctionCall>) {
+                // A call of a local function the rescued body bound.
+                if (const auto local = lookupVar(node.name);
+                    local && std::holds_alternative<FuncType>(resolve(local)->kind)) {
+                    rescueCannotSee(node.name, expr.location);
+                }
                 // A record is built with braces, not called: `Point(x: 1, y: 2)`
                 // was accepted with any arguments, and neither backend runs it.
                 if (!node.reifiedConstructor && recordCalledLikeFunction(node.name)) {
@@ -3797,9 +3807,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     BlockTries blockTries(m_clauseTries, m_clauseTriesDepth, m_blockDepth);
                     pushScope();
                     const auto frame = enterBlock(node);
+                    const auto bound = bodyBindings();
                     auto bodyType = inferBody(node.body);
                     if (node.rescue) {
-                        checkRescue(*node.rescue);
+                        checkRescue(*node.rescue, &bound);
                     }
                     popScope();
                     m_blockDepth--;
@@ -3833,9 +3844,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 m_blockDepth++;
                 BlockTries blockTries(m_clauseTries, m_clauseTriesDepth, m_blockDepth);
+                const auto bound = bodyBindings();
                 auto bodyType = inferBody(node.body);
                 if (node.rescue) {
-                    checkRescue(*node.rescue);
+                    checkRescue(*node.rescue, &bound);
                 }
                 m_blockDepth--;
                 m_clauseReturns = outerReturns;
@@ -12318,15 +12330,64 @@ auto TypeChecker::missesTraitArity(
 
 namespace kex::semantic {
 
+auto TypeChecker::bodyBindings() const -> BodyBindings {
+    BodyBindings bindings;
+    if (m_scopeStack.empty()) {
+        return bindings;
+    }
+    bindings.tracked = true;
+    bindings.scope = m_scopeStack.size() - 1;
+    for (auto& name : m_scopeStack.back().names()) {
+        bindings.before.insert(std::move(name));
+    }
+    return bindings;
+}
+
+auto TypeChecker::rescueCannotSee(const std::string& name, SourceLocation at) -> bool {
+    if (m_rescueBlind.empty()) {
+        return false;
+    }
+    const auto scope = bindingScope(name);
+    if (!scope) {
+        return false;
+    }
+    for (const auto& blind : m_rescueBlind) {
+        if (blind.scope == *scope && blind.names.contains(name)) {
+            error(diag::Code::RescueReadsBodyLocal, at, {{"name", name}});
+            return true;
+        }
+    }
+    return false;
+}
+
 // A rescue clause binds names exactly like a match clause: its patterns
 // introduce locals its guard and body can see, and `rescue |e|` binds the
 // caught error. `rescue return` exits the enclosing function, so its
 // expression is no arm.
 auto TypeChecker::checkRescue(
     const ast::RescueBlock& rescue,
+    const BodyBindings* body,
     const std::function<void(const TypePtr&, const ast::Expr&)>& onArm,
     const std::vector<std::pair<SourceLocation, TypePtr>>* tries,
     bool ownBlock) -> void {
+    // The arms cannot read what the body bound: the failure may have left
+    // the body before it did. Its parameters they can.
+    RescueBlind blind;
+    if (body && body->tracked && body->scope < m_scopeStack.size()) {
+        blind.scope = body->scope;
+        for (auto& name : m_scopeStack[body->scope].names()) {
+            if (!body->before.contains(name)) {
+                blind.names.insert(std::move(name));
+            }
+        }
+    }
+    struct Blind {
+        std::vector<RescueBlind>& frames;
+        ~Blind() {
+            frames.pop_back();
+        }
+    } blindGuard{m_rescueBlind};
+    m_rescueBlind.push_back(std::move(blind));
     // Each error of a sum type a `.try` can fail with needs an arm, or it
     // crashes at run time as one no handler took (kexhq/kex#879). Checked
     // like a match on the error, one sum type at a time; an arm whose

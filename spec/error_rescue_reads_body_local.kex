@@ -1,0 +1,79 @@
+# kex: check-only
+# A `rescue` cannot read what the body it rescues binds: the failure can come
+# before the binding, and on BEAM the rescue had no such value, so the
+# compiler crashed (KEXEB-0040, "reads `bindHost`, which nothing binds") after
+# the checker had let it through, while the walker read it or, when the
+# failure came first, stopped on an undefined variable. A function's rescue,
+# a block's and `main`'s alike; `trying` already refused it.
+
+let risky(host: String, port: Integer) -> String or! String = port > 0 then Ok("${host}:${port}") else Error("bad port")
+
+# Read in an arm.
+let served(port: Integer) -> String do
+  let bindHost = "0.0.0.0"
+  risky(bindHost, port).try
+rescue |error|
+  "failed on ${bindHost}: ${error}"
+end
+
+# Bound after the step that fails.
+let late(port: Integer) -> String do
+  let first = risky("x", port).try
+  let bindHost = "0.0.0.0"
+  first + bindHost
+rescue
+  _ => "failed on ${bindHost}"
+end
+
+# A local function the body binds, called.
+let early(port: Integer) -> String do
+  let fallback = "none"
+  let named(text: String) -> String = "[${text}]"
+  risky(fallback, port).try
+rescue
+  _ => named(fallback)
+end
+
+# In a block inside the arm.
+let nested(port: Integer) -> [String] do
+  let hosts = ["a", "b"]
+  [risky(hosts.first.or(""), port).try]
+rescue
+  _ => hosts.map { |host| "failed on ${host}" }
+end
+
+# Read by `rescue return`.
+let returned(port: Integer) -> String do
+  let bindHost = "0.0.0.0"
+  risky(bindHost, port).try
+rescue return bindHost
+end
+
+# What the rescue can read: the parameters, its own bindings, and anything a
+# `trying` after the binding rescues.
+let fine(port: Integer) -> String do
+  let bindHost = "0.0.0.0"
+  let reached = trying do
+    risky(bindHost, port).try
+  rescue
+    _ => "failed on ${bindHost}"
+  end
+  reached + risky("x", port).try
+rescue |bindHost|
+  "failed on port ${port}: ${bindHost}"
+end
+
+main do
+  let host = "h"
+  let block = do |port|
+    let local = "l"
+    risky(local, port).try
+  rescue |error|
+    "block failed on ${local}"
+  end
+  IO.printLine(served(0) + late(0) + early(0) + returned(0) + fine(0) + block(0))
+  IO.printLine(nested(0))
+  IO.printLine(risky(host, 0).try)
+rescue |error|
+  IO.printLine("main failed on ${host}")
+end

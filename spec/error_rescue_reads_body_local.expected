@@ -1,0 +1,32 @@
+spec/error_rescue_reads_body_local.kex:16:16: [KEXET-0583]: Error, the `rescue` cannot read `bindHost`, which its body binds: the failure can come before `bindHost` is bound. Rescue the step that fails with `trying` after the binding, or take `bindHost` as a parameter
+   |
+16 |   "failed on ${bindHost}: ${error}"
+   |                ^^^^^^^^
+spec/error_rescue_reads_body_local.kex:25:21: [KEXET-0583]: Error, the `rescue` cannot read `bindHost`, which its body binds: the failure can come before `bindHost` is bound. Rescue the step that fails with `trying` after the binding, or take `bindHost` as a parameter
+   |
+25 |   _ => "failed on ${bindHost}"
+   |                     ^^^^^^^^
+spec/error_rescue_reads_body_local.kex:34:8: [KEXET-0583]: Error, the `rescue` cannot read `named`, which its body binds: the failure can come before `named` is bound. Rescue the step that fails with `trying` after the binding, or take `named` as a parameter
+   |
+34 |   _ => named(fallback)
+   |        ^^^^^^^^^^^^^^^
+spec/error_rescue_reads_body_local.kex:34:14: [KEXET-0583]: Error, the `rescue` cannot read `fallback`, which its body binds: the failure can come before `fallback` is bound. Rescue the step that fails with `trying` after the binding, or take `fallback` as a parameter
+   |
+34 |   _ => named(fallback)
+   |              ^^^^^^^^
+spec/error_rescue_reads_body_local.kex:42:8: [KEXET-0583]: Error, the `rescue` cannot read `hosts`, which its body binds: the failure can come before `hosts` is bound. Rescue the step that fails with `trying` after the binding, or take `hosts` as a parameter
+   |
+42 |   _ => hosts.map { |host| "failed on ${host}" }
+   |        ^^^^^
+spec/error_rescue_reads_body_local.kex:49:15: [KEXET-0583]: Error, the `rescue` cannot read `bindHost`, which its body binds: the failure can come before `bindHost` is bound. Rescue the step that fails with `trying` after the binding, or take `bindHost` as a parameter
+   |
+49 | rescue return bindHost
+   |               ^^^^^^^^
+spec/error_rescue_reads_body_local.kex:72:24: [KEXET-0583]: Error, the `rescue` cannot read `local`, which its body binds: the failure can come before `local` is bound. Rescue the step that fails with `trying` after the binding, or take `local` as a parameter
+   |
+72 |     "block failed on ${local}"
+   |                        ^^^^^
+spec/error_rescue_reads_body_local.kex:78:34: [KEXET-0583]: Error, the `rescue` cannot read `host`, which its body binds: the failure can come before `host` is bound. Rescue the step that fails with `trying` after the binding, or take `host` as a parameter
+   |
+78 |   IO.printLine("main failed on ${host}")
+   |                                  ^^^^
