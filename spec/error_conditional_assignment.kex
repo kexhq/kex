@@ -1,0 +1,15 @@
+# kex: check-only
+# An assignment in a part of an expression that may not run: the right of
+# `&&`/`||`, a branch of `then ... else`. The check passed it and BEAM
+# lowering then refused it (KEXEB-0019), so a program that checked did not
+# build (found by `make fuzz-garbage`). Each is refused once, at the
+# assignment, though the operators nest.
+let checked(value: Bool) -> Bool = value
+
+main do
+  var total = 0
+  let both = total == 0 && (total = 1) > 0
+  let either = total > 5 || checked(total == 0 && (total = 2) > 0)
+  let picked = total == 0 then (total = 3) else 4
+  IO.printLine("${both} ${either} ${picked}")
+end

@@ -975,6 +975,34 @@ auto TypeChecker::expectedBlockHints(const ast::Expr& expr) -> std::vector<TypeP
     return hints;
 }
 
+auto TypeChecker::refuseConditionalAssignments(const ast::Expr& expr) -> void {
+    std::string where;
+    std::vector<const ast::ExprPtr*> parts;
+    if (const auto* binary = std::get_if<ast::BinaryOp>(&expr.kind);
+        binary && (binary->op == TokenType::AmpAmp || binary->op == TokenType::PipePipe)) {
+        where = binary->op == TokenType::AmpAmp ? "on the right of `&&`" : "on the right of `||`";
+        parts.push_back(&binary->right);
+    } else if (const auto* branches = std::get_if<ast::ThenElseExpr>(&expr.kind)) {
+        where = "in a branch of `then ... else`";
+        parts.push_back(&branches->thenExpr);
+        parts.push_back(&branches->elseExpr);
+    }
+    std::function<void(const ast::ExprPtr&)> visit = [&](const ast::ExprPtr& operand) {
+        const auto* assignment = std::get_if<ast::AssignExpr>(&operand->kind);
+        if (assignment && m_conditionalAssignments.insert(operand.get()).second) {
+            error(
+                diag::Code::ConditionalAssignment, operand->location,
+                {{"name", assignment->name}, {"where", where}});
+        }
+        ast::forEachOperand(*operand, visit);
+    };
+    for (const auto* part : parts) {
+        if (*part) {
+            visit(*part);
+        }
+    }
+}
+
 auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
     if (outOfStack(expr.location)) {
         return Type::unknown();
@@ -991,6 +1019,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             m_valueAssignments.insert(operand.get());
         }
     });
+    refuseConditionalAssignments(expr);
     // A block or a capture where a function is expected (a typed `let`, a
     // declared result, a record field) takes its parameters from it, as one
     // passed as an argument does: `let f: String -> Integer = { |s| s + 1 }`

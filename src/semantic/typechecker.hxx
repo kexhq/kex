@@ -982,6 +982,11 @@ private:
 
     // Type inference for expressions
     auto inferExpr(const ast::Expr& expr) -> TypePtr;
+    // Refuses an assignment in a part of `expr` that may not run: the right
+    // of `&&`/`||`, a branch of `cond then a else b`. Lowering has no form
+    // for a change that may not happen (KEXEB-0019 at build time, after the
+    // check had passed it).
+    auto refuseConditionalAssignments(const ast::Expr& expr) -> void;
     // Check mode for a condition: infers `condition` and requires Bool,
     // reporting `code` at the condition itself. Every place the language
     // decides on a Bool goes through here (`if`, `elif`, `while`, the inline
@@ -2452,6 +2457,9 @@ private:
     // Assignments standing as operands (`send(total = total + i)`), typed as
     // the value assigned; any other is a statement and Void (kexhq/kex#614).
     std::unordered_set<const ast::Expr*> m_valueAssignments;
+    // Those refused by `refuseConditionalAssignments`, each said once though
+    // the operators nest and an expression may be inferred again.
+    std::unordered_set<const ast::Expr*> m_conditionalAssignments;
 
     // Unification substitution: TypeVar id → the concrete/constrained type it
     // was unified with during body inference. Never cleared between functions

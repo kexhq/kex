@@ -1,0 +1,12 @@
+# An assignment on the left of `&&`/`||` always runs, so it is bound ahead of
+# its statement like one in a call's arguments, and the right side sees the
+# new value. BEAM lowering refused it with the right side's (KEXEB-0019).
+main do
+  var total = 0
+  let both = (total = 1) > 0 && total == 1
+  IO.printLine("${both} ${total}")
+
+  var count = 5
+  let either = (count = count + 1) > 10 || count == 6
+  IO.printLine("${either} ${count}")
+end
