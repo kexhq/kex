@@ -486,12 +486,25 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
                 // `showValue/Showable` and never reached the Optional
                 // implementation the prelude had just gained.
                 if (selected == candidates->second.end()) {
+                    // The prelude's own when it has one: a companion can
+                    // hold a copy of the same dispatcher (lowerModules files
+                    // a name several modules share under the first of
+                    // them), and taking it made showing any value load
+                    // `Kex.Period` to call `'Kex.Period':showValue`.
+                    const auto isDispatcher = [&](const auto& candidate) {
+                        return candidate.beamArity == method.arity &&
+                               candidate.beamFunction == method.name;
+                    };
                     auto dispatcher = std::find_if(
                         candidates->second.begin(), candidates->second.end(),
                         [&](const auto& candidate) {
-                            return candidate.beamArity == method.arity &&
-                                   candidate.beamFunction == method.name;
+                            return isDispatcher(candidate) &&
+                                   candidate.moduleAtom == names::kPreludeModule;
                         });
+                    if (dispatcher == candidates->second.end()) {
+                        dispatcher = std::find_if(
+                            candidates->second.begin(), candidates->second.end(), isDispatcher);
+                    }
                     if (dispatcher != candidates->second.end()) {
                         selected = dispatcher;
                     } else {
