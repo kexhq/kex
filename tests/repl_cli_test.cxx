@@ -2470,6 +2470,26 @@ int main() {
                 "the field of the bound record was not read: " + out);
         });
 
+        // An opt-in standard library module that only a module under a source
+        // root uses, never the input: the REPL compiled the ones the input
+        // named, so the call reached `'Kex.DateTime':'epochNanos$free'` and
+        // failed with `undef` until an input named DateTime itself. Slick's
+        // console could not run a query: Harmat times them with DateTime.
+        it("loads an opt-in module that only a project module uses", [kex]() {
+            const auto root = std::filesystem::temp_directory_path() /
+                              ("kex_repl_optin_" + std::to_string(::getpid()));
+            std::filesystem::create_directories(root / "lib");
+            std::ofstream(root / "lib" / "clock.kex")
+                << "module Clock\n\nfoul stamped -> Bool = DateTime.epochNanos() > 0\n";
+            auto out = runCommand(
+                "cd " + root.string() + " && echo 'Clock.stamped' | " + kex +
+                " --source-root lib 2>&1");
+            std::filesystem::remove_all(root);
+            assertTrue(
+                out.find("=> true : Bool") != std::string::npos,
+                "the project module's DateTime call did not run: " + out);
+        });
+
         // Names outside ASCII: the BEAM REPL found a binding's name with an
         // ASCII-only scan, so `let árvíz = 2` lost its name ("Unexpected
         // token: )"); `let Φ = 1.618` showed the constant's function on both;

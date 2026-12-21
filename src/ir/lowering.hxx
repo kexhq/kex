@@ -6,6 +6,7 @@
 #include "../ast/function_groups.hxx"
 #include "../ast/type_text.hxx"
 #include "../lexer/token.hxx"
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -642,7 +643,7 @@ struct Lowering {
         -> ExprPtr;
 
     // ---- IR construction helpers -----------------------------------------
-    auto litInt(long v) -> ExprPtr;
+    auto litInt(std::int64_t v) -> ExprPtr;
     auto sourceLocationTuple() -> ExprPtr;
     auto one(ExprPtr a) -> std::vector<ExprPtr>;
     auto two(ExprPtr a, ExprPtr b) -> std::vector<ExprPtr>;

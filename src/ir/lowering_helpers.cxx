@@ -4,7 +4,7 @@
 
 namespace kex::ir {
 
-auto Lowering::litInt(long v) -> ExprPtr {
+auto Lowering::litInt(std::int64_t v) -> ExprPtr {
     return lit(LitKind::Int, std::to_string(v));
 }
 

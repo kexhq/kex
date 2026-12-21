@@ -18,6 +18,14 @@
 
 namespace kex::ir {
 
+namespace {
+
+// The largest integer BEAM keeps unboxed on a 64-bit machine (2^59 - 1):
+// one inside it converts to a Float, and the JIT compares it inline.
+constexpr std::int64_t kSmallIntegerLimit = (std::int64_t{1} << 59) - 1;
+
+} // namespace
+
 auto astNodeName(const std::type_info& type) -> std::string {
     std::string name = type.name();
 #if __has_include(<cxxabi.h>)
@@ -467,6 +475,55 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // (Intrinsic::floats) to be tested as such.
                     const bool floats = operands == BuiltinOperands::Float;
                     const bool mixed = operands == BuiltinOperands::FloatAndInteger;
+                    // A Float over an Integer divisor that is not 0 cannot
+                    // fail: the quotient is no larger than the Float. Tested
+                    // so, it is the bare BIF, with no try: one around a small
+                    // function's body (`entry` in spectral-norm, called 40
+                    // million times) gave it a stack frame on every call.
+                    // Either operand may be the Integer, so the test is on
+                    // the divisor's value. It is a guard, and its bounds are
+                    // small integers, which the JIT compares inline: as a
+                    // test in the body, or against the bound where an
+                    // Integer stops converting to a Float (2^1024), it cost
+                    // more than the try. A divisor the test refuses (the
+                    // Float, 0, a larger Integer) divides as before.
+                    if (mixed && op == Op::Div) {
+                        const auto test = [&](const char* bif, ExprPtr right) {
+                            return callE(
+                                "erlang", bif, 2, two(clone(b, "divisor"), std::move(right)));
+                        };
+                        const auto both = [&](ExprPtr x, ExprPtr y) {
+                            return callE("erlang", "and", 2, two(std::move(x), std::move(y)));
+                        };
+                        const auto anything = [] {
+                            auto any = std::make_unique<Pattern>();
+                            any->kind = PatKind::Wild;
+                            return any;
+                        };
+                        MatchClause safe;
+                        safe.patterns.push_back(anything());
+                        safe.guard = both(
+                            both(
+                                callE("erlang", "is_integer", 1, one(clone(b, "divisor"))),
+                                test("=/=", litInt(0))),
+                            both(
+                                test("<", litInt(kSmallIntegerLimit)),
+                                test(">", litInt(-kSmallIntegerLimit))));
+                        safe.body =
+                            callE("erlang", "/", 2, two(clone(a, "dividend"), clone(b, "divisor")));
+                        MatchClause other;
+                        other.patterns.push_back(anything());
+                        other.body = std::make_unique<Expr>();
+                        other.body->node = Intrinsic{
+                            op, two(std::move(a), clone(b, "divisor")), faultPrefix(), false};
+                        Match divided;
+                        divided.subjects.push_back(std::move(b));
+                        divided.clauses.push_back(std::move(safe));
+                        divided.clauses.push_back(std::move(other));
+                        auto ex = std::make_unique<Expr>();
+                        ex->node = std::move(divided);
+                        return ex;
+                    }
                     if ((floats || mixed || operands == BuiltinOperands::Number) &&
                         (op == Op::Add || op == Op::Sub || op == Op::Mul ||
                          ((floats || mixed) && op == Op::Div))) {
