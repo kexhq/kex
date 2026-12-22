@@ -36,6 +36,15 @@ describe("a Kex session", () => {
     assert.match(plain(await kex.eval("x + 1")), /=> 4 : Integer/);
   });
 
+  // A browser has no synchronous SHA-256 to lend the module, so it brings its
+  // own; to rc.6 it asked Node's, and no session started in a browser.
+  it("hashes without the host's crypto", async () => {
+    await kex.eval("using Digest");
+    assert.match(
+      plain(await kex.eval('Digest.sha256("abc")')),
+      /ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad/);
+  });
+
   it("completes a name", async () => {
     assert.ok((await kex.complete("IO.printL", 0, "IO.printL")).includes("IO.printLine"));
   });
