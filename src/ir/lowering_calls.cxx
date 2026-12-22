@@ -248,12 +248,14 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     // A trailing do-block is passed as the function's last argument.
     if (n.block) {
         args.push_back(atomize(*n.block, binds));
-    } else if (auto defaults = fnDefaults.find(n.name); defaults != fnDefaults.end()) {
-        for (size_t i = n.args.size(); i < defaults->second.size(); ++i) {
-            if (defaults->second[i]) {
-                args.push_back(atomize(*defaults->second[i], binds));
-            }
-        }
+    } else if (auto defaults = fnDefaults.find(n.name);
+               defaults != fnDefaults.end() && args.size() < defaults->second.size() &&
+               std::all_of(
+                   defaults->second.begin() + static_cast<std::ptrdiff_t>(args.size()),
+                   defaults->second.end(), [](const auto* value) { return value != nullptr; })) {
+        // Each default reads the parameters before it (kexhq/kex#1403).
+        args.resize(defaults->second.size());
+        fillDefaultSlots(n.name, args, binds);
     }
     // A `using` import files its defaults under the qualified name, and
     // they are written against the owning module's scope.

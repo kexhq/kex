@@ -1,0 +1,12 @@
+# The payload of a constructor written through a nested module is checked
+# (kexhq/kex#1408).
+
+module Shop do
+  module Pricing do
+    type Tier = Basic | Pro(Integer)
+  end
+end
+
+main do
+  IO.printLine(Shop.Pricing.Pro("s"))
+end

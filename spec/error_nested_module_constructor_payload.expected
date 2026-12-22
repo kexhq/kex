@@ -1,0 +1,5 @@
+spec/error_nested_module_constructor_payload.kex:11:32: [KEXET-0104]: Error, `Pro` expects a value of type Integer, but got String
+   |
+11 |   IO.printLine(Shop.Pricing.Pro("s"))
+   |                ^^^^^^^^^^^^^^^^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

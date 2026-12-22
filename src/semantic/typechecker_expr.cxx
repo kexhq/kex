@@ -2690,7 +2690,19 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // the extra argument simply failed every arity (and an Unknown
                 // receiver waved the call through unchecked), until a defaulted
                 // parameter made the shifted count fit (kexhq/kex#408).
-                isNamespaceCall = isNamespaceCall || isLocalNamespace;
+                // So is a nested module whose constructor is called
+                // (`Shop.Pricing.Pro(30)`): it has no signature of its own, and
+                // with the module as a value the call was left to run time and its
+                // payload unchecked (kexhq/kex#1408).
+                const bool isLocalConstructor = [&] {
+                    if (!importedPath || !m_localModules.contains(*importedPath)) {
+                        return false;
+                    }
+                    const auto module = m_moduleConstructors.find(*importedPath);
+                    return module != m_moduleConstructors.end() &&
+                           module->second.contains(node.method);
+                }();
+                isNamespaceCall = isNamespaceCall || isLocalNamespace || isLocalConstructor;
                 // A namespace path that names nothing, or a local module without
                 // the member called. The resolve pass leaves uppercase receivers
                 // to this checker, which only ever checked modules with a compiled
