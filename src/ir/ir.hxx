@@ -240,6 +240,11 @@ struct Call {
     // `Server<X>`, or `n` of `"${n}"`, an Integer. The `simplify` pass
     // answers the receiver tests and type tests of an inlined copy with it.
     Proven receiver;
+    // The callee's checked twin (FunDef::arithChecks), set by the
+    // `hoist-arith-checks` pass: the call runs in one try, and a `badarith`
+    // from it runs the twin with the same arguments, which fails with the
+    // walker's message. Empty for a plain call.
+    std::string checkedTwin;
 };
 
 // Apply a first-class function value (a Var holding a fun) to args.
@@ -446,6 +451,14 @@ struct FunClause {
     // in ahead of this clause (emitCore checks).
     std::vector<std::string> routes;
 };
+// How a function's Float ops that may overflow (Intrinsic::overflowSite)
+// answer a `badarith`. PerRun: each run of them in a try of its own. Bare:
+// none, the BIF alone; every call from elsewhere is in one try that runs the
+// Checked twin again on a `badarith` (passes/hoist_arith_checks.hxx).
+// Checked: every op the runtime operation, which fails with the walker's
+// message.
+enum class ArithChecks { PerRun, Bare, Checked };
+
 struct FunDef {
     std::string name;
     int arity = 0;
@@ -516,6 +529,8 @@ struct FunDef {
     // statement counts: that state is the statement's alone. Never
     // serialized: copies are made per module.
     bool pureCopy = false;
+    // Set by the `hoist-arith-checks` pass; never serialized.
+    ArithChecks arithChecks = ArithChecks::PerRun;
 };
 
 struct Module {

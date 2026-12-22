@@ -1,0 +1,9 @@
+total fits: 12.0
+total overflows rescued: spec/backend_float_loop_overflow.kex:9:91: runtime error: Float multiplication: result overflowed (Infinity)
+falling fits: -1.5e308
+falling overflows rescued: spec/backend_float_loop_overflow.kex:13:71: runtime error: Float subtraction: result overflowed (-Infinity)
+ratios fit: [0.25, 0.5]
+ratios by zero rescued: spec/backend_float_loop_overflow.kex:17:72: runtime error: division by zero
+step 1.0
+step 5.0
+printed overflows rescued: spec/backend_float_loop_overflow.kex:23:15: runtime error: Float multiplication: result overflowed (Infinity)

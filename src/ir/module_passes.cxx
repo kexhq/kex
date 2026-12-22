@@ -4,6 +4,7 @@
 #include "passes/bool_conditions.hxx"
 #include "passes/fuse.hxx"
 #include "passes/guards.hxx"
+#include "passes/hoist_arith_checks.hxx"
 #include "passes/simplify.hxx"
 #include "passes/specialize.hxx"
 #include "passes/tail_returns.hxx"
@@ -58,6 +59,11 @@ auto UpgradePointsPass::run(Module& module, ModuleAnalysisManager&) -> pass::Pre
     return pass::PreservedAnalyses::none();
 }
 
+auto HoistArithChecksPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    hoistArithChecks(module);
+    return pass::PreservedAnalyses::none();
+}
+
 auto VerifierPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
     const auto problems = verifyModule(module);
     if (!problems.empty()) {
@@ -80,6 +86,7 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
         passes.registerPass<TailReturnsPass>();
         passes.registerPass<GuardsPass>();
         passes.registerPass<UpgradePointsPass>();
+        passes.registerPass<HoistArithChecksPass>();
         passes.registerPass<VerifierPass>();
         return passes;
     }();
