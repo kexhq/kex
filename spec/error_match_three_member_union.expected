@@ -1,0 +1,4 @@
+spec/error_match_three_member_union.kex:5:3: [KEXET-0107]: Error, non-exhaustive match on Integer | Float | String: missing case(s) Float
+  |
+5 |   match n do
+  |   ^^^^^^^^^^

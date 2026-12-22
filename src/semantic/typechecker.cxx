@@ -6832,11 +6832,21 @@ auto TypeChecker::resolveTypeExprNode(
                 return Type::optional(
                     node.inner ? resolveTypeExpr(*node.inner, genericVars) : Type::unknown());
             } else if constexpr (std::is_same_v<T, ast::UnionType>) {
+                // `A | B | C` parses as `(A | B) | C`, and is one union of three:
+                // nested, a match with an arm for each left out `A | B`
+                // (kexhq/kex#1404).
                 std::vector<TypePtr> members;
-                members.push_back(
-                    node.left ? resolveTypeExpr(*node.left, genericVars) : Type::unknown());
-                members.push_back(
-                    node.right ? resolveTypeExpr(*node.right, genericVars) : Type::unknown());
+                for (const auto* side : {&node.left, &node.right}) {
+                    auto member = *side ? resolveTypeExpr(**side, genericVars) : Type::unknown();
+                    const bool nested =
+                        *side && std::holds_alternative<ast::UnionType>((*side)->kind);
+                    if (const auto* inner =
+                            nested ? std::get_if<UnionType>(&member->kind) : nullptr) {
+                        members.insert(members.end(), inner->members.begin(), inner->members.end());
+                    } else {
+                        members.push_back(std::move(member));
+                    }
+                }
                 auto written = std::make_shared<Type>(Type{UnionType{std::move(members)}});
                 reportIndistinguishable(written, typeExpr.location);
                 return written;
