@@ -3894,11 +3894,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 const auto frame = enterBlock(node);
                 std::vector<TypePtr> paramTypes;
                 std::unordered_map<std::string, TypePtr> genericVars;
-                std::vector<std::pair<std::string, SourceLocation>> paramNames;
-                for (const auto& param : node.params) {
-                    paramNames.emplace_back(param.name, param.location);
-                }
-                refuseRepeatedParameters(paramNames);
                 for (const auto& param : node.params) {
                     auto pt =
                         param.type ? resolveTypeExpr(**param.type, genericVars) : freshTypeVar();

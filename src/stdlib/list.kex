@@ -58,7 +58,7 @@ make [[Y]] do
   let flatten = Kex.Intrinsic.List.flatten(this)
 end
 
-make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
+make [X], implement: Enumerable<X>, Monad do
   # Returns the first element wrapped in +Just+, or +None+ if the list is empty.
   #
   # @return [X?]
@@ -294,7 +294,7 @@ make [X], implement: Enumerable<X>, Functor, Bindable, Monad, Applicable do
   let find(pred) = Kex.Intrinsic.List.find(this, pred)
   let into(f) = Kex.Intrinsic.List.flatMap(this, f)
 
-  # Returns the one-element list +[value]+. This is +Monad+'s +wrap+.
+  # Returns the one-element list +[value]+. This is +Applicable+'s +wrap+.
   #
   # @param value [Y] the element
   # @return [[Y]] a list holding only +value+
