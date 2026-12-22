@@ -1,0 +1,111 @@
+# A `return` in a block inside a block leaves the function they are written
+# in, at any depth (kexhq/kex#1402). On the BEAM the outer block became a
+# function of its own, and the `return` ended only that.
+
+let eachInEach(items: [[Integer]]) -> Integer do
+  items.each do |row|
+    row.each do |n|
+      return n * 100 if n == 5
+    end
+  end
+  0
+end
+
+let threeDeep(items: [[[Integer]]]) -> Integer do
+  items.each do |table|
+    table.each do |row|
+      row.each do |n|
+        return n * 100 if n == 5
+      end
+    end
+  end
+  0
+end
+
+let reduceInEach(items: [[Integer]]) -> Integer do
+  items.each do |row|
+    row.reduce(0) do |sum, n|
+      return 99 if n == 5
+      sum + n
+    end
+  end
+  -1
+end
+
+let timesInEach(items: [Integer]) -> Integer do
+  items.each do |n|
+    n.times do |i|
+      return 11 if i == 2
+    end
+  end
+  -1
+end
+
+let optionMapInEach(items: [Integer?]) -> Integer do
+  items.each do |item|
+    item.map do |n|
+      return 1000 + n if n == 1
+      n
+    end
+  end
+  -1
+end
+
+let filterInEach(items: [[Integer]]) -> Integer do
+  items.each do |row|
+    row.filter do |n|
+      return 8 if n == 5
+      n > 0
+    end
+  end
+  0
+end
+
+let mapInMap(items: [[Integer]]) -> Integer do
+  let mapped = items.map do |row|
+    row.map do |n|
+      return 7 if n == 5
+      n
+    end
+  end
+  mapped.count
+end
+
+# Nothing after the loop runs once the function has returned.
+foul report(items: [[Integer]]) -> Integer do
+  items.each do |row|
+    row.each do |n|
+      return n if n == 5
+    end
+    IO.printLine("row done")
+  end
+  IO.printLine("all rows done")
+  0
+end
+
+# A named function inside the blocks keeps its own `return`.
+let labels(items: [[Integer]]) -> String do
+  let rows = items.map do |row|
+    let label(n: Integer) -> String do
+      return "five" if n == 5
+      "other"
+    end
+    row.map { |n| label(n) }.join(",")
+  end
+  rows.join(";")
+end
+
+main do
+  let found = [[1], [2, 5, 6], [5]]
+  let missing = [[1], [2, 3]]
+  IO.printLine([eachInEach(found), eachInEach(missing)])
+  IO.printLine([threeDeep([missing, found]), threeDeep([missing])])
+  IO.printLine([reduceInEach(found), reduceInEach(missing)])
+  IO.printLine([timesInEach([1, 4]), timesInEach([1, 2])])
+  IO.printLine([optionMapInEach([None, Just(1)]), optionMapInEach([None, Just(2)])])
+  IO.printLine([filterInEach(found), filterInEach(missing)])
+  IO.printLine([mapInMap(found), mapInMap(missing)])
+  IO.printLine(report(found))
+  IO.printLine(report(missing))
+  IO.printLine(labels(found))
+end

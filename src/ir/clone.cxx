@@ -318,7 +318,7 @@ auto returnsEarly(const Expr& e) -> bool {
     if (std::holds_alternative<Return>(e.node)) {
         return true;
     }
-    if (std::holds_alternative<Lambda>(e.node)) {
+    if (const auto* lambda = std::get_if<Lambda>(&e.node); lambda && lambda->ownReturnScope) {
         return false;
     }
     return anyChild(e, [](const ExprPtr& c) { return returnsEarly(*c); });
