@@ -381,6 +381,14 @@ inline auto backfillExternalTraitDefaults(
         return;
     }
     std::sort(missing.begin(), missing.end());
+    // A trait a found one requires (`requires: Semigroup`), when this program
+    // neither declares it nor is looking for it already.
+    const auto need = [&](const std::string& name) {
+        if (!declared.count(name) &&
+            std::find(missing.begin(), missing.end(), name) == missing.end()) {
+            missing.push_back(name);
+        }
+    };
 
     std::function<void(const ast::ModuleDef&, const std::string&)> fromModule =
         [&](const ast::ModuleDef& module, const std::string& parent) {
@@ -408,15 +416,31 @@ inline auto backfillExternalTraitDefaults(
                 }
                 auto copy = ast::clone(**trait);
                 copy->name = path + "." + (*trait)->name;
-                program.items.push_back(std::move(copy));
                 missing.erase(found);
+                // And the traits it builds on, whose defaults its implementors
+                // get too: one its module declares beside it by that identity.
+                for (const auto& required : copy->requiredTraits) {
+                    const bool sibling =
+                        std::any_of(module.body.begin(), module.body.end(), [&](const auto& other) {
+                            const auto* declared =
+                                std::get_if<std::unique_ptr<ast::TraitDef>>(&other);
+                            return declared && *declared && (*declared)->name == required;
+                        });
+                    need(sibling ? path + "." + required : required);
+                }
+                declared.insert(copy->name);
+                program.items.push_back(std::move(copy));
             }
         };
-    for (const auto* unit : below) {
-        for (const auto& item : unit->items) {
-            if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-                module && *module) {
-                fromModule(**module, "");
+    // Until no more is found: a trait found may require one already passed.
+    for (auto before = missing.size() + 1; !missing.empty() && missing.size() < before;) {
+        before = missing.size();
+        for (const auto* unit : below) {
+            for (const auto& item : unit->items) {
+                if (const auto* module = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                    module && *module) {
+                    fromModule(**module, "");
+                }
             }
         }
     }
@@ -424,32 +448,40 @@ inline auto backfillExternalTraitDefaults(
         return;
     }
 
-    for (const auto& filePath : preludeSourceFiles()) {
-        if (missing.empty()) {
-            break;
-        }
-        std::ifstream input(filePath);
-        if (!input) {
-            continue;
-        }
-        std::string src((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        Lexer lexer(std::move(src), filePath);
-        Parser parser(lexer.tokenizeAll(), filePath);
-        auto fileProgram = parser.parseProgram();
-        if (!parser.diagnostics().empty()) {
-            continue;
-        }
-        for (auto& item : fileProgram.items) {
-            auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item);
-            if (!trait || !*trait) {
+    for (auto before = missing.size() + 1; !missing.empty() && missing.size() < before;) {
+        before = missing.size();
+        for (const auto& filePath : preludeSourceFiles()) {
+            if (missing.empty()) {
+                break;
+            }
+            std::ifstream input(filePath);
+            if (!input) {
                 continue;
             }
-            auto found = std::find(missing.begin(), missing.end(), (*trait)->name);
-            if (found == missing.end()) {
+            std::string src(
+                (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            Lexer lexer(std::move(src), filePath);
+            Parser parser(lexer.tokenizeAll(), filePath);
+            auto fileProgram = parser.parseProgram();
+            if (!parser.diagnostics().empty()) {
                 continue;
             }
-            program.items.push_back(std::move(item));
-            missing.erase(found);
+            for (auto& item : fileProgram.items) {
+                auto* trait = std::get_if<std::unique_ptr<ast::TraitDef>>(&item);
+                if (!trait || !*trait) {
+                    continue;
+                }
+                auto found = std::find(missing.begin(), missing.end(), (*trait)->name);
+                if (found == missing.end()) {
+                    continue;
+                }
+                missing.erase(found);
+                for (const auto& required : (*trait)->requiredTraits) {
+                    need(required);
+                }
+                declared.insert((*trait)->name);
+                program.items.push_back(std::move(item));
+            }
         }
     }
 }
@@ -463,6 +495,9 @@ inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic
     kex::semantic::TraitDef result;
     result.paramKinds = trait.typeParamArities;
     result.name = trait.name;
+    // As written: a top-level trait's, the prelude's, are identities. The
+    // caller qualifies one its module declares beside the trait.
+    result.requiredTraits = trait.requiredTraits;
     for (const auto& member : trait.body) {
         if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
             if (*fn) {
@@ -1509,6 +1544,19 @@ inline auto sourceSemanticInterfaces(
                         if (*trait) {
                             auto imported = importTrait(**trait);
                             imported.name = kex::mangle::qualify(moduleName, imported.name);
+                            // A required trait the same module declares is its own,
+                            // named by its identity too.
+                            for (auto& required : imported.requiredTraits) {
+                                const bool own = std::any_of(
+                                    mod.body.begin(), mod.body.end(), [&](const auto& other) {
+                                        const auto* sibling =
+                                            std::get_if<std::unique_ptr<ast::TraitDef>>(&other);
+                                        return sibling && *sibling && (*sibling)->name == required;
+                                    });
+                                if (own) {
+                                    required = kex::mangle::qualify(moduleName, required);
+                                }
+                            }
                             ifaces.traits.push_back(std::move(imported));
                         }
                     }

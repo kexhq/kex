@@ -913,6 +913,28 @@ auto Parser::parseTraitDef() -> std::unique_ptr<ast::TraitDef> {
         }
         expect(TokenType::GreaterThan, diag::Code::ExpectedToken, {{"expected", "'>'"}});
     }
+    // Optional `, requires: Semigroup, Shop.Pricing`: the traits it builds on,
+    // each a name as `implement:` writes one.
+    if (check(TokenType::Comma) && peekNext().type == TokenType::LowerIdent &&
+        peekNext().value == "requires") {
+        advance(); // ","
+        advance(); // "requires"
+        expect(TokenType::Colon, diag::Code::ExpectedToken, {{"expected", "':'"}});
+        do {
+            auto tok = expect(TokenType::UpperIdent, diag::Code::ExpectedTraitName);
+            std::string name = tok.value;
+            auto at = tok.location;
+            while (check(TokenType::Dot) && peekNext().type == TokenType::UpperIdent) {
+                advance(); // "."
+                const auto& segment =
+                    expect(TokenType::UpperIdent, diag::Code::ExpectedTraitNameAfterDot);
+                name += "." + segment.value;
+                at = segment.location;
+            }
+            def->requiredTraits.push_back(std::move(name));
+            def->requiredTraitLocations.push_back(at);
+        } while (match(TokenType::Comma));
+    }
     expect(TokenType::Do, diag::Code::ExpectedDoAfterTraitName);
     skipNewlines();
 

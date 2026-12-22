@@ -1,0 +1,41 @@
+# kex: check-only
+# What `requires:` refuses (#341): a trait no one declares, one taking other
+# parameters, a trait building on itself, and a type that leaves out what a
+# required trait asks for.
+
+trait Sized do
+  size :> Integer
+end
+
+trait Weighed, requires: Sized do
+  weight :> Integer
+end
+
+trait Lost, requires: Missing do
+  found :> Bool
+end
+
+trait Mapped<F<_>>, requires: Sized do
+  mapped : F<A> -> F<A>
+end
+
+trait First, requires: Second do
+  one :> Integer
+end
+
+trait Second, requires: First do
+  two :> Integer
+end
+
+record Crate do
+  kilos : Integer
+end
+
+# Weighed brings Sized, whose `size` it lacks.
+make Crate, implement: Weighed do
+  let weight = @kilos
+end
+
+main do
+  IO.printLine(Crate { kilos: 1 }.weight)
+end

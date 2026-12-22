@@ -1414,6 +1414,10 @@ void collectFromTraitDef(
     KexiTraitDef traitMetadata;
     traitMetadata.name = identity;
     traitMetadata.paramKinds = trait.typeParamArities;
+    // What it builds on, as the checker resolved each `requires:` name.
+    if (analysis) {
+        traitMetadata.requiredTraits = analysis->checker().requiredTraitsOf(identity);
+    }
     for (const auto& item : trait.body) {
         if (auto* ann = std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item);
             ann && *ann) {

@@ -1485,6 +1485,37 @@ trait Logger do
 end
 ```
 
+### Traits That Build on Traits
+
+A trait may require others after its name and parameters, with `requires:`.
+A type implementing it implements them too, and must define what each of
+them requires; a function bounded by it, and its own defaults, may call
+their functions:
+
+```kex
+trait Semigroup do
+  combine :> This -> This
+end
+
+trait Monoid, requires: Semigroup do
+  identity :> This
+  let repeat(n: Integer) -> This = ...   # may call this.combine
+end
+
+make Integer, implement: Monoid do       # a Semigroup too
+  let identity = 0
+  let combine(other: This) -> This = this + other
+end
+
+let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
+```
+
+A required trait takes the same parameters as the requiring one, of the same
+kinds, and is given them in order: `trait Monad<F<_>>, requires: Applicable`
+gives `Applicable` its `F`. A trait that requires itself, directly or through
+another, is an error, as is one whose parameters differ from those of a
+trait it requires. `requires` is not a keyword.
+
 ### Trait-Constrained Functions
 
 Function parameters may be constrained to a trait:
@@ -1555,7 +1586,7 @@ make Box, implement: Functor do
 end
 ```
 
-A requirement with no receiver of its own, such as Monad's `wrap : A ->
+A requirement with no receiver of its own, such as Applicable's `wrap : A ->
 F<A>`, is called on the type: by name for a concrete one (`List.wrap(1)` is
 `[1]`, `Optional.wrap(1)` is `Just(1)`), and through the letter in code
 written once for every implementor. That letter is whichever container the
@@ -2844,10 +2875,11 @@ including across the two, since the ordering operators promote:
 ### Algebraic
 
 - `Semigroup` — requires `combine :> This -> This`
-- `Monoid` — requires `identity :> This`, `combine :> This -> This`
-- `Group` — requires `identity :> This`, `combine :> This -> This`, `inverse :> This`
+- `Monoid`, requires `Semigroup` — adds `identity :> This`, and the default `repeat(n)`
+- `Group`, requires `Monoid` — adds `inverse :> This`
 
-`Integer` implements `Monoid` + `Group`; `String` and `[A]` implement `Monoid`.
+`Integer` and `Rational` implement `Group`, and so `Monoid` and `Semigroup`;
+`String` and `[A]` implement `Monoid`.
 
 ### Errorable
 

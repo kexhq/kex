@@ -272,6 +272,8 @@ struct KexiTraitDef {
     std::vector<std::string> defaultBodies;
     // Each type parameter's holes: `Functor<F<_>>` is {1} (TraitDef::paramKinds).
     std::vector<std::size_t> paramKinds;
+    // The traits it builds on, by identity (TraitDef::requiredTraits).
+    std::vector<std::string> requiredTraits;
 };
 
 struct KexiStructuralMetadata {

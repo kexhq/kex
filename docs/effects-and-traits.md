@@ -122,8 +122,7 @@ trait Showable do
   showValue :> String
 end
 
-trait Monad<F> do
-  wrap : A -> F<A>
+trait Monad<F<_>>, requires: Applicable do
   into : F<A> -> (A -> F<B>) -> F<B>
 end
 ```
@@ -131,8 +130,32 @@ end
 - `name :> type` — required function on the receiver; `:>` stands for the `this` argument, so `showValue :> String` takes no other argument and returns a `String`.
 - `name : type` — required function written with every argument, the receiver first (`into : F<A> -> ...`); `wrap : A -> F<A>` has no receiver and is called through the type, as `M.wrap(x)`.
 - `let name(...) = ...` — default implementation, can be overridden.
+- `, requires: Applicable` — the traits it builds on (below).
 
 The stdlib's `Monad` (in `src/stdlib/algebra.kex`) is exactly the trait above.
+
+### Traits that build on traits
+
+`trait Monoid, requires: Semigroup` makes `Monoid` build on `Semigroup`:
+
+- a type implementing `Monoid` implements `Semigroup` too, and must define
+  what both require (`identity` and `combine`);
+- a function bound by `Monoid` (`A is Monoid =>`) may call `combine`, and
+  `Monoid`'s own defaults may call it on `this`;
+- listing `Semigroup` beside it in `implement:` is allowed, and changes nothing.
+
+A required trait takes the same parameters as the trait requiring it, of the
+same kinds, and is given them in order: `Monad<F<_>>` may require
+`Applicable<F<_>>`, never `Monoid`. A trait cannot require itself, directly
+or through another.
+
+The stdlib has two such lines:
+
+```
+Semigroup   combine           Functor<F<_>>      map
+└ Monoid    + identity        └ Applicable<F<_>> + wrap, mapWith
+  └ Group   + inverse           └ Monad<F<_>>    + into
+```
 
 ### Implementation via `make`
 
@@ -141,16 +164,19 @@ make Optional<X>, implement: Monad do
   let wrap(value: Y) -> Y? = Just(value)
   let into(@None, _) = None
   let into(@Just(x), f) = f(x)
+  # ... and Functor's `map`, Applicable's `mapWith`
 end
 
 make Result<_, E>, implement: Monad do
   let wrap(value: Y) -> Result<Y, E> = Ok(value)
   let into(@Error(e), _) = Error(e)
   let into(@Ok(x), f) = f(x)
+  # ... and Functor's `map`, Applicable's `mapWith`
 end
 ```
 
-(Simplified from `src/stdlib/optional.kex`, which also implements `Functor`, `Bindable` and `Applicable`.)
+(Simplified from `src/stdlib/optional.kex` and `src/stdlib/result.kex`:
+implementing `Monad` implements `Applicable` and `Functor`, which it requires.)
 
 ### `this` and `This`
 
@@ -183,7 +209,7 @@ end
 - `Optional` is a type constructor — it has a "hole" (`Optional<_>`).
 - `Integer` is a complete type — no hole, can't be used where `F<_>` is expected.
 
-The stdlib's `Functor`, `Bindable`, `Monad` and `Applicable`
+The stdlib's `Functor`, `Applicable` and `Monad`
 (`src/stdlib/algebra.kex`) are implemented by `List`, `Optional` and `Result`
 (and `Validation` for `Applicable`), and generic code takes any of them with
 a bound: `let incremented(M is Monad => xs: M<Integer>) -> M<Integer>`.

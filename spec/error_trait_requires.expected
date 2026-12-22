@@ -1,0 +1,16 @@
+spec/error_trait_requires.kex:14:23: [KEXET-0130]: Error, unknown trait: Missing
+   |
+14 | trait Lost, requires: Missing do
+   |                       ^^^^^^^
+spec/error_trait_requires.kex:18:31: [KEXET-0596]: Error, `Mapped` cannot require `Sized`: a required trait takes the same parameters as the trait requiring it, of the same kinds, and `Sized` takes no parameters where `Mapped` takes <F<_>>
+   |
+18 | trait Mapped<F<_>>, requires: Sized do
+   |                               ^^^^^
+spec/error_trait_requires.kex:22:1: [KEXET-0597]: Error, `First` requires itself through `Second`: a trait cannot build on itself
+   |
+22 | trait First, requires: Second do
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_trait_requires.kex:35:1: [KEXET-0131]: Error, make Crate, implement: Sized. Missing required function 'size'
+   |
+35 | make Crate, implement: Weighed do
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

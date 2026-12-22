@@ -275,6 +275,11 @@ public:
     auto isTrait(const std::string& name) const -> bool {
         return m_traits.get(name) != nullptr;
     }
+    // The traits `name` builds on, directly (`requires:`), by identity.
+    auto requiredTraitsOf(const std::string& name) const -> std::vector<std::string> {
+        const auto* definition = m_traits.get(name);
+        return definition ? definition->requiredTraits : std::vector<std::string>{};
+    }
     auto traitRequires(const std::string& trait, const std::string& method) const -> bool {
         const auto* definition = m_traits.get(trait);
         if (!definition) {
@@ -340,6 +345,9 @@ public:
     // The trait each `A is Trait` bound names (#651), where it is written.
     auto boundTraitSites() const -> const std::vector<std::pair<SourceLocation, std::string>>& {
         return m_boundTraitSites;
+    }
+    auto requiredTraitSites() const -> const std::vector<std::pair<SourceLocation, std::string>>& {
+        return m_requiredTraitSites;
     }
     auto makeConformance(const ast::MakeDef* def) const -> const MakeConformance* {
         const auto found = m_makeConformances.find(def);
@@ -863,6 +871,10 @@ private:
     // then the bindings a `match` arm gets from its subject.
     auto bindDestructuredPattern(const ast::Pattern& pat, const TypePtr& valueType) -> void;
     auto registerTraits(const ast::Program& program) -> void;
+    // Resolves what each trait of `program` requires (`trait Monoid, requires:
+    // Semigroup`) once every trait is defined, and refuses an unknown one, one
+    // taking other parameters, or a cycle.
+    auto linkRequiredTraits(const ast::Program& program) -> void;
     auto registerCapabilityTraits(const ast::Program& program) -> void;
     // Qualified names of every module declared `capability`. `with` may only
     // name one of these, which is what keeps the substitutable vocabulary
@@ -870,12 +882,6 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
-    // Refuses a name bound by two parameters of one clause or block
-    // (`{ |a, b, b| ... }`, `let g(a: Integer, a: Integer)`): BEAM's compiler
-    // rejects the repeated variable and the walker would take the last one.
-    // `names` holds each parameter's bound names and where it is written.
-    auto refuseRepeatedParameters(const std::vector<std::pair<std::string, SourceLocation>>& names)
-        -> void;
     // A `serving` block's declarations and slots fit together: `::>` over slot
     // clauses only, clauses that agree, a declaration for several, and a result
     // that fits the kind of slot (kexhq/kex#1023, Decision 2).
@@ -937,6 +943,8 @@ private:
     auto reportUninferredLetters() -> void;
     // Each bound's trait where it is written, as resolved: what hover shows.
     std::vector<std::pair<SourceLocation, std::string>> m_boundTraitSites;
+    // Where each trait a `requires:` names is written, with what it resolves to.
+    std::vector<std::pair<SourceLocation, std::string>> m_requiredTraitSites;
     auto collectTypeBounds(const ast::Program& program) -> void;
     // `name` written with `given` type arguments where it declares `declared`
     // (#648; §8.1 fix 3 for a bare name, which meant any instantiation).

@@ -521,6 +521,13 @@ private:
         into.doc = ast::docAt(m_docs, trait.location.line);
         std::set<std::string> annotated;
         noteAnnotated(trait.body, annotated);
+        // A trait's `traits` are those it requires, which its implementors
+        // implement too.
+        for (const auto& required : trait.requiredTraits) {
+            if (std::find(into.traits.begin(), into.traits.end(), required) == into.traits.end()) {
+                into.traits.push_back(required);
+            }
+        }
         addMethods(trait.body, into, "", annotated);
     }
 
@@ -902,6 +909,20 @@ auto ApiIndex::findOwners(std::string_view name) const -> std::vector<const ApiO
     return sameSpelling.empty() ? sameLastSegment : sameSpelling;
 }
 
+auto ApiIndex::traitsWithRequired(const ApiOwner& owner) const -> std::vector<std::string> {
+    std::vector<std::string> traits = owner.traits;
+    for (std::size_t next = 0; next < traits.size(); ++next) {
+        if (const auto* trait = traitOwner(traits[next])) {
+            for (const auto& required : trait->traits) {
+                if (std::find(traits.begin(), traits.end(), required) == traits.end()) {
+                    traits.push_back(required);
+                }
+            }
+        }
+    }
+    return traits;
+}
+
 auto ApiIndex::traitOwner(const std::string& name) const -> const ApiOwner* {
     for (const auto* owner : findOwners(name)) {
         if (owner->kind == OwnerKind::Trait) {
@@ -992,7 +1013,7 @@ auto ApiIndex::printOwner(const ApiOwner& owner, std::ostream& out) const -> voi
 
     // What the type's traits add is callable on it exactly like its own
     // methods, and is where `map` and `filter` live.
-    for (const auto& traitName : owner.traits) {
+    for (const auto& traitName : traitsWithRequired(owner)) {
         const auto* trait = traitOwner(traitName);
         if (!trait) {
             continue;
@@ -1051,7 +1072,7 @@ auto ApiIndex::printEntity(
             matches.emplace_back(&found->second, &candidate);
         }
     }
-    for (const auto& traitName : found->second.traits) {
+    for (const auto& traitName : traitsWithRequired(found->second)) {
         if (!matches.empty()) {
             break;
         }
@@ -1097,7 +1118,7 @@ auto ApiIndex::printTopic(std::string_view query, std::ostream& out, std::ostrea
             if (!matches.empty()) {
                 continue;
             }
-            for (const auto& traitName : owner->traits) {
+            for (const auto& traitName : traitsWithRequired(*owner)) {
                 if (const auto* trait = traitOwner(traitName)) {
                     for (const auto& member : trait->members) {
                         if (memberMatches(member, memberName)) {

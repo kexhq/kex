@@ -1,10 +1,20 @@
-# Algebraic structures: combining values associatively.
+# Algebraic structures, in two lines that each build on the one before:
 #
-# Kex traits do not inherit from one another, so a type lists every
-# structure it implements.
+#   Semigroup   combine values associatively
+#   └ Monoid    ... with a neutral identity
+#     └ Group   ... where every value has an inverse
 #
-# A +Monoid+ has an associative +combine+ and a neutral +identity+. Integers,
-# strings and lists are all monoids, so one +repeat+ serves all three:
+#   Functor      map over a container's values
+#   └ Applicable ... make one from a value, combine two
+#     └ Monad    ... chain steps that each make one
+#
+# A trait that builds on another requires it (+trait Monoid, requires:
+# Semigroup+): a type implementing +Monoid+ implements +Semigroup+ too, and
+# defines what both require; a function bound by +Monoid+ may call
+# +combine+. So +make Integer, implement: Group+ is all a group needs.
+#
+# Integers, strings and lists are all monoids, so one +repeat+ serves all
+# three:
 #
 #   "ab".repeat(3)   # => "ababab"
 #   [1].repeat(2)    # => [1, 1]
@@ -12,22 +22,10 @@
 #
 # +Ordering+ and +Comparable+ are in +comparable.kex+.
 
-# Types whose values combine associatively and have a neutral element.
+# Types whose values combine associatively.
 #
-# Implemented by +Integer+ (addition), +String+ and +List+ (concatenation),
-# +Map+ (merge), +Set+ and +UnorderedSet+ (union), +Stack+, +Queue+, and
-# +Ordering+, where the first decision that is not +Equal+ wins.
-trait Monoid do
-  # Returns the neutral element: combining it with any value, on either side,
-  # gives that value back.
-  #
-  # @return [This] the identity
-  #
-  # @example
-  #   Integer.identity   # => 0
-  #   String.identity    # => ""
-  identity :> This
-
+# Every +Monoid+ is one, so it is implemented by the types listed there.
+trait Semigroup do
   # Combines this value with +other+.
   #
   # It must be associative: +a.combine(b).combine(c)+ must equal
@@ -44,6 +42,23 @@ trait Monoid do
   # @example Folding a list of values into one
   #   parts.reduce(String.identity) { |acc, s| acc.combine(s) }
   combine :> This -> This
+end
+
+# A +Semigroup+ with a neutral element.
+#
+# Implemented by +Integer+ and +Rational+ (addition), +String+ and +List+
+# (concatenation), +Map+ (merge), +Set+ and +UnorderedSet+ (union), +Stack+,
+# +Queue+, and +Ordering+, where the first decision that is not +Equal+ wins.
+trait Monoid, requires: Semigroup do
+  # Returns the neutral element: combining it with any value, on either side,
+  # gives that value back.
+  #
+  # @return [This] the identity
+  #
+  # @example
+  #   Integer.identity   # => 0
+  #   String.identity    # => ""
+  identity :> This
 
   # Combines this value with itself +n+ times.
   #
@@ -77,19 +92,8 @@ end
 # A +Monoid+ in which every value has an inverse that combines with it to give
 # the identity.
 #
-# Implemented by +Integer+, where the inverse is negation.
-trait Group do
-  # Returns the neutral element.
-  #
-  # @return [This] the identity
-  identity :> This
-
-  # Combines this value with +other+.
-  #
-  # @param other [This] the value to combine with
-  # @return [This] the combined value
-  combine :> This -> This
-
+# Implemented by +Integer+ and +Rational+, where the inverse is negation.
+trait Group, requires: Monoid do
   # Returns the value that combines with this one to give the identity.
   #
   # @return [This] the inverse
@@ -101,7 +105,7 @@ trait Group do
 end
 
 # Makes +Integer+ a +Monoid+ and a +Group+ under addition.
-make Integer, implement: Monoid, Group do
+make Integer, implement: Group do
   # Returns +0+, the neutral element for addition.
   #
   # @return [Integer] zero
@@ -193,48 +197,8 @@ trait Functor<F<_>> do
   map : F<A> -> (A -> B) -> F<B>
 end
 
-# Containers whose values can each produce another container of the same
-# kind, flattened into one. This is the chaining step of a list, an optional
-# or a result.
-#
-#   let chained(F is Bindable => xs: F<Integer>, f: Integer -> F<Integer>) -> F<Integer> = xs.into(f)
-#
-# Implemented by +List+, +Optional+ and +Result+.
-trait Bindable<F<_>> do
-  # Applies +f+ to each value and joins the containers it returns.
-  #
-  # @param f [A -> F<B>] the step
-  # @return [F<B>] the joined result
-  into : F<A> -> (A -> F<B>) -> F<B>
-end
-
-# A +Bindable+ container that can also be made from one plain value with
-# +wrap+. Generic code calls it through the type parameter, as +M.wrap(x)+;
-# for a concrete type, +List.wrap(1)+ is +[1]+, +Optional.wrap(1)+ is
-# +Just(1)+ and +Result.wrap(1)+ is +Ok(1)+.
-#
-#   let incremented(M is Monad => xs: M<Integer>) -> M<Integer> = xs.into { |x| M.wrap(x + 1) }
-#
-#   incremented([1, 2])   # => [2, 3]
-#   incremented(Just(1))  # => Just(2)
-#
-# Implemented by +List+, +Optional+ and +Result+, where an error is left as
-# it is.
-trait Monad<F> do
-  # Returns the container holding only +value+.
-  #
-  # @param value [A] the value to hold
-  # @return [F<A>] the container
-  wrap : A -> F<A>
-
-  # Applies +f+ to each value and joins the containers it returns.
-  #
-  # @param f [A -> F<B>] the step
-  # @return [F<B>] the joined result
-  into : F<A> -> (A -> F<B>) -> F<B>
-end
-
-# Containers whose values can be combined with another container's when
+# A +Functor+ whose containers can be made from one plain value with +wrap+,
+# and whose values can be combined with another container's when
 # neither depends on the other. +mapWith+ applies a function to the values of
 # both. A list combines every pair. An +Optional+ or a +Result+ combines the
 # two values or returns the first failure. A +Validation+ combines the values
@@ -246,10 +210,13 @@ end
 #     Signup { name: n, email: e }                  # every failed check, or a Signup
 #   end
 #
-# +Algebra.traverse+ and +Algebra.sequence+ work with any of them.
+# Generic code calls +wrap+ through the type parameter, as +F.wrap(x)+; for a
+# concrete type, +List.wrap(1)+ is +[1]+, +Optional.wrap(1)+ is +Just(1)+ and
+# +Result.wrap(1)+ is +Ok(1)+. +Algebra.traverse+ and +Algebra.sequence+ work
+# with any of them.
 #
 # Implemented by +List+, +Optional+, +Result+ and +Validation+.
-trait Applicable<F> do
+trait Applicable<F<_>>, requires: Functor do
   # Returns the container holding only +value+.
   #
   # @param value [A] the value to hold
@@ -262,6 +229,25 @@ trait Applicable<F> do
   # @param f [A -> B -> C] combines one value from each
   # @return [F<C>] the results
   mapWith : F<A> -> F<B> -> (A -> B -> C) -> F<C>
+end
+
+# An +Applicable+ container whose values can each produce another container
+# of the same kind, flattened into one: the chaining step of a list, an
+# optional or a result.
+#
+#   let incremented(M is Monad => xs: M<Integer>) -> M<Integer> = xs.into { |x| M.wrap(x + 1) }
+#
+#   incremented([1, 2])   # => [2, 3]
+#   incremented(Just(1))  # => Just(2)
+#
+# Implemented by +List+, +Optional+ and +Result+, where an error is left as
+# it is.
+trait Monad<F<_>>, requires: Applicable do
+  # Applies +f+ to each value and joins the containers it returns.
+  #
+  # @param f [A -> F<B>] the step
+  # @return [F<B>] the joined result
+  into : F<A> -> (A -> F<B>) -> F<B>
 end
 
 # Functions written once over +Applicable+, for any container that implements
