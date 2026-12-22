@@ -90,6 +90,16 @@ struct UpgradePointsPass : pass::PassInfoMixin<UpgradePointsPass> {
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
+// The Float overflow checks of a pure loop copy taken out of the loop: one
+// try per call, and a checked twin run again on a `badarith`
+// (passes/hoist_arith_checks.hxx).
+struct HoistArithChecksPass : pass::PassInfoMixin<HoistArithChecksPass> {
+    static constexpr std::string_view kName = "hoist-arith-checks";
+    static constexpr std::string_view kDescription =
+        "check a pure loop's Float overflow once per call, with a checked twin to run again";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
 // What every pass left must be a well-formed module: a violation stops the
 // build, naming each one, instead of reaching erlc. Runs wherever it is
 // placed.
@@ -104,7 +114,7 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
     "simplify,specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
-    "points,"
+    "points,hoist-arith-checks,"
     "verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.

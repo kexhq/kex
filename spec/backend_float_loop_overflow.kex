@@ -1,0 +1,43 @@
+# A loop that only computes (the copy of `reduce` or `map` made for its
+# block) computes its Float ops with no try on each turn: one try around the
+# whole loop catches an overflow, and the loop runs again with each op
+# checked, failing at the op that overflowed as the walker does. The message
+# names that op, its place and the infinity's sign, and a `rescue` sees the
+# same reason. A loop that prints keeps a try on each turn: running it again
+# would print again.
+
+let total(items: [Float], scale: Float) -> Float = items.reduce(0.0) { |sum, x| sum + x * scale }
+
+# The sum falls below the most negative Float: `-Infinity`.
+let falling(items: [Float]) -> Float do
+  let (_, sum) = items.reduce((0, 0.0)) { |(j, acc), x| (j + 1, acc - x * 1.0e308) }
+  sum
+end
+
+let ratios(items: [Float], by: Float) -> [Float] = items.map { |x| x / by }
+
+# Prints each step, so a second run would show twice.
+foul printedTotal(items: [Float], scale: Float) -> Float do
+  items.reduce(0.0) do |sum, x|
+    IO.printLine("step ${x}")
+    sum + x * scale
+  end
+end
+
+foul attempt(label: String, f: () -> String) -> Void do
+  trying do
+    IO.printLine("${label}: ${f()}")
+  rescue
+    reason => IO.printLine("${label} rescued: ${reason}")
+  end
+end
+
+main do
+  attempt("total fits") { "${total([1.0, 2.0, 3.0], 2.0)}" }
+  attempt("total overflows") { "${total([1.0, 5.0, 3.0], 1.0e308)}" }
+  attempt("falling fits") { "${falling([1.0, 0.5])}" }
+  attempt("falling overflows") { "${falling([1.0, 1.7])}" }
+  attempt("ratios fit") { "${ratios([1.0, 2.0], 4.0)}" }
+  attempt("ratios by zero") { "${ratios([1.0, 2.0], 0.0)}" }
+  attempt("printed overflows") { "${printedTotal([1.0, 5.0], 1.0e308)}" }
+end

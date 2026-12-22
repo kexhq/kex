@@ -674,6 +674,33 @@ struct Emitter {
     // walker's message at the op that overflowed.
     enum class ArithMode { Caught, Bare, Checked };
     ArithMode arithMode = ArithMode::Caught;
+    // The function being emitted's checks (FunDef::arithChecks): Bare and
+    // Checked set every op's mode, and no run gets a try of its own.
+    ArithChecks m_functionArith = ArithChecks::PerRun;
+
+    // Sets the arithmetic mode for one function, or for a block in it, which
+    // keeps its own tries: it may run after the function has answered,
+    // outside the caller's try. The previous mode comes back when it ends.
+    struct ArithScope {
+        ArithScope(Emitter& emitter, ArithChecks checks)
+            : m_emitter(emitter), m_mode(emitter.arithMode), m_checks(emitter.m_functionArith) {
+            emitter.m_functionArith = checks;
+            emitter.arithMode = checks == ArithChecks::Bare      ? ArithMode::Bare
+                                : checks == ArithChecks::Checked ? ArithMode::Checked
+                                                                 : ArithMode::Caught;
+        }
+        ~ArithScope() {
+            m_emitter.arithMode = m_mode;
+            m_emitter.m_functionArith = m_checks;
+        }
+        ArithScope(const ArithScope&) = delete;
+        auto operator=(const ArithScope&) -> ArithScope& = delete;
+
+    private:
+        Emitter& m_emitter;
+        ArithMode m_mode;
+        ArithChecks m_checks;
+    };
 
     // A numeric `+`, `-`, `*` or Float `/` that may overflow a Float (Intrinsic::
     // overflowSite): the BIF, with its `badarith` turned into the walker's
@@ -812,6 +839,15 @@ struct Emitter {
             arithMode = saved;
             return text;
         };
+        // A function whose caller checks (ArithChecks::Bare) or which is the
+        // check (Checked): the run as that mode computes it, in no try.
+        if (m_functionArith != ArithChecks::PerRun) {
+            const auto text =
+                m_functionArith == ArithChecks::Bare
+                    ? floatsTestedOnce(run, result, names).value_or(body(ArithMode::Bare))
+                    : body(ArithMode::Checked);
+            return result ? text : "let <" + names + "> =\n    " + text + "\nin\n";
+        }
         const auto bare = floatsTestedOnce(run, result, names).value_or(body(ArithMode::Bare));
         const auto checked = body(ArithMode::Checked);
         if (result) {
@@ -1093,7 +1129,18 @@ struct Emitter {
             args += emit(c.args[i]);
         }
         if (c.module.empty()) {
-            return "apply '" + c.name + "'/" + std::to_string(c.arity) + "(" + args + ")";
+            const auto call =
+                "apply '" + c.name + "'/" + std::to_string(c.arity) + "(" + args + ")";
+            if (c.checkedTwin.empty()) {
+                return call;
+            }
+            // The callee computes its Float ops bare: a `badarith` out of it
+            // runs its checked twin again, which fails with the walker's
+            // message (passes/hoist_arith_checks.hxx).
+            return tryHandling(call, "'error', 'badarith'", "'true'", [&](const std::string&) {
+                return "apply '" + c.checkedTwin + "'/" + std::to_string(c.arity) + "(" + args +
+                       ")";
+            });
         }
         return "call '" + c.module + "':'" + c.name + "'(" + args + ")";
     }
@@ -1398,6 +1445,7 @@ struct Emitter {
                     }
                     return s + "}";
                 } else if constexpr (std::is_same_v<T, Lambda>) {
+                    const ArithScope arith(*this, ArithChecks::PerRun);
                     std::string head = "(";
                     for (size_t i = 0; i < n.params.size(); i++) {
                         if (i) {
@@ -1657,6 +1705,7 @@ struct Emitter {
     auto emitFunction(const FunDef& fn, std::vector<std::pair<std::string, int>>& exports)
         -> std::string {
         exports.push_back({fn.name, fn.arity});
+        const ArithScope arith(*this, fn.arithChecks);
         std::ostringstream out;
         out << "'" << fn.name << "'/" << fn.arity << " =\n";
 
