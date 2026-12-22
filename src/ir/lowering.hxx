@@ -781,6 +781,12 @@ struct Lowering {
     // statement leaves each assigned variable at, in assignment order.
     auto hoistNestedAssignments(const ast::ExprPtr& statement, std::vector<Binding>& binds)
         -> std::vector<std::pair<std::string, std::string>>;
+    // `statement`, the assignment `assignment`, bound to a fresh name for
+    // `rest`: an assignment nested in its value (`a = b = 1`) first.
+    auto bindAssignment(
+        const ast::ExprPtr& statement,
+        const ast::AssignExpr& assignment,
+        const std::function<ExprPtr()>& rest) -> ExprPtr;
     // A statement with its nested assignments hoisted, followed by `rest`
     // (null when it is the last statement, whose value it then is).
     auto lowerStatementThen(

@@ -1,0 +1,41 @@
+# An assignment whose value is itself an assignment, `a = b = 5`, under a
+# trailing `if`: both variables are set when the condition holds and neither
+# when it fails, at the top of a body, in a loop, a `while`, an `if` and a
+# block. BEAM refused it (KEXEB-0019): the nested assignment was hoisted only
+# for a plain statement, not inside the branch the guard makes.
+
+main do
+  var a = 0
+  var b = 0
+  a = b = 5 if true
+  IO.printLine("${a} ${b}")
+  a = b = 9 if false
+  IO.printLine("${a} ${b}")
+
+  var total = 0
+  var index = 0
+  loop do
+    break if index >= 5
+    total = total = total + index if index.dividesBy?(2)
+    index = index + 1
+  end
+  IO.printLine(total)
+
+  var n = 0
+  var seen = 0
+  while n < 3 do
+    seen = b = n if n > 0
+    n = n + 1
+  end
+  IO.printLine("${seen} ${b}")
+
+  if a > 0
+    a = b = 1
+  end
+  IO.printLine("${a} ${b}")
+
+  [1, 2].each do |x|
+    a = b = x if x > 1
+  end
+  IO.printLine("${a} ${b}")
+end
