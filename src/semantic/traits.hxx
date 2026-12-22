@@ -130,7 +130,7 @@ struct TraitDef {
     // Their names, as the trait's signatures write them: `T` in `trait
     // Enumerable<T>`, which an implementor's claim fills (`Enumerable<Char>`).
     std::vector<std::string> paramNames;
-    // The traits it builds on (`trait Monoid, requires: Semigroup`), by
+    // The traits it builds on (`trait Monoid, require: Semigroup`), by
     // identity: a type implementing it implements them too.
     std::vector<std::string> requiredTraits;
     // How many of `requiredMethods` and `defaultMethods` are its own: the

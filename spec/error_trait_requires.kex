@@ -1,5 +1,5 @@
 # kex: check-only
-# What `requires:` refuses (#341): a trait no one declares, one taking other
+# What `require:` refuses (#341): a trait no one declares, one taking other
 # parameters, a trait building on itself, and a type that leaves out what a
 # required trait asks for.
 
@@ -7,23 +7,23 @@ trait Sized do
   size :> Integer
 end
 
-trait Weighed, requires: Sized do
+trait Weighed, require: Sized do
   weight :> Integer
 end
 
-trait Lost, requires: Missing do
+trait Lost, require: Missing do
   found :> Bool
 end
 
-trait Mapped<F<_>>, requires: Sized do
+trait Mapped<F<_>>, require: Sized do
   mapped : F<A> -> F<A>
 end
 
-trait First, requires: Second do
+trait First, require: Second do
   one :> Integer
 end
 
-trait Second, requires: First do
+trait Second, require: First do
   two :> Integer
 end
 

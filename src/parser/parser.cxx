@@ -913,12 +913,12 @@ auto Parser::parseTraitDef() -> std::unique_ptr<ast::TraitDef> {
         }
         expect(TokenType::GreaterThan, diag::Code::ExpectedToken, {{"expected", "'>'"}});
     }
-    // Optional `, requires: Semigroup, Shop.Pricing`: the traits it builds on,
+    // Optional `, require: Semigroup, Shop.Pricing`: the traits it builds on,
     // each a name as `implement:` writes one.
     if (check(TokenType::Comma) && peekNext().type == TokenType::LowerIdent &&
-        peekNext().value == "requires") {
+        peekNext().value == "require") {
         advance(); // ","
-        advance(); // "requires"
+        advance(); // "require"
         expect(TokenType::Colon, diag::Code::ExpectedToken, {{"expected", "':'"}});
         do {
             auto tok = expect(TokenType::UpperIdent, diag::Code::ExpectedTraitName);

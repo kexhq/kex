@@ -505,7 +505,7 @@ private:
     auto resolveRecordTypeName(const std::string& name) const -> std::string;
 
     std::unordered_map<std::string, std::vector<std::string>> m_traitMethods;
-    // What each trait builds on (`requires:`), as written, with the module it
+    // What each trait builds on (`require:`), as written, with the module it
     // is written in: resolved when asked, once every trait is known.
     std::unordered_map<std::string, std::pair<std::string, std::vector<std::string>>>
         m_traitRequires;

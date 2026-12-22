@@ -772,8 +772,8 @@ struct TraitDef {
     // How many holes each of `typeParams` writes: 0 for a type, 1 for a
     // constructor `F<_>` (kind `* -> *`), and so on.
     std::vector<std::size_t> typeParamArities;
-    // The traits it builds on, as written after `requires:` (`trait Monoid,
-    // requires: Semigroup`), and where each is written. Implementing it
+    // The traits it builds on, as written after `require:` (`trait Monoid,
+    // require: Semigroup`), and where each is written. Implementing it
     // implements them too, and a bound on it has their functions.
     std::vector<std::string> requiredTraits;
     std::vector<SourceLocation> requiredTraitLocations;

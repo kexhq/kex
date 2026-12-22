@@ -275,7 +275,7 @@ public:
     auto isTrait(const std::string& name) const -> bool {
         return m_traits.get(name) != nullptr;
     }
-    // The traits `name` builds on, directly (`requires:`), by identity.
+    // The traits `name` builds on, directly (`require:`), by identity.
     auto requiredTraitsOf(const std::string& name) const -> std::vector<std::string> {
         const auto* definition = m_traits.get(name);
         return definition ? definition->requiredTraits : std::vector<std::string>{};
@@ -871,7 +871,7 @@ private:
     // then the bindings a `match` arm gets from its subject.
     auto bindDestructuredPattern(const ast::Pattern& pat, const TypePtr& valueType) -> void;
     auto registerTraits(const ast::Program& program) -> void;
-    // Resolves what each trait of `program` requires (`trait Monoid, requires:
+    // Resolves what each trait of `program` requires (`trait Monoid, require:
     // Semigroup`) once every trait is defined, and refuses an unknown one, one
     // taking other parameters, or a cycle.
     auto linkRequiredTraits(const ast::Program& program) -> void;
@@ -943,7 +943,7 @@ private:
     auto reportUninferredLetters() -> void;
     // Each bound's trait where it is written, as resolved: what hover shows.
     std::vector<std::pair<SourceLocation, std::string>> m_boundTraitSites;
-    // Where each trait a `requires:` names is written, with what it resolves to.
+    // Where each trait a `require:` names is written, with what it resolves to.
     std::vector<std::pair<SourceLocation, std::string>> m_requiredTraitSites;
     auto collectTypeBounds(const ast::Program& program) -> void;
     // `name` written with `given` type arguments where it declares `declared`

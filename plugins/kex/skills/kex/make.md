@@ -68,9 +68,9 @@ make Square, implement: Shape do
   let name = "square"
 end
 
-# `requires:` builds a trait on others. Implementing it implements them too,
+# `require:` builds a trait on others. Implementing it implements them too,
 # so the block defines what both require; a `T is Prism` bound may call both.
-trait Prism, requires: Shape do
+trait Prism, require: Shape do
   depth :> Float
 
   let volume = area * depth

@@ -3029,7 +3029,7 @@ void recordNavigation(
     }
     // A bound's trait (`A is Comparable =>`, #651) reads as a name after
     // `implement:` does: hover and definition answer the trait it resolved.
-    // So does one after `requires:` (`trait Monoid, requires: Semigroup`).
+    // So does one after `require:` (`trait Monoid, require: Semigroup`).
     for (const auto* sites :
          {&analyzer.checker().boundTraitSites(), &analyzer.checker().requiredTraitSites()}) {
         for (const auto& [where, trait] : *sites) {

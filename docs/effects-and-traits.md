@@ -122,7 +122,7 @@ trait Showable do
   showValue :> String
 end
 
-trait Monad<F<_>>, requires: Applicable do
+trait Monad<F<_>>, require: Applicable do
   into : F<A> -> (A -> F<B>) -> F<B>
 end
 ```
@@ -130,13 +130,13 @@ end
 - `name :> type` — required function on the receiver; `:>` stands for the `this` argument, so `showValue :> String` takes no other argument and returns a `String`.
 - `name : type` — required function written with every argument, the receiver first (`into : F<A> -> ...`); `wrap : A -> F<A>` has no receiver and is called through the type, as `M.wrap(x)`.
 - `let name(...) = ...` — default implementation, can be overridden.
-- `, requires: Applicable` — the traits it builds on (below).
+- `, require: Applicable` — the traits it builds on (below).
 
 The stdlib's `Monad` (in `src/stdlib/algebra.kex`) is exactly the trait above.
 
 ### Traits that build on traits
 
-`trait Monoid, requires: Semigroup` makes `Monoid` build on `Semigroup`:
+`trait Monoid, require: Semigroup` makes `Monoid` build on `Semigroup`:
 
 - a type implementing `Monoid` implements `Semigroup` too, and must define
   what both require (`identity` and `combine`);

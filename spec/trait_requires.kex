@@ -1,4 +1,4 @@
-# A trait that requires others (`trait Monoid, requires: Semigroup`, #341):
+# A trait that requires others (`trait Monoid, require: Semigroup`, #341):
 # a type implementing it implements them too and defines what each requires,
 # a bound on it may call their functions, and its defaults may call them on
 # `this`. The stdlib's algebra is built so: `Integer` claims only `Group`.
@@ -7,14 +7,14 @@ trait Sized do
   size :> Integer
 end
 
-trait Weighed, requires: Sized do
+trait Weighed, require: Sized do
   weight :> Integer
 
   # A default calling the required trait's function on `this`.
   let density -> Integer = weight / size
 end
 
-trait Shipped, requires: Weighed do
+trait Shipped, require: Weighed do
   carrier :> String
 
   let label -> String = "${carrier}: ${weight} kg, ${size} l"

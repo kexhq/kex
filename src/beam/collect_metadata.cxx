@@ -1414,7 +1414,7 @@ void collectFromTraitDef(
     KexiTraitDef traitMetadata;
     traitMetadata.name = identity;
     traitMetadata.paramKinds = trait.typeParamArities;
-    // What it builds on, as the checker resolved each `requires:` name.
+    // What it builds on, as the checker resolved each `require:` name.
     if (analysis) {
         traitMetadata.requiredTraits = analysis->checker().requiredTraitsOf(identity);
     }

@@ -8,7 +8,7 @@
 #   └ Applicable ... make one from a value, combine two
 #     └ Monad    ... chain steps that each make one
 #
-# A trait that builds on another requires it (+trait Monoid, requires:
+# A trait that builds on another requires it (+trait Monoid, require:
 # Semigroup+): a type implementing +Monoid+ implements +Semigroup+ too, and
 # defines what both require; a function bound by +Monoid+ may call
 # +combine+. So +make Integer, implement: Group+ is all a group needs.
@@ -49,7 +49,7 @@ end
 # Implemented by +Integer+ and +Rational+ (addition), +String+ and +List+
 # (concatenation), +Map+ (merge), +Set+ and +UnorderedSet+ (union), +Stack+,
 # +Queue+, and +Ordering+, where the first decision that is not +Equal+ wins.
-trait Monoid, requires: Semigroup do
+trait Monoid, require: Semigroup do
   # Returns the neutral element: combining it with any value, on either side,
   # gives that value back.
   #
@@ -93,7 +93,7 @@ end
 # the identity.
 #
 # Implemented by +Integer+ and +Rational+, where the inverse is negation.
-trait Group, requires: Monoid do
+trait Group, require: Monoid do
   # Returns the value that combines with this one to give the identity.
   #
   # @return [This] the inverse
@@ -216,7 +216,7 @@ end
 # with any of them.
 #
 # Implemented by +List+, +Optional+, +Result+ and +Validation+.
-trait Applicable<F<_>>, requires: Functor do
+trait Applicable<F<_>>, require: Functor do
   # Returns the container holding only +value+.
   #
   # @param value [A] the value to hold
@@ -242,7 +242,7 @@ end
 #
 # Implemented by +List+, +Optional+ and +Result+, where an error is left as
 # it is.
-trait Monad<F<_>>, requires: Applicable do
+trait Monad<F<_>>, require: Applicable do
   # Applies +f+ to each value and joins the containers it returns.
   #
   # @param f [A -> F<B>] the step

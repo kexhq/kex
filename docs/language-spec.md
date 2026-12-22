@@ -1487,7 +1487,7 @@ end
 
 ### Traits That Build on Traits
 
-A trait may require others after its name and parameters, with `requires:`.
+A trait may require others after its name and parameters, with `require:`.
 A type implementing it implements them too, and must define what each of
 them requires; a function bounded by it, and its own defaults, may call
 their functions:
@@ -1497,7 +1497,7 @@ trait Semigroup do
   combine :> This -> This
 end
 
-trait Monoid, requires: Semigroup do
+trait Monoid, require: Semigroup do
   identity :> This
   let repeat(n: Integer) -> This = ...   # may call this.combine
 end
@@ -1511,7 +1511,7 @@ let total(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.co
 ```
 
 A required trait takes the same parameters as the requiring one, of the same
-kinds, and is given them in order: `trait Monad<F<_>>, requires: Applicable`
+kinds, and is given them in order: `trait Monad<F<_>>, require: Applicable`
 gives `Applicable` its `F`. A trait that requires itself, directly or through
 another, is an error, as is one whose parameters differ from those of a
 trait it requires. `requires` is not a keyword.

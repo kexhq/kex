@@ -381,7 +381,7 @@ inline auto backfillExternalTraitDefaults(
         return;
     }
     std::sort(missing.begin(), missing.end());
-    // A trait a found one requires (`requires: Semigroup`), when this program
+    // A trait a found one requires (`require: Semigroup`), when this program
     // neither declares it nor is looking for it already.
     const auto need = [&](const std::string& name) {
         if (!declared.count(name) &&
