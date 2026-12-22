@@ -1,0 +1,22 @@
+# Written once, for anything you can map over.
+discounted : F is Functor => F<Integer> -> F<Integer>
+let discounted(prices) = prices.map { |p| p * 8 / 10 }
+
+record Basket<A> do
+  owner : String
+  items : [A]
+end
+
+make Basket, implement: Functor do
+  let map(f) -> This<B> do
+    Basket { owner: @owner, items: @items.map(f) }
+  end
+end
+
+main do
+  let basket = Basket { owner: "ada", items: [1000, 250] }
+
+  IO.printLine(discounted([450, 350]))
+  IO.inspect(discounted(Just(500)))
+  IO.printLine(discounted(basket).items)
+end

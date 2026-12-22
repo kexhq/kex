@@ -1,0 +1,20 @@
+type Order = Placed
+           | Paid(Integer)
+           | Shipped(String)
+           | Cancelled(String)
+
+ship : Order -> String -> Order or! String
+let ship(Paid(_), id)       = Ok(Shipped(id))
+let ship(Placed, _)         = Error("not paid yet")
+let ship(Shipped(_), _)     = Error("already shipped")
+let ship(Cancelled(why), _) = Error("cancelled: ${why}")
+
+main do
+  let orders = [Paid(1200), Placed, Cancelled("no stock")]
+  orders.each do |order|
+    match ship(order, "1Z999") do
+      Ok(shipped) => IO.printLine("shipped: ${shipped}")
+      Error(why)  => IO.printLine("refused: ${why}")
+    end
+  end
+end

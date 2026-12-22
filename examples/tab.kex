@@ -1,0 +1,36 @@
+record Tab do
+  table : Integer
+  items : [(String, Integer)] = []
+end
+
+# Functions on a type can go in a make block. @items is this
+# tab's field; New is a copy with a field changed.
+make Tab do
+  let add(item: String, cents: Integer) -> This do
+    New { items: [...@items, (item, cents)] }
+  end
+
+  let total -> Integer
+    = @items.map { |(_, c)| c }.sum
+
+  let receipt -> String do
+    "table ${@table}: ${@items.count} items, ${total} cents"
+  end
+end
+
+main do
+  let open = Tab { table: 4 }
+
+  # No mutation yet; add returns a new instance.
+  var tab = open.add("biscuit", 250)
+
+  # add! can mutate a variable just like methods in an OOP
+  # language, even though the function originally returned
+  # a new instance.
+  tab.add!("latte", 450)
+  tab.add!("croissant", 350)
+
+  # tab got mutated, but open never did.
+  IO.printLine(tab.receipt)
+  IO.printLine(open.receipt)
+end

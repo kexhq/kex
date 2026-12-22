@@ -1,0 +1,15 @@
+# Written once, for any monad: optionals, results, lists.
+both : M is Monad => M<Integer> -> M<Integer> -> M<Integer>
+let both(a, b) = a.into { |x| b.map { |y| x + y } }
+
+main do
+  IO.inspect(both(Just(1), Just(2)))
+  IO.inspect(both(Just(1), None))
+
+  let ok: Result<Integer, String> = Ok(40)
+  let bad: Result<Integer, String> = Error("no price")
+
+  IO.inspect(both(ok, Ok(2)))
+  IO.inspect(both(ok, bad))
+  IO.inspect(both([1, 2], [10, 20]))
+end
