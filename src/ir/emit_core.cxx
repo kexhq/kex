@@ -815,6 +815,13 @@ struct Emitter {
         }
         return out + emit(*rest);
     }
+    // What a run without a result ends in: the values of its names, for the
+    // let that binds them. One value is written plain: `<X>` means the same,
+    // but where nothing reads the name erlc's sys_core_fold evaluates it for
+    // effect only, and crashes on a list of values there.
+    static auto valuesOf(const std::string& names) -> std::string {
+        return names.find(',') == std::string::npos ? names : "<" + names + ">";
+    }
     // One run of bindings, and the value it ends in if `result` is given, in
     // one try: its ops bare, and on `badarith` the run again with each op
     // checked, which fails where the walker does. Anything else raised
@@ -835,7 +842,7 @@ struct Emitter {
         auto body = [&](ArithMode mode) {
             const auto saved = arithMode;
             arithMode = mode;
-            auto text = lets(run) + (result ? emit(*result) : "<" + names + ">");
+            auto text = lets(run) + (result ? emit(*result) : valuesOf(names));
             arithMode = saved;
             return text;
         };
@@ -866,11 +873,13 @@ struct Emitter {
         for (size_t k = 0; k < run.size(); k++) {
             reraised += (k ? ", " : "") + raised;
         }
-        return "let <" + names + "> =\n  try\n    " + bare + "\n  of <" + values + "> -> <" +
-               values + ">\n  catch <" + cls + ", " + rsn + ", " + trc + "> ->\n    case <" + cls +
-               ", " + rsn + "> of\n      <'error', 'badarith'> when 'true' ->\n        " + checked +
+        return "let <" + names + "> =\n  try\n    " + bare + "\n  of <" + values + "> -> " +
+               valuesOf(values) + "\n  catch <" + cls + ", " + rsn + ", " + trc +
+               "> ->\n    case <" + cls + ", " + rsn +
+               "> of\n      <'error', 'badarith'> when 'true' ->\n        " + checked +
                "\n      <" + c + ", " + r + "> when 'true' ->\n        let <" + raised +
-               "> = primop 'raise'(" + trc + ", " + rsn + ") in <" + reraised + ">\n    end\nin\n";
+               "> = primop 'raise'(" + trc + ", " + rsn + ") in " + valuesOf(reraised) +
+               "\n    end\nin\n";
     }
     // The run's Float ops computed in float registers from end to end. An
     // `is_float` test on each op's operands (floatTested) makes erlc box
@@ -941,7 +950,7 @@ struct Emitter {
             for (const auto& b : then) {
                 text += "let <" + erlVar(*b.name) + "> =\n    " + emit(*b.value) + "\nin\n";
             }
-            text += result ? emit(*result) : "<" + names + ">";
+            text += result ? emit(*result) : valuesOf(names);
             arithMode = saved;
             return text;
         };
