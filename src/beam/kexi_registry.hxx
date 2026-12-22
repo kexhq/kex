@@ -30,6 +30,8 @@ struct LoadError {
 
 class KexiRegistry {
 public:
+    // Loads the unit whose entry is at `beamPath`. A program's unit leaves
+    // out its files' own top levels, which have no module name.
     auto loadUnit(const std::string& beamPath) -> std::vector<LoadError>;
 
     // A unit made in this process, its chunks in hand rather than read from
@@ -71,5 +73,11 @@ private:
     std::unordered_map<std::string, kex::module::PackageMetadata> m_packages;
     std::string m_lastLoaded;
 };
+
+// Whether the BEAM file at `beamPath` is a unit's entry, which `loadUnit`
+// takes: one with a KexI chunk that is not a companion. A runtime module has
+// no chunk, and a companion comes with its entry. A built program is one
+// unit: `kex_main` the entry, every module it uses a companion.
+auto isEntryUnit(const std::string& beamPath) -> bool;
 
 } // namespace kex::beam

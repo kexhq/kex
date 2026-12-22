@@ -165,6 +165,7 @@ not look in directories below it.
 ```text
 tey run                   build ebin/ if out of date, then run it
 tey run a b               ...with arguments, which arrive in main(args)
+tey console               build ebin/ if out of date, then open the REPL on it
 tey test                  run every spec/*.spec.kex
 tey test spec/cart.spec.kex
 tey test --only "Cart > counts what was added"
@@ -176,6 +177,11 @@ tey install .             put this package's install: true targets on PATH
 
 - `tey run` and `tey test` use the BEAM. Add `--interpret` to use the built-in
   interpreter instead, which needs no Erlang: `tey test --interpret`.
+- `tey console` is the REPL on the program `tey build` compiled: every module
+  of the package and of its dependencies is there as it runs, and only what
+  you type is compiled. Lines it should enter first, such as `/with` lines
+  that give it what `main` would, go in a file named in `package.kex`:
+  `console(init: "config/console.init")`.
 - Plain `kex` still works on one file, but it does not know about `src/`.
   Tell it: `kex -C --source-root src src/main.kex`.
 - `tey.lock` records the exact versions resolved. Keep it in version control.

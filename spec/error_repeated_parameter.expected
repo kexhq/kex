@@ -1,0 +1,12 @@
+spec/error_repeated_parameter.kex:7:18: [KEXET-0586]: Error, `a` names two parameters here, so a use of it could mean either: give one another name, or `_` for one that is not used
+  |
+7 | let pair((a, b), a) = a + b
+  |                  ^
+spec/error_repeated_parameter.kex:9:23: [KEXET-0586]: Error, `n` names two parameters here, so a use of it could mean either: give one another name, or `_` for one that is not used
+  |
+9 | let twice(n: Integer, n: Integer) -> Integer = n
+  |                       ^
+spec/error_repeated_parameter.kex:14:22: [KEXET-0586]: Error, `b` names two parameters here, so a use of it could mean either: give one another name, or `_` for one that is not used
+   |
+14 |   let add = { |a, b, b| a + b }
+   |                      ^

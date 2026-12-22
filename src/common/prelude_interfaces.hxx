@@ -454,8 +454,9 @@ inline auto backfillExternalTraitDefaults(
     }
 }
 
-// A trait as the checker needs it: the signatures it REQUIRES, and the names
-// of the methods it supplies a default body for. Without the latter, a type
+// A trait as the checker needs it, but for the signatures it REQUIRES, which
+// the caller types (importTrait): its name, its parameters' kinds, and the names
+// of the methods it supplies a default body for. Without those, a type
 // that claims the trait (`make Range, implement: Enumerable`) looks like it has
 // no `each` at all, because an inherited default is registered nowhere else.
 inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic::TraitDef {
@@ -467,14 +468,6 @@ inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic
             if (*fn) {
                 result.defaultMethods.push_back((*fn)->name);
                 result.defaultBodies.push_back((*fn)->name);
-            }
-        } else if (const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member)) {
-            if (*ann) {
-                kex::semantic::Signature sig;
-                sig.name = (*ann)->name;
-                sig.isFoul = (*ann)->isFoul;
-                sig.declaredAt = (*ann)->location;
-                result.requiredMethods.push_back(std::move(sig));
             }
         }
     }
@@ -1271,22 +1264,24 @@ inline auto sourceSemanticInterfaces(
                     }
                 }
             };
-        // A trait read from its source, at top level or in a module body.
+        // A trait read from its source, at top level or in a module body. Its
+        // requirements are typed as the KexI reader gives them: a call one
+        // answers has the requirement's type, and is counted against its
+        // parameters.
         auto importTrait = [&](const ast::TraitDef& trait) {
             auto imported = importedTraitFromSource(trait);
-            // A trait over constructors (`Monad<F>`): its requirements
-            // typed, `F<A>` the parameter applied, as the KexI reader
-            // gives them, so a block over an `M<Integer>` is hinted
-            // without a prebuilt prelude too.
-            if (!imported.paramKinds.empty() && imported.paramKinds.front() > 0) {
-                const auto& params = trait.typeParams;
-                imported.requiredMethods.clear();
-                for (const auto& member : trait.body) {
-                    const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
-                    if (!ann || !*ann) {
-                        continue;
-                    }
-                    auto sig = annotationToSignature(**ann, nullptr);
+            // A trait over constructors (`Monad<F>`): `F<A>` is the parameter
+            // applied, so a block over an `M<Integer>` is hinted.
+            const bool overConstructors =
+                !imported.paramKinds.empty() && imported.paramKinds.front() > 0;
+            const auto& params = trait.typeParams;
+            for (const auto& member : trait.body) {
+                const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member);
+                if (!ann || !*ann) {
+                    continue;
+                }
+                auto sig = annotationToSignature(**ann, nullptr);
+                if (overConstructors) {
                     std::unordered_map<std::string, kex::semantic::TypePtr> heads;
                     int next = -1000;
                     std::function<kex::semantic::TypePtr(const kex::semantic::TypePtr&)> applied =
@@ -1314,8 +1309,8 @@ inline auto sourceSemanticInterfaces(
                         param = applied(param);
                     }
                     sig.result = applied(sig.result);
-                    imported.requiredMethods.push_back(std::move(sig));
                 }
+                imported.requiredMethods.push_back(std::move(sig));
             }
             return imported;
         };

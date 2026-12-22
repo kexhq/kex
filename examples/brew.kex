@@ -1,0 +1,22 @@
+foul brew(drink: String, ms: Integer) -> String do
+  Task.sleep(ms)
+
+  return "${drink} after ${ms} ms"
+end
+
+main do
+  let started = DateTime.epochNanos()
+  let orders = [("latte", 300), ("tea", 100), ("mocha", 200)]
+
+  # One process per drink; they all brew at once.
+  let tasks = orders.map do |(drink, ms)|
+    Task.start { brew(drink, ms) }
+  end
+
+  Task.awaitAll(tasks).each do |r|
+    IO.printLine(r.or("spilled"))
+  end
+
+  let took = (DateTime.epochNanos() - started) / 1_000_000
+  IO.printLine("all three in ${took} ms, not 600")
+end
