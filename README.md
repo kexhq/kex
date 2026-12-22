@@ -38,7 +38,8 @@ before it writes any; `kex --help` points every agent at it. In Claude Code the
 same guide installs as a plugin:
 
 ```
-/plugin install kex --marketplace kexhq/kex
+/plugin marketplace add kexhq/kex
+/plugin install kex@kexhq
 ```
 
 The `kex` on your PATH is Tey's dispatcher: it runs whichever toolchain Tey has
