@@ -128,7 +128,7 @@ element_type([H | T]) ->
     end.
 
 'fieldsOf'(Name) ->
-    case record_fields(binary_to_atom(Name, utf8)) of
+    case known_atom(Name) =/= none andalso record_fields(known_atom(Name)) of
         Fields when is_list(Fields) ->
             [atom_to_binary(F, utf8) || F <- Fields];
         _ -> [FieldName || {FieldName, _, _, _} <- 'fieldLayoutsOf'(Name)]
@@ -183,17 +183,32 @@ layout(Table, Name) ->
 %% layout/2 with the key it was found under: the record tag, or the sum
 %% type's own name.
 layout_entry(Table, Name) ->
-    Key = binary_to_atom(Name, utf8),
-    case kex_io:lookup(Table, Key) of
-        undefined ->
+    case known_entry(Table, Name) of
+        none ->
             Bare = lists:last(binary:split(Name, <<".">>, [global])),
-            BareKey = binary_to_atom(Bare, utf8),
-            case kex_io:lookup(Table, BareKey) of
-                Found when Found =/= undefined, Bare =/= Name -> {BareKey, Found};
+            case Bare =/= Name andalso known_entry(Table, Bare) of
+                {BareKey, Found} -> {BareKey, Found};
                 _ -> suffix_entry(Table, Name)
             end;
-        Found -> {Key, Found}
+        Entry -> Entry
     end.
+
+%% The entry of Table registered as Name, or `none`. The name may come from
+%% outside the program (a form field, a query parameter), so looking it up
+%% makes no atom, which would never be freed: a type is registered under its
+%% name's atom, so a name without one is no type's.
+known_entry(Table, Name) ->
+    case known_atom(Name) of
+        none -> none;
+        Key ->
+            case kex_io:lookup(Table, Key) of
+                undefined -> none;
+                Found -> {Key, Found}
+            end
+    end.
+
+known_atom(Name) ->
+    try binary_to_existing_atom(Name, utf8) catch error:_ -> none end.
 
 %% The one entry of Table whose key ends in ".Name", or `none`. Finding it
 %% reads every persistent term, and a name no type is declared under misses
@@ -214,7 +229,10 @@ suffix_entry(Table, Name) ->
                         [Only] -> Only;
                         _ -> none
                     end,
-            persistent_term:put(Memo, {Generation, Entry}),
+            %% Not for a name nothing in the program spells: kept, each such
+            %% name from outside stays for the life of the node.
+            Entry =:= none andalso known_atom(Name) =:= none orelse
+                persistent_term:put(Memo, {Generation, Entry}),
             Entry
     end.
 
