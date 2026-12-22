@@ -76,6 +76,44 @@ int main() {
             }
             assertTrue(untyped.empty(), "stdlib signatures with an Unknown:" + listed);
         });
+        // Without a compiled unit the traits are read from source. A requirement
+        // had only its name there, so a call it answered had no type at all, and
+        // checking `"${msg.showValue}"` crashed.
+        it("types a trait's requirements from source as the compiled unit does", []() {
+            driver::registerCheckedStdlibInterfaces();
+            const auto& compiled = preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
+            const auto& source = preludeSemanticInterfaces("");
+            std::size_t checked = 0;
+            std::string wrong;
+            for (const auto& trait : source.traits) {
+                const auto other = std::find_if(
+                    compiled.traits.begin(), compiled.traits.end(),
+                    [&](const auto& candidate) { return candidate.name == trait.name; });
+                for (const auto& required : trait.requiredMethods) {
+                    const auto name = "\n  " + trait.name + "." + required.name;
+                    ++checked;
+                    if (!required.result) {
+                        wrong += name + " has no result type";
+                        continue;
+                    }
+                    if (other == compiled.traits.end()) {
+                        continue;
+                    }
+                    const auto same = std::any_of(
+                        other->requiredMethods.begin(), other->requiredMethods.end(),
+                        [&](const auto& candidate) {
+                            return candidate.name == required.name &&
+                                   candidate.params.size() == required.params.size();
+                        });
+                    if (!same) {
+                        wrong += name + " takes " + std::to_string(required.params.size()) +
+                                 " parameters, unlike the compiled one";
+                    }
+                }
+            }
+            assertTrue(checked > 0, "no requirements read from source");
+            assertTrue(wrong.empty(), "requirements read from source:" + wrong);
+        });
         // Tooling reads a function's documentation where it is declared: a
         // declaration missing, or off by a line, shows nothing or another
         // function's prose (a list's `count` hovered as Bits.count's).
