@@ -28,6 +28,10 @@ struct ModuleFunctionInfo {
 struct ModuleInfo {
     std::string name;
     std::vector<ModuleFunctionInfo> functions;
+    // What the module needs whatever function is called, as `intrinsics`
+    // writes it: `BEAM.crypto` for `BEAM.crypto.module`, BEAM interop, which a
+    // backend that cannot call BEAM code does not support.
+    std::vector<std::string> reached;
 };
 
 // The prefix of an intrinsic reached only when the backend is `backend`, and

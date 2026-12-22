@@ -501,6 +501,10 @@ public:
     auto moduleInfoCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
         return m_moduleInfoCalls;
     }
+    // The ones of them naming BEAM interop (`BEAM.module`, `BEAM.crypto.module`).
+    auto foreignModuleInfoCalls() const -> const std::unordered_set<const ast::MethodCall*>& {
+        return m_foreignModuleInfoCalls;
+    }
     // Each `info.supports?(:f)` (#856), with the function it names.
     auto supportsCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
         return m_supportsCalls;
@@ -1730,6 +1734,7 @@ public:
 private:
     std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
+    std::unordered_set<const ast::MethodCall*> m_foreignModuleInfoCalls;
     std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
     // `X.module` and `info.supports?(:f)` (#857, #856): their type, or null
     // for any other call.
