@@ -249,8 +249,8 @@ response_body(Transport, _, _, Headers, Buffered, Limits) ->
             case lower(Transfer) of <<"chunked">> -> read_chunks(Transport, Buffered, <<>>, Limits); _ -> {error, error_value('Protocol', <<"unsupported transfer encoding">>)} end;
         {[], [LengthText]} ->
             try
-                Length = binary_to_integer(LengthText),
-                case Length >= 0 andalso Length =< maps:get(body, Limits) of
+                Length = digits(LengthText, 10),
+                case Length =< maps:get(body, Limits) of
                     true -> case ensure(Transport, Buffered, Length, Limits) of {ok, Data, Rest} -> {ok, Data, fixed, Rest}; {error, R} -> {error, native_error('Protocol', R)} end;
                     false -> {error, body_limit()}
                 end
@@ -263,17 +263,19 @@ read_chunks(Transport, Buffer, Acc, Limits = #{body := BodyLimit}) when byte_siz
     case read_line(Transport, Buffer, Limits) of
         {ok, Line, Rest} ->
             SizeText = hd(binary:split(Line, <<";">>)),
-            try list_to_integer(binary_to_list(SizeText), 16) of
+            %% A `catch` does not cover the `of` branches: whatever a branch
+            %% reads from the server is matched, never asserted.
+            try digits(string:trim(SizeText, trailing, " \t"), 16) of
                 0 -> consume_trailers(Transport, Rest, Acc, Limits);
                 Size when byte_size(Acc) + Size =< BodyLimit ->
                     case ensure(Transport, Rest, Size + 2, Limits) of
-                        {ok, DataAndCRLF, Tail} ->
-                            <<Data:Size/binary, "\r\n">> = DataAndCRLF,
+                        {ok, <<Data:Size/binary, "\r\n">>, Tail} ->
                             read_chunks(Transport, Tail, <<Acc/binary, Data/binary>>, Limits);
+                        {ok, _, _} -> {error, chunk_framing()};
                         {error, R} -> {error, native_error('Protocol', R)}
                     end;
                 _ -> {error, body_limit()}
-            catch _:_ -> {error, error_value('Protocol', <<"invalid chunk framing">>)} end;
+            catch _:_ -> {error, chunk_framing()} end;
         {error, R} -> {error, native_error('Protocol', R)}
     end;
 read_chunks(_, _, _, _) -> {error, body_limit()}.
@@ -317,6 +319,19 @@ ensure(Transport, Buffer, Count, Limits) ->
 read_eof(Transport, Acc, Limits = #{body := BodyLimit}) when byte_size(Acc) =< BodyLimit ->
     case transport_recv(Transport, 0, Limits) of {ok, Data} -> read_eof(Transport, <<Acc/binary, Data/binary>>, Limits); {error, closed} -> {ok, Acc, eof, <<>>}; {error, R} -> {error, native_error('Protocol', R)} end;
 read_eof(_, _, _) -> {error, body_limit()}.
+
+chunk_framing() -> error_value('Protocol', <<"invalid chunk framing">>).
+
+%% A length as RFC 9110 and 9112 write one: digits only. binary_to_integer
+%% takes a sign too, `+3`, which a proxy in front may read otherwise.
+digits(Text, Base) ->
+    case Text =/= <<>> andalso lists:all(fun(C) -> digit(C, Base) end, binary_to_list(Text)) of
+        true -> binary_to_integer(Text, Base);
+        false -> error(badarg)
+    end.
+digit(C, _) when C >= $0, C =< $9 -> true;
+digit(C, 16) -> (C >= $a andalso C =< $f) orelse (C >= $A andalso C =< $F);
+digit(_, _) -> false.
 
 body_limit() -> error_value('Limit', <<"HTTP response body exceeds limit">>).
 
