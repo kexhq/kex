@@ -13886,6 +13886,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_resolvedCalls, calls);
     forget(m_staticTypeOfCalls, calls);
     forget(m_moduleInfoCalls, calls);
+    forget(m_foreignModuleInfoCalls, calls);
     forget(m_supportsCalls, calls);
     forget(m_methodTypeArguments, calls);
 }

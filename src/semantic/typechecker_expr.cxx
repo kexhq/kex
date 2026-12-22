@@ -2325,7 +2325,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             // A segment with arguments is a call, and the path ends
                             // there: `.map` on `Kex.Intrinsic.Type.fieldLayoutsOf(n)`
                             // is a call on its result, not a path member.
-                            if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block) {
+                            if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block ||
+                                mc->method == names::kModuleMember) {
                                 break;
                             }
                             segments.push_back(r);
