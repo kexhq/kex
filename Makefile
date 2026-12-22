@@ -11,6 +11,15 @@ BINDIR ?= $(PREFIX)/bin
 STDLIBDIR ?= $(PREFIX)/share/kex/stdlib
 
 WASM_BUILD_DIR = build-wasm
+# Node's stack, in KB, for the wasm suites. A C++ call that may throw goes
+# through a JS `invoke_*` trampoline and back into wasm (Emscripten's JS
+# exceptions, which Asyncify needs), so each walker call costs several KB of
+# V8 stack: at Node's default (~1 MB) recursion ended about 113 calls deep,
+# and time_zone_named.kex overflowed on some x86-64 runners and not others,
+# depending on when V8 optimized which frames. 4 MB stays well inside the
+# 8 MB thread stack, so running out is still a RangeError, not a crash.
+WASM_NODE_STACK_KB = 4000
+WASM_NODE = node --stack-size=$(WASM_NODE_STACK_KB)
 
 # Bound concurrency to the available CPUs. With Unix Makefiles, bare
 # `--parallel` means unlimited jobs, which can exhaust memory compiling the
@@ -180,7 +189,7 @@ build-wasm:
 # package assembled from this build, and its own tests (packages/kex/test)
 # run in Node against it, across the JS boundary every embedder crosses.
 test-wasm: build-wasm
-	@node $(WASM_BUILD_DIR)/interpreter_test.js
+	@$(WASM_NODE) $(WASM_BUILD_DIR)/interpreter_test.js
 	@bash packages/kex/scripts/build.sh >/dev/null
 	@npm test --silent --prefix packages/kex
 
@@ -521,7 +530,7 @@ spec-wasm: build-wasm
 		if grep -q "# kex: types-only" "$$f" 2>/dev/null; then kex_flags="-C -t --no-colors"; fi; \
 		if grep -q "# kex: run-beam" "$$f" 2>/dev/null; then continue; fi; \
 		if grep -q "# kex: skip-wasm" "$$f" 2>/dev/null; then continue; fi; \
-		actual=$$($(TIMEOUT_SPEC) node $(WASM_BUILD_DIR)/kex.js $$kex_flags "$$f" 2>&1); \
+		actual=$$($(TIMEOUT_SPEC) $(WASM_NODE) $(WASM_BUILD_DIR)/kex.js $$kex_flags "$$f" 2>&1); \
 		expected=$$(cat "$$exp_file"); \
 		if [ "$$actual" = "$$expected" ]; then \
 			printf "  \033[32m✓\033[0m %s\n" "$$(basename $$f)"; \
