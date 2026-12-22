@@ -1,0 +1,354 @@
+module TimeZone
+
+using Date, only: [Date]
+using DateTime, only: [DateTime]
+using Time, only: [Time, TimeError]
+
+# Named IANA time zones: the offset from UTC that +Europe/Budapest+ or
+# +America/New_York+ has at any instant, daylight-saving time included.
+#
+#   let zone = TimeZone.named("Europe/Budapest").try
+#   let instant = DateTime.parse("2026-07-30T12:00:00Z").try
+#   zone.offsetAt(instant)          # => 2.hour (CEST)
+#   instant.at(zone).iso            # => "2026-07-30T14:00:00+02:00"
+#   zone.abbreviationAt(instant)    # => "CEST"
+#
+# The rules are the IANA tzdata release bundled with Kex, +TimeZone.version+,
+# not the machine's own zoneinfo: every backend and every machine answers the
+# same for the same instant. A zone's past changes are kept as they happened,
+# and the years after the last one follow the yearly rule tzdata gives for
+# them.
+#
+# Going the other way, from a local date and time to an instant, a zone can
+# skip a local time (clocks going forward) or show one twice (clocks going
+# back). +dateTime+ answers both: a skipped time is moved forward by the
+# length of the gap, and a repeated one is the earlier of the two instants.
+
+# One of the offsets a zone keeps: seconds east of UTC, whether it is
+# daylight-saving time, and the abbreviation its clocks show then.
+record ZoneType do
+  offset : Integer
+  daylightSaving : Bool
+  abbreviation : String
+end
+
+# The day a yearly rule changes clocks on: the +n+th day of the year counting
+# 1 to 365 and never February 29th (+NoLeapDay+), the +n+th counting from 0
+# with it (+YearDay+), or the +week+th +weekday+ (0 for Sunday) of a month,
+# 5 for its last (+MonthWeekDay(month, week, weekday)+).
+type RuleDay = NoLeapDay(Integer) | YearDay(Integer) | MonthWeekDay(Integer, Integer, Integer)
+
+# When a yearly rule changes clocks: its day, and the local time that day
+# in seconds after midnight, which may be negative or past a day.
+record RuleChange do
+  day : RuleDay
+  time : Integer
+end
+
+# A zone's yearly daylight-saving rule: its standard and daylight offsets,
+# and when daylight-saving time begins and ends.
+record YearlyRule do
+  standard : ZoneType
+  daylight : ZoneType
+  begins : RuleChange
+  ends : RuleChange
+end
+
+# What a zone does after its last recorded change: keep its last offset, keep
+# a fixed one, or follow a yearly rule.
+type LaterRule = KeepLast | Fixed(ZoneType) | Yearly(YearlyRule)
+
+# A named time zone. +TimeZone.named+ makes one from its tzdata name.
+#
+# Its other fields are the zone's rules as tzdata gives them; read them
+# through +offsetAt+ and +abbreviationAt+.
+record TimeZone do
+  name : String
+  types : [ZoneType]
+  transitions : [(Integer, Integer)]
+  later : LaterRule
+end
+
+# Coordinated Universal Time: offset 0, no daylight-saving time.
+let UTC = TimeZone {
+  name: "UTC",
+  types: [ZoneType { offset: 0, daylightSaving: false, abbreviation: "UTC" }],
+  transitions: [],
+  later: KeepLast
+}
+
+# Returns the zone tzdata names +name+, or a link to one, such as
+# +"Europe/Budapest"+ or +"US/Eastern"+.
+#
+# A link keeps its own name: +TimeZone.named("US/Eastern").try.name+ is
+# +"US/Eastern"+, with +America/New_York+'s rules.
+#
+# @param name [String] a tzdata zone name, matched exactly
+# @return [Result<TimeZone, TimeError>] the zone, or +UnknownZone+
+#
+# @example
+#   TimeZone.named("Asia/Tokyo").try.name   # => "Asia/Tokyo"
+#   TimeZone.named("Mars/Olympus")          # => Error(UnknownZone("Mars/Olympus"))
+let named(name: String) -> Result<TimeZone, TimeError> do
+  let target = linkTarget(name).or(name)
+  let line = TimeZoneData.ZONES.lines.find { |entry| entry.startsWith?("${target}|") }
+  match line do
+    Just(entry) => return zoneFrom(name, entry).to(Result, UnknownZone(name))
+    None => return Error(UnknownZone(name))
+  end
+end
+
+# Returns every name +TimeZone.named+ takes, zones and links, sorted.
+#
+# @return [[String]] the names
+#
+# @example
+#   TimeZone.names.contains?("Europe/Budapest")   # => true
+let names -> [String] do
+  let zones = TimeZoneData.ZONES.lines.map { |entry| entry.split("|").first.or("") }
+  let links = TimeZoneData.LINKS.lines.map { |entry| entry.split("=").first.or("") }
+  (zones + links).sort
+end
+
+# Returns the tzdata release the zones come from, such as +"2026f"+.
+#
+# @return [String] the release
+let version -> String = TimeZoneData.VERSION
+
+make TimeZone do
+  # Returns the zone's offset from UTC at +instant+, east positive.
+  #
+  # @param instant [DateTime] the instant, at any offset
+  # @return [Duration] the offset
+  #
+  # @example
+  #   let zone = TimeZone.named("America/New_York").try
+  #   zone.offsetAt(DateTime.parse("2026-01-15T12:00:00Z").try)   # => -5.hour
+  #   zone.offsetAt(DateTime.parse("2026-07-15T12:00:00Z").try)   # => -4.hour
+  let offsetAt(instant: DateTime) -> Duration = this.typeAt(instant.epochSeconds).offset.second
+
+  # Returns the abbreviation the zone's clocks show at +instant+, such as
+  # +"CET"+ or +"CEST"+. Where tzdata has none, it is the offset, such as
+  # +"+0530"+.
+  #
+  # @param instant [DateTime] the instant, at any offset
+  # @return [String] the abbreviation
+  let abbreviationAt(instant: DateTime) -> String = this.typeAt(instant.epochSeconds).abbreviation
+
+  # Returns whether the zone is on daylight-saving time at +instant+.
+  #
+  # @param instant [DateTime] the instant, at any offset
+  # @return [Bool] +true+ on daylight-saving time
+  let daylightSaving?(instant: DateTime) -> Bool = this.typeAt(instant.epochSeconds).daylightSaving
+
+  # Returns the instant the zone's clocks show +date+ and +time+, at the
+  # zone's offset then.
+  #
+  # A time the clocks skip, going forward, is moved forward by the length of
+  # the gap. A time they show twice, going back, is the earlier instant.
+  #
+  # @param date [Date] the local date
+  # @param time [Time] the local time of day
+  # @return [DateTime] the instant
+  #
+  # @example
+  #   let zone = TimeZone.named("Europe/Budapest").try
+  #   zone.dateTime(Date.of(2026, 7, 30).try, Time.of(9, 0, 0).try).iso
+  #   # => "2026-07-30T09:00:00+02:00"
+  #   zone.dateTime(Date.of(2026, 3, 29).try, Time.of(2, 30, 0).try).iso
+  #   # => "2026-03-29T03:30:00+02:00", the hour clocks skip
+  let dateTime(date: Date, time: Time) -> DateTime do
+    let local = date.epochDay * 86400 + time.secondsSinceMidnight
+    let before = this.typeAt(local - 86400).offset
+    let after = this.typeAt(local + 86400).offset
+    let fits = [before, after].uniq.filter { |offset| this.typeAt(local - offset).offset == offset }
+    # The earlier instant is the one at the larger offset.
+    let offset = fits.max.or(before)
+    let instant = DateTime.fromEpochSeconds(local - offset, this.typeAt(local - offset).offset.second)
+    DateTime {
+      date: instant.date,
+      time: Time.fromSecondsSinceMidnight(instant.time.secondsSinceMidnight, time.nanosecond),
+      offset: instant.offset
+    }
+  end
+
+  # Returns the zone's name.
+  let showValue -> String = this.name
+
+  private do
+    # The offset in force +seconds+ after the Unix epoch.
+    let typeAt(seconds: Integer) -> ZoneType do
+      let passed = this.transitions.takeWhile { |(at, _)| at <= seconds }
+      let first = this.types.first.or(ZoneType { offset: 0, daylightSaving: false, abbreviation: "UTC" })
+      let last = passed.last.map { |(_, index)| this.types.at(index).or(first) }.or(first)
+      return last if passed.count < this.transitions.count
+      match this.later do
+        KeepLast => return last
+        Fixed(fixed) => return fixed
+        Yearly(rule) => return yearlyType(rule, seconds)
+      end
+    end
+  end
+end
+
+make DateTime do
+  # Returns the same instant at +zone+'s offset then.
+  #
+  # @param zone [TimeZone] the zone to render in
+  # @return [DateTime] the same instant, at the zone's offset
+  #
+  # @example
+  #   let zone = TimeZone.named("Europe/Budapest").try
+  #   DateTime.parse("2026-07-30T12:00:00Z").try.at(zone).iso
+  #   # => "2026-07-30T14:00:00+02:00"
+  let at(zone: TimeZone) -> DateTime = this.at(zone.offsetAt(this))
+end
+
+private do
+  # The zone a link names, if +name+ is one.
+  let linkTarget(name: String) -> String? do
+    TimeZoneData.LINKS.lines
+      .find { |entry| entry.startsWith?("${name}=") }
+      .map { |entry| entry.drop(name.length + 1) }
+  end
+
+  # A zone read from its line of TimeZoneData.ZONES, under +name+.
+  let zoneFrom(name: String, entry: String) -> TimeZone? do
+    let fields = entry.split("|")
+    let types = fields.at(2).or("").split(";").map { |text| typeFrom(text) }
+    return None if types.any? { |parsed| parsed.none? }
+    let found = types.map { |parsed| parsed.or(ZoneType { offset: 0, daylightSaving: false, abbreviation: "" }) }
+    let steps = fields.at(3).or("").split(" ").filter { |step| !step.empty? }
+    let transitions = transitionsFrom(steps, 0, [])
+    return None if transitions.none?
+    let later = laterFrom(fields.at(1).or(""))
+    return None if later.none?
+    Just(TimeZone { name: name, types: found, transitions: transitions.or([]), later: later.or(KeepLast) })
+  end
+
+  # "offset,dst,abbreviation"
+  let typeFrom(text: String) -> ZoneType? do
+    let parts = text.split(",")
+    let offset = Integer.parse(parts.at(0).or("")).to(Optional)
+    return None if offset.none?
+    Just(ZoneType {
+      offset: offset.or(0),
+      daylightSaving: parts.at(1).or("0") == "1",
+      abbreviation: parts.at(2).or("")
+    })
+  end
+
+  # Each step is "seconds.type" in base 36, the seconds since the step before
+  # (since the epoch, for the first).
+  let transitionsFrom(steps: [String], at: Integer, done: [(Integer, Integer)]) -> [(Integer, Integer)]? do
+    match steps do
+      [] => return Just(done.reverse)
+      [step | rest] => do
+        let parts = step.split(".")
+        let seconds = Integer.parse(parts.at(0).or(""), 36).to(Optional)
+        let index = Integer.parse(parts.at(1).or(""), 36).to(Optional)
+        return None if seconds.none? || index.none?
+        let reached = at + seconds.or(0)
+        return transitionsFrom(rest, reached, [(reached, index.or(0)), ...done])
+      end
+    end
+  end
+
+  # A POSIX TZ string, as the TZif footer gives it: "CET-1CEST,M3.5.0,M10.5.0/3".
+  let laterFrom(footer: String) -> LaterRule? do
+    return Just(KeepLast) if footer.empty?
+    let parts = footer.split(",")
+    let head = parts.at(0).or("")
+    let (standardName, afterStandard) = abbreviationFrom(head)
+    let (standardWest, afterOffset) = clockFrom(afterStandard)
+    return None if standardName.empty? || standardWest.none?
+    let standard = ZoneType { offset: 0 - standardWest.or(0), daylightSaving: false, abbreviation: standardName }
+    return Just(Fixed(standard)) if afterOffset.empty?
+    let (daylightName, afterDaylight) = abbreviationFrom(afterOffset)
+    let (daylightWest, _) = clockFrom(afterDaylight)
+    let daylightOffset = afterDaylight.empty? then standard.offset + 3600 else 0 - daylightWest.or(0)
+    let daylight = ZoneType { offset: daylightOffset, daylightSaving: true, abbreviation: daylightName }
+    let begins = changeFrom(parts.at(1).or(""))
+    let ends = changeFrom(parts.at(2).or(""))
+    return None if daylightName.empty? || begins.none? || ends.none?
+    Just(Yearly(YearlyRule { standard: standard, daylight: daylight, begins: begins.or(RuleChange { day: YearDay(0), time: 0 }), ends: ends.or(RuleChange { day: YearDay(0), time: 0 }) }))
+  end
+
+  # A POSIX abbreviation, plain ("CET") or quoted ("<+0530>"), and the text
+  # after it.
+  let abbreviationFrom(text: String) -> (String, String) do
+    if text.startsWith?("<")
+      let close = text.indexOf(">").or(text.length)
+      return (text.slice(1, close - 1), text.drop(close + 1))
+    end
+    let name = text.takeWhile { |c| c.letter? }
+    (name, text.drop(name.length))
+  end
+
+  # A POSIX clock reading, "[+-]h[:mm[:ss]]", in seconds, and the text after
+  # it.
+  let clockFrom(text: String) -> (Integer?, String) do
+    let sign = text.startsWith?("-") then -1 else 1
+    let unsigned = text.startsWith?("-") || text.startsWith?("+") then text.drop(1) else text
+    let reading = unsigned.takeWhile { |c| c.digit? || c == ':' }
+    let fields = reading.split(":").map { |field| Integer.parse(field).to(Optional) }
+    return (None, text) if reading.empty? || fields.any? { |field| field.none? }
+    let numbers = fields.map { |field| field.or(0) }
+    let seconds = numbers.at(0).or(0) * 3600 + numbers.at(1).or(0) * 60 + numbers.at(2).or(0)
+    (Just(sign * seconds), unsigned.drop(reading.length))
+  end
+
+  # "M3.5.0/3", "J60/2" or "59": a rule day, and a time that is 2:00 unless
+  # given.
+  let changeFrom(text: String) -> RuleChange? do
+    let parts = text.split("/")
+    let dayText = parts.at(0).or("")
+    let (time, _) = parts.count > 1 then clockFrom(parts.at(1).or("")) else (Just(7200), "")
+    let day = dayFrom(dayText)
+    return None if day.none? || time.none?
+    Just(RuleChange { day: day.or(YearDay(0)), time: time.or(7200) })
+  end
+
+  let dayFrom(text: String) -> RuleDay? do
+    if text.startsWith?("M")
+      let numbers = text.drop(1).split(".").map { |field| Integer.parse(field).to(Optional) }
+      return None if numbers.count != 3 || numbers.any? { |field| field.none? }
+      let values = numbers.map { |field| field.or(0) }
+      return Just(MonthWeekDay(values.at(0).or(1), values.at(1).or(1), values.at(2).or(0)))
+    end
+    if text.startsWith?("J")
+      return Integer.parse(text.drop(1)).to(Optional).map { |n| NoLeapDay(n) }
+    end
+    Integer.parse(text).to(Optional).map { |n| YearDay(n) }
+  end
+
+  # The offset a yearly rule gives +seconds+ after the epoch.
+  let yearlyType(rule: YearlyRule, seconds: Integer) -> ZoneType do
+    let year = Date.fromEpochDay((seconds + rule.standard.offset).div(86400)).year
+    let begins = changeInstant(rule.begins, year, rule.standard.offset)
+    let ends = changeInstant(rule.ends, year, rule.daylight.offset)
+    let daylight = begins < ends then seconds >= begins && seconds < ends else seconds < ends || seconds >= begins
+    daylight then rule.daylight else rule.standard
+  end
+
+  # The instant a rule's change happens in +year+, at the offset in force
+  # just before it.
+  let changeInstant(change: RuleChange, year: Integer, offset: Integer) -> Integer = ruleDay(change.day, year) * 86400 + change.time - offset
+
+  # The epoch day a rule day falls on in +year+.
+  let ruleDay(day: RuleDay, year: Integer) -> Integer do
+    let january = Date { year: year, month: 1, day: 1 }.epochDay
+    match day do
+      NoLeapDay(n) => return january + n - 1 + (Date.leapYear?(year) && n >= 60 then 1 else 0)
+      YearDay(n) => return january + n
+      MonthWeekDay(month, week, weekday) => do
+        let first = Date { year: year, month: month, day: 1 }
+        let firstWeekday = first.weekday.number.modulo(7)
+        let earliest = first.epochDay + (weekday - firstWeekday + 7).modulo(7)
+        let latest = first.epochDay + first.daysInMonth - 1
+        let wanted = earliest + (week - 1) * 7
+        return wanted > latest then wanted - 7 else wanted
+      end
+    end
+  end
+end
