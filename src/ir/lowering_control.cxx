@@ -607,10 +607,17 @@ auto Lowering::lowerLoopBodyFrom(
         }
     }
     if (auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {
+        // `total = total = total + 1`, in a loop or a branch that threads
+        // its state: the nested assignment is bound first, as in a body.
+        std::vector<Binding> hoisted;
+        const auto assigned = hoistNestedAssignments(e, hoisted);
         auto val = lowerAssignmentValue(*ae);
+        for (const auto& [name, renamed] : assigned) {
+            subst[name] = renamed;
+        }
         std::string nv = fresh(ae->name);
         subst[ae->name] = nv;
-        return makeLet(nv, std::move(val), cont());
+        return wrapLets(hoisted, makeLet(nv, std::move(val), cont()));
     }
     if (auto* ve = std::get_if<ast::VarExpr>(&e->kind)) {
         if (auto* vp = ve->pattern ? std::get_if<ast::VarPattern>(&ve->pattern->kind) : nullptr) {
@@ -889,10 +896,17 @@ auto Lowering::lowerLoopArmU(
         return ex;
     }
     if (auto* ae = std::get_if<ast::AssignExpr>(&arm->kind)) {
+        // `total = total = total + 1 if c`: the nested assignment is bound
+        // first, as in a statement of its own. The arm runs at most once.
+        std::vector<Binding> hoisted;
+        const auto assigned = hoistNestedAssignments(arm, hoisted);
         auto val = lowerAssignmentValue(*ae);
+        for (const auto& [name, renamed] : assigned) {
+            subst[name] = renamed;
+        }
         std::string nv = fresh(ae->name);
         subst[ae->name] = nv;
-        return makeLet(nv, std::move(val), armEnd());
+        return wrapLets(hoisted, makeLet(nv, std::move(val), armEnd()));
     }
     if (auto* mc = std::get_if<ast::MethodCall>(&arm->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {

@@ -1,0 +1,38 @@
+# An assignment's value is the one assigned, so `a = b = x` sets both. A
+# guarded one, or one in a loop or a branch, lowered on BEAM without binding
+# the inner assignment first (KEXEB-0019, found by the garbage fuzzer).
+
+main do
+  var a = 1
+  var b = 0
+  a = b = a + 5 if a > 0
+  IO.printLine("guarded ${a} ${b}")
+
+  a = a = a + 1 if a > 99
+  IO.printLine("skipped ${a}")
+
+  var count = 0
+  var total = 0
+  loop do
+    break if count >= 3
+    total = count = count + 1
+  end
+  IO.printLine("loop ${count} ${total}")
+
+  var last = 0
+  var seen = 0
+  [1, 2, 3].each do |n|
+    last = seen = seen + n if n != 2
+  end
+  IO.printLine("each ${last} ${seen}")
+
+  var i = 0
+  var evens = 0
+  while i < 6 do
+    match i % 2 do
+      0 => evens = i = i + 1
+      _ => i = i + 1
+    end
+  end
+  IO.printLine("match ${evens} ${i}")
+end
