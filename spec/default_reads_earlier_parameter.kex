@@ -1,0 +1,38 @@
+# A default value reads the parameters before it (kexhq/kex#1403). On the BEAM
+# a plain call that left the argument out had no such variable.
+
+let twice(a: Integer, b: Integer = a * 2) -> Integer = a + b
+
+let three(a: Integer, b: Integer = 10, c: Integer = a + b) -> Integer = a + b + c
+
+let greeting(name: String, text: String = "Hello, ${name}") -> String = text
+
+# An argument several defaults read is evaluated once.
+foul loud(n: Integer) -> Integer do
+  IO.printLine("evaluated")
+  n
+end
+
+module Sizes do
+  let area(width: Integer, height: Integer = width) -> Integer = width * height
+
+  let square(side: Integer) -> Integer = area(side)
+end
+
+main do
+  IO.printLine(twice(4))
+  IO.printLine(twice(4, 1))
+  IO.printLine(three(1))
+  IO.printLine(three(1, 2))
+  IO.printLine(three(1, 2, 3))
+  IO.printLine(three(1, c: 5))
+  IO.printLine(greeting("Ada"))
+  IO.printLine(three(loud(1)))
+  IO.printLine(Sizes.area(3))
+  IO.printLine(Sizes.square(4))
+
+  # The caller's own `a` is not the parameter.
+  let a = 100
+  IO.printLine(twice(5))
+  IO.printLine(twice(a))
+end

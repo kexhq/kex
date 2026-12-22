@@ -1,0 +1,30 @@
+# A payload constructor through the path of a nested module
+# (kexhq/kex#1408). On the BEAM it was an undefined function.
+
+module Shop do
+  module Pricing do
+    type Tier = Basic | Pro(Integer) | Custom(String, Integer)
+
+    let off(tier: Tier) -> Integer do
+      match tier do
+        Basic => 0
+        Pro(n) => n
+        Custom(_, n) => n
+      end
+    end
+
+    module Rules do
+      type Rule<T> = Always | Only(T)
+    end
+  end
+end
+
+main do
+  IO.printLine(Shop.Pricing.off(Shop.Pricing.Basic))
+  let tier = Shop.Pricing.Pro(30)
+  IO.printLine(tier)
+  IO.printLine(Shop.Pricing.off(tier))
+  IO.printLine(Shop.Pricing.off(Shop.Pricing.Custom("staff", 50)))
+  IO.printLine([10, 20].map { |n| Shop.Pricing.off(Shop.Pricing.Pro(n)) })
+  IO.printLine(Shop.Pricing.Rules.Only("members"))
+end
