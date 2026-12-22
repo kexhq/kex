@@ -7547,6 +7547,19 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
         if (const auto* function = std::get_if<FuncType>(&type->kind); function && function->foul) {
             m_capturesIntoFoul.insert(value);
         }
+        // An operator capture, its operands decided by the function it is
+        // passed as. The operator is one of the fixed set `~(op)` takes, its
+        // name the token spelled.
+        if (curry->isOperator) {
+            for (const auto token :
+                 {TokenType::Plus, TokenType::Minus, TokenType::Star, TokenType::Slash,
+                  TokenType::Percent, TokenType::Caret, TokenType::LessThan, TokenType::LessEq,
+                  TokenType::GreaterThan, TokenType::GreaterEq}) {
+                if (tokenTypeName(token) == curry->name) {
+                    m_pendingOperatorCaptures.push_back({token, value, expected});
+                }
+            }
+        }
         if (const auto* function = std::get_if<FuncType>(&type->kind);
             function && function->params.size() == 1 && !curry->isOperator &&
             curry->argGroups.empty() && !lookupVar(curry->name)) {

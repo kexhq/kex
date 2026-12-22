@@ -118,6 +118,7 @@ auto TypeChecker::check(
     m_defaultedCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
+    m_pendingOperatorCaptures.clear();
     m_letterPlaceholders.clear();
     m_pendingLetters.clear();
     m_calledModules.clear();
@@ -1032,6 +1033,20 @@ auto TypeChecker::check(
         decideCaptureAsCall(*pending.value, *pending.capture, receiver);
     }
     m_pendingCaptureCalls.clear();
+
+    // The operator captures, now that their operands are decided. One still
+    // open went where any type does, and is left to what it meets.
+    for (const auto& pending : m_pendingOperatorCaptures) {
+        const auto type = expandTypeAliases(resolve(pending.expected));
+        const auto* function = std::get_if<FuncType>(&type->kind);
+        if (!function || function->params.empty()) {
+            continue;
+        }
+        if (const auto operand = resolve(function->params.front()); isFullyConcrete(operand)) {
+            inferBinaryOp(pending.op, operand, operand, pending.capture->location);
+        }
+    }
+    m_pendingOperatorCaptures.clear();
 
     // `m_typeMap` records each expression's type as it was INFERRED, which for
     // anything inferred before its unification is a bare TypeVar; the concrete

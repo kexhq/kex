@@ -1551,6 +1551,16 @@ private:
         TypePtr receiver;
     };
     std::vector<PendingCaptureCall> m_pendingCaptureCalls;
+    // `~(+)` types as `(T, T) -> T`, its `T` decided by the function it is
+    // passed as (`[true].reduce(false, ~(+))` makes it Bool). Once the program
+    // is checked, each operand is checked as `a + b` on it would be: `Bool + Bool`
+    // was accepted, and both backends failed when it ran.
+    struct PendingOperatorCapture {
+        TokenType op;
+        const ast::Expr* capture;
+        TypePtr expected;
+    };
+    std::vector<PendingOperatorCapture> m_pendingOperatorCaptures;
     // `extra`: the types of the arguments after the receiver, for a capture
     // passed where a function of more than one parameter is expected
     // (`reduce(0, ~Integer.combine)` is `__capture.combine(__capture1)`).
