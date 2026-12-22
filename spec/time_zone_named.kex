@@ -1,0 +1,59 @@
+# Named IANA time zones (kexhq/kex#489): the offset a zone has at an instant,
+# from its recorded changes and, past the last one, from its yearly rule;
+# local times a zone skips or shows twice; and names it doesn't know.
+
+using Date, only: [Date]
+using DateTime, only: [DateTime]
+using Time, only: [Time, TimeError]
+using TimeZone, only: [TimeZone]
+
+foul show(name: String, at: String) -> Void or! TimeError do
+  let zone = TimeZone.named(name).try
+  let instant = DateTime.parse(at).try
+  let offset = zone.offsetAt(instant).wholeSeconds
+  let dst = zone.daylightSaving?(instant) then "dst" else "std"
+  IO.printLine("${name} ${at}: ${offset} ${zone.abbreviationAt(instant)} ${dst} -> ${instant.at(zone).iso}")
+end
+
+foul local(name: String, date: Date, time: Time) -> Void or! TimeError do
+  let zone = TimeZone.named(name).try
+  IO.printLine("${name} ${date.iso} ${time.iso} local -> ${zone.dateTime(date, time).iso}")
+end
+
+main do
+  # Ordinary daylight-saving time, both sides of the change.
+  show("Europe/Budapest", "2026-01-15T12:00:00Z").try
+  show("Europe/Budapest", "2026-07-30T12:00:00Z").try
+  show("America/New_York", "2026-03-08T06:59:59Z").try
+  show("America/New_York", "2026-03-08T07:00:00Z").try
+
+  # A half-hour daylight saving, a negative one, a 45-minute offset, and a
+  # zone whose rule moves with Ramadan.
+  show("Australia/Lord_Howe", "2026-01-15T00:00:00Z").try
+  show("Australia/Lord_Howe", "2026-07-15T00:00:00Z").try
+  show("Europe/Dublin", "2026-01-15T00:00:00Z").try
+  show("Europe/Dublin", "2026-07-15T00:00:00Z").try
+  show("Pacific/Chatham", "2026-07-15T00:00:00Z").try
+  show("Africa/Casablanca", "2026-01-15T00:00:00Z").try
+
+  # Before any change: local mean time.
+  show("Europe/Budapest", "1850-01-01T00:00:00Z").try
+
+  # Far past the last recorded change: the yearly rule.
+  show("America/New_York", "2150-07-04T12:00:00Z").try
+  show("Australia/Sydney", "2150-01-01T00:00:00Z").try
+
+  # Links name the zone they point to's rules; UTC is a zone too.
+  show("US/Eastern", "2026-07-04T12:00:00Z").try
+  show("UTC", "2026-07-04T12:00:00Z").try
+  IO.printLine(TimeZone.UTC.name)
+
+  # A local time clocks skip moves forward by the gap; one they show twice is
+  # the earlier instant.
+  local("Europe/Budapest", Date.of(2026, 3, 29).try, Time.of(2, 30, 0).try).try
+  local("Europe/Budapest", Date.of(2026, 10, 25).try, Time.of(2, 30, 0).try).try
+  local("Europe/Budapest", Date.of(2026, 7, 30).try, Time.of(14, 0, 0).try).try
+
+  IO.printLine(TimeZone.names.contains?("Asia/Kolkata"))
+  IO.printLine(TimeZone.named("Mars/Olympus_Mons").map { |zone| zone.name }.mapError { |error| error.message })
+end
