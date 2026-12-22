@@ -1,0 +1,30 @@
+# kex: check-only
+# What comes out of a union of optionals, results, maps or records is a union
+# too, not the first one's type (kexhq/kex#1406).
+record Box<T> do
+  value : T
+end
+
+let orElse(flag: Bool) -> Integer do
+  let o = flag then Just(1) else Just("s")
+  o.or(0) + 1
+end
+
+let matched(flag: Bool) -> Integer do
+  let o = flag then Just(1) else Just("s")
+  match o do
+    Just(n) => n + 1
+    None => 0
+  end
+end
+
+let field(flag: Bool) -> Integer do
+  let box = flag then Box { value: 1 } else Box { value: "s" }
+  box.value + 1
+end
+
+main do
+  IO.printLine([Just(1), Just("s")].map { |o| o.or(0) + 1 })
+  IO.printLine([Ok(1), Ok("s")].map { |r| r.or(0) + 1 })
+  IO.printLine([{ "a": 1 }, { "a": "s" }].map { |m| m.get("a").or(0) + 1 })
+end

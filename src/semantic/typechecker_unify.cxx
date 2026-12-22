@@ -285,6 +285,57 @@ auto TypeChecker::fixNestedVariables(const TypePtr& argument, const TypePtr& par
     }
 }
 
+auto TypeChecker::emptyVarType(const ast::Expr& value, const TypePtr& type) -> TypePtr {
+    const auto hole = [&]() {
+        auto variable = freshTypeVar();
+        m_emptyVarHoles.insert(std::get<TypeVar>(variable->kind).id);
+        return variable;
+    };
+    const auto held = resolve(type);
+    if (const auto* list = std::get_if<ast::ListExpr>(&value.kind);
+        list && list->elements.empty() && !list->rest &&
+        std::holds_alternative<ListType>(held->kind)) {
+        return Type::list(hole());
+    }
+    if (const auto* map = std::get_if<ast::MapExpr>(&value.kind);
+        map && map->entries.empty() && std::holds_alternative<MapType>(held->kind)) {
+        return Type::map(hole(), hole());
+    }
+    if (const auto* tuple = std::get_if<ast::TupleExpr>(&value.kind)) {
+        const auto* parts = std::get_if<TupleType>(&held->kind);
+        if (!parts || parts->elements.size() != tuple->elements.size()) {
+            return type;
+        }
+        std::vector<TypePtr> elements;
+        for (std::size_t i = 0; i < parts->elements.size(); ++i) {
+            elements.push_back(
+                tuple->elements[i] ? emptyVarType(*tuple->elements[i], parts->elements[i])
+                                   : parts->elements[i]);
+        }
+        return Type::tuple(std::move(elements));
+    }
+    if (const auto* optional = std::get_if<OptionalType>(&held->kind);
+        optional && isUndetermined(optional->inner)) {
+        return Type::optional(hole());
+    }
+    return type;
+}
+
+auto TypeChecker::fixEmptyVar(const TypePtr& held, const TypePtr& written) -> void {
+    // Only the variables made for it: one of a parameter held beside them is
+    // not a write's to fix.
+    const bool own = !anyType(
+        resolvedThroughout(held),
+        [&](const TypePtr& part) {
+            const auto* var = std::get_if<TypeVar>(&part->kind);
+            return var && !m_emptyVarHoles.contains(var->id);
+        },
+        NullType::Unknown);
+    if (own) {
+        fixNestedVariables(held, written);
+    }
+}
+
 // Unification (docs/typechecker-hm-plan.md §4.1, §12 step 1): makes `a` and `b`
 // the same type by binding inference variables on either side, or fails and
 // binds nothing. A generic letter (a signature's own `A`, instantiated per

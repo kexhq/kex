@@ -1829,6 +1829,9 @@ private:
         // the bare, unqualified name; a pattern binding re-resolves it here,
         // in the declaring module, once every declaration is known.
         std::vector<const ast::TypeExpr*> payloadExprs;
+        // The ADT's parameters as written, in order: parameter `i` is the
+        // letter -(i + 1) in what declaredPayload answers.
+        std::vector<std::string> typeParams;
         std::string modulePath;
         // Declared in this program, so `payloadTypes` lists every payload. An
         // imported constructor's entry carries only its slots.
@@ -1950,6 +1953,22 @@ private:
         const std::vector<TypePtr>& argTypes,
         const std::function<TypePtr(std::size_t, const TypePtr&)>& selectedType)
         -> std::optional<std::pair<std::size_t, TypePtr>>;
+    // What a generic parameter's letters bind to in `type`: a union of one
+    // constructor applied several ways, `Integer? | String?`, as that
+    // constructor applied to the joined arguments, `(Integer | String)?`. Any
+    // other type as it is.
+    auto mergedApplications(const TypePtr& type) const -> TypePtr;
+    // The type a `var` holds that starts as `[]`, `{}` or `None` (in a tuple
+    // too): what its elements are is a variable, fixed by the first value
+    // written to it (fixEmptyVar), rather than the unknown every write fits
+    // (kexhq/kex#1374).
+    auto emptyVarType(const ast::Expr& value, const TypePtr& type) -> TypePtr;
+    auto fixEmptyVar(const TypePtr& held, const TypePtr& written) -> void;
+    // The type of such a `var` with what a write has fixed since filled in, so
+    // that the next one is checked against it.
+    auto emptyVarAsKnown(const TypePtr& type) const -> TypePtr;
+    // The variables emptyVarType made.
+    std::unordered_set<int> m_emptyVarHoles;
     // Errors when an integer literal where a sized integer goes is out of its range.
     auto checkSizedLiterals(const ast::Expr& value, const TypePtr& expected) -> void;
     auto checkConstructorPayloads(

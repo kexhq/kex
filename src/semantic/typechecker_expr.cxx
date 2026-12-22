@@ -170,7 +170,7 @@ auto TypeChecker::resolveBlockHints(
         std::unordered_map<int, TypePtr> sub;
         for (size_t i = 0; i < nonBlockArgTypes.size(); i++) {
             bindHintVars(sig.params[i], nonBlockArgTypes[i], sub, [&](const TypePtr& t) {
-                return resolve(t);
+                return mergedApplications(t);
             });
         }
 
@@ -420,8 +420,9 @@ auto TypeChecker::resolveArgHints(
         std::unordered_map<int, TypePtr> sub;
         for (size_t i = 0; i < argTypes.size(); i++) {
             if (i != slArgIdx) {
-                bindHintVars(
-                    sig.params[i], argTypes[i], sub, [&](const TypePtr& t) { return resolve(t); });
+                bindHintVars(sig.params[i], argTypes[i], sub, [&](const TypePtr& t) {
+                    return mergedApplications(t);
+                });
             }
         }
 
@@ -1521,7 +1522,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (hasNoValue(node.value.get())) {
                     error(diag::Code::IfWithoutElseHasNoValue, node.value->location);
                 }
-                auto valueType = node.value ? inferExpr(*node.value) : Type::unknown();
+                auto valueType = node.value ? emptyVarType(*node.value, inferExpr(*node.value))
+                                            : Type::unknown();
                 auto declared = declaredBindingType(
                     node.type, valueType, expr.location, node.value ? node.value.get() : nullptr);
                 if (auto* varPat = node.pattern ? std::get_if<ast::VarPattern>(&node.pattern->kind)
@@ -1617,6 +1619,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         // The variable's type is what an open value assigned to it
                         // is (HM).
                         unify(valueType, varType, /*bindRight=*/false);
+                        fixEmptyVar(varType, valueType);
                     }
                 }
                 // The value assigned, as both backends answer it: `parent.send(total =
@@ -4047,11 +4050,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 std::unordered_set<std::string> supplied;
                 // Type arguments recovered from the values, slot by slot.
                 std::unordered_map<int, TypePtr> typeParamSlots;
-                // The alias's arguments come first: first binding wins.
+                const auto joinSlot = [&](const TypePtr& held, const TypePtr& next) {
+                    return joinBranchType(held, next);
+                };
+                // The alias's arguments come first, and the fields are checked
+                // against them.
                 for (size_t i = 0; i < aliasArgs.size(); ++i) {
                     bindRecordTypeParams(
-                        Type::genericLetter(-static_cast<int>(i + 1)), aliasArgs[i],
-                        typeParamSlots);
+                        Type::genericLetter(-static_cast<int>(i + 1)), aliasArgs[i], typeParamSlots,
+                        joinSlot);
                 }
                 for (const auto& entry : node.fields) {
                     const auto& fieldName = entry.name;
@@ -4085,7 +4092,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             for (size_t i = 0; i < spreadNamed->typeArgs.size(); ++i) {
                                 bindRecordTypeParams(
                                     Type::genericLetter(-static_cast<int>(i + 1)),
-                                    spreadNamed->typeArgs[i], typeParamSlots);
+                                    spreadNamed->typeArgs[i], typeParamSlots, joinSlot);
                             }
                         }
                         if (!containsOpenType(valueType) &&
@@ -4166,7 +4173,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         aliasArgs.empty()
                             ? declared->second
                             : substituteInterfaceGenerics(declared->second, aliasArgs));
-                    bindRecordTypeParams(expected, valueType, typeParamSlots);
+                    bindRecordTypeParams(expected, valueType, typeParamSlots, joinSlot);
                     // A field written `Float` is a bound, so open: the note comes
                     // first (decision 2: `Point { x: 2 }` builds a Float).
                     noteFloatLiteral(*val, expected);
@@ -4815,6 +4822,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             const auto* binding = bindingOf(ident->name);
             const auto held = binding && binding->isVar ? lookupVar(ident->name) : nullptr;
             const auto answered = resolve(result);
+            if (held) {
+                fixEmptyVar(held, answered);
+            }
             if (held && !containsOpenType(resolve(held)) && !containsOpenType(answered) &&
                 !argMatchesParam(answered, resolve(held))) {
                 error(
@@ -9420,7 +9430,7 @@ auto TypeChecker::checkCallCore(
         // Resolve TypeVars first — the receiver may have been constrained by
         // a previous inference step.
         if (!argTypes.empty()) {
-            auto receiver = recordBehindDistinct(resolve(argTypes[0]));
+            auto receiver = recordBehindDistinct(mergedApplications(argTypes[0]));
             if (auto* named = std::get_if<NamedType>(&receiver->kind)) {
                 auto ri = findRecordFields(*named);
                 if (ri != m_recordFields.end()) {
@@ -11084,6 +11094,7 @@ auto TypeChecker::checkCallCore(
                 },
                 NullType::Unknown);
         };
+        bool insideFunction = false;
         const auto bindLetter = [&](int id, const TypePtr& actual) {
             auto type = resolve(actual);
             auto [entry, inserted] = genericSubst.try_emplace(id, type);
@@ -11099,6 +11110,14 @@ auto TypeChecker::checkCallCore(
                 entry->second = std::move(type);
                 return;
             }
+            // A later argument that is a union the first one is a member of:
+            // `merge([1], [2, "a"])` for `merge(xs: [X], ys: [X]) -> [X]` is an
+            // `[Integer | String]`, as it is the other way round.
+            if (!inserted && !insideFunction && std::holds_alternative<UnionType>(type->kind) &&
+                !hasHole(entry->second) && !hasHole(type) && argMatchesParam(entry->second, type)) {
+                entry->second = std::move(type);
+                return;
+            }
             if (!inserted && hasHole(entry->second) &&
                 !containsUnsolved(resolvedThroughout(type)) &&
                 typesEqual(resolve(joinBranchType(entry->second, type)), type)) {
@@ -11106,19 +11125,20 @@ auto TypeChecker::checkCallCore(
             }
         };
         std::function<void(const TypePtr&, const TypePtr&)> bindGenerics =
-            [&](const TypePtr& pattern, const TypePtr& actual) {
-                if (!pattern || !actual) {
+            [&](const TypePtr& pattern, const TypePtr& given) {
+                if (!pattern || !given) {
                     return;
                 }
                 if (auto* tv = std::get_if<TypeVar>(&pattern->kind); tv && isGenericLetter(*tv)) {
-                    bindLetter(tv->id, actual);
+                    bindLetter(tv->id, given);
                     return;
                 }
                 if (auto* constrained = std::get_if<ConstrainedType>(&pattern->kind);
                     constrained && constrained->genericId < 0) {
-                    bindLetter(constrained->genericId, actual);
+                    bindLetter(constrained->genericId, given);
                     return;
                 }
+                const auto actual = mergedApplications(given);
                 // `F<A>` against `Box<Integer>` binds F to the constructor `Box`
                 // and A to Integer (§8.2), whatever form the actual takes.
                 if (auto* pa = std::get_if<TypeApp>(&pattern->kind)) {
@@ -11169,10 +11189,12 @@ auto TypeChecker::checkCallCore(
                     if (!af || pf->params.size() != af->params.size()) {
                         return;
                     }
+                    const bool outer = std::exchange(insideFunction, true);
                     for (size_t i = 0; i < pf->params.size(); i++) {
                         bindGenerics(pf->params[i], af->params[i]);
                     }
                     bindGenerics(pf->result, af->result);
+                    insideFunction = outer;
                 } else if (auto* pi = std::get_if<IntersectionType>(&pattern->kind)) {
                     // Each constraint applies to the same actual value. This
                     // is what binds R in `R & { name: String }` to the full
@@ -12568,6 +12590,46 @@ auto TypeChecker::checkRescue(
 
 namespace kex::semantic {
 
+// Read as no match for `A?`, the union left `A` open and `.or(0)` on an
+// `Integer? | String?` answered whatever was asked of it (kexhq/kex#1406).
+auto TypeChecker::mergedApplications(const TypePtr& type) const -> TypePtr {
+    const auto whole = resolve(type);
+    const auto* either = whole ? std::get_if<UnionType>(&whole->kind) : nullptr;
+    if (!either || either->members.empty()) {
+        return whole;
+    }
+    TypePtr merged = resolve(either->members.front());
+    for (std::size_t m = 1; m < either->members.size(); ++m) {
+        const auto next = resolve(either->members[m]);
+        if (merged->kind.index() != next->kind.index()) {
+            return whole;
+        }
+        if (const auto* named = std::get_if<NamedType>(&merged->kind)) {
+            const auto& other = std::get<NamedType>(next->kind);
+            if (!sameNamedType(*named, other) || named->variant != other.variant) {
+                return whole;
+            }
+        } else if (
+            !std::holds_alternative<ListType>(merged->kind) &&
+            !std::holds_alternative<OptionalType>(merged->kind) &&
+            !std::holds_alternative<MapType>(merged->kind) &&
+            !std::holds_alternative<TupleType>(merged->kind)) {
+            return whole;
+        }
+        std::vector<TypePtr> arguments;
+        forEachTypeChild(next, [&](const TypePtr& child) { arguments.push_back(child); });
+        std::size_t count = 0;
+        forEachTypeChild(merged, [&](const TypePtr&) { ++count; });
+        if (count == 0 || count != arguments.size()) {
+            return whole;
+        }
+        std::size_t at = 0;
+        merged = mapTypeChildren(
+            merged, [&](const TypePtr& child) { return joinBranchType(child, arguments[at++]); });
+    }
+    return merged;
+}
+
 // A generic several parameters share is one type: `same : A -> A -> Bool`
 // does not take `1` and `"s"`, nor `Process<A>.send` a String for a
 // `Process<Msg>`. The arguments before bind it; the first one after that
@@ -12584,7 +12646,7 @@ auto TypeChecker::genericConflict(
         if (!pattern || !given) {
             return nullptr;
         }
-        const auto actual = resolve(given);
+        auto actual = resolve(given);
         if (containsOpenType(actual)) {
             return nullptr;
         }
@@ -12604,6 +12666,7 @@ auto TypeChecker::genericConflict(
             }
             return it->second;
         }
+        actual = mergedApplications(actual);
         const auto both = [&](const TypePtr& p, const TypePtr& a) { return conflict(p, a); };
         // A map is `{K: V}`, and the stdlib's functions on it are declared in
         // `make Map<K, V>`: read as no match, the receiver bound neither, and
@@ -12652,6 +12715,16 @@ auto TypeChecker::genericConflict(
             if (const auto* ao = std::get_if<OptionalType>(&actual->kind);
                 ao && both(po->inner, ao->inner)) {
                 return pattern;
+            }
+        } else if (const auto* pt = std::get_if<TupleType>(&pattern->kind)) {
+            const auto* at = std::get_if<TupleType>(&actual->kind);
+            if (!at || pt->elements.size() != at->elements.size()) {
+                return nullptr;
+            }
+            for (std::size_t k = 0; k < pt->elements.size(); ++k) {
+                if (both(pt->elements[k], at->elements[k])) {
+                    return pattern;
+                }
             }
         }
         return nullptr;
