@@ -178,7 +178,9 @@ make TimeZone do
   private do
     # The offset in force +seconds+ after the Unix epoch.
     let typeAt(seconds: Integer) -> ZoneType do
-      let passed = this.transitions.takeWhile { |(at, _)| at <= seconds }
+      # Sorted, so the ones up to +seconds+ are a prefix; +filter+ rather than
+      # +takeWhile+, which recurses once per element on the walker.
+      let passed = this.transitions.filter { |(at, _)| at <= seconds }
       let first = this.types.first.or(ZoneType { offset: 0, daylightSaving: false, abbreviation: "UTC" })
       let last = passed.last.map { |(_, index)| this.types.at(index).or(first) }.or(first)
       return last if passed.count < this.transitions.count
@@ -219,7 +221,7 @@ private do
     return None if types.any? { |parsed| parsed.none? }
     let found = types.map { |parsed| parsed.or(ZoneType { offset: 0, daylightSaving: false, abbreviation: "" }) }
     let steps = fields.at(3).or("").split(" ").filter { |step| !step.empty? }
-    let transitions = transitionsFrom(steps, 0, [])
+    let transitions = transitionsFrom(steps)
     return None if transitions.none?
     let later = laterFrom(fields.at(1).or(""))
     return None if later.none?
@@ -239,19 +241,26 @@ private do
   end
 
   # Each step is "seconds.type" in base 36, the seconds since the step before
-  # (since the epoch, for the first).
-  let transitionsFrom(steps: [String], at: Integer, done: [(Integer, Integer)]) -> [(Integer, Integer)]? do
-    match steps do
-      [] => return Just(done.reverse)
-      [step | rest] => do
-        let parts = step.split(".")
-        let seconds = Integer.parse(parts.at(0).or(""), 36).to(Optional)
-        let index = Integer.parse(parts.at(1).or(""), 36).to(Optional)
-        return None if seconds.none? || index.none?
-        let reached = at + seconds.or(0)
-        return transitionsFrom(rest, reached, [(reached, index.or(0)), ...done])
-      end
+  # (since the epoch, for the first). A fold, not a recursion: a zone has
+  # hundreds of steps, deeper than the wasm build's stack allows a walker.
+  let transitionsFrom(steps: [String]) -> [(Integer, Integer)]? do
+    let parsed = steps.map { |step| stepFrom(step) }
+    return None if parsed.any? { |step| step.none? }
+    let start: (Integer, [(Integer, Integer)]) = (0, [])
+    let (_, reversed) = parsed.reduce(start) do |(at, done), step|
+      let (seconds, index) = step.or((0, 0))
+      (at + seconds, [(at + seconds, index), ...done])
     end
+    Just(reversed.reverse)
+  end
+
+  # One step, "seconds.type" in base 36.
+  let stepFrom(step: String) -> (Integer, Integer)? do
+    let parts = step.split(".")
+    let seconds = Integer.parse(parts.at(0).or(""), 36).to(Optional)
+    let index = Integer.parse(parts.at(1).or(""), 36).to(Optional)
+    return None if seconds.none? || index.none?
+    Just((seconds.or(0), index.or(0)))
   end
 
   # A POSIX TZ string, as the TZif footer gives it: "CET-1CEST,M3.5.0,M10.5.0/3".
