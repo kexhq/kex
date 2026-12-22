@@ -285,14 +285,16 @@ static auto runReplInfoCommand(
 // everything defined in it so far.
 class BeamReplSession {
 public:
-    BeamReplSession(bool skipPrelude, bool inspect)
-        : m_skipPrelude(skipPrelude), m_inspect(inspect) {}
+    BeamReplSession(bool skipPrelude, bool inspect, std::vector<std::string> beamDirs)
+        : m_skipPrelude(skipPrelude), m_inspect(inspect), m_beamDirs(std::move(beamDirs)) {}
     auto run() -> int;
 
 private:
     bool m_skipPrelude;
     // Whether an input's value is echoed as `=> value` (off: `--no-inspect`).
     bool m_inspect;
+    // Directories of compiled modules the session starts on (`--beam-dir`).
+    std::vector<std::string> m_beamDirs;
     // Writable directory for each evaluation's beams, and the prebuilt runtime.
     std::string m_beamDir;
     std::string m_rtPaDir;
@@ -338,20 +340,25 @@ private:
     std::vector<std::string> m_replRoots;
     std::vector<std::string> m_replProjectRoots;
     kex::beam::KexiRegistry m_kexiRegistry;
-    // The opt-in standard library modules the session has used, each
-    // compiled apart as a build of a file compiles it, loaded into the VM and
-    // described to the checker by its own interface (`buildStdlibUnits`).
-    std::set<std::string> m_stdlibModules;
+    // The modules of the units the session has: the opt-in standard library
+    // modules it has used, each compiled apart as a build of a file compiles
+    // it, loaded into the VM and described to the checker by its own
+    // interface (`buildStdlibUnits`), and those of the `--beam-dir`s.
+    std::set<std::string> m_unitModules;
     // Those units as one package, every module of them a provider, as a
     // build declares its own units: a type's `make` functions reach the
     // session only through a package that says so.
-    kex::module::PackageMetadata m_stdlibPackage{.id = "kex.repl.stdlib"};
+    kex::module::PackageMetadata m_unitPackage{.id = "kex.repl.stdlib"};
     // The prelude's interfaces with those units' laid over them, once there
     // are any.
     std::optional<kex::semantic::ImportedInterfaces> m_sessionInterfaces;
     // The providers those units and the prelude offer, which the checker
     // counts a call's among as lowering will (`setLinkedModules`).
     std::optional<std::set<std::string>> m_sessionProviders;
+    // The prelude's record layouts and variant tags, then those of the units
+    // the session has, which an input constructs and matches.
+    std::vector<kex::ir::ExternalRecordLayout> m_sessionLayouts = loadPreludeRecordLayouts();
+    std::vector<kex::ir::ExternalVariantTag> m_sessionVariants = loadPreludeVariantTags();
     auto linkSession(kex::semantic::Analyzer& analyzer) const -> void {
         if (m_sessionProviders) {
             analyzer.setLinkedModules(*m_sessionProviders);
@@ -364,7 +371,7 @@ private:
     // The providers an input lowers against: the prebuilt prelude's, and the
     // units loaded into the session.
     auto sessionExternals() const -> kex::ir::ExternalModules {
-        if (m_stdlibModules.empty()) {
+        if (m_unitModules.empty()) {
             return kex::ir::mergeExternalModules(
                 preludeExternalModules(), m_kexiRegistry.buildExternalModules());
         }
@@ -373,6 +380,16 @@ private:
     // Compiles the opt-in standard library modules `program` names that the
     // session has not compiled yet, and loads them.
     auto buildStdlibUnits(const kex::ast::Program& program) -> void;
+    // Adds a unit's modules to the session's package of units, as providers,
+    // and to the modules it has: a name in it is not compiled again.
+    auto provide(const std::string& unitId, const std::vector<std::string>& names) -> void;
+    // Declares that package and lays its units' interfaces over the
+    // prelude's, for the checker and for lowering.
+    auto joinUnits() -> void;
+    // Loads the interface of every compiled unit in the `--beam-dir`s; their
+    // code is on the VM's path. False when one could not be loaded, having
+    // said why.
+    auto loadBeamDirs() -> bool;
     // Compiles one emitted module in the VM and loads it; false when it did
     // not build, having said why.
     auto compileInVm(const kex::ir::EmitResult& module) -> bool;
@@ -400,11 +417,34 @@ private:
         prependDeclarationsOf(program, files);
         buildStdlibUnits(program);
         resolveBeamDeps(
-            program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program));
+            program, m_replProjectRoots, sessionInterfaces(), sourceModulesToLoad(program));
         // Again, now that the project modules are in: one may use an opt-in
         // module the input never names (Harmat's `DateTime`), and it ran into
         // `undef` until a later input named that module itself.
         buildStdlibUnits(program);
+    }
+    // The modules `program` names that are loaded from source: not one a unit
+    // of the session has, which is used as compiled rather than found again
+    // under the source roots. In Slick, `DB.Store` comes from ebin/, not from
+    // its file expanded and compiled once more on every input. A name may be
+    // a type in a module (`DB.Store.StoreConnection`), so the module is any
+    // of its prefixes.
+    auto sourceModulesToLoad(const kex::ast::Program& program) const
+        -> std::unordered_set<std::string> {
+        auto named = sourceModulesNamedBy(program);
+        std::erase_if(named, [&](std::string name) {
+            while (!m_unitModules.contains(name)) {
+                const auto dot = name.rfind('.');
+                if (dot == std::string::npos) {
+                    return false;
+                }
+                name.resize(dot);
+            }
+
+            return true;
+        });
+
+        return named;
     }
     auto topDefsStr() const -> std::string {
         std::string s;
@@ -434,8 +474,8 @@ private:
     auto loadModules(const std::vector<kex::ir::EmitResult>& results) -> bool;
 };
 
-auto runBeamRepl(bool skipPrelude, bool inspect) -> int {
-    BeamReplSession session(skipPrelude, inspect);
+auto runBeamRepl(bool skipPrelude, bool inspect, const std::vector<std::string>& beamDirs) -> int {
+    BeamReplSession session(skipPrelude, inspect, beamDirs);
     return session.run();
 }
 
@@ -822,7 +862,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
         named.insert(std::move(name));
     }
     for (const auto& name : named) {
-        if (!m_stdlibModules.contains(name) && stdlib.resolve(name)) {
+        if (!m_unitModules.contains(name) && stdlib.resolve(name)) {
             usings += "using " + name + "\n";
         }
     }
@@ -853,7 +893,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
         }
         auto& described = unit->described->unit;
         for (const auto& name : unit->described->names) {
-            m_stdlibModules.insert(name);
+            m_unitModules.insert(name);
         }
         if (m_kexiRegistry.isLoaded(described.entryBeamAtom)) {
             continue;
@@ -865,15 +905,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
                     "the standard library module " + module.moduleName + " did not load");
             }
         }
-        m_stdlibPackage.unitIds.push_back(described.modules.front().chunk.metadata.unitId);
-        for (const auto& name : unit->described->names) {
-            if (std::find(
-                    m_stdlibPackage.receiverProviders.begin(),
-                    m_stdlibPackage.receiverProviders.end(),
-                    name) == m_stdlibPackage.receiverProviders.end()) {
-                m_stdlibPackage.receiverProviders.push_back(name);
-            }
-        }
+        provide(described.modules.front().chunk.metadata.unitId, unit->described->names);
         const auto display = m_kexiRegistry.generateDisplayRegistration(described);
         m_kexiRegistry.registerUnit(described);
         if (!display.empty()) {
@@ -882,14 +914,90 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
         added = true;
     }
     if (added) {
-        for (const auto& error : m_kexiRegistry.declarePackage(m_stdlibPackage)) {
-            throw std::runtime_error(error.message);
-        }
-        m_sessionInterfaces = kex::build::overlayDescribedInterfaces(
-            &preludeSemanticInterfaces(), m_kexiRegistry.buildSemanticInterfaces(),
-            /*reached=*/true);
-        m_sessionProviders = providerModules(sessionExternals());
+        joinUnits();
     }
+}
+
+auto BeamReplSession::provide(const std::string& unitId, const std::vector<std::string>& names)
+    -> void {
+    m_unitPackage.unitIds.push_back(unitId);
+    for (const auto& name : names) {
+        m_unitModules.insert(name);
+        if (std::find(
+                m_unitPackage.receiverProviders.begin(), m_unitPackage.receiverProviders.end(),
+                name) == m_unitPackage.receiverProviders.end()) {
+            m_unitPackage.receiverProviders.push_back(name);
+        }
+    }
+}
+
+auto BeamReplSession::joinUnits() -> void {
+    for (const auto& error : m_kexiRegistry.declarePackage(m_unitPackage)) {
+        throw std::runtime_error(error.message);
+    }
+    m_sessionInterfaces = kex::build::overlayDescribedInterfaces(
+        &preludeSemanticInterfaces(), m_kexiRegistry.buildSemanticInterfaces(),
+        /*reached=*/true);
+    m_sessionProviders = providerModules(sessionExternals());
+    m_sessionLayouts = loadPreludeRecordLayouts();
+    m_sessionVariants = loadPreludeVariantTags();
+    addUnitLayouts(
+        m_kexiRegistry, unitMethodOwners(m_kexiRegistry), m_sessionLayouts, m_sessionVariants);
+}
+
+auto BeamReplSession::loadBeamDirs() -> bool {
+    bool added = false;
+    for (const auto& dir : m_beamDirs) {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec)) {
+            std::cerr << "error: --beam-dir: " << dir << ": no such directory\n";
+            return false;
+        }
+        std::vector<std::filesystem::path> beams;
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            // The toolchain's own, which a built program carries a copy of
+            // (the prelude, the runtime), the session already has.
+            const auto own = std::filesystem::path(m_rtPaDir) / entry.path().filename();
+            if (entry.path().extension() == ".beam" && !std::filesystem::exists(own, ec)) {
+                beams.push_back(entry.path());
+            }
+        }
+        // In one order every time, so a name two units declare resolves alike.
+        std::sort(beams.begin(), beams.end());
+        for (const auto& beam : beams) {
+            const auto path = std::filesystem::weakly_canonical(beam).string();
+            if (!kex::beam::isEntryUnit(path)) {
+                continue;
+            }
+            const auto errors = m_kexiRegistry.loadUnit(path);
+            if (!errors.empty()) {
+                std::cerr << "error: --beam-dir: " << path << ": " << errors.front().message
+                          << "\n";
+                return false;
+            }
+            const auto* unit = m_kexiRegistry.getUnit(m_kexiRegistry.lastLoadedEntryAtom());
+            std::vector<std::string> names;
+            for (const auto& module : unit->modules) {
+                // Not a program's entry, which is no module.
+                if (!module.chunk.metadata.sourceModule.empty()) {
+                    names.push_back(module.chunk.metadata.sourceModule);
+                }
+            }
+            provide(unit->modules.front().chunk.metadata.unitId, names);
+            added = true;
+        }
+    }
+    if (!added) {
+        return true;
+    }
+    try {
+        joinUnits();
+    } catch (const std::exception& e) {
+        std::cerr << "error: --beam-dir: " << e.what() << "\n";
+        return false;
+    }
+
+    return true;
 }
 
 auto BeamReplSession::evaluate(
@@ -1170,14 +1278,11 @@ auto BeamReplSession::evaluate(
     // qualified access such as `Units.SI.Meter`. A standard library module
     // is not merged in: it was compiled apart, as for the input's check.
     buildStdlibUnits(program);
-    resolveBeamDeps(
-        program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program));
+    resolveBeamDeps(program, m_replProjectRoots, sessionInterfaces(), sourceModulesToLoad(program));
     auto extMods = sessionExternals();
     kex::semantic::Analyzer replAnalyzer(sessionInterfaces());
     replAnalyzer.setLinkedModules(providerModules(extMods));
     replAnalyzer.analyze(program);
-    auto replRecordLayouts = loadPreludeRecordLayouts();
-    auto replVariantTags = loadPreludeVariantTags();
     // All of the checker's answers, `Type.of` included: without them
     // `Type.of(someFunction)` fell back to the runtime, which lowered
     // the bare function name to an unbound Core Erlang variable and
@@ -1186,8 +1291,8 @@ auto BeamReplSession::evaluate(
     auto irModules = kex::ir::lowerModules(
         program, "kex_repl_session_" + std::to_string(++m_sessionVersion),
         {.externals = extMods.nameToAtom.empty() ? nullptr : &extMods,
-         .externalRecords = &replRecordLayouts,
-         .externalVariants = &replVariantTags,
+         .externalRecords = &m_sessionLayouts,
+         .externalVariants = &m_sessionVariants,
          .hir = &hir});
     auto results = kex::ir::emitModules(irModules);
     const auto& result = results.front();
@@ -1321,6 +1426,12 @@ auto BeamReplSession::run() -> int {
             erlArgs.push_back("-pa");
             erlArgs.push_back(m_rtPaDir);
         }
+        // Loaded as a call first needs them, as in the program they were
+        // built for.
+        for (const auto& dir : m_beamDirs) {
+            erlArgs.push_back("-pa");
+            erlArgs.push_back(dir);
+        }
         erlArgs.push_back("-eval");
         // allow_mocks/0 before the loop, in the same process the driver
         // evaluates input in — the BEAM half of "a REPL may mock" (issue #144).
@@ -1343,6 +1454,12 @@ auto BeamReplSession::run() -> int {
             return 1;
         }
         kex::printReplBanner(std::cout, "BEAM");
+    }
+
+    if (!loadBeamDirs()) {
+        m_vm.close();
+        std::filesystem::remove_all(m_beamDir);
+        return 1;
     }
 
     // The history is the walker REPL's file too, so a session in one is

@@ -136,6 +136,9 @@ record ManifestPackage do
   manifestDependencies : [Dependency] = []
   targets : [Target] = []
   commands : [Command] = []
+  # The +console(init: ...)+ file, whose lines +tey console+ enters before
+  # its first prompt; empty when the package declares none.
+  consoleInit : String = ""
   manifestToolchain : Toolchain? = None
   manifestWorkspace : ManifestWorkspace? = None
   plugins : [Plugin] = []
@@ -194,7 +197,7 @@ end
 # two in step by hand: one +.command(...)+ in +Tey.Cli+, one name here. The
 # first word is enough, so +kex+ covers every +kex ...+ subcommand.
 let reservedCommands -> [String] do
-  return ["add", "build", "clean", "docs", "generate", "help", "init", "install",
+  return ["add", "build", "clean", "console", "docs", "generate", "help", "init", "install",
           "kex", "list", "local", "new", "plugin", "run", "setup", "test",
           "uninstall", "update", "upgrade"]
 end
@@ -216,6 +219,7 @@ let read(text: String) -> ManifestPackage or! String do
   var targets: [Target] = []
   var defaultTargets: [Target] = []
   var commands: [Command] = []
+  var consoleInit = ""
   var toolchain: Toolchain? = None
   var workspace: ManifestWorkspace? = None
   var plugins: [Plugin] = []
@@ -281,6 +285,18 @@ let read(text: String) -> ManifestPackage or! String do
           if Tey.Manifest.namedBool(named, "default") == Just(true)
             defaultTargets.push!(target)
           end
+          ()
+        end
+      end
+      elif declaration == "console"
+      match Tey.Manifest.validateNamed(named, ["init"], "console") do
+        Error(error) => do
+          failures.push!(error)
+          ()
+        end
+        Ok(_) => do
+          consoleInit = Tey.Manifest.named(named, "init").or("")
+          failures.push!("console must name its file with init:") if consoleInit == ""
           ()
         end
       end
@@ -478,7 +494,8 @@ let read(text: String) -> ManifestPackage or! String do
                      packageOtpRequirement: otpRequirement,
                      entrypoint: entrypoint, sourceFolders: sourceFolders,
                      manifestDependencies: dependencies, targets: targets,
-                     commands: commands, manifestToolchain: toolchain,
+                     commands: commands, consoleInit: consoleInit,
+                     manifestToolchain: toolchain,
                      manifestWorkspace: workspace, plugins: plugins,
                      buildSettings: settings })
 end

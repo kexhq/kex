@@ -471,6 +471,8 @@ auto KexiRegistry::loadUnit(const std::string& beamPath) -> std::vector<LoadErro
     LoadedUnit unit;
     unit.entryBeamAtom = entryChunk.metadata.moduleAtom;
     unit.entryPath = beamPath;
+    // A program's entry (`kex_main`, the file with `main`) is no module.
+    const bool program = entryChunk.metadata.sourceModule.empty();
 
     auto entryDir = fs::path(beamPath).parent_path();
 
@@ -546,6 +548,13 @@ auto KexiRegistry::loadUnit(const std::string& beamPath) -> std::vector<LoadErro
             return errors;
         }
 
+        if (compChunk.metadata.sourceModule.empty() && program) {
+            // A file's own top level, which only the program's `main`
+            // reaches: there is no name to call it by, so it is no part of
+            // the interface. Its code loads from the program's directory as
+            // a call needs it.
+            continue;
+        }
         if (compChunk.metadata.sourceModule.empty()) {
             errors.push_back({"companion '" + comp.beamAtom + "' has no source module identity"});
             return errors;
@@ -1367,6 +1376,17 @@ auto KexiRegistry::generateCompletionStubs(const LoadedUnit& unit) const -> std:
     }
 
     return stubs;
+}
+
+auto isEntryUnit(const std::string& beamPath) -> bool {
+    try {
+        const auto file = readBeamFile(beamPath);
+        const auto* chunk = file.findChunk(KEXI_CHUNK_ID);
+
+        return chunk && deserializeKexi(chunk->data).metadata.role != KexiModuleRole::Companion;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 } // namespace kex::beam

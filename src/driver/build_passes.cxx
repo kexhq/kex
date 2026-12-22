@@ -398,27 +398,7 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
     Result link{
         *analyses.result<UnitExternalsAnalysis>(unit), preludeRecordLayouts(),
         preludeVariantTags()};
-    // Where each type's `make` functions are, for the runtime's dispatch on a
-    // value: its declaring module may have none, and another unit may. A
-    // `make` over a union (`make TypeRef | PatternRef`) owns each member.
-    std::map<std::string, std::string> methodOwners;
-    for (const auto* module : registry.allLoadedModules()) {
-        for (const auto& method : module->chunk.typeInterface.receiverFunctions) {
-            if (method.moduleFunction || method.typeOnly || !method.receiverType) {
-                continue;
-            }
-            const auto& receiver = *method.receiverType;
-            if (receiver.kind == beam::KexiType::Named) {
-                methodOwners.try_emplace(receiver.name, module->beamAtom);
-            } else if (receiver.kind == beam::KexiType::Union) {
-                for (const auto& member : receiver.typeArgs) {
-                    if (member && member->kind == beam::KexiType::Named) {
-                        methodOwners.try_emplace(member->name, module->beamAtom);
-                    }
-                }
-            }
-        }
-    }
+    const auto methodOwners = unitMethodOwners(registry);
     const auto ownerOf = [&](const std::string& type) {
         const auto found = methodOwners.find(type);
         return found == methodOwners.end() ? std::string{} : found->second;
@@ -467,26 +447,8 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
             }
         }
     }
-    for (const auto* module : registry.allLoadedModules()) {
-        for (const auto& record : module->chunk.metadata.records) {
-            ir::ExternalRecordLayout layout;
-            layout.name = record.tagAtom.empty() ? record.name : record.tagAtom;
-            layout.moduleAtom = module->beamAtom;
-            layout.methodOwner = ownerOf(layout.name);
-            layout.declaringModule = module->chunk.metadata.sourceModule;
-            for (const auto& field : record.fields) {
-                layout.fields.push_back(field.name);
-                layout.fieldDefaults.push_back(field.defaultSource);
-            }
-            link.layouts.push_back(std::move(layout));
-        }
-        for (const auto& adt : module->chunk.metadata.adts) {
-            for (const auto& constructor : adt.constructors) {
-                link.variants.push_back(
-                    {constructor.tagAtom, constructor.arity, adt.name, ownerOf(adt.name)});
-            }
-        }
-    }
+    addUnitLayouts(registry, methodOwners, link.layouts, link.variants);
+
     return link;
 }
 
@@ -1335,3 +1297,58 @@ auto runBuild(
 }
 
 } // namespace kex::build
+
+auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
+    -> std::map<std::string, std::string> {
+    std::map<std::string, std::string> methodOwners;
+    for (const auto* module : registry.allLoadedModules()) {
+        for (const auto& method : module->chunk.typeInterface.receiverFunctions) {
+            if (method.moduleFunction || method.typeOnly || !method.receiverType) {
+                continue;
+            }
+            const auto& receiver = *method.receiverType;
+            if (receiver.kind == kex::beam::KexiType::Named) {
+                methodOwners.try_emplace(receiver.name, module->beamAtom);
+            } else if (receiver.kind == kex::beam::KexiType::Union) {
+                for (const auto& member : receiver.typeArgs) {
+                    if (member && member->kind == kex::beam::KexiType::Named) {
+                        methodOwners.try_emplace(member->name, module->beamAtom);
+                    }
+                }
+            }
+        }
+    }
+
+    return methodOwners;
+}
+
+auto addUnitLayouts(
+    const kex::beam::KexiRegistry& registry,
+    const std::map<std::string, std::string>& methodOwners,
+    std::vector<kex::ir::ExternalRecordLayout>& layouts,
+    std::vector<kex::ir::ExternalVariantTag>& variants) -> void {
+    const auto ownerOf = [&](const std::string& type) {
+        const auto found = methodOwners.find(type);
+        return found == methodOwners.end() ? std::string{} : found->second;
+    };
+    for (const auto* module : registry.allLoadedModules()) {
+        for (const auto& record : module->chunk.metadata.records) {
+            kex::ir::ExternalRecordLayout layout;
+            layout.name = record.tagAtom.empty() ? record.name : record.tagAtom;
+            layout.moduleAtom = module->beamAtom;
+            layout.methodOwner = ownerOf(layout.name);
+            layout.declaringModule = module->chunk.metadata.sourceModule;
+            for (const auto& field : record.fields) {
+                layout.fields.push_back(field.name);
+                layout.fieldDefaults.push_back(field.defaultSource);
+            }
+            layouts.push_back(std::move(layout));
+        }
+        for (const auto& adt : module->chunk.metadata.adts) {
+            for (const auto& constructor : adt.constructors) {
+                variants.push_back(
+                    {constructor.tagAtom, constructor.arity, adt.name, ownerOf(adt.name)});
+            }
+        }
+    }
+}

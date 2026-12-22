@@ -175,6 +175,17 @@ end
 let command(name: String, run: String = "", description: String = "") -> Void do
 end
 
+# The file whose lines `tey console` enters before its first prompt, as if
+# typed: `/with` lines that give the session the capabilities the program's
+# `main` gives it, `using`s, setup. The console runs on what `tey build`
+# compiled into `ebin/`, so every module of the package and of its
+# dependencies is there as the program has it.
+#
+# @example
+#   console(init: "config/console.init")
+let console(init: String) -> Void do
+end
+
 # A dependency, from exactly one source: `git:` (pinned by one of `tag:`,
 # `branch:` or `ref:`, and in `subdir:` when the package is not at the
 # repository's root), `path:` for a directory on this machine, or

@@ -998,6 +998,43 @@ foul runPackage(extra: [String], interpret?: Bool,
   ))
 end
 
+# +tey console+: the BEAM REPL on what +tey build+ compiled into +ebin/+,
+# built again first when something it was built from has changed, as for
+# +tey run+. Every module of the package and of its dependencies is there as
+# the program has it, its code loaded and its interface known, so only what is
+# typed is compiled. The +console(init: ...)+ file's lines are entered before
+# the first prompt.
+foul consolePackage(extra: [String], packageName: String = "",
+                    overrides: [String] = []) -> Integer do
+  let selected = match Tey.Commands.selectedMember(packageName) do
+    Error(error) => return Tey.Commands.fail(error)
+    Ok(value) => value
+  end
+  let overridden = match Tey.Commands.withOverrides([selected], overrides) do
+    Ok(members) => members.first.or(selected)
+    Error(error) => return Tey.Commands.fail(error)
+  end
+  let member = match Tey.Commands.resolvedSettings(overridden.memberManifest) do
+    Ok(resolved) => Member { ...overridden, memberManifest: resolved }
+    Error(error) => return Tey.Commands.fail(error)
+  end
+  if Tey.Commands.buildStale?(member)
+    let status = Tey.Commands.buildProgramAt(member)
+    return status if status != 0
+  end
+  let init = member.memberManifest.consoleInit
+  if init != "" && !FS.File.file?(FS.Path.join(member.memberRoot, init))
+    return Tey.Commands.fail("console(init: \"${init}\") names no file in ${member.memberManifest.name}")
+  end
+  let initFlags = init == "" then [] else ["--init", init]
+
+  Tey.Commands.report(Tey.Commands.streamAt(
+    member.memberRoot, Tey.Toolchain.kex,
+    ["--beam-dir", Tey.Commands.outputDirectory,
+     ...Tey.Commands.sourceRootsAt(member.memberRoot), ...initFlags, ...extra]
+  ))
+end
+
 # +tey <name>+ for a +command(...)+ the manifest declares.
 #
 # A +.kex+ script runs on the selected toolchain with this package's source

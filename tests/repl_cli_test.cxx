@@ -2511,6 +2511,79 @@ int main() {
         });
     });
 
+    // `--beam-dir`: the BEAM REPL on a compiled program, as `tey console`
+    // starts it. Its modules come from their beams and interfaces, from a
+    // directory where none of their sources can be found.
+    describe("--beam-dir", []() {
+        namespace fs = std::filesystem;
+        const std::string kex = std::string(KEX_BINARY_PATH) + " --no-colors";
+        const auto root =
+            fs::temp_directory_path() / ("kex_repl_beam_dir_" + std::to_string(::getpid()));
+        fs::remove_all(root);
+        fs::create_directories(root / "src" / "shapes");
+        fs::create_directories(root / "elsewhere");
+        std::ofstream(root / "src" / "shapes" / "area.kex")
+            << "module Shapes.Area\n\n"
+               "record Square do\n  side : Integer\nend\n\n"
+               "type Shape = Circle(Integer) | Box(Square)\n\n"
+               "let of(shape: Shape) -> Integer do\n"
+               "  match shape do\n"
+               "    Circle(r) => 3 * r * r\n"
+               "    Box(square) => square.side * square.side\n"
+               "  end\n"
+               "end\n\n"
+               "foul stamped(n: Integer) -> Bool = DateTime.epochNanos > n\n";
+        std::ofstream(root / "src" / "main.kex")
+            << "using Shapes.Area\n\nmain do\n  IO.printLine(Shapes.Area.of(Box(Square { side: 2 "
+               "})))\nend\n";
+        const auto built = (root / "ebin").string();
+        runCommand(
+            "cd " + root.string() + " && " + kex + " -q -c -o " + built + " src/main.kex 2>&1");
+        const auto inElsewhere = "cd " + (root / "elsewhere").string() + " && ";
+
+        it("uses the program's records, variants and functions", [=]() {
+            auto out = runCommand(
+                inElsewhere + kex + " --beam-dir " + built +
+                " -e 'IO.printLine(Shapes.Area.of(Shapes.Area.Box(Shapes.Area.Square { side: 3 "
+                "})))'"
+                " -e 'IO.printLine(Shapes.Area.of(Shapes.Area.Circle(1)))' 2>&1; echo "
+                "\"status=$?\"");
+            assertTrue(
+                out.find("9\n3\nstatus=0") != std::string::npos,
+                "the compiled module was not usable: " + out);
+        });
+
+        it("runs what the program compiled in, opt-in modules included", [=]() {
+            auto out = runCommand(
+                inElsewhere + kex + " --beam-dir " + built +
+                " -e 'IO.printLine(Shapes.Area.stamped(0))' 2>&1; echo \"status=$?\"");
+            assertTrue(
+                out.find("true\nstatus=0") != std::string::npos,
+                "DateTime, which the program uses, was not there: " + out);
+        });
+
+        it("refuses a directory that is not there", [kex]() {
+            auto out =
+                runCommand(kex + " --beam-dir /no/such/ebin -e '1' 2>&1; echo \"status=$?\"");
+            assertTrue(
+                out.find("no such directory") != std::string::npos &&
+                    out.find("status=1") != std::string::npos,
+                "expected --beam-dir to refuse a missing directory: " + out);
+        });
+
+        it("refuses a file or the tree-walk REPL", [=]() {
+            for (const std::string other : {" src/main.kex", " -i"}) {
+                auto out = runCommand(
+                    "cd " + root.string() + " && " + kex + " --beam-dir " + built + other +
+                    " </dev/null 2>&1; echo \"status=$?\"");
+                assertTrue(
+                    out.find("--beam-dir starts the BEAM REPL") != std::string::npos &&
+                        out.find("status=1") != std::string::npos,
+                    "expected --beam-dir to be refused with" + other + ": " + out);
+            }
+        });
+    });
+
     // Compile-time expansion is what a file run gets before anything else
     // sees the program; the REPL skipped it, so `Kex.embed` reached run time
     // as "Undefined function: Kex.embed" (kexhq/kex#543). An input has no

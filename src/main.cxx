@@ -159,6 +159,11 @@ auto usageText(const char* progName) -> std::string {
          << "                    before the first prompt, as if typed, `/with` lines\n"
          << "                    included. A failing line ends the session with\n"
          << "                    status 1\n"
+         << "      --beam-dir <dir>\n"
+         << "                    Start the BEAM REPL on the compiled modules in\n"
+         << "                    <dir> (repeatable), as `tey build` writes them to\n"
+         << "                    ebin/: their code and their interfaces, so only\n"
+         << "                    each input is compiled\n"
          << "  -U, --using <M>   Enter `using M` first, in the REPL or for -e\n"
          << "                    (repeatable): `kex -U FS -e '...'`\n"
          << "  -E, --emit-core   Emit Core Erlang (.core) — does not invoke erlc\n"
@@ -389,6 +394,7 @@ enum Value {
     SourceStdin,
     NoInspect,
     Init,
+    BeamDir,
     BuildStdlib,
 };
 } // namespace Option
@@ -501,6 +507,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"emit-core", no_argument, nullptr, 'E'},
         {"eval", required_argument, nullptr, 'e'},
         {"init", required_argument, nullptr, Option::Init},
+        {"beam-dir", required_argument, nullptr, Option::BeamDir},
         {"using", required_argument, nullptr, 'U'},
         {"emit-ast", no_argument, nullptr, Option::EmitAst},
         {"ast-filename", required_argument, nullptr, Option::AstFilename},
@@ -729,6 +736,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case 'e': options.evalCode.emplace_back(optarg); break;
             case 'U': options.usingModules.emplace_back(optarg); break;
             case Option::Init: options.initFile = optarg; break;
+            case Option::BeamDir: options.beamDirs.push_back(optarg); break;
             case 'o':
                 options.outputDir = optarg;
                 options.outputDirExplicit = true;
@@ -1447,11 +1455,16 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if (!options.beamDirs.empty() && mode != Mode::BeamRepl) {
+        std::cerr << "error: --beam-dir starts the BEAM REPL; give no file and no -i\n";
+        return 1;
+    }
+
     // A REPL loads the prebuilt standard library as it starts, outside the
     // file path's handler below: a stale one is said as for a file.
     try {
         if (mode == Mode::BeamRepl) {
-            return runBeamRepl(skipPrelude, !options.noInspect);
+            return runBeamRepl(skipPrelude, !options.noInspect, options.beamDirs);
         }
         if (mode == Mode::Repl) {
             return runWalkerRepl(skipPrelude, !options.noInspect);

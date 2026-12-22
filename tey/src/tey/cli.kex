@@ -2,7 +2,7 @@ module Tey.Cli
 
 using OptionParser, only: [OptionConfig, ParsedOptions]
 using Tey.Docgen.Cli, only: [dispatch]
-using Tey.Commands, only: [add, build, generate, pluginCommand, buildSelected, clean, init, install, installPrograms, installWorkspace, list, lock, runCommand, runPackage, setupMergeDriver, test, testSelected, updateDependencies]
+using Tey.Commands, only: [add, build, consolePackage, generate, pluginCommand, buildSelected, clean, init, install, installPrograms, installWorkspace, list, lock, runCommand, runPackage, setupMergeDriver, test, testSelected, updateDependencies]
 using Tey.Manifest, only: [Command]
 using Tey.Programs, only: [InstallOptions]
 using Tey.SelfUpdate, only: [UpgradeOutcome]
@@ -87,6 +87,11 @@ foul parser -> OptionConfig do
                               options.flagEnabled?("interpret"),
                               options.value("package", ""),
                               options.list("define"))
+    end
+    .command("console", "[--package <name>]",
+             "build ebin/ if out of date and open the REPL on it") do |options|
+      Tey.Commands.consolePackage(options.arguments, options.value("package", ""),
+                                  options.list("define"))
     end
     .command("build", "[--package <name>] [--workspace]", "compile selected workspace packages and their targets") do |options|
       Tey.Commands.buildSelected(options.value("package", ""),
