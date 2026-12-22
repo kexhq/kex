@@ -1,0 +1,5 @@
+spec/error_compiled_file_digest.kex:4:32: [KEXEC-0060]: Error, this call reaches outside the program (through `Digest.fileSha256`), and compile-time code must be pure
+  |
+4 |   let %hash = Digest.fileSha256("notes.txt")
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.

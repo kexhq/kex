@@ -1,0 +1,9 @@
+# kex: check-only
+# Hashing a file reads it, so compile-time code may not (kexhq/kex#1387).
+compiled do
+  let %hash = Digest.fileSha256("notes.txt")
+end
+
+main do
+  IO.printLine(%hash)
+end

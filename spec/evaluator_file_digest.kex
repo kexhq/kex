@@ -1,0 +1,12 @@
+# `Digest.fileSha256` reads a file, so the Evaluator's sandbox refuses it as it
+# does any read; `Digest.sha256` only computes (kexhq/kex#1387).
+
+using Evaluator
+
+main do
+  match Evaluator.run("main do Digest.fileSha256(\"/etc/hosts\") end") do
+    Ok(_)      => IO.printLine("read a file")
+    Error(why) => IO.printLine(why)
+  end
+  IO.printLine(Evaluator.run("main do Digest.sha256(\"abc\") end").ok?)
+end
