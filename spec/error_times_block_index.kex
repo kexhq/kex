@@ -1,0 +1,7 @@
+# The index `times` hands its block is an Integer (kexhq/kex#1450).
+let size(text: String) -> Integer = text.count
+
+main do
+  3.times { |i| IO.printLine(size(i)) }
+  3.times { |i| IO.printLine(i / 2 + i % 2) }
+end
