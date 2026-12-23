@@ -1,0 +1,10 @@
+# A private function named as an untyped top-level binding of the program that
+# imports this module: spec/untyped_binding_outside_file_module.kex
+# (kexhq/kex#1438).
+module Screened.Pair
+
+let entry(n: Integer) -> Integer = shared(n)
+
+private do
+  let shared(n: Integer) -> Integer = n * 2
+end

@@ -7810,6 +7810,12 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
         previousModulePath.empty() || mod.name.rfind(previousModulePath + ".", 0) == 0
             ? mod.name
             : previousModulePath + "." + mod.name;
+    // A file module is a unit of its own. What the program importing it binds
+    // at its top level (`let shared = [1, 2]`, without a type) is not in its
+    // scope: seen there, it took the place of the module's private `shared`
+    // (kexhq/kex#1438).
+    const bool ownUnit = mod.fileModule && !previousInFileModule;
+    auto importerScopes = ownUnit ? std::exchange(m_scopeStack, {}) : std::vector<TypeEnv>{};
     pushScope();
     // A function or constant of the module, declared below one that reads it,
     // is checked first, as at the top level: checked in source order, its
@@ -7937,6 +7943,9 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
             item);
     }
     popScope();
+    if (ownUnit) {
+        m_scopeStack = std::move(importerScopes);
+    }
     m_currentModulePath = std::move(previousModulePath);
     m_inFileModule = previousInFileModule;
 }
