@@ -119,6 +119,7 @@ auto TypeChecker::check(
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
     m_pendingOperatorCaptures.clear();
+    m_blockFailures.clear();
     m_letterPlaceholders.clear();
     m_pendingLetters.clear();
     m_calledModules.clear();
@@ -12286,6 +12287,11 @@ auto TypeChecker::blockFailingResult(
     if (tries.empty() || block.rescue || block.collection || block.body.empty() ||
         !block.body.back()) {
         return type;
+    }
+    auto& failures = m_blockFailures[&block];
+    failures.clear();
+    for (const auto& [at, _] : tries) {
+        failures.push_back(at);
     }
     if (block.returnAnnotation) {
         refuseUnheldTries({}, type, tries);

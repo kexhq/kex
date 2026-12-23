@@ -197,8 +197,8 @@ describe("Doc-comment extraction") do
         items.each do |item|
           match item do
             ConstantDef(Kex.AST.ConstantInfo { doc }) => do
-              assert(doc.try.contains?("First paragraph."))
-              assert(doc.try.contains?("Second paragraph."))
+              assert(doc.or("").contains?("First paragraph."))
+              assert(doc.or("").contains?("Second paragraph."))
             end
             _ => assert(false, "expected ConstantDef")
           end

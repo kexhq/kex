@@ -26,16 +26,14 @@ serving Registry do
   slot socketCount -> Integer = @sockets.length
 
   foul async slot pingAll do
-    @sockets.each { |socket| socket.send(TextMessage("ping")).try }
+    @sockets.each { |socket| socket.send(TextMessage("ping")) }
   end
 end
 
 foul socketRoute(registry: Server<Registry>, request: Request<Binary>, context: Context) -> Response<Binary> = WebSocket.upgrade(request) do |handshake|
   let handler : Connection -> Void = { |socket|
     registry.join(socket)
-    match socket.receiveMessage.try do
-      _ => Void
-    end
+    let _ = socket.receiveMessage
   }
   Accept(handler, Headers.empty, None)
 end

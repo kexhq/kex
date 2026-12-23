@@ -1,0 +1,20 @@
+spec/error_try_in_discarded_block.kex:12:26: [KEXET-0599]: Error, `.try` can fail, and the result of this block is thrown away, so the failure would be lost: handle it in the block with `trying`, a `rescue` or a `match`, or use a function that keeps what its block returns, such as `map` or `reduce`
+   |
+12 |     total += parse(s).try
+   |              ^^^^^^^^^^^^
+spec/error_try_in_discarded_block.kex:23:47: [KEXET-0599]: Error, `.try` can fail, and the result of this block is thrown away, so the failure would be lost: handle it in the block with `trying`, a `rescue` or a `match`, or use a function that keeps what its block returns, such as `map` or `reduce`
+   |
+23 |   3.times { |n| IO.printLine(parse("${n}").try) }
+   |                              ^^^^^^^^^^^^^^^^^
+spec/error_try_in_discarded_block.kex:24:51: [KEXET-0599]: Error, `.try` can fail, and the result of this block is thrown away, so the failure would be lost: handle it in the block with `trying`, a `rescue` or a `match`, or use a function that keeps what its block returns, such as `map` or `reduce`
+   |
+24 |   (1..3).each { |n| IO.printLine(parse("${n}").try) }
+   |                                  ^^^^^^^^^^^^^^^^^
+spec/error_try_in_discarded_block.kex:25:55: [KEXET-0599]: Error, `.try` can fail, and the result of this block is thrown away, so the failure would be lost: handle it in the block with `trying`, a `rescue` or a `match`, or use a function that keeps what its block returns, such as `map` or `reduce`
+   |
+25 |   { "a": "1" }.each { |_, v| IO.printLine(parse(v).try) }
+   |                                           ^^^^^^^^^^^^
+spec/error_try_in_discarded_block.kex:26:45: [KEXET-0599]: Error, `.try` can fail, and the result of this block is thrown away, so the failure would be lost: handle it in the block with `trying`, a `rescue` or a `match`, or use a function that keeps what its block returns, such as `map` or `reduce`
+   |
+26 |   twice { |n| IO.printLine(parse("${n}").try) }
+   |                            ^^^^^^^^^^^^^^^^^
