@@ -1178,6 +1178,7 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
     expect(
         TokenType::End, def->isServing ? diag::Code::ExpectedEndToCloseServing
                                        : diag::Code::ExpectedEndToCloseMake);
+    ast::markReceiverPatterns(into);
 }
 
 // ===== Functions =====

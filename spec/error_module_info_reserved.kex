@@ -1,0 +1,20 @@
+# kex: check-only
+# Every BEAM module has `module_info/0` and `module_info/1` already
+# (kexhq/kex#1380): declaring one crashed erlc. With more parameters it is free.
+let module_info(x: Integer) -> Integer = x
+
+record Box do
+  n : Integer
+end
+
+make Box do
+  let module_info = @n
+end
+
+module Tools do
+  let module_info(a: Integer, b: Integer) -> Integer = a + b
+end
+
+main do
+  IO.printLine(module_info(3))
+end

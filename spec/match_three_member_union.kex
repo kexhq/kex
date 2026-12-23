@@ -1,0 +1,23 @@
+# A match with a type arm for each member of a union of three or more covers
+# it: `A | B | C` is one union, not `A | B` beside `C` (kexhq/kex#1404).
+let three(n: Integer | Float | String) -> String do
+  match n do
+    i : Integer => "int"
+    f : Float => "float"
+    s : String => "str"
+  end
+end
+
+let four(n: Integer | (Bool | String) | Char) -> String do
+  match n do
+    i : Integer => "int"
+    b : Bool => "bool"
+    s : String => "str"
+    c : Char => "char"
+  end
+end
+
+main do
+  IO.printLine([three(1), three(1.5), three("x")])
+  IO.printLine([four(1), four(true), four("x"), four('c')])
+end

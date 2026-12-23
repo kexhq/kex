@@ -214,4 +214,14 @@ describe("metamorphic") do
     assert(!typeCrash?(failed("Error: assertion failed")))
     assert(typeCrash?(failed("Internal error: {badfun,2}")))
   end
+
+  it("takes no crash from the input: a token a parse error names, the source it quotes") do
+    let failed = { |text| Ok(RunResult { exitCode: 1, stdout: "", stderr: text }) }
+    let named = "a.kex:6:29: [KEXEP-0005]: Error, expected ')', got LowerIdent [unimplemented]"
+    let quoted = "a.kex:4:3: [KEXEL-0002]: Error, x\n  |\n4 | # unimplemented expr node, Internal error\n  |   ^"
+    assert(!compilerCrash?(failed(named)))
+    assert(!compilerCrash?(failed(quoted)))
+    assert(compilerCrash?(failed("IR lower: unimplemented expr node LetExpr")))
+    assert(compilerCrash?(failed("Internal error: boom")))
+  end
 end
