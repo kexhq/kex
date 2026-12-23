@@ -173,6 +173,44 @@ main do
 end
 ```
 
+## Matching the receiver, matching an argument
+
+The receiver is the one parameter a function in a `make` does not write.
+`@` is how a clause matches it. Every pattern without `@` is an argument's.
+
+```kex
+type Order = Placed | Paid(Integer)
+
+make Order do
+  # One argument, a String. `ship(Paid(_), id)` would not compile: `Paid(_)`
+  # would be that argument, and it is no String.
+  ship :> String -> String
+  let ship(@Paid(_), id) = "sent as ${id}"
+  let ship(@_, _)        = "not paid yet"
+end
+
+record User do
+  name : String
+end
+
+make User do
+  # The receiver's name.
+  let greeting(@{ name }) = "Hi, ${name}!"
+
+  # `This -> This -> String`: the pattern is the other User's.
+  greet :> This -> String
+  let greet({ name }) = "${@name} greets ${name}"
+end
+
+main do
+  let ada = User { name: "Ada" }
+  IO.printLine(ada.greeting)
+  IO.printLine(ada.greet(User { name: "Bob" }))
+  IO.printLine(Paid(5).ship("A1"))
+  IO.printLine(Placed.ship("A1"))
+end
+```
+
 ## `this`, `This`, `New` and `new`
 
 Four names exist only where there is a receiver: inside a `make`, a `trait`
@@ -266,12 +304,11 @@ end
   receiver with `x` replaced and every other field kept. Do not restate the
   type with all its fields, and never assign to `@x`. Outside its own `make`,
   copy a record with a spread: `Vector { ...other, x: 1.0 }`.
-- **Matching the receiver.** In a clause head `@Pattern` stands for the
-  receiver: `let size(@Leaf) = 0`, `let size(@Node(left, _, right)) = ...`.
-  Further parameters follow it: `let insert(@Leaf, value) = ...`. `@_` takes any
-  receiver. A pattern without `@`
-  always matches an argument: under `same? :> This -> Bool`,
-  `let same?({ x, y })` takes apart the other value, not the receiver.
+- **Matching the receiver** takes `@`, always: `let size(@Leaf) = 0`,
+  `let greet(@{ name }) = ...`, a range in parentheses, `let low(@(a.._)) = a`.
+  A pattern without `@` matches an argument, whatever its shape. Arguments
+  follow the receiver: `let insert(@Leaf, value) = ...`. `@_` takes any
+  receiver.
 - **Traits.** `trait Name do` lists required functions as declarations and
   may define defaults with `let`. A default carries its types in the `let`
   itself and has no declaration above it: a declaration in a trait always

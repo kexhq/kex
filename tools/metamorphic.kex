@@ -1257,7 +1257,8 @@ let tokenMutations -> [TokenMutation] = [
   TokenMutation { name: "swap a binary operator", rewrite: ~swappedOperator },
   TokenMutation { name: "number as 0", rewrite: ~numberAsZero },
   TokenMutation { name: "insert .try", rewrite: ~insertedTry },
-  TokenMutation { name: ". as ?.", rewrite: ~safeNavigation }
+  TokenMutation { name: ". as ?.", rewrite: ~safeNavigation },
+  TokenMutation { name: "drop a receiver's @", rewrite: ~bareReceiver }
 ]
 
 let binaryOperators -> [String] = [
@@ -1310,6 +1311,13 @@ end
 # `a.b` as `a?.b`.
 let safeNavigation(tokens: [SyntaxToken], index: Integer) -> String? do
   textAt(tokens, index) == "." then Just("?.") else None
+end
+
+# `let ship(@Paid(_), id)` as `let ship(Paid(_), id)`: the pattern is an
+# argument's then, which its declaration has no place for (kexhq/kex#1362).
+let bareReceiver(tokens: [SyntaxToken], index: Integer) -> String? do
+  let opens = textAt(tokens, index) == "@" && textAt(tokens, index - 1) == "("
+  opens && ["let", "foul"].contains?(textAt(tokens, index - 3)) then Just("") else None
 end
 
 tokensIn : SyntaxElement -> [SyntaxToken]

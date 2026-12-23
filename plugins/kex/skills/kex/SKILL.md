@@ -400,8 +400,8 @@ topic: `control.md`, `make.md` and so on.
 
 - `kex --skill functions` covers the forms of a function, clauses,
   declarations, defaults, lambdas and `~`.
-- `kex --skill make` covers functions that take `this`, `@field`, `New`,
-  traits and operators.
+- `kex --skill make` covers functions that take `this`, `@field`, matching
+  the receiver with `@`, `New`, traits and operators.
 - `kex --skill control` covers conditions, `match`, patterns and loops.
 - `kex --skill errors` covers results, optionals, `.try` and `rescue`.
 - `kex --skill modules` covers modules, `using`, `private` and programs
