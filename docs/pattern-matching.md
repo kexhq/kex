@@ -137,6 +137,15 @@ make Page do
 end
 ```
 
+A range takes parentheses, since `@x` alone is the field `x` of `this`:
+
+```kex
+make Range do
+  let begins(@(x.._)) = x
+  let ends(@(_..y))   = y
+end
+```
+
 ## Guards
 
 Trailing `if` in match clauses:
