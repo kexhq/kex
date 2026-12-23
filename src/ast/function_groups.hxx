@@ -31,7 +31,7 @@ auto separableOverloadSignatures(const std::map<std::string, std::vector<std::st
     -> bool;
 
 // Whether a make-block method's first parameter is its receiver, matched by an
-// `@` pattern (`@[x | _]`, `@{ name }`, `@x.._`). The receiver is otherwise the
+// `@` pattern (`@[x | _]`, `@{ name }`, `@(x.._)`). The receiver is otherwise the
 // implicit `this`: a pattern without `@` matches an argument, whatever its shape.
 auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 

@@ -1408,6 +1408,7 @@ end
 ```
 
 A clause that matches both writes the receiver first: `let ship(@Paid(_), id)`.
+A range is written in parentheses: `let begins(@(x.._))`.
 
 ### Bounded Make
 

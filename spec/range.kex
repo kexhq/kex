@@ -1,6 +1,6 @@
 make Range do
-  let rangeStart(@x.._) = x
-  let rangeEnd(@_..y) = y
+  let rangeStart(@(x.._)) = x
+  let rangeEnd(@(_..y)) = y
 end
 
 main do

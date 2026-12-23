@@ -27,8 +27,8 @@ make Point do
 end
 
 make Range do
-  let begins(@x.._) = x
-  let ends(@_..y) = y
+  let begins(@(x.._)) = x
+  let ends(@(_..y)) = y
 end
 
 make List do
