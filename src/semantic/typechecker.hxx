@@ -269,6 +269,11 @@ public:
     }
     // Type patterns of a list, map or tuple that take every member of their
     // subject's union with that form: tested at run time by the form alone.
+    // The patterns that name a constant (`LIMIT =>`): each matches the values
+    // equal to it.
+    auto constantPatterns() const -> const std::unordered_set<const ast::Pattern*>& {
+        return m_constantPatterns;
+    }
     auto formOnlyTypePatterns() const -> const std::unordered_set<const ast::Pattern*>& {
         return m_formOnlyTypePatterns;
     }
@@ -1876,6 +1881,12 @@ private:
     std::unordered_set<const ast::Pattern*> m_stringPatterns;
     // Type patterns whose run-time test is the form alone (unionMembersTaken).
     std::unordered_set<const ast::Pattern*> m_formOnlyTypePatterns;
+    std::unordered_set<const ast::Pattern*> m_constantPatterns;
+    // Whether `pattern` names a constant in reach, and no constructor or type.
+    auto namesConstant(const ast::ConstructorPattern& pattern) -> bool;
+    // Whether `pattern` is one of m_constantPatterns or holds one: what it
+    // takes is known only at run time, so it covers nothing, like a guard.
+    auto comparesConstant(const ast::Pattern& pattern) const -> bool;
     // Make-block methods that carry a `:>` declaration. That declaration is
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.

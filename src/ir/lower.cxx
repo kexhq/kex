@@ -41,6 +41,9 @@ auto ownedSmall(const FunDef& f) -> bool {
         if (c.guard && *c.guard) {
             size += nodeCount(**c.guard);
         }
+        if (c.test && *c.test) {
+            size += nodeCount(**c.test);
+        }
     }
     return !f.clauses.empty() && size <= kMaxOwnClausesSize;
 }
@@ -52,6 +55,9 @@ auto cloneClause(const FunClause& c) -> FunClause {
     }
     if (c.guard && *c.guard) {
         out.guard = cloneExpr(**c.guard);
+    }
+    if (c.test && *c.test) {
+        out.test = cloneExpr(**c.test);
     }
     out.body = c.body ? cloneExpr(*c.body) : nullptr;
     out.routes = c.routes;
@@ -1591,7 +1597,7 @@ auto lowerProgram(
                     continue;
                 }
                 for (const auto& clause : fn.clauses) {
-                    if (clause.guard) {
+                    if (clause.guard || clause.test) {
                         continue;
                     }
                     if (std::all_of(
@@ -1876,12 +1882,13 @@ auto lowerProgram(
                             continue;
                         }
                         const auto total = [](const FunClause& clause) {
-                            return !clause.guard && std::all_of(
-                                                        clause.params.begin(), clause.params.end(),
-                                                        [](const PatternPtr& p) {
-                                                            return p->kind == PatKind::Var ||
-                                                                   p->kind == PatKind::Wild;
-                                                        });
+                            return !clause.guard && !clause.test &&
+                                   std::all_of(
+                                       clause.params.begin(), clause.params.end(),
+                                       [](const PatternPtr& p) {
+                                           return p->kind == PatKind::Var ||
+                                                  p->kind == PatKind::Wild;
+                                       });
                         };
                         if (std::any_of(function.clauses.begin(), function.clauses.end(), total)) {
                             continue;
@@ -2160,6 +2167,9 @@ auto dropUncalledExternalAccessors(std::vector<Module>& modules) -> void {
             for (const auto& clause : fn.clauses) {
                 if (clause.guard) {
                     visit(*clause.guard);
+                }
+                if (clause.test) {
+                    visit(*clause.test);
                 }
                 visit(clause.body);
             }
@@ -2717,10 +2727,16 @@ auto lowerModules(
                 if (clause.guard) {
                     rewriteModuleCalls(*clause.guard, targets, defined, fallback, local);
                 }
+                if (clause.test) {
+                    rewriteModuleCalls(*clause.test, targets, defined, fallback, local);
+                }
                 rewriteModuleCalls(clause.body, targets, defined, fallback, local);
                 if (moduleIndex > 0) {
                     if (clause.guard) {
                         rewriteModuleCalls(*clause.guard, globalTargets, defined, fallback);
+                    }
+                    if (clause.test) {
+                        rewriteModuleCalls(*clause.test, globalTargets, defined, fallback);
                     }
                     rewriteModuleCalls(clause.body, globalTargets, defined, fallback);
                 }

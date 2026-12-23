@@ -150,7 +150,9 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
                 static_assert(std::is_same_v<T, Receive>);
                 std::vector<TermPtr> arms;
                 for (const auto& c : n.clauses) {
-                    arms.push_back(Term::tuple({encodePattern(c.pattern), encodeExpr(c.body)}));
+                    arms.push_back(
+                        Term::tuple(
+                            {encodePattern(c.pattern), encodeExpr(c.body), optionalExpr(c.guard)}));
                 }
                 return Term::tuple(
                     {Term::atom("receive"), Term::list(std::move(arms)),
@@ -166,8 +168,8 @@ auto encodeFunction(const FunDef& f) -> TermPtr {
     for (const auto& c : f.clauses) {
         cs.push_back(
             Term::tuple(
-                {patterns(c.params), optionalExpr(c.guard), encodeExpr(c.body),
-                 strings(c.routes)}));
+                {patterns(c.params), optionalExpr(c.guard), encodeExpr(c.body), strings(c.routes),
+                 optionalExpr(c.test)}));
     }
     return Term::tuple(
         {str(f.name), integer(f.arity), Term::list(std::move(cs)), boolean(f.exported),
@@ -335,7 +337,10 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
         Receive r;
         for (const auto& arm : at(f, 1)->asList()) {
             const auto& a = arm->asTuple();
-            r.clauses.push_back(ReceiveClause{decodePattern(at(a, 0)), decodeExpr(at(a, 1))});
+            r.clauses.push_back(
+                ReceiveClause{
+                    decodePattern(at(a, 0)), decodeExpr(at(a, 1)),
+                    a.size() > 2 ? decodeOptional(at(a, 2)) : std::nullopt});
         }
         if (!isAbsent(at(f, 2))) {
             r.senderVar = text(at(f, 2));
@@ -361,6 +366,10 @@ auto decodeFunction(const TermPtr& t) -> FunDef {
         clause.guard = decodeOptional(at(cf, 1));
         clause.body = decodeExpr(at(cf, 2));
         clause.routes = decodeStrings(at(cf, 3));
+        // (A table written before a clause had a test has four parts.)
+        if (cf.size() > 4) {
+            clause.test = decodeOptional(at(cf, 4));
+        }
         fn.clauses.push_back(std::move(clause));
     }
     fn.exported = flag(at(f, 3));

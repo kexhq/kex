@@ -364,11 +364,12 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         }
         auto val = lower(le->value);
         auto pat = lowerPattern(le->pattern);
+        auto test = withTypeGuards(nullptr);
         auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
         // A mismatch is reported at this `let`, as the walker does, not where
         // lowering the rest left the location.
         currentLoc = &e->location;
-        return makeMatch1(std::move(val), std::move(pat), std::move(rest));
+        return makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test));
     }
     // var PATTERN = value  (fresh mutable bindings)
     if (auto* ve = std::get_if<ast::VarExpr>(&e->kind)) {
@@ -423,6 +424,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             subst[name] = renamed;
         }
         auto pat = lowerPattern(ve->pattern);
+        auto test = withTypeGuards(nullptr);
         if (ve->pattern) {
             std::vector<std::string> names;
             patternBoundNames(ve->pattern, names);
@@ -432,7 +434,8 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         }
         auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
         currentLoc = &e->location;
-        return wrapLets(hoisted, makeMatch1(std::move(val), std::move(pat), std::move(rest)));
+        return wrapLets(
+            hoisted, makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test)));
     }
     // name = value  (reassignment → fresh SSA name, value sees the OLD one)
     if (auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {

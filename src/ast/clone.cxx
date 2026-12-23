@@ -97,7 +97,9 @@ auto clone(const PatternPtr& pattern) -> PatternPtr {
             if constexpr (std::is_same_v<T, ThisPattern>) {
                 out->kind = ThisPattern{clone(node.inner)};
             } else if constexpr (std::is_same_v<T, ConstructorPattern>) {
-                out->kind = ConstructorPattern{node.name, cloneVec(node.args)};
+                out->kind = ConstructorPattern{
+                    node.name, cloneVec(node.args), node.module, clone(node.value),
+                    node.isExpanded};
             } else if constexpr (std::is_same_v<T, RecordPattern>) {
                 RecordPattern copy;
                 copy.typeName = node.typeName;

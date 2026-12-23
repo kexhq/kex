@@ -1511,6 +1511,9 @@ private:
             if (c.pattern) {
                 bindPatternNames(*c.pattern, bound);
             }
+            if (c.guard) {
+                simplify(*c.guard);
+            }
             simplify(c.body);
             unbindAll(bound);
         }

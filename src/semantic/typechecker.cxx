@@ -107,6 +107,7 @@ auto TypeChecker::check(
     m_typeReferences.clear();
     m_stringPatterns.clear();
     m_formOnlyTypePatterns.clear();
+    m_constantPatterns.clear();
     m_successWrappers.clear();
     m_justArguments.clear();
     m_calledTypeValues.clear();
@@ -5193,6 +5194,9 @@ auto TypeChecker::uncoveredConstructors(
             continue;
         }
         std::string ctorName;
+        if (!arm.strict && m_constantPatterns.contains(pat)) {
+            continue; // compared like a literal
+        }
         if (auto* ctor = std::get_if<ast::ConstructorPattern>(&pat->kind)) {
             ctorName = ctor->name;
         } else if (arm.strict) {
@@ -5254,7 +5258,7 @@ auto TypeChecker::checkMatchExhaustiveness(
         const bool guarded = clause.guard && *clause.guard;
         for (const auto& pat : clause.patterns) {
             if (pat) {
-                arms.push_back({pat.get(), guarded});
+                arms.push_back({pat.get(), guarded || comparesConstant(*pat)});
             }
         }
     }
@@ -5380,6 +5384,8 @@ auto TypeChecker::checkClauseCoverage() -> void {
             CoverageRow row{{}, false};
             for (const auto& param : clause.params) {
                 row.patterns.push_back(param.pattern ? param.pattern->get() : nullptr);
+                row.guarded = row.guarded || (param.pattern && *param.pattern &&
+                                              comparesConstant(**param.pattern));
             }
             arms.push_back(std::move(row));
         }
@@ -5458,6 +5464,9 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
         }
         for (const auto& pattern : clause.patterns) {
             if (!pattern) {
+                continue;
+            }
+            if (comparesConstant(*pattern)) {
                 continue;
             }
             std::string constructor;
@@ -5747,7 +5756,7 @@ auto TypeChecker::checkPatternMatrix(
         const bool guarded = clause.guard && *clause.guard;
         for (const auto& pattern : clause.patterns) {
             if (pattern) {
-                arms.push_back({{pattern.get()}, guarded});
+                arms.push_back({{pattern.get()}, guarded || comparesConstant(*pattern)});
             }
         }
     }
@@ -6151,7 +6160,8 @@ auto TypeChecker::uncoveredCases(
     }
     std::erase_if(rows, [&](const auto& row) { return row.size() != subjects.size(); });
     if (rows.empty()) {
-        return {};
+        // Arms that only compare with constants: any value may be left.
+        return arms.empty() ? std::vector<std::string>{} : std::vector<std::string>{"_"};
     }
 
     const exhaustiveness::Siblings siblings = [&](const std::string& constructor)
@@ -7179,6 +7189,58 @@ auto TypeChecker::constructorThroughType(const std::string& typePath, const std:
     return dot == std::string::npos ? name : typePath.substr(0, dot) + "." + name;
 }
 
+auto TypeChecker::namesConstant(const ast::ConstructorPattern& pattern) -> bool {
+    if (!pattern.args.empty() || !pattern.value) {
+        return false;
+    }
+    if (pattern.isExpanded) {
+        return true;
+    }
+    if (!pattern.module.empty()) {
+        const auto module = resolveModulePath(pattern.module, pattern.name);
+        const auto key = kex::mangle::qualify(module, pattern.name);
+        if (m_constructorResult.contains(key)) {
+            return false;
+        }
+        const auto reads = [](const Signature& signature) { return signature.params.empty(); };
+        if (const auto own = m_userSignatures.find(key); own != m_userSignatures.end()) {
+            return std::any_of(own->second.begin(), own->second.end(), reads);
+        }
+        if (!m_importedInterfaces) {
+            return false;
+        }
+        const auto imported = m_importedInterfaces->modules.find(module);
+        if (imported == m_importedInterfaces->modules.end()) {
+            return false;
+        }
+        const auto exports = imported->second.exports.find(pattern.name);
+        return exports != imported->second.exports.end() &&
+               std::any_of(
+                   exports->second.begin(), exports->second.end(),
+                   [&](const ImportedFunction& function) {
+                       return !function.isConstructor && reads(function.signature);
+                   });
+    }
+    if (constructorArityInScope(pattern.name) || m_constructorArity.contains(pattern.name) ||
+        namesKnownType(pattern.name) || builtinType(pattern.name)) {
+        return false;
+    }
+    // A `let LIMIT = 8` of the function it is in, or a module's or the file's.
+    if (constantType(pattern.name)) {
+        return true;
+    }
+    const auto bound = lookupVar(pattern.name);
+    return bound && !std::holds_alternative<UnknownType>(resolve(bound)->kind);
+}
+
+auto TypeChecker::comparesConstant(const ast::Pattern& pattern) const -> bool {
+    bool found = false;
+    ast::forEachSubPattern(pattern, [&](const ast::Pattern& nested) {
+        found = found || m_constantPatterns.contains(&nested);
+    });
+    return found;
+}
+
 auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected)
     -> void {
     std::string ctorName;
@@ -7421,6 +7483,18 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
         return;
     }
     expected = expected ? resolve(expected) : nullptr;
+    if (const auto* name = std::get_if<ast::ConstructorPattern>(&pat.kind);
+        name && namesConstant(*name)) {
+        m_constantPatterns.insert(&pat);
+        const auto constant = resolve(inferExpr(*name->value));
+        if (expected && !mayEqual(expected, constant)) {
+            error(
+                diag::Code::LiteralPatternNeverMatches, pat.location,
+                {{"literal", (name->module.empty() ? "" : name->module + ".") + name->name},
+                 {"type", typeToString(expected)}});
+        }
+        return;
+    }
     checkPatternConstructorOwner(pat, expected);
     std::visit(
         [this, &expected, &pat](const auto& node) {

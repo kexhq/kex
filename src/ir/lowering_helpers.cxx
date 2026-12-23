@@ -447,12 +447,18 @@ auto Lowering::makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr
 // explicitly. Without a catch-all the emitted `case` has no fallback, and
 // Core Erlang's compiler crashes on the implicit failure with an internal
 // error in beam_core_to_ssa rather than producing a runnable module.
-auto Lowering::makeMatch1(ExprPtr subject, PatternPtr pattern, ExprPtr body) -> ExprPtr {
+auto Lowering::makeMatch1(
+    ExprPtr subject, PatternPtr pattern, ExprPtr body, std::optional<ExprPtr> test) -> ExprPtr {
     Match m;
     m.subjects.push_back(std::move(subject));
     MatchClause mc;
     mc.patterns.push_back(std::move(pattern));
     mc.body = std::move(body);
+    if (test) {
+        mc.guard = std::move(test);
+        m.guards = GuardExpansion::Source;
+        m.unmatchedAt = faultPrefix();
+    }
     m.clauses.push_back(std::move(mc));
     // The value that did not match is part of the fault: what it was is
     // what the reader needs (`let Ok(store) = started(...)` handed an

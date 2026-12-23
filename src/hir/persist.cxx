@@ -189,6 +189,13 @@ auto nodeOrder(const ast::Program& program) -> std::vector<const ast::Expr*> {
         });
     };
     ast::forEachBodyExpr(program, [&](const ast::Expr& expr) { visit(visit, expr); });
+    // What a pattern that may name a constant reads, after every other.
+    for (const auto* pattern : patternsOf(program, order)) {
+        if (const auto* named = std::get_if<ast::ConstructorPattern>(&pattern->kind);
+            named && named->value) {
+            visit(visit, *named->value);
+        }
+    }
     return order;
 }
 
@@ -292,6 +299,13 @@ auto save(
             formOnly.push_back(Term::integer(static_cast<int64_t>(i)));
         }
     }
+    // The patterns that name a constant, by their positions.
+    std::vector<TermPtr> constants;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (program.matchesConstant(*patterns[i])) {
+            constants.push_back(Term::integer(static_cast<int64_t>(i)));
+        }
+    }
     // The types of the named parameters and of the names patterns bind, by
     // their positions.
     const auto params = paramsOf(ast);
@@ -324,6 +338,7 @@ auto save(
             Term::list(std::move(wrappers)),
             Term::list(std::move(typeSelectors)),
             Term::list(std::move(formOnly)),
+            Term::list(std::move(constants)),
             Term::list(std::move(parameterTypes)),
             Term::list(std::move(boundTypes)),
         }));
@@ -335,7 +350,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 13 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != 14 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
@@ -456,6 +471,15 @@ auto load(
                 return nullptr;
             }
             answers->formOnlyTypePatterns.insert(patterns[index]);
+        }
+        sax.endList();
+        const auto constants = sax.beginList();
+        for (size_t i = 0; i < constants; ++i) {
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= patterns.size()) {
+                return nullptr;
+            }
+            answers->constantPatterns.insert(patterns[index]);
         }
         sax.endList();
         const auto params = paramsOf(ast);

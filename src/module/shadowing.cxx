@@ -307,6 +307,7 @@ private:
                 if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
                     dotted(kind.module, false);
                     dotted(kind.name, true);
+                    expr(kind.value);
                     for (auto& arg : kind.args) {
                         pattern(arg);
                     }

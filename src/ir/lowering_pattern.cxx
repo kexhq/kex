@@ -144,7 +144,10 @@ auto Lowering::wrapRecordPattern(
             body = wrapRecordPattern(sub, *nested, std::move(body));
             body = makeLet(sub, std::move(value), std::move(body));
         } else {
-            body = makeMatch1(std::move(value), lowerPattern(*it->pattern), std::move(body));
+            auto pattern = lowerPattern(*it->pattern);
+            auto test = withTypeGuards(nullptr);
+            body =
+                makeMatch1(std::move(value), std::move(pattern), std::move(body), std::move(test));
         }
     }
     return body;
@@ -357,7 +360,10 @@ auto Lowering::wrapAnonymousRecordPattern(
             body = std::make_unique<Expr>();
             body->node = std::move(m);
         } else {
-            body = makeMatch1(std::move(value), lowerPattern(*it->pattern), std::move(body));
+            auto pattern = lowerPattern(*it->pattern);
+            auto test = withTypeGuards(nullptr);
+            body =
+                makeMatch1(std::move(value), std::move(pattern), std::move(body), std::move(test));
         }
     }
     return body;
@@ -415,7 +421,8 @@ auto Lowering::topLevelPatternBinding(const ast::LetExpr& le, const std::string&
     }
     auto val = lower(le.value);
     auto pat = lowerPattern(le.pattern);
-    return makeMatch1(std::move(val), std::move(pat), var(name));
+    auto test = withTypeGuards(nullptr);
+    return makeMatch1(std::move(val), std::move(pat), var(name), std::move(test));
 }
 
 // Combines them with whatever guard the clause already had. Always call
@@ -537,6 +544,23 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                     default: throw LowerError(diag::Code::UnsupportedLiteralPattern);
                 }
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
+                if (pn.value && (pn.isExpanded || hir->matchesConstant(*p))) {
+                    // Bound and compared as `==` compares: the test goes where
+                    // a type pattern's does. A receive's guard can only
+                    // compare, so it reads the constant before it waits.
+                    const auto name = fresh("Matched");
+                    out->kind = PatKind::Var;
+                    out->name = name;
+                    if (receiveConstants) {
+                        const auto constant = fresh("Constant");
+                        receiveConstants->push_back({constant, lower(pn.value)});
+                        receiveTests.push_back(intrin(Op::Eq, two(var(name), var(constant))));
+                    } else {
+                        pendingTypeGuards.push_back(callE(
+                            "kex_intrinsic_number", "eq", 2, two(var(name), lower(pn.value))));
+                    }
+                    return out;
+                }
                 out->kind = PatKind::Construct;
                 out->tag = pn.name;
                 for (const auto& a : pn.args) {

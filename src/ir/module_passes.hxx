@@ -74,6 +74,17 @@ struct TailReturnsPass : pass::PassInfoMixin<TailReturnsPass> {
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
+// A function's clauses that compare a parameter with a constant, as a match in
+// its body: first, so that no other pass meets such a test
+// (passes/clause_tests.hxx).
+struct ClauseTestsPass : pass::PassInfoMixin<ClauseTestsPass> {
+    static constexpr std::string_view kName = "clause-tests";
+    static constexpr std::string_view kDescription =
+        "choose between clauses that compare a parameter with a constant in the body";
+    static constexpr bool kRequired = true;
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
 // `when` guards out of BEAM guard position, before any pass reads the control
 // flow they become.
 struct GuardsPass : pass::PassInfoMixin<GuardsPass> {
@@ -113,8 +124,8 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 inline constexpr std::string_view kDefaultModulePipeline =
-    "simplify,specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
-    "points,hoist-arith-checks,"
+    "clause-tests,simplify,specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,"
+    "guards,upgrade-points,hoist-arith-checks,"
     "verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.

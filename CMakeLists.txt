@@ -231,6 +231,7 @@ add_library(kex_lib
     src/pass/options.cxx
     src/pass/pass_registry.cxx
     src/pass/standard_instrumentation.cxx
+    src/ir/passes/clause_tests.cxx
     src/ir/passes/guards.cxx
     src/ir/passes/hoist_arith_checks.cxx
     src/ir/passes/verify.cxx

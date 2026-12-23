@@ -1029,6 +1029,26 @@ main do
 end
 ```
 
+### Constants in Patterns
+
+A constant's name in a pattern matches the values equal to the constant, as `==`
+compares them. A constructor or a type of that name comes first.
+
+```kex
+let LIMIT = 8
+
+let which(n: Integer) -> String do
+  match n do
+    LIMIT => "limit"
+    _     => "other"
+  end
+end
+```
+
+A constant of another module is written with it (`Limits.HIGHEST =>`) or brought
+in by a `using`. Such an arm covers no case on its own, so the match still needs
+the arms for every other value.
+
 ### List Patterns
 
 ```kex

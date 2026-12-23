@@ -2,6 +2,7 @@
 
 #include "emit_core.hxx"
 #include "passes/bool_conditions.hxx"
+#include "passes/clause_tests.hxx"
 #include "passes/fuse.hxx"
 #include "passes/guards.hxx"
 #include "passes/hoist_arith_checks.hxx"
@@ -49,6 +50,11 @@ auto TailReturnsPass::run(Module& module, ModuleAnalysisManager&) -> pass::Prese
     return pass::PreservedAnalyses::none();
 }
 
+auto ClauseTestsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    expandClauseTests(module);
+    return pass::PreservedAnalyses::none();
+}
+
 auto GuardsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
     expandGuards(module);
     return pass::PreservedAnalyses::none();
@@ -79,6 +85,7 @@ auto VerifierPass::run(Module& module, ModuleAnalysisManager&) -> pass::Preserve
 auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
     static const auto registry = [] {
         pass::PassRegistry<Module> passes;
+        passes.registerPass<ClauseTestsPass>();
         passes.registerPass<SimplifyPass>();
         passes.registerPass<SpecializeBlocksPass>();
         passes.registerPass<FuseListsPass>();

@@ -64,6 +64,7 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_inheritedDefaults(&analysis.checker().inheritedDefaults()),
       m_stringPatterns(&analysis.checker().stringPatterns()),
       m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
+      m_constantPatterns(&analysis.checker().constantPatterns()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
       m_successWrappers(&analysis.checker().successWrappers()),
       m_parameterTypes(&analysis.checker().parameterTypes()),
@@ -142,6 +143,7 @@ Program::Program(
     m_inheritedDefaults = &m_owned->inheritedDefaults;
     m_stringPatterns = &m_owned->stringPatterns;
     m_formOnlyTypePatterns = &m_owned->formOnlyTypePatterns;
+    m_constantPatterns = &m_owned->constantPatterns;
     m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
     m_successWrappers = &m_owned->successWrappers;
@@ -435,6 +437,10 @@ auto Program::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector
 
 auto Program::destructuresString(const ast::Pattern& pattern) const -> bool {
     return m_stringPatterns->contains(&pattern);
+}
+
+auto Program::matchesConstant(const ast::Pattern& pattern) const -> bool {
+    return m_constantPatterns->contains(&pattern);
 }
 
 auto Program::testsFormOnly(const ast::Pattern& pattern) const -> bool {
@@ -735,6 +741,9 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     for (const auto* pattern : *m_formOnlyTypePatterns) {
         visit(pattern);
     }
+    for (const auto* pattern : *m_constantPatterns) {
+        visit(pattern);
+    }
     if (m_analysis) {
         for (const auto& [pattern, _] : m_analysis->checker().typeSelectorPatterns()) {
             visit(pattern);
@@ -910,6 +919,15 @@ auto ProgramSet::destructuresString(const ast::Pattern& pattern) const -> bool {
         }
     }
     return m_base && m_base->destructuresString(pattern);
+}
+
+auto ProgramSet::matchesConstant(const ast::Pattern& pattern) const -> bool {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if ((*program)->matchesConstant(pattern)) {
+            return true;
+        }
+    }
+    return m_base && m_base->matchesConstant(pattern);
 }
 
 auto ProgramSet::testsFormOnly(const ast::Pattern& pattern) const -> bool {
