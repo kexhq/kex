@@ -52,13 +52,26 @@ doc comment that describes it are one unit: no blank line between them.
 
 ## 3. Line length
 
-**[F]** Soft limit 80 columns. The formatter wraps what it can wrap (argument
-lists, collection literals, chains) to fit.
+**[A]** Aim for 80 columns, and for 100 at most (`line-too-long`). This is a
+recommendation: a line that is clearer whole goes over it.
 
-**[L]** Hard limit 100 columns (`line-too-long`). Exempt: a line that cannot be
-split — a long string literal, a URL in a comment, a wide `type` alternation.
-A `type` with many variants that exceeds 100 is wrapped one variant per line
-(§10).
+**[F]** A line past 100 columns breaks only where a break reads well: a
+declaration's parameters or a call's arguments one per line, a collection one
+element per line, a chain before each `.`, a `type` one variant per line (§10).
+Where none of these fits, the line stays long.
+
+**[A]** Never break in the middle of an expression only to fit, with the rest of
+it after the closing parenthesis. Name a part of it, or give the block a
+`do ... end`:
+
+```kex
+let line = any?(                                     # no — the condition is in pieces
+  value, 0x40
+) then shifted(value) else lowestOf(served)
+
+let chosen? = any?(value, 0x40)                      # yes
+let line = chosen? then shifted(value) else lowestOf(served)
+```
 
 ---
 
@@ -242,7 +255,7 @@ let square(n: Integer) -> Integer do                # no — collapses to the ab
 end
 ```
 
-The collapse happens **only** when the result fits the soft limit and the body
+The collapse happens **only** when the result fits in 80 columns and the body
 holds no comment; otherwise the block stays and the `return` with it.
 
 **[A]** **Every early exit is an explicit `return`; the last one may be
@@ -733,7 +746,7 @@ match parts.last do
 end
 ```
 
-**Bail-out:** if aligning a run would push any of its lines past the hard limit
+**Bail-out:** if aligning a run would push any of its lines past 100 columns
 (§3), the whole run falls back to a single space on every line. The decision is
 per run and all-or-nothing, so the result stays idempotent.
 
@@ -1509,7 +1522,7 @@ legitimate is suppressing it everywhere because one function is over.
 
 | ID | § | Default |
 |----|---|---------|
-| `line-too-long` | 3 | warn |
+| `line-too-long` | 3 | pedantic |
 | `predicate-naming` | 5 | warn |
 | `redundant-declaration` | 6 | warn |
 | `missing-public-signature` | 6 | warn |
