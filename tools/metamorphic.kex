@@ -1428,20 +1428,23 @@ let typeCrashMarkers -> [String] = [
   # A compile stage refusing what the check passed: any error diagnostic
   # (`[KEXEB-0030]` from lowering, `[KEXET-0491]` from the checker a run
   # repeats), and a backend failing below the diagnostics (kexhq/kex#708).
-  "[KEXE", "erlc failed", "IR lower", "unimplemented",
+  "[KEXE", "erlc failed", "IR lower", "unimplemented expr node",
+  "unimplemented top-level item", "ir_unimplemented",
   "cannot negate", "requires a variable binding", "N3kex"
 ]
 
 # The compiler itself failing, not a program: an internal error, a mangled
-# C++ name in a message, death by a signal.
+# C++ name in a message, death by a signal. Lowering's own words for a node
+# it has no form for, not the bare word, which a parse error naming the token
+# it met says of an input's `unimplemented`.
 let compilerCrashMarkers -> [String] = [
-  "Internal error", "N3kex", "unimplemented", "Assertion failed", "AddressSanitizer",
-  "UndefinedBehaviorSanitizer"
+  "Internal error", "N3kex", "unimplemented expr node", "unimplemented top-level item",
+  "ir_unimplemented", "Assertion failed", "AddressSanitizer", "UndefinedBehaviorSanitizer"
 ]
 
 compilerCrash? : Outcome -> Bool
 let compilerCrash?(Ok(value)) do
-  let text = value.stdout + value.stderr
+  let text = said(value.stdout + value.stderr)
   value.exitCode >= 128 || compilerCrashMarkers.any? { |marker| text.contains?(marker) }
 end
 # One that did not finish in its budget, or could not run, hangs or broke.
@@ -1486,7 +1489,17 @@ divisionFault? : Outcome -> Bool
 let divisionFault?(Ok(value)) = value.exitCode != 0 && value.stderr.contains?("runtime error: division by zero")
 let divisionFault?(Error(_))  = false
 
-let crashText?(text: String) -> Bool = typeCrashMarkers.any? { |marker| text.contains?(marker) }
+let crashText?(text: String) -> Bool = typeCrashMarkers.any? { |marker| said(text).contains?(marker) }
+
+# What a run said itself, without the source its diagnostics quote: that is
+# the input, which may say anything (a spec's comment naming "Internal error").
+let said(text: String) -> String = text.split("\n").reject(~quoted?).join("\n")
+
+# A source line a diagnostic quotes: `4 | let x = 1`, or `  |   ^` under it.
+let quoted?(line: String) -> Bool do
+  let bar = line.indexOf("|").or(-1)
+  bar >= 0 && line.take(bar).trim.chars.all?(&.digit?)
+end
 
 # --- Syntax ------------------------------------------------------------------
 
