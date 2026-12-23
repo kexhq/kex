@@ -224,7 +224,7 @@ build-sanitize:
 	@cmake --build $(SANITIZE_BUILD_DIR) $(CMAKE_BUILD_JOBS)
 
 test-sanitize: build-sanitize
-	@$(MAKE) --no-print-directory -o build -o build-sanitize BUILD_DIR=$(SANITIZE_BUILD_DIR) test spec lower-sanitize
+	@$(MAKE) --no-print-directory -o build -o build-sanitize BUILD_DIR=$(SANITIZE_BUILD_DIR) SANITIZED=1 test spec lower-sanitize
 	@"$(SANITIZE_KEX)" --run-walker --no-colors -- tools/garbage.kex "$(GARBAGE_SEED)" 60 "$(SANITIZE_KEX)" "$(GARBAGE_OUTDIR)" 60000
 	@"$(SANITIZE_KEX)" --run-walker --no-colors -- tools/metamorphic.kex "$(METAMORPHIC_SEED)" 30 "$(SANITIZE_KEX)" "$(METAMORPHIC_OUTDIR)" 60000 search
 	@"$(SANITIZE_BUILD_DIR)/lsp_sweep" --kex "$(SANITIZE_KEX)" --out "$(LSP_SWEEP_OUTDIR)" --checks garbage,crash --timeout 300 $(wildcard examples/*.kex)
@@ -366,6 +366,7 @@ spec: build
 	for f in spec/*.kex; do \
 		exp_file="$${f%.kex}.expected"; \
 		if [ ! -f "$$exp_file" ]; then continue; fi; \
+		if [ -n "$(SANITIZED)" ] && grep -q "# kex: skip-sanitize" "$$f" 2>/dev/null; then continue; fi; \
 		kex_flags="--run-walker --no-colors"; \
 		if grep -q "# kex: no-check" "$$f" 2>/dev/null; then kex_flags="$$kex_flags --no-check"; fi; \
 		if grep -q "# kex: check-only" "$$f" 2>/dev/null; then kex_flags="-C --no-colors"; fi; \

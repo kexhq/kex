@@ -6,6 +6,12 @@
 # size that timed out in the issue; if the scanner regresses back to
 # quadratic, this spec times out (via `make spec`'s own per-spec timeout)
 # rather than printing the line below.
+#
+# Not under the sanitizers (`make test-sanitize`): there the scan's time says
+# nothing about its growth, and a busy runner took it past the wall-clock
+# budget, failing unrelated pull requests. The other compiled_template specs
+# still run the scanner under them.
+# kex: skip-sanitize
 main do
   let greet = Template.text(Kex.embed("lib/compiled/large_template.ket"))
   IO.printLine(greet("world"))
