@@ -270,6 +270,22 @@ struct Substituter {
     // a constant". Chain collapse needs one: a chain written straight inside
     // `"${...}"` is raw text here, so the walk would never reach it.
     std::function<bool(const std::string&)> alsoSplit;
+    // The module whose bodies are walked, as a full path (`M.Own`). A
+    // qualifier is read from there outward, as the checker reads it:
+    // `Own.CS` in `module M.Own` is `M.Own.CS` (kexhq/kex#1437).
+    std::string scope;
+
+    // The module a written qualifier names, with its constants: the
+    // innermost of `scope.owner`, then each enclosing module's, then `owner`
+    // as it is.
+    auto scopeNamed(const std::string& owner) const -> ScopedConstants::const_iterator {
+        for (auto from = scope;; from = kex::mangle::scopeOf(from)) {
+            if (const auto found = scoped->find(qualifiedName(from, owner));
+                found != scoped->end() || from.empty()) {
+                return found;
+            }
+        }
+    }
 
     auto nameOf(const ast::Expr& expr) -> const std::string* {
         if (const auto* upper = std::get_if<ast::UpperIdentifier>(&expr.kind)) {
@@ -311,10 +327,9 @@ struct Substituter {
                 !call->block) {
                 std::string owner;
                 if (qualifierPath(*call->receiver, owner)) {
-                    auto scope = scoped->find(owner);
-                    if (scope != scoped->end()) {
-                        auto found = scope->second.find(call->method);
-                        if (found != scope->second.end()) {
+                    if (const auto named = scopeNamed(owner); named != scoped->end()) {
+                        auto found = named->second.find(call->method);
+                        if (found != named->second.end()) {
                             std::string why;
                             auto literal =
                                 valueToLiteral(found->second, slot->location, why, reify);
@@ -322,7 +337,7 @@ struct Substituter {
                                 slot = std::move(literal);
                                 return;
                             }
-                            remaining.push_back(qualifiedName(owner, call->method));
+                            remaining.push_back(qualifiedName(named->first, call->method));
                             return;
                         }
                     }
@@ -4781,6 +4796,7 @@ auto expand(
         Substituter substituter{visible, diagnostics, {}, {},
                                 {},      {},          {}, {&layouts, nullptr, &typeModules}};
         substituter.scoped = &constants;
+        substituter.scope = scope;
         walkScopeBodies(items, [&](auto& target) {
             using T = std::decay_t<decltype(target)>;
             if constexpr (std::is_same_v<T, ast::FunctionDef>) {

@@ -1,0 +1,28 @@
+# kex: skip-wasm
+# A `compiled` constant written with its module's last name, from inside that
+# module: `Limits.CEILING` in `module Gauge.Limits` (spec/lib/gauge/limits.kex),
+# and `Own.CS` in a nested `module Own`, from it and from the module around
+# it. Each is the constant's value, as the full name is (kexhq/kex#1437).
+using Gauge.Limits
+
+module Outer do
+  module Own do
+    compiled do
+      let CS = 41
+    end
+
+    let full -> Integer = Outer.Own.CS + 1
+    let short -> Integer = Own.CS + 1
+  end
+
+  let fromOuter -> Integer = Own.CS + 2
+end
+
+main do
+  IO.printLine(full)
+  IO.printLine(short)
+  IO.printLine(Outer.Own.full)
+  IO.printLine(Outer.Own.short)
+  IO.printLine(Outer.fromOuter)
+  IO.printLine(Outer.Own.CS)
+end
