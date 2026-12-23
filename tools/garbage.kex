@@ -423,7 +423,7 @@ let problemOf(Step { name, outcome: Ok(result) }) do
   return Just("${name}: killed by a signal (exit ${result.exitCode})") if result.exitCode >= 128
   # The source a diagnostic quotes is the input, which may say anything: a
   # spec's comment naming "unimplemented" is no crash.
-  let said = text.split("\n").reject(~quoted?).join("\n")
+  let said = text.split("\n").map(~ownWords).join("\n")
   if let Just(marker) = crashMarkers.find { |marker| said.contains?(marker) }
     return Just("${name}: ${marker}")
   end
@@ -434,6 +434,15 @@ let problemOf(Step { name, outcome: Ok(result) }) do
     return Just("${name}: a diagnostic with no location: ${line}")
   end
   None
+end
+
+# What a line of output says itself, once the input it quotes is taken out:
+# nothing for a quoted source line, and for a parse error only what comes
+# before `, got`, since `got LowerIdent [word]` names a token of the input.
+let ownWords(line: String) -> String do
+  return "" if quoted?(line)
+
+  line.indexOf(", got ").map { |at| line.take(at) }.or(line)
 end
 
 # A source line a diagnostic quotes: `4 | let x = 1`, or `  |   ^` under it.
