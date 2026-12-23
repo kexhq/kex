@@ -86,9 +86,10 @@ static auto sandboxedEval(
                     "Parse error at " + std::to_string(line) + ":" +
                     std::to_string(diagnostic.location.column) + ": " + diagnostic.message));
         }
-        // Checked first, as the walker runs every program.
-        const auto checked =
-            driver::prepareForWalker(program, {}, &defaultPreludeInterfaces(), filename);
+        // Checked first, as the walker runs every program. Expansion runs
+        // before the sandbox does, so what it may read is decided here.
+        const auto checked = driver::prepareForWalker(
+            program, {}, &defaultPreludeInterfaces(), filename, limits.allows("File"));
 
         Evaluator eval;
         eval.setSandbox(std::move(limits));
