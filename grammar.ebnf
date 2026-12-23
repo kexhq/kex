@@ -588,7 +588,7 @@ pattern
   = literal
   | LOWER_IDENT                                   (* variable binding *)
   | UNDERSCORE                                    (* wildcard *)
-  | AT pattern                                    (* match on this *)
+  | AT pattern                                    (* match on this, a make function's unwritten parameter *)
   | UPPER_IDENT LPAREN pattern ( COMMA pattern )* RPAREN  (* constructor pattern *)
   | LBRACE field_pattern ( COMMA field_pattern )* RBRACE  (* record/map destructuring *)
   | LBRACKET list_pattern RBRACKET                (* list pattern *)

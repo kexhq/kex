@@ -1,4 +1,4 @@
-# A make function whose receiver is matched by its shape (`{ items }`, a
+# A make function whose receiver is matched by its shape (`@{ items }`, a
 # range) still has `this`, and a bare call to a sibling passes it along.
 
 record Basket do
@@ -7,11 +7,11 @@ record Basket do
 end
 
 make Basket do
-  let total({ items }) -> Int = items.sum
+  let total(@{ items }) -> Int = items.sum
 
-  let full?({ items }) -> Bool = items.count >= this.limit
+  let full?(@{ items }) -> Bool = items.count >= this.limit
 
-  let fits?({ items }, extra: Int) -> Bool = roomFor?(items.count + extra)
+  let fits?(@{ items }, extra: Int) -> Bool = roomFor?(items.count + extra)
 
   let roomFor?(count: Int) -> Bool = count <= @limit
 end

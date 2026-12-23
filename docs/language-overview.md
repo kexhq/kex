@@ -19,8 +19,8 @@ record User do
 end
 
 make User do
-  let greet({ name }) = "Hello, ${name}!"
-  let adult?({ age }) = age >= 18
+  let greet(@{ name }) = "Hello, ${name}!"
+  let adult?(@{ age }) = age >= 18
 end
 
 main do

@@ -4458,7 +4458,10 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     }
                 }
             }
-            sig->params.insert(sig->params.begin(), receiver);
+            // `same? : This -> This -> Bool` writes the receiver itself.
+            if (!ast::writesReceiver(*ann)) {
+                sig->params.insert(sig->params.begin(), receiver);
+            }
             // The target's `X` is one inference variable for the whole block.
             // Left as it is, every `[X]` signature shared it: a stdlib checked
             // from source bound it to String at `pieces.get(1, "")`, and
@@ -4507,6 +4510,36 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 if (auto* visibleAnn =
                         std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&visible)) {
                     add(*visibleAnn);
+                }
+            }
+        }
+    }
+
+    const auto noteDefinition = [&](const std::unique_ptr<ast::FunctionDef>& function) {
+        if (!function) {
+            return;
+        }
+        for (const auto& clause : function->clauses) {
+            const auto all = ast::methodArity(clause) - 1;
+            auto least = all;
+            for (auto param = clause.params.rbegin();
+                 param != clause.params.rend() && param->defaultValue && least > 0; ++param) {
+                --least;
+            }
+            for (auto arity = least; arity <= all; ++arity) {
+                m_definedReceiverKeys[function->name].insert(annotatedReceiverKey(receiver, arity));
+            }
+        }
+    };
+    for (const auto& item : def.body) {
+        if (const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
+            noteDefinition(*function);
+        } else if (const auto* visibility =
+                       std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                   visibility && *visibility) {
+            for (const auto& inner : (*visibility)->items) {
+                if (const auto* hidden = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                    noteDefinition(*hidden);
                 }
             }
         }
@@ -8405,6 +8438,51 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                     break;
                 }
                 makeDeclared = signature;
+                if (!receiverIsFirstParam) {
+                    makeDeclared->params.erase(makeDeclared->params.begin());
+                }
+            }
+        }
+        // A definition no declaration of this type has the arity of is an
+        // overload of its own, when the declared one is defined as well.
+        // Otherwise it is the declared function written wrongly: held to that
+        // declaration, as a free function is, so `let ship(Paid(_), id)` under
+        // `ship :> String -> Reply` matches a String (kexhq/kex#1362).
+        const auto written =
+            def.clauses.empty() ? size_t(0) : ast::methodArity(def.clauses.front()) - 1;
+        const bool isValue = !def.clauses.empty() && !def.clauses.front().hasParamList &&
+                             def.clauses.front().params.empty();
+        if (!def.isSlot && def.hook == ast::ServingHook::None && !isValue && !def.clauses.empty() &&
+            !isStandardLibrarySource(def.location.file) &&
+            !hasAnnotatedSignatureForReceiver(def.name, m_currentMakeType, written)) {
+            const auto defined = m_definedReceiverKeys.find(def.name);
+            const Signature* unmet = nullptr;
+            bool several = false;
+            if (auto methods = m_methodSignatures.find(def.name);
+                methods != m_methodSignatures.end()) {
+                for (const auto& signature : methods->second) {
+                    if (signature.params.empty() || signature.clause ||
+                        !isOwnReceiver(signature.params.front())) {
+                        continue;
+                    }
+                    const auto takes = signature.params.size() - 1;
+                    if (!hasAnnotatedSignatureForReceiver(def.name, m_currentMakeType, takes) ||
+                        (defined != m_definedReceiverKeys.end() &&
+                         defined->second.contains(
+                             annotatedReceiverKey(m_currentMakeType, takes))) ||
+                        std::ranges::any_of(methods->second, [&](const Signature& other) {
+                            return other.clause && other.params.size() == signature.params.size() &&
+                                   isOwnReceiver(other.params.front());
+                        })) {
+                        continue;
+                    }
+                    several = unmet != nullptr;
+                    unmet = &signature;
+                }
+            }
+            if (unmet && !several) {
+                error(diag::Code::MakeSignatureUndefined, def.location, {{"name", def.name}});
+                makeDeclared = *unmet;
                 if (!receiverIsFirstParam) {
                     makeDeclared->params.erase(makeDeclared->params.begin());
                 }

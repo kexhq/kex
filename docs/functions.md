@@ -90,23 +90,32 @@ explicitly unwrap, pattern-match, or propagate that result.
 ## Pattern Matching in Functions
 
 ```kex
-# Match on this (@ prefix)
+# `@` matches `this`, the parameter that is not written
 make [A] do
   let first(@[]) = None
   let first(@[x | _]) = Just(x)
 end
 
-# Destructure record fields
+# Destructure the receiver's fields
 make User do
-  let greet({ name }) = "Hi, ${name}!"
-  let adult?({ age }) = age >= 18
+  let greet(@{ name }) = "Hi, ${name}!"
+  let adult?(@{ age }) = age >= 18
 end
 
 # Nested destructuring
 make Line do
-  let horizontal?({ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
+  let horizontal?(@{ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
+end
+
+# Without `@`, a pattern matches an argument
+make Point do
+  same? :> This -> Bool
+  let same?({ x, y }) = x == @x && y == @y
 end
 ```
+
+See [`@` — Match on This](pattern-matching.md#--match-on-this) for how the
+patterns line up with the declaration.
 
 ## Default Parameters
 

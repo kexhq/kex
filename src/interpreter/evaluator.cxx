@@ -2872,16 +2872,7 @@ auto Evaluator::execMakeDefFor(
         if (!fd || fd->clauses.empty()) {
             return 1;
         }
-        const auto& params = fd->clauses[0].params;
-        if (params.empty()) {
-            return 1;
-        }
-        const auto& p0 = params[0];
-        bool recv = p0.pattern && *p0.pattern &&
-                    (std::holds_alternative<ast::ThisPattern>((*p0.pattern)->kind) ||
-                     std::holds_alternative<ast::RecordPattern>((*p0.pattern)->kind) ||
-                     std::holds_alternative<ast::RangePattern>((*p0.pattern)->kind));
-        return recv ? params.size() : params.size() + 1;
+        return ast::methodArity(fd->clauses[0]);
     };
 
     // Collect the make block's own methods keyed by (name, arity).
@@ -3605,17 +3596,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                         continue;
                                     }
                                     for (const auto& c : d->clauses) {
-                                        if (c.params.empty()) {
-                                            return true;
-                                        }
-                                        const auto& p0 = c.params[0];
-                                        if (!p0.name && p0.pattern && *p0.pattern &&
-                                            (std::holds_alternative<ast::ThisPattern>(
-                                                 (*p0.pattern)->kind) ||
-                                             std::holds_alternative<ast::RecordPattern>(
-                                                 (*p0.pattern)->kind) ||
-                                             std::holds_alternative<ast::RangePattern>(
-                                                 (*p0.pattern)->kind))) {
+                                        if (c.params.empty() || ast::takesReceiverPattern(c)) {
                                             return true;
                                         }
                                     }

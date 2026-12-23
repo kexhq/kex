@@ -36,15 +36,15 @@ record Point do
 end
 
 make Point do
-  let distance({ x: x1, y: y1 }, other: Point) -> Float do
+  let distance(@{ x: x1, y: y1 }, other: Point) -> Float do
     let { x: x2, y: y2 } = other
     return ((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)).sqrt
   end
 
-  let origin?({ x: 0.0, y: 0.0 }) = true
-  let origin?({ }) = false
+  let origin?(@{ x: 0.0, y: 0.0 }) = true
+  let origin?(@{ }) = false
 
-  let quadrant({ x, y }) do
+  let quadrant(@{ x, y }) do
     match (x > 0.0, y > 0.0) do
       (true, true) => 1
       (false, true) => 2
@@ -61,8 +61,8 @@ record Line do
 end
 
 make Line do
-  let horizontal?({ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
-  let vertical?({ start: { x: x1 }, end: { x: x2 } }) = x1 == x2
+  let horizontal?(@{ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
+  let vertical?(@{ start: { x: x1 }, end: { x: x2 } }) = x1 == x2
 end
 
 # Guards in match

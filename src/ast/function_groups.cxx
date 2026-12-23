@@ -72,111 +72,22 @@ auto separableOverloadSignatures(const std::map<std::string, std::vector<std::st
     return true;
 }
 
-namespace {
-
-// Whether `param` is written with the `@` that matches the receiver.
-auto matchesThis(const Param& param) -> bool {
-    return param.pattern && std::holds_alternative<ThisPattern>((*param.pattern)->kind);
-}
-
-} // namespace
-
 auto takesReceiverPattern(const FunctionClause& clause) -> bool {
-    if (clause.params.empty() || clause.receiverLeftOut) {
+    if (clause.params.empty()) {
         return false;
     }
-    const auto& p0 = clause.params[0];
-    return !p0.name && p0.pattern &&
-           (std::holds_alternative<ThisPattern>((*p0.pattern)->kind) ||
-            std::holds_alternative<RecordPattern>((*p0.pattern)->kind) ||
-            std::holds_alternative<RangePattern>((*p0.pattern)->kind));
+    const auto& first = clause.params[0];
+    return !first.name && first.pattern && *first.pattern &&
+           std::holds_alternative<ThisPattern>((*first.pattern)->kind);
 }
 
-auto markReceiverPatterns(MakeDef& block) -> void {
-    struct Group {
-        std::set<std::size_t> declared; // values taken, the receiver counted
-        std::vector<FunctionDef*> definitions;
-    };
-    std::map<std::string, Group> groups;
-    const auto collect = [&](auto& items, const auto& self) -> void {
-        for (auto& item : items) {
-            std::visit(
-                [&](auto& node) {
-                    using T = std::decay_t<decltype(node)>;
-                    if constexpr (std::is_same_v<T, std::unique_ptr<TypeAnnotation>>) {
-                        if (!node || !node->implicitThis || node->implicitFrom) {
-                            return;
-                        }
-                        std::size_t values = 1;
-                        const auto* type = node->type.get();
-                        while (const auto* arrow =
-                                   type ? std::get_if<FunctionType>(&type->kind) : nullptr) {
-                            ++values;
-                            type = arrow->result.get();
-                        }
-                        groups[node->name].declared.insert(values);
-                    } else if constexpr (std::is_same_v<T, std::unique_ptr<FunctionDef>>) {
-                        if (node && !node->isSlot) {
-                            groups[node->name].definitions.push_back(node.get());
-                        }
-                    } else if constexpr (std::is_same_v<T, std::unique_ptr<VisibilityBlock>>) {
-                        if (node) {
-                            self(node->items, self);
-                        }
-                    }
-                },
-                item);
-        }
-    };
-    collect(block.body, collect);
-    for (auto& [name, group] : groups) {
-        if (group.definitions.empty() || group.definitions.front()->clauses.empty()) {
-            continue;
-        }
-        const auto& first = group.definitions.front()->clauses.front();
-        const auto values = first.params.size();
-        // The other way round: every value but the receiver is written, so a
-        // range or a record in first place is an argument's pattern. An `@`
-        // says otherwise.
-        if (values > 0 && group.declared.contains(values + 1) && !group.declared.contains(values)) {
-            for (auto* definition : group.definitions) {
-                for (auto& clause : definition->clauses) {
-                    clause.receiverLeftOut =
-                        clause.params.size() == values && !matchesThis(clause.params[0]);
-                }
-            }
-            continue;
-        }
-        // The first clause decides for the function, as it does for `@`.
-        if (values == 0 || first.params[0].name || !first.params[0].pattern ||
-            takesReceiverPattern(first) || !group.declared.contains(values) ||
-            group.declared.contains(values + 1)) {
-            continue;
-        }
-        for (auto* definition : group.definitions) {
-            for (auto& clause : definition->clauses) {
-                if (clause.params.size() != values || takesReceiverPattern(clause)) {
-                    continue;
-                }
-                auto& receiver = clause.params[0];
-                auto matched = std::make_unique<Pattern>();
-                if (receiver.pattern) {
-                    matched->location = (*receiver.pattern)->location;
-                    matched->kind = ThisPattern{std::move(*receiver.pattern)};
-                } else if (receiver.name) {
-                    auto named = std::make_unique<Pattern>();
-                    named->location = receiver.location;
-                    named->kind = VarPattern{*receiver.name};
-                    matched->location = receiver.location;
-                    matched->kind = ThisPattern{std::move(named)};
-                    receiver.name.reset();
-                } else {
-                    continue;
-                }
-                receiver.pattern = std::move(matched);
-            }
-        }
-    }
+auto writesReceiver(const TypeAnnotation& annotation) -> bool {
+    const auto* whole = !annotation.implicitThis && !annotation.implicitFrom && annotation.type
+                            ? std::get_if<FunctionType>(&annotation.type->kind)
+                            : nullptr;
+    const auto* first =
+        whole && whole->param ? std::get_if<TypeName>(&whole->param->kind) : nullptr;
+    return first && first->parts.size() == 1 && first->parts.front() == names::kThisType;
 }
 
 auto methodArity(const FunctionClause& clause) -> size_t {
