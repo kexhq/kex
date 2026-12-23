@@ -21,7 +21,9 @@ let factorial(n: Int) = n * factorial(n - 1)
 Two forms:
 
 - `:` — the full signature
-- `:>` — the same with the receiver, `This`, left out (used inside `make` blocks)
+- `:>` — the same with the receiver, `This`, left out. Only for a function that
+  has a receiver, in a `make` or `trait` block: the block says which type was
+  left out. Elsewhere there is no `:>`, `this` or `This`.
 
 Either way, a `make` function's clauses do not write the receiver, unless
 they match it with `@`. See [`@` — Match on This](pattern-matching.md#--match-on-this).

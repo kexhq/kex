@@ -147,8 +147,11 @@ make Range do
 end
 ```
 
-Outside a `make` block there is no `this` and no `@`. A function there writes
-all its parameters, and each pattern matches the one in its place:
+`:>`, `this`, `This` and `@` all need a receiver, so a function outside a
+`make`, `trait` or `serving` block has none of them. `:>` leaves out the
+receiver's type, and there nothing says which type that is. Such a function
+declares and writes all its parameters, and each pattern matches the one in its
+place:
 
 ```kex
 paid? : Order -> Bool
