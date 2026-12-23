@@ -357,28 +357,33 @@ end
 ```
 
 `IO`, `List`, `Map`, `String`, `Math`, `Process` and the rest of the prelude
-need nothing. Everything else is outside the prelude: write its qualified
-name (`FS.File.read`) or bring its names in with `using`; `kex -s <Name>` says
-which module. Your own files work the same way: see `kex --skill modules`. A program of more
-than a few files should be a package: see `kex --skill tey`.
+need nothing: no `using`, and no version of your own of what they have. For
+everything else there are two ways, and `kex -s <Name>` says which module:
+
+- write the full name, with no `using`: `JSON.stringify(data)`;
+- or bring the names in and write them bare: `using JSON`, then `stringify(data)`.
+
+Not both: a `using` above calls that spell out the module does nothing. `using`
+is not `require`, and a full name needs no import. Your own files work the same
+way: see `kex --skill modules`. A program of more than a few files should be a
+package: see `kex --skill tey`.
 
 ```kex
-using FS                                     # not: require, import
-using JSON
+using FS                                     # brings in `File`; not: require, import
 
 foul firstLine(path: String) -> String do
-  let text = FS.File.read(path).try          # .try leaves through rescue on failure
+  let text = File.read(path).try             # not: FS.File.read, under `using FS`
   return text.lines.first.or("")
 rescue return ""
 end
 
 main(args) do                                # command-line arguments, as [String]
   let path = args.first.or("notes.txt")
-  FS.File.write(path, "one\ntwo\n")
+  File.write(path, "one\ntwo\n")
   IO.printLine(firstLine(path))
-  FS.File.delete(path)
+  File.delete(path)
 
-  IO.printLine(JSON.stringify({ "ok": true, "count": 2 }))
+  IO.printLine(JSON.stringify({ "ok": true, "count": 2 }))   # the full name: no `using JSON`
   match JSON.parse(`{"name": "kex"}`) do
     Ok(data)  => IO.printLine(data)
     Error(_)  => IO.printError("bad json")
