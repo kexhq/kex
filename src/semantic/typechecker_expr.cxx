@@ -2328,7 +2328,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             // A segment with arguments is a call, and the path ends
                             // there: `.map` on `Kex.Intrinsic.Type.fieldLayoutsOf(n)`
                             // is a call on its result, not a path member.
-                            if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block) {
+                            if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block ||
+                                mc->method == names::kModuleMember) {
                                 break;
                             }
                             segments.push_back(r);
@@ -3897,11 +3898,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 const auto frame = enterBlock(node);
                 std::vector<TypePtr> paramTypes;
                 std::unordered_map<std::string, TypePtr> genericVars;
-                std::vector<std::pair<std::string, SourceLocation>> paramNames;
-                for (const auto& param : node.params) {
-                    paramNames.emplace_back(param.name, param.location);
-                }
-                refuseRepeatedParameters(paramNames);
                 for (const auto& param : node.params) {
                     auto pt =
                         param.type ? resolveTypeExpr(**param.type, genericVars) : freshTypeVar();
@@ -7561,6 +7557,19 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
     if (const auto* curry = std::get_if<ast::CurryExpr>(&value->kind)) {
         if (const auto* function = std::get_if<FuncType>(&type->kind); function && function->foul) {
             m_capturesIntoFoul.insert(value);
+        }
+        // An operator capture, its operands decided by the function it is
+        // passed as. The operator is one of the fixed set `~(op)` takes, its
+        // name the token spelled.
+        if (curry->isOperator) {
+            for (const auto token :
+                 {TokenType::Plus, TokenType::Minus, TokenType::Star, TokenType::Slash,
+                  TokenType::Percent, TokenType::Caret, TokenType::LessThan, TokenType::LessEq,
+                  TokenType::GreaterThan, TokenType::GreaterEq}) {
+                if (tokenTypeName(token) == curry->name) {
+                    m_pendingOperatorCaptures.push_back({token, value, expected});
+                }
+            }
         }
         if (const auto* function = std::get_if<FuncType>(&type->kind);
             function && function->params.size() == 1 && !curry->isOperator &&

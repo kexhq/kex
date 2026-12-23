@@ -336,6 +336,7 @@ auto importedTrait(const KexiTraitDef& trait, const KexiTypeInterface& interface
     result.name = trait.name;
     result.defaultBodies = trait.defaultBodies;
     result.paramKinds = trait.paramKinds;
+    result.requiredTraits = trait.requiredTraits;
     // Every overload the trait received under a required name: a capability
     // can require `take(text: String)` beside `take(count: Integer)`, and
     // keeping the first alone held the Integer implementation to the String

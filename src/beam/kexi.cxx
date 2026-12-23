@@ -740,9 +740,14 @@ auto traitDefToTerm(const KexiTraitDef& td) -> TermPtr {
     for (const auto kind : td.paramKinds) {
         kinds.push_back(Term::integer(static_cast<int64_t>(kind)));
     }
+    std::vector<TermPtr> requiredTraits;
+    for (const auto& name : td.requiredTraits) {
+        requiredTraits.push_back(Term::binary(name));
+    }
     return Term::tuple(
         {Term::binary(td.name), Term::list(std::move(receiverFunctions)),
-         Term::list(std::move(bodies)), Term::list(std::move(kinds))});
+         Term::list(std::move(bodies)), Term::list(std::move(kinds)),
+         Term::list(std::move(requiredTraits))});
 }
 
 auto termToTraitDef(const TermPtr& term) -> KexiTraitDef {
@@ -764,6 +769,11 @@ auto termToTraitDef(const TermPtr& term) -> KexiTraitDef {
     if (t.size() > 3) {
         for (const auto& kind : t[3]->asList()) {
             td.paramKinds.push_back(static_cast<std::size_t>(kind->asInt()));
+        }
+    }
+    if (t.size() > 4) {
+        for (const auto& name : t[4]->asList()) {
+            td.requiredTraits.push_back(name->asBinaryStr());
         }
     }
     return td;

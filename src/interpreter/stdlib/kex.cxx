@@ -358,7 +358,14 @@ auto Evaluator::moduleInfoValue(const semantic::ModuleInfo& info) const -> Value
             }
         }
     }
-    const bool supported = unsupported.empty();
+    // What the module needs whatever is called (BEAM interop, for
+    // `BEAM.module`): unsupported here, every function is.
+    const auto needed = semantic::judgeReached(table, info.reached);
+    if (needed.availability == semantic::Availability::Unsupported) {
+        whyNot = needed.reason;
+    }
+    const bool supported =
+        unsupported.empty() && needed.availability != semantic::Availability::Unsupported;
     return Value::record(
         names::kModuleRecord,
         {{"name", Value::string(info.name)},
@@ -372,6 +379,20 @@ auto Evaluator::moduleSupports(const ValuePtr& info, const std::string& name) ->
     const auto* record = info ? std::get_if<RecordValue>(&info->data) : nullptr;
     if (!record) {
         return Value::boolean(false);
+    }
+    // A module unsupported as a whole (`BEAM.module` on the walker) lists no
+    // function in `unsupported`, yet none of them runs.
+    if (const auto whole = record->fields.find("supported?");
+        whole != record->fields.end() && whole->second &&
+        std::holds_alternative<BoolValue>(whole->second->data) &&
+        !std::get<BoolValue>(whole->second->data).value) {
+        const auto listed = record->fields.find("unsupported");
+        const auto* functions = listed != record->fields.end() && listed->second
+                                    ? std::get_if<ListValue>(&listed->second->data)
+                                    : nullptr;
+        if (functions && functions->elements.empty()) {
+            return Value::boolean(false);
+        }
     }
     const auto field = record->fields.find("unsupported");
     const auto* list = field != record->fields.end() && field->second

@@ -11,3 +11,6 @@ Just("BEAM.lists.reverse is BEAM interop, which the walker cannot call")
 false
 true
 true
+false
+Just("BEAM interop, which the walker cannot call")
+false

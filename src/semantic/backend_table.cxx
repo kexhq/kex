@@ -29,12 +29,14 @@ auto judgeIntrinsic(const BackendTable& table, std::string_view entry) -> Judgem
     const int arity = slash == std::string::npos ? -1 : std::stoi(reached.substr(slash + 1));
     Judgement verdict;
     verdict.cause = name;
-    if (name.starts_with(names::kForeignRoot + ".")) {
+    if (name == names::kForeignRoot || name.starts_with(names::kForeignRoot + ".")) {
         if (table.interop) {
             return {};
         }
         verdict.availability = Availability::Unsupported;
-        verdict.reason = name + " is BEAM interop, which " + table.spokenName + " cannot call";
+        verdict.reason = (name == names::kForeignRoot ? std::string("BEAM interop")
+                                                      : name + " is BEAM interop") +
+                         ", which " + table.spokenName + " cannot call";
         return verdict;
     }
     const auto dot = name.rfind('.');
