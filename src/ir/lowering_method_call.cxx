@@ -727,6 +727,20 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
 auto Lowering::lowerModuleFunctionCall(
     const ast::MethodCall& n, const std::string& module, const std::vector<std::string>& path)
     -> ExprPtr {
+    // A constructor written with its module (`Shapes.Circle(1)`) builds its value
+    // here, as the bare one does. A call to the module's function for it would
+    // keep a constant of such values from being a literal: what a `compiled`
+    // block leaves in a module is written this way.
+    if (hir->targetOf(n).kind == hir::TargetKind::Constructor && n.namedArgs.empty() && !n.block) {
+        std::vector<Binding> binds;
+        std::vector<ExprPtr> args;
+        for (const auto& a : n.args) {
+            args.push_back(atomize(a, binds));
+        }
+        auto value = std::make_unique<Expr>();
+        value->node = Construct{n.method, std::move(args)};
+        return wrapLets(binds, std::move(value));
+    }
     const auto qualKey = module + "." + n.method;
     auto it = moduleFunctions.find(qualKey);
     // A call into a capability asks the context first and
