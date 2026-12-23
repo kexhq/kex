@@ -7,7 +7,7 @@ A function is a `let` with parameters. There is no `def`, no `fn` and no
 # The short form: one expression after `=`.
 let square(n: Integer) -> Integer = n * n
 
-# The block form: `do ... end`, for anything over one line. The last
+# The block form: `do ... end`, for several statements. The last
 # expression is the result.
 let hypotenuse(a: Float, b: Float) -> Float do
   let sum = a * a + b * b
@@ -100,11 +100,10 @@ end
 
 ## Rules
 
-- **Two forms.** `let name(arg: ArgType) -> RetType = expr` when the whole
-  function fits on one line, `let name(arg: ArgType) -> RetType do ... end`
-  whenever it takes more than one: several statements, or one expression too
-  long for the line. Do not write `do return expr end` around an expression
-  that fits.
+- **Two forms.** `let name(arg: ArgType) -> RetType = expr` for one
+  expression, `let name(arg: ArgType) -> RetType do ... end` for several
+  statements, or for an expression that takes several lines itself, such as a
+  `match`. Do not write `do return expr end` around one expression.
 - **Parameters** are `name: Type`, with no space before the colon. The return
   type follows `->`. This is where a function's types go whenever it has one
   body; do not write a separate declaration above a single `let`. A default
