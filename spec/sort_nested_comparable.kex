@@ -1,0 +1,28 @@
+# A tuple or a list orders by its elements, each by its own `compare`. BEAM
+# ordered a `Size` inside one by the constructors' names, so `Large` came
+# before `Small` (#1413).
+
+type Size = Large | Small | Medium
+
+make Size, implement: Comparable do
+  let rank -> Integer do
+    match this do
+      Small => 1
+      Medium => 2
+      Large => 3
+    end
+  end
+
+  let compare(other: Size) -> Ordering = rank.compare(other.rank)
+end
+
+main do
+  IO.printLine([Large, Small, Medium].sort)
+  IO.printLine([(Large, 1), (Small, 2)].sort)
+  IO.printLine([[Large], [Small]].sort)
+  IO.printLine([(Small, Large), (Small, Small)].sort)
+  IO.printLine([(Large, 1), (Small, 2)].max)
+  IO.printLine([[Large, Small], [Large], [Small, Large]].min)
+  IO.printLine([(2, "b"), (1, "z"), (2, "a")].sort)
+  IO.printLine([[3, 1], [2], [2, 9]].sort)
+end

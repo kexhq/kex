@@ -1,0 +1,15 @@
+# Rationals sort, and give their max and min, by value. BEAM found no
+# `compare` for them, whose name carries the type's, and ordered the stored
+# terms, numerator first (#1412).
+
+main do
+  let half = 2.pow(-1)
+  let third = 3.pow(-1)
+  let quarter = 2.pow(-2)
+  IO.printLine([half, third, quarter].sort)
+  IO.printLine([half, third, quarter].max)
+  IO.printLine([half, third, quarter].min)
+  IO.printLine(third < half)
+  IO.printLine([half, third, quarter].sortBy { |r| r })
+  IO.printLine([(half, "a"), (quarter, "b")].sort)
+end
