@@ -2557,6 +2557,7 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         ConstructorResult result;
         result.adtName = identity;
         result.typeParamCount = def.typeParams.size();
+        result.typeParams = def.typeParams;
         if (const auto* generic = std::get_if<ast::GenericType>(&variant->kind)) {
             for (const auto& payload : generic->args) {
                 int slot = -1;
@@ -2798,6 +2799,9 @@ auto TypeChecker::declaredPayload(const ConstructorResult& info, std::size_t i) 
     const auto previousModule = m_currentModulePath;
     m_currentModulePath = info.modulePath;
     std::unordered_map<std::string, TypePtr> generics;
+    for (std::size_t p = 0; p < info.typeParams.size(); ++p) {
+        generics.emplace(info.typeParams[p], Type::genericLetter(-static_cast<int>(p + 1)));
+    }
     auto resolved = resolveTypeExpr(*info.payloadExprs[i], generics);
     m_currentModulePath = previousModule;
     if (resolved && !std::holds_alternative<UnknownType>(resolved->kind)) {
@@ -2940,10 +2944,33 @@ auto TypeChecker::constructorResultType(
     for (size_t i = 0; i < info.typeParamCount; ++i) {
         typeArgs.push_back(freshTypeVar());
     }
+    std::unordered_set<int> filled;
     for (std::size_t i = 0; i < info.slots.size() && i < argTypes.size(); ++i) {
         const auto slot = info.slots[i];
         if (slot >= 0 && static_cast<std::size_t>(slot) < typeArgs.size() && argTypes[i]) {
-            typeArgs[slot] = argTypes[i];
+            // Two payloads of one parameter (`Both(T, T)`) join, as a list's
+            // elements do; the last one's type used to stand for both
+            // (kexhq/kex#1405).
+            typeArgs[slot] = filled.insert(slot).second
+                                 ? argTypes[i]
+                                 : joinBranchType(typeArgs[slot], argTypes[i]);
+        }
+    }
+    // A parameter inside a payload (`Node(T, [T])`) is filled as a record
+    // field's is.
+    std::unordered_map<int, TypePtr> nested;
+    for (std::size_t i = 0; i < info.payloadExprs.size() && i < argTypes.size(); ++i) {
+        if ((i < info.slots.size() && info.slots[i] >= 0) || typeArgs.empty() || !argTypes[i]) {
+            continue;
+        }
+        bindRecordTypeParams(
+            declaredPayload(info, i), resolvedThroughout(argTypes[i]), nested,
+            [&](const TypePtr& held, const TypePtr& next) { return joinBranchType(held, next); });
+    }
+    for (const auto& [letter, type] : nested) {
+        const auto slot = -letter - 1;
+        if (slot >= 0 && static_cast<std::size_t>(slot) < typeArgs.size()) {
+            typeArgs[slot] = filled.contains(slot) ? joinBranchType(typeArgs[slot], type) : type;
         }
     }
 
@@ -6961,11 +6988,21 @@ auto TypeChecker::resolveTypeExprNode(
                 return Type::optional(
                     node.inner ? resolveTypeExpr(*node.inner, genericVars) : Type::unknown());
             } else if constexpr (std::is_same_v<T, ast::UnionType>) {
+                // `A | B | C` parses as `(A | B) | C`, and is one union of three:
+                // nested, a match with an arm for each left out `A | B`
+                // (kexhq/kex#1404).
                 std::vector<TypePtr> members;
-                members.push_back(
-                    node.left ? resolveTypeExpr(*node.left, genericVars) : Type::unknown());
-                members.push_back(
-                    node.right ? resolveTypeExpr(*node.right, genericVars) : Type::unknown());
+                for (const auto* side : {&node.left, &node.right}) {
+                    auto member = *side ? resolveTypeExpr(**side, genericVars) : Type::unknown();
+                    const bool nested =
+                        *side && std::holds_alternative<ast::UnionType>((*side)->kind);
+                    if (const auto* inner =
+                            nested ? std::get_if<UnionType>(&member->kind) : nullptr) {
+                        members.insert(members.end(), inner->members.begin(), inner->members.end());
+                    } else {
+                        members.push_back(std::move(member));
+                    }
+                }
                 auto written = std::make_shared<Type>(Type{UnionType{std::move(members)}});
                 reportIndistinguishable(written, typeExpr.location);
                 return written;
@@ -7335,6 +7372,8 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     bindPatternVars(*node.inner, expected);
                 }
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
+                // `Just(n)` on an `Integer? | String?` holds either.
+                expected = expected ? mergedApplications(expected) : nullptr;
                 // Give each payload binding the type the constructor declares, the
                 // way a record pattern below takes field types from the record.
                 // Without it a binding had no type until some later use forced one,
@@ -7453,6 +7492,11 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                         // `String` as unresolved names, which matched no Atom or
                         // String once a value was compared with it.
                         payload = declaredPayload(*declaration, i);
+                        if (const auto* named =
+                                expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
+                            payload && named) {
+                            payload = substituteInterfaceGenerics(payload, named->typeArgs);
+                        }
                     }
                     // The built-in carriers come from the prelude interface, not a
                     // local declaration, so they have no slot above. Left untyped,
@@ -7477,6 +7521,7 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     bindPatternVars(*node.args[i], payload);
                 }
             } else if constexpr (std::is_same_v<T, ast::RecordPattern>) {
+                expected = expected ? mergedApplications(expected) : nullptr;
                 const std::unordered_map<std::string, TypePtr>* fields = nullptr;
                 // A named record pattern (`Foo { x }`) pins the record type itself,
                 // so resolve field types from the declared type regardless of what
@@ -7500,6 +7545,11 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     if (fields) {
                         if (auto found = fields->find(field.name); found != fields->end()) {
                             fieldType = found->second;
+                            // `a : T` of a `Pair<Integer>` is an Integer.
+                            if (const auto* named =
+                                    expected ? std::get_if<NamedType>(&expected->kind) : nullptr) {
+                                fieldType = substituteInterfaceGenerics(fieldType, named->typeArgs);
+                            }
                         }
                     }
                     if (field.pattern) {
@@ -10359,10 +10409,24 @@ auto TypeChecker::declareVar(
 auto TypeChecker::lookupVar(const std::string& name) const -> TypePtr {
     for (auto it = m_scopeStack.rbegin(); it != m_scopeStack.rend(); ++it) {
         if (auto type = it->get(name)) {
-            return type;
+            return emptyVarAsKnown(type);
         }
     }
-    return m_globals.get(name);
+    return emptyVarAsKnown(m_globals.get(name));
+}
+
+auto TypeChecker::emptyVarAsKnown(const TypePtr& type) const -> TypePtr {
+    if (!type || m_emptyVarHoles.empty()) {
+        return type;
+    }
+    const bool held = anyType(
+        type,
+        [&](const TypePtr& part) {
+            const auto* var = std::get_if<TypeVar>(&part->kind);
+            return var && m_emptyVarHoles.contains(var->id);
+        },
+        NullType::Unknown);
+    return held ? resolvedThroughout(type) : type;
 }
 
 auto TypeChecker::bindingOf(const std::string& name) const -> const TypeEnv::Binding* {

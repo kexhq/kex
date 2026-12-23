@@ -1,0 +1,6 @@
+true
+["x"]
+["radius"]
+["radius"]
+Point { x: 1 }
+Error("not a record type: NoType_1")

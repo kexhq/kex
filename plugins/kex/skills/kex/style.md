@@ -136,4 +136,7 @@ end
   several pattern-matching clauses, and for a trait's requirements.
 - A public function has a doc comment above it. The first line of the
   comment is one sentence ending in a period.
-- No function is `foul` unless it performs an effect.
+- No function is `foul` unless it performs an effect or its answer depends on
+  the world outside.
+- A constant is a plain `let`, `private` when only its module uses it.
+  `compiled do` is for work done while compiling, not for speed.

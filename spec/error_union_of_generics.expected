@@ -1,0 +1,24 @@
+spec/error_union_of_generics.kex:10:13: [KEXET-0463]: Error, cannot add String and Integer
+   |
+10 |   o.or(0) + 1
+   |   ^^^^^^^^^^^
+spec/error_union_of_generics.kex:16:20: [KEXET-0463]: Error, cannot add String and Integer
+   |
+16 |     Just(n) => n + 1
+   |                ^^^^^
+spec/error_union_of_generics.kex:23:15: [KEXET-0463]: Error, cannot add String and Integer
+   |
+23 |   box.value + 1
+   |   ^^^^^^^^^^^^^
+spec/error_union_of_generics.kex:27:57: [KEXET-0463]: Error, cannot add String and Integer
+   |
+27 |   IO.printLine([Just(1), Just("s")].map { |o| o.or(0) + 1 })
+   |                                               ^^^^^^^^^^^
+spec/error_union_of_generics.kex:28:53: [KEXET-0463]: Error, cannot add String and Integer
+   |
+28 |   IO.printLine([Ok(1), Ok("s")].map { |r| r.or(0) + 1 })
+   |                                           ^^^^^^^^^^^
+spec/error_union_of_generics.kex:29:72: [KEXET-0463]: Error, cannot add String and Integer
+   |
+29 |   IO.printLine([{ "a": 1 }, { "a": "s" }].map { |m| m.get("a").or(0) + 1 })
+   |                                                     ^^^^^^^^^^^^^^^^^^^^

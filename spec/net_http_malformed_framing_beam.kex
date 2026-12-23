@@ -1,0 +1,72 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A response whose body is framed wrongly answers an Error, never an internal
+# one in the caller (kexhq/kex#1393), and a length is digits only, on the
+# client and on the server (kexhq/kex#1392).
+
+using Net
+using Net.Socket
+using Net.HTTP
+
+foul answer(response: String) -> Result<Response<Binary>, NetError> do
+  let listener = TCP.bind(TCP.Endpoint.loopback(Net.Port.from(0).try)).try
+  let port = listener.localAddress.try.port.value
+  let server = Task.start do
+    let peer = listener.accept.try
+    peer.receiveUntil("\r\n\r\n".to(Binary).try, 8192).try
+    peer.sendAll(response.to(Binary).try).try
+    peer.close
+  end
+  let client = Client.open().try
+  let result = client.request("GET", "http://127.0.0.1:${port}/", Headers.empty, Binary.empty)
+  client.close.try
+  server.await
+  listener.close
+  return result
+end
+
+foul show(what: String, response: String) -> Void do
+  match answer(response) do
+    Ok(reply)    => IO.printLine("${what}: ${reply.body.to(String).or("?")}")
+    Error(error) => IO.printLine("${what}: ${error.kind} ${error.message}")
+  end
+end
+
+foul chunked(what: String, body: String) -> Void do
+  show(what, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n${body}")
+end
+
+foul sized(length: String) -> Void do
+  show("length ${length}", "HTTP/1.1 200 OK\r\nContent-Length: ${length}\r\n\r\nabc")
+end
+
+foul echo(request: Request<Binary>, _context: Context) -> Response<Binary> do
+  Response.text(200, "len=${request.body.count}")
+end
+
+foul posted(port: Integer, length: String) -> Result<String, NetError> do
+  let socket = TCP.connect(TCP.Endpoint.loopback(Net.Port.from(port).try)).try
+  let head = "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: ${length}\r\nConnection: close\r\n\r\nabc"
+  socket.sendAll(head.to(Binary).or(Binary.empty)).try
+  let line = socket.receiveUntil("\r\n".to(Binary).or(Binary.empty), 8192).try
+  socket.close
+  return Ok(line.to(String).or("?").trim)
+end
+
+main do
+  chunked("chunks", "3\r\nabc\r\nA;note=1\r\n0123456789\r\n0\r\n\r\n")
+  chunked("negative", "-1\r\nabc\r\n0\r\n\r\n")
+  chunked("no line break", "3\r\nabcXX0\r\n\r\n")
+  chunked("signed", "+3\r\nabc\r\n0\r\n\r\n")
+  chunked("empty", "\r\nabc\r\n0\r\n\r\n")
+  sized("3")
+  sized("+3")
+  sized("-3")
+
+  let server = HTTP.start("http://127.0.0.1:0", Router.build.post("/echo", ~echo)).try
+  let port = server.url.port.or(0)
+  IO.printLine(posted(port, "3").try)
+  IO.printLine(posted(port, "+3").try)
+  IO.printLine(posted(port, "-3").try)
+  server.stop.try
+end

@@ -1,11 +1,34 @@
-# `make`: functions on a type
+# `make`: functions that take `this`
 
-Kex has no classes and no methods. A `record` or `type` only describes data,
-and a `make` block declares functions whose first argument is a value of that
-type, the receiver. `v.length` is the function `length` called on `v`, exactly
-as `length(v)` is. A `make` can be written for any type: a record, a variant
-type, a built-in or a generic one. Nothing is constructed, nothing is
-inherited, and nothing is changed in place.
+Kex has no classes and no methods. A `record` or `type` only describes data.
+`make Vector do ... end` does one thing: it declares `this`, a `Vector`, as the
+implicit first parameter of the functions written in it. That parameter is
+called the receiver. Nothing is constructed, nothing is inherited, and nothing
+is changed in place.
+
+```kex
+record Point do
+  x : Integer
+  y : Integer
+end
+
+make Point do
+  let sum -> Integer = @x + @y               # takes `this`, a Point
+end
+
+# The same function, with its first parameter written out.
+let total(point: Point) -> Integer = point.x + point.y
+
+main do
+  let point = Point { x: 1, y: 2 }
+  IO.printLine("${point.sum} ${sum(point)}")      # one function, called two ways
+  IO.printLine("${point.total} ${total(point)}")  # and so is this one
+end
+```
+
+The functions belong to the module they are written in, like any other
+function, and not to the type. So a `make` can be written in any module and for
+any type: a record, a variant type, a built-in or a generic one.
 
 ```kex
 record Vector do
@@ -165,9 +188,9 @@ or a `serving` block. They differ by a letter or its case:
   `new.balance = ...`, and which is then answered. Use it when several fields
   change; `kex --skill processes` shows it.
 
-A `serving` block is the third place a record gets behaviour: `make` declares
-functions on a value, `serving` declares what a process holding that value
-answers. Both see the same `@field`, `this`, `New` and `new`. A `serving` block adds
+A `serving` block is the third place with a receiver: `make` declares
+functions that take a value, `serving` declares what a process holding that
+value answers. Both see the same `@field`, `this`, `New` and `new`. A `serving` block adds
 one separator, `::>`, for declaring a slot that answers its caller.
 
 `This` is what lets a trait say "the same type as me". `merge :> This -> This`
@@ -274,5 +297,7 @@ end
 - **Built-ins and lists** take a `make` too: `make Integer do`,
   `make [Integer] do`.
 - **Private functions** go in one `private do ... end` block at the end of the
-  `make`.
-- Several `make` blocks for one type are fine; each adds to it.
+  `make`. Only that block can call them.
+- Several `make` blocks for one type are fine, in one module or in several.
+  Each declares functions of the module it is in, so another module needs a
+  `using` for them.

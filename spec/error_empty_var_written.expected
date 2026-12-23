@@ -1,0 +1,26 @@
+spec/error_empty_var_written.kex:8:14: [KEXET-0491]: Error, `push` expects argument 2 to be Integer, but got String
+
+push : Range<A> -> A -> [A]
+
+push : [A] -> A -> [A]
+  |
+8 |     xs.push!("a")
+  |              ^^^ this has type String
+spec/error_empty_var_written.kex:16:3: [KEXET-0001]: Error, type mismatch: expected Integer?, got String?
+   |
+16 |   o = Just("s")
+   |   ^^^^^^^^^^^^^
+spec/error_empty_var_written.kex:19:18: [KEXET-0491]: Error, `put` expects argument 3 to be Integer, but got String
+
+put : FileHandle<A, CanWrite> -> Binary -> Result<Void, WriteError>
+
+put : Process.Shared<A> -> A -> Void
+
+put : {A: B} -> A -> B -> {A: B}
+   |
+19 |   m = m.put("b", "x")
+   |                  ^^^ this has type String
+spec/error_empty_var_written.kex:22:3: [KEXET-0001]: Error, type mismatch: expected ([Integer], Integer), got ([String], Integer)
+   |
+22 |   state = (["a"], 2)
+   |   ^^^^^^^^^^^^^^^^^^

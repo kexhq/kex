@@ -1,0 +1,2 @@
+Runtime error: Evaluator sandbox: Digest.fileSha256 is not allowed (add :Digest to EvaluatorOptions.allow)
+true

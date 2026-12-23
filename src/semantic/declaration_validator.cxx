@@ -1,5 +1,6 @@
 #include "declaration_validator.hxx"
 
+#include "../ast/function_groups.hxx"
 #include "../ast/pattern_names.hxx"
 #include "../common/runtime_dir.hxx"
 #include "../common/type_def_utils.hxx"
@@ -290,8 +291,25 @@ private:
         }
     }
 
+    // Every BEAM module has a `module_info/0` and a `module_info/1` of its
+    // own: a second one crashed erlc (kexhq/kex#1380). `values` counts the
+    // receiver in a `make` block or a trait.
+    auto moduleInfo(const ast::FunctionDef& def, bool method) -> void {
+        if (def.name != "module_info") {
+            return;
+        }
+        for (const auto& clause : def.clauses) {
+            const auto values = method ? ast::methodArity(clause) : clause.params.size();
+            if (values <= 1) {
+                diagnostics.push_back(makeDiagnostic(
+                    Diagnostic::Level::Error, diag::Code::ModuleInfoIsReserved, def.location));
+                return;
+            }
+        }
+    }
+
     template <typename Items>
-    auto walk(const Items& items) -> void {
+    auto walk(const Items& items, bool method = false) -> void {
         for (const auto& item : items) {
             std::visit(
                 [&](const auto& node) {
@@ -301,16 +319,17 @@ private:
                     }
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         function(*node);
+                        moduleInfo(*node, method);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
-                        walk(node->body);
-                    } else if constexpr (
-                        std::is_same_v<T, std::unique_ptr<ast::MakeDef>> ||
-                        std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+                        walk(node->body, true);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
+                        walk(node->body, true);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                         walk(node->body);
                     } else if constexpr (
                         std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>> ||
                         std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
-                        walk(node->items);
+                        walk(node->items, method);
                     }
                 },
                 item);

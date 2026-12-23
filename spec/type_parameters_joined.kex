@@ -1,0 +1,94 @@
+# Type parameters joined and empty vars filled, where the types do agree
+# (kexhq/kex#1405, #1406, #1374).
+record Pair<T> do
+  a : T
+  b : T
+end
+
+type Two<T> = | Both(T, T)
+
+type Tree<T> = Leaf | Node(T, [T])
+
+let firstOf(p: Pair<X>) -> X = p.a
+let total(p: Pair<Integer>) -> Integer = p.a + p.b
+let swap(p: (X, X)) -> (X, X) do
+  let (a, b) = p
+  (b, a)
+end
+
+let evens(xs: [Integer]) -> [Integer] do
+  var out = []
+  xs.each do |x|
+    out.push!(x) if x.even?
+  end
+  out
+end
+
+let index(words: [String]) -> Map<String, [Integer]> do
+  var m = {}
+  words.eachIndexed do |w, i|
+    m = m.put(w, [...m.get(w).or([]), i])
+  end
+  m
+end
+
+let largest(xs: [Integer]) -> Integer? do
+  var best = None
+  xs.each do |x|
+    best = Just(x) if x > best.or(0)
+  end
+  best
+end
+
+let group(xs, p) do
+  var yes = []
+  var no = []
+  xs.each do |x|
+    if p(x)
+      yes.push!(x)
+    else
+      no.push!(x)
+    end
+  end
+  (yes, no)
+end
+
+main do
+  IO.printLine(total(Pair { a: 1, b: 2 }))
+  let mixed = Pair { a: 1, b: "s" }
+  IO.printLine(mixed.a)
+  let empty = Pair { a: [], b: [1] }
+  IO.printLine(empty.b.sum)
+  let maybe = Pair { a: None, b: Just(4) }
+  IO.printLine(maybe.b.or(0) + 1)
+  let two = Both(None, Just(1))
+  match two do
+    Both(_, b) => IO.printLine(b.or(0) + 1)
+  end
+  IO.printLine(swap((1, 2)))
+  let p = Pair { ...mixed, a: 3, b: 4 }
+  IO.printLine(p.a)
+  IO.printLine([Just(1), None, Just(3)].map { |o| o.or(0) + 1 })
+  let either = [Just(1), Just("s")].map { |o| o.or(0) }
+  IO.printLine(either)
+  IO.printLine([Ok(1), Error("x")].map { |r| r.or(0) + 1 })
+  IO.printLine([{ "a": 1 }, { "a": 2 }].map { |m| m.get("a").or(0) + 1 })
+  IO.printLine(evens([1, 2, 3, 4]))
+  IO.printLine(index(["a", "b", "a"]))
+  IO.printLine(largest([3, 9, 2]))
+  IO.printLine(group([1, 2, 3], { |n| n > 1 }))
+  IO.printLine(group(["a", "bc"], { |s| s.count > 1 }))
+  var state = ([], 0)
+  state = ([1], 1)
+  IO.printLine(state)
+  var varied = []
+  varied = [1, "a"]
+  varied.push!("b")
+  IO.printLine(varied)
+  var nested = []
+  nested.push!([])
+  nested.push!([1])
+  IO.printLine(nested)
+  var never = []
+  IO.printLine(never.count)
+end

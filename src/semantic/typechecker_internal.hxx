@@ -226,12 +226,15 @@ inline auto recordTypeParamCount(const std::unordered_map<std::string, TypePtr>&
 }
 
 // Match a record field's DECLARED type against the type of the value supplied
-// for it, recording what each parameter slot was filled with. First binding
-// wins, so two fields disagreeing about `A` leave the first one's answer
-// rather than silently taking the last.
-inline auto bindRecordTypeParams(
-    const TypePtr& declared, const TypePtr& actual, std::unordered_map<int, TypePtr>& slots)
-    -> void {
+// for it, recording what each parameter slot was filled with. Two values for
+// one parameter are joined by `join`, as a list's elements are: `Pair { a: 1,
+// b: "s" }` is a `Pair<Integer | String>`, no `Pair<Integer>` (kexhq/kex#1405).
+template <typename Join>
+auto bindRecordTypeParams(
+    const TypePtr& declared,
+    const TypePtr& actual,
+    std::unordered_map<int, TypePtr>& slots,
+    const Join& join) -> void {
     if (!declared || !actual) {
         return;
     }
@@ -246,7 +249,9 @@ inline auto bindRecordTypeParams(
             std::holds_alternative<TypeVar>(actual->kind)) {
             return;
         }
-        slots.try_emplace(var->id, actual);
+        if (const auto [slot, fresh] = slots.try_emplace(var->id, actual); !fresh) {
+            slot->second = join(slot->second, actual);
+        }
         return;
     }
     if (auto* named = std::get_if<NamedType>(&declared->kind)) {
@@ -255,26 +260,26 @@ inline auto bindRecordTypeParams(
             return;
         }
         for (size_t i = 0; i < named->typeArgs.size(); ++i) {
-            bindRecordTypeParams(named->typeArgs[i], other->typeArgs[i], slots);
+            bindRecordTypeParams(named->typeArgs[i], other->typeArgs[i], slots, join);
         }
         return;
     }
     if (auto* list = std::get_if<ListType>(&declared->kind)) {
         if (auto* other = std::get_if<ListType>(&actual->kind)) {
-            bindRecordTypeParams(list->element, other->element, slots);
+            bindRecordTypeParams(list->element, other->element, slots, join);
         }
         return;
     }
     if (auto* optional = std::get_if<OptionalType>(&declared->kind)) {
         if (auto* other = std::get_if<OptionalType>(&actual->kind)) {
-            bindRecordTypeParams(optional->inner, other->inner, slots);
+            bindRecordTypeParams(optional->inner, other->inner, slots, join);
         }
         return;
     }
     if (auto* map = std::get_if<MapType>(&declared->kind)) {
         if (auto* other = std::get_if<MapType>(&actual->kind)) {
-            bindRecordTypeParams(map->key, other->key, slots);
-            bindRecordTypeParams(map->value, other->value, slots);
+            bindRecordTypeParams(map->key, other->key, slots, join);
+            bindRecordTypeParams(map->value, other->value, slots, join);
         }
         return;
     }
@@ -284,7 +289,7 @@ inline auto bindRecordTypeParams(
             return;
         }
         for (size_t i = 0; i < tuple->elements.size(); ++i) {
-            bindRecordTypeParams(tuple->elements[i], other->elements[i], slots);
+            bindRecordTypeParams(tuple->elements[i], other->elements[i], slots, join);
         }
         return;
     }
@@ -294,9 +299,9 @@ inline auto bindRecordTypeParams(
             return;
         }
         for (size_t i = 0; i < fn->params.size(); ++i) {
-            bindRecordTypeParams(fn->params[i], other->params[i], slots);
+            bindRecordTypeParams(fn->params[i], other->params[i], slots, join);
         }
-        bindRecordTypeParams(fn->result, other->result, slots);
+        bindRecordTypeParams(fn->result, other->result, slots, join);
         return;
     }
 }
