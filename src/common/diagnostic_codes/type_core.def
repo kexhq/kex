@@ -143,3 +143,5 @@ KEX_DIAGNOSTIC(RequiredTraitKinds, "KEXET-0596", "`{trait}` cannot require `{req
 KEX_DIAGNOSTIC(RequiredTraitCycle, "KEXET-0597", "`{trait}` requires itself through `{required}`: a trait cannot build on itself")
 KEX_DIAGNOSTIC(UnorderedElements, "KEXET-0599", "`{name}` cannot order {receiver}: {left} and {right} have no order between them, as `<` has none")
 KEX_DIAGNOSTIC(ModuleInfoIsReserved, "KEXET-0598", "`module_info` is a function every BEAM module already has, with no parameter or one, so a program cannot declare it: rename it")
+KEX_DIAGNOSTIC(ThisTypeWithoutReceiver, "KEXET-0601", "`This` is the receiver's type, and `{name}` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type")
+KEX_DIAGNOSTIC(ReceiverPatternWithoutReceiver, "KEXET-0602", "`@` matches the receiver, and `{name}` has none: it is not in a `make`, `trait` or `serving` block. Write the pattern without `@`")

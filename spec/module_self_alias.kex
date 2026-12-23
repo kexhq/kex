@@ -4,9 +4,9 @@
 # alias and the alias would then read itself — unbounded recursion.
 type Weekday = Monday | Tuesday | Wednesday
 
-let describe(@Monday) = "start"
-let describe(@Tuesday) = "middle"
-let describe(@Wednesday) = "middle"
+let describe(Monday) = "start"
+let describe(Tuesday) = "middle"
+let describe(Wednesday) = "middle"
 
 module Days do
   let Monday = Monday

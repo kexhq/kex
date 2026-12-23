@@ -2,6 +2,7 @@
 
 #include "../ast/function_groups.hxx"
 #include "../ast/pattern_names.hxx"
+#include "../ast/walk.hxx"
 #include "../common/runtime_dir.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../common/well_known.hxx"
@@ -308,6 +309,52 @@ private:
         }
     }
 
+    // `This` names the receiver's type, which `owner` has none of.
+    auto refuseThis(const ast::TypeExprPtr& type, const std::string& owner) -> void {
+        if (!type) {
+            return;
+        }
+        ast::forEachTypeExpr(*type, [&](const ast::TypeExpr& part) {
+            const auto* named = std::get_if<ast::TypeName>(&part.kind);
+            if (named && named->parts.size() == 1 && named->parts.front() == names::kThisType) {
+                diagnostics.push_back(makeDiagnostic(
+                    Diagnostic::Level::Error, diag::Code::ThisTypeWithoutReceiver, part.location,
+                    {{"name", owner}}));
+            }
+        });
+    }
+
+    // Outside a `make`, `trait` or `serving` block there is no receiver to
+    // leave out (`:>`), to name the type of (`This`) or to match (`@`).
+    auto refuseReceiver(const ast::TypeAnnotation& annotation) -> void {
+        if (annotation.implicitThis) {
+            diagnostics.push_back(makeDiagnostic(
+                Diagnostic::Level::Error, diag::Code::ImplicitThisSignatureOutsideMake,
+                annotation.location));
+            return;
+        }
+        refuseThis(annotation.type, annotation.name);
+    }
+
+    auto refuseReceiver(const ast::FunctionDef& def) -> void {
+        for (const auto& clause : def.clauses) {
+            for (const auto& param : clause.params) {
+                if (param.type) {
+                    refuseThis(*param.type, def.name);
+                }
+                if (param.pattern && *param.pattern &&
+                    std::holds_alternative<ast::ThisPattern>((*param.pattern)->kind)) {
+                    diagnostics.push_back(makeDiagnostic(
+                        Diagnostic::Level::Error, diag::Code::ReceiverPatternWithoutReceiver,
+                        (*param.pattern)->location, {{"name", def.name}}));
+                }
+            }
+            if (clause.returnAnnotation) {
+                refuseThis(*clause.returnAnnotation, def.name);
+            }
+        }
+    }
+
     template <typename Items>
     auto walk(const Items& items, bool method = false) -> void {
         for (const auto& item : items) {
@@ -320,6 +367,13 @@ private:
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         function(*node);
                         moduleInfo(*node, method);
+                        if (!method) {
+                            refuseReceiver(*node);
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
+                        if (!method) {
+                            refuseReceiver(*node);
+                        }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
                         walk(node->body, true);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {

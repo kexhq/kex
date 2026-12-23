@@ -373,43 +373,43 @@ make Measure<Quantity.Energy> do
 end
 
 private do
-  let displayFactor(@Meter) = 1.0
-  let displayFactor(@Gram) = 0.001
-  let displayFactor(@Kelvin) = 1.0
-  let displayFactor(@Liter) = 0.001
-  let displayFactor(@Newton) = 1.0
-  let displayFactor(@Joule) = 1.0
-  let displayFactor(@Watt) = 1.0
-  let displayFactor(@Volt) = 1.0
-  let displayFactor(@Ampere) = 1.0
-  let displayFactor(@Ohm) = 1.0
-  let displayFactor(@Coulomb) = 1.0
+  let displayFactor(Meter) = 1.0
+  let displayFactor(Gram) = 0.001
+  let displayFactor(Kelvin) = 1.0
+  let displayFactor(Liter) = 0.001
+  let displayFactor(Newton) = 1.0
+  let displayFactor(Joule) = 1.0
+  let displayFactor(Watt) = 1.0
+  let displayFactor(Volt) = 1.0
+  let displayFactor(Ampere) = 1.0
+  let displayFactor(Ohm) = 1.0
+  let displayFactor(Coulomb) = 1.0
   let displayFactor(unit) = unit.factor
 
-  let displayKind(@Meter) = :length
-  let displayKind(@Gram) = :mass
-  let displayKind(@Kelvin) = :temperature
-  let displayKind(@Liter) = :volume
-  let displayKind(@Newton) = :force
-  let displayKind(@Joule) = :energy
-  let displayKind(@Watt) = :power
-  let displayKind(@Volt) = :voltage
-  let displayKind(@Ampere) = :current
-  let displayKind(@Ohm) = :resistance
-  let displayKind(@Coulomb) = :charge
+  let displayKind(Meter) = :length
+  let displayKind(Gram) = :mass
+  let displayKind(Kelvin) = :temperature
+  let displayKind(Liter) = :volume
+  let displayKind(Newton) = :force
+  let displayKind(Joule) = :energy
+  let displayKind(Watt) = :power
+  let displayKind(Volt) = :voltage
+  let displayKind(Ampere) = :current
+  let displayKind(Ohm) = :resistance
+  let displayKind(Coulomb) = :charge
   let displayKind(unit) = unit.kind
 
-  let displaySymbol(@Meter) = "m"
-  let displaySymbol(@Gram) = "g"
-  let displaySymbol(@Kelvin) = "K"
-  let displaySymbol(@Liter) = "L"
-  let displaySymbol(@Newton) = "N"
-  let displaySymbol(@Joule) = "J"
-  let displaySymbol(@Watt) = "W"
-  let displaySymbol(@Volt) = "V"
-  let displaySymbol(@Ampere) = "A"
-  let displaySymbol(@Ohm) = "Ω"
-  let displaySymbol(@Coulomb) = "C"
+  let displaySymbol(Meter) = "m"
+  let displaySymbol(Gram) = "g"
+  let displaySymbol(Kelvin) = "K"
+  let displaySymbol(Liter) = "L"
+  let displaySymbol(Newton) = "N"
+  let displaySymbol(Joule) = "J"
+  let displaySymbol(Watt) = "W"
+  let displaySymbol(Volt) = "V"
+  let displaySymbol(Ampere) = "A"
+  let displaySymbol(Ohm) = "Ω"
+  let displaySymbol(Coulomb) = "C"
   let displaySymbol(unit) = unit.symbol
 
   let amount(value) = Kex.Intrinsic.Fun.convertTo(value, Float).or(0.0)

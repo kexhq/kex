@@ -1,6 +1,6 @@
 // parse diagnostics. See all.def.
 KEX_DIAGNOSTIC(ReservedWordAsFunctionName, "KEXEP-0001", "`{keyword}` is a reserved keyword in Kex, so it cannot name a function. Rename it")
-KEX_DIAGNOSTIC(ImplicitThisSignatureOutsideMake, "KEXEP-0002", "':>' (implicit-This signature) is only valid inside 'make T do ... end'. Use ':' at top level instead")
+KEX_DIAGNOSTIC(ImplicitThisSignatureOutsideMake, "KEXEP-0002", "`:>` leaves out the receiver's type, and only a `make` or `trait` block says which type that is. Use `:` here, and write every parameter")
 KEX_DIAGNOSTIC(UnexpectedTokenAtTopLevel, "KEXEP-0003", "unexpected token at top level: {token}")
 KEX_DIAGNOSTIC(FoulModuleUnsupported, "KEXEP-0004", "'foul module' is no longer supported. Mark each effectful function 'foul' at its own definition instead")
 KEX_DIAGNOSTIC(ExpectedToken, "KEXEP-0005", "expected {expected}, got {found}")

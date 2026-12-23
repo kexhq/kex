@@ -1,0 +1,28 @@
+# `:>`, `This` and `@` all speak of a receiver. A function outside a `make`,
+# `trait` or `serving` block has none, so it writes all its parameters and
+# their types.
+type Order = Placed | Paid(Integer)
+
+let paid?(@Paid(_)) = true
+let paid?(@_)       = false
+
+same : This -> Order -> Bool
+let same(a, b) = a == b
+
+let first(order: This, others: [This]) -> This? = [order, ...others].first
+
+module Orders do
+  describe :> String
+  let describe(order) = "${order}"
+end
+
+make Order do
+  # Here all three have the receiver they mean.
+  matches? :> This -> Bool
+  let matches?(@Paid(a), Paid(b)) = a == b
+  let matches?(@_, _)             = false
+end
+
+main do
+  IO.printLine(Paid(1).matches?(Paid(1)))
+end
