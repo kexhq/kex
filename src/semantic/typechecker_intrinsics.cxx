@@ -472,8 +472,16 @@ auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCa
                     m_importedInterfaces->modules.begin(), m_importedInterfaces->modules.end(),
                     [&](const auto& entry) { return parentOf(entry.first); }));
     };
+    // `BEAM.module`, `BEAM.crypto.module`: the interop root, or an Erlang
+    // module through it, which only a backend that calls BEAM code supports.
+    // The walker answers `supported?` with `false`, so a program can test it
+    // before calling (collectModuleInfos).
+    const auto foreign = call.receiver ? ast::writtenForeignPath(*call.receiver) : std::string{};
     std::string resolved;
-    if (written) {
+    if (!foreign.empty()) {
+        resolved = foreign;
+        m_foreignModuleInfoCalls.insert(&call);
+    } else if (written) {
         // A module the build has not loaded yet is loaded for it, as for a
         // call into it.
         m_referencedModules.insert(resolveModulePath(*written, ""));
@@ -559,7 +567,9 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
         error(diag::Code::SupportsNeedsFunctionName, expr.location, {{"module", module}});
         return Type::boolean();
     }
-    if (moduleFound != m_moduleInfoCalls.end()) {
+    // An Erlang module's functions are not known here: `BEAM.crypto.module`
+    // can name any of them.
+    if (moduleFound != m_moduleInfoCalls.end() && !m_foreignModuleInfoCalls.contains(literal)) {
         const auto& path = moduleFound->second;
         bool declared = m_localModules.contains(path) &&
                         m_userSignatures.contains(kex::mangle::qualify(path, atom->name)) &&

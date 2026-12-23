@@ -6,7 +6,7 @@ let bare(M is Monad => m: M) -> M = m
 
 let bareFunctor(F is Functor => xs: F) -> Integer = 0
 
-let bareBoth(F is Functor & Bindable => xs: F<Integer>, ys: F) -> F<Integer> = xs
+let bareBoth(F is Functor & Monad => xs: F<Integer>, ys: F) -> F<Integer> = xs
 
 main do
   IO.printLine(bare([1]))

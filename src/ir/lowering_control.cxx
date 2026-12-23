@@ -607,10 +607,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
     }
     if (auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {
-        auto val = lowerAssignmentValue(*ae);
-        std::string nv = fresh(ae->name);
-        subst[ae->name] = nv;
-        return makeLet(nv, std::move(val), cont());
+        return bindAssignment(e, *ae, cont);
     }
     if (auto* ve = std::get_if<ast::VarExpr>(&e->kind)) {
         if (auto* vp = ve->pattern ? std::get_if<ast::VarPattern>(&ve->pattern->kind) : nullptr) {
@@ -889,10 +886,7 @@ auto Lowering::lowerLoopArmU(
         return ex;
     }
     if (auto* ae = std::get_if<ast::AssignExpr>(&arm->kind)) {
-        auto val = lowerAssignmentValue(*ae);
-        std::string nv = fresh(ae->name);
-        subst[ae->name] = nv;
-        return makeLet(nv, std::move(val), armEnd());
+        return bindAssignment(arm, *ae, armEnd);
     }
     if (auto* mc = std::get_if<ast::MethodCall>(&arm->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
@@ -912,6 +906,21 @@ auto Lowering::lowerMutatingAsValue(const ast::MethodCall& mc) -> ExprPtr {
     auto r = lowerMethodCall(mc);
     m_lowerMutatingAsValue = false;
     return r;
+}
+
+auto Lowering::bindAssignment(
+    const ast::ExprPtr& statement,
+    const ast::AssignExpr& assignment,
+    const std::function<ExprPtr()>& rest) -> ExprPtr {
+    std::vector<Binding> hoisted;
+    const auto assigned = hoistNestedAssignments(statement, hoisted);
+    auto value = lowerAssignmentValue(assignment);
+    for (const auto& [name, renamed] : assigned) {
+        subst[name] = renamed;
+    }
+    const auto ssa = fresh(assignment.name);
+    subst[assignment.name] = ssa;
+    return wrapLets(hoisted, makeLet(ssa, std::move(value), rest()));
 }
 
 auto Lowering::lowerAssignmentValue(const ast::AssignExpr& assignment) -> ExprPtr {

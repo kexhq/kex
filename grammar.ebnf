@@ -125,7 +125,14 @@ record_field = LOWER_IDENT COLON type_expr ( EQUALS expr )? ;
 (* A trait's parameters: a type (`Foldable<T>`, filled by each claim), or a
    constructor, its holes written (`Functor<F<_>>`) or left to how the
    trait's signatures apply it (`Functor<F>` with `map : F<A> -> ...`). *)
-trait_def = TRAIT UPPER_IDENT trait_params? DO trait_body END ;
+trait_def = TRAIT UPPER_IDENT trait_params? trait_require? DO trait_body END ;
+
+(* `trait Monoid, require: Semigroup` builds on the traits it names: a type
+   implementing it implements them too, and must define what each requires,
+   and a bound on it has their functions. A required trait takes the same
+   parameters, of the same kinds, and is given them in order. "require" is
+   a name here, not a keyword. *)
+trait_require = COMMA "require" COLON type_name ( COMMA type_name )* ;
 trait_params = LESS_THAN trait_param ( COMMA trait_param )* GREATER_THAN ;
 trait_param = UPPER_IDENT ( LESS_THAN UNDERSCORE ( COMMA UNDERSCORE )* GREATER_THAN )? ;
 

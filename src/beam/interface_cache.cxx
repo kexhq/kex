@@ -33,9 +33,10 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // its unit; 9: a sized integer keeps whether it was written `Byte`; 10: a
 // signature keeps the intrinsics it reaches; 11: a sized float keeps whether
 // it was written `Float64`; 12: a function keeps whether it is a private
-// slot; 13: an alias keeps its module and declared name): old files must
+// slot; 13: an alias keeps its module and declared name; 16: a trait keeps
+// the traits it requires): old files must
 // read as bad-version, never misparse.
-constexpr int kVersion = 15;
+constexpr int kVersion = 16;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -52,7 +53,7 @@ constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
 constexpr size_t kSignature = 14;
 constexpr size_t kFn = 19;
-constexpr size_t kTrait = 6;
+constexpr size_t kTrait = 7;
 constexpr size_t kAdt = 9;
 constexpr size_t kDistinct = 3;
 } // namespace schema
@@ -572,10 +573,14 @@ auto traitToTerm(const kex::semantic::TraitDef& trait) -> TermPtr {
     for (const auto kind : trait.paramKinds) {
         kinds.push_back(Term::integer(static_cast<int64_t>(kind)));
     }
+    std::vector<TermPtr> requiredTraits;
+    for (const auto& name : trait.requiredTraits) {
+        requiredTraits.push_back(Term::binary(name));
+    }
     return checkedTuple(
         {Term::atom("trait"), Term::binary(trait.name), Term::list(std::move(required)),
          Term::list(std::move(defaults)), Term::list(std::move(bodies)),
-         Term::list(std::move(kinds))},
+         Term::list(std::move(kinds)), Term::list(std::move(requiredTraits))},
         schema::kTrait, "trait");
 }
 
@@ -609,6 +614,11 @@ auto traitFromSax(SaxReader& sax) -> kex::semantic::TraitDef {
     const auto kindCount = sax.beginList();
     for (size_t i = 0; i < kindCount; ++i) {
         trait.paramKinds.push_back(static_cast<std::size_t>(sax.readInt()));
+    }
+    sax.endList();
+    const auto requiredTraitCount = sax.beginList();
+    for (size_t i = 0; i < requiredTraitCount; ++i) {
+        trait.requiredTraits.push_back(sax.readBinary());
     }
     sax.endList();
     return trait;

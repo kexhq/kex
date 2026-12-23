@@ -279,6 +279,11 @@ public:
             typeParams.push_back(m_builder.string(typeParam));
         }
 
+        std::vector<Value> requiredTraits;
+        for (const auto& required : def.requiredTraits) {
+            requiredTraits.push_back(m_builder.string(required));
+        }
+
         std::vector<Value> body;
         for (const auto& item : def.body) {
             std::visit(
@@ -300,6 +305,7 @@ public:
                              {"name", m_builder.string(def.name)},
                              {"doc", optionalString(doc)},
                              {"typeParams", m_builder.list(std::move(typeParams))},
+                             {"requires", m_builder.list(std::move(requiredTraits))},
                              {"body", m_builder.list(std::move(body))},
                              {"location", location(def.location, filename)},
                          });

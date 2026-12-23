@@ -22,4 +22,9 @@ main do
   IO.printLine(Net.Socket.TLS.module.supports?(:connect))
   IO.printLine(Process.module.supports?(:register))
   IO.printLine(Math.module.supported?)
+
+  # BEAM interop itself, and an Erlang module through it.
+  IO.printLine(BEAM.module.supported?)
+  IO.printLine(BEAM.module.whyNot.inspected)
+  IO.printLine(BEAM.crypto.module.supports?(:hash))
 end
