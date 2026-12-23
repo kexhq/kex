@@ -59,6 +59,9 @@ module System do
   # For a single yes-or-no question, +macOS?+, +linux?+, +windows?+ and
   # +posix?+ read better. Use +OS+ to branch several ways.
   #
+  # All five are +foul+: the answer belongs to the machine the program runs on,
+  # not to the program.
+  #
   # @return [OperatingSystem] the platform
   #
   # @example
@@ -71,7 +74,7 @@ module System do
   #     _      => "."
   #   end
   OS : OperatingSystem
-  let OS = Kex.Intrinsic.System.os()
+  foul OS = Kex.Intrinsic.System.os()
 
   # The machine's pointer width in bits: 64 on current hardware, 32 on some
   # small targets.
@@ -90,7 +93,7 @@ module System do
   # @example
   #   let opener = System.macOS? then "open" else "xdg-open"
   macOS? : Bool
-  let macOS? = System.OS == :macos
+  foul macOS? = System.OS == :macos
 
   # Returns +true+ when running on Linux.
   #
@@ -101,7 +104,7 @@ module System do
   #     IO.printLine("using /proc")
   #   end
   linux? : Bool
-  let linux? = System.OS == :linux
+  foul linux? = System.OS == :linux
 
   # Returns +true+ when running on Windows.
   #
@@ -110,7 +113,7 @@ module System do
   # @example
   #   let separator = System.windows? then "\\" else "/"
   windows? : Bool
-  let windows? = System.OS == :windows
+  foul windows? = System.OS == :windows
 
   # Returns +true+ when the platform follows POSIX conventions for paths and
   # shells.
@@ -129,7 +132,7 @@ module System do
   #     System.exit(1)
   #   end
   posix? : Bool
-  let posix? = !System.windows? && System.OS != :wasm && System.OS != :unknown
+  foul posix? = !System.windows? && System.OS != :wasm && System.OS != :unknown
 
   # Runs an executable with a list of arguments and captures its output.
   #

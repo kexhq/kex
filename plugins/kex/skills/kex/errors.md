@@ -36,8 +36,7 @@ end
 # function's `end`, and reads the parameters, never the body's locals:
 # the failure can come before they are bound (`trying` after them can).
 foul firstLine(path: String) -> String do
-  using FS
-  let text = FS.File.read(path).try
+  let text = FS.File.read(path).try          # the full name needs no `using`
   return text.lines.first.or("")
 rescue |error|
   IO.printError("cannot read ${path}")

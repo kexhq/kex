@@ -1,0 +1,20 @@
+# kex: check-only
+# `System.OS` and the predicates that read it answer for the machine the
+# program runs on, so they are foul: pure code cannot call them, neither
+# directly, nor in a block, nor by a name that `using` brought in.
+using System, only: [linux?]
+
+let opener -> String = System.macOS? then "open" else "xdg-open"
+let family -> Bool = System.OS == :linux
+let shell? -> Bool = System.posix?
+let flags -> [Bool] = [1].map { |_| System.windows? }
+let imported -> Bool = linux?
+
+# A foul function may, and the pointer width is still an ordinary constant.
+foul allowed -> Bool = System.macOS? || linux?
+let bits -> Integer = System.BITWIDTH
+
+main do
+  IO.printLine(opener)
+  IO.printLine("${allowed} ${bits}")
+end

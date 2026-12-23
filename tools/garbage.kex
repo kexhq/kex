@@ -408,8 +408,11 @@ end
 # --- The oracle -------------------------------------------------------------
 
 # What a step's output must never hold: the compiler failing, not the input.
+# Lowering's own words for a node it has no form for, not the bare word: a
+# parse error names the token it met, and an input's `unimplemented` is one.
 let crashMarkers -> [String] = [
-  "Internal error", "N3kex", "unimplemented", "Assertion failed",
+  "Internal error", "N3kex", "unimplemented expr node", "unimplemented top-level item",
+  "ir_unimplemented", "Assertion failed",
   "terminate called", "libc++abi", "Segmentation fault", "stack overflow",
   "Abort trap", "AddressSanitizer", "UndefinedBehaviorSanitizer"
 ]
