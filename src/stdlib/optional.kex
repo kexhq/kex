@@ -20,7 +20,7 @@
 #   end
 type Optional<X> = Just(X) | None
 
-make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
+make Optional<X>, implement: Monad do
   # Returns +true+ when a value is present.
   #
   # @return [Bool]
@@ -145,7 +145,7 @@ make Optional<X>, implement: Functor, Bindable, Monad, Applicable do
   let mapWith(@Just(_), None, _) = None
   let mapWith(@Just(a), Just(b), f) = Just(f(a, b))
 
-  # Returns +Just(value)+. This is +Monad+'s +wrap+.
+  # Returns +Just(value)+. This is +Applicable+'s +wrap+.
   #
   # @param value [Y] the value to wrap
   # @return [Y?] +Just(value)+

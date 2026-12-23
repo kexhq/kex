@@ -82,6 +82,9 @@ public:
 private:
     auto findOwners(std::string_view name) const -> std::vector<const ApiOwner*>;
     auto traitOwner(const std::string& name) const -> const ApiOwner*;
+    // The traits `owner` claims, and each one they require (`trait Monoid,
+    // require: Semigroup`), each once: what its values may call.
+    auto traitsWithRequired(const ApiOwner& owner) const -> std::vector<std::string>;
     auto printOwner(const ApiOwner& owner, std::ostream& out) const -> void;
 
     std::map<std::string, ApiOwner> m_owners;

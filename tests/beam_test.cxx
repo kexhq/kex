@@ -1,5 +1,4 @@
 #include "test.hxx"
-#include "../src/common/digest.hxx"
 #include "../src/beam/beam_file.hxx"
 #include "../src/beam/collect_metadata.hxx"
 #include "../src/beam/etf.hxx"
@@ -1341,7 +1340,7 @@ int main() {
 
     // Artifact digests must come out identical on every platform: a native
     // build writes them into the compiled stdlib unit, and other builds —
-    // including wasm, which has its own SHA-256 — verify against
+    // including wasm, which delegates to the host's crypto — verify against
     // them. A divergence would surface far from its cause, as an
     // "implementation digest mismatch" on a perfectly good artifact. These
     // are the FIPS 180-4 vectors, truncated to the 128 bits KexI stores.
@@ -1357,16 +1356,6 @@ int main() {
             }
             return out;
         };
-
-        test::it("hashes on wasm as the platform does, at every length around a block", []() {
-            std::vector<uint8_t> bytes;
-            for (size_t size = 0; size <= 260; ++size) {
-                test::assertEqual(
-                    kex::hexEncode(kex::portableSha256(bytes)),
-                    kex::sha256Hex(std::span<const uint8_t>(bytes)));
-                bytes.push_back(static_cast<uint8_t>(size * 131 + 7));
-            }
-        });
 
         test::it("hashes the empty input", [&]() {
             test::assertEqual(hashOf(""), std::string("e3b0c44298fc1c149afbf4c8996fb924"));

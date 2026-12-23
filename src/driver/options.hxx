@@ -49,6 +49,9 @@ struct Options {
     bool featuresMode = false;
     // -R was given, in whichever order: `--features` then reports the walker.
     bool walkerRequested = false;
+    // No backend flag was given (-r, -R, -i, -c and the like): `-e` then runs
+    // on the walker when it supports everything the code reaches.
+    bool backendDefaulted = false;
     // `--explain CODE`: print what a diagnostic code means.
     std::optional<std::string> explainCode;
     // `--dump-hir` / `--verify-hir`: list every call site with what the

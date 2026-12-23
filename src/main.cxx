@@ -154,7 +154,9 @@ auto usageText(const char* progName) -> std::string {
          << "  -t, --types       With --check: dump inferred expression types\n"
          << "  -e, --eval <code> Run <code> and exit, as `ruby -e` does (repeatable, in\n"
          << "                    order). Status 1 when a line fails to check or\n"
-         << "                    raises. Takes no file; -R picks the interpreter\n"
+         << "                    raises. Takes no file. Runs on the interpreter when it\n"
+         << "                    supports all the code reaches, else on BEAM; -r\n"
+         << "                    picks BEAM, -R the interpreter\n"
          << "      --init <file> Boot the REPL from <file>: its lines are entered\n"
          << "                    before the first prompt, as if typed, `/with` lines\n"
          << "                    included. A failing line ends the session with\n"
@@ -813,6 +815,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     // has no BEAM to run on — no erl, no runtime beams — so there the default
     // stays the tree-walk interpreter.
     if (options.mode == Mode::Unset) {
+        options.backendDefaulted = true;
 #ifdef __EMSCRIPTEN__
         options.mode = Mode::Run;
 #else
@@ -1136,6 +1139,33 @@ auto checkEntry(
 // base and the project modules it uses merged in, after the same check
 // `-c` runs (unless --no-check). Returns the program's exit status; a spec
 // with a failing example exits 1.
+// Whether the walker can run a `-e` script: it parses and checks as a
+// program on its own, and the walker supports every call it reaches (as
+// `--features -R` reports). Anything else, a `/with` line or a name only a
+// project's modules give, leaves it to the BEAM session, which reports it
+// as it always has.
+auto walkerRunsScript(const std::string& script) -> bool {
+    // The name the script is checked under: only this check sees it.
+    const std::string kEvalFile = "<eval>";
+    try {
+        kex::Lexer lexer(script, kEvalFile);
+        kex::Parser parser(lexer.tokenizeAll(), kEvalFile);
+        auto program = parser.parseProgram();
+        if (!parser.diagnostics().empty()) {
+            return false;
+        }
+        kex::semantic::Analyzer analyzer(&preludeSemanticInterfaces());
+        configureFullCheck(analyzer, {kEvalFile}, kEvalFile);
+        if (!analyzer.analyze(program)) {
+            return false;
+        }
+        const auto& walker = kex::interpreter::Evaluator::walkerBackendTable();
+        return analyzer.unsupportedCalls(program, walker).empty();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 auto runOnWalker(
     const Options& options,
     const std::string& filepath,
@@ -1288,15 +1318,18 @@ int main(int argc, char* argv[]) {
     // The session's script, in this order: the `--using` lines, the `--init`
     // file, then each `--eval`. Every one is entered as its own lines, as if
     // typed, so a multi-line block or a `/with` works in any of them.
+    std::string evalScript;
     {
-        auto queueLines = [](const std::string& text) {
+        auto queueLines = [&evalScript](const std::string& text) {
             std::istringstream source(text);
             for (std::string line; std::getline(source, line);) {
                 queueReplScriptLine(line);
+                evalScript += line + "\n";
             }
         };
         for (const auto& module : options.usingModules) {
             queueReplScriptLine("using " + module);
+            evalScript += "using " + module + "\n";
         }
         if (!options.initFile.empty()) {
             std::error_code ec;
@@ -1449,7 +1482,12 @@ int main(int argc, char* argv[]) {
         // No file — enter REPL mode (the BEAM REPL by default, the tree-walk
         // REPL for -i and for the other non-BEAM modes)
         if (mode == Mode::Compile && compileRun) {
-            mode = Mode::BeamRepl;
+            // `-e` with no backend flag: the walker when it supports all the
+            // code reaches, which spares starting a VM and loading Erlang's
+            // compiler (about 150 ms of a one-line run); BEAM otherwise.
+            const bool walker = !options.evalCode.empty() && options.backendDefaulted &&
+                                options.beamDirs.empty() && walkerRunsScript(evalScript);
+            mode = walker ? Mode::Repl : Mode::BeamRepl;
         } else if (mode != Mode::BeamRepl) {
             mode = Mode::Repl;
         }

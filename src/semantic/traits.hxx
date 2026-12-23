@@ -7,7 +7,9 @@ namespace kex::ast {
 struct Expr;
 struct FunctionClause;
 } // namespace kex::ast
+#include <algorithm>
 #include <optional>
+#include <span>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -128,7 +130,22 @@ struct TraitDef {
     // Their names, as the trait's signatures write them: `T` in `trait
     // Enumerable<T>`, which an implementor's claim fills (`Enumerable<Char>`).
     std::vector<std::string> paramNames;
+    // The traits it builds on (`trait Monoid, require: Semigroup`), by
+    // identity: a type implementing it implements them too.
+    std::vector<std::string> requiredTraits;
+    // How many of `requiredMethods` and `defaultMethods` are its own: the
+    // registry appends those of the traits it builds on after them, so a
+    // bound on it, its defaults and its dictionary have them all.
+    std::size_t ownRequired = 0;
+    std::size_t ownDefaults = 0;
 };
+
+// The requirements a trait declares itself, without those it has from the
+// traits it builds on: what a type answers for it in particular.
+inline auto ownRequirements(const TraitDef& trait) -> std::span<const Signature> {
+    return {
+        trait.requiredMethods.data(), std::min(trait.ownRequired, trait.requiredMethods.size())};
+}
 
 // Open, name-keyed registry of traits and which types implement them.
 // Irreducible structural traits (Number, Integer, Float, Equatable,
@@ -142,6 +159,13 @@ public:
     // resolve it properly (see kex::resolveTraitName): its identity, or the
     // end of exactly one (`Pricing` for `Shop.Rules.Pricing`).
     auto lookup(const std::string& written) const -> const TraitDef*;
+    // Every trait `name` builds on, directly or through another, each once,
+    // nearest first; not `name` itself. A cycle (reported where the traits
+    // are declared) ends where it comes back round.
+    auto requiredClosure(const std::string& name) const -> std::vector<std::string>;
+    // Sets the traits `name` builds on, by identity, and gives every type
+    // already implementing it those too.
+    auto setRequiredTraits(const std::string& name, std::vector<std::string> required) -> void;
 
     // Is `type` a member of `traitName`? Number/Integer/Float are checked
     // structurally against the type's shape (any SizedIntType/SizedFloatType,
@@ -229,12 +253,17 @@ public:
 
 private:
     std::unordered_map<std::string, TraitDef> m_traits;
+    // Whether any trait builds on another: until one does, defining one
+    // links nothing.
+    bool m_anyRequired = false;
     std::unordered_map<std::string, std::set<std::string>> m_implementations;
     // typeName -> trait -> each conditional claim's bounds.
     std::unordered_map<std::string, std::unordered_map<std::string, std::vector<TypeArgBounds>>>
         m_conditionalImplementations;
 
     auto satisfiesStructurally(const TypePtr& type, const std::string& traitName) const -> bool;
+    // Gives every type implementing a trait the traits it builds on.
+    auto implyRequiredTraits() -> void;
     // Whether each argument `bounds` names satisfies its trait; an argument
     // not known yet is not judged against.
     auto boundsHold(const NamedType& type, const TypeArgBounds& bounds) const -> bool;

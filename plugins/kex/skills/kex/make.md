@@ -68,6 +68,25 @@ make Square, implement: Shape do
   let name = "square"
 end
 
+# `require:` builds a trait on others. Implementing it implements them too,
+# so the block defines what both require; a `T is Prism` bound may call both.
+trait Prism, require: Shape do
+  depth :> Float
+
+  let volume = area * depth
+end
+
+record Slab do
+  side : Float
+  height : Float
+end
+
+make Slab, implement: Prism do
+  let area = @side * @side
+  let name = "slab"
+  let depth = @height
+end
+
 # Variant types work the same way. Match the receiver with `@` in the
 # clause head.
 type Tree = Leaf | Node(Tree, Integer, Tree)
