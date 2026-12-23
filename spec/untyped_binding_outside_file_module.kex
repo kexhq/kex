@@ -1,0 +1,18 @@
+# kex: skip-wasm
+# An untyped top-level binding of the program, `shared`, is not in the scope of
+# a module in another file: there `shared(n)` calls the module's own private
+# function (spec/lib/screened/pair.kex). A module in this file still reads the
+# binding (kexhq/kex#1438).
+using Screened.Pair
+
+let shared = [1, 2]
+
+module Near do
+  let count -> Integer = shared.count
+end
+
+main do
+  IO.printLine(entry(10))
+  IO.printLine(shared)
+  IO.printLine(Near.count)
+end
