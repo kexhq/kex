@@ -93,9 +93,11 @@ end
 
 - Two spaces per level, no tabs. `end` goes under the line that opened the
   block. No blank line straight after `do` or straight before `end`.
-- Lines stay under 80 columns, and never over 100. A definition too long for
-  one line breaks its parameters one per line inside the parentheses; a
-  chain breaks before each dot.
+- Aim for 80 columns, 100 at most, but a line that is clearer whole may be
+  longer. A signature stays on one line. A function of one expression breaks
+  before its `=`, two spaces in; a chain breaks before each dot. Never break in
+  the middle of an expression only to fit: name a part of it with `let`, or
+  use a `do` block.
 - One space around every binary operator and `=`: `a + b`, `n >= low`. None
   around `..` (`1..10`) and none after a unary operator: `-count`, `!done?`,
   `~parse`, `&.even?`, `@radius`.
