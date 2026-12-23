@@ -33,12 +33,10 @@ reverse(L) -> lists:reverse(L).
 %% numbers and strings as fast as it was.
 sort(L) ->
     Items = as_list(L),
-    case lists:any(fun taggable/1, Items) of
+    case lists:any(fun kex_compare:taggable/1, Items) of
         false -> lists:sort(Items);
         true  -> lists:sort(fun kex_compare:less_or_equal/2, Items)
     end.
-
-taggable(X) -> is_tuple(X) orelse is_atom(X).
 
 %% sort/2 — custom comparator. Kex passes (list, fun), Erlang's lists:sort/2
 %% takes (fun, list), so swap the argument order.

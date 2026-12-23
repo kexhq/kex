@@ -1,0 +1,8 @@
+[Small, Medium, Large]
+[(Small, 2), (Large, 1)]
+[[Small], [Large]]
+[(Small, Small), (Small, Large)]
+(Large, 1)
+[Small, Large]
+[(1, "z"), (2, "a"), (2, "b")]
+[[2], [2, 9], [3, 1]]
