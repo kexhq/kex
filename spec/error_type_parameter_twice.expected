@@ -1,0 +1,73 @@
+spec/error_type_parameter_twice.kex:32:22: [KEXET-0491]: Error, `total` expects argument 1 to be Pair<Integer>, but got Pair<Integer | String>
+
+total : Pair<Integer> -> Integer
+   |
+17 | let total(p: Pair<Integer>) -> Integer = p.a + p.b
+   |              ------------- expected because of this parameter
+  ...
+32 |   IO.printLine(total(Pair { a: 1, b: "s" }))
+   |                      ^^^^^^^^^^^^^^^^^^^^^ this has type Pair<Integer | String>
+spec/error_type_parameter_twice.kex:33:26: [KEXET-0001]: Error, type mismatch: expected Pair<Integer>, got Pair<Integer | String>
+   |
+33 |   let p: Pair<Integer> = Pair { a: 1, b: "s" }
+   |          -------------   ^^^^^^^^^^^^^^^^^^^^^ this has type Pair<Integer | String>
+   |          |
+   |          expected because of this annotation
+spec/error_type_parameter_twice.kex:35:36: [KEXET-0463]: Error, cannot add Integer and String
+   |
+35 |     Both(a, b) => IO.printLine(a + b)
+   |                                ^^^^^
+spec/error_type_parameter_twice.kex:37:21: [KEXET-0491]: Error, `both` expects argument 1 to be (A, A), but got (Integer, String)
+
+both : (A, A) -> [A]
+   |
+19 | let both(p: (X, X)) -> [X] do
+   |             ------ expected because of this parameter
+  ...
+37 |   IO.printLine(both((1, "s")).sum)
+   |                     ^^^^^^^^ this has type (Integer, String)
+spec/error_type_parameter_twice.kex:38:58: [KEXET-0491]: Error, `sum` expects argument 1 to be Range<Integer>, but got [Integer | String]
+
+sum : Range<Integer> -> Integer
+
+sum : [Number] -> Number
+
+sum : Range<A> -> (A -> Number) -> Number
+
+sum : String -> (Char -> Number) -> Number
+
+sum : [A] -> (A -> Number) -> Number
+
+sum : Enumerable -> (A -> Number) -> Number
+
+sum : {A: B} -> ((A, B) -> Number) -> Number
+   |
+38 |   IO.printLine([Box { value: 1 }, Box { value: "s" }].map(&.value).sum)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type [Integer | String]
+spec/error_type_parameter_twice.kex:39:23: [KEXET-0491]: Error, `rootOf` expects argument 1 to be Tree<Integer>, but got Tree<Integer | String>
+
+rootOf : Tree<Integer> -> Integer
+   |
+26 | let rootOf(tree: Tree<Integer>) -> Integer = match tree do
+   |                  ------------- expected because of this parameter
+  ...
+39 |   IO.printLine(rootOf(Node(1, ["s"])))
+   |                       ^^^^^^^^^^^^^^ this has type Tree<Integer | String>
+spec/error_type_parameter_twice.kex:40:16: [KEXET-0491]: Error, `sum` expects argument 1 to be Range<Integer>, but got [Integer | String]
+
+sum : Range<Integer> -> Integer
+
+sum : [Number] -> Number
+
+sum : Range<A> -> (A -> Number) -> Number
+
+sum : String -> (Char -> Number) -> Number
+
+sum : [A] -> (A -> Number) -> Number
+
+sum : Enumerable -> (A -> Number) -> Number
+
+sum : {A: B} -> ((A, B) -> Number) -> Number
+   |
+40 |   IO.printLine(merge([1], [2, "a"]).sum)
+   |                ^^^^^ this has type [Integer | String]

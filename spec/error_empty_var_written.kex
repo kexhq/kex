@@ -1,0 +1,23 @@
+# kex: check-only
+# The first value written to a `var` that starts empty fixes its type
+# (kexhq/kex#1374).
+let pushed(flag: Bool) -> [Integer] do
+  var xs = []
+  xs.push!(1)
+  if flag
+    xs.push!("a")
+  end
+  xs
+end
+
+main do
+  var o = None
+  o = Just(1)
+  o = Just("s")
+  var m = {}
+  m = m.put("a", 1)
+  m = m.put("b", "x")
+  var state = ([], 0)
+  state = ([1], 1)
+  state = (["a"], 2)
+end

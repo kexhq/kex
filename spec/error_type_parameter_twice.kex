@@ -1,0 +1,41 @@
+# kex: check-only
+# One type parameter written twice is one type: values of two types join into
+# their union, which an annotation naming one of them refuses (kexhq/kex#1405).
+record Pair<T> do
+  a : T
+  b : T
+end
+
+record Box<T> do
+  value : T
+end
+
+type Two<T> = | Both(T, T)
+
+type Tree<T> = Leaf | Node(T, [T])
+
+let total(p: Pair<Integer>) -> Integer = p.a + p.b
+
+let both(p: (X, X)) -> [X] do
+  let (a, b) = p
+  [a, b]
+end
+
+let merge(xs: [X], ys: [X]) -> [X] = [...xs, ...ys]
+
+let rootOf(tree: Tree<Integer>) -> Integer = match tree do
+  Leaf => 0
+  Node(root, _) => root
+end
+
+main do
+  IO.printLine(total(Pair { a: 1, b: "s" }))
+  let p: Pair<Integer> = Pair { a: 1, b: "s" }
+  match Both(1, "s") do
+    Both(a, b) => IO.printLine(a + b)
+  end
+  IO.printLine(both((1, "s")).sum)
+  IO.printLine([Box { value: 1 }, Box { value: "s" }].map(&.value).sum)
+  IO.printLine(rootOf(Node(1, ["s"])))
+  IO.printLine(merge([1], [2, "a"]).sum)
+end
