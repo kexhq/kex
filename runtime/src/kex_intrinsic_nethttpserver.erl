@@ -578,8 +578,18 @@ body_length(Headers) ->
     Lengths = values(<<"content-length">>, Headers),
     case {Transfers, Lengths} of
         {[], []} -> 0;
-        {[], [Length]} -> try binary_to_integer(Length) catch _:_ -> invalid end;
+        {[], [Length]} -> content_length(Length);
         _ -> invalid
+    end.
+
+%% Digits only (RFC 9110 §8.6): binary_to_integer takes a sign too, and a
+%% server that reads `+3` where the proxy before it does not disagrees with it
+%% about where the body ends.
+content_length(<<>>) -> invalid;
+content_length(Text) ->
+    case lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Text)) of
+        true -> binary_to_integer(Text);
+        false -> invalid
     end.
 
 %% `Lowered` has its names lowercased already (build_request).
