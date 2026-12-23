@@ -1,0 +1,58 @@
+# `~Shop.price` is the module's function, also where a local is called `price`
+# (kexhq/kex#1501). A bare `~price` is still the local.
+using JSON
+
+module Shop do
+  let price(n: Integer) -> Integer = n + 1
+  let total(a: Integer, b: Integer) -> Integer = a * 10 + b
+
+  module Sale do
+    let price(n: Integer) -> Integer = n - 1
+  end
+
+  let prices(price: Integer -> Integer) -> [Integer] = [1].map(~Shop.price)
+end
+
+let byFunction(price: Integer -> Integer) -> [Integer] = [1].map(~Shop.price)
+let byNumber(price: Integer) -> [Integer] = [price].map(~Shop.price)
+let nested(price: Integer) -> [Integer] = [price].map(~Shop.Sale.price)
+let local(price: Integer -> Integer) -> [Integer] = [1].map(~price)
+
+let byLet -> [Integer] do
+  let price = 5
+  [price].map(~Shop.price)
+end
+
+let byPattern(pair: (Integer, Integer)) -> [Integer] do
+  let (price, other) = pair
+  [price, other].map(~Shop.price)
+end
+
+let inBlock -> [[Integer]] = [1, 2].map { |price| [price].map(~Shop.price) }
+
+let partial(total: Integer) -> [Integer] = [1, 2].map(~Shop.total(total))
+let hole(total: Integer) -> [Integer] = [1, 2].map(~Shop.total(_, total))
+
+# Of the standard library: a function of a module, and one of a type.
+let inside(fields: Map<String, JSON.Value>) -> Integer do
+  fields.get("a").into(~JSON.fields).map(&.count).or(0)
+end
+
+let shouted(upperCase: String) -> [String] = [upperCase].map(~String.upperCase)
+let rounded(sqrt: Float) -> [Float] = [sqrt].map(~Math.sqrt)
+
+main do
+  IO.printLine(byFunction { |n| n * 100 })
+  IO.printLine(Shop.prices { |n| n * 100 })
+  IO.printLine(byNumber(5))
+  IO.printLine(nested(5))
+  IO.printLine(local { |n| n * 100 })
+  IO.printLine(byLet)
+  IO.printLine(byPattern((5, 6)))
+  IO.printLine(inBlock)
+  IO.printLine(partial(5))
+  IO.printLine(hole(5))
+  IO.printLine(inside({ "a": { "b": 1 } }))
+  IO.printLine(shouted("ab"))
+  IO.printLine(rounded(4.0))
+end

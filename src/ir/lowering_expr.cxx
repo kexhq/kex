@@ -1497,13 +1497,15 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
             }
         }
     }
+    const bool capturesLocal = n.mayNameLocal() && subst.count(n.name) > 0;
+
     // The checker decided the call the capture stands for: a method capture
     // (`~digit?` as `__capture.digit?`, kexhq/kex#667; with more parameters
     // `__capture.combine(__capture1)`), or a requirement with no receiver
     // (`~Optional.wrap` as `Optional.wrap(__capture1)`, kexhq/kex#909). Lower
     // that call, the fun's parameters standing for the names it binds,
     // rather than one made up here that nothing decided.
-    if (!n.isOperator && n.argGroups.empty() && !subst.count(n.name)) {
+    if (!n.isOperator && n.argGroups.empty() && !capturesLocal) {
         if (const auto* decidedCall = hir->captureCallOf(e)) {
             const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
             auto saved = subst;
@@ -1544,7 +1546,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // And the arity of the form it chose: `~ENV.get` is `get(key)`, while a
     // table keyed by the name holds only one of its forms (kexhq/kex#1302).
     int chosenArity = -1;
-    if (!n.isOperator && !subst.count(n.name)) {
+    if (!n.isOperator && !capturesLocal) {
         if (const auto& target = hir->targetOf(e);
             target.kind == hir::TargetKind::FunctionReference) {
             owningModule = kex::mangle::scopeOf(target.owner);
@@ -1581,8 +1583,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // position, a written argument bound to it, and the fun takes a `_` and
     // every position after the written ones. Without this, `(prefix)` counted
     // as a whole call of a local `startsWith?`.
-    if (!n.isOperator && !n.argGroups.empty() && arity < 0 && !qualifiedKnown &&
-        !subst.count(n.name)) {
+    if (!n.isOperator && !n.argGroups.empty() && arity < 0 && !qualifiedKnown && !capturesLocal) {
         if (const auto* decidedCall = hir->captureCallOf(e)) {
             const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
             auto saved = subst;

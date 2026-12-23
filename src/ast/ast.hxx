@@ -527,6 +527,12 @@ struct CurryExpr {
     // `startsWith?` of `~hello.startsWith?`, whose receiver is the first
     // argument. Otherwise the name follows the `~` (and the module).
     std::optional<SourceLocation> nameLocation;
+
+    // Whether the name can be that of a local binding: `~Shop.price` is never
+    // the local `price` (kexhq/kex#1501).
+    auto mayNameLocal() const -> bool {
+        return !isOperator && module.empty();
+    }
 };
 
 struct BlockExpr {

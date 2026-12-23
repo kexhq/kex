@@ -7584,7 +7584,7 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
         }
         if (const auto* function = std::get_if<FuncType>(&type->kind);
             function && function->params.size() == 1 && !curry->isOperator &&
-            curry->argGroups.empty() && !lookupVar(curry->name)) {
+            curry->argGroups.empty() && !(curry->mayNameLocal() && lookupVar(curry->name))) {
             m_pendingCaptureCalls.push_back({value, curry, function->params.front()});
         }
         return;
@@ -7834,7 +7834,7 @@ auto TypeChecker::letterRequirementArity(
 }
 
 auto TypeChecker::decideCapture(const ast::Expr& expr, const ast::CurryExpr& capture) -> void {
-    if (capture.isOperator || lookupVar(capture.name)) {
+    if (capture.isOperator || (capture.mayNameLocal() && lookupVar(capture.name))) {
         return;
     }
     m_decidedCalls[&expr] = {
