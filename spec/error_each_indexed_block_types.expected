@@ -1,0 +1,13 @@
+spec/error_each_indexed_block_types.kex:8:52: [KEXET-0463]: Error, cannot add String and Integer
+  |
+8 |   ["a", "b"].eachIndexed { |s, _| IO.printLine(s + 1) }
+  |                                                ^^^^^
+spec/error_each_indexed_block_types.kex:9:53: [KEXET-0491]: Error, `size` expects argument 1 to be String, but got Integer
+
+size : String -> Integer
+  |
+5 | let size(text: String) -> Integer = text.count
+  |                ------ expected because of this parameter
+ ...
+9 |   ["a", "b"].eachIndexed { |_, i| IO.printLine(size(i)) }
+  |                                                     ^ this has type Integer
