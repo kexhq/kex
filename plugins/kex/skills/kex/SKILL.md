@@ -55,7 +55,10 @@ factorial : Integer -> Integer
 let factorial(0) = 1
 let factorial(n) = n * factorial(n - 1)
 
-# `foul` marks a function which have side effects, including I/O. A function without it cannot call one (other than `IO.inspect`, but that is automatically removed in production builds).
+# `foul` marks a function with side effects, including I/O, and one whose answer
+# depends on the world outside: the clock, a file, the system it runs on. A
+# function without it cannot call one (other than `IO.inspect`, but that is
+# automatically removed in production builds).
 foul announce(text: String) -> Void = IO.printLine(text)   # not: puts text
 
 main do
@@ -125,6 +128,30 @@ main do
   IO.printLine(sorted.join(", "))
 end
 ```
+
+## Constants
+
+A constant is a plain `let` at the top level or in a module, `private` when
+nothing outside the module uses it.
+
+```kex
+module Page do
+  let WIDTH = 72
+
+  let fits?(text: String) -> Bool = text.count <= WIDTH - MARGIN * 2
+
+  private do
+    let MARGIN = 4                           # not: compiled do ... end
+  end
+end
+
+main do
+  IO.printLine("${Page.fits?("short")} ${Page.WIDTH}")
+end
+```
+
+`compiled do ... end` is not a way to make a constant faster. It is for work
+done while compiling: a table built from a schema, or generated declarations.
 
 ## Lists, maps and tuples
 
@@ -269,8 +296,9 @@ trait Describable do
   let shout = label.upperCase
 end
 
-# Functions on a type go in a `make` block, never inside the record. It is
-# not a class: `ada.label` is the function `label` called on `ada`.
+# Functions go in a `make` block, never inside the record. It is not a class:
+# it only declares `this`, a User, as their implicit first parameter, so
+# `ada.label` is `label(ada)`.
 make User, implement: Describable do
   let label = "${@name} <${@email}>"         # @name is this user's field, never self.name
 
@@ -313,6 +341,21 @@ commands, prints the help, reports bad input and runs the command (an example
 is in `kex --skill tey`). `kex -s` lists the rest: JSON, regular expressions,
 files, paths, dates and times, sets, queues.
 
+`BEAM.x.y` calls an Erlang module directly. Its answers are not typed, and the
+interpreter cannot run it, so look for a Kex function first: `kex -s sleep`
+finds it by name.
+
+```kex
+main do
+  let started = Time.monotonicNanos          # not: BEAM.erlang.monotonic_time()
+  Task.sleep(10)                             # not: BEAM.timer.sleep(10)
+  let spent = (Time.monotonicNanos - started) / 1000000
+  IO.printLine(spent >= 10)
+  IO.printLine(DateTime.now.year >= 2026)    # not: BEAM.calendar.local_time()
+  IO.printLine(Bits.and(0b1100, 0b0110))     # not: BEAM.erlang.band(12, 6)
+end
+```
+
 `IO`, `List`, `Map`, `String`, `Math`, `Process` and the rest of the prelude
 need nothing. Everything else is outside the prelude: write its qualified
 name (`FS.File.read`) or bring its names in with `using`; `kex -s <Name>` says
@@ -352,8 +395,8 @@ topic: `control.md`, `make.md` and so on.
 
 - `kex --skill functions` covers the forms of a function, clauses,
   declarations, defaults, lambdas and `~`.
-- `kex --skill make` covers functions on a type, `@field`, `New`, traits and
-  operators.
+- `kex --skill make` covers functions that take `this`, `@field`, `New`,
+  traits and operators.
 - `kex --skill control` covers conditions, `match`, patterns and loops.
 - `kex --skill errors` covers results, optionals, `.try` and `rescue`.
 - `kex --skill modules` covers modules, `using`, `private` and programs

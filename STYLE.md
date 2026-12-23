@@ -1036,12 +1036,14 @@ meaning is the conventional one (`+` on `Vector`, `==` structurally).
 
 ## 13. Purity and mutability
 
-**[A]** `foul` marks a function with side effects, and only ever a function —
-there is no foul block and no foul module. A pure function cannot call a foul
-one, but that is enforced by the type checker as a compile error; the lint has
-no rule for it and needs none.
+**[A]** `foul` marks a function with side effects, or one whose answer depends
+on the world outside (the clock, a file, the system it runs on), and only ever
+a function — there is no foul block and no foul module. A pure function cannot
+call a foul one, but that is enforced by the type checker as a compile error;
+the lint has no rule for it and needs none.
 
-**[L]** Do not mark a function `foul` unless it actually performs an effect.
+**[L]** Do not mark a function `foul` unless it performs an effect or reads the
+world outside.
 `foul` on a pure body is a diagnostic (`gratuitous-foul`) — it poisons every
 caller.
 

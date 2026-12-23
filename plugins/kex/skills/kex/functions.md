@@ -71,7 +71,8 @@ let clamped(
   value > high then high else value
 end
 
-# `foul` marks I/O. A function without it cannot call a foul one.
+# `foul` marks I/O, and answers that depend on the world outside. A function
+# without it cannot call a foul one.
 foul log(message: String) -> Void = IO.printLine("[log] ${message}")
 
 main do
@@ -146,5 +147,6 @@ end
   `let pairUp(a: A, b: B) -> (A, B)`. Nothing is declared; using the letter is enough.
 - **Effects.** A function that prints, reads, writes or talks to a process is
   `foul name(...)` instead of `let name(...)`. Only `main` and other `foul`
-  functions may call it. Do not mark a pure function `foul`.
+  functions may call it. Reading counts too: the clock, a file, the
+  environment, the system it runs on. Do not mark a pure function `foul`.
 - **Names** are camelCase; a function answering `Bool` ends in `?`.
