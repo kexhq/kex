@@ -159,6 +159,7 @@ auto clone(const FunctionClause& clause) -> FunctionClause {
     out.returnAnnotation = cloneOpt(clause.returnAnnotation);
     out.rescue = cloneOpt(clause.rescue);
     out.hasParamList = clause.hasParamList;
+    out.receiverLeftOut = clause.receiverLeftOut;
     return out;
 }
 

@@ -48,10 +48,15 @@ auto Lowering::lowerMakeGroup(
     const bool guardedRecordReceiver = !receiverPattern && records.count(typeName);
     if (guardedRecordReceiver) {
         for (auto& clause : def.clauses) {
-            clause.guard = callE(
+            auto receiver = callE(
                 "erlang", "or", 2,
                 two(typeGuard(typeName, var("this")),
                     intrin(Op::Eq, two(var("this"), lit(LitKind::Atom, typeName)))));
+            // Beside the tests of its arguments' patterns, a range's or a
+            // record's (lowerFunctionGroup), not in place of them.
+            clause.guard = clause.guard && *clause.guard
+                               ? intrin(Op::And, two(std::move(receiver), std::move(*clause.guard)))
+                               : std::move(receiver);
         }
     }
     // Set when a later branch appends a clause that forwards an
