@@ -12852,6 +12852,54 @@ auto TypeChecker::makeReceiverBounds(const ast::MakeDef& def)
     return bounds;
 }
 
+auto TypeChecker::unorderedPair(const TypePtr& left, const TypePtr& right)
+    -> std::optional<std::pair<TypePtr, TypePtr>> {
+    if (containsOpenType(left) || containsOpenType(right)) {
+        return std::nullopt;
+    }
+    const auto ordered = [&](const TypePtr& a, const TypePtr& b) {
+        return (isNumericType(a) && isNumericType(b)) || argMatchesParam(a, b) ||
+               argMatchesParam(b, a);
+    };
+    if (!ordered(left, right)) {
+        return std::pair{left, right};
+    }
+    const auto membersOf = [](const TypePtr& type) {
+        const auto* members = std::get_if<UnionType>(&type->kind);
+        return members ? members->members : std::vector<TypePtr>{type};
+    };
+    for (const auto& a : membersOf(left)) {
+        for (const auto& b : membersOf(right)) {
+            if (!ordered(a, b)) {
+                return std::pair{a, b};
+            }
+        }
+    }
+
+    return std::nullopt;
+}
+
+auto TypeChecker::unorderedElements(const Signature& signature, const TypePtr& receiver)
+    -> std::optional<std::pair<TypePtr, TypePtr>> {
+    const bool ordering = std::any_of(
+        signature.receiverBounds.begin(), signature.receiverBounds.end(),
+        [](const auto& bound) { return bound.second == names::kComparableTrait; });
+    if (!ordering || !receiver) {
+        return std::nullopt;
+    }
+    const auto resolved = resolve(receiver);
+    const auto* list = std::get_if<ListType>(&resolved->kind);
+    if (!list || !list->element) {
+        return std::nullopt;
+    }
+    const auto element = resolve(list->element);
+    if (!std::holds_alternative<UnionType>(element->kind)) {
+        return std::nullopt;
+    }
+
+    return unorderedPair(element, element);
+}
+
 auto TypeChecker::unmetReceiverBound(const Signature& signature, const TypePtr& receiver)
     -> std::optional<std::pair<TypePtr, std::string>> {
     if (signature.receiverBounds.empty() || !receiver) {

@@ -1,0 +1,17 @@
+# kex: check-only
+# `sort`, `min` and `max` compare a list's elements with each other. A list
+# mixing types that `<` cannot order has no order, though each type is
+# Comparable on its own: a Rational beside plain numbers sorted differently on
+# each backend, and neither was right (kexhq/kex#1412).
+main do
+  let half = 2.pow(-1)
+  let mixed = [half, 1, 0.25]
+  IO.printLine(mixed.sort)
+  IO.printLine(mixed.min)
+  IO.printLine(mixed.max)
+  IO.printLine([1, "a"].sort)
+  # Plain numbers order with each other, and a block decides its own order.
+  IO.printLine([1, 2.5, 0].sort)
+  IO.printLine([half, 3.pow(-1)].max)
+  IO.printLine(mixed.sort { |a, b| a.to(String).or("").compare(b.to(String).or("")) })
+end
