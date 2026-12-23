@@ -968,6 +968,19 @@ auto rangeElements(const RangeValue& range) -> std::vector<ValuePtr> {
     return elements;
 }
 
+namespace {
+
+thread_local NumberLift t_numberLift;
+
+} // namespace
+
+NumberLiftScope::NumberLiftScope(NumberLift lift)
+    : m_previous(std::exchange(t_numberLift, std::move(lift))) {}
+
+NumberLiftScope::~NumberLiftScope() {
+    t_numberLift = std::move(m_previous);
+}
+
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
     ensureStackFor("compare");
     if (!a && !b) {
@@ -1009,6 +1022,27 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
             if (auto ai = asInteger(a)) {
                 return compareIntegerFloat(*ai, bf->value) == 0;
             }
+        }
+    }
+
+    // A plain number beside a value of a `Numeric` type: as one of that type
+    // (`Rational.of(2, 2) == 1`, kexhq/kex#1490).
+    if (t_numberLift) {
+        const auto isNumber = [](const ValuePtr& value) {
+            return std::holds_alternative<FloatValue>(value->data) || asInteger(value).has_value();
+        };
+        const auto lifted = [&](const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
+            const auto* record = std::get_if<RecordValue>(&like->data);
+            if (!record || record->typeName == names::kMeasureRecord || !isNumber(number)) {
+                return nullptr;
+            }
+            return t_numberLift(number, like);
+        };
+        if (const auto left = lifted(a, b)) {
+            return valuesEqual(left, b);
+        }
+        if (const auto right = lifted(b, a)) {
+            return valuesEqual(a, right);
         }
     }
 

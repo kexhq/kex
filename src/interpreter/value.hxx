@@ -442,6 +442,23 @@ struct Value {
 
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool;
 
+// A plain number as a value of the `Numeric` type `like` has, by that type's
+// `fromNumber`; null when the type has none. Kex `==` compares the two as
+// values of that type, as `<` does (kexhq/kex#1412), wherever they meet: in a
+// list, in `uniq` and `contains?`. Only an evaluator can run `fromNumber`, so
+// it installs this for as long as it lives.
+using NumberLift = std::function<ValuePtr(const ValuePtr& number, const ValuePtr& like)>;
+class NumberLiftScope {
+public:
+    explicit NumberLiftScope(NumberLift lift);
+    NumberLiftScope(const NumberLiftScope&) = delete;
+    auto operator=(const NumberLiftScope&) -> NumberLiftScope& = delete;
+    ~NumberLiftScope();
+
+private:
+    NumberLift m_previous;
+};
+
 // The order a record type declares its fields in, which is the order its
 // values print them (`toString`, `inspect`), as on BEAM, where a record is a
 // tuple laid out in that order. The evaluator records it as it runs the

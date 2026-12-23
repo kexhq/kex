@@ -70,6 +70,8 @@ Evaluator::Evaluator(IntrinsicsOnly) : m_interfaces(nullptr) {
     m_env = m_globalEnv;
     m_scheduler = std::make_unique<Scheduler>(*this);
     registerBuiltins();
+    m_numberLift.emplace(
+        [this](const ValuePtr& number, const ValuePtr& like) { return liftNumber(number, like); });
 }
 
 Evaluator::Evaluator(const semantic::ImportedInterfaces* interfaces) : m_interfaces(interfaces) {
@@ -87,6 +89,8 @@ Evaluator::Evaluator(const semantic::ImportedInterfaces* interfaces) : m_interfa
     // spawn/receive use.
     m_scheduler = std::make_unique<Scheduler>(*this);
     registerBuiltins();
+    m_numberLift.emplace(
+        [this](const ValuePtr& number, const ValuePtr& like) { return liftNumber(number, like); });
     // The Kex-written stdlib shadows the native builtins on every Evaluator, so
     // there is a single source of truth for stdlib behaviour regardless of entry
     // point (CLI, REPL, tests). No-op when no prelude source root is available.
@@ -3147,6 +3151,13 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     return OverloadScope{
         m_selectedOverload,
         std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
+}
+
+auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
+    const std::vector<ValuePtr> args{like, number};
+    const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
+
+    return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
 }
 
 auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& call) const

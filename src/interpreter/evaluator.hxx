@@ -1073,6 +1073,10 @@ private:
     auto reportTestSummary() -> void;
     auto testCaseSelected(const std::vector<std::string>& path, bool isGroup) const -> bool;
     auto emitTestRecord(const std::string& json) -> void;
+    // Lets Kex `==` lift a plain number into a `Numeric` type (valuesEqual).
+    // Last, so it is the first member gone.
+    auto liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr;
+    std::optional<NumberLiftScope> m_numberLift;
 };
 
 } // namespace kex::interpreter

@@ -13098,7 +13098,19 @@ auto TypeChecker::comparedExactly(
             } else if constexpr (std::is_same_v<T, TupleType>) {
                 return all(node.elements, typeArgs);
             } else if constexpr (std::is_same_v<T, UnionType>) {
-                return all(node.members, typeArgs);
+                // A plain number beside a value of another `Numeric` type is
+                // equal to it as one of that type (`Rational.of(2, 2) == 1`,
+                // kexhq/kex#1490), which only the runtime's `==` sees.
+                const auto any = [&](auto&& test) {
+                    return std::any_of(node.members.begin(), node.members.end(), test);
+                };
+                const auto number = [&](const TypePtr& member) {
+                    return m_traits.satisfies(member, kex::names::kNumberTrait);
+                };
+                const auto lifted = [&](const TypePtr& member) {
+                    return !number(member) && m_traits.satisfies(member, kex::names::kNumericTrait);
+                };
+                return !(any(number) && any(lifted)) && all(node.members, typeArgs);
             } else if constexpr (std::is_same_v<T, TypeVar>) {
                 // A declared type's own parameter, filled where it is used.
                 const auto slot = -node.id - 1;

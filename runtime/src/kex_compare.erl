@@ -16,7 +16,7 @@
 %% `compare` of its own, or one whose comparison does not answer an `Ordering`,
 %% falls back to term order exactly as before.
 -module(kex_compare).
--export([compare/2, less/2, less_or_equal/2, greater/2, min/2, max/2, taggable/1]).
+-export([lifted/2, compare/2, less/2, less_or_equal/2, greater/2, min/2, max/2, taggable/1]).
 
 %% 'Less' | 'Equal' | 'Greater', the Ordering ADT's nullary variants.
 %%

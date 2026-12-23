@@ -63,14 +63,37 @@ sort(L, Fun) ->
 %% other element is compared exactly, a number inside it included, so a list
 %% of tuples costs what it always did. Each element is looked up by its key,
 %% so the scan stays linear.
-uniq(L)    -> uniq_seen(as_list(L), #{}, []).
-uniq_seen([], _Seen, Acc) -> lists:reverse(Acc);
-uniq_seen([H | T], Seen, Acc) ->
-    Key = eq_key(H),
+%% A plain number in a list that also holds a value of a `Numeric` type is
+%% keyed as one of that type (`[Rational.of(2, 2), 1].uniq` keeps one), the
+%% first such value's: Kex `==` lifts it so (kexhq/kex#1490).
+uniq(L) ->
+    Items = as_list(L),
+    uniq_seen(Items, #{}, [], numeric_like(Items)).
+uniq_seen([], _Seen, Acc, _Like) -> lists:reverse(Acc);
+uniq_seen([H | T], Seen, Acc, Like) ->
+    Key = uniq_key(H, Like),
     case maps:is_key(Key, Seen) of
-        true -> uniq_seen(T, Seen, Acc);
-        false -> uniq_seen(T, Seen#{Key => true}, [H | Acc])
+        true -> uniq_seen(T, Seen, Acc, Like);
+        false -> uniq_seen(T, Seen#{Key => true}, [H | Acc], Like)
     end.
+
+uniq_key(X, Like) when is_number(X), Like =/= none -> eq_key(kex_compare:lifted(X, Like));
+uniq_key(X, _Like) -> eq_key(X).
+
+%% The first element a plain number lifts into, when the list holds both; none
+%% otherwise. A list of numbers alone, or of records alone, is not searched.
+numeric_like(Items) ->
+    case lists:any(fun is_number/1, Items) of
+        false -> none;
+        true -> first_numeric(Items)
+    end.
+first_numeric([]) -> none;
+first_numeric([H | T]) when is_tuple(H) ->
+    case kex_compare:lifted(0, H) of
+        0 -> first_numeric(T);
+        _ -> H
+    end;
+first_numeric([_ | T]) -> first_numeric(T).
 
 %% The key Kex `==` gives a number or measure: a whole Float is its Integer
 %% (so -0.0 is 0), a measure its dimension and canonical quantity.
@@ -202,6 +225,11 @@ index_of(Value, List) -> index_of_exact(Value, List, 0).
 %% A number is `==` only to a number, and Erlang's `==` is Kex's there.
 index_of_number(_Value, [], _I) -> 'None';
 index_of_number(Value, [H | _], I) when H == Value -> {'Just', I};
+index_of_number(Value, [H | Rest], I) when is_tuple(H) ->
+    case kex_intrinsic_number:eq(H, Value) of
+        true -> {'Just', I};
+        false -> index_of_number(Value, Rest, I + 1)
+    end;
 index_of_number(Value, [_ | Rest], I) -> index_of_number(Value, Rest, I + 1).
 index_of_exact(_Value, [], _I) -> 'None';
 index_of_exact(Value, [Value | _], I) -> {'Just', I};

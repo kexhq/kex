@@ -150,8 +150,13 @@ ordering(A, B, Loc, _Op) ->
 %% (`100.millisecond == 0.1.second`). Both rules hold wherever the values are,
 %% in a list, a tuple or a map, as the walker's valuesEqual applies them:
 %% equal terms answer at once, and only unequal ones are walked.
+%%
+%% A plain number beside a value of a `Numeric` type compares as one of that
+%% type (`Rational.of(2, 2) == 1`), as `<` and `sort` do (kexhq/kex#1490).
 eq(A, B) when A =:= B -> true;
 eq(A, B) when is_number(A), is_number(B) -> A == B;
+eq(A, B) when is_number(A), is_tuple(B) -> lifted_eq(A, B);
+eq(A, B) when is_tuple(A), is_number(B) -> lifted_eq(B, A);
 eq({'Measure', CanonicalA, _, {'UnitDefinition', _, DimensionA, _}},
    {'Measure', CanonicalB, _, {'UnitDefinition', _, DimensionB, _}}) ->
     DimensionA =:= DimensionB andalso CanonicalA == CanonicalB;
@@ -163,6 +168,12 @@ eq(A, B) when is_map(A), is_map(B), map_size(A) =:= map_size(B) ->
                       Equal andalso maps:is_key(Key, B) andalso eq(Value, maps:get(Key, B))
               end, true, A);
 eq(_, _) -> false.
+
+lifted_eq(Number, Like) ->
+    case kex_compare:lifted(Number, Like) of
+        Number -> false;
+        Lifted -> eq(Lifted, Like)
+    end.
 
 eq_elements(_, _, 0) -> true;
 eq_elements(A, B, Index) ->
