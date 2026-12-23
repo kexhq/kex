@@ -11,6 +11,7 @@
 %% process, so a call that lends any answers an Error instead.
 -module(kex_intrinsic_evaluator).
 -export([run/1, run/2, runExpression/1, runExpression/2]).
+-export([answer_atoms/0]).
 
 -define(OPTIONS, 'Evaluator.EvaluatorOptions').
 
@@ -74,8 +75,12 @@ request(Request) ->
                 {0, {ok, Printed, Answer}} ->
                     %% What the evaluated code printed, where the walker prints it.
                     Printed =/= <<>> andalso io:put_chars(Printed),
-                    try binary_to_term(Answer)
-                    catch _:_ -> {'Error', <<"kex returned an invalid evaluator result">>}
+                    %% Never an atom this program does not have: atoms are not
+                    %% freed, so evaluated code could fill the table and stop
+                    %% the node (kexhq/kex#1388).
+                    try binary_to_term(Answer, [safe])
+                    catch _:_ -> {'Error', <<"the evaluator's answer holds an atom, a type or a "
+                                             "constructor this program does not have">>}
                     end;
                 _ ->
                     Output =/= <<>> andalso io:put_chars(Output),
@@ -83,6 +88,12 @@ request(Request) ->
                         io_lib:format("evaluator command failed (~B, ~ts)", [Status, Executable]))}
             end
     end.
+
+%% The atoms Kex's own values are made of (valueToTerm, eval.cxx). Named here,
+%% they exist once this module is loaded, so `[safe]` never refuses one: a
+%% program that never writes `()` has no 'Kex.Unit' of its own.
+answer_atoms() ->
+    ['Kex.Unit', 'None', 'Just', 'Ok', 'Error', 'Char', 'Binary', 'Range', true, false].
 
 %% Splits kex's output into what the evaluated code printed and the answer:
 %% the last marker that exactly one whole frame follows.

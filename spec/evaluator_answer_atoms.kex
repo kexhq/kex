@@ -1,0 +1,20 @@
+# kex: run-beam — reads the atom count through BEAM.*
+# An answer cannot create atoms in the program that asked: they are never
+# freed, so evaluated code could fill the table (kexhq/kex#1388).
+using Evaluator
+
+main do
+  # A program that writes no `()` can still be given one.
+  IO.printLine(Evaluator.runExpression("()").ok?)
+  let warm = Evaluator.runExpression("1")
+  let before = BEAM.erlang.system_info(:atom_count)
+  let answer = Evaluator.run("main do (1..300).map { |i| Atom.from(\"ev_\" + i.to(String).or(\"\")) } end")
+  let added = BEAM.erlang.system_info(:atom_count) - before
+  IO.printLine(added < 300)
+  match answer do
+    Ok(_)      => IO.printLine("answered")
+    Error(why) => IO.printLine(why)
+  end
+  # An atom the program has comes back.
+  IO.printLine(Evaluator.runExpression(":known") == Ok(:known))
+end
