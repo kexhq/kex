@@ -41,6 +41,7 @@ jobs:
       vscode: ${{ steps.filter.outputs.vscode }}
       vim: ${{ steps.filter.outputs.vim }}
       extension-only: ${{ steps.filter.outputs.extension-only }}
+      native: ${{ steps.filter.outputs.native }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,8 +64,16 @@ jobs:
           vscode=false
           vim=false
           extension_only=true
+          native=false
           while IFS= read -r file; do
             [ -n "${file}" ] || continue
+            # The compiler's own C++, its build, and what runs it under the
+            # sanitizers: what the sanitize job can find anything in. The
+            # standard library's Kex sources under src/ are not.
+            case "${file}" in
+              *.kex) ;;
+              src/*|tests/*|third_party/*|cmake/*|CMakeLists.txt|Makefile|.github/workflows/ci.yml) native=true ;;
+            esac
             case "${file}" in
               editors/vscode/*) vscode=true ;;
               editors/vim/*) vim=true ;;
@@ -76,10 +85,11 @@ jobs:
           done <<< "${changed}"
           # An empty diff (nothing distinguishable) says nothing, so err on
           # the side of running the suites.
-          [ -n "${changed}" ] || extension_only=false
+          [ -n "${changed}" ] || { extension_only=false; native=true; }
           echo "vscode=${vscode}" >> "$GITHUB_OUTPUT"
           echo "vim=${vim}" >> "$GITHUB_OUTPUT"
           echo "extension-only=${extension_only}" >> "$GITHUB_OUTPUT"
+          echo "native=${native}" >> "$GITHUB_OUTPUT"
 
   # The VS Code extension: same install/compile/package path the release
   # walks locally via `bun run package` (editors/vscode/package.json), split
@@ -423,9 +433,15 @@ jobs:
   # main or on its own ref, never another PR's, so with no cache on main each
   # PR's first run built all of it under the sanitizers (35-50 minutes), and
   # the build and the ~42 minutes of tests together ran past the timeout.
+  # A pull request runs it only when it changes the compiler's C++, its
+  # build or this workflow: the sanitizers watch the compiler, and an hour of
+  # them on a change to specs or the standard library's Kex held runners the
+  # required jobs were waiting for. Not a required check.
   sanitize:
     needs: changes
-    if: needs.changes.outputs.extension-only != 'true'
+    if: >-
+      needs.changes.outputs.extension-only != 'true' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.native == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -562,8 +578,12 @@ jobs:
       # The slim image keeps the BEAM and drops the OTP applications Kex does
       # not use, so what needs checking is that the remaining set is enough:
       # its own build runs the suites against the pruned distribution, and
-      # this confirms the published layer behaves the same.
+      # this confirms the published layer behaves the same. On main only: it
+      # added a quarter of an hour to a required check of every pull request,
+      # and what it can break (the pruned OTP set) changes with the image,
+      # which main still builds after every merge.
       - name: Build and smoke-test the slim image
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           docker build -f docker/Dockerfile.slim --build-arg BUILD_JOBS=4 --build-arg KEX_WERROR=ON --build-arg BASE_IMAGE="$BASE_IMAGE" -t kex:slim .
