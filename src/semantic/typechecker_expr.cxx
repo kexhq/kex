@@ -10966,18 +10966,21 @@ auto TypeChecker::checkCallCore(
                             m_inMakeBlock && m_currentMakeType
                                 ? std::get_if<NamedType>(&resolve(m_currentMakeType)->kind)
                                 : nullptr;
-                        const bool permitted =
-                            hidden != m_privateMakeMethods.end() &&
-                            (hidden->second.empty() ? inMake && inMake->name == owner->name
-                                                    : withinModule(hidden->second));
-                        if (hidden != m_privateMakeMethods.end() && !permitted) {
+                        // Each module that declares it privately may call
+                        // its own (kexhq/kex#1444).
+                        const auto permittedIn = [&](const std::string& module) {
+                            return module.empty() ? inMake && inMake->name == owner->name
+                                                  : withinModule(module);
+                        };
+                        if (hidden != m_privateMakeMethods.end() &&
+                            std::none_of(
+                                hidden->second.begin(), hidden->second.end(), permittedIn)) {
+                            const auto& module = *hidden->second.rbegin();
                             error(
-                                hidden->second.empty() ? diag::Code::PrivateMakeMethod
-                                                       : diag::Code::PrivateMakeMethodInModule,
+                                module.empty() ? diag::Code::PrivateMakeMethod
+                                               : diag::Code::PrivateMakeMethodInModule,
                                 methodCall->receiver->location,
-                                {{"name", name},
-                                 {"type", owner->name},
-                                 {"module", hidden->second}});
+                                {{"name", name}, {"type", owner->name}, {"module", module}});
                         }
                     }
                 }

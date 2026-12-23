@@ -1,0 +1,7 @@
+# The type two modules' `make` blocks extend, each with a private `turned`:
+# spec/private_make_method_per_module.kex (kexhq/kex#1444).
+module Crates.Crate
+
+record Crate do
+  value : Integer
+end

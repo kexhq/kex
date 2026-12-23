@@ -1518,12 +1518,13 @@ private:
     // path is reachable from anywhere, not just where it was declared.
     // See resolveRecordName's alias-resolution step.
     std::unordered_map<std::string, std::string> m_moduleReexports;
-    // `"Receiver#method"` -> the module whose `make` block declared it inside a
-    // `private do ... end`. Such a method is callable only from within that
+    // `"Receiver#method"` -> the modules whose `make` blocks declared it inside
+    // a `private do ... end`. Such a method is callable only from within its
     // module; `docs/modules.md` says so, and nothing enforced it — a private
     // make method travelled with the type into every importer
-    // (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
-    std::unordered_map<std::string, std::string> m_privateMakeMethods;
+    // (rodolfo docs/kex-issues.md #13, kexhq/kex#281). Two modules may each
+    // have their own (kexhq/kex#1444).
+    std::unordered_map<std::string, std::set<std::string>> m_privateMakeMethods;
     int m_nextTypeVar = 0;
     // `m_nextTypeVar` as it stood when the clause being checked started, so a
     // variable can be told apart from one an enclosing — or an already
