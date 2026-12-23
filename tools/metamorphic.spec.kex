@@ -199,6 +199,14 @@ describe("metamorphic") do
     assert(letAsMinus(tokens, at("+")) == None)
   end
 
+  it("drops the @ of a receiver's pattern, and no other") do
+    let head = tokensOf("make Order do\n  let ship(@Paid(_), id) = id\nend\n")
+    let field = tokensOf("make Point do\n  let sum(n: Integer) = add(@x, n)\nend\n")
+    let sitesOf = { |tokens| indicesOf(tokens.map(&.text)).filter { |i| bareReceiver(tokens, i).set? } }
+    assert(sitesOf(head).count == 1)
+    assert(sitesOf(field) == [])
+  end
+
   it("finds a site for every token mutation") do
     let files = corpus
     var seed = 0
