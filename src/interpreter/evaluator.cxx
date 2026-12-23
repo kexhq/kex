@@ -3713,7 +3713,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     m_env = std::make_shared<Environment>(m_env);
                     m_env->define("__liftLeft", left);
                     m_env->define("__liftRight", right);
-                    return eval(*lifted);
+                    return eval(**lifted);
                 }
                 // A distinct type's own operator, as the checker decided it
                 // (an Operator target): the value is the bare backing pair, so

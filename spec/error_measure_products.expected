@@ -4,6 +4,8 @@ spec/error_measure_products.kex:15:21: [KEXET-0491]: Error, `+` expects argument
 
 + : Measure<A> -> Measure<A> -> Measure<A>
 
++ : Rational.Rational -> Float -> Float
+
 + : Rational.Rational -> Integer -> Rational.Rational
 
 + : Rational.Rational -> Rational.Rational -> Rational.Rational
@@ -49,6 +51,8 @@ spec/error_measure_products.kex:17:24: [KEXET-0491]: Error, `*` expects argument
 * : Measure<Quantity.Time> -> Number -> Measure<Quantity.Time>
 
 * : Measure<Quantity.Voltage> -> Measure<Quantity.Current> -> Measure<Quantity.Power>
+
+* : Rational.Rational -> Float -> Float
 
 * : Rational.Rational -> Integer -> Rational.Rational
 

@@ -11,7 +11,7 @@
          join/1, join/2, partition/2, member/2, as_list/1,
          map/2, filter/2, each/2, find/2, flatMap/2, reject/2,
          'all?'/2, 'any?'/2, count/2,
-         minBy/2, maxBy/2,
+         minBy/2, maxBy/2, sortKeyed/1,
          get/2, get/3]).
 
 %% as_list/1 — a Range receiver as its list of items; a list as it is. A
@@ -36,6 +36,15 @@ sort(L) ->
     case lists:any(fun kex_compare:taggable/1, Items) of
         false -> lists:sort(Items);
         true  -> lists:sort(fun kex_compare:less_or_equal/2, Items)
+    end.
+
+%% `sortBy`'s `{Key, Element}` pairs by their keys alone, in the order `sort`
+%% gives the keys. Stable, as `lists:keysort/2` is.
+sortKeyed(L) ->
+    Pairs = as_list(L),
+    case lists:any(fun({Key, _}) -> kex_compare:taggable(Key) end, Pairs) of
+        false -> lists:keysort(1, Pairs);
+        true  -> lists:sort(fun({A, _}, {B, _}) -> kex_compare:less_or_equal(A, B) end, Pairs)
     end.
 
 %% sort/2 — custom comparator. Kex passes (list, fun), Erlang's lists:sort/2

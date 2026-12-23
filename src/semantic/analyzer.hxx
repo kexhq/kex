@@ -290,7 +290,8 @@ public:
     auto defaultedCalls() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
         return m_checker.defaultedCalls();
     }
-    auto liftedOperators() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+    auto liftedOperators() const
+        -> const std::unordered_map<const ast::Expr*, const ast::ExprPtr*>& {
         return m_checker.liftedOperators();
     }
     auto selectedCallSignatures() const -> const std::unordered_map<const ast::Expr*, Signature>& {

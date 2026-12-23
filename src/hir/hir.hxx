@@ -159,7 +159,7 @@ public:
     auto defaultedCallOf(const ast::Expr& name) const -> const ast::Expr*;
     // What an operator lifting a plain number into a `Numeric` type stands for
     // (`__liftRight.fromNumber(__liftLeft) - __liftRight`), or null.
-    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::ExprPtr*;
     // Whether the checker ran over this program and found no error, so that
     // it decided every call: lowering then reads each decision and makes none
     // of its own (kexhq/kex#667).
@@ -351,7 +351,7 @@ public:
     // The call `name()` a bare name of a function whose parameters all have
     // defaults stands for, as the checker decided it (kexhq/kex#1164), or null.
     auto defaultedCallOf(const ast::Expr& name) const -> const ast::Expr*;
-    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr*;
+    auto liftedOperatorOf(const ast::Expr& op) const -> const ast::ExprPtr*;
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const

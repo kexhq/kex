@@ -157,6 +157,8 @@ inline const std::string kNumberTrait = "Number";
 // The trait above `Number` in the hierarchy (src/stdlib/numeric.kex): every
 // Number is Numeric, with its operators built in (kexhq/kex#894).
 inline const std::string kNumericTrait = "Numeric";
+// What lifts a plain number into a `Numeric` type.
+inline const std::string kFromNumberFunction = "fromNumber";
 inline const std::string kIntAlias = "Int";
 inline const std::string kByteType = "Byte";
 inline const std::string kFloat32Type = "Float32";

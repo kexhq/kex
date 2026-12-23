@@ -272,7 +272,7 @@ auto Program::decidesEveryCall() const -> bool {
     });
 }
 
-auto Program::liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr* {
+auto Program::liftedOperatorOf(const ast::Expr& op) const -> const ast::ExprPtr* {
     if (!m_analysis) {
         return nullptr;
     }
@@ -669,8 +669,8 @@ auto ProgramSet::supportsNameOf(const ast::MethodCall& call) const -> const std:
         [](const auto* a) { return a != nullptr; });
 }
 
-auto ProgramSet::liftedOperatorOf(const ast::Expr& op) const -> const ast::Expr* {
-    return newestAnswer<const ast::Expr*>(
+auto ProgramSet::liftedOperatorOf(const ast::Expr& op) const -> const ast::ExprPtr* {
+    return newestAnswer<const ast::ExprPtr*>(
         m_owners, &op, m_base, nullptr, [&](const Program& p) { return p.liftedOperatorOf(op); },
         [](const auto* lifted) { return lifted != nullptr; });
 }

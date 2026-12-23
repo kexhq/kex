@@ -1,0 +1,58 @@
+# `Rational` is `Numeric`, so a plain number beside a fraction is one: it
+# compares by its value, on either side, and a list that mixes them sorts by
+# value. The interpreter left such a list alone, and BEAM put every number
+# before every fraction (kexhq/kex#1412).
+
+using Complex
+
+record Cents do
+  amount : Integer
+end
+
+# A program's own `Numeric` type goes the same way.
+make Cents, implement: Numeric do
+  let fromNumber(n: Number) -> Cents = Cents { amount: n.to(Integer).or(0) * 100 }
+  let +(other: Cents) -> Cents = New { amount: @amount + other.amount }
+  let -(other: Cents) -> Cents = New { amount: @amount - other.amount }
+  let *(other: Cents) -> Cents = New { amount: @amount * other.amount }
+  let /(other: Cents) -> Cents = New { amount: @amount / other.amount }
+end
+
+make Cents, implement: Comparable do
+  let compare(other: Cents) -> Ordering = @amount.compare(other.amount)
+end
+
+let twice(N is Numeric => n: N) -> N = n + n
+
+foul traced(label: String, value: Integer) -> Integer do
+  IO.printLine(label)
+  value
+end
+
+main do
+  let half = Rational.of(1, 2)
+  let third = Rational.of(1, 3)
+  IO.printLine([half, 1, 0.25].sort)
+  IO.printLine([1, 0.25, half, third, -2, 0.4].sort)
+  IO.printLine([half, 1, 0.25].sortBy { |n| n })
+  IO.printLine(["a", "bb"].sortBy { |s| s.count == 1 then half else 0.25 })
+  IO.printLine([half, 1, 0.25].max)
+  IO.printLine([half, 1, 0.25].maxBy { |n| n })
+  IO.printLine([half, 1, 0.25].min)
+
+  IO.printLine([half < 1, half > 1, half <= 0.5, half >= 0.75])
+  IO.printLine([1 < half, 1 > half, 0.5 <= half, 0.25 >= half])
+  IO.printLine([half == 0.5, half != 0.5, 1 == Rational.of(2, 2), third != 1])
+  # Exact: no Float is a third.
+  IO.printLine([third == 1 / 3.0, third < 0.5, 10.pow(30) > third])
+
+  IO.printLine([1 + half, 1 - half, 3 * half, 1 / third, half + 1])
+  IO.printLine([half + 0.5, half - 0.25, half * 0.5, half / 0.25])
+  IO.printLine([0.5 + half, 0.75 - half, 0.5 * half, 0.75 / half])
+  IO.printLine(twice(third))
+
+  IO.printLine([Cents { amount: 250 } > 2, 3 > Cents { amount: 250 }, Cents { amount: 200 } == 2])
+  IO.printLine([Complex.of(2, 0) == 2, 2 != Complex.I])
+  # The operands are still taken left first.
+  IO.printLine(traced("left", 1) > Rational.of(traced("right", 1), 2))
+end

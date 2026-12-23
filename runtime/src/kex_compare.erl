@@ -19,7 +19,15 @@
 -export([compare/2, less/2, less_or_equal/2, greater/2, min/2, max/2, taggable/1]).
 
 %% 'Less' | 'Equal' | 'Greater', the Ordering ADT's nullary variants.
-compare(A, B) ->
+%%
+%% A plain number beside a value of a `Numeric` type is compared as one of that
+%% type, `fromNumber(1)`, as `<` between them is (kexhq/kex#1412). In term
+%% order every number came before every rational.
+compare(A, B) when is_number(A), is_tuple(B) -> compare_as_is(lifted(A, B), B);
+compare(A, B) when is_tuple(A), is_number(B) -> compare_as_is(A, lifted(B, A));
+compare(A, B) -> compare_as_is(A, B).
+
+compare_as_is(A, B) ->
     case declared_ordering(A, B) of
         undefined -> structural(A, B);
         Ordering -> Ordering
@@ -95,14 +103,28 @@ same_type(TagA, TagB, A, B) when is_atom(TagA), is_atom(TagB) ->
     end;
 same_type(_, _, _, _) -> undefined.
 
+%% `Number` as a value of the type of `Like`, or itself when that type is no
+%% `Numeric` one. `Like` is the receiver, as in `z.fromNumber(2)`.
+lifted(Number, Like) when tuple_size(Like) > 0, is_atom(element(1, Like)) ->
+    case owner(element(1, Like)) of
+        undefined -> Number;
+        Module ->
+            _ = code:ensure_loaded(Module),
+            case exported(Module, <<"fromNumber">>, Like, 2) of
+                undefined -> Number;
+                Name -> Module:Name(Like, Number)
+            end
+    end;
+lifted(Number, _) -> Number.
+
 owner(Tag) ->
     kex_io:lookup(kex_method_owners, Tag).
 
 dispatch(Module, A, B) ->
     _ = code:ensure_loaded(Module),
-    case [Name || Name <- compare_names(A), erlang:function_exported(Module, Name, 2)] of
-        [] -> undefined;
-        [Name | _] ->
+    case exported(Module, <<"compare">>, A, 2) of
+        undefined -> undefined;
+        Name ->
             try ordering(Module:Name(A, B))
             catch _:_ -> undefined
             end
@@ -114,10 +136,16 @@ dispatch(Module, A, B) ->
 %% alone left a rational in term order, numerator first, so `sort` put 1/2
 %% before 1/4 (kexhq/kex#1412). The type's own one comes first, by its
 %% qualified tag and then its last segment; then the plain name.
-compare_names(Value) ->
+exported(Module, Function, Value, Arity) ->
     Qualified = atom_to_binary(tag(Value), utf8),
     Short = lists:last(binary:split(Qualified, <<".">>, [global])),
-    [binary_to_atom(<<"compare/", Type/binary>>, utf8) || Type <- [Qualified, Short]] ++ [compare].
+    Names = [<<Function/binary, "/", Type/binary>> || Type <- [Qualified, Short]] ++ [Function],
+    Exported = [Name || Name <- [binary_to_atom(N, utf8) || N <- Names],
+                        erlang:function_exported(Module, Name, Arity)],
+    case Exported of
+        [] -> undefined;
+        [First | _] -> First
+    end.
 
 tag(Value) when is_tuple(Value) -> element(1, Value);
 tag(Value) -> Value.

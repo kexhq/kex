@@ -328,8 +328,16 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // the operands taken left first, then what the checker decided the
                 // operator stands for, `__liftRight.fromNumber(__liftLeft) - __liftRight`.
                 const auto* lifted = hir->liftedOperatorOf(*e);
-                if (lifted && hir->targetOf(std::get<ast::BinaryOp>(lifted->kind)).kind !=
-                                  hir::TargetKind::Operator) {
+                const bool ownOperator =
+                    lifted && hir->targetOf(std::get<ast::BinaryOp>((*lifted)->kind)).kind ==
+                                  hir::TargetKind::Operator;
+                // A comparison of two values of the type is seldom an operator of
+                // its own: `<` comes from `compare`, `==` is built in.
+                const bool compares = n.op == TokenType::EqEq || n.op == TokenType::NotEq ||
+                                      n.op == TokenType::LessThan ||
+                                      n.op == TokenType::GreaterThan || n.op == TokenType::LessEq ||
+                                      n.op == TokenType::GreaterEq;
+                if (!ownOperator && !compares) {
                     lifted = nullptr;
                 }
                 if (lifted) {
@@ -342,8 +350,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     subst["__liftLeft"] = left;
                     subst["__liftRight"] = right;
                     // Two values of the type: its own operator, as decided.
-                    const auto& applied = std::get<ast::BinaryOp>(lifted->kind);
-                    auto body = lowerDecidedOperator(applied, hir->targetOf(applied));
+                    const auto& applied = std::get<ast::BinaryOp>((*lifted)->kind);
+                    auto body = ownOperator ? lowerDecidedOperator(applied, hir->targetOf(applied))
+                                            : lower(*lifted);
                     subst = std::move(saved);
                     return wrapLets(binds, std::move(body));
                 }
