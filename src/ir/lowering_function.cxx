@@ -297,7 +297,18 @@ auto Lowering::lowerFunctionGroup(
             };
             for (const auto& p : clause.params) {
                 if (!p.name && p.pattern) {
-                    auto& pk = (*p.pattern)->kind;
+                    // A range or an unnamed record is tested in the guard, under
+                    // the receiver's `@` as without it.
+                    const auto* shape = p.pattern->get();
+                    if (const auto* at = std::get_if<ast::ThisPattern>(&shape->kind);
+                        at && at->inner) {
+                        const auto* record = std::get_if<ast::RecordPattern>(&at->inner->kind);
+                        if ((record && record->typeName.empty()) ||
+                            std::holds_alternative<ast::RangePattern>(at->inner->kind)) {
+                            shape = at->inner.get();
+                        }
+                    }
+                    const auto& pk = shape->kind;
                     if (auto* rp = std::get_if<ast::RecordPattern>(&pk)) {
                         std::string rv = fresh("rec");
                         auto vp = std::make_unique<Pattern>();

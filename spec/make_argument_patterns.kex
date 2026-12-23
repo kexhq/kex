@@ -43,10 +43,10 @@ make Bus do
   let route(_)    = "far"
 end
 
-# The receiver itself matched, with and without its `@`.
+# The receiver itself matched, with its `@`.
 make Point do
   side :> String
-  let side(Point { x: 0 }) = "axis"
+  let side(@Point { x: 0 }) = "axis"
   let side(_)              = "off"
 
   from :> Integer -> String

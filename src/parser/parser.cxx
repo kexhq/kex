@@ -1178,7 +1178,6 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
     expect(
         TokenType::End, def->isServing ? diag::Code::ExpectedEndToCloseServing
                                        : diag::Code::ExpectedEndToCloseMake);
-    ast::markReceiverPatterns(into);
 }
 
 // ===== Functions =====
@@ -4536,22 +4535,25 @@ auto Parser::parsePattern() -> ast::PatternPtr {
     auto pattern = std::make_unique<ast::Pattern>();
     pattern->location = loc;
 
+    const auto rangeOrPrimary = [&]() -> ast::PatternPtr {
+        auto first = parsePatternPrimary();
+        if (match(TokenType::DotDot)) {
+            auto end = parsePatternPrimary();
+            auto rangePattern = std::make_unique<ast::Pattern>();
+            rangePattern->location = first->location;
+            rangePattern->kind = ast::RangePattern{std::move(first), std::move(end)};
+            return complete(std::move(rangePattern));
+        }
+        return complete(std::move(first));
+    };
+
     // @ pattern (match on this)
     if (match(TokenType::At)) {
-        auto inner = parsePatternPrimary();
+        auto inner = rangeOrPrimary();
         pattern->kind = ast::ThisPattern{std::move(inner)};
         return complete(std::move(pattern));
     }
-
-    auto first = parsePatternPrimary();
-    if (match(TokenType::DotDot)) {
-        auto end = parsePatternPrimary();
-        auto rangePattern = std::make_unique<ast::Pattern>();
-        rangePattern->location = first->location;
-        rangePattern->kind = ast::RangePattern{std::move(first), std::move(end)};
-        return complete(std::move(rangePattern));
-    }
-    return complete(std::move(first));
+    return rangeOrPrimary();
 }
 
 // Shared by the anonymous `{ ... }` and named `Foo { ... }` record/map

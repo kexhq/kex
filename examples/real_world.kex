@@ -72,7 +72,7 @@ module Http do
       end
 
       private do
-        let matchRoute({ routes }, request: Request) -> Route? do
+        let matchRoute(@{ routes }, request: Request) -> Route? do
           return routes.find do |route|
             route.method == request.method && pathMatches?(route.pattern, request.path)
           end
@@ -84,7 +84,7 @@ module Http do
         end
       end
 
-      let handle({ }, request: Request) -> Response do
+      let handle(@{ }, request: Request) -> Response do
         match this.matchRoute(request) do
           Just(route) => route.handler(request)
           None => Response.notFound

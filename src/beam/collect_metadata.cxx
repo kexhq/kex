@@ -475,12 +475,7 @@ auto receiverBeamArity(
     if (firstParamIsReceiver) {
         return static_cast<int>(params.size());
     }
-    const auto& p0 = params[0];
-    bool receiverPat = !p0.name && p0.pattern &&
-                       (std::holds_alternative<kex::ast::ThisPattern>((*p0.pattern)->kind) ||
-                        std::holds_alternative<kex::ast::RecordPattern>((*p0.pattern)->kind) ||
-                        std::holds_alternative<kex::ast::RangePattern>((*p0.pattern)->kind));
-    return receiverPat ? static_cast<int>(params.size()) : static_cast<int>(params.size()) + 1;
+    return static_cast<int>(kex::ast::methodArity(fd.clauses[clause]));
 }
 
 // A default as written: the bytes its expression spans in its file, "" for
@@ -741,13 +736,8 @@ auto receiverFunctionFromDef(
     // first param is the receiver (top-level bare function), skip it
     // since receiverType is stored separately.
     bool hasReceiverParam =
-        firstParamIsReceiver || (!fd.clauses.empty() && !fd.clauses[clause].params.empty() && [&] {
-            const auto& p0 = fd.clauses[clause].params[0];
-            return !p0.name && p0.pattern &&
-                   (std::holds_alternative<kex::ast::ThisPattern>((*p0.pattern)->kind) ||
-                    std::holds_alternative<kex::ast::RecordPattern>((*p0.pattern)->kind) ||
-                    std::holds_alternative<kex::ast::RangePattern>((*p0.pattern)->kind));
-        }());
+        firstParamIsReceiver ||
+        (!fd.clauses.empty() && kex::ast::takesReceiverPattern(fd.clauses[clause]));
     size_t skipParams = hasReceiverParam ? 1 : 0;
 
     if (analysis) {

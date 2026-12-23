@@ -26,12 +26,12 @@ make Parser do
   end
 
   private do
-    let current({ input, pos }) -> Char? do
+    let current(@{ input, pos }) -> Char? do
       return None if pos >= input.count
       return input.at(pos)
     end
 
-    let advance({ input, pos }) -> Parser do
+    let advance(@{ input, pos }) -> Parser do
       return Parser { input: input, pos: pos + 1 }
     end
 

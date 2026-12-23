@@ -1,16 +1,16 @@
-# A make block's clauses may match the receiver without its `@` where the
-# declaration counts it (kexhq/kex#1362). BEAM looked for `ship/3`.
+# A make block's clauses match the receiver with `@`, beside arguments and
+# under a declaration that leaves the receiver out (kexhq/kex#1362).
 type Order = Placed | Paid(Integer)
 
 make Order do
   ship :> String -> String
-  let ship(Paid(n), id) = "${id} ${n} ${this}"
-  let ship(other, id)   = "${id}: ${other}"
+  let ship(@Paid(n), id) = "${id} ${n} ${this}"
+  let ship(@other, id)   = "${id}: ${other}"
 
   private do
     late? :> Bool
-    let late?(Placed) = true
-    let late?(_)      = false
+    let late?(@Placed) = true
+    let late?(@_)      = false
   end
 
   let wait -> String = late?(this) then "late" else "fine"
@@ -23,8 +23,8 @@ type Parcel = Sent(String) | Lost(String)
 
 make Parcel do
   deliver :> String -> String or! String
-  let deliver(Sent(id), place) = Ok("${id} at ${place}")
-  let deliver(Lost(why), _)    = Error("lost: ${why}")
+  let deliver(@Sent(id), place) = Ok("${id} at ${place}")
+  let deliver(@Lost(why), _)    = Error("lost: ${why}")
 end
 
 main do

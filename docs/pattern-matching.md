@@ -85,14 +85,15 @@ In function heads:
 
 ```kex
 make User do
-  let greet({ name }) = "Hi, ${name}!"
-  let adult?({ age }) = age >= 18
+  let greet(@{ name }) = "Hi, ${name}!"
+  let adult?(@{ age }) = age >= 18
 end
 ```
 
 ### `@` — Match on This
 
-Inside `make` blocks, `@` matches the structure of `this`:
+A function in a `make` block takes `this` without writing it. In its body `@`
+reads `this` (`@name` is `this.name`); in a clause head `@` matches it:
 
 ```kex
 make [A] do
@@ -101,10 +102,39 @@ make [A] do
 end
 ```
 
-`@` is only needed at the top level. Inside nested patterns, normal pattern syntax applies:
+Every other parameter is written, so **a pattern without `@` always matches an
+argument**, whatever its shape. The declaration says which is which:
+
+| declaration | clause | `{ name }` matches |
+|---|---|---|
+| `greet :> String` | `let greet(@{ name })` | the receiver |
+| `greet :> This -> String` | `let greet({ name })` | the argument |
+| `greet : This -> This -> String` | `let greet({ name })` | the argument |
+
+The last two declare the same function: `:>` is `:` with the receiver left
+out. To match both, write the receiver first, with its `@`:
 
 ```kex
-let render({ children: [first | _] }) = ...
+type Order = Placed | Paid(Integer)
+
+make Order do
+  ship :> String -> String
+  let ship(@Paid(_), id) = "sent as ${id}"
+  let ship(@_, _)        = "not paid yet"
+end
+```
+
+- `ship(Paid(_), id)` would be wrong here: the one argument `ship` declares is
+  a String, and `Paid(_)` never matches a String.
+- `@_` takes any receiver, and `@other` binds it to a name.
+
+`@` goes before the whole pattern, once. Inside it, patterns are written as
+anywhere else:
+
+```kex
+make Page do
+  let title(@{ children: [Heading(text) | _] }) = text
+end
 ```
 
 ## Guards

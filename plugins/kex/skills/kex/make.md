@@ -268,7 +268,10 @@ end
   copy a record with a spread: `Vector { ...other, x: 1.0 }`.
 - **Matching the receiver.** In a clause head `@Pattern` stands for the
   receiver: `let size(@Leaf) = 0`, `let size(@Node(left, _, right)) = ...`.
-  Further parameters follow it: `let insert(@Leaf, value) = ...`.
+  Further parameters follow it: `let insert(@Leaf, value) = ...`. `@_` takes any
+  receiver. A pattern without `@`
+  always matches an argument: under `same? :> This -> Bool`,
+  `let same?({ x, y })` takes apart the other value, not the receiver.
 - **Traits.** `trait Name do` lists required functions as declarations and
   may define defaults with `let`. A default carries its types in the `let`
   itself and has no declaration above it: a declaration in a trait always
