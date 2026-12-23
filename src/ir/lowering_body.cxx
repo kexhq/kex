@@ -859,8 +859,13 @@ auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr 
             subst = snap;
             return lowered;
         };
-        ExprPtr otherwise =
-            ie->elseBody ? branch(*ie->elseBody) : slotTail(lit(LitKind::Atom, "ok"));
+        const auto otherwiseBody = [&] {
+            return ie->elseBody ? branch(*ie->elseBody) : slotTail(lit(LitKind::Atom, "ok"));
+        };
+        if (ie->letPattern) {
+            return lowerIfLet(*ie, [&] { return branch(ie->thenBody); }, otherwiseBody);
+        }
+        ExprPtr otherwise = otherwiseBody();
         for (auto it = ie->elifs.rbegin(); it != ie->elifs.rend(); ++it) {
             auto condition = lower(it->first);
             auto taken = branch(it->second);
@@ -870,22 +875,8 @@ auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr 
         auto taken = branch(ie->thenBody);
         return matchBool(std::move(condition), std::move(taken), std::move(otherwise));
     }
-    if (const auto* me = std::get_if<ast::MatchExpr>(&statement->kind); me && !me->subjectBinding) {
-        std::vector<ExprPtr> subjects;
-        subjects.push_back(lower(me->subject));
-        std::vector<MatchClause> clauses;
-        for (const auto& clause : me->clauses) {
-            auto snap = subst;
-            MatchClause lowered;
-            for (const auto& pattern : clause.patterns) {
-                lowered.patterns.push_back(lowerPattern(pattern));
-            }
-            lowered.guard = withTypeGuards(clause.guard ? lower(*clause.guard) : nullptr);
-            lowered.body = lowerSlotTailArm(clause.body);
-            subst = snap;
-            clauses.push_back(std::move(lowered));
-        }
-        return sourceMatch(std::move(subjects), std::move(clauses));
+    if (const auto* me = std::get_if<ast::MatchExpr>(&statement->kind)) {
+        return lowerMatch(*me, [&](const ast::ExprPtr& arm) { return lowerSlotTailArm(arm); });
     }
     // A loop leaves the slot when it ends.
     if (const auto* le = std::get_if<ast::LoopExpr>(&statement->kind)) {

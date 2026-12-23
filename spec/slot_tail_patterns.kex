@@ -1,0 +1,129 @@
+# The last expression of a slot leaves it, each branch with the state it set.
+# On the BEAM an `if let` there tested its value for truth and ignored the
+# pattern, and a `match` there took one name or literal per arm: a second
+# alternative was dropped, a state change under `do |n|` was lost, and a range
+# or `{ field: ... }` pattern did not compile (kexhq/kex#1436).
+record User do
+  name : String
+end
+
+record Box do
+  value : Integer?
+  size  : Integer
+  user  : User = User { name: "Ada" }
+end
+
+serving Box do
+  slot full? -> Bool do
+    if let Just(_) = @value
+      true
+    else
+      false
+    end
+  end
+
+  slot two? -> Bool do
+    if let 2 = @size
+      true
+    else
+      false
+    end
+  end
+
+  slot take -> Integer do
+    if let Just(n) = @value
+      new.value = None
+      n
+    else
+      new.size = @size + 10
+      new.size
+    end
+  end
+
+  slot nested -> String do
+    if let Just(n) = @value
+      if let 7 = n
+        "seven"
+      else
+        "just ${n}"
+      end
+    else
+      "none"
+    end
+  end
+
+  slot root? -> Bool do
+    if let { name: "root" } = @user
+      true
+    else
+      false
+    end
+  end
+
+  async slot store(given: Integer?) do
+    if let Just(n) = given
+      new.value = Just(n)
+      new.size = n
+    end
+  end
+
+  slot kind -> String do
+    match @size do
+      1, 2 => "small"
+      3..9 => "medium"
+      n when n > 100 => "huge"
+      _ => "big"
+    end
+  end
+
+  slot either -> String do
+    match @size do
+      1, 2 => "one or two"
+      _ => "more"
+    end
+  end
+
+  slot greet -> String do
+    match @user do
+      { name: "root" } => "admin"
+      { name } => "hello ${name}"
+    end
+  end
+
+  slot bump -> Integer do
+    match @size do |n|
+      1 => do
+        new.size = n + 10
+        new.size
+      end
+      _ => do
+        new.size = n + 1
+        new.size
+      end
+    end
+  end
+end
+
+main do
+  let empty = Process.spawn(Box { value: None, size: 1 })
+  IO.printLine("${empty.full?} ${empty.two?} ${empty.nested} ${empty.root?}")
+  IO.printLine("${empty.take} ${empty.take}")
+
+  let filled = Process.spawn(Box { value: Just(7), size: 2, user: User { name: "root" } })
+  IO.printLine("${filled.full?} ${filled.two?} ${filled.nested} ${filled.root?}")
+  IO.printLine("${filled.take} ${filled.take}")
+
+  filled.store(None)
+  IO.printLine("${filled.nested}")
+  filled.store(Just(5))
+  IO.printLine("${filled.nested} ${filled.take}")
+
+  [1, 2, 3, 9, 50, 200].each do |size|
+    let box = Process.spawn(Box { value: None, size: size })
+    IO.printLine("${size}: ${box.kind}, ${box.either}")
+  end
+  IO.printLine("${empty.greet}, ${filled.greet}")
+
+  let counter = Process.spawn(Box { value: None, size: 1 })
+  IO.printLine("${counter.bump} ${counter.bump} ${counter.bump}")
+end

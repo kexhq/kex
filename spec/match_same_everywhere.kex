@@ -1,0 +1,61 @@
+# A `match` takes the same patterns in a function, at the end of a slot and in
+# a loop. On the BEAM a range arm made every arm keep only its first pattern,
+# so `1, 2 =>` beside `3..9 =>` missed 2, and left a `do |m|` name undefined;
+# in a loop neither a range nor a `{ field: ... }` pattern compiled
+# (kexhq/kex#1436; slots are in slot_tail_patterns.kex).
+let kind(n: Integer) -> String do
+  match n do
+    1, 2 => "small"
+    3..9 => "medium"
+    20, 30..39 => "mixed"
+    _ => "big"
+  end
+end
+
+let named(n: Integer) -> String do
+  match n + 1 do |m|
+    3..9 when m != 5 => "medium ${m}"
+    _ => "other ${m}"
+  end
+end
+
+let span(range: Range<Integer>) -> String do
+  match range do |r|
+    0..9, 10..19 => "a decade: ${r.count}"
+    _ => "other: ${r.count}"
+  end
+end
+
+record User do
+  name : String
+end
+
+main do
+  IO.printLine([1, 2, 5, 20, 35, 50].map { |n| kind(n) }.join(" "))
+  IO.printLine([1, 4, 5].map { |n| named(n) }.join(", "))
+  IO.printLine([0..9, 10..19, 1..3].map { |r| span(r) }.join(", "))
+
+  var total = 0
+  var n = 0
+  while n < 12 do
+    n += 1
+    match n do
+      1, 2 => total += 1
+      3..9 => total += 100
+      _ => total += 10000
+    end
+  end
+  IO.printLine(total)
+
+  var greeted = ""
+  n = 0
+  while n < 3 do
+    n += 1
+    let user = User { name: n == 2 then "root" else "u${n}" }
+    match user do
+      { name: "root" } => greeted += "[admin]"
+      { name } => greeted += "[${name}]"
+    end
+  end
+  IO.printLine(greeted)
+end
