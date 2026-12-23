@@ -1,0 +1,37 @@
+# kex: run-beam — atoms are counted by the BEAM
+#
+# Looking up a type by a name none has makes no atom: names come from outside
+# the program, and an atom is never freed (kexhq/kex#1384).
+
+record Point do
+  x : Integer
+end
+
+module Shapes do
+  record Circle do
+    radius : Integer
+  end
+end
+
+foul atoms -> Integer = BEAM.erlang.system_info(:atom_count)
+
+foul lookUp(from: Integer) -> Void do
+  (from..(from + 1999)).each do |i|
+    let named = Type.named("NoType_${i}")
+    let ignored = [named.fieldNames, named.constructorNames]
+    let missing = Type.named("Other.NoType_${i}").construct({ "x": 1 })
+  end
+end
+
+main do
+  lookUp(1)
+  let before = atoms
+  lookUp(10000)
+  IO.printLine(atoms - before < 100)
+
+  IO.printLine(Type.named("Point").fieldNames)
+  IO.printLine(Type.named("Shapes.Circle").fieldNames)
+  IO.printLine(Type.named("Circle").fieldNames)
+  IO.printLine(Type.named("Point").construct({ "x": 1 }))
+  IO.printLine(Type.named("NoType_1").construct({ "x": 1 }))
+end
