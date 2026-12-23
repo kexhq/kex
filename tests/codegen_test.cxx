@@ -1642,6 +1642,15 @@ int main() {
             const auto pair = bodyOf(out, "PAIR");
             assertTrue(!contains(pair, "persistent_term"), pair);
         });
+
+        it("builds a constructor written with its module in place", []() {
+            auto out = emit(
+                "module Paint do\n  type Colour = Red | Mixed(Integer)\nend\n\n"
+                "let COLOURS = [Paint.Red, Paint.Mixed(1)]\nmain do\n  IO.inspect(COLOURS)\nend\n");
+            const auto colours = bodyOf(out, "COLOURS");
+            assertTrue(contains(colours, "{'Mixed', 1}") && contains(colours, "'Red'"), colours);
+            assertTrue(!contains(colours, "call ") && !contains(colours, "apply "), colours);
+        });
     });
 
     describe("IR Core Erlang emitter — tuples and lists", []() {
