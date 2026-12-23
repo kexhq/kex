@@ -12857,9 +12857,15 @@ auto TypeChecker::unorderedPair(const TypePtr& left, const TypePtr& right)
     if (containsOpenType(left) || containsOpenType(right)) {
         return std::nullopt;
     }
+    // A plain number orders with any `Numeric` type's value, which `<` lifts
+    // into that type (`half < 1`, kexhq/kex#1412).
+    const auto liftable = [&](const TypePtr& number, const TypePtr& into) {
+        return m_traits.satisfies(number, kex::names::kNumberTrait) &&
+               m_traits.satisfies(into, kex::names::kNumericTrait);
+    };
     const auto ordered = [&](const TypePtr& a, const TypePtr& b) {
-        return (isNumericType(a) && isNumericType(b)) || argMatchesParam(a, b) ||
-               argMatchesParam(b, a);
+        return (isNumericType(a) && isNumericType(b)) || liftable(a, b) || liftable(b, a) ||
+               argMatchesParam(a, b) || argMatchesParam(b, a);
     };
     if (!ordered(left, right)) {
         return std::pair{left, right};
