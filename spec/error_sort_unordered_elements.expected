@@ -1,16 +1,16 @@
-spec/error_sort_unordered_elements.kex:9:26: [KEXET-0599]: Error, `sort` cannot order [Integer | String]: Integer and String have no order between them, as `<` has none
+spec/error_sort_unordered_elements.kex:9:26: [KEXET-0600]: Error, `sort` cannot order [Integer | String]: `compare` defines no order between Integer and String
   |
 9 |   IO.printLine(words.sort)
   |                ^^^^^^^^^^
-spec/error_sort_unordered_elements.kex:10:25: [KEXET-0599]: Error, `min` cannot order [Integer | String]: Integer and String have no order between them, as `<` has none
+spec/error_sort_unordered_elements.kex:10:25: [KEXET-0600]: Error, `min` cannot order [Integer | String]: `compare` defines no order between Integer and String
    |
 10 |   IO.printLine(words.min)
    |                ^^^^^^^^^
-spec/error_sort_unordered_elements.kex:11:25: [KEXET-0599]: Error, `max` cannot order [Integer | String]: Integer and String have no order between them, as `<` has none
+spec/error_sort_unordered_elements.kex:11:25: [KEXET-0600]: Error, `max` cannot order [Integer | String]: `compare` defines no order between Integer and String
    |
 11 |   IO.printLine(words.max)
    |                ^^^^^^^^^
-spec/error_sort_unordered_elements.kex:12:32: [KEXET-0599]: Error, `sort` cannot order [Rational.Rational | String]: Rational.Rational and String have no order between them, as `<` has none
+spec/error_sort_unordered_elements.kex:12:32: [KEXET-0600]: Error, `sort` cannot order [Rational.Rational | String]: `compare` defines no order between Rational.Rational and String
    |
 12 |   IO.printLine([half, "b"].sort)
    |                ^^^^^^^^^^^^^^^^
