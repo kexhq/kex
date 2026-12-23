@@ -1,0 +1,15 @@
+# A reduce whose block calls a function that ignores its argument: the
+# argument is inlined away and its division is kept only for the error it
+# may raise. The checked copy of the block bound the unread result twice, in
+# a let inside a let, and erlc crashed on it (#1452). Found by the
+# differential fuzzer.
+
+let three(value: Float) -> Integer = -3
+
+let total(items: [Integer], x: Float) -> Integer = items.reduce(3) { |_, _| three(x / 64.3) }
+
+main do
+  IO.printLine([1, 2].reduce(3) { |_, _| three(66.3 / 64.3) })
+  IO.printLine(total([1, 2], 66.3))
+  IO.printLine(total([], 66.3))
+end
