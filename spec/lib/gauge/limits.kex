@@ -1,0 +1,10 @@
+# A `compiled` constant read by its module's last name, `Limits.CEILING`, from
+# inside `module Gauge.Limits` (kexhq/kex#1437).
+module Gauge.Limits
+
+compiled do
+  let CEILING = 41
+end
+
+let full -> Integer = Gauge.Limits.CEILING + 1
+let short -> Integer = Limits.CEILING + 1
