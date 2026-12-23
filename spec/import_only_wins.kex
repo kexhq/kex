@@ -1,0 +1,34 @@
+# A record named in `only:` is that module's, whichever `using` is written
+# last. A whole-module `using` after it took the name, and the other module's
+# record was built with no diagnostic (kexhq/kex#447). One with `as:` alone
+# brings in no bare name, and took it too.
+module OnlyFirst do
+  using ImportPrecedence.Live, only: [Session]
+  using ImportPrecedence.Other
+
+  let built -> String = Session { draft: Just("d") }.notice
+  let read(session: Session) -> String = session.notice
+end
+
+module OnlyLast do
+  using ImportPrecedence.Other
+  using ImportPrecedence.Live, only: [Session]
+
+  let built -> String = Session { draft: Just("d") }.notice
+end
+
+module Aliased do
+  using ImportPrecedence.Live
+  using ImportPrecedence.Other, as: Another
+
+  let built -> String = Session { draft: Just("d") }.notice
+  let other -> String? = Another.Session { draft: Just("other") }.draft
+end
+
+main do
+  IO.printLine(OnlyFirst.built)
+  IO.printLine(OnlyFirst.read(ImportPrecedence.Live.Session { notice: "given" }))
+  IO.printLine(OnlyLast.built)
+  IO.printLine(Aliased.built)
+  IO.printLine(Aliased.other)
+end

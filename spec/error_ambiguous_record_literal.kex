@@ -1,0 +1,11 @@
+# kex: run-beam
+# Two whole-module imports that each declare a Session leave a bare `Session`
+# to neither. Modules compiled apart list no types for the `using`s to be
+# compared by, so `kex -r` built the last one's (kexhq/kex#447).
+using ImportPrecedence.Live
+using ImportPrecedence.Other
+
+main do
+  let session = Session { draft: Just("d") }
+  IO.printLine(session.draft)
+end

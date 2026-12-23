@@ -1,0 +1,5 @@
+spec/error_ambiguous_record_literal.kex:9:17: [KEXET-0140]: Error, ambiguous name `Session`, imported from both `ImportPrecedence.Live` and `ImportPrecedence.Other`
+  |
+9 |   let session = Session { draft: Just("d") }
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.
