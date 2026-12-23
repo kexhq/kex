@@ -1,0 +1,69 @@
+# A function in a `make` block matches its arguments by a range or by a
+# record's fields, in any clause and any place, as a top-level one does. A
+# later clause used to take every value on BEAM, and a first one did not build
+# (kexhq/kex#1483).
+record Point do
+  x : Integer
+  y : Integer
+end
+
+record Card do
+  base : Integer
+end
+
+make Card do
+  # The range in a later clause, and `This` still read.
+  read :> Integer -> Integer
+  let read(0x37)       = 1
+  let read(0x20..0x2F) = 2
+  let read(index)      = index + @base
+
+  # In the first clause, where a receiver's pattern would be.
+  within :> Integer -> String
+  let within(1..5) = "in"
+  let within(_)    = "out of ${@base}"
+
+  # A record's fields, first and second.
+  place :> Point -> String
+  let place(Point { x: 0 }) = "on the axis"
+  let place(Point { x, y }) = "${x},${y}"
+
+  second :> Integer -> Point -> String
+  let second(1..5, Point { x: 0, y }) = "in, ${y}"
+  let second(_, Point { x: 0 })       = "axis"
+  let second(1..5, _)                 = "in"
+  let second(_, _)                    = "neither"
+end
+
+type Bus = Fast | Slow(Integer)
+
+make Bus do
+  route :> Integer -> String
+  let route(1..5) = "near"
+  let route(_)    = "far"
+end
+
+# The receiver itself matched, with and without its `@`.
+make Point do
+  side :> String
+  let side(Point { x: 0 }) = "axis"
+  let side(_)              = "off"
+
+  from :> Integer -> String
+  let from(@Point { x: 0 }, 1..5) = "axis, near"
+  let from(_, 1..5)               = "near"
+  let from(_, _)                  = "far"
+end
+
+main do
+  let card = Card { base: 1000 }
+  IO.printLine([7, 0x20, 0x2F, 0x30, 0x37].map { |n| card.read(n) })
+  IO.printLine([0, 1, 5, 6].map { |n| card.within(n) })
+  IO.printLine([Point { x: 0, y: 1 }, Point { x: 3, y: 1 }].map { |p| card.place(p) })
+  let axis = Point { x: 0, y: 9 }
+  let off = Point { x: 3, y: 1 }
+  IO.printLine([card.second(2, axis), card.second(7, axis), card.second(2, off), card.second(7, off)])
+  IO.printLine([Fast.route(3), Slow(1).route(7)])
+  IO.printLine([axis.side, off.side])
+  IO.printLine([axis.from(2), off.from(2), axis.from(7)])
+end

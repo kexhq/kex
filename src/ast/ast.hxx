@@ -685,6 +685,11 @@ struct FunctionClause {
     // evaluates bindings at compile time and leaves functions alone. Same
     // distinction MethodCall::parenthesized draws on the call side.
     bool hasParamList = false;
+    // Its first pattern is an argument, though of a shape a receiver's can
+    // have (`let read(1..5)` under `read :> Integer -> String`): the receiver
+    // is left out. Set by ast::markReceiverPatterns, read through
+    // ast::takesReceiverPattern.
+    bool receiverLeftOut = false;
     // Where THIS clause's own `let`/`foul` starts. `FunctionDef::location` is
     // only the FIRST clause's — a multi-clause function's later clauses
     // (kexhq/kex#262) need their own so a diagnostic about one clause points

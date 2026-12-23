@@ -40,7 +40,9 @@ auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 // takes two values counting the receiver, `let ship(Paid(_), id)` is `let
 // ship(@Paid(_), id)`. Done once, as the block is parsed, so the checker and
 // both backends read one rule (kexhq/kex#1362). `let to(String)` under `to :>
-// Type<T> -> T?` names one of the two, so its receiver stays implicit.
+// Type<T> -> T?` names one of the two, so its receiver stays implicit. So does
+// that of `let read(1..5)` under `read :> Integer -> String`, whose range is
+// the one argument declared: marked on the clause (kexhq/kex#1483).
 auto markReceiverPatterns(MakeDef& block) -> void;
 
 // A make-block method's BEAM arity: its receiver occupies position 0, either

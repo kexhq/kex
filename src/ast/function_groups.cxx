@@ -72,8 +72,17 @@ auto separableOverloadSignatures(const std::map<std::string, std::vector<std::st
     return true;
 }
 
+namespace {
+
+// Whether `param` is written with the `@` that matches the receiver.
+auto matchesThis(const Param& param) -> bool {
+    return param.pattern && std::holds_alternative<ThisPattern>((*param.pattern)->kind);
+}
+
+} // namespace
+
 auto takesReceiverPattern(const FunctionClause& clause) -> bool {
-    if (clause.params.empty()) {
+    if (clause.params.empty() || clause.receiverLeftOut) {
         return false;
     }
     const auto& p0 = clause.params[0];
@@ -126,6 +135,18 @@ auto markReceiverPatterns(MakeDef& block) -> void {
         }
         const auto& first = group.definitions.front()->clauses.front();
         const auto values = first.params.size();
+        // The other way round: every value but the receiver is written, so a
+        // range or a record in first place is an argument's pattern. An `@`
+        // says otherwise.
+        if (values > 0 && group.declared.contains(values + 1) && !group.declared.contains(values)) {
+            for (auto* definition : group.definitions) {
+                for (auto& clause : definition->clauses) {
+                    clause.receiverLeftOut =
+                        clause.params.size() == values && !matchesThis(clause.params[0]);
+                }
+            }
+            continue;
+        }
         // The first clause decides for the function, as it does for `@`.
         if (values == 0 || first.params[0].name || !first.params[0].pattern ||
             takesReceiverPattern(first) || !group.declared.contains(values) ||
