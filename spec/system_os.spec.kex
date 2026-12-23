@@ -1,6 +1,6 @@
-# `System.OS` names the operating system family as an atom and
-# `System.BITWIDTH` the machine's pointer width. Both are `foul`: reading the
-# machine is an effect, and the predicates derived from them inherit it.
+# `System.OS` names the operating system family as an atom, and is `foul`:
+# reading the machine is an effect. The predicates derived from it are too (see
+# `error_foul_system_os.kex`). `System.BITWIDTH` is the machine's pointer width.
 #
 # What is checked here is CONSISTENCY on whatever machine the suite runs on —
 # the atom and the predicates must agree, and the predicates must be mutually
