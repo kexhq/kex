@@ -1,6 +1,6 @@
 # kex: check-only
 # `sort`, `min` and `max` compare a list's elements with each other. A list
-# mixing types that `<` cannot order has no order, though each type is
+# mixing types that `compare` cannot order has no order, though each type is
 # Comparable on its own: `[1, "a"].sort` was accepted, and each backend put
 # the elements in an order of its own (kexhq/kex#1412).
 main do
