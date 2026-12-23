@@ -995,6 +995,15 @@ private:
     // The first bound `receiver` fails, as (argument, trait); none when all hold.
     auto unmetReceiverBound(const Signature& signature, const TypePtr& receiver)
         -> std::optional<std::pair<TypePtr, std::string>>;
+    // Two members of a union that `<` cannot order, a pair at a time: `left`
+    // against `right`, each union taken member by member. None when every
+    // pair has an order, or either side is not yet known.
+    auto unorderedPair(const TypePtr& left, const TypePtr& right)
+        -> std::optional<std::pair<TypePtr, TypePtr>>;
+    // For a list function bounded by `X is Comparable`, two of the receiver's
+    // element types that have no order between them.
+    auto unorderedElements(const Signature& signature, const TypePtr& receiver)
+        -> std::optional<std::pair<TypePtr, TypePtr>>;
     auto resolveTypeExpr(
         const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
         -> TypePtr;

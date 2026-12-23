@@ -5534,31 +5534,7 @@ auto TypeChecker::inferBinaryOp(
                 // of `[1, 2, "kex"]` against `1` fitted, as one of its
                 // members is an Integer, and the String failed the
                 // comparison on both backends.
-                const auto comparable = [&](const TypePtr& left, const TypePtr& right) {
-                    return (isNumeric(left) && isNumeric(right)) || argMatchesParam(left, right) ||
-                           argMatchesParam(right, left);
-                };
-                const auto membersOf = [](const TypePtr& type) {
-                    const auto* members = std::get_if<UnionType>(&type->kind);
-                    return members ? members->members : std::vector<TypePtr>{type};
-                };
-                const bool unrelated = [&] {
-                    if (containsOpenType(lhs) || containsOpenType(rhs)) {
-                        return false;
-                    }
-                    if (!comparable(lhs, rhs)) {
-                        return true;
-                    }
-                    for (const auto& left : membersOf(lhs)) {
-                        for (const auto& right : membersOf(rhs)) {
-                            if (!comparable(left, right)) {
-                                return true;
-                            }
-                        }
-                    }
-                    return false;
-                }();
-                if (unrelated) {
+                if (unorderedPair(lhs, rhs)) {
                     error(
                         diag::Code::CannotCompare, loc,
                         {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
@@ -11465,6 +11441,20 @@ auto TypeChecker::checkCallCore(
                      {"actual", typeToString(actual)},
                      {"signatures", ""}});
                 break;
+            }
+        }
+        // `sort`, `min` and `max` compare the elements with each other: a list
+        // mixing types `<` cannot order (`[half, 1, 0.25]`, a Rational beside
+        // plain numbers) has no order, though each member is Comparable on its
+        // own. The walker and BEAM each sorted it some other way (kexhq/kex#1412).
+        if (!argTypes.empty() && !matched.params.empty()) {
+            if (const auto unordered = unorderedElements(matched, argTypes.front())) {
+                error(
+                    diag::Code::UnorderedElements, loc,
+                    {{"name", name},
+                     {"receiver", typeToString(resolve(argTypes.front()))},
+                     {"left", typeToString(unordered->first)},
+                     {"right", typeToString(unordered->second)}});
             }
         }
         // A function of a bounded `make` applies where its bounds hold (#651):

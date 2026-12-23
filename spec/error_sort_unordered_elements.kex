@@ -1,0 +1,19 @@
+# kex: check-only
+# `sort`, `min` and `max` compare a list's elements with each other. A list
+# mixing types that `<` cannot order has no order, though each type is
+# Comparable on its own: `[1, "a"].sort` was accepted, and each backend put
+# the elements in an order of its own (kexhq/kex#1412).
+main do
+  let half = 2.pow(-1)
+  let words = [1, "a"]
+  IO.printLine(words.sort)
+  IO.printLine(words.min)
+  IO.printLine(words.max)
+  IO.printLine([half, "b"].sort)
+  # Numbers order with each other, a Rational with plain numbers too, and a
+  # block decides its own order.
+  IO.printLine([1, 2.5, 0].sort)
+  IO.printLine([half, 1, 0.25].sort)
+  IO.printLine([half, 3.pow(-1)].max)
+  IO.printLine(words.sort { |a, b| a.to(String).or("").compare(b.to(String).or("")) })
+end
