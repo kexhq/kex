@@ -1,0 +1,12 @@
+# `foul` functions of a `make` block, called bare from another unit:
+# spec/foul_make_function_bare_call.kex (kexhq/kex#1443).
+module Parcels.Parcel
+
+record Parcel do
+  weight : Integer
+end
+
+make Parcel do
+  foul title -> String = "parcel ${@weight}"
+  foul labelled(prefix: String) -> String = "${prefix} ${@weight}"
+end
