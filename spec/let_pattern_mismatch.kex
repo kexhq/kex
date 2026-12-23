@@ -1,0 +1,65 @@
+# A `let` whose pattern does not match is a mismatch in a tuple and a record as
+# in a list. The walker went on with the other names bound, and the BEAM did
+# not compile a record pattern that tests a field. The names of `var Point { y }`
+# were taken for immutable.
+record Point do
+  x : Integer
+  y : Integer
+end
+
+record Line do
+  from : Point
+  to : Point
+end
+
+let inTuple(pair: (Integer, String)) -> String do
+  let (8, text) = pair
+  text
+rescue
+  _ => "no match"
+end
+
+let inRecord(point: Point) -> Integer do
+  let Point { x: 0, y } = point
+  y
+rescue
+  _ => -1
+end
+
+let inVar(point: Point) -> Integer do
+  var Point { x: 0, y } = point
+  y += 1
+  y
+rescue
+  _ => -1
+end
+
+let deeper(line: Line) -> Integer do
+  let Line { from: Point { x: 0, y }, to } = line
+  y + to.x
+rescue
+  _ => -1
+end
+
+let inLoop(points: [Point]) -> Integer do
+  var sum = 0
+  var i = 0
+  while i < points.count do
+    let Point { x: 0, y } = points.get(i).or(Point { x: 1, y: 0 })
+    sum += y
+    i += 1
+  end
+  sum
+rescue
+  _ => -1
+end
+
+main do
+  let on = Point { x: 0, y: 5 }
+  let off = Point { x: 1, y: 5 }
+  IO.printLine("${inTuple((8, "eight"))}, ${inTuple((9, "nine"))}")
+  IO.printLine("${inRecord(on)}, ${inRecord(off)}")
+  IO.printLine("${inVar(on)}, ${inVar(off)}")
+  IO.printLine("${deeper(Line { from: on, to: off })}, ${deeper(Line { from: off, to: on })}")
+  IO.printLine("${inLoop([on, on])}, ${inLoop([on, off])}")
+end
