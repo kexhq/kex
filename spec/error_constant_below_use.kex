@@ -1,0 +1,12 @@
+# A constant declared below the function that reads it is checked against
+# the parameter it is passed to. It had no type there, so an Integer passed
+# for a String was accepted, and BEAM crashed on it (#1448).
+
+let size(text: String) -> Integer = text.count
+let shown -> Integer = size(STEP)
+
+let STEP = 5
+
+main do
+  IO.printLine(shown)
+end
