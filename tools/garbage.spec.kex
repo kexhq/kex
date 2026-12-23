@@ -120,6 +120,13 @@ describe("the garbage oracle") do
     assert(!quoted?("unimplemented expr node A | B"))
   end
 
+  it("takes no marker from the token a parse error names") do
+    let named = "a.kex:6:29: [KEXEP-0005]: Error, expected ')', got LowerIdent [unimplemented]"
+    assert(problemOf(step("check", answer(1, named))) == None)
+    assert(problemOf(step("check", answer(1, "IR lower: unimplemented top-level item X"))).set?)
+    assert(problemOf(step("check", answer(1, "error: ir_unimplemented"))).set?)
+  end
+
   it("takes the REPL's diagnostics as placed on the line typed") do
     assert(problemOf(step("repl", answer(1, "  [KEXEP-0074]: Error, x"))) == None)
     assert(problemOf(step("beam repl", answer(1, "  [KEXEP-0074]: Error, x"))) == None)
