@@ -1,0 +1,23 @@
+# A module's own member comes before an untyped binding of the program with the
+# same name: `step` in `module Grid` is Grid's, not the program's `let step`.
+# A program binding the module has no member for is still read there, and the
+# program's own `step` is unchanged outside (kexhq/kex#1476).
+let step = 5
+let limit = 7
+
+module Grid do
+  let step = 4
+  let lower(at: Integer) -> Integer = at / step + at % step
+  let capped(at: Integer) -> Integer = at.min(limit)
+
+  module Inner do
+    let twice -> Integer = step * 2
+  end
+end
+
+main do
+  IO.printLine(Grid.lower(9))
+  IO.printLine(Grid.capped(9))
+  IO.printLine(Grid.Inner.twice)
+  IO.printLine(step)
+end

@@ -838,6 +838,15 @@ auto TypeEnv::binding(const std::string& name) const -> const Binding* {
     return it == m_entries.end() ? nullptr : &it->second.binding;
 }
 
+auto TypeEnv::take(const std::string& name) -> std::optional<std::pair<TypePtr, Binding>> {
+    auto node = m_entries.extract(name);
+    if (node.empty()) {
+        return std::nullopt;
+    }
+
+    return std::pair{std::move(node.mapped().type), std::move(node.mapped().binding)};
+}
+
 // ── Structural traversal ─────────────────────────────────────────────────────
 //
 // The one place that knows which Type alternatives nest other types. A walk or

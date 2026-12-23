@@ -475,6 +475,9 @@ public:
     auto get(const std::string& name) const -> TypePtr;
     // How `name` was bound here, or null when it is not bound here.
     auto binding(const std::string& name) const -> const Binding*;
+    // Removes `name` from here, answering its type and binding to put back
+    // with `set`; nothing when it is not bound here.
+    auto take(const std::string& name) -> std::optional<std::pair<TypePtr, Binding>>;
     // Every name bound here, for a hint beside an undefined one.
     auto names() const -> std::vector<std::string> {
         std::vector<std::string> result;

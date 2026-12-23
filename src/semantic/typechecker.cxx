@@ -7910,6 +7910,25 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
             }
         }
     }
+    // The module's own members come before what the code around it binds
+    // under their names: the program's untyped `let step = 5` is a variable
+    // in an outer scope, and a variable shadows every function of its name,
+    // so Grid's own `step` lost to it (kexhq/kex#1476). Set aside while the
+    // module is checked, as the backends read the module's member there.
+    struct Hidden {
+        std::size_t scope;
+        std::string name;
+        TypePtr type;
+        TypeEnv::Binding binding;
+    };
+    std::vector<Hidden> hidden;
+    for (std::size_t i = 0; i + 1 < m_scopeStack.size(); ++i) {
+        for (const auto& [name, _] : functions) {
+            if (auto taken = m_scopeStack[i].take(name)) {
+                hidden.push_back({i, name, std::move(taken->first), std::move(taken->second)});
+            }
+        }
+    }
     std::unordered_set<const ast::FunctionDef*> checked;
     std::unordered_set<std::string> visiting;
     std::function<void(const ast::Expr&, std::set<std::string>&)> readNames =
@@ -8013,6 +8032,9 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
             item);
     }
     popScope();
+    for (auto& outer : hidden) {
+        m_scopeStack[outer.scope].set(outer.name, std::move(outer.type), outer.binding);
+    }
     if (ownUnit) {
         m_scopeStack = std::move(importerScopes);
     }
