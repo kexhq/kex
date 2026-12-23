@@ -15,8 +15,7 @@ namespace kex::ir {
 
 // Calls `f` on every direct child of `e` (`ExprPtr&`, or `const ExprPtr&` for
 // a const `e`), without interpreting scopes: a walker decides for itself
-// which children to enter. Match and TryCatch clause guards are children;
-// receive clauses carry none.
+// which children to enter. Clause guards are children.
 template <typename E, typename F>
 auto forEachChild(E& e, F&& f) -> void {
     std::visit(
@@ -82,6 +81,9 @@ auto forEachChild(E& e, F&& f) -> void {
                 f(n.contBody);
             } else if constexpr (std::is_same_v<T, Receive>) {
                 for (auto& c : n.clauses) {
+                    if (c.guard) {
+                        f(*c.guard);
+                    }
                     f(c.body);
                 }
                 if (n.timeout) {

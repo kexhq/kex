@@ -188,7 +188,7 @@ auto Lowering::lowerMakeGroup(
     if (first.name != "to" && def.name == first.name && shadowsTraitDefault) {
         const auto alreadyTotal =
             std::any_of(def.clauses.begin(), def.clauses.end(), [](const FunClause& clause) {
-                return !clause.guard &&
+                return !clause.guard && !clause.test &&
                        std::all_of(
                            clause.params.begin(), clause.params.end(), [](const PatternPtr& p) {
                                return p->kind == PatKind::Var || p->kind == PatKind::Wild;

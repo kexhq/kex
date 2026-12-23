@@ -168,6 +168,12 @@ struct ConstructorPattern {
     // The module path written before it (`Shades` of `Shades.Light`), "" when
     // it is named bare. Only the checker reads it: the name is the tag.
     std::string module = {};
+    // The same name read as an expression, when no payload is written: what a
+    // constant (`LIMIT =>`) is compared with. Which of the two it is, the
+    // checker decides (TypeChecker::constantPatterns).
+    ExprPtr value = {};
+    // Whether compile-time expansion put a `compiled` constant's value there.
+    bool isExpanded = false;
 };
 
 struct FieldPattern {

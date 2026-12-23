@@ -132,7 +132,8 @@ struct Cloner {
                     Receive copy;
                     for (const auto& c : n.clauses) {
                         copy.clauses.push_back(
-                            {c.pattern ? pattern(*c.pattern) : nullptr, maybe(c.body)});
+                            {c.pattern ? pattern(*c.pattern) : nullptr, maybe(c.body),
+                             c.guard ? std::optional<ExprPtr>{maybe(*c.guard)} : std::nullopt});
                     }
                     if (n.senderVar) {
                         copy.senderVar = renamed(*n.senderVar);
@@ -241,6 +242,9 @@ public:
                             bindPattern(*c.pattern, names);
                         }
                         bindAll(names);
+                        if (c.guard) {
+                            visit(*c.guard);
+                        }
                         visit(c.body);
                         unbindAll(names);
                     }

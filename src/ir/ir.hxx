@@ -388,6 +388,8 @@ struct TryCatch {
 struct ReceiveClause {
     PatternPtr pattern; // matched against the payload
     ExprPtr body;
+    // A guard the VM can run: comparisons with names bound outside.
+    std::optional<ExprPtr> guard = {};
 };
 struct Receive {
     std::vector<ReceiveClause> clauses;
@@ -445,6 +447,10 @@ struct FunClause {
     std::vector<PatternPtr> params;
     std::optional<ExprPtr> guard;
     ExprPtr body;
+    // What must hold beside `guard` for the clause to be chosen, and the VM's
+    // own guards cannot ask (a parameter compared with a constant): the
+    // `clause-tests` pass moves the choice into the function's body.
+    std::optional<ExprPtr> test = {};
     // On a receiver dispatcher's clause: the per-type implementations
     // (`count/List`) a value of that type reaches through it, as the
     // dispatcher put its arms in order. They hold while nothing is merged

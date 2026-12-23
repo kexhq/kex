@@ -684,7 +684,17 @@ struct Lowering {
 
     // ---- Constructors -----------------------------------------------------
     auto makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr;
-    auto makeMatch1(ExprPtr subject, PatternPtr pattern, ExprPtr body) -> ExprPtr;
+    // `test` is what the pattern leaves to a guard (withTypeGuards).
+    auto makeMatch1(
+        ExprPtr subject,
+        PatternPtr pattern,
+        ExprPtr body,
+        std::optional<ExprPtr> test = std::nullopt) -> ExprPtr;
+    // The pattern of a receive clause. A constant it names is read into
+    // `constants`, for the receive to bind before it waits.
+    auto lowerReceivePattern(
+        const ast::MatchClause& clause, std::vector<Binding>& constants, ReceiveClause& out)
+        -> void;
     static auto irIsBoolean(const ExprPtr& e) -> bool;
 
     auto truthyTest(ExprPtr cond) -> ExprPtr;
@@ -741,6 +751,10 @@ struct Lowering {
     // Type tests contributed by `name : Type` patterns in the clause being
     // lowered, waiting to be folded into its guard.
     std::vector<ExprPtr> pendingTypeGuards;
+    // Within a receive clause's pattern: where the constants it names are
+    // bound, and the comparisons with them (lowerReceivePattern).
+    std::vector<Binding>* receiveConstants = nullptr;
+    std::vector<ExprPtr> receiveTests;
 
     auto withTypeGuards(ExprPtr existing) -> std::optional<ExprPtr>;
 

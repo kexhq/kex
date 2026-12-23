@@ -483,8 +483,99 @@ struct Substituter {
             substitute(entry.value);
         }
     }
+    // `LIMIT =>`: the value the constant has, as a literal where it is one.
+    auto inPattern(ast::PatternPtr& slot) -> void {
+        if (!slot) {
+            return;
+        }
+        ast::PatternPtr replaced;
+        std::visit(
+            [&](auto& node) {
+                using T = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
+                    if (node.value && !node.isExpanded) {
+                        const auto* written = node.value.get();
+                        substitute(node.value);
+                        if (node.value.get() != written) {
+                            node.isExpanded = true;
+                            replaced = literalPattern(*node.value, slot->location);
+                        }
+                    }
+                    for (auto& arg : node.args) {
+                        inPattern(arg);
+                    }
+                } else if constexpr (std::is_same_v<T, ast::ThisPattern>) {
+                    inPattern(node.inner);
+                } else if constexpr (std::is_same_v<T, ast::RecordPattern>) {
+                    for (auto& field : node.fields) {
+                        if (field.pattern) {
+                            inPattern(*field.pattern);
+                        }
+                    }
+                } else if constexpr (
+                    std::is_same_v<T, ast::ListPattern> || std::is_same_v<T, ast::TuplePattern>) {
+                    for (auto& element : node.elements) {
+                        inPattern(element);
+                    }
+                    if constexpr (std::is_same_v<T, ast::ListPattern>) {
+                        if (node.rest) {
+                            inPattern(*node.rest);
+                        }
+                    }
+                } else if constexpr (std::is_same_v<T, ast::RangePattern>) {
+                    inPattern(node.start);
+                    inPattern(node.end);
+                }
+            },
+            slot->kind);
+        if (replaced) {
+            slot = std::move(replaced);
+        }
+    }
+
+    // `value` as the pattern that is the same literal or constructor, or null.
+    static auto literalPattern(const ast::Expr& value, const SourceLocation& at)
+        -> ast::PatternPtr {
+        auto pattern = std::make_unique<ast::Pattern>();
+        pattern->location = at;
+        const auto literal = [&](TokenType type, std::string text) {
+            Token token;
+            token.type = type;
+            token.value = std::move(text);
+            token.location = at;
+            pattern->kind = ast::LiteralPattern{std::move(token)};
+        };
+        if (const auto* integer = std::get_if<ast::IntLiteral>(&value.kind)) {
+            literal(TokenType::Integer, integer->value);
+        } else if (const auto* number = std::get_if<ast::FloatLiteral>(&value.kind)) {
+            literal(TokenType::Float, number->value);
+        } else if (const auto* flag = std::get_if<ast::BoolLiteral>(&value.kind)) {
+            literal(
+                flag->value ? TokenType::True : TokenType::False, flag->value ? "true" : "false");
+        } else if (const auto* atom = std::get_if<ast::AtomLiteral>(&value.kind)) {
+            literal(TokenType::Atom, atom->name);
+        } else if (const auto* letter = std::get_if<ast::CharLiteral>(&value.kind)) {
+            literal(TokenType::Char, utf8::encode(letter->value));
+        } else if (const auto* text = std::get_if<ast::StringLiteral>(&value.kind);
+                   text && text->values.empty() && !text->interpolating) {
+            literal(TokenType::String, text->value);
+        } else if (const auto* name = std::get_if<ast::UpperIdentifier>(&value.kind);
+                   name && name->name.find('.') == std::string::npos) {
+            auto read = std::make_unique<ast::Expr>();
+            read->location = at;
+            read->kind = ast::UpperIdentifier{name->name};
+            pattern->kind = ast::ConstructorPattern{name->name, {}, {}, std::move(read)};
+        } else {
+            return nullptr;
+        }
+        return pattern;
+    }
+
     auto each(std::vector<ast::MatchClause>& clauses) -> void {
         for (auto& clause : clauses) {
+            for (auto& pattern : clause.patterns) {
+                inPattern(pattern);
+            }
             if (clause.guard) {
                 substitute(*clause.guard);
             }
@@ -640,6 +731,7 @@ struct Substituter {
                     substitute(node.start);
                     substitute(node.end);
                 } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
+                    inPattern(node.letPattern);
                     substitute(node.condition);
                     each(node.thenBody);
                     for (auto& [condition, body] : node.elifs) {
@@ -662,6 +754,10 @@ struct Substituter {
                 } else if constexpr (
                     std::is_same_v<T, ast::LetExpr> || std::is_same_v<T, ast::VarExpr> ||
                     std::is_same_v<T, ast::AssignExpr> || std::is_same_v<T, ast::ReturnExpr>) {
+                    if constexpr (
+                        std::is_same_v<T, ast::LetExpr> || std::is_same_v<T, ast::VarExpr>) {
+                        inPattern(node.pattern);
+                    }
                     substitute(node.value);
                 } else if constexpr (std::is_same_v<T, ast::Lambda>) {
                     std::vector<std::string> names;
@@ -709,6 +805,9 @@ struct Substituter {
             for (auto& param : clause.params) {
                 if (param.defaultValue) {
                     substitute(*param.defaultValue);
+                }
+                if (param.pattern) {
+                    inPattern(*param.pattern);
                 }
             }
             std::vector<std::string> names;

@@ -4710,8 +4710,10 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
         // `Geo.Point { x }` names a record by its path; `Shades.Light` and
         // `Shades.Tint(n)` a module's constructor.
         std::string module;
+        std::vector<std::string> path;
         if (pathOffset > 0) {
             while (match(TokenType::Dot)) {
+                path.push_back(name);
                 module += (module.empty() ? "" : ".") + name;
                 name = expect(TokenType::UpperIdent, diag::Code::ExpectedAName).value;
             }
@@ -4740,7 +4742,19 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
             expect(TokenType::RParen, diag::Code::ExpectedToken, {{"expected", "')'"}});
             pattern->kind = ast::ConstructorPattern{name, std::move(args), module};
         } else {
-            pattern->kind = ast::ConstructorPattern{name, {}, module};
+            auto value = std::make_unique<ast::Expr>();
+            value->location = loc;
+            value->kind = ast::UpperIdentifier{path.empty() ? name : path.front()};
+            for (std::size_t i = 1; i <= path.size(); ++i) {
+                auto member = std::make_unique<ast::Expr>();
+                member->location = loc;
+                ast::MethodCall read;
+                read.receiver = std::move(value);
+                read.method = i < path.size() ? path[i] : name;
+                member->kind = std::move(read);
+                value = std::move(member);
+            }
+            pattern->kind = ast::ConstructorPattern{name, {}, module, std::move(value)};
         }
         return complete(std::move(pattern));
     }

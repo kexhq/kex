@@ -182,9 +182,10 @@ inline auto beamArity(const ast::FunctionDef* fd) -> size_t {
 }
 
 inline auto unguardedCatchAll(const FunClause& c) -> bool {
-    return !c.guard && std::all_of(c.params.begin(), c.params.end(), [](const PatternPtr& p) {
-        return p->kind == PatKind::Var || p->kind == PatKind::Wild;
-    });
+    return !c.guard && !c.test &&
+           std::all_of(c.params.begin(), c.params.end(), [](const PatternPtr& p) {
+               return p->kind == PatKind::Var || p->kind == PatKind::Wild;
+           });
 }
 
 // Merge duplicate function definitions (same name + arity) by concatenating

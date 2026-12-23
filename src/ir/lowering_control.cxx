@@ -49,6 +49,7 @@ auto Lowering::lowerIfLet(
             sv, std::move(subj), matchBool(std::move(test), std::move(thenP), std::move(elseP)));
     }
     auto pat = lowerPattern(n.letPattern);
+    auto test = withTypeGuards(nullptr);
     auto thenP = lowerThen();
     subst = snap;
     auto elseP = lowerElse();
@@ -57,6 +58,11 @@ auto Lowering::lowerIfLet(
     MatchClause hit;
     hit.patterns.push_back(std::move(pat));
     hit.body = std::move(thenP);
+    if (test) {
+        hit.guard = std::move(test);
+        m.guards = GuardExpansion::Source;
+        m.unmatchedAt = faultPrefix();
+    }
     MatchClause miss;
     miss.patterns.push_back(wildPat());
     miss.body = std::move(elseP);
@@ -200,8 +206,25 @@ auto Lowering::lowerPlainMatch(
     return sourceMatch(std::move(subjects), std::move(cls));
 }
 
+auto Lowering::lowerReceivePattern(
+    const ast::MatchClause& clause, std::vector<Binding>& constants, ReceiveClause& out) -> void {
+    auto* const outer = std::exchange(receiveConstants, &constants);
+    out.pattern = clause.patterns.empty() ? wildPat() : lowerPattern(clause.patterns[0]);
+    receiveConstants = outer;
+    // The VM's own guard cannot hold a type pattern's test.
+    if (!pendingTypeGuards.empty()) {
+        throw LowerError(diag::Code::TypePatternInReceive);
+    }
+    for (auto& test : std::exchange(receiveTests, {})) {
+        out.guard = out.guard
+                        ? callE("erlang", "and", 2, two(std::move(*out.guard), std::move(test)))
+                        : std::move(test);
+    }
+}
+
 auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
     Receive r;
+    std::vector<Binding> constants;
     if (n.senderBinding) {
         r.senderVar = *n.senderBinding;
     }
@@ -211,11 +234,7 @@ auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
             subst[*n.senderBinding] = *n.senderBinding;
         }
         ReceiveClause rc;
-        rc.pattern = cl.patterns.empty() ? wildPat() : lowerPattern(cl.patterns[0]);
-        // A receive clause has no guard slot to hold the test.
-        if (!pendingTypeGuards.empty()) {
-            throw LowerError(diag::Code::TypePatternInReceive);
-        }
+        lowerReceivePattern(cl, constants, rc);
         rc.body = lower(cl.body);
         subst = snap;
         r.clauses.push_back(std::move(rc));
@@ -233,7 +252,7 @@ auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
     }
     auto e = std::make_unique<Expr>();
     e->node = std::move(r);
-    return e;
+    return wrapLets(constants, std::move(e));
 }
 
 // A match with range-pattern clauses. Bind the subject, then match on its
@@ -636,6 +655,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
         auto val = lower(ve->value);
         auto pat = lowerPattern(ve->pattern);
+        auto test = withTypeGuards(nullptr);
         // Destructured names are mutable: reassignment and `!` rebind
         // them, so they must not linger in immutableBindings.
         if (ve->pattern) {
@@ -647,7 +667,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
         auto rest = cont();
         currentLoc = &e->location;
-        return makeMatch1(std::move(val), std::move(pat), std::move(rest));
+        return makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test));
     }
     if (auto* le = std::get_if<ast::LetExpr>(&e->kind)) {
         if (auto* vp = std::get_if<ast::VarPattern>(&le->pattern->kind)) {
@@ -665,6 +685,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
         auto val = lower(le->value);
         auto pat = lowerPattern(le->pattern);
+        auto test = withTypeGuards(nullptr);
         // Collect destructured names as immutable.
         if (le->pattern) {
             if (auto* vp = std::get_if<ast::VarPattern>(&le->pattern->kind)) {
@@ -673,7 +694,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
         auto rest = cont();
         currentLoc = &e->location;
-        return makeMatch1(std::move(val), std::move(pat), std::move(rest));
+        return makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test));
     }
     if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
@@ -744,6 +765,7 @@ auto Lowering::lowerLoopBodyFrom(
     if (auto* re = std::get_if<ast::ReceiveExpr>(&e->kind)) {
         std::function<ExprPtr()> armEnd = [&]() -> ExprPtr { return cont(); };
         Receive r;
+        std::vector<Binding> constants;
         if (re->senderBinding) {
             r.senderVar = *re->senderBinding;
         }
@@ -753,10 +775,7 @@ auto Lowering::lowerLoopBodyFrom(
                 subst[*re->senderBinding] = *re->senderBinding;
             }
             ReceiveClause rc;
-            rc.pattern = cl.patterns.empty() ? wildPat() : lowerPattern(cl.patterns[0]);
-            if (!pendingTypeGuards.empty()) {
-                throw LowerError(diag::Code::TypePatternInReceive);
-            }
+            lowerReceivePattern(cl, constants, rc);
             rc.body = lowerLoopArmU(cl.body, loopFn, mutVars, armEnd);
             subst = snap;
             r.clauses.push_back(std::move(rc));
@@ -770,7 +789,7 @@ auto Lowering::lowerLoopBodyFrom(
         }
         auto ex = std::make_unique<Expr>();
         ex->node = std::move(r);
-        return ex;
+        return wrapLets(constants, std::move(ex));
     }
     if (auto* le2 = std::get_if<ast::LoopExpr>(&e->kind)) {
         return lowerLoopCore(le2->body, nullptr, false, [&] { return cont(); }, &le2->counter);

@@ -12536,7 +12536,7 @@ auto TypeChecker::checkRescue(
                     continue;
                 }
                 for (const auto& pat : clause.patterns) {
-                    if (!pat) {
+                    if (!pat || comparesConstant(*pat)) {
                         continue;
                     }
                     if (const auto* ctor = std::get_if<ast::ConstructorPattern>(&pat->kind)) {

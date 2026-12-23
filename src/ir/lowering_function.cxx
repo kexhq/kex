@@ -392,6 +392,7 @@ auto Lowering::lowerFunctionGroup(
                 }
                 fc.params.push_back(std::move(lowered));
             }
+            fc.test = withTypeGuards(nullptr);
             // The context is in scope for the whole body, so calls inside
             // it pass it along (kexhq/kex#181).
             auto savedContextVar = currentContextVar;

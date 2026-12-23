@@ -1,0 +1,12 @@
+spec/error_constant_in_pattern.kex:10:5: [KEXET-0499]: Error, the pattern `NAME` never matches a value of type Integer
+   |
+10 |     NAME => "name"
+   |     ^^^^
+spec/error_constant_in_pattern.kex:16:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) _
+   |
+16 |   match n do
+   |   ^^^^^^^^^^
+spec/error_constant_in_pattern.kex:22:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) false
+   |
+22 |   match value do
+   |   ^^^^^^^^^^^^^^

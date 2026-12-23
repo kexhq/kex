@@ -7459,6 +7459,9 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 return matchPattern(
                     **pat.rest, Value::sharedList(elements.drop(pat.elements.size())), isMutable);
             } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
+                if (pat.value && (pat.isExpanded || m_programs.matchesConstant(pattern))) {
+                    return valuesEqual(value, eval(*pat.value));
+                }
                 // Match None
                 if (pat.name == "None") {
                     return value->isNone();

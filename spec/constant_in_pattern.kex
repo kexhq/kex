@@ -1,0 +1,153 @@
+# A constant in a pattern matches the values equal to it
+# (kexhq/kex#1441). It was taken for a constructor, and never matched.
+
+using PatternConstants.Limits, only: [HIGHEST, Size]
+
+compiled do
+  let LIMIT = 8
+  let BELOW = -2
+  let WORD = "stop"
+  let MARK = 'x'
+  let STATE = :ready
+  let CORNER = (1, 2)
+  let RATE = 2.5
+end
+
+let START = 40
+let SECOND = START + 2
+
+type Color = Red | Green
+
+which : Integer -> String
+let which(LIMIT) = "limit"
+let which(BELOW) = "below"
+let which(START) = "start"
+let which(n) = "other ${n}"
+
+let kind(n: Integer) -> String do
+  match n do
+    LIMIT                          => "limit"
+    SECOND                         => "second"
+    PatternConstants.Limits.LOWEST => "lowest"
+    HIGHEST when n > 100           => "never"
+    HIGHEST                        => "highest"
+    _                              => "other"
+  end
+end
+
+make Integer do
+  plusOr :> Integer -> String -> String
+  let plusOr(START, _) = "${this} at the start"
+  let plusOr(LIMIT, _) = "${this} at the limit"
+  let plusOr(n, or) = "${this + n} ${or}"
+end
+
+make Color do
+  let against(@Red, SECOND) = "red 42"
+  let against(@Red, _) = "red"
+  let against(@Green, _) = "green"
+end
+
+let word(text: String) -> String do
+  match text do
+    WORD => "stopped"
+    _    => "going"
+  end
+end
+
+let refuse(why: String) -> Integer or! String = Error(why)
+
+let rescued(why: String) -> String do
+  let n = refuse(why).try
+  "${n}"
+rescue
+  WORD => "rescued a stop"
+  _    => "rescued"
+end
+
+let nested(value: (Integer, Integer)?) -> String do
+  match value do
+    Just((START, n)) => "start ${n}"
+    Just(CORNER)     => "corner"
+    Just(_)          => "just"
+    None             => "none"
+  end
+end
+
+let color(value: Color) -> String do
+  match value do
+    Red   => "red"
+    Green => "green"
+  end
+end
+
+let size(value: Size) -> String do
+  match value do
+    PatternConstants.Limits.USUAL => "usual"
+    Small                         => "small"
+    Large(n)                      => "large ${n}"
+  end
+end
+
+foul waited -> String do
+  receive do
+    START          => "start"
+    (:pair, LIMIT) => "pair"
+    _              => "else"
+  after timeout: 1000
+    "late"
+  end
+end
+
+main do
+  IO.printLine([8, -2, 40, 7].map { |n| which(n) }.join(", "))
+  IO.printLine([8, 42, 1, 9, 7].map { |n| kind(n) }.join(", "))
+  IO.printLine([2.plusOr(40, "x"), 2.plusOr(8, "x"), 2.plusOr(1, "x")].join(", "))
+  IO.printLine([Red.against(42), Red.against(1), Green.against(42)].join(", "))
+  IO.printLine([word("stop"), word("go")].join(", "))
+  IO.printLine([nested(Just((40, 5))), nested(Just((1, 2))), nested(Just((3, 4))), nested(None)].join(", "))
+  IO.printLine([color(Red), color(Green)].join(", "))
+  IO.printLine([size(PatternConstants.Limits.Large(3)), size(PatternConstants.Limits.Large(4)), size(PatternConstants.Limits.Small)].join(", "))
+  IO.printLine([1, 9, 5].map { |n| PatternConstants.Limits.describe(n) }.join(", "))
+
+  match 'x' do
+    MARK => IO.printLine("mark")
+    _    => IO.printLine("no mark")
+  end
+  match :ready do
+    STATE => IO.printLine("ready")
+    _     => IO.printLine("not ready")
+  end
+  match 2.5 do
+    RATE => IO.printLine("rate")
+    _    => IO.printLine("no rate")
+  end
+  match 40.0 do
+    START => IO.printLine("equal, as 40.0 == 40")
+    _     => IO.printLine("not equal")
+  end
+
+  let INNER = 12
+  match 12 do
+    INNER => IO.printLine("inner")
+    _     => IO.printLine("not inner")
+  end
+  IO.printLine([rescued("stop"), rescued("went")].join(", "))
+  if let Just(START) = Just(40)
+    IO.printLine("if let")
+  end
+  if let Just(START) = Just(41)
+    IO.printLine("wrong")
+  else
+    IO.printLine("if let else")
+  end
+  let (START, rest) = (40, "taken apart")
+  IO.printLine(rest)
+
+  Process.self.send(40)
+  IO.printLine(waited)
+  Process.self.send((:pair, 8))
+  IO.printLine(waited)
+  Process.self.send((:pair, 9))
+  IO.printLine(waited)
+end

@@ -1371,9 +1371,13 @@ struct Emitter {
             } else {
                 out += "  " + pat;
             }
-            const auto senderGuard =
+            std::string guard =
                 r.senderVar ? "call 'erlang':'is_pid'(" + erlVar(*r.senderVar) + ")" : "";
-            out += " when " + takePatGuards(senderGuard) + " ->\n    " +
+            if (cl.guard) {
+                const auto test = emit(*cl.guard);
+                guard = guard.empty() ? test : "call 'erlang':'and'(" + guard + ", " + test + ")";
+            }
+            out += " when " + takePatGuards(guard) + " ->\n    " +
                    withCharLets(lets, emit(cl.body)) + "\n";
         }
         if (r.timeout && r.afterBody) {

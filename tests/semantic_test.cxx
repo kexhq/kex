@@ -3,6 +3,7 @@
 #include "../src/lexer/lexer.hxx"
 #include "../src/parser/parser.hxx"
 #include "../src/semantic/analyzer.hxx"
+#include "../src/ast/walk.hxx"
 #include "../src/hir/persist.hxx"
 #include "../src/lsp/workspace.hxx"
 #include "../src/semantic/types.hxx"
@@ -175,6 +176,44 @@ int main() {
                     (loaded->selectedSignatureOf(*order[i]) != nullptr));
             }
             assertTrue(decided > 0);
+        });
+        it("round-trips the patterns that name a constant", []() {
+            const std::string source = "let LIMIT = 8\n"
+                                       "let which(n: Integer?) -> String do\n"
+                                       "  match n do\n"
+                                       "    Just(LIMIT) => \"limit\"\n"
+                                       "    _           => \"other\"\n"
+                                       "  end\n"
+                                       "end\n";
+            const auto parse = [&] {
+                Lexer lexer(source);
+                Parser parser(lexer.tokenizeAll());
+                return parser.parseProgram();
+            };
+            // The `LIMIT` within `Just(LIMIT)`.
+            const auto constantOf = [](const ast::Program& program) -> const ast::Pattern* {
+                const ast::Pattern* found = nullptr;
+                ast::forEachBodyExpr(program, [&](const ast::Expr& expr) {
+                    if (const auto* match = std::get_if<ast::MatchExpr>(&expr.kind)) {
+                        const auto& arm = match->clauses.front().patterns.front();
+                        found = std::get<ast::ConstructorPattern>(arm->kind).args.front().get();
+                    }
+                });
+                return found;
+            };
+            auto first = parse();
+            semantic::Analyzer analyzer(&preludeInterfaces());
+            assertTrue(analyzer.analyze(first));
+            const hir::Program checked(first, analyzer);
+            const auto bytes = hir::save(checked, first, hir::nodeOrder(first));
+            auto second = parse();
+            const auto loaded = hir::load(second, hir::nodeOrder(second), bytes);
+            assertTrue(loaded != nullptr);
+            const auto* constant = constantOf(second);
+            assertTrue(constant != nullptr);
+            assertTrue(loaded->matchesConstant(*constant));
+            const auto& value = *std::get<ast::ConstructorPattern>(constant->kind).value;
+            assertTrue(loaded->typeOf(value) != nullptr);
         });
         it("refuses bytes saved for another program", []() {
             const auto parse = [](const std::string& source) {

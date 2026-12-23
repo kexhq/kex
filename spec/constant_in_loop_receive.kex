@@ -1,0 +1,38 @@
+# A receive in a loop compares messages with a constant, a record too
+# (kexhq/kex#1441).
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+let ORIGIN = Point { x: 0, y: 0 }
+let DONE = [:all, :done]
+
+foul serve(parent: Process<Integer>) -> Void do
+  var seen = 0
+  loop do
+    receive do
+      ORIGIN => seen = seen + 1
+      DONE   => do
+        parent.send(seen)
+        break
+      end
+      _      => seen = seen + 10
+    end
+  end
+end
+
+main do
+  let parent = Process.self
+  let server = spawn do
+    serve(parent)
+  end
+  server.send(Point { x: 0, y: 0 })
+  server.send(Point { x: 1, y: 0 })
+  server.send(ORIGIN)
+  server.send([:all, :done])
+  receive do
+    n => IO.printLine(n)
+  end
+end

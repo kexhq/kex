@@ -1,0 +1,31 @@
+# kex: check-only
+# A constant in a pattern is checked like a literal, and covers one value
+# (kexhq/kex#1441).
+
+let LIMIT = 8
+let NAME = "limit"
+
+let other(n: Integer) -> String do
+  match n do
+    NAME => "name"
+    _    => "other"
+  end
+end
+
+let uncovered(n: Integer) -> String do
+  match n do
+    LIMIT => "limit"
+  end
+end
+
+let flag(value: Bool) -> String do
+  match value do
+    true => "yes"
+  end
+end
+
+main do
+  IO.printLine(other(8))
+  IO.printLine(uncovered(8))
+  IO.printLine(flag(true))
+end

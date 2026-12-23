@@ -1,0 +1,16 @@
+module PatternConstants.Limits
+
+type Size = Small | Large(Integer)
+
+let LOWEST = 1
+let HIGHEST = LOWEST + 8
+let ORIGIN = (0, 0)
+let USUAL = Large(3)
+
+let describe(n: Integer) -> String do
+  match n do
+    LOWEST  => "lowest"
+    HIGHEST => "highest"
+    _       => "between"
+  end
+end
