@@ -20,7 +20,9 @@ foul pong(
 # server closes would draw a reset, and lose the answer.
 foul trickle(connection: TCP.TCPConnection, text: String) -> Void do
   text.chars.each do |char|
-    let _ = connection.sendAll(char.to(String).to(Binary).try)
+    if let Just(byte) = char.to(String).to(Binary)
+      let _ = connection.sendAll(byte)
+    end
     Task.sleep(100.millisecond)
   end
 end

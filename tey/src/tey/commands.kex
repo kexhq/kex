@@ -684,13 +684,16 @@ foul recordInstall(package: ManifestPackage, origin: Receipt, installed: [String
                    receipts: [Receipt], claims: [(String, Claim)]) -> Void or! String do
   return Ok(()) if installed.empty?
   let binDirectory = Tey.Toolchain.binDirectory
-  claims.each do |name, claim|
+  # The first target that cannot be released fails the install.
+  let ready: Void or! String = Ok(())
+  let released = claims.reduce(ready) do |done, (name, claim)|
+    done.try
     match claim do
-      OwnedBy(owner) when installed.contains?(name) => Tey.Commands.releaseTarget(owner, name).try
-      _ => ()
+      OwnedBy(owner) when installed.contains?(name) => Tey.Commands.releaseTarget(owner, name)
+      _ => Ok(())
     end
-    ()
   end
+  released.try
   let previous = receipts.find { |receipt| receipt.name == package.name }
   let declared = package.targets.map { |target| target.name }
   let previousTargets = previous.map { |old| old.targets }.or([])

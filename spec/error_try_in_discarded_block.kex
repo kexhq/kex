@@ -1,0 +1,44 @@
+# kex: check-only
+# `.try` leaves the block it is in, with the failure as the block's result.
+# `each`, `times` and the like throw that result away, so the failure was lost:
+# a sum came out short on the walker, and the BEAM stopped (kexhq/kex#1407).
+let parse(s: String) -> Integer or! String do
+  Integer.parse(s).mapError { |_| "not a number: ${s}" }
+end
+
+let sumAll(items: [String]) -> Integer or! String do
+  var total = 0
+  items.each do |s|
+    total += parse(s).try
+  end
+  Ok(total)
+end
+
+let twice(f: Integer -> Void) -> Void do
+  f(1)
+  f(2)
+end
+
+main do
+  3.times { |n| IO.printLine(parse("${n}").try) }
+  (1..3).each { |n| IO.printLine(parse("${n}").try) }
+  { "a": "1" }.each { |_, v| IO.printLine(parse(v).try) }
+  twice { |n| IO.printLine(parse("${n}").try) }
+
+  # Kept, or handled in the block.
+  let kept = ["1", "z"].map { |s| parse(s).try + 1 }
+  ["1", "z"].each do |s|
+    IO.printLine(parse(s).try)
+  rescue
+    _ => IO.printLine("skipped")
+  end
+  ["1", "z"].each { |s| IO.printLine(parse(s).or(0)) }
+  ["1", "z"].each do |s|
+    trying do
+      IO.printLine(parse(s).try)
+    rescue
+      _ => IO.printLine("skipped")
+    end
+  end
+  IO.printLine(kept.length)
+end

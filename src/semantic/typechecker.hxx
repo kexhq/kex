@@ -692,6 +692,11 @@ private:
         const std::vector<std::pair<SourceLocation, TypePtr>>& tries) -> void;
     // A block's result after its `.try`s: inferred as above where it
     // declares none, refused where it declares one that cannot hold them.
+    // The `.try`s whose failure leaves each block as its result. One passed
+    // where the result is thrown away (`each` takes `X -> Void`) loses it
+    // (noteCaptureFlow, kexhq/kex#1407).
+    std::unordered_map<const ast::Lambda*, std::vector<SourceLocation>> m_blockFailures;
+    auto refuseDiscardedTries(const ast::Expr& value, const TypePtr& expected) -> void;
     auto blockFailingResult(
         const ast::Lambda& block,
         const std::vector<std::pair<SourceLocation, TypePtr>>& tries,

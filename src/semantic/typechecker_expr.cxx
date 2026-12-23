@@ -7558,6 +7558,30 @@ auto TypeChecker::captureModule(const ast::CurryExpr& capture) const -> std::str
     return {};
 }
 
+// `each` takes `X -> Void`: what the block answers is thrown away, and with it
+// the failure a `.try` in it leaves as its result.
+auto TypeChecker::refuseDiscardedTries(const ast::Expr& value, const TypePtr& expected) -> void {
+    const auto* block = std::get_if<ast::Lambda>(&value.kind);
+    const auto failures = block ? m_blockFailures.find(block) : m_blockFailures.end();
+    const auto type = expandTypeAliases(resolve(expected));
+    const auto* function = std::get_if<FuncType>(&type->kind);
+    if (!function || failures == m_blockFailures.end()) {
+        return;
+    }
+    const auto result = resolve(function->result);
+    const auto* primitive = std::get_if<PrimitiveType>(&result->kind);
+    if (!primitive || primitive->kind != PrimitiveType::Void) {
+        return;
+    }
+    for (const auto& at : failures->second) {
+        const auto key = std::string(at.file) + ":" + std::to_string(at.line) + ":" +
+                         std::to_string(at.column) + ":try-in-discarded-block";
+        if (m_reportedOnce.insert(key).second) {
+            error(diag::Code::TryInDiscardedBlock, at);
+        }
+    }
+}
+
 // A capture of a function, decided: the function named, not called
 // (`FunctionReference`, owner its qualified name). A local binding captured
 // is the value it holds, nothing to decide.
@@ -7566,6 +7590,7 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
         return;
     }
     const auto type = expandTypeAliases(resolve(expected));
+    refuseDiscardedTries(*value, type);
     if (const auto* curry = std::get_if<ast::CurryExpr>(&value->kind)) {
         if (const auto* function = std::get_if<FuncType>(&type->kind); function && function->foul) {
             m_capturesIntoFoul.insert(value);
@@ -11477,6 +11502,16 @@ auto TypeChecker::checkCallCore(
                        });
             };
             for (std::size_t i = 0; i < argExprs.size() && i < matched.params.size(); ++i) {
+                // A trailing block has no expression among the arguments.
+                const auto* call = methodCall ? nullptr
+                                   : callExpr ? std::get_if<ast::FunctionCall>(&callExpr->kind)
+                                              : nullptr;
+                const auto* trailing = methodCall && methodCall->block ? methodCall->block->get()
+                                       : call && call->block           ? call->block->get()
+                                                                       : nullptr;
+                if (!argExprs[i] && trailing) {
+                    refuseDiscardedTries(*trailing, applyGenerics(resolve(matched.params[i])));
+                }
                 if (!isNamed(argExprs[i])) {
                     // Instantiated: a generic parameter (`A -> Bool`) is what
                     // this call made it (`Integer -> Bool`).

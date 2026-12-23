@@ -36,10 +36,12 @@ main do
   # for a success, the Error as it is — not a crash and not a bare error.
   IO.printLine("${["ok", "no"].map do |v| mk(v).try end}")
 
-  # `each` discards the block's result, so the failure is dropped with it and
-  # iteration continues. Reaching the line after the loop is the assertion.
+  # `each` discards the block's result, so a failure must be handled in the
+  # block (KEXET-0599), and iteration continues.
   ["no", "ok", "no"].each do |v|
     IO.printLine("each got ${mk(v).try}")
+  rescue
+    _ => IO.printLine("each skipped ${v}")
   end
   IO.printLine("each finished")
 

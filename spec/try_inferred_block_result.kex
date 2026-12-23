@@ -12,5 +12,4 @@ main do
   IO.printLine(initials == [Just("ADA"), None])
   let counted = ["1", "2"].map { |text| Integer.parse(text).or(0) }
   IO.printLine(counted == [1, 2])
-  ["4", "y"].each { |text| IO.printLine(Integer.parse(text).try) }
 end

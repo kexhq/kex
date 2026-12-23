@@ -49,10 +49,12 @@ foul tcpLineLimit -> Result<Void, NetError> do
   let listener = TCP.bind("127.0.0.1:0").try
   let port = listener.localAddress.try.port.string
   let server = Task.start do
+    let line = "0123456789\n".to(Binary).try
     2.times do
-      let peer = listener.accept.try
-      peer.put("0123456789\n".to(Binary).try)
-      peer.close
+      if let Ok(peer) = listener.accept
+        peer.put(line)
+        peer.close
+      end
     end
   end
   let tight = TCP.connect("127.0.0.1:${port}").try

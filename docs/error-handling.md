@@ -158,6 +158,29 @@ let parsed = ["1", "x"].map { |text| Integer.parse(text).try }
 # [Ok(1), Error(NoDigits(0))]
 ```
 
+`each`, `times` and any other function that takes a block returning `Void`
+throw the block's result away, and the failure would go with it. A `.try` that
+would leave such a block is refused, so handle the failure in the block:
+
+```kex
+["1", "x"].each do |text|
+  IO.printLine(Integer.parse(text).try)
+rescue
+  _ => IO.printLine("skipped ${text}")
+end
+```
+
+To have the failure as the result, use a function that keeps what its block
+returns. `map` hands back each element's outcome, and `reduce` with a `Result`
+for its accumulator carries the first failure to the end:
+
+```kex
+let sumAll(items: [String]) do
+  let none: Integer or! NumberParseError<Integer> = Ok(0)
+  items.reduce(none) { |total, s| Ok(total.try + Integer.parse(s).try) }
+end
+```
+
 Where the block is passed as a function that must give a plain value, the
 call is refused like any other block of the wrong type. A block that mixes an
 Optional's `.try` with a Result's keeps its own result type, because most
