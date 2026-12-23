@@ -579,18 +579,12 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         // `String` parameter was rejected (kexhq/kex#537). The function-type
         // comparison accepts the block's shape (argMatchesParam).
         auto spreadHints = hintParams;
-        if (lam->params.size() > 1 && hintParams.size() == 1) {
-            if (auto* tuple = std::get_if<TupleType>(&resolve(hintParams[0])->kind);
-                tuple && tuple->elements.size() == lam->params.size()) {
-                spreadHints = tuple->elements;
-            }
-        }
-        // The same with more parameters after the element: Map's
-        // `mapIndexed { |k, v, i| … }` spreads the entry across `k, v` and
-        // takes the index last (kexhq/kex#667). Typed only by count, the
-        // block matched nothing and its call went undecided.
+        // More parameters may follow the element: Map's `mapIndexed { |k, v, i|
+        // … }` spreads the entry across `k, v` and takes the index last
+        // (kexhq/kex#667). Typed only by count, the block matched nothing and
+        // its call went undecided.
         std::size_t spreadAcross = 0;
-        if (hintParams.size() > 1 && lam->params.size() > hintParams.size()) {
+        if (!hintParams.empty() && lam->params.size() > hintParams.size()) {
             const auto element = resolve(hintParams[0]);
             const auto across = lam->params.size() - hintParams.size() + 1;
             if (auto* tuple = std::get_if<TupleType>(&element->kind);
@@ -716,17 +710,14 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         }
         resultType = blockFailingResult(*lam, blockTries.tries, resultType);
         popScope();
-        // Outwardly a block spreading the element before more parameters
-        // takes what it was expected to: the element whole, then the rest.
+        // Outwardly a block spreading the element takes what it was expected
+        // to: the element whole, then the rest. Under its written shape
+        // `pairs.map { |_, n| … }` never said what `map` answers, so its result
+        // was taken for any type (kexhq/kex#1454).
         if (spreadAcross > 0) {
             std::vector<TypePtr> outward{hintParams[0]};
             outward.insert(outward.end(), paramTypes.begin() + spreadAcross, paramTypes.end());
             return Type::func(std::move(outward), resultType);
-        }
-        // Outwardly a spreading block still takes the whole element first,
-        // the shape argMatchesParam recognises as destructuring.
-        if (spreadHints.size() != hintParams.size() && !lam->params[0].type) {
-            paramTypes[0] = hintParams[0];
         }
         return Type::func(std::move(paramTypes), resultType);
     }

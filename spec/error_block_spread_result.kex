@@ -1,0 +1,19 @@
+# kex: check-only
+# A block that takes a tuple apart (`|name, n|`) answers what its body does, as
+# `|(name, n)|` does. What `map` made of it was taken for any type, so these all
+# passed the check (kexhq/kex#1454).
+let half(n: Integer) -> Integer or! String = n.even? then Ok(n / 2) else Error("odd")
+
+let shout(text: String) -> String = text.upperCase
+
+# `.try` leaves only the block, so the list holds results.
+let halves(pairs: [(String, Integer)]) -> [Integer] or! String do
+  Ok(pairs.map { |_, n| half(n).try })
+end
+
+main do
+  let pairs = [("a", 2), ("b", 3)]
+  pairs.map { |_, n| half(n).try }.each { |n| IO.printLine(shout(n)) }
+  pairs.map { |_, n| n + 1 }.each { |n| IO.printLine(shout(n)) }
+  IO.inspect(halves(pairs))
+end

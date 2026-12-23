@@ -1,0 +1,19 @@
+# The result of a block that takes a tuple apart has the type its body gives it
+# (kexhq/kex#1454): a `.try` in it makes a list of results, on both backends.
+let half(n: Integer) -> Integer or! String = n.even? then Ok(n / 2) else Error("odd")
+
+let halves(pairs: [(String, Integer)]) -> [Integer or! String] = pairs.map { |_, n| half(n).try }
+
+main do
+  let pairs = [("a", 2), ("b", 3)]
+  IO.printLine(halves(pairs))
+  halves(pairs).each { |result| IO.printLine(result.or(0) + 1) }
+  let sums = pairs.map { |name, n| (name, n + 1) }.map { |name, n| "${name}${n * 2}" }
+  IO.printLine(sums.join(" "))
+  IO.printLine({ "k": 4 }.map { |key, n| (key, n * 2) })
+  let named = pairs.map do |name, n|
+    let halved = half(n).try
+    Ok("${name} ${halved}")
+  end
+  IO.printLine(named)
+end

@@ -1,4 +1,4 @@
-spec/error_map_spread_block_result.kex:8:31: [KEXET-0491]: Error, `filterMap` expects argument 2 to be B -> C?, but got (String, Integer) -> Integer -> String | D?
+spec/error_map_spread_block_result.kex:8:31: [KEXET-0491]: Error, `filterMap` expects argument 2 to be B -> C?, but got (String, Integer) -> String | D?
 
 filterMap : Range<A> -> (A -> B?) -> [B]
 
