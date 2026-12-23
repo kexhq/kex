@@ -152,12 +152,7 @@ serving Account do
   end
 end
 
-# A parameter list too long for the line breaks one parameter per line.
-foul transfer(
-  from: Server<Account>,
-  to: Server<Account>,
-  amount: Integer
-) -> String do
+foul transfer(from: Server<Account>, to: Server<Account>, amount: Integer) -> String do
   # One level: the withdrawal answered, was refused, or got no answer.
   match from.withdraw(amount) do
     Ok(left)                                    => do

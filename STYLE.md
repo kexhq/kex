@@ -55,10 +55,24 @@ doc comment that describes it are one unit: no blank line between them.
 **[A]** Aim for 80 columns, and for 100 at most (`line-too-long`). This is a
 recommendation: a line that is clearer whole goes over it.
 
-**[F]** A line past 100 columns breaks only where a break reads well: a
-declaration's parameters or a call's arguments one per line, a collection one
-element per line, a chain before each `.`, a `type` one variant per line (§10).
-Where none of these fits, the line stays long.
+**[F]** A long line breaks only where a break reads well: a function of one
+expression before its `=` (§6), a call's arguments one per line, a collection
+one element per line, a chain before each `.`, a `type` one variant per line
+(§10). Where none of these fits, the line stays long.
+
+**[A]** A signature stays on one line, also past 100 columns. Never put its
+parameters together on a line of their own:
+
+```kex
+let scaled(                                          # no
+  base: Integer, index: Integer, scale: Integer, displacement: Integer
+) -> Integer do
+
+let scaled(base: Integer, index: Integer, scale: Integer, displacement: Integer) -> Integer do   # yes
+```
+
+One far longer than that breaks one parameter per line, with `) -> T do` at the
+`let`'s indent.
 
 **[A]** Never break in the middle of an expression only to fit, with the rest of
 it after the closing parenthesis. Name a part of it, or give the block a
@@ -241,11 +255,18 @@ colon (§10). This asymmetry is deliberate and the formatter enforces both.
 let peekAt(offset: Integer) -> Char? do
 ```
 
-**[F]** Body form follows length: `let name(args) = expr` when the whole
-function fits on one line, `let name(args) do ... end` as soon as it takes
-more than one — several statements, or a single expression too long for the
-line. A function that fits takes neither a block nor a `return` — the
-formatter collapses one that has them, dropping the `return` with the `do`:
+**[F]** Body form follows the body: `let name(args) = expr` for one expression,
+`let name(args) do ... end` for several statements, or for an expression that
+takes several lines itself, such as a `match`. When one expression makes the
+line too long, it breaks before the `=`, two spaces in:
+
+```kex
+let distance(a: Point, b: Point) -> Integer
+  = (a.x - b.x).abs + (a.y - b.y).abs
+```
+
+Such a function takes neither a block nor a `return` — the formatter collapses
+one that has them, dropping the `return` with the `do`:
 
 ```kex
 let square(n: Integer) -> Integer = n * n           # yes
@@ -255,8 +276,9 @@ let square(n: Integer) -> Integer do                # no — collapses to the ab
 end
 ```
 
-The collapse happens **only** when the result fits in 80 columns and the body
-holds no comment; otherwise the block stays and the `return` with it.
+The collapse happens **only** when the expression fits on one line, after the
+`=` or on the line below, and the body holds no comment; otherwise the block
+stays and the `return` with it.
 
 **[A]** **Every early exit is an explicit `return`; the last one may be
 implicit.** The trailing expression of a body is the one exit that can go

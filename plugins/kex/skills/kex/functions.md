@@ -61,12 +61,11 @@ let pairUp(a: A, b: B) -> (A, B) = (a, b)
 # Two results at once are a tuple, taken apart where it is received.
 let divided(a: Integer, b: Integer) -> (Integer, Integer) = (a / b, a % b)
 
-# A parameter list too long for one line breaks one parameter per line.
-let clamped(
-  value: Integer,
-  low: Integer,
-  high: Integer
-) -> Integer do
+# One expression too long for the line breaks before the `=`.
+let distance(x: Integer, y: Integer, toX: Integer, toY: Integer) -> Integer
+  = (x - toX).abs + (y - toY).abs
+
+let clamped(value: Integer, low: Integer, high: Integer) -> Integer do
   return low if value < low
   value > high then high else value
 end
@@ -95,7 +94,7 @@ main do
   log(repeated(2) { |i| "pass ${i}" }.join(", "))
   log("${pairUp(1, "one")}")
   let (quotient, remainder) = divided(17, 5)
-  log("${quotient} r ${remainder}, ${clamped(12, 0, 10)}")
+  log("${quotient} r ${remainder}, ${clamped(12, 0, 10)}, ${distance(1, 2, 4, 6)}")
 end
 ```
 
@@ -130,8 +129,8 @@ end
   so `4.square` works on a function you wrote a line earlier.
 - **Several results** are a tuple: `-> (Integer, Integer)`, received with
   `let (a, b) = ...`.
-- **A long parameter list** breaks after `(`, one parameter per line, with
-  `) -> RetType do` on a line of its own.
+- **A long signature** stays on one line. One expression that makes the line
+  too long goes below, as `  = expr`.
 - **Functions as values.** `~square` is the function; `~add(10)` fixes its
   first argument, and so does a value written before the name:
   `~s.startsWith?` is `~startsWith?(s)`. A bare name is always a call: `five` calls a function with
