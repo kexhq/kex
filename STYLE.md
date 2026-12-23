@@ -397,15 +397,18 @@ make Optional<X> do
 end
 ```
 
-A pattern without `@` matches an argument, never the receiver:
+In a clause head there, a pattern without `@` matches an argument, never the
+receiver:
 
 ```kex
-let paid?(@Paid(_)) = true         # yes
-let paid?(Paid(_))  = true         # no — `Paid(_)` is an argument here
+make Order do
+  let paid?(@Paid(_)) = true       # yes
+  let paid?(Paid(_))  = true       # no — `Paid(_)` is an argument here
+end
 ```
 
 `@` is only needed at the top level of a clause head; inside a nested pattern,
-ordinary pattern syntax applies (`let render({ children: [first | _] }) = ...`).
+ordinary pattern syntax applies (`let render(@{ children: [first | _] }) = ...`).
 
 The rule fires when the scrutinee is exactly a parameter or the receiver and
 the `match` is the entire body. A `match` on a computed value, on a tuple of

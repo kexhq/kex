@@ -102,8 +102,9 @@ make [A] do
 end
 ```
 
-Every other parameter is written, so **a pattern without `@` always matches an
-argument**, whatever its shape. The declaration says which is which:
+Every other parameter is written. So in a `make` block, **a clause-head pattern
+without `@` always matches an argument**, whatever its shape. The declaration
+says which is which:
 
 | declaration | clause | `{ name }` matches |
 |---|---|---|
@@ -144,6 +145,15 @@ make Range do
   let begins(@(x.._)) = x
   let ends(@(_..y))   = y
 end
+```
+
+Outside a `make` block there is no `this` and no `@`. A function there writes
+all its parameters, and each pattern matches the one in its place:
+
+```kex
+paid? : Order -> Bool
+let paid?(Paid(_)) = true
+let paid?(_)       = false
 ```
 
 ## Guards

@@ -990,7 +990,7 @@ Patterns appear in `match`, function heads, `let` destructuring, and `if let`.
 | `{ name, age }` | Record destructuring (shorthand) |
 | `{ x: x1, y: y1 }` | Record field binding |
 | `{ "key": val }` | Map string-key destructuring |
-| `@Circle(r)` | Match on `this` (inside make blocks); without `@`, the pattern matches an argument |
+| `@Circle(r)` | Match on `this`, in the clause head of a function in a make block |
 
 ### Record Destructuring
 
@@ -1394,8 +1394,9 @@ end
 ```
 
 The receiver is a make function's one unwritten parameter, and `@` is the only
-way to match it. Every other parameter is written, so a pattern without `@`
-matches an argument, whatever its shape:
+way to match it. Every other parameter is written, so in a make block a
+clause-head pattern without `@` matches an argument, whatever its shape. A
+function outside one has no receiver, and writes all its parameters.
 
 ```kex
 make User do
