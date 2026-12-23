@@ -56,7 +56,9 @@ foldModuleAvailability(const semantic::ModuleInfo& info, const std::optional<std
     if (!table) {
         return nullptr;
     }
-    semantic::Judgement verdict;
+    // What the module needs whatever is called (BEAM interop), then each
+    // function.
+    auto verdict = semantic::judgeReached(*table, info.reached);
     for (const auto& function : info.functions) {
         if (!only || function.name == *only) {
             verdict = semantic::combine(

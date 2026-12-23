@@ -10,7 +10,7 @@ spec/error_bare_constructor_letter.kex:7:37: [KEXET-0109]: Error, `F` takes 1 ty
   |
 7 | let bareFunctor(F is Functor => xs: F) -> Integer = 0
   |                                     ^
-spec/error_bare_constructor_letter.kex:9:61: [KEXET-0109]: Error, `F` takes 1 type argument, but 0 are given
+spec/error_bare_constructor_letter.kex:9:58: [KEXET-0109]: Error, `F` takes 1 type argument, but 0 are given
   |
-9 | let bareBoth(F is Functor & Bindable => xs: F<Integer>, ys: F) -> F<Integer> = xs
-  |                                                             ^
+9 | let bareBoth(F is Functor & Monad => xs: F<Integer>, ys: F) -> F<Integer> = xs
+  |                                                          ^
