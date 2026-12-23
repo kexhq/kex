@@ -325,7 +325,8 @@ private:
     }
 
     // Outside a `make`, `trait` or `serving` block there is no receiver to
-    // leave out (`:>`), to name the type of (`This`) or to match (`@`).
+    // leave out (`:>`) or to name the type of (`This`). The checker refuses
+    // `@` and `this` there, where it binds patterns and types expressions.
     auto refuseReceiver(const ast::TypeAnnotation& annotation) -> void {
         if (annotation.implicitThis) {
             diagnostics.push_back(makeDiagnostic(
@@ -341,12 +342,6 @@ private:
             for (const auto& param : clause.params) {
                 if (param.type) {
                     refuseThis(*param.type, def.name);
-                }
-                if (param.pattern && *param.pattern &&
-                    std::holds_alternative<ast::ThisPattern>((*param.pattern)->kind)) {
-                    diagnostics.push_back(makeDiagnostic(
-                        Diagnostic::Level::Error, diag::Code::ReceiverPatternWithoutReceiver,
-                        (*param.pattern)->location, {{"name", def.name}}));
                 }
             }
             if (clause.returnAnnotation) {

@@ -7,7 +7,7 @@ record Insert do
 end
 
 make Insert do
-  record : Integer -> Insert
+  record :> Integer -> Insert
   let record(value) -> Insert = Insert { row: [value | @row] }
   let public?() -> Bool = true
   let type() -> String = "insert"

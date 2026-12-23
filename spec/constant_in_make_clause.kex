@@ -6,12 +6,12 @@ record Box do
 end
 
 make Box do
-  grade : Integer -> String
+  grade :> Integer -> String
   let grade(LIMIT) = "limit"
   let grade(1..5) = "low"
   let grade(_) = "other"
 
-  tag : String -> Integer -> String
+  tag :> String -> Integer -> String
   let tag(ORIGIN, LIMIT) = "both"
   let tag(ORIGIN, _) = "origin"
   let tag(_, LIMIT) = "limit"

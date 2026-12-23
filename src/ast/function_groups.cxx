@@ -81,15 +81,6 @@ auto takesReceiverPattern(const FunctionClause& clause) -> bool {
            std::holds_alternative<ThisPattern>((*first.pattern)->kind);
 }
 
-auto writesReceiver(const TypeAnnotation& annotation) -> bool {
-    const auto* whole = !annotation.implicitThis && !annotation.implicitFrom && annotation.type
-                            ? std::get_if<FunctionType>(&annotation.type->kind)
-                            : nullptr;
-    const auto* first =
-        whole && whole->param ? std::get_if<TypeName>(&whole->param->kind) : nullptr;
-    return first && first->parts.size() == 1 && first->parts.front() == names::kThisType;
-}
-
 auto methodArity(const FunctionClause& clause) -> size_t {
     // Implicit `this` only (`let reverse = …`), or before the parameters.
     return takesReceiverPattern(clause) ? clause.params.size() : clause.params.size() + 1;

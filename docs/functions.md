@@ -25,6 +25,10 @@ Two forms:
   has a receiver, in a `make` or `trait` block: the block says which type was
   left out. Elsewhere there is no `:>`, `this` or `This`.
 
+In a `make` block `:` is allowed too, but it writes every parameter, so the
+receiver comes first: `greet : This -> String`, which `greet :> String`
+shortens. Prefer `This` to the type's own name.
+
 Either way, a `make` function's clauses do not write the receiver, unless
 they match it with `@`. See [`@` — Match on This](pattern-matching.md#--match-on-this).
 

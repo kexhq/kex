@@ -16,11 +16,26 @@ module Orders do
   let describe(order) = "${order}"
 end
 
+let cost(order: Order) do
+  match order do
+    @Paid(n) => n
+    _        => 0
+  end
+end
+
 make Order do
+  # `:` writes every parameter, so the receiver has to be the first.
+  label : String -> String
+  let label(prefix) = "${prefix}: ${this}"
+
   # Here all three have the receiver they mean.
   matches? :> This -> Bool
   let matches?(@Paid(a), Paid(b)) = a == b
   let matches?(@_, _)             = false
+
+  # The same declaration, written whole.
+  same? : This -> This -> Bool
+  let same?(other) = this == other
 end
 
 main do

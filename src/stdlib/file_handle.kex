@@ -382,7 +382,7 @@ make FileHandle<R, W> do
   #   let first = handle.readLine
   #   handle.seek(0)
   #   handle.readLine == first   # => true
-  seek : Integer -> Result<Void, ReadError>
+  seek :> Integer -> Result<Void, ReadError>
   foul seek(offset) = Kex.Intrinsic.FileHandle.seek(this, offset)
 
   # Moves the handle's position back to the start of the file, as +seek(0)+

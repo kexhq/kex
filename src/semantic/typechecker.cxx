@@ -4458,8 +4458,17 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     }
                 }
             }
-            // `same? : This -> This -> Bool` writes the receiver itself.
-            if (!ast::writesReceiver(*ann)) {
+            // `:` writes every parameter, the receiver first (`same? : This ->
+            // This -> Bool`); `:>` and `::>` leave it out.
+            const bool whole = !ann->implicitThis && !ann->implicitFrom;
+            const auto first = sig->params.empty() ? nullptr : resolve(sig->params.front());
+            const bool writesReceiver =
+                whole && first && !std::holds_alternative<TypeVar>(first->kind) &&
+                argMatchesParam(receiver, first) && argMatchesParam(first, receiver);
+            if (whole && !writesReceiver) {
+                m_receiverlessSignatures.insert(ann.get());
+            }
+            if (!writesReceiver) {
                 sig->params.insert(sig->params.begin(), receiver);
             }
             // The target's `X` is one inference variable for the whole block.
@@ -7553,6 +7562,9 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     m_patternBindings.push_back({node.name, pat.location, bound});
                 }
             } else if constexpr (std::is_same_v<T, ast::ThisPattern>) {
+                if (!m_currentMakeType) {
+                    error(diag::Code::ReceiverPatternWithoutReceiver, pat.location);
+                }
                 if (node.inner) {
                     bindPatternVars(*node.inner, expected);
                 }
@@ -10018,6 +10030,29 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
         rejectUndeclaredMakeTarget(def);
     }
     rejectRedefinedImports(def);
+    // One nothing defines is reported as that (validateDeclarations).
+    const auto statesReceiver = [&](const std::unique_ptr<ast::TypeAnnotation>& annotation) {
+        if (annotation && m_receiverlessSignatures.contains(annotation.get()) &&
+            m_definedReceiverKeys.contains(annotation->name)) {
+            error(
+                diag::Code::MakeSignatureWithoutReceiver, annotation->location,
+                {{"name", annotation->name}});
+        }
+    };
+    for (const auto& item : def.body) {
+        if (const auto* annotation = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&item)) {
+            statesReceiver(*annotation);
+        } else if (const auto* visibility =
+                       std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                   visibility && *visibility) {
+            for (const auto& inner : (*visibility)->items) {
+                if (const auto* hidden =
+                        std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&inner)) {
+                    statesReceiver(*hidden);
+                }
+            }
+        }
+    }
     for (const auto& item : def.body) {
         std::visit(
             [this](const auto& node) {
