@@ -1,0 +1,35 @@
+# A module's own constant comes before a top-level one of the same name: `STEP`
+# in `module Grid` is Grid's, public or private, and so is a typed lower-case
+# `step`. A module without one reads the top level's, and a parameter of the
+# name still hides both (kexhq/kex#1468).
+let STEP = 5
+let step -> Integer = 5
+
+module Grid do
+  let STEP = 4
+  let step -> Integer = 4
+  let shown(at: Integer) -> Integer = at / STEP + at % STEP
+  let lower(at: Integer) -> Integer = at / step + at % step
+  let given(step: Integer) -> Integer = step + STEP
+end
+
+module Hidden do
+  private do
+    let STEP = 4
+  end
+
+  let shown(at: Integer) -> Integer = at / STEP + at % STEP
+end
+
+module Plain do
+  let shown(at: Integer) -> Integer = at / STEP + at % STEP
+end
+
+main do
+  IO.printLine(Grid.shown(9))
+  IO.printLine(Grid.lower(9))
+  IO.printLine(Grid.given(10))
+  IO.printLine(Hidden.shown(9))
+  IO.printLine(Plain.shown(9))
+  IO.printLine(STEP + step)
+end

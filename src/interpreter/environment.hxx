@@ -17,6 +17,9 @@ public:
     auto set(const std::string& name, ValuePtr value) -> bool;
     auto get(const std::string& name) const -> ValuePtr;
     auto has(const std::string& name) const -> bool;
+    // Whether `name` is bound in this environment or a parent before `outer`
+    // is reached: a binding of the code being run rather than of `outer`.
+    auto bindsBefore(const std::string& name, const Environment* outer) const -> bool;
     // Only meaningful when has(name) is true; absent bindings are reported as
     // immutable so callers don't need a separate existence check.
     auto isMutable(const std::string& name) const -> bool;

@@ -127,14 +127,17 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     return lowerFunctionCall(*decided, std::get<ast::FunctionCall>(decided->kind));
                 }
                 if (!subst.count(n.name)) {
-                    if (topLevelConstants.count(n.name) || zeroArgFns.count(n.name)) {
-                        auto ex = std::make_unique<Expr>();
-                        ex->node = prefixCall(n.name, {});
-                        return ex;
-                    }
+                    // The constant the checker resolved the name to comes
+                    // first: `step` in `module Grid` is Grid's own, not a
+                    // top-level `step` (kexhq/kex#1468).
                     if (auto symbol = constantSymbolOf(*e); !symbol.empty()) {
                         auto ex = std::make_unique<Expr>();
                         ex->node = localCall(symbol, {});
+                        return ex;
+                    }
+                    if (topLevelConstants.count(n.name) || zeroArgFns.count(n.name)) {
+                        auto ex = std::make_unique<Expr>();
+                        ex->node = prefixCall(n.name, {});
                         return ex;
                     }
                     // A bare reference inside a `make` block to one of its
@@ -238,14 +241,17 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 if (subst.count(n.name)) {
                     return var(currentName(n.name));
                 } else {
-                    if (topLevelConstants.count(n.name) || zeroArgFns.count(n.name)) {
-                        auto ex = std::make_unique<Expr>();
-                        ex->node = localCall(n.name, {});
-                        return ex;
-                    }
+                    // The constant the checker resolved the name to comes
+                    // first: `STEP` in `module Grid` is Grid's own, not a
+                    // top-level `STEP` (kexhq/kex#1468).
                     if (auto symbol = constantSymbolOf(*e); !symbol.empty()) {
                         auto ex = std::make_unique<Expr>();
                         ex->node = localCall(symbol, {});
+                        return ex;
+                    }
+                    if (topLevelConstants.count(n.name) || zeroArgFns.count(n.name)) {
+                        auto ex = std::make_unique<Expr>();
+                        ex->node = localCall(n.name, {});
                         return ex;
                     }
                     // An IMPORTED module constant under its bare name: `using

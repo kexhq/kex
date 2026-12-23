@@ -3512,12 +3512,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (const auto* decided = m_programs.defaultedCallOf(expr)) {
                     return eval(*decided);
                 }
-                auto val = m_env->get(node.name);
                 // A module member is stored under `Module::name`. An unexported
                 // one is reachable no other way: a public binding only answered
                 // the bare name because `using` had copied it into the importer's
                 // scope, so `private do let defaultPort = 3000 end` was invisible
-                // to every function in its own module.
+                // to every function in its own module. Unless a local binding
+                // hides it, it comes before a top-level one of the same name:
+                // `step` in `module Grid` is Grid's own (kexhq/kex#1468).
+                ValuePtr val;
+                if (m_env->bindsBefore(node.name, m_globalEnv.get())) {
+                    val = m_env->get(node.name);
+                }
                 for (auto scope = m_currentModule; !val && !scope.empty();) {
                     val = m_env->get(kex::mangle::qualify(scope, node.name));
                     const auto dot = scope.rfind('.');
@@ -3525,6 +3530,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         break;
                     }
                     scope.resize(dot);
+                }
+                if (!val) {
+                    val = m_env->get(node.name);
                 }
                 if (!val) {
                     // A bare reference to one of the enclosing `make` block's own
