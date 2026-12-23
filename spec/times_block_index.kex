@@ -1,0 +1,11 @@
+# The index `times` hands its block is an Integer, also when it is used twice
+# in arithmetic (kexhq/kex#1450). A block may leave it out.
+let follow(n: Integer) -> Integer = n + 1
+
+main do
+  let base = 10
+  3.times { |i| IO.printLine(i / 2 + i % 2) }
+  2.times { |i| IO.printLine(follow(base + i * 2)) }
+  2.times { IO.printLine("again") }
+  IO.printLine(3.times.map { |i| i * i })
+end

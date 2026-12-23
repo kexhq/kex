@@ -942,6 +942,9 @@ auto mentionsGeneric(const KexiTypePtr& type) -> bool {
 // raw converted KexiType from the annotation: a Func means a 1+ param
 // function (`(X -> Bool) -> [X]` is a 1-param function returning [X]); a
 // non-Func means a 0-param function whose return type is the annotation.
+// So does a position the checker left generic (`A`, for a parameter written
+// without a type) when the annotation is concrete there: `times` takes an
+// `Integer -> Void` in one contract and a `Block<Void>` in the next.
 // Skips entirely when the sig's arity disagrees with the def's arity — a
 // mismatch means the annotation belongs to a different overload.
 void patchReceiverFunctionWithSig(
@@ -949,17 +952,20 @@ void patchReceiverFunctionWithSig(
     if (!sigType) {
         return;
     }
+    const auto takes = [](const KexiTypePtr& left, const KexiTypePtr& contract) {
+        return !mentionsUnknown(contract) &&
+               (mentionsUnknown(left) || (mentionsGeneric(left) && !mentionsGeneric(contract)));
+    };
     if (sigType->kind == KexiType::Func) {
         size_t sigParams = sigType->typeArgs.size();
         if (sigParams != receiverFunction.paramTypes.size()) {
             return;
         }
-        if (mentionsUnknown(receiverFunction.returnType) && !mentionsUnknown(sigType->result)) {
+        if (takes(receiverFunction.returnType, sigType->result)) {
             receiverFunction.returnType = sigType->result;
         }
         for (size_t i = 0; i < sigParams; i++) {
-            if (mentionsUnknown(receiverFunction.paramTypes[i]) &&
-                !mentionsUnknown(sigType->typeArgs[i])) {
+            if (takes(receiverFunction.paramTypes[i], sigType->typeArgs[i])) {
                 receiverFunction.paramTypes[i] = sigType->typeArgs[i];
             }
         }
@@ -967,7 +973,7 @@ void patchReceiverFunctionWithSig(
         if (!receiverFunction.paramTypes.empty()) {
             return;
         }
-        if (mentionsUnknown(receiverFunction.returnType) && !mentionsUnknown(sigType)) {
+        if (takes(receiverFunction.returnType, sigType)) {
             receiverFunction.returnType = sigType;
         }
     }
