@@ -1,0 +1,13 @@
+# kex: skip-wasm
+# Two modules' `make` blocks for one type, each with a private function of the
+# same name: each block calls its own (spec/lib/crates/). `Crates.Left`
+# imports `Crates.Right`, and still reaches its own `turned` (kexhq/kex#1444).
+using Crates.Crate
+using Crates.Left
+using Crates.Right
+
+main do
+  let crate = Crate { value: 1 }
+  IO.printLine(crate.left)
+  IO.printLine(crate.right)
+end

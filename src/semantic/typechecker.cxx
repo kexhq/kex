@@ -4312,7 +4312,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 for (const auto& inner : (*visibility)->items) {
                     if (const auto* vfn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
                         vfn && *vfn) {
-                        m_privateMakeMethods.emplace(named->name + "#" + (*vfn)->name, modulePath);
+                        m_privateMakeMethods[named->name + "#" + (*vfn)->name].insert(modulePath);
                     }
                 }
             }
@@ -4468,6 +4468,20 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // is checked first; the body still refines it later.
     // `letters`: what an inherited default reads its letters as, the target's
     // and the trait's parameters as this type's claim fills them.
+    // What the block declares inside `private do ... end`. One of these is
+    // the block's own even when another module's `make` for the same type
+    // declares it too (kexhq/kex#1444).
+    std::unordered_set<const ast::FunctionDef*> privateMethods;
+    for (const auto& item : def.body) {
+        if (const auto* visibility = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+            visibility && *visibility && !(*visibility)->isPublic) {
+            for (const auto& inner : (*visibility)->items) {
+                if (const auto* member = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
+                    privateMethods.insert(member->get());
+                }
+            }
+        }
+    }
     const auto preRegister = [&](const ast::FunctionDef& method, const ast::FunctionClause& clause,
                                  bool inherited = false,
                                  std::unordered_map<std::string, TypePtr>* letters = nullptr) {
@@ -4576,9 +4590,14 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         signature.receiverBounds = receiverBounds;
         generalizeTargetVariables(signature, receiver);
         auto& existing = m_methodSignatures[method.name];
+        // A private method of another module's block is not this one: kept
+        // apart, each module's own calls find their own
+        // (kexhq/kex#1444).
+        const bool ownPrivate = privateMethods.contains(&method);
         const bool duplicate =
             std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                return sameMethod(other, signature);
+                return sameMethod(other, signature) &&
+                       (!ownPrivate || other.makeModule == signature.makeModule);
             });
         if (!duplicate) {
             existing.push_back(signature);
@@ -14165,8 +14184,11 @@ auto TypeChecker::checkPrivateSlot(
     // function. At the top level, which every caller is "within", only the
     // state type's own blocks: its `serving` and `make` blocks, and
     // `make Server<X>`.
-    bool permitted = !hidden->second.empty() && withinModule(hidden->second);
-    if (!permitted && hidden->second.empty() && m_inMakeBlock && m_currentMakeType) {
+    const auto& modules = hidden->second;
+    bool permitted = std::any_of(modules.begin(), modules.end(), [&](const std::string& module) {
+        return !module.empty() && withinModule(module);
+    });
+    if (!permitted && modules.contains("") && m_inMakeBlock && m_currentMakeType) {
         auto current = resolve(m_currentMakeType);
         const auto* inMake = std::get_if<NamedType>(&current->kind);
         if (inMake && inMake->name == kex::names::kServerType && inMake->typeArgs.size() == 1) {

@@ -1966,9 +1966,12 @@ auto Evaluator::execVisibilityBlock(
 
     for (const auto& item : block.items) {
         std::visit(
-            [this, &typeScope, hasImplicitReceiver, &module](const auto& node) {
+            [this, &typeScope, hasImplicitReceiver, &module, &block](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                    if (hasImplicitReceiver && !block.isPublic && node) {
+                        m_privateMakeModules[node.get()] = module;
+                    }
                     execFunctionDef(*node, typeScope, hasImplicitReceiver, module);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
                     execMakeDef(*node, module);
@@ -2249,6 +2252,16 @@ auto Evaluator::execFunctionDef(
                 for (const auto& clause : funcDef->clauses) {
                     orderedClauses.emplace_back(funcDef, &clause);
                 }
+            }
+            // A private method of another module's `make` block for this
+            // type is that module's own: the caller, in its own module, gets
+            // its own one (kexhq/kex#1444).
+            const auto foreignPrivate = [&](const auto& entry) {
+                const auto owner = m_privateMakeModules.find(entry.first);
+                return owner != m_privateMakeModules.end() && owner->second != guard.saved;
+            };
+            if (!std::all_of(orderedClauses.begin(), orderedClauses.end(), foreignPrivate)) {
+                std::erase_if(orderedClauses, foreignPrivate);
             }
             // Whether a definition under this name takes the receiver: a
             // module function filed beside a make block's (`Date.tomorrow()`

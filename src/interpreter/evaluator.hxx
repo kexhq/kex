@@ -895,6 +895,11 @@ private:
     std::vector<std::shared_ptr<std::string>> m_loadedModulePaths;
     std::vector<std::shared_ptr<ast::Program>> m_loadedModulePrograms;
     std::string m_currentModule;
+    // A method a `make` block declares inside `private do ... end`, with the
+    // module of that block. Two modules' blocks for one type may each have
+    // their own of a name, filed under the same key; a call picks the one of
+    // its own module (kexhq/kex#1444).
+    std::unordered_map<const ast::FunctionDef*, std::string> m_privateMakeModules;
     // Type names each module declares, for the rule above.
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredTypes;
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredRecords;

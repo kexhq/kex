@@ -1,0 +1,12 @@
+# Its own private `turned`, beside `Crates.Left`'s.
+module Crates.Right
+
+using Crates.Crate
+
+make Crate do
+  let right -> Integer = this.turned(10)
+
+  private do
+    let turned(by: Integer) -> Integer = @value * by + 2
+  end
+end
