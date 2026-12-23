@@ -4635,28 +4635,31 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     auto scrutinee = node.condition ? eval(*node.condition) : Value::none();
                     pushEnv();
                     ValuePtr result = Value::none();
+                    bool matched = false;
                     // Popped on the way out of a `return`, `.try` or error too.
                     // Left pushed, the caller's own popEnv removed the wrong
                     // scope, and every later lookup ran one level off — a later
                     // `return` there named this dead call and escaped to `main`
                     // (JSON.stringify(Just(x)) ended the program; kexhq/kex#408).
                     try {
-                        bool matched = matchPattern(*node.letPattern, scrutinee);
+                        matched = matchPattern(*node.letPattern, scrutinee);
                         if (matched) {
                             result = evalBody(node.thenBody);
-                        } else if (node.elseBody) {
-                            result = evalBody(*node.elseBody);
                         }
                     } catch (...) {
                         popEnv();
                         throw;
                     }
                     popEnv();
-                    return result;
-                }
-                auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
-                if (cond->isTrue()) {
-                    return evalScopedBody(node.thenBody);
+                    if (matched) {
+                        return result;
+                    }
+                    // A miss goes on to the `elif`s and the `else` below.
+                } else {
+                    auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
+                    if (cond->isTrue()) {
+                        return evalScopedBody(node.thenBody);
+                    }
                 }
                 for (const auto& [elifCond, elifBody] : node.elifs) {
                     auto ec = elifCond ? eval(*elifCond) : Value::boolean(false);

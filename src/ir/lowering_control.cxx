@@ -68,20 +68,33 @@ auto Lowering::lowerIfLet(
 }
 
 auto Lowering::lowerIf(const ast::IfExpr& n) -> ExprPtr {
+    return lowerIf(
+        n, [&](const std::vector<ast::ExprPtr>& body) { return lowerBodyScoped(body); },
+        [&] { return lit(LitKind::Atom, "ok"); });
+}
+
+auto Lowering::lowerIf(
+    const ast::IfExpr& n,
+    const BranchLowering& lowerBranch,
+    const std::function<ExprPtr()>& lowerNone) -> ExprPtr {
+    // What runs when the first condition fails: the `elif`s in order, then the
+    // `else`. An `if let` whose pattern misses goes on to them too.
+    const auto lowerRest = [&]() -> ExprPtr {
+        ExprPtr rest = n.elseBody ? lowerBranch(*n.elseBody) : lowerNone();
+        for (auto it = n.elifs.rbegin(); it != n.elifs.rend(); ++it) {
+            auto condition = lower(it->first);
+            auto taken = lowerBranch(it->second);
+            rest = matchBool(std::move(condition), std::move(taken), std::move(rest));
+        }
+        return rest;
+    };
     if (n.letPattern) {
-        return lowerIfLet(
-            n, [&] { return lowerBody(n.thenBody); },
-            [&] { return n.elseBody ? lowerBodyScoped(*n.elseBody) : lit(LitKind::Atom, "ok"); });
+        return lowerIfLet(n, [&] { return lowerBranch(n.thenBody); }, lowerRest);
     }
-    ExprPtr elsePart = n.elseBody ? lowerBodyScoped(*n.elseBody) : lit(LitKind::Atom, "ok");
-    for (int i = static_cast<int>(n.elifs.size()) - 1; i >= 0; --i) {
-        auto cond = lower(n.elifs[i].first);
-        auto thenP = lowerBodyScoped(n.elifs[i].second);
-        elsePart = matchBool(std::move(cond), std::move(thenP), std::move(elsePart));
-    }
-    auto cond = lower(n.condition);
-    auto thenP = lowerBodyScoped(n.thenBody);
-    return matchBool(std::move(cond), std::move(thenP), std::move(elsePart));
+    auto rest = lowerRest();
+    auto condition = lower(n.condition);
+    auto taken = lowerBranch(n.thenBody);
+    return matchBool(std::move(condition), std::move(taken), std::move(rest));
 }
 
 auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
@@ -710,22 +723,9 @@ auto Lowering::lowerLoopBodyFrom(
             subst = snap;
             return r;
         };
-        // In a loop, the bound names must stay visible through the body
-        // and the rest of the iteration it continues with.
-        if (ie->letPattern) {
-            return lowerIfLet(
-                *ie, [&] { return lowerLoopBodyFrom(ie->thenBody, 0, loopFn, mutVars, branchEnd); },
-                [&] { return ie->elseBody ? branch(*ie->elseBody) : fallthrough(); });
-        }
-        ExprPtr elseP = ie->elseBody ? branch(*ie->elseBody) : fallthrough();
-        for (auto it = ie->elifs.rbegin(); it != ie->elifs.rend(); ++it) {
-            auto c = lower(it->first);
-            auto body = branch(it->second);
-            elseP = matchBool(std::move(c), std::move(body), std::move(elseP));
-        }
-        auto c = lower(ie->condition);
-        auto thenP = branch(ie->thenBody);
-        return matchBool(std::move(c), std::move(thenP), std::move(elseP));
+        // The names an `if let` binds stay visible through the body and the
+        // rest of the iteration it continues with.
+        return lowerIf(*ie, branch, fallthrough);
     }
     if (auto* me = std::get_if<ast::MatchExpr>(&e->kind)) {
         if (me->subjectBinding) {

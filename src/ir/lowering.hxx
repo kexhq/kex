@@ -750,6 +750,13 @@ struct Lowering {
     auto lowerBodyScoped(const std::vector<ast::ExprPtr>& body) -> ExprPtr;
 
     auto lowerIf(const ast::IfExpr& n) -> ExprPtr;
+    // `lowerBranch` lowers a branch's body in a scope of its own, and
+    // `lowerNone` what an `if` without `else` gives when no branch is taken.
+    using BranchLowering = std::function<ExprPtr(const std::vector<ast::ExprPtr>&)>;
+    auto lowerIf(
+        const ast::IfExpr& n,
+        const BranchLowering& lowerBranch,
+        const std::function<ExprPtr()>& lowerNone) -> ExprPtr;
     auto lowerIfLet(
         const ast::IfExpr& n,
         const std::function<ExprPtr()>& lowerThen,

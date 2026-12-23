@@ -859,21 +859,7 @@ auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr 
             subst = snap;
             return lowered;
         };
-        const auto otherwiseBody = [&] {
-            return ie->elseBody ? branch(*ie->elseBody) : slotTail(lit(LitKind::Atom, "ok"));
-        };
-        if (ie->letPattern) {
-            return lowerIfLet(*ie, [&] { return branch(ie->thenBody); }, otherwiseBody);
-        }
-        ExprPtr otherwise = otherwiseBody();
-        for (auto it = ie->elifs.rbegin(); it != ie->elifs.rend(); ++it) {
-            auto condition = lower(it->first);
-            auto taken = branch(it->second);
-            otherwise = matchBool(std::move(condition), std::move(taken), std::move(otherwise));
-        }
-        auto condition = lower(ie->condition);
-        auto taken = branch(ie->thenBody);
-        return matchBool(std::move(condition), std::move(taken), std::move(otherwise));
+        return lowerIf(*ie, branch, [&] { return slotTail(lit(LitKind::Atom, "ok")); });
     }
     if (const auto* me = std::get_if<ast::MatchExpr>(&statement->kind)) {
         return lowerMatch(*me, [&](const ast::ExprPtr& arm) { return lowerSlotTailArm(arm); });
