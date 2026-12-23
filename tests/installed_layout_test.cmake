@@ -46,7 +46,7 @@ endforeach()
 # The help a model reaches for first has to survive an install too. `--skill`
 # is built into the binary; `-s` reads the stdlib sources the install ships.
 # Neither may quietly depend on the source tree the binary was built from.
-foreach(help IN ITEMS "--skill|name: kex" "--skill|make|functions on a type"
+foreach(help IN ITEMS "--skill|name: kex" "--skill|make|functions that take"
                       "-s|List.first|first :> X?" "-s|FS|or `using FS` to use it bare")
     string(REPLACE "|" ";" parts "${help}")
     list(POP_BACK parts expected)
