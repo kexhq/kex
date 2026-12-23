@@ -47,6 +47,15 @@ auto Environment::has(const std::string& name) const -> bool {
     return false;
 }
 
+auto Environment::bindsBefore(const std::string& name, const Environment* outer) const -> bool {
+    for (const auto* scope = this; scope && scope != outer; scope = scope->m_parent.get()) {
+        if (scope->m_bindings.count(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 auto Environment::isMutable(const std::string& name) const -> bool {
     for (const auto* scope = this; scope; scope = scope->m_parent.get()) {
         auto it = scope->m_bindings.find(name);
