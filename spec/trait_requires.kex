@@ -1,0 +1,97 @@
+# A trait that requires others (`trait Monoid, require: Semigroup`, #341):
+# a type implementing it implements them too and defines what each requires,
+# a bound on it may call their functions, and its defaults may call them on
+# `this`. The stdlib's algebra is built so: `Integer` claims only `Group`.
+
+trait Sized do
+  size :> Integer
+end
+
+trait Weighed, require: Sized do
+  weight :> Integer
+
+  # A default calling the required trait's function on `this`.
+  let density -> Integer = weight / size
+end
+
+trait Shipped, require: Weighed do
+  carrier :> String
+
+  let label -> String = "${carrier}: ${weight} kg, ${size} l"
+end
+
+record Crate do
+  litres : Integer
+  kilos : Integer
+end
+
+# Claims only the last trait of the line: Weighed and Sized come with it.
+make Crate, implement: Shipped do
+  let size = @litres
+  let weight = @kilos
+  let carrier = "rail"
+end
+
+record Bag do
+  litres : Integer
+end
+
+# Listing a required trait beside it changes nothing.
+make Bag, implement: Sized, Weighed do
+  let size = @litres
+  let weight = 2
+end
+
+# Bounded by the trait at the end of the line, calling the first's function.
+let totalSize(A is Shipped => items: [A]) -> Integer = items.map { |item| item.size }.sum
+
+# Bounded by the middle one, calling a default of its own.
+let densest(A is Weighed => items: [A]) -> Integer = items.map { |item| item.density }.max.or(0)
+
+# A parameter typed by a trait takes what implements one it requires.
+let describe(item: Sized) -> String = "${item.size} l"
+
+let heavy(item: Weighed) -> Bool = item.weight > 10
+
+# Generic over the stdlib's lines.
+let summed(A is Monoid => xs: [A]) -> A = xs.reduce(A.identity) { |acc, x| acc.combine(x) }
+
+let cancelled(A is Group => x: A) -> A = x.combine(x.inverse)
+
+let pairs(M is Monad => xs: M<Integer>, ys: M<Integer>) -> M<Integer> do
+  xs.into { |x| ys.map { |y| x * 10 + y } }
+end
+
+let both(F is Applicable => xs: F<Integer>, ys: F<Integer>) -> F<Integer> do
+  xs.mapWith(ys) { |x, y| x + y }
+end
+
+let wrapped(M is Monad => xs: M<Integer>) -> M<Integer> = xs.into { |x| M.wrap(x + 1) }
+
+main do
+  let crate = Crate { litres: 40, kilos: 120 }
+  IO.printLine(crate.label)
+  IO.printLine(crate.density)
+  IO.printLine(totalSize([crate, Crate { litres: 2, kilos: 1 }]))
+  IO.printLine(densest([Bag { litres: 1 }]))
+  IO.printLine(describe(crate))
+  IO.printLine(describe(Bag { litres: 3 }))
+  IO.printLine(heavy(crate))
+
+  # Integer and Rational claim Group alone; String and lists Monoid.
+  IO.printLine(summed([1, 2, 3]))
+  IO.printLine(summed(["a", "b"]))
+  IO.printLine(summed([[1], [2, 3]]))
+  IO.printLine(cancelled(7))
+  IO.printLine(5.repeat(3))
+  IO.printLine(Rational.of(1, 2).repeat(4))
+
+  # List, Optional and Result claim Monad alone; Validation Applicable.
+  IO.printLine(pairs([1, 2], [3, 4]))
+  IO.printLine(pairs(Just(1), Just(2)))
+  IO.printLine(both(Just(1), Just(2)))
+  IO.printLine(wrapped([1, 2]))
+  let ok: Result<Integer, String> = Ok(1)
+  IO.printLine(wrapped(ok))
+  IO.printLine(Algebra.sequence([Just(1), Just(2)]))
+end

@@ -208,11 +208,11 @@ make Result<X, E> do
   let recover(@Error(e), f) = f(e)
 end
 
-# Makes +Result+ a +Functor+, +Bindable+, +Monad+ and +Applicable+ over its
+# Makes +Result+ a +Monad+, and so an +Applicable+ and a +Functor+, over its
 # success value, with the error type +E+ fixed. The +map+ and +into+ above
 # are the ones these traits use.
-make Result<_, E>, implement: Functor, Bindable, Monad, Applicable do
-  # Returns +Ok(value)+. This is +Monad+'s +wrap+.
+make Result<_, E>, implement: Monad do
+  # Returns +Ok(value)+. This is +Applicable+'s +wrap+.
   #
   # @param value [Y] the success value
   # @return [Result<Y, E>] +Ok(value)+

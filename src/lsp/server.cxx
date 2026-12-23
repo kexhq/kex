@@ -3029,12 +3029,17 @@ void recordNavigation(
     }
     // A bound's trait (`A is Comparable =>`, #651) reads as a name after
     // `implement:` does: hover and definition answer the trait it resolved.
-    for (const auto& [where, trait] : analyzer.checker().boundTraitSites()) {
-        if (where.file == document.path && !trait.empty()) {
-            document.implementedTraits.insert_or_assign(
-                Document::receiverKey(
-                    static_cast<unsigned int>(where.line), static_cast<unsigned int>(where.column)),
-                trait);
+    // So does one after `require:` (`trait Monoid, require: Semigroup`).
+    for (const auto* sites :
+         {&analyzer.checker().boundTraitSites(), &analyzer.checker().requiredTraitSites()}) {
+        for (const auto& [where, trait] : *sites) {
+            if (where.file == document.path && !trait.empty()) {
+                document.implementedTraits.insert_or_assign(
+                    Document::receiverKey(
+                        static_cast<unsigned int>(where.line),
+                        static_cast<unsigned int>(where.column)),
+                    trait);
+            }
         }
     }
     for (const auto& [name, where] : analyzer.checker().bindingSites()) {

@@ -515,6 +515,9 @@ auto clone(const TraitDef& trait) -> std::unique_ptr<TraitDef> {
     out->location = trait.location;
     out->name = trait.name;
     out->typeParams = trait.typeParams;
+    out->typeParamArities = trait.typeParamArities;
+    out->requiredTraits = trait.requiredTraits;
+    out->requiredTraitLocations = trait.requiredTraitLocations;
     cloneItems(trait.body, out->body);
     return out;
 }

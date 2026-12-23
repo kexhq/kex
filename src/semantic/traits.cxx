@@ -104,7 +104,103 @@ auto sameParameters(const Signature& left, const Signature& right) -> bool {
 }
 
 auto TraitRegistry::define(TraitDef def) -> void {
+    def.ownRequired = def.requiredMethods.size();
+    def.ownDefaults = def.defaultMethods.size();
+    const bool linked = !def.requiredTraits.empty() || m_anyRequired;
+    m_anyRequired = m_anyRequired || !def.requiredTraits.empty();
     m_traits[def.name] = std::move(def);
+    if (linked) {
+        implyRequiredTraits();
+    }
+}
+
+auto TraitRegistry::requiredClosure(const std::string& name) const -> std::vector<std::string> {
+    std::vector<std::string> closure;
+    std::set<std::string> seen{name};
+    std::vector<std::string> pending{name};
+    for (std::size_t next = 0; next < pending.size(); ++next) {
+        const auto* trait = get(pending[next]);
+        if (!trait) {
+            continue;
+        }
+        for (const auto& required : trait->requiredTraits) {
+            if (seen.insert(required).second) {
+                closure.push_back(required);
+                pending.push_back(required);
+            }
+        }
+    }
+    return closure;
+}
+
+auto TraitRegistry::setRequiredTraits(const std::string& name, std::vector<std::string> required)
+    -> void {
+    const auto found = m_traits.find(name);
+    if (found == m_traits.end()) {
+        return;
+    }
+    found->second.requiredTraits = std::move(required);
+    m_anyRequired = m_anyRequired || !found->second.requiredTraits.empty();
+    implyRequiredTraits();
+}
+
+auto TraitRegistry::implyRequiredTraits() -> void {
+    // Each trait has the requirements and defaults of those it builds on
+    // after its own, each name and arity once.
+    for (auto& [name, trait] : m_traits) {
+        trait.requiredMethods.resize(std::min(trait.ownRequired, trait.requiredMethods.size()));
+        trait.defaultMethods.resize(std::min(trait.ownDefaults, trait.defaultMethods.size()));
+    }
+    for (auto& [name, trait] : m_traits) {
+        for (const auto& required : requiredClosure(name)) {
+            const auto found = m_traits.find(required);
+            if (found == m_traits.end()) {
+                continue;
+            }
+            for (const auto& signature : ownRequirements(found->second)) {
+                if (std::none_of(
+                        trait.requiredMethods.begin(), trait.requiredMethods.end(),
+                        [&](const Signature& held) {
+                            return held.name == signature.name &&
+                                   held.params.size() == signature.params.size();
+                        })) {
+                    trait.requiredMethods.push_back(signature);
+                }
+            }
+            const auto& defaults = found->second.defaultMethods;
+            for (std::size_t i = 0; i < found->second.ownDefaults && i < defaults.size(); ++i) {
+                if (std::find(
+                        trait.defaultMethods.begin(), trait.defaultMethods.end(), defaults[i]) ==
+                    trait.defaultMethods.end()) {
+                    trait.defaultMethods.push_back(defaults[i]);
+                }
+            }
+        }
+    }
+    for (auto& [type, traits] : m_implementations) {
+        const std::vector<std::string> claimed(traits.begin(), traits.end());
+        for (const auto& trait : claimed) {
+            for (const auto& required : requiredClosure(trait)) {
+                traits.insert(required);
+            }
+        }
+    }
+    for (auto& [type, traits] : m_conditionalImplementations) {
+        std::vector<std::pair<std::string, std::vector<TypeArgBounds>>> implied;
+        for (const auto& [trait, claims] : traits) {
+            for (const auto& required : requiredClosure(trait)) {
+                implied.emplace_back(required, claims);
+            }
+        }
+        for (auto& [required, claims] : implied) {
+            auto& held = traits[required];
+            for (auto& bounds : claims) {
+                if (std::find(held.begin(), held.end(), bounds) == held.end()) {
+                    held.push_back(std::move(bounds));
+                }
+            }
+        }
+    }
 }
 
 auto TraitRegistry::get(const std::string& name) const -> const TraitDef* {
@@ -132,10 +228,17 @@ auto TraitRegistry::lookup(const std::string& written) const -> const TraitDef* 
 auto TraitRegistry::registerImplementation(
     const std::string& typeName, const std::string& traitName) -> void {
     m_implementations[typeName].insert(traitName);
+    // And every trait it builds on: implementing `Monad` implements `Functor`.
+    for (const auto& required : requiredClosure(traitName)) {
+        m_implementations[typeName].insert(required);
+    }
 }
 
 auto TraitRegistry::registerConditionalImplementation(
     const std::string& typeName, const std::string& traitName, TypeArgBounds bounds) -> void {
+    for (const auto& required : requiredClosure(traitName)) {
+        m_conditionalImplementations[typeName][required].push_back(bounds);
+    }
     m_conditionalImplementations[typeName][traitName].push_back(std::move(bounds));
 }
 
@@ -366,7 +469,7 @@ auto TraitRegistry::implementsInHome(const std::string& type, const std::string&
         if (trait == m_traits.end()) {
             continue;
         }
-        for (const auto& required : trait->second.requiredMethods) {
+        for (const auto& required : ownRequirements(trait->second)) {
             if (required.name == method) {
                 return true;
             }
@@ -397,12 +500,17 @@ auto TraitRegistry::declaringTraits(const std::string& type, const std::string& 
         if (trait == m_traits.end()) {
             continue;
         }
+        // Its own: one a trait it builds on declares is that trait's, which
+        // the type implements too.
         const auto& body = trait->second;
+        const auto own = ownRequirements(body);
+        const auto ownDefaults =
+            body.defaultMethods.begin() +
+            static_cast<std::ptrdiff_t>(std::min(body.ownDefaults, body.defaultMethods.size()));
         if (std::any_of(
-                body.requiredMethods.begin(), body.requiredMethods.end(),
+                own.begin(), own.end(),
                 [&](const auto& required) { return required.name == method; }) ||
-            std::find(body.defaultMethods.begin(), body.defaultMethods.end(), method) !=
-                body.defaultMethods.end()) {
+            std::find(body.defaultMethods.begin(), ownDefaults, method) != ownDefaults) {
             declaring.push_back(traitName);
         }
     }
@@ -420,7 +528,7 @@ auto TraitRegistry::requiredMethod(const TypePtr& type, const std::string& metho
         if (trait == m_traits.end()) {
             continue;
         }
-        for (const auto& required : trait->second.requiredMethods) {
+        for (const auto& required : ownRequirements(trait->second)) {
             if (required.name == method) {
                 return {&trait->second, &required};
             }
@@ -438,7 +546,7 @@ auto TraitRegistry::requiredOverloads(const TypePtr& type, const std::string& me
     }
     for (const auto& traitName : implemented->second) {
         if (auto trait = m_traits.find(traitName); trait != m_traits.end()) {
-            for (const auto& required : trait->second.requiredMethods) {
+            for (const auto& required : ownRequirements(trait->second)) {
                 if (required.name == method) {
                     overloads.push_back(&required);
                 }
