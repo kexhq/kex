@@ -189,7 +189,7 @@ let shot = (unitX * 2.0 + Vector2D { x: 0.0, y: 5.0 }).to(String).or("")
 
 ### Pattern Matching As Control Flow
 
-Kex supports multi-clause functions, `match` expressions, destructuring, and `@pattern` to match on the receiver itself (separate from the `@field` shorthand shown above).
+Kex supports multi-clause functions, `match` expressions, destructuring, and `@pattern` to match on the receiver itself (separate from the `@field` shorthand shown above). In a `make` block, a pattern without `@` matches an argument.
 
 ```rb
 let fizzBuzz(n: Int) -> String do

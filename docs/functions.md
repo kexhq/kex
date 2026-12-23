@@ -20,8 +20,11 @@ let factorial(n: Int) = n * factorial(n - 1)
 
 Two forms:
 
-- `:>` — implicit `This` as first param (used inside `make` blocks)
-- `:` — full explicit signature (used at top level)
+- `:` — the full signature
+- `:>` — the same with the receiver, `This`, left out (used inside `make` blocks)
+
+Either way, a `make` function's clauses do not write the receiver, unless
+they match it with `@`. See [`@` — Match on This](pattern-matching.md#--match-on-this).
 
 ```kex
 # Inside make Integer:
