@@ -111,13 +111,20 @@ Each `-e` is entered in order, as its own lines, so a block may span several
 lines. The status is 1 when a line fails to check or raises, and the lines
 after it do not run. It takes Kex code only: a `/` command (`/complete`,
 `/help`, `/exit`, ...) belongs to the interactive REPL, and under `-e` it is an
-error. It takes no file; add `-R` for the tree-walk interpreter, the quicker
-start (see above):
+error. It takes no file.
+
+It runs on the tree-walk interpreter, the quick start (see above), when that
+supports everything the code reaches, as `--features -R` would report: a
+one-line `-e` then starts in about 20 ms, with no VM to boot and no Erlang
+compiler to load. Code it does not support, such as a `BEAM.` call, runs on
+BEAM as a file does. `-r` runs it on BEAM regardless, for a long computation
+the interpreter would be slow at, and `-R` on the interpreter:
 
 ```
 kex -e 'IO.printLine("Hello, world")'
 kex -e 'let n = 6 * 7' -e 'IO.printLine(n)'
-kex -Re 'IO.printLine("-".repeat(40))'   # the interpreter: the quick start
+kex -e 'IO.printLine(BEAM.lists.reverse([1, 2, 3]))'   # needs BEAM: runs there
+kex -re 'IO.printLine((1..10_000_000).sum)'           # BEAM, for the speed
 ```
 
 `-U`/`--using <Module>` enters `using Module` before anything else, so the

@@ -204,7 +204,8 @@ auto traitDefsEqual(const TraitDef& a, const TraitDef& b) -> bool {
             return false;
         }
     }
-    return a.defaultMethods == b.defaultMethods && a.defaultBodies == b.defaultBodies;
+    return a.defaultMethods == b.defaultMethods && a.defaultBodies == b.defaultBodies &&
+           a.requiredTraits == b.requiredTraits;
 }
 
 auto adtsEqual(const ImportedADT& a, const ImportedADT& b) -> bool {
@@ -504,6 +505,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     trait.requiredMethods = {method};
     trait.defaultMethods = {"equals"};
     trait.defaultBodies = {"equals"};
+    trait.requiredTraits = {"Equatable"};
     ifaces.traits.push_back(trait);
 
     return ifaces;

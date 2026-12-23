@@ -2202,7 +2202,7 @@ int main() {
         const std::string kex = std::string(KEX_BINARY_PATH) + " --no-colors";
 
         it("runs its code in order and exits, on both backends", [kex]() {
-            for (const std::string backend : {"", " -R"}) {
+            for (const std::string backend : {"", " -r", " -R"}) {
                 auto out = runCommand(
                     "echo 'IO.printLine(\"typed\")' | " + kex + backend +
                     " -e 'IO.printLine(\"hi\")' -e '1 + 1'"
@@ -2213,7 +2213,7 @@ int main() {
         });
 
         it("exits with status 1 when a line fails to check or raises", [kex]() {
-            for (const std::string backend : {"", " -R"}) {
+            for (const std::string backend : {"", " -r", " -R"}) {
                 for (const std::string failing :
                      {"let y = undefinedThing", "IO.printLine([1].at(5).try)"}) {
                     auto out = runCommand(
@@ -2227,6 +2227,30 @@ int main() {
             }
         });
 
+        // With no backend flag, -e runs on the walker when it supports all the
+        // code reaches, so no VM starts; code that needs BEAM (interop) runs
+        // there. An `erl` that does not exist tells which one ran.
+        it("runs on the walker unless the code needs BEAM", [kex]() {
+            const std::string noErl = "KEX_ERL=/nonexistent/erl ";
+            auto walker = runCommand(
+                noErl + kex + " -e 'IO.printLine([3, 1, 2].sort)' 2>&1; echo \"status=$?\"");
+            assertEqual(walker, std::string("[1, 2, 3]\nstatus=0\n"));
+            auto forced =
+                runCommand(noErl + kex + " -r -e 'IO.printLine(1)' 2>&1; echo \"status=$?\"");
+            assertTrue(
+                forced.find("status=0") == std::string::npos,
+                "-r -e ran without erl, so not on BEAM: " + forced);
+            auto interop = runCommand(
+                noErl + kex + " -e 'IO.printLine(BEAM.lists.reverse([1, 2]))' 2>&1;" +
+                " echo \"status=$?\"");
+            assertTrue(
+                interop.find("status=0") == std::string::npos,
+                "BEAM interop ran without erl, so not on BEAM: " + interop);
+            auto beam = runCommand(
+                kex + " -e 'IO.printLine(BEAM.lists.reverse([1, 2]))' 2>&1; echo \"status=$?\"");
+            assertEqual(beam, std::string("[2, 1]\nstatus=0\n"));
+        });
+
         it("refuses a file", [kex]() {
             auto out = runCommand(kex + " -e '1' some.kex 2>&1; echo \"status=$?\"");
             assertTrue(
@@ -2236,7 +2260,7 @@ int main() {
         });
 
         it("refuses a / command, which is the interactive REPL's", [kex]() {
-            for (const std::string backend : {"", " -R"}) {
+            for (const std::string backend : {"", " -r", " -R"}) {
                 for (const std::string command : {"/complete IO.pr", "/help", "/exit"}) {
                     auto out = runCommand(
                         kex + backend + " -e '" + command + "' -e 'IO.printLine(\"later\")'" +

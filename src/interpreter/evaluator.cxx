@@ -1560,12 +1560,32 @@ auto Evaluator::traitIdentityOf(
     return known(resolved) ? resolved : std::string{};
 }
 
+auto Evaluator::traitWithRequired(const std::string& trait) const -> std::vector<std::string> {
+    std::vector<std::string> traits{trait};
+    for (std::size_t next = 0; next < traits.size(); ++next) {
+        const auto found = m_traitRequires.find(traits[next]);
+        if (found == m_traitRequires.end()) {
+            continue;
+        }
+        const auto& [scope, written] = found->second;
+        for (const auto& name : written) {
+            const auto identity = traitIdentityOf(name, scope, true);
+            if (!identity.empty() &&
+                std::find(traits.begin(), traits.end(), identity) == traits.end()) {
+                traits.push_back(identity);
+            }
+        }
+    }
+    return traits;
+}
+
 auto Evaluator::execTraitDef(const ast::TraitDef& def, const std::string& moduleScope) -> void {
     // Known by its identity: `Geo.Shape` inside `module Geo`, so a `Shape`
     // another module declares is a different trait.
     const auto identity = kex::traitIdentity(moduleScope, def.name);
     auto& required = m_traitMethods[identity];
     required.clear();
+    m_traitRequires[identity] = {moduleScope, def.requiredTraits};
     for (const auto& item : def.body) {
         if (auto* annotation = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&item);
             annotation && *annotation) {
@@ -2347,11 +2367,20 @@ auto Evaluator::execFunctionDef(
                             continue;
                         }
                         std::string written = kex::join(type->parts, ".");
-                        auto trait = m_traitMethods.find(traitIdentityOf(written, m_currentModule));
-                        if (trait == m_traitMethods.end()) {
+                        const auto identity = traitIdentityOf(written, m_currentModule);
+                        if (!m_traitMethods.contains(identity)) {
                             continue;
                         }
-                        for (const auto& method : trait->second) {
+                        // Its requirements and those of every trait it builds on.
+                        std::vector<std::string> methods;
+                        for (const auto& held : traitWithRequired(identity)) {
+                            if (const auto found = m_traitMethods.find(held);
+                                found != m_traitMethods.end()) {
+                                methods.insert(
+                                    methods.end(), found->second.begin(), found->second.end());
+                            }
+                        }
+                        for (const auto& method : methods) {
                             auto methodArgs = std::vector<ValuePtr>{args[i + argOffset]};
                             auto resolved =
                                 resolveMethodName(args[i + argOffset], method, &methodArgs);
@@ -2913,12 +2942,21 @@ auto Evaluator::execMakeDefFor(
         return;
     }
     // Unchecked (`--no-check`): no checker answers, so the block's own
-    // methods alone decide.
+    // methods alone decide. Each trait claimed, and each one they build on.
+    std::vector<std::string> claimedTraits;
     for (const auto& written : def.implements) {
         const auto traitName = traitIdentityOf(written, enclosingModule, true);
         if (traitName.empty()) {
             continue;
         }
+        for (const auto& trait : traitWithRequired(traitName)) {
+            if (std::find(claimedTraits.begin(), claimedTraits.end(), trait) ==
+                claimedTraits.end()) {
+                claimedTraits.push_back(trait);
+            }
+        }
+    }
+    for (const auto& traitName : claimedTraits) {
         std::string prefix = traitName + std::string(kex::mangle::kSeparator);
         std::vector<const ast::FunctionDef*> inheritedMethods;
         for (const auto& [key, fns] : m_functionDefs) {

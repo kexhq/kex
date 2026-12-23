@@ -1,0 +1,24 @@
+# kex: check-only
+# `~(op)` is `(T, T) -> T`, its `T` decided by the function it is passed as.
+# Once it is, the operator is checked on it as `a + b` would be: summing Bools
+# with `~(+)` was accepted, and both backends failed when it ran.
+IO.printLine([false, true].reduce(false, ~(+)))
+IO.printLine(["a", "b"].reduce("", ~(-)))
+IO.printLine([true, false].filter(~(<)(_, true)))
+
+# What the operator is defined for stays accepted, a type's own included.
+IO.printLine([1, 2, 3].reduce(0, ~(+)))
+IO.printLine(["a", "b"].reduce("", ~(+)))
+IO.printLine([[1], [2]].reduce([], ~(+)))
+IO.printLine([1.5, 2.5].reduce(1.0, ~(*)))
+IO.printLine([3, 1, 2].filter(~(<=)(_, 2)))
+IO.printLine([Vec { x: 1 }, Vec { x: 2 }].reduce(Vec { x: 0 }, ~(+)))
+
+record Vec do
+  x : Integer
+end
+
+make Vec, implement: Showable do
+  let +(other: This) = New { x: @x + other.x }
+  let showValue() = "vec ${@x}"
+end

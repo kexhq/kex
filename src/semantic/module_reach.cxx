@@ -35,24 +35,6 @@ auto modulePathOf(const ast::Expr& receiver) -> std::string {
     return {};
 }
 
-// `BEAM.lists` of `BEAM.lists.reverse(xs)`: an interop path, whose segments
-// are the backend's own names, lowercase or not. "" for anything else.
-auto foreignPathOf(const ast::Expr& receiver) -> std::string {
-    if (const auto* upper = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
-        return upper->name == names::kForeignRoot ? upper->name : std::string{};
-    }
-    if (const auto* call = std::get_if<ast::MethodCall>(&receiver.kind)) {
-        if (call->args.empty() && call->namedArgs.empty() && !call->block && call->receiver &&
-            !call->parenthesized) {
-            auto parent = foreignPathOf(*call->receiver);
-            if (!parent.empty()) {
-                return parent + "." + call->method;
-            }
-        }
-    }
-    return {};
-}
-
 // The intrinsic a call names, as ModuleFunctionInfo::intrinsics writes it:
 // `NetTLS.connect/3` for `Kex.Intrinsic.NetTLS.connect(a, b, c)`,
 // `BEAM.lists.reverse/1` for an interop call; "" for any other call.
@@ -71,7 +53,7 @@ auto intrinsicCalled(const ast::MethodCall& call) -> std::string {
         const auto category = path.substr(path.rfind('.') + 1);
         return category + "." + call.method + "/" + arity;
     }
-    if (const auto foreign = foreignPathOf(*call.receiver);
+    if (const auto foreign = ast::writtenForeignPath(*call.receiver);
         foreign.starts_with(names::kForeignRoot + ".")) {
         return foreign + "." + call.method + "/" + arity;
     }
@@ -303,6 +285,11 @@ auto Analyzer::collectModuleInfos(const ast::Program& program) -> void {
     for (const auto& [call, path] : calls) {
         ModuleInfo info;
         info.name = path;
+        if (m_checker.foreignModuleInfoCalls().contains(call)) {
+            info.reached.push_back(path);
+            m_moduleInfos.emplace(call, std::move(info));
+            continue;
+        }
         if (const auto found = local.find(path); found != local.end()) {
             for (const auto* def : found->second) {
                 const auto reached = reachedIntrinsicsOf(*def);

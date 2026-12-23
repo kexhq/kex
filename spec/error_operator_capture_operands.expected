@@ -1,0 +1,12 @@
+spec/error_operator_capture_operands.kex:5:42: [KEXET-0497]: Error, operator '+' requires numbers, got Bool and Bool
+  |
+5 | IO.printLine([false, true].reduce(false, ~(+)))
+  |                                          ^^^^
+spec/error_operator_capture_operands.kex:6:36: [KEXET-0465]: Error, cannot use arithmetic operator on String
+  |
+6 | IO.printLine(["a", "b"].reduce("", ~(-)))
+  |                                    ^^^^
+spec/error_operator_capture_operands.kex:7:35: [KEXET-0466]: Error, cannot compare Bool values with '<', '>', '<=', '>='
+  |
+7 | IO.printLine([true, false].filter(~(<)(_, true)))
+  |                                   ^^^^^^^^^^^^^
