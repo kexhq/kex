@@ -141,5 +141,5 @@ KEX_DIAGNOSTIC(TypeNameCallNoReceiver, "KEXET-0575", "`{call}` calls `{name}` on
 KEX_DIAGNOSTIC(ReservedPreludeConstructor, "KEXET-0580", "`{name}` is a constructor of the prelude's `{type}`, which `T?`, `or!` and `.try` build and match, so `{owner}` cannot declare one: rename it")
 KEX_DIAGNOSTIC(RequiredTraitKinds, "KEXET-0596", "`{trait}` cannot require `{required}`: a required trait takes the same parameters as the trait requiring it, of the same kinds, and `{required}` takes {requiredParams} where `{trait}` takes {traitParams}")
 KEX_DIAGNOSTIC(RequiredTraitCycle, "KEXET-0597", "`{trait}` requires itself through `{required}`: a trait cannot build on itself")
-KEX_DIAGNOSTIC(UnorderedElements, "KEXET-0599", "`{name}` cannot order {receiver}: {left} and {right} have no order between them, as `<` has none")
 KEX_DIAGNOSTIC(ModuleInfoIsReserved, "KEXET-0598", "`module_info` is a function every BEAM module already has, with no parameter or one, so a program cannot declare it: rename it")
+KEX_DIAGNOSTIC(UnorderedElements, "KEXET-0600", "`{name}` cannot order {receiver}: `compare` defines no order between {left} and {right}")
