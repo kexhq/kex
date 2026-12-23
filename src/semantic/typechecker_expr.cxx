@@ -1632,6 +1632,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, ast::BinaryOp>) {
                 auto leftType = node.left ? inferExpr(*node.left) : Type::unknown();
                 auto rightType = node.right ? inferExpr(*node.right) : Type::unknown();
+                // A plain number compares with a `Numeric` type's value as one of
+                // that type, on either side (kexhq/kex#1412).
+                if (comparesValues(node.op)) {
+                    if (auto lifted = liftedOperator(expr, node.op, leftType, rightType)) {
+                        return lifted;
+                    }
+                }
                 if (node.op == TokenType::EqEq || node.op == TokenType::NotEq) {
                     checkNeverEqual(resolve(leftType), resolve(rightType), expr.location);
                 }
@@ -12905,21 +12912,52 @@ namespace kex::semantic {
 // aside, `__liftRight.fromNumber(__liftLeft) op __liftRight`. Its type, or
 // null when the operands are no such pair or the expression does not check.
 // A general rule: no type is named here (kexhq/kex#894).
+//
+// In a comparison the number may be on the right too (`half < 1` is
+// `half < half.fromNumber(1)`): no type declares `<` for a number beside its
+// `compare`, as it declares `+` (kexhq/kex#1412). An `==` it does declare for
+// one is its own.
+auto TypeChecker::comparesValues(TokenType op) -> bool {
+    return op == TokenType::EqEq || op == TokenType::NotEq || op == TokenType::LessThan ||
+           op == TokenType::GreaterThan || op == TokenType::LessEq || op == TokenType::GreaterEq;
+}
+
 auto TypeChecker::liftedOperator(
     const ast::Expr& expr, TokenType op, const TypePtr& leftType, const TypePtr& rightType)
     -> TypePtr {
-    if (op != TokenType::Plus && op != TokenType::Minus && op != TokenType::Star &&
+    const bool compares = comparesValues(op);
+    if (!compares && op != TokenType::Plus && op != TokenType::Minus && op != TokenType::Star &&
         op != TokenType::Slash && op != TokenType::Caret) {
         return nullptr;
     }
     const auto left = resolve(leftType);
     const auto right = resolve(rightType);
-    if (!knownWhenChecked(left) || !knownWhenChecked(right) ||
-        std::holds_alternative<ConstrainedType>(right->kind) ||
-        !m_traits.satisfies(left, kex::names::kNumberTrait) ||
-        m_traits.satisfies(right, kex::names::kNumberTrait) ||
-        !m_traits.satisfies(right, kex::names::kNumericTrait)) {
+    if (!knownWhenChecked(left) || !knownWhenChecked(right)) {
         return nullptr;
+    }
+    const auto lifts = [&](const TypePtr& number, const TypePtr& into) {
+        return !std::holds_alternative<ConstrainedType>(into->kind) &&
+               m_traits.satisfies(number, kex::names::kNumberTrait) &&
+               !m_traits.satisfies(into, kex::names::kNumberTrait) &&
+               m_traits.satisfies(into, kex::names::kNumericTrait);
+    };
+    const bool liftsRight = compares && lifts(right, left);
+    if (!liftsRight && !lifts(left, right)) {
+        return nullptr;
+    }
+    if (compares) {
+        const std::string written(tokenTypeName(op));
+        for (const auto& name : {written, std::string{op == TokenType::NotEq ? "==" : ""}}) {
+            if (name.empty()) {
+                continue;
+            }
+            const auto declared = operatorOverloadsFor(left, name, importedCandidates(name, left));
+            if (std::any_of(declared.begin(), declared.end(), [&](const auto& overload) {
+                    return argMatchesParam(right, overload.signature.params[1]);
+                })) {
+                return nullptr;
+            }
+        }
     }
     constexpr const char* kLeft = "__liftLeft";
     constexpr const char* kRight = "__liftRight";
@@ -12930,16 +12968,17 @@ auto TypeChecker::liftedOperator(
         return identifier;
     };
     ast::MethodCall lift;
-    lift.receiver = name(kRight);
-    lift.method = "fromNumber";
-    lift.args.push_back(name(kLeft));
+    lift.receiver = name(liftsRight ? kLeft : kRight);
+    lift.method = kex::names::kFromNumberFunction;
+    lift.args.push_back(name(liftsRight ? kRight : kLeft));
     lift.parenthesized = true;
     auto lifted = std::make_unique<ast::Expr>();
     lifted->location = expr.location;
     lifted->kind = std::move(lift);
     auto applied = std::make_unique<ast::Expr>();
     applied->location = expr.location;
-    applied->kind = ast::BinaryOp{std::move(lifted), op, name(kRight)};
+    applied->kind = liftsRight ? ast::BinaryOp{name(kLeft), op, std::move(lifted)}
+                               : ast::BinaryOp{std::move(lifted), op, name(kRight)};
     // Checked aside: what it would report is not the program's to hear, and
     // an expression that does not check is simply no lift.
     std::vector<Diagnostic> aside;
@@ -12958,9 +12997,8 @@ auto TypeChecker::liftedOperator(
     const bool clean = std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
         return diagnostic.level == Diagnostic::Level::Error;
     });
-    const auto* decided = applied.get();
     // Kept either way: the checker's tables may point into it.
-    m_liftedOperatorNodes.push_back(std::move(applied));
+    const auto* decided = &m_liftedOperatorNodes.emplace_back(std::move(applied));
     if (!clean) {
         return nullptr;
     }
@@ -13324,7 +13362,7 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
     // What a lifted operator stands for (`z.fromNumber(2) - z`) is decided as
     // any operator is: the backends run it in the written one's place.
     for (const auto& [_, lifted] : m_liftedOperators) {
-        visit(visit, *lifted);
+        visit(visit, **lifted);
     }
 }
 

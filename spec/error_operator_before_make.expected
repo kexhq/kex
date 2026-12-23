@@ -24,6 +24,8 @@ spec/error_operator_before_make.kex:12:25: [KEXET-0491]: Error, `+` expects argu
 
 + : Measure<A> -> Measure<A> -> Measure<A>
 
++ : Rational.Rational -> Float -> Float
+
 + : Rational.Rational -> Integer -> Rational.Rational
 
 + : Rational.Rational -> Rational.Rational -> Rational.Rational

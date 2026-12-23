@@ -129,6 +129,35 @@ make Rational, implement: Showable do
   let inspectValue(_: Bool) -> String = "(${@numerator}/${@denominator})"
 end
 
+make Rational, implement: Numeric do
+  # Returns +n+ as a fraction, exactly: a +Float+ is a fraction of two integers
+  # already, whose denominator is a power of two. A plain number is lifted with
+  # it where it is compared with a fraction, so nothing is rounded there.
+  #
+  # @param n [Number] the number to lift
+  # @return [Rational] the same number, in lowest terms
+  #
+  # @example
+  #   Rational.of(1, 2) < 1             # => true
+  #   Rational.of(1, 2) == 0.5          # => true
+  #   [1, Rational.of(1, 2), 0.25].sort   # => [0.25, (1/2), 1]
+  let fromNumber(n: Number) -> Rational do
+    return match n do
+      whole: Integer => Rational.from(whole)
+      part: Float => scaled(part, 1)
+      _ => Rational.ZERO
+    end
+  end
+end
+
+private do
+  # +part / scale+ as a fraction: doubled, both of them, until +part+ is whole.
+  let scaled(part: Float, scale: Integer) -> Rational do
+    let whole = part.toInteger
+    return whole * 1.0 == part then Rational.of(whole, scale) else scaled(part * 2.0, scale * 2)
+  end
+end
+
 make Rational, implement: Comparable do
   # Compares two fractions by value.
   #
@@ -177,7 +206,7 @@ make Rational do
   #
   # @example
   #   Rational.of(1, 4).to(Float)   # => Just(0.25)
-  let to(Float) -> Float? = Just(@numerator / (@denominator * 1.0))
+  let to(Float) -> Float? = Just(this.approximate)
 
   # Converts to an +Integer+ when the fraction is a whole number.
   #
@@ -402,6 +431,9 @@ make Rational do
   let divmod(other: Integer) -> (Integer, Rational) = (this.div(other), this.modulo(other))
 
   private do
+    # The nearest +Float+.
+    let approximate -> Float = @numerator / (@denominator * 1.0)
+
     # This fraction as a multiple of +10 ^ -digits+, the multiplier chosen by
     # +rounding+ from the fraction measured in those units.
     let atDigits(digits: Integer, rounding: Rational -> Integer) -> Rational do
@@ -514,6 +546,42 @@ make Rational do
   #   (Rational.of(3, 2) / 3).showValue   # => "1/2"
   let /(other: Integer) -> Rational = Rational.of(@numerator, @denominator * other)
 
+  # Adds a +Float+. The result is a +Float+, as an +Integer+'s is.
+  #
+  # @param other [Float] the number to add
+  # @return [Float] the approximate sum
+  #
+  # @example
+  #   Rational.of(1, 2) + 0.5   # => 1.0
+  let +(other: Float) -> Float = this.approximate + other
+
+  # Subtracts a +Float+. The result is a +Float+, as an +Integer+'s is.
+  #
+  # @param other [Float] the number to subtract
+  # @return [Float] the approximate difference
+  #
+  # @example
+  #   Rational.of(1, 2) - 0.5   # => 0.0
+  let -(other: Float) -> Float = this.approximate - other
+
+  # Multiplies by a +Float+. The result is a +Float+, as an +Integer+'s is.
+  #
+  # @param other [Float] the number to multiply by
+  # @return [Float] the approximate product
+  #
+  # @example
+  #   Rational.of(1, 2) * 0.5   # => 0.25
+  let *(other: Float) -> Float = this.approximate * other
+
+  # Divides by a +Float+. The result is a +Float+, as an +Integer+'s is.
+  #
+  # @param other [Float] the number to divide by
+  # @return [Float] the approximate quotient
+  #
+  # @example
+  #   Rational.of(1, 2) / 0.5   # => 1.0
+  let /(other: Float) -> Float = this.approximate / other
+
   # Raises the fraction to an integer power, exactly. A negative power is the
   # power of the reciprocal, so zero to a negative power raises a
   # division-by-zero error.
@@ -573,4 +641,25 @@ make Integer do
   # @example
   #   5.to(Rational)   # => Just(Rational.from(5))
   let to(Rational) -> Rational? = Just(Rational.from(this))
+end
+
+# A +Float+ on the left of +-+ or +/+. The two others commute.
+make Float do
+  # Subtracts a fraction. The result is a +Float+.
+  #
+  # @param other [Rational] the fraction to subtract
+  # @return [Float] the approximate difference
+  #
+  # @example
+  #   0.75 - Rational.of(1, 2)   # => 0.25
+  let -(other: Rational) -> Float = this - other.approximate
+
+  # Divides by a fraction. The result is a +Float+.
+  #
+  # @param other [Rational] the divisor
+  # @return [Float] the approximate quotient
+  #
+  # @example
+  #   0.75 / Rational.of(1, 2)   # => 1.5
+  let /(other: Rational) -> Float = this / other.approximate
 end

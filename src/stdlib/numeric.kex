@@ -8,13 +8,19 @@
 #   2 - Complex.I                        # => Complex.fromNumber(2) - Complex.I
 #   Math.E ^ (Complex.I * Math.PI) + 1   # => about 0+0i
 #
+# A comparison lifts a plain number on either side, and so do +sort+, +min+ and
+# +max+ for a list that holds both:
+#
+#   Rational.of(1, 2) < 1                # => true
+#   [1, Rational.of(1, 2), 0.25].sort    # => [0.25, (1/2), 1]
+#
 # +Number+ (+Integer+ and +Float+) is +Numeric+ too, with the operators built
 # in: two plain numbers are never lifted.
 
 # Number-like types that contain the plain numbers, with arithmetic among
 # their own values.
 #
-# +Complex+ implements it. A plain number meeting one in +-+, +/+ or +^+ (or
+# +Complex+ and +Rational+ implement it. A plain number meeting one in +-+, +/+ or +^+ (or
 # in a +++ or +*+ the type declares only for its own values) is lifted with
 # +fromNumber+. A +++ or +*+ the type declares for a +Number+ applies with the
 # operands swapped, since both commute.

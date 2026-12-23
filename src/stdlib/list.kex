@@ -663,12 +663,7 @@ make [X], implement: Enumerable<X>, Monad do
   let sortBy(f) do
     # Each item's key once, not twice a comparison.
     let keyed = this.map { |x| (f(x), x) }
-    let sorted = keyed.sort do |a, b|
-      let ((x, _), (y, _)) = (a, b)
-      x < y then Less else (y < x then Greater else Equal)
-    end
-
-    sorted.map { |(_, x)| x }
+    Kex.Intrinsic.List.sortKeyed(keyed).map { |(_, x)| x }
   end
 
   # Groups the elements by the key +f+ gives each one. Each group keeps its

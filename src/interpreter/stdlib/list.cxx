@@ -742,6 +742,26 @@ auto Evaluator::registerListBuiltins() -> void {
                 return r;
             }
         }
+        // A plain number beside a value of a `Numeric` type is compared as one
+        // of that type, as `<` between them is (kexhq/kex#1412).
+        const auto isNumber = [](const ValuePtr& v) {
+            return std::holds_alternative<FloatValue>(v->data) || asInteger(v).has_value();
+        };
+        const auto liftedInto = [&](const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
+            const auto* record = std::get_if<RecordValue>(&like->data);
+            if (!record || !isNumber(number)) {
+                return nullptr;
+            }
+            const std::vector<ValuePtr> args{like, number};
+            const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
+            return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
+        };
+        if (const auto left = liftedInto(a, b)) {
+            return (*recurse)(left, b);
+        }
+        if (const auto right = liftedInto(b, a)) {
+            return (*recurse)(a, right);
+        }
         if (auto* rec = std::get_if<RecordValue>(&a->data)) {
             auto r = dispatchCompare(rec->typeName);
             if (!r.empty()) {
@@ -782,6 +802,18 @@ auto Evaluator::registerListBuiltins() -> void {
                 return compareVia(a, b) == "Less";
             });
         return Value::list(std::move(elems));
+    });
+
+    // `sortBy`'s (key, element) pairs by their keys alone, in `sort`'s order.
+    reg("sortKeyed", [getElements, compareVia](std::vector<ValuePtr> args) -> ValuePtr {
+        auto pairs = args.empty() ? std::vector<ValuePtr>{} : getElements(args[0]);
+        const auto keyOf = [](const ValuePtr& pair) {
+            return std::get<TupleValue>(pair->data).elements.at(0);
+        };
+        std::stable_sort(pairs.begin(), pairs.end(), [&](const ValuePtr& a, const ValuePtr& b) {
+            return compareVia(keyOf(a), keyOf(b)) == names::kOrderingLess;
+        });
+        return Value::list(std::move(pairs));
     });
 
     reg("min", [getElements, compareVia](std::vector<ValuePtr> args) -> ValuePtr {

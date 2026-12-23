@@ -10,6 +10,7 @@
 #include "type_test.hxx"
 #include "types.hxx"
 #include <algorithm>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
@@ -1741,14 +1742,17 @@ private:
     // A plain number meeting a `Numeric` type (`2 - z`), decided as the expression
     // it stands for: `__liftRight.fromNumber(__liftLeft) - __liftRight`, the
     // operands bound by those names (kexhq/kex#894). The checker's own nodes.
-    std::unordered_map<const ast::Expr*, const ast::Expr*> m_liftedOperators;
-    std::vector<std::unique_ptr<ast::Expr>> m_liftedOperatorNodes;
+    std::unordered_map<const ast::Expr*, const ast::ExprPtr*> m_liftedOperators;
+    // A deque: its elements stay where they are as others are added.
+    std::deque<ast::ExprPtr> m_liftedOperatorNodes;
+    static auto comparesValues(TokenType op) -> bool;
     auto liftedOperator(
         const ast::Expr& expr, TokenType op, const TypePtr& leftType, const TypePtr& rightType)
         -> TypePtr;
 
 public:
-    auto liftedOperators() const -> const std::unordered_map<const ast::Expr*, const ast::Expr*>& {
+    auto liftedOperators() const
+        -> const std::unordered_map<const ast::Expr*, const ast::ExprPtr*>& {
         return m_liftedOperators;
     }
 
