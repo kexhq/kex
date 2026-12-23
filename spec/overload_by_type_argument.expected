@@ -1,0 +1,12 @@
+3
+A+B
+["int?", "str?"]
+["int result", "str result"]
+["int map", "str map"]
+["int first", "str first"]
+["int fun", "str fun"]
+[3, 3]
+[3, 3]
+[2, 101]
+ints 1 strs 2
+["ints 3", "strs 1"]

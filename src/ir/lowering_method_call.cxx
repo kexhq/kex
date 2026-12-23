@@ -548,6 +548,13 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
             }
             const int callArity = static_cast<int>(args.size());
             ex->node = Call{"", n.method, callArity, std::move(args), false};
+        } else if (auto overload = selectedOverloadSymbol(n); !overload.empty()) {
+            // `["ab"].total` is `total(["ab"])`: among overloads no value
+            // can tell apart, the one the checker selected (kexhq/kex#1409).
+            if (callNeedsContext(n.method, static_cast<int>(args.size()))) {
+                args.push_back(currentContext());
+            }
+            ex->node = Call{"", overload, static_cast<int>(args.size()), std::move(args), false};
         } else {
             ex->node = localCall(n.method, std::move(args));
         }
@@ -909,6 +916,16 @@ auto Lowering::lowerModuleFunctionCall(
             auto indirect = std::make_unique<Expr>();
             indirect->node = CallIndirect{std::move(thunk), std::move(args), false};
             return wrapLets(binds, std::move(indirect));
+        }
+        // An overload no value can tell from its siblings: the one the checker
+        // selected (kexhq/kex#1409).
+        if (auto overload = selectedOverloadSymbol(n); !overload.empty()) {
+            if (callNeedsContext(it->second, static_cast<int>(args.size()))) {
+                args.push_back(currentContext());
+            }
+            auto call = std::make_unique<Expr>();
+            call->node = Call{"", overload, static_cast<int>(args.size()), std::move(args), false};
+            return wrapLets(binds, std::move(call));
         }
         return wrapLets(binds, localCallExpr(it->second, std::move(args)));
     }

@@ -165,6 +165,28 @@ struct Lowering {
     // Prefix calls and receiver dispatch have distinct symbols even when
     // their source name and arity coincide.
     std::unordered_map<std::string, std::string> freeFunctionSymbols;
+    // Overloads no value can choose between (`conv(x: [Integer])` beside
+    // `conv(x: [String])`, ast::inseparableOverloads) are each emitted as a
+    // function of their own besides the whole function, and a call the
+    // checker bound to one goes straight to it (kexhq/kex#1409). Each typed
+    // clause of such an overload maps to that function's symbol.
+    std::unordered_map<const ast::FunctionClause*, std::string> overloadSymbols;
+    struct InseparableOverloads {
+        std::string symbol;
+        std::vector<std::vector<const ast::FunctionClause*>> overloads;
+    };
+    std::unordered_map<const ast::FunctionDef*, InseparableOverloads> inseparableFunctions;
+    // While one overload's own function is lowered, the clauses it takes.
+    const std::vector<const ast::FunctionClause*>* clauseFilter = nullptr;
+    auto noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
+        -> void;
+    // The functions of `function`'s overloads, one each; none when its
+    // overloads can be told apart by their values.
+    auto lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef>;
+    // The function of the overload the checker selected for `call`, or "".
+    auto selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string;
+    auto selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string;
+    auto overloadSymbolOf(const semantic::Signature* selected) const -> std::string;
 
     auto prefixSymbol(const std::string& name) const -> std::string;
 
