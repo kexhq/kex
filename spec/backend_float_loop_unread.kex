@@ -1,0 +1,29 @@
+# A Float computed on every turn of a loop and read by nothing: the checked
+# copy of the loop ended in a list of one value, on which erlc crashed. Found
+# by the differential fuzzer.
+
+let ignore(value: Float) -> Integer = 5
+let ignoreBoth(a: Float, b: Float = 36.841) -> Integer = 7
+
+let literals(items: [Integer]) -> Integer do
+  return items.reduce(2) { |_, _| ignore(62.792 / 83.369) }
+end
+
+let given(items: [Integer], x: Float) -> Integer do
+  return items.reduce(2) { |_, _| ignoreBoth(x / 83.369, b: x + 55.56) }
+end
+
+let inOrder(items: [Integer], x: Float) -> Integer do
+  return items.reduce(0) do |total, item|
+    let unread = x * 2.0
+    let known = item.pow(2)
+    let alsoUnread = x - 1.5
+    total + known
+  end
+end
+
+main do
+  IO.printLine(literals([1, 2]))
+  IO.printLine(given([1, 2], 1.5))
+  IO.printLine(inOrder([1, 2, 3], 1.5))
+end
