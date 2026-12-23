@@ -1,0 +1,13 @@
+# kex: check-only
+# A member of a three-member union left without an arm is named alone
+# (kexhq/kex#1404).
+let three(n: Integer | Float | String) -> String do
+  match n do
+    i : Integer => "int"
+    s : String => "str"
+  end
+end
+
+main do
+  IO.printLine(three(1))
+end
