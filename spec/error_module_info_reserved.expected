@@ -1,0 +1,8 @@
+spec/error_module_info_reserved.kex:4:1: [KEXET-0598]: Error, `module_info` is a function every BEAM module already has, with no parameter or one, so a program cannot declare it: rename it
+  |
+4 | let module_info(x: Integer) -> Integer = x
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_module_info_reserved.kex:11:3: [KEXET-0598]: Error, `module_info` is a function every BEAM module already has, with no parameter or one, so a program cannot declare it: rename it
+   |
+11 |   let module_info = @n
+   |   ^^^^^^^^^^^^^^^^^^^^

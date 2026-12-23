@@ -201,7 +201,7 @@ auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFu
     static const std::unordered_set<std::string> pureUncategorized{
         "alpha?", "digit?", "inspect", "inspected", "letter?", "lower?", "space?", "upper?",
     };
-    static const std::unordered_set<std::string> reads{"AST.parseFile", "Digest.fileSha"};
+    static const std::unordered_set<std::string> reads{"AST.parseFile", "Digest.fileSha256"};
     const auto category = kex::mangle::scopeOf(name);
     if (!fn || (category.empty() ? pureUncategorized.contains(name)
                                  : pure.contains(category) && !reads.contains(name))) {
