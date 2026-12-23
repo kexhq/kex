@@ -177,7 +177,9 @@ end
 
 The receiver is the one parameter a function in a `make` does not write.
 `@` is how a clause matches it. In a clause head there, every pattern without
-`@` is an argument's. A function outside a `make` has no receiver and no `@`.
+`@` is an argument's. A function outside a `make`,
+`trait` or `serving` has no receiver, so it has no `:>`, `this`, `This` or `@`:
+write its declaration with `:` and every parameter.
 
 ```kex
 type Order = Placed | Paid(Integer)
@@ -308,9 +310,8 @@ end
 - **Matching the receiver** takes `@`, always: `let size(@Leaf) = 0`,
   `let greet(@{ name }) = ...`, a range in parentheses, `let low(@(a.._)) = a`.
   In a `make`, a clause-head pattern without `@` matches an argument, whatever
-  its shape. Arguments
-  follow the receiver: `let insert(@Leaf, value) = ...`. `@_` takes any
-  receiver.
+  its shape. Arguments follow the receiver: `let insert(@Leaf, value) = ...`.
+  `@_` takes any receiver.
 - **Traits.** `trait Name do` lists required functions as declarations and
   may define defaults with `let`. A default carries its types in the `let`
   itself and has no declaration above it: a declaration in a trait always

@@ -1396,7 +1396,8 @@ end
 The receiver is a make function's one unwritten parameter, and `@` is the only
 way to match it. Every other parameter is written, so in a make block a
 clause-head pattern without `@` matches an argument, whatever its shape. A
-function outside one has no receiver, and writes all its parameters.
+function outside a make, trait or serving block has no receiver: it writes all
+its parameters, and has no `:>`, `this`, `This` or `@`.
 
 ```kex
 make User do
