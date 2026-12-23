@@ -1,0 +1,35 @@
+# kex: check-only
+# A named argument no function of the name declares is refused in a call
+# written with a dot as in a plain one. It passed the check, and the walker
+# and the BEAM each failed on it (found by `make fuzz-garbage`).
+module Shop do
+  let price(item: String, discount: Integer = 0) -> Integer = item.length - discount
+end
+
+record Box do
+  size : Integer
+end
+
+make Box do
+  let grown(by: Integer = 1, twice: Bool = false) -> Integer = twice then @size + by * 2 else @size + by
+end
+
+serving Box do
+  slot area(scale: Integer = 1) -> Integer = @size * @size * scale
+end
+
+main do
+  IO.inspect(JSON.parse("[1]", optitions: { allowComments: true }))
+  IO.printLine(Shop.price("tea", discuont: 1))
+  IO.printLine(Box { size: 1 }.grown(twise: true))
+
+  let server = Process.spawn(Box { size: 3 })
+  IO.printLine(server.area(scael: 2))
+  IO.printLine(Shop.price("tea", within: 1.second))
+
+  # Declared ones are taken, and `within:` by a call to a server.
+  IO.printLine(server.area(scale: 2, within: 1.second))
+  IO.inspect(JSON.parse("[1]", options: { allowComments: true }))
+  IO.printLine(Shop.price("tea", discount: 1))
+  IO.printLine(Box { size: 1 }.grown(twice: true))
+end

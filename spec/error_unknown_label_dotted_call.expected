@@ -1,0 +1,38 @@
+spec/error_unknown_label_dotted_call.kex:22:24: [KEXET-0482]: Error, unknown named argument `optitions:` for `JSON.parse`, did you mean `options:`?
+   |
+22 |   IO.inspect(JSON.parse("[1]", optitions: { allowComments: true }))
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_label_dotted_call.kex:23:26: [KEXET-0482]: Error, unknown named argument `discuont:` for `Shop.price`, did you mean `discount:`?
+   |
+23 |   IO.printLine(Shop.price("tea", discuont: 1))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_label_dotted_call.kex:24:37: [KEXET-0482]: Error, unknown named argument `twise:` for `grown`, did you mean `twice:`?
+   |
+24 |   IO.printLine(Box { size: 1 }.grown(twise: true))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_label_dotted_call.kex:24:45: [KEXET-0491]: Error, `grown` expects argument 2 to be Integer, but got Bool
+
+grown : Box -> Integer -> Bool -> Integer
+   |
+14 |   let grown(by: Integer = 1, twice: Bool = false) -> Integer = twice then @size + by * 2 else @size + by
+   |                 ------- expected because of this parameter
+  ...
+24 |   IO.printLine(Box { size: 1 }.grown(twise: true))
+   |                                             ^^^^ this has type Bool
+spec/error_unknown_label_dotted_call.kex:27:27: [KEXET-0482]: Error, unknown named argument `scael:` for `area`, did you mean `scale:`?
+   |
+27 |   IO.printLine(server.area(scael: 2))
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_label_dotted_call.kex:28:26: [KEXET-0481]: Error, unknown named argument `within:` for `Shop.price`
+   |
+28 |   IO.printLine(Shop.price("tea", within: 1.second))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_label_dotted_call.kex:28:50: [KEXET-0491]: Error, `Shop.price` expects argument 2 to be Integer, but got Measure<Quantity.Time>
+
+Shop.price : String -> Integer -> Integer
+   |
+ 6 |   let price(item: String, discount: Integer = 0) -> Integer = item.length - discount
+   |                                     ------- expected because of this parameter
+  ...
+28 |   IO.printLine(Shop.price("tea", within: 1.second))
+   |                                          ^^^^^^^^ this has type Measure<Quantity.Time>

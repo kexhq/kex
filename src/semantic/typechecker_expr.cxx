@@ -9735,9 +9735,11 @@ auto TypeChecker::checkCallCore(
                                          : nullptr;
         const bool throughReceiver = isMethodCall && !kex::mangle::hasScope(name);
         const std::size_t receiverSlots = throughReceiver ? 1 : 0;
-        // A label no function of this name in reach declares. Left to the
-        // call where one of them does not say its parameters' names.
-        if (functionCall && !functionCall->namedArgs.empty() &&
+        // A label no function of this name in reach declares, in `greet(…)` and
+        // `JSON.parse(…)` alike: a call written with a dot went unchecked, and
+        // both backends failed on the label. Left to the call where one of them
+        // does not say its parameters' names.
+        if (named && !named->empty() &&
             std::none_of(sigs->begin(), sigs->end(), [](const Signature& sig) {
                 return sig.paramNames.empty() && !sig.params.empty();
             })) {
@@ -9746,8 +9748,17 @@ auto TypeChecker::checkCallCore(
                 labels.insert(labels.end(), sig.paramNames.begin(), sig.paramNames.end());
             }
             std::sort(labels.begin(), labels.end());
-            for (const auto& [label, _] : functionCall->namedArgs) {
-                if (std::binary_search(labels.begin(), labels.end(), label)) {
+            // A slot called on its server takes `within:`, how long to wait,
+            // which no slot declares.
+            const auto receiver =
+                throughReceiver && !argTypes.empty() ? resolve(argTypes.front()) : nullptr;
+            const auto* server = receiver ? std::get_if<NamedType>(&receiver->kind) : nullptr;
+            const bool takesWithin =
+                receiver &&
+                ((server && server->name == kex::names::kServerType) || containsOpenType(receiver));
+            for (const auto& [label, _] : *named) {
+                if (std::binary_search(labels.begin(), labels.end(), label) ||
+                    (takesWithin && label == "within")) {
                     continue;
                 }
                 if (const auto hint = closestName(label, labels); !hint.empty()) {
