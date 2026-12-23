@@ -1,4 +1,3 @@
-#include "ast/pattern_names.hxx"
 #include "../ast/function_groups.hxx"
 #include "../ast/type_text.hxx"
 #include "../common/name_case.hxx"
@@ -119,6 +118,7 @@ auto TypeChecker::check(
     m_defaultedCalls.clear();
     m_liftedOperators.clear();
     m_pendingCaptureCalls.clear();
+    m_pendingOperatorCaptures.clear();
     m_letterPlaceholders.clear();
     m_pendingLetters.clear();
     m_calledModules.clear();
@@ -678,6 +678,7 @@ auto TypeChecker::check(
     }
     registerTraits(program);
     registerCapabilityTraits(program);
+    linkRequiredTraits(program);
     registerLocalConformances(program);
     collectTypeBounds(program);
     if (m_importedInterfaces) {
@@ -1032,6 +1033,20 @@ auto TypeChecker::check(
         decideCaptureAsCall(*pending.value, *pending.capture, receiver);
     }
     m_pendingCaptureCalls.clear();
+
+    // The operator captures, now that their operands are decided. One still
+    // open went where any type does, and is left to what it meets.
+    for (const auto& pending : m_pendingOperatorCaptures) {
+        const auto type = expandTypeAliases(resolve(pending.expected));
+        const auto* function = std::get_if<FuncType>(&type->kind);
+        if (!function || function->params.empty()) {
+            continue;
+        }
+        if (const auto operand = resolve(function->params.front()); isFullyConcrete(operand)) {
+            inferBinaryOp(pending.op, operand, operand, pending.capture->location);
+        }
+    }
+    m_pendingOperatorCaptures.clear();
 
     // `m_typeMap` records each expression's type as it was INFERRED, which for
     // anything inferred before its unification is a bare TypeVar; the concrete
@@ -3538,6 +3553,104 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
         });
 }
 
+auto TypeChecker::linkRequiredTraits(const ast::Program& program) -> void {
+    m_requiredTraitSites.clear();
+    // What a trait's parameters are, for a message: `<F<_>>`, or "none".
+    const auto shownParams = [](const TraitDef& trait) {
+        if (trait.paramKinds.empty()) {
+            return std::string{"no parameters"};
+        }
+        std::string shown;
+        for (std::size_t i = 0; i < trait.paramKinds.size(); ++i) {
+            const auto kind = trait.paramKinds[i];
+            shown += shown.empty() ? "<" : ", ";
+            shown += i < trait.paramNames.size() ? trait.paramNames[i] : std::string{"_"};
+            for (std::size_t hole = 0; hole < kind; ++hole) {
+                shown += hole == 0 ? "<_" : ", _";
+            }
+            shown += kind > 0 ? ">" : "";
+        }
+        return shown + ">";
+    };
+    std::vector<std::pair<std::string, const ast::TraitDef*>> linked;
+    kex::forEachTraitDef(
+        program.items, [&](const ast::TraitDef& node, const std::string& modulePath) {
+            if (node.requiredTraits.empty()) {
+                return;
+            }
+            const auto identity = kex::traitIdentity(modulePath, node.name);
+            const auto* trait = m_traits.get(identity);
+            if (!trait) {
+                return;
+            }
+            std::vector<std::string> required;
+            for (std::size_t i = 0; i < node.requiredTraits.size(); ++i) {
+                const auto& written = node.requiredTraits[i];
+                const auto at = i < node.requiredTraitLocations.size()
+                                    ? node.requiredTraitLocations[i]
+                                    : node.location;
+                if (written.find('.') != std::string::npos) {
+                    recordWithOwner(m_referencedModules, written);
+                }
+                std::vector<std::string> candidates;
+                const auto name =
+                    resolveTraitReference(written, modulePath, nullptr, true, &candidates);
+                const auto* target = m_traits.get(name);
+                if (!target) {
+                    if (candidates.size() > 1) {
+                        std::string listed;
+                        for (const auto& candidate : candidates) {
+                            listed += (listed.empty() ? "`" : ", `") + candidate + "`";
+                        }
+                        error(
+                            diag::Code::AmbiguousTrait, at,
+                            {{"name", written}, {"candidates", listed}});
+                    } else {
+                        error(diag::Code::UnknownTrait, at, {{"name", written}});
+                    }
+                    continue;
+                }
+                m_requiredTraitSites.emplace_back(at, name);
+                // Given the requiring trait's parameters in order, so they
+                // must be as many, of the same kinds: `Monad<F<_>>` builds on
+                // `Functor<F<_>>`, never on `Monoid`.
+                if (target->paramKinds != trait->paramKinds) {
+                    error(
+                        diag::Code::RequiredTraitKinds, at,
+                        {{"trait", identity},
+                         {"required", name},
+                         {"requiredParams", shownParams(*target)},
+                         {"traitParams", shownParams(*trait)}});
+                    continue;
+                }
+                if (std::find(required.begin(), required.end(), name) == required.end()) {
+                    required.push_back(name);
+                }
+            }
+            m_traits.setRequiredTraits(identity, std::move(required));
+            linked.emplace_back(identity, &node);
+        });
+    // A trait that comes back round to itself builds on nothing: reported, and
+    // its requirements dropped, so no type is held to a circle.
+    for (const auto& [identity, node] : linked) {
+        const auto* trait = m_traits.get(identity);
+        if (!trait) {
+            continue;
+        }
+        for (const auto& required : trait->requiredTraits) {
+            const auto closure = m_traits.requiredClosure(required);
+            if (required == identity ||
+                std::find(closure.begin(), closure.end(), identity) != closure.end()) {
+                error(
+                    diag::Code::RequiredTraitCycle, node->location,
+                    {{"trait", identity}, {"required", required}});
+                m_traits.setRequiredTraits(identity, {});
+                break;
+            }
+        }
+    }
+}
+
 // The identity of a trait reference written in module `scope`, against the
 // imports in effect there (`imports`, or the checker's current ones when
 // null) — kex::resolveTraitName's rules. `lastResort` allows its final step,
@@ -4506,9 +4619,25 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     auto& inheritedHere = m_inheritedDefaults[&def];
     std::set<std::string> inheritedKeys;
     std::set<std::string> inheritedNames;
+    // Each trait claimed, then each one they build on that none names, with
+    // the claim it comes from: a required trait takes the requiring one's
+    // parameters, so a claim's arguments fill both.
+    std::vector<std::pair<std::string, std::size_t>> claimedTraits;
     for (std::size_t claim = 0; claim < def.implements.size(); ++claim) {
-        const auto& written = def.implements[claim];
-        const auto traitIdentity = resolveTraitReference(written, modulePath, nullptr);
+        claimedTraits.emplace_back(
+            resolveTraitReference(def.implements[claim], modulePath, nullptr), claim);
+    }
+    for (std::size_t written = 0, count = claimedTraits.size(); written < count; ++written) {
+        const auto [identity, claim] = claimedTraits[written];
+        for (const auto& required : m_traits.requiredClosure(identity)) {
+            if (std::none_of(claimedTraits.begin(), claimedTraits.end(), [&](const auto& entry) {
+                    return entry.first == required;
+                })) {
+                claimedTraits.emplace_back(required, claim);
+            }
+        }
+    }
+    for (const auto& [traitIdentity, claim] : claimedTraits) {
         // The trait's parameters as this claim fills them, read with the
         // target's letters: `make [X], implement: Enumerable<X>` makes the
         // defaults' `T` this list's `X`. Only those: a default's other letters
@@ -7722,32 +7851,7 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
     popScope();
 }
 
-auto TypeChecker::refuseRepeatedParameters(
-    const std::vector<std::pair<std::string, SourceLocation>>& names) -> void {
-    std::unordered_set<std::string> seen;
-    for (const auto& [name, where] : names) {
-        if (name != "_" && !seen.insert(name).second) {
-            error(diag::Code::RepeatedParameter, where, {{"name", name}});
-        }
-    }
-}
-
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
-    for (const auto& clause : def.clauses) {
-        std::vector<std::pair<std::string, SourceLocation>> names;
-        for (const auto& param : clause.params) {
-            if (param.pattern && *param.pattern) {
-                std::vector<std::string> bound;
-                ast::collectPatternNames(**param.pattern, bound);
-                for (auto& name : bound) {
-                    names.emplace_back(std::move(name), (*param.pattern)->location);
-                }
-            } else if (param.name) {
-                names.emplace_back(*param.name, param.location);
-            }
-        }
-        refuseRepeatedParameters(names);
-    }
     // A server's `starting` and `stopping` hooks: not messages, so they have no
     // result; `starting` takes nothing, `stopping` nothing or the StopCause.
     if (def.hook != ast::ServingHook::None) {
@@ -9646,19 +9750,43 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             item);
     }
 
+    // The claims as written, then each trait they build on that none of them
+    // names: `implement: Monad` holds the type to Functor's `map` as well. An
+    // implied one is named by its identity, already resolved.
+    std::vector<std::pair<std::string, bool>> claims;
     for (const auto& written : def.implements) {
+        claims.emplace_back(written, false);
+    }
+    std::set<std::string> claimedTraits;
+    for (std::size_t claim = 0; claim < claims.size(); ++claim) {
+        const auto written = claims[claim].first;
+        const bool implied = claims[claim].second;
         // A qualified trait or capability (`implement: Harmat.Connection`)
         // is a module reference like any other: when it is the only one a
         // file makes, discovery must still load the module declaring it, or
         // checking that file alone — as the language server does — reports
         // a trait the whole program knows perfectly well.
-        if (written.find('.') != std::string::npos) {
+        if (!implied && written.find('.') != std::string::npos) {
             recordWithOwner(m_referencedModules, written);
         }
         std::vector<std::string> candidates;
         const auto traitName =
-            resolveTraitReference(written, m_currentModulePath, nullptr, true, &candidates);
+            implied
+                ? written
+                : resolveTraitReference(written, m_currentModulePath, nullptr, true, &candidates);
         const TraitDef* trait = m_traits.get(traitName);
+        if (implied && (!trait || claimedTraits.contains(traitName))) {
+            continue;
+        }
+        if (trait && !claimedTraits.insert(traitName).second) {
+            m_resolvedTraits[&def].push_back(traitName);
+            continue;
+        }
+        if (trait) {
+            for (const auto& required : m_traits.requiredClosure(traitName)) {
+                claims.emplace_back(required, true);
+            }
+        }
         if (!trait) {
             if (candidates.size() > 1) {
                 std::string listed;
@@ -9676,7 +9804,9 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             m_resolvedTraits[&def].push_back({});
             continue;
         }
-        m_resolvedTraits[&def].push_back(traitName);
+        if (!implied) {
+            m_resolvedTraits[&def].push_back(traitName);
+        }
         checkImplementingKind(def, *trait, written);
         const auto shownType = typeName.empty() ? std::string{"?"} : typeName;
         const auto definedElsewhere = [&](const std::string& method) {
@@ -9730,7 +9860,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
-        for (const auto& req : trait->requiredMethods) {
+        for (const auto& req : ownRequirements(*trait)) {
             auto it = provided.find(req.name);
             if (it == provided.end()) {
                 // Another block of the type may define it: `make Result<_, E>,
@@ -12622,6 +12752,8 @@ auto TypeChecker::collectTypeBounds(const ast::Program& program) -> void {
         }
         std::unordered_map<std::string, std::vector<std::string>> traits;
         for (const auto& [variable, trait] : bounds) {
+            // What it builds on comes with the trait: `M is Monad` has Functor's
+            // `map` among Monad's own requirements (implyRequiredTraits).
             traits[variable].push_back(
                 resolveTraitReference(trait.dotted(), m_currentModulePath, nullptr));
         }
@@ -13754,6 +13886,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_resolvedCalls, calls);
     forget(m_staticTypeOfCalls, calls);
     forget(m_moduleInfoCalls, calls);
+    forget(m_foreignModuleInfoCalls, calls);
     forget(m_supportsCalls, calls);
     forget(m_methodTypeArguments, calls);
 }

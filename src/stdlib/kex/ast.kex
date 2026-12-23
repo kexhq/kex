@@ -645,6 +645,7 @@ module Kex.AST do
     name : String
     doc : String?
     typeParams : [String]
+    requires : [String]
     body : [Node]
     location : Location
   end

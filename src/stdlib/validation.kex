@@ -67,7 +67,7 @@ make Validation<X, E> do
   let to(@Invalid(errors), Result) -> Result<X, [E]> = Error(errors)
 end
 
-make Validation<_, E>, implement: Functor, Applicable do
+make Validation<_, E>, implement: Applicable do
   # Returns +Valid(value)+. This is +Applicable+'s +wrap+.
   #
   # @param value [Y] the value

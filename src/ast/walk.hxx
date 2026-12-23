@@ -11,6 +11,7 @@
 
 #include "ast.hxx"
 #include "../common/name_case.hxx"
+#include "../common/well_known.hxx"
 
 #include <type_traits>
 
@@ -429,6 +430,27 @@ inline auto writtenModulePath(const Expr& receiver) -> std::optional<std::string
     }
     auto parent = writtenModulePath(*segment->receiver);
     return parent ? std::optional<std::string>{*parent + "." + segment->method} : std::nullopt;
+}
+
+// The interop path a receiver chain spells out: `BEAM` itself, or `BEAM.lists`
+// of `BEAM.lists.reverse(xs)`, whose segments are the backend's own names,
+// lowercase or not. "" for anything else.
+inline auto writtenForeignPath(const Expr& receiver) -> std::string {
+    if (const auto* upper = std::get_if<UpperIdentifier>(&receiver.kind)) {
+        return upper->name == names::kForeignRoot ? upper->name : std::string{};
+    }
+    if (const auto* call = std::get_if<MethodCall>(&receiver.kind)) {
+        if (call->args.empty() && call->namedArgs.empty() && !call->block && call->receiver &&
+            !call->parenthesized && call->method != names::kModuleMember) {
+            // `BEAM.crypto.module` is the compiler's answer about a module,
+            // not a path into it: a call on it is not interop.
+            auto parent = writtenForeignPath(*call->receiver);
+            if (!parent.empty()) {
+                return parent + "." + call->method;
+            }
+        }
+    }
+    return {};
 }
 
 // Calls `visit(const Pattern&)` on `pattern` and every pattern nested in it,
