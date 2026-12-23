@@ -68,34 +68,49 @@ auto Lowering::lowerIfLet(
 }
 
 auto Lowering::lowerIf(const ast::IfExpr& n) -> ExprPtr {
+    return lowerIf(
+        n, [&](const std::vector<ast::ExprPtr>& body) { return lowerBodyScoped(body); },
+        [&] { return lit(LitKind::Atom, "ok"); });
+}
+
+auto Lowering::lowerIf(
+    const ast::IfExpr& n,
+    const BranchLowering& lowerBranch,
+    const std::function<ExprPtr()>& lowerNone) -> ExprPtr {
+    // What runs when the first condition fails: the `elif`s in order, then the
+    // `else`. An `if let` whose pattern misses goes on to them too.
+    const auto lowerRest = [&]() -> ExprPtr {
+        ExprPtr rest = n.elseBody ? lowerBranch(*n.elseBody) : lowerNone();
+        for (auto it = n.elifs.rbegin(); it != n.elifs.rend(); ++it) {
+            auto condition = lower(it->first);
+            auto taken = lowerBranch(it->second);
+            rest = matchBool(std::move(condition), std::move(taken), std::move(rest));
+        }
+        return rest;
+    };
     if (n.letPattern) {
-        return lowerIfLet(
-            n, [&] { return lowerBody(n.thenBody); },
-            [&] { return n.elseBody ? lowerBodyScoped(*n.elseBody) : lit(LitKind::Atom, "ok"); });
+        return lowerIfLet(n, [&] { return lowerBranch(n.thenBody); }, lowerRest);
     }
-    ExprPtr elsePart = n.elseBody ? lowerBodyScoped(*n.elseBody) : lit(LitKind::Atom, "ok");
-    for (int i = static_cast<int>(n.elifs.size()) - 1; i >= 0; --i) {
-        auto cond = lower(n.elifs[i].first);
-        auto thenP = lowerBodyScoped(n.elifs[i].second);
-        elsePart = matchBool(std::move(cond), std::move(thenP), std::move(elsePart));
-    }
-    auto cond = lower(n.condition);
-    auto thenP = lowerBodyScoped(n.thenBody);
-    return matchBool(std::move(cond), std::move(thenP), std::move(elsePart));
+    auto rest = lowerRest();
+    auto condition = lower(n.condition);
+    auto taken = lowerBranch(n.thenBody);
+    return matchBool(std::move(condition), std::move(taken), std::move(rest));
 }
 
 auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
+    return lowerMatch(n, [&](const ast::ExprPtr& arm) { return lower(arm); });
+}
+
+auto Lowering::lowerMatch(const ast::MatchExpr& n, const ArmLowering& lowerArm) -> ExprPtr {
     // Range-pattern dispatch: ranges materialize as ascending lists, so a
     // `(x..y)` / `(-10..-1)` clause can't match structurally. Bind the
     // subject once, then dispatch on its <first, last> bounds as a
     // 2-subject match — each RangePattern becomes <startPat, endPat>.
     bool rangeMode = std::any_of(n.clauses.begin(), n.clauses.end(), [](const ast::MatchClause& c) {
-        return !c.patterns.empty() &&
-               std::holds_alternative<ast::RangePattern>(c.patterns[0]->kind);
+        return std::any_of(c.patterns.begin(), c.patterns.end(), [](const ast::PatternPtr& p) {
+            return std::holds_alternative<ast::RangePattern>(p->kind);
+        });
     });
-    if (rangeMode) {
-        return lowerRangeMatch(n);
-    }
 
     // `match subj do |x| ... end` binds the subject to `x`, in scope for
     // every clause's guard/body → let-bind it and match the bound var.
@@ -113,8 +128,24 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
         letWrap = std::move(subjIr);
         subjIr = var(ssa);
     }
+    auto e = rangeMode ? lowerRangeMatch(n, std::move(subjIr), lowerArm)
+                       : lowerPlainMatch(n, std::move(subjIr), lowerArm);
+    if (letWrap) {
+        auto r = makeLet(currentName(subjVar), std::move(letWrap), std::move(e));
+        if (subjPrev) {
+            subst[subjVar] = *subjPrev;
+        } else {
+            subst.erase(subjVar);
+        }
+        return r;
+    }
+    return e;
+}
+
+auto Lowering::lowerPlainMatch(
+    const ast::MatchExpr& n, ExprPtr subject, const ArmLowering& lowerArm) -> ExprPtr {
     std::vector<ExprPtr> subjects;
-    subjects.push_back(std::move(subjIr));
+    subjects.push_back(std::move(subject));
     std::vector<MatchClause> cls;
     for (const auto& cl : n.clauses) {
         auto snap = subst;
@@ -146,7 +177,7 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
                     litBool(false));
             }
             mc.guard = std::move(test);
-            mc.body = wrapAnonymousRecordPattern(sv, *anon, lower(cl.body));
+            mc.body = wrapAnonymousRecordPattern(sv, *anon, lowerArm(cl.body));
             subst = snap;
             cls.push_back(std::move(mc));
             continue;
@@ -161,22 +192,12 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n) -> ExprPtr {
             // moves the predicate out of BEAM guard position into a nested
             // match.
             alt.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
-            alt.body = lower(cl.body);
+            alt.body = lowerArm(cl.body);
             subst = snap;
             cls.push_back(std::move(alt));
         }
     }
-    auto e = sourceMatch(std::move(subjects), std::move(cls));
-    if (letWrap) {
-        auto r = makeLet(currentName(subjVar), std::move(letWrap), std::move(e));
-        if (subjPrev) {
-            subst[subjVar] = *subjPrev;
-        } else {
-            subst.erase(subjVar);
-        }
-        return r;
-    }
-    return e;
+    return sourceMatch(std::move(subjects), std::move(cls));
 }
 
 auto Lowering::lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr {
@@ -261,33 +282,48 @@ auto Lowering::rangeMembershipTest(const ast::RangePattern& range, const std::st
     return intrin(Op::And, two(std::move(tests[0]), std::move(tests[1])));
 }
 
-auto Lowering::lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr {
+auto Lowering::lowerRangeMatch(
+    const ast::MatchExpr& n, ExprPtr subject, const ArmLowering& lowerArm) -> ExprPtr {
+    const std::string sv = fresh("RSubj");
+    std::vector<ExprPtr> subjects;
+    std::vector<MatchClause> cls;
     // On a number or a Char each range arm asks whether the subject is within
     // its bounds, and every other arm matches the subject as it would in any
     // match (kexhq/kex#880).
-    if (n.subject && scalarRangeSubject(*n.subject)) {
-        std::string sv = fresh("RSubj");
-        auto subjVal = lower(n.subject);
-        std::vector<ExprPtr> subjects;
+    const bool scalar = n.subject && scalarRangeSubject(*n.subject);
+    if (scalar) {
         subjects.push_back(var(sv));
-        std::vector<MatchClause> cls;
-        for (const auto& cl : n.clauses) {
-            auto snap = subst;
+    } else {
+        subjects.push_back(callE("kex_intrinsic_range", "first", 1, one(var(sv))));
+        subjects.push_back(callE("kex_intrinsic_range", "last", 1, one(var(sv))));
+    }
+    for (const auto& cl : n.clauses) {
+        auto snap = subst;
+        // One clause per alternative, as in lowerPlainMatch: `1, 2 =>` beside
+        // a `3..9 =>` kept only its 1 (kexhq/kex#1436).
+        for (const auto& p : cl.patterns) {
             MatchClause mc;
-            const auto& p0 = cl.patterns[0];
             ExprPtr within;
-            if (const auto* rp = std::get_if<ast::RangePattern>(&p0->kind)) {
+            const auto* range = std::get_if<ast::RangePattern>(&p->kind);
+            if (scalar && range) {
                 const auto in = fresh("In");
                 auto pv = std::make_unique<Pattern>();
                 pv->kind = PatKind::Var;
                 pv->name = in;
                 mc.patterns.push_back(std::move(pv));
-                within = rangeMembershipTest(*rp, in);
+                within = rangeMembershipTest(*range, in);
                 if (!within) {
                     within = litBool(false);
                 }
+            } else if (scalar) {
+                mc.patterns.push_back(lowerPattern(p));
+            } else if (range) {
+                mc.patterns.push_back(range->start ? lowerPattern(range->start) : wildPat());
+                mc.patterns.push_back(range->end ? lowerPattern(range->end) : wildPat());
             } else {
-                mc.patterns.push_back(lowerPattern(p0));
+                // A non-range clause (e.g. a bare `_`) spans both bounds.
+                mc.patterns.push_back(wildPat());
+                mc.patterns.push_back(wildPat());
             }
             auto guard = cl.guard ? lower(*cl.guard) : nullptr;
             if (within && guard) {
@@ -296,38 +332,13 @@ auto Lowering::lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr {
                 guard = std::move(within);
             }
             mc.guard = withTypeGuards(std::move(guard));
-            mc.body = lower(cl.body);
+            mc.body = lowerArm(cl.body);
             subst = snap;
             cls.push_back(std::move(mc));
         }
-        auto e = sourceMatch(std::move(subjects), std::move(cls));
-        return makeLet(sv, std::move(subjVal), std::move(e));
-    }
-    std::string sv = fresh("RSubj");
-    auto subjVal = lower(n.subject);
-    std::vector<ExprPtr> subjects;
-    subjects.push_back(callE("kex_intrinsic_range", "first", 1, one(var(sv))));
-    subjects.push_back(callE("kex_intrinsic_range", "last", 1, one(var(sv))));
-    std::vector<MatchClause> cls;
-    for (const auto& cl : n.clauses) {
-        auto snap = subst;
-        MatchClause mc;
-        const auto& p0 = cl.patterns[0];
-        if (auto* rp = std::get_if<ast::RangePattern>(&p0->kind)) {
-            mc.patterns.push_back(rp->start ? lowerPattern(rp->start) : wildPat());
-            mc.patterns.push_back(rp->end ? lowerPattern(rp->end) : wildPat());
-        } else {
-            // A non-range clause (e.g. a bare `_`) spans both bounds.
-            mc.patterns.push_back(wildPat());
-            mc.patterns.push_back(wildPat());
-        }
-        mc.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
-        mc.body = lower(cl.body);
-        subst = snap;
-        cls.push_back(std::move(mc));
     }
     auto e = sourceMatch(std::move(subjects), std::move(cls));
-    return makeLet(sv, std::move(subjVal), std::move(e));
+    return makeLet(sv, std::move(subject), std::move(e));
 }
 
 // Collect the names a loop body reassigns — plain `x = ...` AND mutating
@@ -712,44 +723,18 @@ auto Lowering::lowerLoopBodyFrom(
             subst = snap;
             return r;
         };
-        // In a loop, the bound names must stay visible through the body
-        // and the rest of the iteration it continues with.
-        if (ie->letPattern) {
-            return lowerIfLet(
-                *ie, [&] { return lowerLoopBodyFrom(ie->thenBody, 0, loopFn, mutVars, branchEnd); },
-                [&] { return ie->elseBody ? branch(*ie->elseBody) : fallthrough(); });
-        }
-        ExprPtr elseP = ie->elseBody ? branch(*ie->elseBody) : fallthrough();
-        for (auto it = ie->elifs.rbegin(); it != ie->elifs.rend(); ++it) {
-            auto c = lower(it->first);
-            auto body = branch(it->second);
-            elseP = matchBool(std::move(c), std::move(body), std::move(elseP));
-        }
-        auto c = lower(ie->condition);
-        auto thenP = branch(ie->thenBody);
-        return matchBool(std::move(c), std::move(thenP), std::move(elseP));
+        // The names an `if let` binds stay visible through the body and the
+        // rest of the iteration it continues with.
+        return lowerIf(*ie, branch, fallthrough);
     }
     if (auto* me = std::get_if<ast::MatchExpr>(&e->kind)) {
         if (me->subjectBinding) {
             throw LowerError(diag::Code::MatchBinderInLoop);
         }
         std::function<ExprPtr()> armEnd = [&]() -> ExprPtr { return cont(); };
-        std::vector<ExprPtr> subjects;
-        subjects.push_back(lower(me->subject));
-        std::vector<MatchClause> cls;
-        for (const auto& cl : me->clauses) {
-            auto snap = subst;
-            // One clause per alternative, as in lowerMatch.
-            for (const auto& p : cl.patterns) {
-                MatchClause mcx;
-                mcx.patterns.push_back(lowerPattern(p));
-                mcx.guard = withTypeGuards(cl.guard ? lower(*cl.guard) : nullptr);
-                mcx.body = lowerLoopArmU(cl.body, loopFn, mutVars, armEnd);
-                subst = snap;
-                cls.push_back(std::move(mcx));
-            }
-        }
-        return sourceMatch(std::move(subjects), std::move(cls));
+        return lowerMatch(*me, [&](const ast::ExprPtr& arm) {
+            return lowerLoopArmU(arm, loopFn, mutVars, armEnd);
+        });
     }
     // A receive in a loop body — the imperative server shape
     // `loop do receive do :inc => n = n + 1 ... end end`. Like a match,

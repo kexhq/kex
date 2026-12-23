@@ -750,16 +750,32 @@ struct Lowering {
     auto lowerBodyScoped(const std::vector<ast::ExprPtr>& body) -> ExprPtr;
 
     auto lowerIf(const ast::IfExpr& n) -> ExprPtr;
+    // `lowerBranch` lowers a branch's body in a scope of its own, and
+    // `lowerNone` what an `if` without `else` gives when no branch is taken.
+    using BranchLowering = std::function<ExprPtr(const std::vector<ast::ExprPtr>&)>;
+    auto lowerIf(
+        const ast::IfExpr& n,
+        const BranchLowering& lowerBranch,
+        const std::function<ExprPtr()>& lowerNone) -> ExprPtr;
     auto lowerIfLet(
         const ast::IfExpr& n,
         const std::function<ExprPtr()>& lowerThen,
         const std::function<ExprPtr()>& lowerElse) -> ExprPtr;
 
+    // `lowerArm` lowers an arm's body, its pattern's names bound: `lower`, or
+    // what a match that ends a slot or runs in a loop does with each arm.
+    using ArmLowering = std::function<ExprPtr(const ast::ExprPtr&)>;
     auto lowerMatch(const ast::MatchExpr& n) -> ExprPtr;
+    auto lowerMatch(const ast::MatchExpr& n, const ArmLowering& lowerArm) -> ExprPtr;
 
     auto lowerReceive(const ast::ReceiveExpr& n) -> ExprPtr;
 
-    auto lowerRangeMatch(const ast::MatchExpr& n) -> ExprPtr;
+    // The match without a range arm, and with one; `subject` is its subject,
+    // lowered.
+    auto lowerPlainMatch(const ast::MatchExpr& n, ExprPtr subject, const ArmLowering& lowerArm)
+        -> ExprPtr;
+    auto lowerRangeMatch(const ast::MatchExpr& n, ExprPtr subject, const ArmLowering& lowerArm)
+        -> ExprPtr;
     // A range pattern on a number or a Char asks whether the value is within
     // its literal bounds (kexhq/kex#880): the test on `v`, a side written `_`
     // left open. Null when a bound is neither.

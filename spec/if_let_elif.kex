@@ -1,0 +1,69 @@
+# An `if let` whose pattern misses goes on to its `elif`s in order, then to its
+# `else`. Both backends went straight to the `else` and skipped every `elif`,
+# in a function, a loop and at the end of a slot alike.
+let pick(value: Integer?, n: Integer) -> String do
+  if let Just(x) = value
+    "just ${x}"
+  elif n == 1
+    "one"
+  elif n == 2
+    "two"
+  else
+    "other"
+  end
+end
+
+# The pattern's names are the `if let` branch's own: `n` in an `elif` is the
+# parameter, not what the pattern would have bound.
+let outer(pair: (Integer, Integer), n: Integer) -> String do
+  if let (n, 0) = pair
+    "zero after ${n}"
+  elif n > 10
+    "large ${n}"
+  else
+    "small ${n}"
+  end
+end
+
+record Box do
+  value : Integer?
+  size  : Integer
+end
+
+serving Box do
+  slot step -> String do
+    if let Just(n) = @value
+      new.value = None
+      "took ${n}"
+    elif @size < 2
+      new.size = @size + 1
+      "grew"
+    else
+      "full"
+    end
+  end
+end
+
+main do
+  IO.printLine(pick(Just(5), 1))
+  IO.printLine([1, 2, 3].map { |n| pick(None, n) }.join(" "))
+  IO.printLine([outer((7, 0), 1), outer((7, 1), 20), outer((7, 1), 2)].join(", "))
+
+  var seen = ""
+  var n = 0
+  while n < 4 do
+    n += 1
+    let found: Integer? = n == 1 then Just(10) else None
+    if let Just(x) = found
+      seen += "x${x} "
+    elif n == 2
+      seen += "two "
+    elif n == 3
+      seen += "three "
+    end
+  end
+  IO.printLine(seen + "after ${n}")
+
+  let box = Process.spawn(Box { value: Just(3), size: 0 })
+  IO.printLine("${box.step} ${box.step} ${box.step} ${box.step}")
+end
