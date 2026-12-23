@@ -52,13 +52,40 @@ doc comment that describes it are one unit: no blank line between them.
 
 ## 3. Line length
 
-**[F]** Soft limit 80 columns. The formatter wraps what it can wrap (argument
-lists, collection literals, chains) to fit.
+**[A]** Aim for 80 columns, and for 100 at most (`line-too-long`). This is a
+recommendation: a line that is clearer whole goes over it.
 
-**[L]** Hard limit 100 columns (`line-too-long`). Exempt: a line that cannot be
-split — a long string literal, a URL in a comment, a wide `type` alternation.
-A `type` with many variants that exceeds 100 is wrapped one variant per line
-(§10).
+**[F]** A long line breaks only where a break reads well: a function of one
+expression before its `=` (§6), a call's arguments one per line, a collection
+one element per line, a chain before each `.`, a `type` one variant per line
+(§10). Where none of these fits, the line stays long.
+
+**[A]** A signature stays on one line, also past 100 columns. Never put its
+parameters together on a line of their own:
+
+```kex
+let scaled(                                          # no
+  base: Integer, index: Integer, scale: Integer, displacement: Integer
+) -> Integer do
+
+let scaled(base: Integer, index: Integer, scale: Integer, displacement: Integer) -> Integer do   # yes
+```
+
+One far longer than that breaks one parameter per line, with `) -> T do` at the
+`let`'s indent.
+
+**[A]** Never break in the middle of an expression only to fit, with the rest of
+it after the closing parenthesis. Name a part of it, or give the block a
+`do ... end`:
+
+```kex
+let line = any?(                                     # no — the condition is in pieces
+  value, 0x40
+) then shifted(value) else lowestOf(served)
+
+let chosen? = any?(value, 0x40)                      # yes
+let line = chosen? then shifted(value) else lowestOf(served)
+```
 
 ---
 
@@ -228,11 +255,18 @@ colon (§10). This asymmetry is deliberate and the formatter enforces both.
 let peekAt(offset: Integer) -> Char? do
 ```
 
-**[F]** Body form follows length: `let name(args) = expr` when the whole
-function fits on one line, `let name(args) do ... end` as soon as it takes
-more than one — several statements, or a single expression too long for the
-line. A function that fits takes neither a block nor a `return` — the
-formatter collapses one that has them, dropping the `return` with the `do`:
+**[F]** Body form follows the body: `let name(args) = expr` for one expression,
+`let name(args) do ... end` for several statements, or for an expression that
+takes several lines itself, such as a `match`. When one expression makes the
+line too long, it breaks before the `=`, two spaces in:
+
+```kex
+let distance(a: Point, b: Point) -> Integer
+  = (a.x - b.x).abs + (a.y - b.y).abs
+```
+
+Such a function takes neither a block nor a `return` — the formatter collapses
+one that has them, dropping the `return` with the `do`:
 
 ```kex
 let square(n: Integer) -> Integer = n * n           # yes
@@ -242,8 +276,9 @@ let square(n: Integer) -> Integer do                # no — collapses to the ab
 end
 ```
 
-The collapse happens **only** when the result fits the soft limit and the body
-holds no comment; otherwise the block stays and the `return` with it.
+The collapse happens **only** when the expression fits on one line, after the
+`=` or on the line below, and the body holds no comment; otherwise the block
+stays and the `return` with it.
 
 **[A]** **Every early exit is an explicit `return`; the last one may be
 implicit.** The trailing expression of a body is the one exit that can go
@@ -733,7 +768,7 @@ match parts.last do
 end
 ```
 
-**Bail-out:** if aligning a run would push any of its lines past the hard limit
+**Bail-out:** if aligning a run would push any of its lines past 100 columns
 (§3), the whole run falls back to a single space on every line. The decision is
 per run and all-or-nothing, so the result stays idempotent.
 
@@ -1036,12 +1071,14 @@ meaning is the conventional one (`+` on `Vector`, `==` structurally).
 
 ## 13. Purity and mutability
 
-**[A]** `foul` marks a function with side effects, and only ever a function —
-there is no foul block and no foul module. A pure function cannot call a foul
-one, but that is enforced by the type checker as a compile error; the lint has
-no rule for it and needs none.
+**[A]** `foul` marks a function with side effects, or one whose answer depends
+on the world outside (the clock, a file, the system it runs on), and only ever
+a function — there is no foul block and no foul module. A pure function cannot
+call a foul one, but that is enforced by the type checker as a compile error;
+the lint has no rule for it and needs none.
 
-**[L]** Do not mark a function `foul` unless it actually performs an effect.
+**[L]** Do not mark a function `foul` unless it performs an effect or reads the
+world outside.
 `foul` on a pure body is a diagnostic (`gratuitous-foul`) — it poisons every
 caller.
 
@@ -1507,7 +1544,7 @@ legitimate is suppressing it everywhere because one function is over.
 
 | ID | § | Default |
 |----|---|---------|
-| `line-too-long` | 3 | warn |
+| `line-too-long` | 3 | pedantic |
 | `predicate-naming` | 5 | warn |
 | `redundant-declaration` | 6 | warn |
 | `missing-public-signature` | 6 | warn |

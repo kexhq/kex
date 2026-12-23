@@ -15,8 +15,8 @@ main do
   end
   IO.printLine(["a", "b"].mapIndexed { |s, i| "${i}${s}" }.join(","))
 
-  # --- a 1-parameter block just ignores the index
-  ["x", "y"].eachIndexed { |s| IO.printLine("arity1 ${s}") }
+  # --- the block takes the index, as in mapIndexed; `_` ignores it
+  ["x", "y"].eachIndexed { |s, _| IO.printLine("ignored ${s}") }
 
   # --- Range
   # Blocks below return STRINGS deliberately. `join` is typed
@@ -42,6 +42,12 @@ main do
   # --- mapIndexed over a Map returns a LIST, exactly like `map` does
   # (Map overrides only filter/reject, which preserve map-ness).
   IO.printLine({ a: 1, b: 2 }.mapIndexed { |k, v, i| "${i}${k}${v}" }.join(","))
+
+  # --- the index is an Integer, however often the block uses it
+  ["a", "b", "c"].eachIndexed { |s, i| IO.printLine("half ${s} ${i / 2 + i % 2}") }
+
+  # --- what the block returns does not matter
+  ["a"].eachIndexed { |s, i| s.count + i }
 
   # --- empty collections
   let empty: [String] = []

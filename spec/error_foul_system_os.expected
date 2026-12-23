@@ -1,0 +1,20 @@
+spec/error_foul_system_os.kex:7:38: [KEXEF-0001]: Error, cannot call foul function 'System.macOS?' from pure context
+  |
+7 | let opener -> String = System.macOS? then "open" else "xdg-open"
+  |                        ^^^^^^^^^^^^^
+spec/error_foul_system_os.kex:8:32: [KEXEF-0001]: Error, cannot call foul function 'System.OS' from pure context
+  |
+8 | let family -> Bool = System.OS == :linux
+  |                      ^^^^^^^^^
+spec/error_foul_system_os.kex:9:35: [KEXEF-0001]: Error, cannot call foul function 'System.posix?' from pure context
+  |
+9 | let shell? -> Bool = System.posix?
+  |                      ^^^^^^^^^^^^^
+spec/error_foul_system_os.kex:10:53: [KEXEF-0001]: Error, cannot call foul function 'System.windows?' from pure context
+   |
+10 | let flags -> [Bool] = [1].map { |_| System.windows? }
+   |                                     ^^^^^^^^^^^^^^^
+spec/error_foul_system_os.kex:11:24: [KEXEF-0001]: Error, cannot call foul function 'linux?' from pure context
+   |
+11 | let imported -> Bool = linux?
+   |                        ^^^^^^

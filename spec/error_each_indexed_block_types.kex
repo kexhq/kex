@@ -1,0 +1,14 @@
+# kex: check-only
+# The block of `eachIndexed` has types: the item is the element, the index an
+# Integer. Without them a wrong use of either one passed the check and failed
+# when the program ran.
+let size(text: String) -> Integer = text.count
+
+main do
+  ["a", "b"].eachIndexed { |s, _| IO.printLine(s + 1) }
+  ["a", "b"].eachIndexed { |_, i| IO.printLine(size(i)) }
+
+  # Right uses, which must not be reported.
+  ["a", "b"].eachIndexed { |s, i| IO.printLine("${size(s)} ${i / 2 + i % 2}") }
+  { a: 1 }.eachIndexed { |k, v, i| IO.printLine("${k} ${v + i % 2}") }
+end

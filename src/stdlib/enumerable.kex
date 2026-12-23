@@ -96,7 +96,7 @@ trait Enumerable<T> do
   #
   # @example Numbering the lines of a file
   #   text.lines.eachIndexed { |line, i| IO.printLine("${i + 1}\t${line}") }
-  let eachIndexed(f) do
+  let eachIndexed(f: T -> Integer -> Void) -> Void do
     this.reduce(0) do |i, item|
       Kex.Intrinsic.Fun.applyIndexed(f, item, i)
       i + 1

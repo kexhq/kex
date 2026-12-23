@@ -1,7 +1,7 @@
 # Modules in Kex
 
 A module is a namespace. Its functions are called with the module's name in
-front, or by their bare names after `using`.
+front, which needs no `using`, or by their bare names after `using`.
 
 ```kex
 module Geometry do
@@ -21,7 +21,7 @@ module Report do
 end
 
 main do
-  IO.printLine(Geometry.square(3.0))
+  IO.printLine(Geometry.square(3.0))         # the full name: no `using`
   IO.printLine(Report.line(1.0))
 end
 ```
@@ -72,7 +72,7 @@ let empty -> Stock = Stock {}
 using Inventory                              # finds inventory.kex beside this file
 
 main do
-  let stock = Inventory.empty.add("tea", 5)  # qualified, or bare: both work
+  let stock = empty.add("tea", 5)            # without the `using`: Inventory.empty
   match stock.take("tea", 9) do
     Ok(left)                  => IO.printLine(left.total)
     Error(NotEnough(name, n)) => IO.printLine("only ${n} ${name}")
@@ -110,8 +110,10 @@ end
 - `using M` brings in every public name; `using M, only: [f, g]` brings in
   those; `using M, as: Short` only shortens the prefix. Put `using` in the
   narrowest place that needs it: a function body may start with one.
-- For two or three uses, write the qualified name (`Geometry.square`) and
-  import nothing.
+- Pick one: the full name and no `using` (`Geometry.square`), best for two or
+  three uses, or `using Geometry` and the bare name (`square`). A `using` whose
+  names are all written out in full does nothing: leave it out.
+- What the prelude has (`Duration`, `Task`, `Process`, ...) needs neither.
 - Everything is public unless it sits in the module's `private do ... end`
   block, which goes after the public functions.
 - Inside a module, call its own functions by their bare names.
@@ -125,8 +127,8 @@ end
   A tagged-literal tag stays at the module's top level instead: `re` under
   `using Regex`, as in `` re`\d+` ``.
 - Standard-library modules outside the prelude work the same way: write
-  `FS.File.read` or `JSON.parse` for a use or two, or `using FS` to call its
-  names bare. `kex -s <Name>` says which module a name is in.
+  `FS.File.read` or `JSON.parse` and no `using`, or `using FS` and `File.read`.
+  `kex -s <Name>` says which module a name is in.
 - A module is not a value: `show(Math)` is an error. `X.module` describes one
   (`module` is a keyword, so nothing can shadow it): `name`, `functions`, and
   whether it runs on this backend, `supported?`, `supports?(:f)`, `whyNot`,

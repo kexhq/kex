@@ -7,7 +7,7 @@ A function is a `let` with parameters. There is no `def`, no `fn` and no
 # The short form: one expression after `=`.
 let square(n: Integer) -> Integer = n * n
 
-# The block form: `do ... end`, for anything over one line. The last
+# The block form: `do ... end`, for several statements. The last
 # expression is the result.
 let hypotenuse(a: Float, b: Float) -> Float do
   let sum = a * a + b * b
@@ -61,17 +61,17 @@ let pairUp(a: A, b: B) -> (A, B) = (a, b)
 # Two results at once are a tuple, taken apart where it is received.
 let divided(a: Integer, b: Integer) -> (Integer, Integer) = (a / b, a % b)
 
-# A parameter list too long for one line breaks one parameter per line.
-let clamped(
-  value: Integer,
-  low: Integer,
-  high: Integer
-) -> Integer do
+# One expression too long for the line breaks before the `=`.
+let distance(x: Integer, y: Integer, toX: Integer, toY: Integer) -> Integer
+  = (x - toX).abs + (y - toY).abs
+
+let clamped(value: Integer, low: Integer, high: Integer) -> Integer do
   return low if value < low
   value > high then high else value
 end
 
-# `foul` marks I/O. A function without it cannot call a foul one.
+# `foul` marks I/O, and answers that depend on the world outside. A function
+# without it cannot call a foul one.
 foul log(message: String) -> Void = IO.printLine("[log] ${message}")
 
 main do
@@ -94,17 +94,16 @@ main do
   log(repeated(2) { |i| "pass ${i}" }.join(", "))
   log("${pairUp(1, "one")}")
   let (quotient, remainder) = divided(17, 5)
-  log("${quotient} r ${remainder}, ${clamped(12, 0, 10)}")
+  log("${quotient} r ${remainder}, ${clamped(12, 0, 10)}, ${distance(1, 2, 4, 6)}")
 end
 ```
 
 ## Rules
 
-- **Two forms.** `let name(arg: ArgType) -> RetType = expr` when the whole
-  function fits on one line, `let name(arg: ArgType) -> RetType do ... end`
-  whenever it takes more than one: several statements, or one expression too
-  long for the line. Do not write `do return expr end` around an expression
-  that fits.
+- **Two forms.** `let name(arg: ArgType) -> RetType = expr` for one
+  expression, `let name(arg: ArgType) -> RetType do ... end` for several
+  statements, or for an expression that takes several lines itself, such as a
+  `match`. Do not write `do return expr end` around one expression.
 - **Parameters** are `name: Type`, with no space before the colon. The return
   type follows `->`. This is where a function's types go whenever it has one
   body; do not write a separate declaration above a single `let`. A default
@@ -129,8 +128,8 @@ end
   so `4.square` works on a function you wrote a line earlier.
 - **Several results** are a tuple: `-> (Integer, Integer)`, received with
   `let (a, b) = ...`.
-- **A long parameter list** breaks after `(`, one parameter per line, with
-  `) -> RetType do` on a line of its own.
+- **A long signature** stays on one line. One expression that makes the line
+  too long goes below, as `  = expr`.
 - **Functions as values.** `~square` is the function; `~add(10)` fixes its
   first argument, and so does a value written before the name:
   `~s.startsWith?` is `~startsWith?(s)`. A bare name is always a call: `five` calls a function with
@@ -146,5 +145,6 @@ end
   `let pairUp(a: A, b: B) -> (A, B)`. Nothing is declared; using the letter is enough.
 - **Effects.** A function that prints, reads, writes or talks to a process is
   `foul name(...)` instead of `let name(...)`. Only `main` and other `foul`
-  functions may call it. Do not mark a pure function `foul`.
+  functions may call it. Reading counts too: the clock, a file, the
+  environment, the system it runs on. Do not mark a pure function `foul`.
 - **Names** are camelCase; a function answering `Bool` ends in `?`.
