@@ -585,6 +585,7 @@ auto lowerProgram(
                 L.pureFnArities.insert(emitted + "/" + arity);
             }
             L.moduleFunctions[path + "." + fd->name] = emitted;
+            L.noteInseparableOverloads(*fd, emitted);
             for (const auto& clause : fd->clauses) {
                 L.fnNamedClauses[path + "." + fd->name].push_back(&clause);
             }
@@ -845,6 +846,11 @@ auto lowerProgram(
             }
         }
     }
+    for (const auto& item : prog.items) {
+        if (const auto* fd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fd && *fd) {
+            L.noteInseparableOverloads(**fd, L.prefixSymbol((*fd)->name));
+        }
+    }
     // A `.method` may use the local-apply UFCS fallback iff it names a real
     // local function or a record field accessor.
     L.knownFns = definedFns;
@@ -881,6 +887,10 @@ auto lowerProgram(
         def.name = L.prefixSymbol(def.name);
         def.isFreeFunction = true;
         mod.functions.push_back(std::move(def));
+        for (auto& overload : L.lowerInseparableOverloads(fn)) {
+            overload.isFreeFunction = true;
+            mod.functions.push_back(std::move(overload));
+        }
     };
     // Bare top-level expressions → one synthetic main/0, or, beside an
     // explicit `main`, spliced around its body in source order.
@@ -1087,6 +1097,11 @@ auto lowerProgram(
                             def.isFreeFunction = true;
                             def.declaringModule = L.currentModulePath;
                             mod.functions.push_back(std::move(def));
+                            for (auto& overload : L.lowerInseparableOverloads(*fd)) {
+                                overload.isFreeFunction = true;
+                                overload.declaringModule = L.currentModulePath;
+                                mod.functions.push_back(std::move(overload));
+                            }
                         };
                         auto emitMake = [&](const ast::MakeDef* mk) {
                             if (!mk) {

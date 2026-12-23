@@ -1,0 +1,60 @@
+# Overloads whose parameters differ only in a type argument cannot be told
+# apart by their values (an empty list is both `[Integer]` and `[String]`), so
+# each call runs the overload the checker selected: bare, with the module's
+# name, and on the receiver. Every pair here ran the first overload declared
+# (kexhq/kex#1409).
+let conv(x: [Integer]) -> Integer = x.sum
+let conv(x: [String]) -> String = x.join("+")
+
+let opt(x: Integer?) -> String = "int?"
+let opt(x: String?) -> String = "str?"
+
+let res(x: Result<Integer, String>) -> String = "int result"
+let res(x: Result<String, String>) -> String = "str result"
+
+let table(x: Map<String, Integer>) -> String = "int map"
+let table(x: Map<String, String>) -> String = "str map"
+
+let pair(x: (Integer, String)) -> String = "int first"
+let pair(x: (String, Integer)) -> String = "str first"
+
+let fun(f: Integer -> Integer) -> String = "int fun"
+let fun(f: String -> String) -> String = "str fun"
+
+let inc(n: Integer) -> Integer = n + 1
+let shout(s: String) -> String = s.upperCase
+
+let total(xs: [Integer]) -> Integer = xs.sum
+let total(xs: [String]) -> Integer = xs.map(&.count).sum
+
+let depth(xs: [Integer]) -> Integer do
+  return 0 if xs.empty?
+
+  1 + depth(xs.drop(1))
+end
+let depth(xs: [String]) -> Integer do
+  return 100 if xs.empty?
+
+  1 + depth(xs.drop(1))
+end
+
+module Shapes do
+  let size(x: [Integer]) -> String = "ints ${x.count}"
+  let size(x: [String]) -> String = "strs ${x.count}"
+  let both -> String = "${size([1])} ${size(["a", "b"])}"
+end
+
+main do
+  IO.printLine(conv([1, 2]))
+  IO.printLine(conv(["a", "b"]).upperCase)
+  IO.printLine([opt(Just(1)), opt(Just("a"))])
+  IO.printLine([res(Ok(1)), res(Ok("a"))])
+  IO.printLine([table({ "a": 1 }), table({ "a": "b" })])
+  IO.printLine([pair((1, "a")), pair(("a", 1))])
+  IO.printLine([fun(~inc), fun(~shout)])
+  IO.printLine([total([1, 2]), total(["ab", "c"])])
+  IO.printLine([[1, 2].total, ["ab", "c"].total])
+  IO.printLine([depth([1, 2]), depth(["a"])])
+  IO.printLine(Shapes.both)
+  IO.printLine([Shapes.size([1, 2, 3]), Shapes.size(["x"])])
+end

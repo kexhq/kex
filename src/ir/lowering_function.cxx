@@ -1,5 +1,6 @@
 // Function / program methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "../ast/function_groups.hxx"
 #include "../common/signature_params.hxx"
 #include <algorithm>
 
@@ -251,6 +252,10 @@ auto Lowering::lowerFunctionGroup(
     }();
     for (const auto* fn : group) {
         for (const auto& clause : fn->clauses) {
+            if (clauseFilter && std::find(clauseFilter->begin(), clauseFilter->end(), &clause) ==
+                                    clauseFilter->end()) {
+                continue;
+            }
             subst.clear(); // fresh scope per clause
             traitDictionaries = savedTraitDictionaries;
             trustsTypes = typesHoldThroughout(clause);
@@ -615,6 +620,65 @@ auto Lowering::lowerSlotClause(const ast::FunctionDef& slot, const ast::Function
     return makeLet(
         "sender", callE("erlang", "get", 1, one(lit(LitKind::Atom, "kex_serving_sender"))),
         std::move(body));
+}
+
+} // namespace kex::ir
+
+namespace kex::ir {
+
+auto Lowering::noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
+    -> void {
+    auto overloads = ast::inseparableOverloads(function);
+    if (overloads.empty()) {
+        return;
+    }
+    for (std::size_t k = 0; k < overloads.size(); ++k) {
+        const auto own = symbol + "@" + std::to_string(k + 1);
+        for (const auto* clause : overloads[k]) {
+            // An untyped case belongs to every overload of its arity, so it
+            // names none of them.
+            const bool typed = std::any_of(
+                clause->params.begin(), clause->params.end(),
+                [](const ast::Param& param) { return param.type || param.signatureType; });
+            if (typed) {
+                overloadSymbols.emplace(clause, own);
+            }
+        }
+    }
+    inseparableFunctions[&function] = {symbol, std::move(overloads)};
+}
+
+auto Lowering::lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef> {
+    std::vector<FunDef> out;
+    const auto found = inseparableFunctions.find(&function);
+    if (found == inseparableFunctions.end()) {
+        return out;
+    }
+    const auto& [symbol, overloads] = found->second;
+    for (std::size_t k = 0; k < overloads.size(); ++k) {
+        clauseFilter = &overloads[k];
+        out.push_back(lowerFunctionGroup({&function}, "", symbol + "@" + std::to_string(k + 1)));
+        clauseFilter = nullptr;
+    }
+
+    return out;
+}
+
+auto Lowering::selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string {
+    return overloadSymbolOf(hir->selectedSignatureOf(call));
+}
+
+auto Lowering::selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string {
+    return overloadSymbolOf(hir->selectedSignatureOf(call));
+}
+
+auto Lowering::overloadSymbolOf(const semantic::Signature* selected) const -> std::string {
+    if (!selected || !selected->clause) {
+        return {};
+    }
+    const auto found = overloadSymbols.find(selected->clause);
+
+    return found == overloadSymbols.end() ? std::string{} : found->second;
 }
 
 } // namespace kex::ir

@@ -202,6 +202,107 @@ auto freeFunctionArity(const FunctionDef& function) -> size_t {
     return function.clauses.front().params.size();
 }
 
+namespace {
+
+// What a value of `type` looks like at run time, as far as a test on the value
+// can see: the type's name, or the shape of a list, map, optional, tuple or
+// function. Empty for a type it says nothing certain about (a union, a type
+// variable).
+auto runtimeShape(const TypeExpr& type) -> std::string {
+    return std::visit(
+        [](const auto& node) -> std::string {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, TypeName>) {
+                return node.dotted();
+            } else if constexpr (std::is_same_v<T, GenericType>) {
+                return node.name.dotted();
+            } else if constexpr (std::is_same_v<T, ListType>) {
+                return "[]";
+            } else if constexpr (std::is_same_v<T, MapType>) {
+                return "{}";
+            } else if constexpr (std::is_same_v<T, OptionalType>) {
+                return "?";
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return "(" + std::to_string(node.elements.size()) + ")";
+            } else if constexpr (std::is_same_v<T, FunctionType> || std::is_same_v<T, BlockType>) {
+                return "->";
+            }
+
+            return {};
+        },
+        type.kind);
+}
+
+auto declaredType(const Param& param) -> const TypeExpr* {
+    if (param.type && *param.type) {
+        return param.type->get();
+    }
+
+    return param.signatureType;
+}
+
+// The clause's signature as written, by which clauses of one overload are
+// grouped: its parameter types, in dispatch spelling.
+auto writtenSignature(const FunctionClause& clause) -> std::string {
+    std::string key;
+    for (const auto& param : clause.params) {
+        const auto* declared = declaredType(param);
+        key += declared ? typeText(*declared, TypeSpelling::Dispatch) : "_";
+        key += ",";
+    }
+
+    return key;
+}
+
+} // namespace
+
+auto inseparableOverloads(const FunctionDef& function)
+    -> std::vector<std::vector<const FunctionClause*>> {
+    const auto signatures = signatureClauses(function);
+    const auto inseparable = [](const FunctionClause& left, const FunctionClause& right) {
+        if (left.params.size() != right.params.size() || left.params.empty() ||
+            writtenSignature(left) == writtenSignature(right)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < left.params.size(); ++i) {
+            const auto* leftType = declaredType(left.params[i]);
+            const auto* rightType = declaredType(right.params[i]);
+            if (!leftType || !rightType) {
+                return false;
+            }
+            const auto shape = runtimeShape(*leftType);
+            if (shape.empty() || shape != runtimeShape(*rightType)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    bool any = false;
+    for (std::size_t i = 0; i < signatures.size() && !any; ++i) {
+        for (std::size_t j = i + 1; j < signatures.size() && !any; ++j) {
+            any = inseparable(*signatures[i], *signatures[j]);
+        }
+    }
+    if (!any) {
+        return {};
+    }
+    std::vector<std::vector<const FunctionClause*>> overloads;
+    for (const auto* signature : signatures) {
+        const auto key = writtenSignature(*signature);
+        auto& clauses = overloads.emplace_back();
+        for (const auto& clause : function.clauses) {
+            const bool untyped = std::ranges::none_of(
+                clause.params, [](const Param& param) { return declaredType(param) != nullptr; });
+            const bool ownCase = untyped && clause.params.size() == signature->params.size();
+            if (writtenSignature(clause) == key || ownCase) {
+                clauses.push_back(&clause);
+            }
+        }
+    }
+
+    return overloads;
+}
+
 auto signatureClauses(const FunctionDef& function) -> std::vector<const FunctionClause*> {
     const auto declaresTypes = [](const FunctionClause& clause) {
         return (clause.returnAnnotation && *clause.returnAnnotation) ||

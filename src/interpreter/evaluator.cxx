@@ -2263,6 +2263,33 @@ auto Evaluator::execFunctionDef(
             if (!std::all_of(orderedClauses.begin(), orderedClauses.end(), foreignPrivate)) {
                 std::erase_if(orderedClauses, foreignPrivate);
             }
+            // The overload the checker selected, among ones no value can tell
+            // apart: only its clauses (kexhq/kex#1409).
+            if (m_selectedOverload) {
+                for (const auto* candidate : m_functionDefs.at(regName)) {
+                    auto cached = m_inseparableOverloads.find(candidate);
+                    if (cached == m_inseparableOverloads.end()) {
+                        cached = m_inseparableOverloads
+                                     .emplace(candidate, ast::inseparableOverloads(*candidate))
+                                     .first;
+                    }
+                    const auto chosen = std::find_if(
+                        cached->second.begin(), cached->second.end(), [&](const auto& overload) {
+                            return std::find(
+                                       overload.begin(), overload.end(), m_selectedOverload) !=
+                                   overload.end();
+                        });
+                    if (chosen != cached->second.end()) {
+                        m_selectedOverload = nullptr;
+                        std::erase_if(orderedClauses, [&](const auto& entry) {
+                            return entry.first == candidate &&
+                                   std::find(chosen->begin(), chosen->end(), entry.second) ==
+                                       chosen->end();
+                        });
+                        break;
+                    }
+                }
+            }
             // Whether a definition under this name takes the receiver: a
             // module function filed beside a make block's (`Date.tomorrow()`
             // beside `date.tomorrow`) does not, whichever was defined last.
@@ -3114,6 +3141,14 @@ auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCa
 // declares it), unless that module is a capability a `with` replaced here:
 // the replacement answers, on the run-time path, as lowering's
 // capabilityDispatchLowered asks the context first. "" when the value decides.
+auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
+    const auto* selected = m_programs.empty() ? nullptr : m_programs.selectedSignatureOf(call);
+
+    return OverloadScope{
+        m_selectedOverload,
+        std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
+}
+
 auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& call) const
     -> std::string {
     if (const auto& decided = m_programs.targetOf(call);
@@ -3767,6 +3802,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (node.block) {
                     args.push_back(eval(**node.block));
                 }
+                const auto selectedOverload = selectOverload(expr);
                 return callFunction(
                     node.name, std::move(args), std::move(namedArgs), expr.location);
             } else if constexpr (std::is_same_v<T, ast::TaggedLiteral>) {
@@ -3784,6 +3820,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     node.tag, {Value::list(std::move(parts)), Value::list(std::move(values))}, {},
                     expr.location);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                // `Shapes.size(["x"])` as much as a bare `size(["x"])`.
+                const auto selectedOverload = selectOverload(expr);
                 // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the
                 // checker decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907),
                 // run with those names bound to the arguments, evaluated in order.

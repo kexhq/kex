@@ -900,6 +900,29 @@ private:
     // their own of a name, filed under the same key; a call picks the one of
     // its own module (kexhq/kex#1444).
     std::unordered_map<const ast::FunctionDef*, std::string> m_privateMakeModules;
+    // The clause the checker selected for the bare call being made, read by
+    // the function it reaches. Among overloads no value can choose between
+    // (ast::inseparableOverloads), only the selected one's clauses are
+    // tried: in source order, the first answered every call
+    // (kexhq/kex#1409).
+    const ast::FunctionClause* m_selectedOverload = nullptr;
+    // Sets m_selectedOverload for one call, and puts back what it was when the
+    // call is over: a call in an argument has its own.
+    struct OverloadScope {
+        const ast::FunctionClause*& slot;
+        const ast::FunctionClause* saved;
+        OverloadScope(const ast::FunctionClause*& slot, const ast::FunctionClause* saved)
+            : slot(slot), saved(saved) {}
+        OverloadScope(const OverloadScope&) = delete;
+        auto operator=(const OverloadScope&) -> OverloadScope& = delete;
+        ~OverloadScope() {
+            slot = saved;
+        }
+    };
+    auto selectOverload(const ast::Expr& call) -> OverloadScope;
+    std::
+        unordered_map<const ast::FunctionDef*, std::vector<std::vector<const ast::FunctionClause*>>>
+            m_inseparableOverloads;
     // Type names each module declares, for the rule above.
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredTypes;
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredRecords;

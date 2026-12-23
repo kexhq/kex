@@ -64,6 +64,16 @@ auto freeFunctionArity(const FunctionDef& function) -> size_t;
 // reads these rather than only the first clause.
 auto signatureClauses(const FunctionDef& function) -> std::vector<const FunctionClause*>;
 
+// The overloads of `function` that no run-time test tells apart, when it has
+// any: two signatures of one arity whose parameters have the same shape at
+// every position (`[Integer]` and `[String]` are both lists, `Integer?` and
+// `String?` both optionals). The values cannot choose between them, so a
+// backend calls the one the checker selected (kexhq/kex#1409). Each entry is
+// one signature's clauses in source order, with the untyped cases of its
+// arity; empty when every signature's values can tell it from the others.
+auto inseparableOverloads(const FunctionDef& function)
+    -> std::vector<std::vector<const FunctionClause*>>;
+
 // A function's parameter names by position, for placing named arguments:
 // each position takes the first name any clause gives it, since a clause may
 // match one position with a pattern (`to(measure, String, @Kilo)`) where a

@@ -371,7 +371,17 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     // that function) although the tree-walker honours the import. The
     // receiver path already lets the source import win over identically
     // named prelude methods; see lowerMethodCall.
-    else if (ownModuleFunction != moduleFunctions.end()) {
+    // An overload no value can tell from its siblings, which the checker
+    // selected: its own function (kexhq/kex#1409). Through the whole
+    // function, the first such overload answered every call.
+    else if (auto overload = selectedOverloadSymbol(n); !overload.empty()) {
+        const auto whole = ownModuleFunction != moduleFunctions.end() ? ownModuleFunction->second
+                                                                      : prefixSymbol(n.name);
+        if (callNeedsContext(whole, arity)) {
+            args.push_back(currentContext());
+        }
+        ex->node = Call{"", overload, static_cast<int>(args.size()), std::move(args), false};
+    } else if (ownModuleFunction != moduleFunctions.end()) {
         ex->node = localCall(ownModuleFunction->second, std::move(args));
     }
     // A bare call inside a `make` block naming one of its own methods.
