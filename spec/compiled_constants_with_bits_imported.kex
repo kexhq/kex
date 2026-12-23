@@ -1,0 +1,12 @@
+# kex: skip-wasm
+# A `compiled` block that calls `Bits` is checked before it runs for the module
+# that imports it, as for its own: run unchecked, the call failed, and none of
+# the block's constants reached the importer (spec/lib/widths/sizes.kex,
+# kexhq/kex#1442).
+using Widths.Sizes
+
+main do
+  IO.printLine(Widths.Sizes.WIDTH)
+  IO.printLine(Widths.Sizes.SET_BITS)
+  IO.printLine(Widths.Sizes.MASKED)
+end
