@@ -11435,7 +11435,7 @@ auto TypeChecker::checkCallCore(
             }
         }
         // `sort`, `min` and `max` compare the elements with each other: a list
-        // mixing types `<` cannot order (`[half, 1, 0.25]`, a Rational beside
+        // mixing types `compare` cannot order (`[half, 1, 0.25]`, a Rational beside
         // plain numbers) has no order, though each member is Comparable on its
         // own. The walker and BEAM each sorted it some other way (kexhq/kex#1412).
         if (!argTypes.empty() && !matched.params.empty()) {
