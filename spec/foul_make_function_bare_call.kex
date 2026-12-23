@@ -1,0 +1,13 @@
+# kex: skip-wasm
+# A `foul` function of a `make` block in another module, called bare with its
+# receiver as the first argument, takes the context as it does called on the
+# receiver (spec/lib/parcels/parcel.kex, kexhq/kex#1443).
+using Parcels.Parcel
+
+main do
+  let parcel = Parcel { weight: 3 }
+  IO.printLine(parcel.title)
+  IO.printLine(title(parcel))
+  IO.printLine(parcel.labelled("heavy"))
+  IO.printLine(labelled(parcel, "heavy"))
+end

@@ -409,8 +409,10 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
         // prelude just as it does the receiver spelling. Nothing here had
         // done that, so `map(admin, &.upperCase)` — examples/ufcs.kex's
         // own demonstration of the equivalence — died with "Undefined
-        // function: map" on BEAM.
-        ex->node = Call{external, n.name, arity, std::move(args), false};
+        // function: map" on BEAM. A foul one takes the context, as it does
+        // called on its receiver: `title(box)` for `make Box do foul title`
+        // in another module was `undef` (kexhq/kex#1443).
+        return wrapLets(binds, callE(external, n.name, arity, std::move(args)));
     } else {
         return wrapLets(binds, runtimeError("undefined function: " + n.name));
     }
