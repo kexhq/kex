@@ -4380,6 +4380,7 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
             inner.stepLimit = options.stepLimit;
             inner.scanCache = options.scanCache;
             inner.toolchainKey = options.toolchainKey;
+            inner.interfaces = options.interfaces;
             ExportSink sink{path, &exports};
             exportSink = &sink;
             std::vector<semantic::Diagnostic> ignored;

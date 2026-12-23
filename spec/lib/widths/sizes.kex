@@ -1,0 +1,9 @@
+# `compiled` constants beside one worked out with `Bits`, read from another
+# module: spec/compiled_constants_with_bits_imported.kex (kexhq/kex#1442).
+module Widths.Sizes
+
+compiled do
+  let WIDTH = 8
+  let SET_BITS = Bits.count(11)
+  let MASKED = Bits.and(WIDTH + 7, 12)
+end
