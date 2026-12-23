@@ -1,0 +1,5 @@
+module ImportPrecedence.Other
+
+record Session do
+  draft : String? = None
+end

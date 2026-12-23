@@ -1,0 +1,6 @@
+module ImportPrecedence.Live
+
+record Session do
+  draft : String? = None
+  notice : String = "live"
+end

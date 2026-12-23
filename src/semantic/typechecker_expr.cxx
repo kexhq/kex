@@ -3991,6 +3991,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     sourceName = named->name;
                     contextualRecordType = receiver;
                 }
+                // Two imported modules each declare it. Modules compiled apart
+                // list no types a `using` could compare (reportAmbiguousImports),
+                // so the last one was built without a word (kexhq/kex#447).
+                if (const auto modules =
+                        contextualRecordType ? std::nullopt : ambiguousRecordImport(sourceName)) {
+                    error(
+                        diag::Code::AmbiguousImportedName, expr.location,
+                        {{"name", sourceName},
+                         {"first", modules->first},
+                         {"second", modules->second}});
+                    return Type::unknown();
+                }
                 auto recordName = resolveRecordName(sourceName);
                 // `OtherGreeter { … }` for `type OtherGreeter = Greet` builds a
                 // Greet, as the annotation `OtherGreeter` already means one

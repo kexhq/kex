@@ -1984,14 +1984,73 @@ auto TypeChecker::distinctOverRecord(const std::string& written) const
     return DistinctRecord{found->first, found->second.typeParams.size(), record};
 }
 
+auto TypeChecker::importClaim(const ImportSelection& import) -> ImportClaim {
+    if (!import.onlyNames.empty()) {
+        return ImportClaim::Named;
+    }
+    return import.alias ? ImportClaim::AliasOnly : ImportClaim::Whole;
+}
+
+auto TypeChecker::anyImport(const std::function<bool(const ImportSelection&)>& visit) const
+    -> bool {
+    for (const auto claim : {ImportClaim::Named, ImportClaim::Whole, ImportClaim::AliasOnly}) {
+        const auto asked = [&](const ImportSelection& import) {
+            return importClaim(import) == claim && visit(import);
+        };
+        for (auto scope = m_importScopeStack.rbegin(); scope != m_importScopeStack.rend();
+             ++scope) {
+            if (std::any_of(scope->rbegin(), scope->rend(), asked)) {
+                return true;
+            }
+        }
+        if (std::any_of(m_declarationImports.rbegin(), m_declarationImports.rend(), asked)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto TypeChecker::isRecordOrAdt(const std::string& identity) const -> bool {
+    return m_recordFields.count(identity) || m_adtVariants.count(identity) ||
+           (m_importedInterfaces && m_importedInterfaces->recordArities.count(identity));
+}
+
+auto TypeChecker::ambiguousRecordImport(const std::string& name) const
+    -> std::optional<std::pair<std::string, std::string>> {
+    const auto exists = [&](const std::string& candidate) { return isRecordOrAdt(candidate); };
+    if (isRecordOrAdt(name) || resolve_core::resolveInScopes(m_currentModulePath, name, exists)) {
+        return std::nullopt;
+    }
+    std::optional<std::pair<std::string, std::string>> ambiguous;
+    const ImportSelection* first = nullptr;
+    anyImport([&](const ImportSelection& import) {
+        if (importClaim(import) == ImportClaim::AliasOnly ||
+            (first && importClaim(import) != importClaim(*first))) {
+            return true;
+        }
+        if (!isRecordOrAdt(import.module + "." + name) ||
+            !resolve_core::usingSelectsName(name, import.onlyNames, import.exceptNames)) {
+            return false;
+        }
+        if (!first) {
+            first = &import;
+            return false;
+        }
+        if (first->module == import.module) {
+            return false;
+        }
+        // The walk goes from the last `using` back.
+        ambiguous = {import.module, first->module};
+        return true;
+    });
+    return ambiguous;
+}
+
 auto TypeChecker::resolveRecordName(const std::string& name) const -> std::string {
     // ADTs share the records' identity rule: one declared inside
     // `module Kex` is `Kex.Backend`, so it can never be mistaken for a
     // same-spelled type or constructor declared anywhere else.
-    auto recordExists = [&](const std::string& candidate) {
-        return m_recordFields.count(candidate) || m_adtVariants.count(candidate) ||
-               (m_importedInterfaces && m_importedInterfaces->recordArities.count(candidate));
-    };
+    auto recordExists = [&](const std::string& candidate) { return isRecordOrAdt(candidate); };
     // So does an opaque `type` an enclosing module declares: `make Cell<X>` in
     // `module Store` is `Store.Cell`'s block, where `this` was a bare `Cell`
     // that no `Store.Cell` value matched.
@@ -2011,18 +2070,15 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
         }
         return candidate;
     };
-    for (auto scope = m_importScopeStack.rbegin(); scope != m_importScopeStack.rend(); ++scope) {
-        for (auto import = scope->rbegin(); import != scope->rend(); ++import) {
-            if (auto found = importedRecord(*import)) {
-                return *found;
-            }
-        }
-    }
-    for (auto import = m_declarationImports.rbegin(); import != m_declarationImports.rend();
-         ++import) {
-        if (auto found = importedRecord(*import)) {
-            return *found;
-        }
+    // `using Live.Session, only: [Session]` names its Session, whichever line
+    // comes last: a `using Other` after it took the name (kexhq/kex#447).
+    std::optional<std::string> imported;
+    anyImport([&](const ImportSelection& import) {
+        imported = importedRecord(import);
+        return imported.has_value();
+    });
+    if (imported) {
+        return *imported;
     }
     // A record declared in this file under the bare name owns that name. The
     // last-ditch suffix scan below guesses at a module nobody imported, and a
@@ -3715,16 +3771,10 @@ auto TypeChecker::resolveTraitReference(
             consider(*import);
         }
     } else {
-        for (auto frame = m_importScopeStack.rbegin(); frame != m_importScopeStack.rend();
-             ++frame) {
-            for (auto import = frame->rbegin(); import != frame->rend(); ++import) {
-                consider(*import);
-            }
-        }
-        for (auto import = m_declarationImports.rbegin(); import != m_declarationImports.rend();
-             ++import) {
-            consider(*import);
-        }
+        anyImport([&](const ImportSelection& import) {
+            consider(import);
+            return false;
+        });
     }
     const auto known = [this](const std::string& name) { return m_traits.get(name) != nullptr; };
     if (!throughAlias.empty() && known(throughAlias)) {

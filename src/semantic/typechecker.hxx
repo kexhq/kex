@@ -2120,6 +2120,19 @@ private:
     auto importedAliasReached(const std::vector<std::string>& written) const -> TypePtr;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
+    // The two modules whose record a bare `name` could be, when two imports
+    // offer it equally and nothing nearer declares it.
+    auto ambiguousRecordImport(const std::string& name) const
+        -> std::optional<std::pair<std::string, std::string>>;
+    // How strongly a `using` claims a bare name (resolve_core::mergeImportOrigin):
+    // one naming it in `only:`, then a whole-module one. One with `as:` alone
+    // claims none, and is asked last.
+    enum class ImportClaim { Named, Whole, AliasOnly };
+    static auto importClaim(const ImportSelection& import) -> ImportClaim;
+    // The imports in scope, strongest claim first, each from the innermost
+    // scope and the last `using` out, until `visit` answers true.
+    auto anyImport(const std::function<bool(const ImportSelection&)>& visit) const -> bool;
+    auto isRecordOrAdt(const std::string& identity) const -> bool;
     // The record a construction's written name reaches through a type alias
     // (`OtherGreeter { … }` for `type OtherGreeter = Greet`), with any type
     // arguments the alias applies; null when the name aliases no record.
