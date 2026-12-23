@@ -1,0 +1,30 @@
+# A constant declared below the function that reads it has its type there,
+# as one above it has. It had none: the first `/` gave it the type `N`, and
+# the `%` after it refused that as an Integer (#1448). The same in a module,
+# for a constant and for a function without a written type.
+
+let shown(at: Integer) -> Integer = at / STEP + at % STEP
+let cell(at: Integer) -> Integer = at
+let cells(at: Integer) -> Integer = cell(at + STEP) + cell(at + STEP)
+let TWICE = STEP * 2
+let twice(at: Integer) -> Integer = at / TWICE + at % TWICE
+
+let STEP = 5
+
+module Grid do
+  let shown(at: Integer) -> Integer = at / SIDE + at % SIDE
+  let scaled(at: Integer) -> Integer = at / step(1) + at % step(1)
+
+  private do
+    let SIDE = 4
+    let step(n) = n * 3
+  end
+end
+
+main do
+  IO.printLine(shown(7))
+  IO.printLine(cells(1))
+  IO.printLine(twice(23))
+  IO.printLine(Grid.shown(9))
+  IO.printLine(Grid.scaled(7))
+end

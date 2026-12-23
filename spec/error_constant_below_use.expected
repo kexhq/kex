@@ -1,0 +1,9 @@
+spec/error_constant_below_use.kex:6:29: [KEXET-0491]: Error, `size` expects argument 1 to be String, but got Integer
+
+size : String -> Integer
+  |
+5 | let size(text: String) -> Integer = text.count
+  |                ------ expected because of this parameter
+6 | let shown -> Integer = size(STEP)
+  |                             ^^^^ this has type Integer
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

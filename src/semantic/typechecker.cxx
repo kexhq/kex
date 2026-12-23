@@ -870,6 +870,14 @@ auto TypeChecker::check(
                     if (topLevelValues.count(id->name)) {
                         out.insert(valueKey(id->name));
                     }
+                } else if (const auto* constant = std::get_if<ast::UpperIdentifier>(&e.kind)) {
+                    // A constant (`let STEP = 5`) is a function without
+                    // parameters, read by its bare name. Checked after a
+                    // function above it that read it, it had no type yet
+                    // there (kexhq/kex#1448).
+                    if (userFns.count(constant->name)) {
+                        out.insert(constant->name);
+                    }
                 }
                 ast::forEachChild(e, [&](const ast::ExprPtr& child) { collectCalls(*child, out); });
             };
@@ -7803,12 +7811,85 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
             ? mod.name
             : previousModulePath + "." + mod.name;
     pushScope();
+    // A function or constant of the module, declared below one that reads it,
+    // is checked first, as at the top level: checked in source order, its
+    // result was still open where it was read, so `at % STEP` met `N` and was
+    // refused, and `size(STEP)` with a String parameter passed
+    // (kexhq/kex#1448).
+    std::unordered_map<std::string, std::vector<const ast::FunctionDef*>> functions;
+    const auto addFunction = [&](const ast::FunctionDef* def) {
+        if (def) {
+            functions[def->name].push_back(def);
+        }
+    };
+    for (const auto& item : mod.body) {
+        if (const auto* def = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
+            addFunction(def->get());
+        } else if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                   block && *block) {
+            for (const auto& visible : (*block)->items) {
+                if (const auto* member = std::get_if<std::unique_ptr<ast::FunctionDef>>(&visible)) {
+                    addFunction(member->get());
+                }
+            }
+        }
+    }
+    std::unordered_set<const ast::FunctionDef*> checked;
+    std::unordered_set<std::string> visiting;
+    std::function<void(const ast::Expr&, std::set<std::string>&)> readNames =
+        [&](const ast::Expr& e, std::set<std::string>& out) {
+            if (const auto* call = std::get_if<ast::FunctionCall>(&e.kind)) {
+                out.insert(call->name);
+            } else if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
+                out.insert(method->method);
+            } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
+                out.insert(id->name);
+            } else if (const auto* constant = std::get_if<ast::UpperIdentifier>(&e.kind)) {
+                out.insert(constant->name);
+            }
+            ast::forEachChild(e, [&](const ast::ExprPtr& child) { readNames(*child, out); });
+        };
+    std::function<void(const std::string&)> checkWithCallees = [&](const std::string& name) {
+        const auto found = functions.find(name);
+        // A function on the way to itself (mutual recursion) keeps its
+        // provisional type, as at the top level.
+        if (found == functions.end() || !visiting.insert(name).second) {
+            return;
+        }
+        std::set<std::string> reads;
+        for (const auto* def : found->second) {
+            for (const auto& clause : def->clauses) {
+                for (const auto& expr : clause.body) {
+                    if (expr) {
+                        readNames(*expr, reads);
+                    }
+                }
+            }
+        }
+        reads.erase(name);
+        for (const auto& read : reads) {
+            checkWithCallees(read);
+        }
+        for (const auto* def : found->second) {
+            if (checked.insert(def).second) {
+                checkFunctionDef(*def);
+            }
+        }
+    };
+    const auto checkModuleFunction = [&](const ast::FunctionDef* def) {
+        if (def && !checked.count(def)) {
+            checkWithCallees(def->name);
+            if (checked.insert(def).second) {
+                checkFunctionDef(*def);
+            }
+        }
+    };
     for (const auto& item : mod.body) {
         std::visit(
-            [this](const auto& node) {
+            [&](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                    checkFunctionDef(*node);
+                    checkModuleFunction(node.get());
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
                     checkMakeDef(*node);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
@@ -7827,13 +7908,11 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
                     }
                     for (const auto& visible : node->items) {
                         std::visit(
-                            [this](const auto& member) {
+                            [&](const auto& member) {
                                 using M = std::decay_t<decltype(member)>;
                                 if constexpr (std::is_same_v<
                                                   M, std::unique_ptr<ast::FunctionDef>>) {
-                                    if (member) {
-                                        checkFunctionDef(*member);
-                                    }
+                                    checkModuleFunction(member.get());
                                 } else if constexpr (std::is_same_v<
                                                          M, std::unique_ptr<ast::MakeDef>>) {
                                     if (member) {
