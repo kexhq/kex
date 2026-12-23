@@ -321,7 +321,7 @@ end
         write("lib/paths.kex", R"KEX(module Paths
 
 join : String -> String -> String
-let join(first, second) = "${first}/${second}"
+let join(first, second) = [first, second].join("/")
 )KEX");
         write("lib/path_user.kex", R"KEX(module PathUser
 
@@ -467,7 +467,7 @@ let get(path, block) = "block ${path}"
         write("lib/paths.kex", R"KEX(module Paths
 
 join : String -> String -> String
-let join(first, second) = "${first}:${second}"
+let join(first, second) = [first, second].join(":")
 )KEX");
         runShell("KEX_TIMINGS=1 " + actualBuild);
         const auto changedBuild = read(root / "actual-build.out");
@@ -484,6 +484,26 @@ let join(first, second) = "${first}:${second}"
         assertTrue(
             runAs("actual").find("\nx:y\n") != std::string::npos,
             "a cached dependent called the old implementation: " + changedBuild);
+        // A constant a unit above holds a copy of: a change builds it again.
+        const auto separated = [&](const std::string& separator) {
+            write(
+                "lib/paths.kex",
+                "module Paths\n\nlet SEPARATOR = \"" + separator +
+                    "\"\n\njoin : String -> String -> String\n"
+                    "let join(first, second) = \"${first}${SEPARATOR}${second}\"\n");
+            runShell(actualBuild);
+            return runAs("actual");
+        };
+        for (const auto* separator : {"-", "+", "-"}) {
+            const auto run = separated(separator);
+            assertTrue(
+                run.find(std::string("\nx") + separator + "y\n") != std::string::npos,
+                std::string("a dependent kept the old constant, not ") + separator + ": " + run);
+        }
+        const auto dependent = read(root / "actual" / "Kex.PathUser.core");
+        assertTrue(
+            dependent.find("'Kex.Paths'") == std::string::npos,
+            "a constant of another unit is read by a call: " + dependent);
         return {std::move(actual), std::move(separate)};
     }
 

@@ -2450,6 +2450,43 @@ int main() {
             assertTrue(!contains(bodyOf(out, "shown", 1), "'rem'"), bodyOf(out, "shown", 1));
         });
 
+        it("writes bit operations at literal positions as Erlang's own", []() {
+            const auto out = emitSimplified(
+                "let field(n: Integer) -> Integer =\n"
+                "  Kex.Intrinsic.Bits.and(Kex.Intrinsic.Bits.shiftRight(n, 3), 7)\n"
+                "let flag?(n: Integer) -> Bool = Kex.Intrinsic.Bits.test?(n, 4)\n"
+                "let far(n: Integer, by: Integer) -> Integer =\n"
+                "  Kex.Intrinsic.Bits.shiftLeft(n, by)\n"
+                "let wrong(n: Integer) -> Integer = Kex.Intrinsic.Bits.shiftLeft(n, -1)\n"
+                "let mask -> Integer = field(0xFF)\n",
+                "simplify_bits");
+            const auto field = bodyOf(out, "field", 1);
+            assertTrue(
+                contains(field, "'bsr'") && !contains(field, "kex_intrinsic_bits"),
+                "a literal distance is a plain shift: " + field);
+            const auto flag = bodyOf(out, "flag?", 1);
+            assertTrue(
+                contains(flag, "'band'") && contains(flag, "16"), "one test of a mask: " + flag);
+            // Any other distance keeps the check that it is not negative.
+            for (const auto& [name, arity] : {std::pair{"far", 2}, std::pair{"wrong", 1}}) {
+                const auto body = bodyOf(out, name, arity);
+                assertTrue(!contains(body, "'bsl'"), std::string(name) + ": " + body);
+            }
+        });
+
+        it("reads a module's own constant as its value", []() {
+            const auto out = emitSimplified(
+                "module Ports do\n"
+                "  let WIDTH = 8\n"
+                "  let NEXT = WIDTH * 2 + 1\n"
+                "  let own(n: Integer) -> Integer = n + WIDTH + NEXT\n"
+                "end\n"
+                "let outside -> Integer = Ports.NEXT\n",
+                "simplify_constants");
+            assertTrue(contains(out, "17"), "NEXT is worked out: " + out);
+            assertTrue(!contains(out, "persistent_term"), "a literal is not kept: " + out);
+        });
+
         it("decides a match on a literal", []() {
             auto out = emitSimplified(
                 "let pick(n: Integer) -> String = match n do\n"

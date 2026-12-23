@@ -48,7 +48,9 @@ The build (`src/driver/build_ir.hxx`, `build_passes.cxx`):
 ```
 spec-base,load-dependencies,run-cache,
 unit(unit-cache,assemble,check,lower,registry-forwards,companion-forwards,
-     receiver-forwards,module(clause-tests,simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),emit-core,
+     receiver-forwards,link-inlinable,module(clause-tests,simplify),record-inlinable,
+     module(specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
+     emit-core,
      describe,store-unit,return-items),
 merge-dependencies
 ```

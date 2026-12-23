@@ -123,9 +123,14 @@ struct VerifierPass : pass::PassInfoMixin<VerifierPass> {
 
 // Every module pass, by name.
 auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
-inline constexpr std::string_view kDefaultModulePipeline =
-    "clause-tests,simplify,specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,"
-    "guards,upgrade-points,hoist-arith-checks,"
+// The default pipeline, in two parts: a program's build records what each
+// module's callers may inline between them (`record-inlinable`), when the
+// module is simplified and not yet rewritten for the BEAM. `clause-tests`
+// comes first, so that no other pass meets such a test.
+inline constexpr std::string_view kSimplifyPipeline = "clause-tests,simplify";
+inline constexpr std::string_view kEmitPipeline =
+    "specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
+    "points,hoist-arith-checks,"
     "verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.
