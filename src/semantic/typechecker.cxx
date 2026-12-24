@@ -11478,6 +11478,93 @@ auto TypeChecker::ownFunctionOfMake(const std::string& name) const -> bool {
     return at != own->second.end() && at->starts_with(prefix);
 }
 
+auto TypeChecker::ownFreeFunction(const Signature& signature) const -> bool {
+    return signature.declaringModule == m_currentModulePath ||
+           (!signature.declaringModule.empty() && withinModule(signature.declaringModule));
+}
+
+// A function of this module, or of the `make` block being checked, hides an
+// imported one of its name, whatever each takes. A bare call only the imported
+// one fits was accepted here and failed in the build (kexhq/kex#1462).
+auto TypeChecker::reportHiddenImport(
+    const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
+    -> bool {
+    const auto& name = call.name;
+    if (kex::mangle::hasScope(name) || lookupVar(name)) {
+        return false;
+    }
+    // Whether `signature` takes the arguments, the first `skipped` of its
+    // parameters given by the call itself (`this`).
+    const auto takes = [&](const Signature& signature, std::size_t skipped) {
+        const auto required = signature.requiredParams.value_or(signature.params.size());
+        if (argTypes.size() + skipped < required ||
+            argTypes.size() + skipped > signature.params.size()) {
+            return false;
+        }
+        // Named arguments are not in the order of the parameters.
+        for (std::size_t i = 0; call.namedArgs.empty() && i < argTypes.size(); ++i) {
+            if (!argMatchesParam(resolve(argTypes[i]), signature.params[i + skipped])) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const Signature* own = nullptr;
+    if (ownFunctionOfMake(name)) {
+        for (const auto& method : m_methodSignatures[name]) {
+            if (method.makeModule != m_currentMakeModule || method.params.empty() ||
+                !argMatchesParam(resolve(m_currentMakeType), method.params.front())) {
+                continue;
+            }
+            // On `this`, or on its first argument.
+            if (takes(method, 1) || takes(method, 0)) {
+                return false;
+            }
+            own = own ? own : &method;
+        }
+    }
+    std::vector<std::pair<std::string, const Signature*>> imported;
+    for (const auto& [key, signatures] : m_userSignatures) {
+        if (kex::mangle::memberOf(key) != name) {
+            continue;
+        }
+        for (const auto& signature : signatures) {
+            if (ownFreeFunction(signature)) {
+                // One without parameters may hold a function, which is called.
+                if (signature.params.empty() || takes(signature, 0)) {
+                    return false;
+                }
+                own = own ? own : &signature;
+            } else if (
+                !signature.declaringModule.empty() &&
+                freeFunctionVisible(signature.declaringModule, name)) {
+                imported.emplace_back(signature.declaringModule, &signature);
+            }
+        }
+    }
+    if (!own) {
+        return false;
+    }
+    for (const auto* function : usingImportedMethods(name, false)) {
+        imported.emplace_back(function->sourceModule, &function->signature);
+    }
+    std::set<std::string> fitting;
+    for (const auto& [module, signature] : imported) {
+        if (takes(*signature, 0)) {
+            fitting.insert(module);
+        }
+    }
+    if (fitting.empty()) {
+        return false;
+    }
+    error(
+        diag::Code::OwnFunctionHidesImported, expr.location,
+        {{"owner", m_currentModulePath.empty() ? "program" : "module"},
+         {"signature", displaySignature(name, *own)},
+         {"function", kex::mangle::qualify(*fitting.begin(), name)}});
+    return true;
+}
+
 // A bare call that only `make` methods answer is a method call, as both
 // backends run it (lowering's FunctionCall cascade): inside a make block,
 // written one argument short of the block's own method, `this` is the
@@ -11499,7 +11586,9 @@ auto TypeChecker::bareMethodCall(
     for (const auto& [key, signatures] : m_userSignatures) {
         if (key == name || key.ends_with(suffix)) {
             for (const auto& signature : signatures) {
-                if (signature.params.size() == argTypes.size()) {
+                // The block's own function comes before an imported one.
+                if (signature.params.size() == argTypes.size() &&
+                    (!ownFunctionOfMake(name) || ownFreeFunction(signature))) {
                     return nullptr;
                 }
             }

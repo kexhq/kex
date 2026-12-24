@@ -76,6 +76,17 @@ using Math, except: [cube]           # everything public but cube
 using Pricing, as: Price             # no names imported; call it Price.total
 ```
 
+A module's own function hides an imported one of the same name, whatever
+parameters each takes, and so does a function of the `make` block a call is
+written in. A bare call that only the imported one fits is an error. Write its
+full name instead:
+
+```kex
+using Stats            # has total(a: Integer, b: Integer)
+
+let total(a: Integer) -> Integer = Stats.total(a, 1)
+```
+
 A name in an `only:`/`except:` list is a function, a type, or an operator in
 parentheses:
 

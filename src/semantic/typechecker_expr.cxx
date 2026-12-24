@@ -2092,6 +2092,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return Type::unknown();
                     }
                 }
+                if (reportHiddenImport(expr, node, argTypes)) {
+                    return Type::unknown();
+                }
                 if (auto method = bareMethodCall(expr, node, argTypes)) {
                     return method;
                 }

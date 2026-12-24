@@ -1,0 +1,17 @@
+# kex: skip-wasm
+# What stays reachable beside a function of the same name of the program's own
+# (kexhq/kex#1462): the imported one by its full name or as a call on its first
+# argument, and an import no function here hides, bare.
+using Crates.Crate
+using Crates.Hidden
+using Crates.Sums
+
+let total(a: Integer) -> Integer = a
+
+main do
+  IO.printLine(total(4))
+  IO.printLine(Crates.Sums.total(4, 1))
+  IO.printLine(4.total(2))
+  IO.printLine(size("abc"))
+  IO.printLine(Crate { value: 4 }.answer)
+end

@@ -743,6 +743,13 @@ private:
     struct ModuleConstructor;
     auto enclosingModuleConstructor(const std::string& name) const -> const ModuleConstructor*;
     auto variantType(const TypePtr& result, const std::string& name) const -> TypePtr;
+    // Whether a free function is this module's own, or an enclosing one's.
+    auto ownFreeFunction(const Signature& signature) const -> bool;
+    // Reports a bare call that this module's own function of the name does not
+    // take and an imported one it hides does; whether there was one.
+    auto reportHiddenImport(
+        const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
+        -> bool;
     auto bareMethodCall(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
         -> TypePtr;

@@ -1,0 +1,7 @@
+# The functions the programs in spec/error_own_function_hides_imported.kex and
+# spec/own_function_beside_imported.kex have their own of (kexhq/kex#1462).
+module Crates.Sums
+
+let total(a: Integer, b: Integer) -> Integer = a + b
+
+let size(text: String) -> Integer = text.length
