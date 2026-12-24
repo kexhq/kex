@@ -322,6 +322,11 @@ public:
     auto empty() const -> bool {
         return m_programs.empty();
     }
+    // The pushed program that answers for `node`, or null.
+    auto ownerOf(const ast::Expr& node) const -> const Program* {
+        const auto owner = m_owners.find(&node);
+        return owner == m_owners.end() ? nullptr : owner->second;
+    }
     // Read after every pushed one: the prelude's, which outlives them all.
     auto setBase(const Program* program) -> void {
         m_base = program;

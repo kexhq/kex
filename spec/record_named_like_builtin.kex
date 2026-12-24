@@ -1,0 +1,10 @@
+# A record may be named like a built-in type too. Two are compared by their
+# fields, and never by `Number.compare` (kexhq/kex#1524).
+record Number do
+  n : Integer
+end
+
+main do
+  IO.printLine(Number { n: 1 } == Number { n: 1 })
+  IO.printLine([Number { n: 1 }].contains?(Number { n: 2 }))
+end

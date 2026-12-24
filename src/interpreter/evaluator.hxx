@@ -652,6 +652,7 @@ public:
     // read first: a REPL session keeps every input's, since a later input
     // calls an earlier one's definitions.
     auto setProgram(const hir::Program* program) -> void {
+        m_mainProgram = program;
         m_programs.clear();
         for (const auto& checked : m_checkedPrograms) {
             m_programs.push(checked->program ? &*checked->program : nullptr);
@@ -664,6 +665,8 @@ public:
 
 private:
     hir::ProgramSet m_programs;
+    // The program setProgram gave, beside the modules it loads.
+    const hir::Program* m_mainProgram = nullptr;
     // The types passed to the functions being called, innermost last, by letter:
     // `A` in `total(A is Monoid => …)` called with a `[Purse]` is Purse's type
     // value, which `A.identity` dispatches on (§12 step 7).
@@ -1079,6 +1082,17 @@ private:
     // own `compare` (valuesEqual). Last, so it is the first member gone.
     auto liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr;
     auto declaredEqual(const ValuePtr& a, const ValuePtr& b) -> std::optional<bool>;
+    // The type a record or a variant is declared by, or "" for any other value.
+    auto declaredTypeName(const ValuePtr& value) const -> std::string;
+    // Whether it is a variant that `type` declares.
+    auto isVariantOf(const ValuePtr& value, const std::string& type) const -> bool;
+    // The `compare` that the declared type of both values has, or "".
+    auto declaredCompare(const ValuePtr& a, const ValuePtr& b) const -> std::string;
+    // The constructor without values that a `using` brought in as `name`,
+    // which the checker took for a type of that name, or null. Compile-time
+    // code and loaded modules are checked before the modules they use are
+    // known, so there `Either` of `using Shapes` is the prelude's type to it.
+    auto importedConstructor(const ast::Expr& written, const std::string& name) const -> ValuePtr;
     auto equalityHooks() -> EqualityHooks;
     std::optional<EqualityScope> m_equality;
 };

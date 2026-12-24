@@ -1,0 +1,37 @@
+# A variant may be named like a built-in type. It is compared as a
+# value of the type that declares it, and never by `Number.compare`
+# (kexhq/kex#1524).
+using Figures.Amounts
+
+type Value = Null | Number(Float) | String(String) | Char(Integer)
+type Op = Int | Other
+
+# By its last digit, so equal values may look different.
+type Digit = Atom(Integer) | Float(Integer)
+
+make Digit, implement: Comparable do
+  let last -> Integer do
+    match this do
+      Atom(n)  => n % 10
+      Float(n) => n % 10
+    end
+  end
+
+  let compare(other: Digit) -> Ordering = this.last.compare(other.last)
+end
+
+compiled do
+  let OTHERS = [Int, Other, Int].filter { |op| op != Other }.count
+end
+
+main do
+  IO.printLine(Number(1.5) == Number(1.5))
+  IO.printLine([Null, Number(1.5)].contains?(Number(2.5)))
+  IO.printLine(String("a") == String("a"))
+  IO.printLine(Char(1) == Char(2))
+  IO.printLine([Int, Other].first == Just(Other))
+  IO.printLine(OTHERS)
+  IO.printLine(Atom(3) == Float(13))
+  IO.printLine([Atom(3), Float(12), Atom(21)].sort)
+  IO.printLine([Zero, Of(1)].contains?(Of(2)))
+end
