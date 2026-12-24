@@ -6790,8 +6790,9 @@ auto TypeChecker::resolveTypeExprNode(
                     // An imported module's alias, through the module the
                     // qualifier names (`Mock.Tick`, `M.Tick` under `using
                     // Mock, as: M`).
-                    if (const auto alias = importedAliasReached(node.parts)) {
-                        return alias;
+                    if (const auto reach = reachImportedAlias(node.parts); reach.identity) {
+                        m_annotatedAliases[&typeExpr] = *reach.identity;
+                        return aliasBody(*reach.identity);
                     }
                     if (auto nominal = qualifiedNominalType(qualified)) {
                         return Type::named(*nominal);
@@ -6824,6 +6825,7 @@ auto TypeChecker::resolveTypeExprNode(
                 // would be (`Tick` with no `using Mock`).
                 if (node.parts.size() == 1) {
                     if (const auto alias = aliasNamed(last)) {
+                        m_annotatedAliases[&typeExpr] = *alias;
                         return aliasBody(*alias);
                     }
                     const auto reach = reachImportedAlias(node.parts);
@@ -7033,6 +7035,7 @@ auto TypeChecker::resolveTypeExprNode(
                 // One whose body is not read yet stays named, to be expanded later.
                 if (node.name.parts.size() == 1 && !m_recordFields.count(resolveRecordName(name))) {
                     if (const auto alias = aliasNamed(name)) {
+                        m_annotatedAliases[&typeExpr] = *alias;
                         const auto body = m_typeAliases.find(*alias);
                         return body == m_typeAliases.end()
                                    ? Type::named(*alias, std::move(args))

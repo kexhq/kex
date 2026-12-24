@@ -624,6 +624,34 @@ int main() {
                 "Label's `size` declaration: " + definition);
         });
 
+        it("leads a type alias to its declaration", []() {
+            // An alias was indexed as the type it stands for, `String`, so it
+            // had no definition and no references.
+            const std::string text =
+                "module Shapes do\n  type Name = String\nend\n\n"
+                "type Label = String\ntype Test<E> = E -> Bool\n\n"
+                "let show(l: Label, n: Shapes.Name, t: Test<Integer>) -> Label = l\n\n"
+                "main do\n  IO.printLine(show(\"a\", \"b\") { |x| x > 1 })\nend\n";
+            const std::string uri = "file:///tmp/kex-lsp-alias-definition.kex";
+            const auto leadsTo = [&](int character, int line) {
+                const auto definition = askAt(uri, text, "definition", 7, character);
+                assertTrue(
+                    definition.find("\"line\":" + std::to_string(line)) != std::string::npos,
+                    "column " + std::to_string(character) + ": " + definition);
+            };
+            leadsTo(12, 4);
+            leadsTo(29, 1);
+            leadsTo(38, 5);
+            leadsTo(58, 4);
+            const auto references = askAt(
+                uri, text, "references", 4, 6, "{}",
+                R"(,"context":{"includeDeclaration":true})");
+            assertTrue(
+                references.find("\"line\":4") != std::string::npos &&
+                    references.find("\"line\":7") != std::string::npos,
+                "references of `Label`: " + references);
+        });
+
         it("completes a field shorthand and a `.try` as the value they are", []() {
             // `@timeout.` shares its position with the implicit `this`, which
             // was completed instead (Throttle's members); `.try` is no call, and a

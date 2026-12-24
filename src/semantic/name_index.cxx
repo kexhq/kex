@@ -233,7 +233,16 @@ auto indexNames(
         return modules.referenced(
             module, module.empty() ? identity : identity.substr(module.size() + 1), path);
     };
+    for (const auto& [type, identity] : checker.annotatedAliases()) {
+        if (auto* symbol = recordNamed(identity)) {
+            references.emplace_back(type->location, symbol);
+        }
+    }
     for (const auto& [type, identity] : checker.annotatedTypes()) {
+        // An alias is itself, not the type it stands for.
+        if (checker.annotatedAliases().contains(type)) {
+            continue;
+        }
         if (auto* symbol = recordNamed(identity)) {
             references.emplace_back(type->location, symbol);
         }

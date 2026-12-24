@@ -491,6 +491,9 @@ public:
     auto annotatedTypes() const -> const std::unordered_map<const ast::TypeExpr*, std::string>& {
         return m_annotatedTypes;
     }
+    auto annotatedAliases() const -> const std::unordered_map<const ast::TypeExpr*, std::string>& {
+        return m_annotatedAliases;
+    }
     auto recordPatterns() const
         -> const std::unordered_map<const ast::RecordPattern*, std::string>& {
         return m_recordPatterns;
@@ -1723,6 +1726,9 @@ private:
     std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedRecords;
     // Every declared type (record or not) a written type name means.
     std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedTypes;
+    // The alias a written type name is, by identity: its type is what the
+    // alias stands for, which no longer says so.
+    std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedAliases;
     // Each standalone contract (`open : FilePath -> FileMode.Read -> ...`) as
     // annotationToSignature resolved it.
     std::unordered_map<const ast::TypeAnnotation*, Signature> m_contractSignatures;
