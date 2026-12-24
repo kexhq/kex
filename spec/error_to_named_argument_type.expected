@@ -1,4 +1,4 @@
-spec/error_to_named_argument_type.kex:6:41: [KEXET-0491]: Error, `to` expects argument 3 to be TimeUnit.TimeUnit, but got Integer
+spec/error_to_named_argument_type.kex:6:41: [KEXET-0491]: Error, `to` expects argument 3 to be Unit<A>, but got Integer
 
 to : A? -> Type<B> -> B?
 
@@ -34,7 +34,7 @@ to : Any -> Type<A> -> Integer -> A?
 
 to : Measure<A> -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> String?
+to : Measure<A> -> Type<String> -> Unit<A> -> String?
 
 to : Number -> Type<String> -> Integer -> String?
 
@@ -42,7 +42,7 @@ to : Number -> Type<String> -> NumberFormat -> String?
 
 to : Rational.Rational -> Type<String> -> NumberFormat -> String?
 
-to : Measure<A> -> Type<String> -> TimeUnit.TimeUnit -> NumberFormat -> String?
+to : Measure<A> -> Type<String> -> Unit<A> -> NumberFormat -> String?
   |
 6 |   IO.printLine(90.minute.to(String, in: 5).or(""))
   |                                         ^ this has type Integer

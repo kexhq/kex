@@ -17,37 +17,22 @@ module Css do
   end
 end
 
-type CssUnit = Px | Pt | Pc | Inch | Cm | Mm
+let cssUnit(factor: Float, symbol: String) -> Unit<Css.Length> = Unit {
+  factor: factor, dimension: :css_length, symbol: symbol
+}
 
-make CssUnit, implement: Unit do
-  let factor(@Px) = 1.0
-  let factor(@Pt) = 96.0 / 72.0
-  let factor(@Pc) = 16.0
-  let factor(@Inch) = 96.0
-  let factor(@Cm) = 96.0 / 2.54
-  let factor(@Mm) = 96.0 / 25.4
+let Px = cssUnit(1.0, "px")
+let Pt = cssUnit(96.0 / 72.0, "pt")
+let Pc = cssUnit(16.0, "pc")
+let Inch = cssUnit(96.0, "in")
+let Cm = cssUnit(96.0 / 2.54, "cm")
+let Mm = cssUnit(96.0 / 25.4, "mm")
 
-  let kind = :css_length
-
-  let symbol(@Px) = "px"
-  let symbol(@Pt) = "pt"
-  let symbol(@Pc) = "pc"
-  let symbol(@Inch) = "in"
-  let symbol(@Cm) = "cm"
-  let symbol(@Mm) = "mm"
-end
-
-let cssLength(value: Number, unit: CssUnit) -> Measure<Css.Length> do
-  return Measure {
-    canonical: value * unit.factor,
-    value: value * 1.0,
-    unit: UnitDefinition {
-      conversionFactor: unit.factor,
-      dimension: unit.kind,
-      notation: unit.symbol
-    }
-  }
-end
+let cssLength(value: Number, unit: Unit<Css.Length>) -> Measure<Css.Length> = Measure {
+  canonical: value * unit.factor,
+  value: value * 1.0,
+  unit: unit
+}
 
 make Integer | Float do
   let px -> Measure<Css.Length> = cssLength(this, Px)
@@ -66,12 +51,7 @@ make Measure do
   let css -> String = "${this.value}${this.symbol}"
 end
 
-let declaration(property: String, length: Result<Measure<Css.Length>, String>) -> String do
-  match length do
-    Ok(measure) => return "  ${property}: ${measure.css};"
-    Error(reason) => return "  /* ${property}: ${reason} */"
-  end
-end
+let declaration(property: String, length: Measure<Css.Length>) -> String = "  ${property}: ${length.css};"
 
 main do
   let rootFont = 16.px
@@ -81,9 +61,9 @@ main do
   IO.printLine("gutter: ${gutter}")
 
   # Absolute units convert without knowing anything about the device.
-  IO.printLine(72.pt.convertTo(Px).map(&.css))
-  IO.printLine(gutter.convertTo(Px).map(&.css))
-  IO.printLine(1.inch.convertTo(Cm).map(&.css))
+  IO.printLine(72.pt.convertTo(Px).css)
+  IO.printLine(gutter.convertTo(Px).css)
+  IO.printLine(1.inch.convertTo(Cm).css)
 
   # Mixed units add through CSS pixels; the left operand picks the display unit.
   IO.printLine((12.pt + 4.px).css)
@@ -98,8 +78,8 @@ main do
   IO.printLine("heading: ${heading.css}")
 
   IO.printLine(".card {")
-  IO.printLine(declaration("font-size", Ok(rootFont)))
+  IO.printLine(declaration("font-size", rootFont))
   IO.printLine(declaration("padding", gutter.convertTo(Px)))
-  IO.printLine(declaration("margin-top", Ok(heading - 4.px)))
+  IO.printLine(declaration("margin-top", heading - 4.px))
   IO.printLine("}")
 end

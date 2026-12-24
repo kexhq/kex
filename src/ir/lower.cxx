@@ -2356,7 +2356,7 @@ auto lowerModules(
                 // Unit.kind/factor/symbol). Route only the unambiguous record
                 // fields here; make-method dispatch remains module-local.
                 if (field != "unit" && field != "canonical" && field != "value" &&
-                    field != "conversionFactor" && field != "dimension" && field != "notation") {
+                    field != "dimension") {
                     continue;
                 }
                 if (localRecordFields.count(field)) {

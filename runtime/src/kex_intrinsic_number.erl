@@ -162,8 +162,8 @@ eq(A, B) when A =:= B -> true;
 eq(A, B) when is_number(A), is_number(B) -> A == B;
 eq(A, B) when is_number(A), is_tuple(B) -> lifted_eq(A, B);
 eq(A, B) when is_tuple(A), is_number(B) -> lifted_eq(B, A);
-eq({'Measure', CanonicalA, _, {'UnitDefinition', _, DimensionA, _}},
-   {'Measure', CanonicalB, _, {'UnitDefinition', _, DimensionB, _}}) ->
+eq({'Measure', CanonicalA, _, {'Unit', _, DimensionA, _}},
+   {'Measure', CanonicalB, _, {'Unit', _, DimensionB, _}}) ->
     DimensionA =:= DimensionB andalso CanonicalA == CanonicalB;
 eq([HeadA | TailA], [HeadB | TailB]) -> eq(HeadA, HeadB) andalso eq(TailA, TailB);
 eq(A, B) when is_tuple(A), is_tuple(B), tuple_size(A) =:= tuple_size(B) ->

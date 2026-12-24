@@ -36,13 +36,10 @@ describe("time measures") do
                  TimeUnit.Minute, TimeUnit.Hour, TimeUnit.Day, TimeUnit.Week]
     assert(units.map(&.symbol) == ["ns", "μs", "ms", "s", "min", "h", "d", "wk"])
     assert(TimeUnit.Hour.factor == 3600000000000.0)
-    assert(TimeUnit.Hour.kind == :time)
-    let unit: TimeUnit = TimeUnit.Minute
+    assert(TimeUnit.Hour.dimension == :time)
+    let unit: Unit<Quantity.Time> = TimeUnit.Minute
     assert(unit == TimeUnit.Minute)
-    match 90.minute.convertTo(TimeUnit.Hour) do
-      Ok(measure) => assert(measure.value == 1.5)
-      Error(_) => assert(false)
-    end
+    assert(90.minute.convertTo(TimeUnit.Hour).value == 1.5)
   end
 
   it("is distinct from Duration") do
@@ -73,7 +70,7 @@ describe("Measure arithmetic") do
     let length: Measure<Quantity.Length> = Measure {
       canonical: 2.0,
       value: 2.0,
-      unit: UnitDefinition { conversionFactor: 1.0, dimension: :length, notation: "m" }
+      unit: Unit { factor: 1.0, dimension: :length, symbol: "m" }
     }
     let squared = length.squared
     assert(squared.canonical == 4.0)
@@ -111,34 +108,22 @@ describe("time conversion and formatting") do
   end
 
   it("converts between display units") do
-    match 90.minute.convertTo(TimeUnit.Hour) do
-      Ok(measure) => assert(measure.value == 1.5)
-      Error(_) => assert(false)
-    end
+    assert(90.minute.convertTo(TimeUnit.Hour).value == 1.5)
 
-    match 90.minute.convertTo(TimeUnit.Second) do
-      Ok(measure) => assert(measure.value == 5400.0)
-      Error(_) => assert(false)
-    end
+    assert(90.minute.convertTo(TimeUnit.Second).value == 5400.0)
   end
 
   it("formats the selected unit") do
     assert(2.hour.to(String) == Just("2.0 h"))
-    match 90.minute.convertTo(TimeUnit.Hour) do
-      Ok(measure) => assert(measure.to(String) == Just("1.5 h"))
-      Error(_) => assert(false)
-    end
+    assert(90.minute.convertTo(TimeUnit.Hour).to(String) == Just("1.5 h"))
   end
 
-  it("converts through the Unit trait and rejects incompatible targets") do
-    match 3600.second.convertTo(TimeUnit.Hour) do
-      Ok(measure) => assert(measure.to(String) == Just("1.0 h"))
-      Error(_) => assert(false)
-    end
-    let length = UnitDefinition { conversionFactor: 1.0, dimension: :length, notation: "m" }
-    match 1.second.convertTo(length) do
-      Ok(_) => assert(false)
-      Error(_) => assert(true)
-    end
+  it("converts to a unit of the program's own") do
+    let fortnight: Unit<Quantity.Time> = Unit { factor: 1209600000000000.0, dimension: :time, symbol: "fn" }
+    assert(6.week.to(String, in: fortnight) == Just("3.0 fn"))
+    assert(6.week.convertTo(fortnight) == 6.week)
   end
+
+  # A unit of another dimension does not type-check
+  # (spec/error_unit_dimensions.kex).
 end

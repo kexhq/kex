@@ -260,8 +260,8 @@ inline const std::string kRegistryFunction = "__kex_registry";
 // The trait whose `showValue` makes a value text (interpolation, printing).
 inline const std::string kShowableTrait = "Showable";
 
-// A measure (units.kex): `Measure { canonical, value, unit: UnitDefinition {
-// conversionFactor, dimension, notation } }`. "A measure is its quantity": the
+// A measure (units.kex): `Measure { canonical, value, unit: Unit { factor,
+// dimension, symbol } }`. "A measure is its quantity": the
 // runtimes' equality compares two by dimension and canonical value, wherever
 // they are, as it compares numbers across the numeric tower.
 inline const std::string kMeasureRecord = "Measure";

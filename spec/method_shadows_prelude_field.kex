@@ -2,7 +2,7 @@
 # field spelled the same.
 #
 # The six names below are prelude record fields (`Measure.canonical/value/unit`,
-# `UnitDefinition.conversionFactor/dimension/notation`) that lowering used to
+# `Unit.factor/dimension/symbol`) that lowering used to
 # route to the owner module unconditionally. `Widget {}.value()` then read
 # element 2 of the widget — returning a plausible `0` rather than crashing — so
 # this is a spec, not just a codegen test: the wrong answer is visible.
@@ -31,7 +31,7 @@ make Widget do
     30
   end
 
-  let conversionFactor() -> Int do
+  let factor() -> Int do
     40
   end
 
@@ -39,7 +39,7 @@ make Widget do
     50
   end
 
-  let notation() -> Int do
+  let symbol() -> Int do
     60
   end
 end
@@ -47,11 +47,11 @@ end
 main do
   let w = Widget {}
   IO.printLine("${w.canonical()} ${w.value()} ${w.unit()}")
-  IO.printLine("${w.conversionFactor()} ${w.dimension()} ${w.notation()}")
+  IO.printLine("${w.factor()} ${w.dimension()} ${w.symbol()}")
 
   # The prelude's own records still read those fields — this fixes a collision,
   # it does not take the names away.
   let m = Measure { canonical: 1.0, value: 2.5,
-    unit: UnitDefinition { conversionFactor: 1.0, dimension: :length, notation: "m" } }
-  IO.printLine("${m.value} ${m.unit.notation}")
+    unit: Unit { factor: 1.0, dimension: :length, symbol: "m" } }
+  IO.printLine("${m.value} ${m.unit.symbol}")
 end

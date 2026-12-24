@@ -15,38 +15,20 @@ type Duration = Measure<Quantity.Time>
 # The units of time, from nanoseconds to weeks. The base unit is the
 # nanosecond: a time measure holds a whole number of them.
 #
-# The constructors live in the module +TimeUnit+, so they are always written
-# with it, +TimeUnit.Hour+, and never collide with an +Hour+ or a +Second+ of
-# your own. The receivers +5.second+ through +2.week+ below build measures in
-# them.
+# They live in the module +TimeUnit+, so they are always written with it,
+# +TimeUnit.Hour+, and never collide with an +Hour+ or a +Second+ of your own.
+# The receivers +5.second+ through +2.week+ below build measures in them.
 #
 #   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
 module TimeUnit do
-  type TimeUnit = Nanosecond | Microsecond | Millisecond
-                | Second | Minute | Hour | Day | Week
-end
-type TimeUnit = TimeUnit.TimeUnit
-
-make TimeUnit, implement: Unit do
-  let factor(@TimeUnit.Nanosecond) = 1.0
-  let factor(@TimeUnit.Microsecond) = 1000.0
-  let factor(@TimeUnit.Millisecond) = 1000000.0
-  let factor(@TimeUnit.Second) = 1000000000.0
-  let factor(@TimeUnit.Minute) = 60000000000.0
-  let factor(@TimeUnit.Hour) = 3600000000000.0
-  let factor(@TimeUnit.Day) = 86400000000000.0
-  let factor(@TimeUnit.Week) = 604800000000000.0
-
-  let kind = :time
-
-  let symbol(@TimeUnit.Nanosecond) = "ns"
-  let symbol(@TimeUnit.Microsecond) = "μs"
-  let symbol(@TimeUnit.Millisecond) = "ms"
-  let symbol(@TimeUnit.Second) = "s"
-  let symbol(@TimeUnit.Minute) = "min"
-  let symbol(@TimeUnit.Hour) = "h"
-  let symbol(@TimeUnit.Day) = "d"
-  let symbol(@TimeUnit.Week) = "wk"
+  let Nanosecond: Unit<Quantity.Time> = Unit { factor: 1.0, dimension: :time, symbol: "ns" }
+  let Microsecond: Unit<Quantity.Time> = Unit { factor: 1000.0, dimension: :time, symbol: "μs" }
+  let Millisecond: Unit<Quantity.Time> = Unit { factor: 1000000.0, dimension: :time, symbol: "ms" }
+  let Second: Unit<Quantity.Time> = Unit { factor: 1000000000.0, dimension: :time, symbol: "s" }
+  let Minute: Unit<Quantity.Time> = Unit { factor: 60000000000.0, dimension: :time, symbol: "min" }
+  let Hour: Unit<Quantity.Time> = Unit { factor: 3600000000000.0, dimension: :time, symbol: "h" }
+  let Day: Unit<Quantity.Time> = Unit { factor: 86400000000000.0, dimension: :time, symbol: "d" }
+  let Week: Unit<Quantity.Time> = Unit { factor: 604800000000000.0, dimension: :time, symbol: "wk" }
 end
 
 # Time measures from an +Integer+: +5.second+, +90.minute+, +2.week+, and
@@ -110,7 +92,7 @@ make Integer do
   # @return [Duration] the span, displayed in days
   #
   # @example
-  #   1.day.convertTo(TimeUnit.Hour).map { |m| m.showValue }   # => Ok("24.0 h")
+  #   1.day.convertTo(TimeUnit.Hour).showValue   # => "24.0 h"
   let day -> Duration = this.timeMeasure(86400000000000, TimeUnit.Day)
 
   # This many weeks, as a +Duration+.
@@ -143,12 +125,10 @@ make Integer do
 
   private do
     # This many units of +nanosPerUnit+ nanoseconds each, shown in +unit+.
-    let timeMeasure(nanosPerUnit: Integer, unit: TimeUnit) -> Duration = Measure {
+    let timeMeasure(nanosPerUnit: Integer, unit: Unit<Quantity.Time>) -> Duration = Measure {
       canonical: this * nanosPerUnit,
       value: this * 1.0,
-      unit: UnitDefinition {
-        conversionFactor: unit.factor, dimension: :time, notation: unit.symbol
-      }
+      unit: unit
     }
   end
 end
@@ -207,12 +187,10 @@ make Float do
 
   private do
     # This many +unit+s, rounded to the nearest nanosecond.
-    let timeMeasure(unit: TimeUnit) -> Duration = Measure {
+    let timeMeasure(unit: Unit<Quantity.Time>) -> Duration = Measure {
       canonical: (this * unit.factor).round,
       value: this,
-      unit: UnitDefinition {
-        conversionFactor: unit.factor, dimension: :time, notation: unit.symbol
-      }
+      unit: unit
     }
   end
 end

@@ -19,68 +19,32 @@
 # +DateTime+ take: +Date.today() + 3.day+. Its +canonical+ value is an exact
 # Integer count of nanoseconds; every other dimension holds a Float.
 
-# The trait every unit implements: its conversion factor to the base unit
-# of its dimension, the dimension, and its symbol.
-trait Unit do
-  # Returns how many base units one of this unit is: +60000000000.0+ for a
-  # minute, since the base unit of time is the nanosecond, and +1000.0+ for a
-  # kilometre.
-  #
-  # @return [Float] the conversion factor
-  #
-  # @example
-  #   TimeUnit.Minute.factor   # => 60000000000.0
-  factor :> Float
-
-  # Returns the dimension this unit measures, as an atom. Only measures of the
-  # same dimension can be added or converted into each other.
-  #
-  # @return [Atom] the dimension tag
-  #
-  # @example
-  #   TimeUnit.Second.kind   # => :time
-  kind :> Atom
-
-  # Returns the symbol a measure in this unit is shown with.
-  #
-  # @return [String] the unit's symbol
-  #
-  # @example
-  #   TimeUnit.Minute.symbol   # => "min"
-  symbol :> String
-end
-
-# A unit described by its fields instead of a constructor.
+# A unit of dimension +D+, one of the +Quantity+ types.
 #
-# Every +Measure+ stores its unit this way. Prefixed units and units made by
-# arithmetic, such as +m^2+ from squaring a length or a kilo- prefix on a
-# base unit, exist only in this form.
-record UnitDefinition do
-  # How many base units one of this unit is.
-  conversionFactor : Float
+# What a unit measures is part of its type: +TimeUnit.Hour+ is a
+# +Unit<Quantity.Time>+, and with +Units.SI+ +Watt+ is a
+# +Unit<Quantity.Power>+. Converting a measure to a unit of another
+# dimension, or showing it in one, does not type-check.
+#
+# A unit of your own is a value of this record:
+#
+#   let Fortnight: Unit<Quantity.Time> = Unit {
+#     factor: 1209600000000000.0, dimension: :time, symbol: "fn"
+#   }
+#
+#   6.week.to(String, in: Fortnight)   # => Just("3.0 fn")
+record Unit<D> do
+  # How many base units one of this unit is: +60000000000.0+ for a minute,
+  # since the base unit of time is the nanosecond, and +1000.0+ for a
+  # kilometre.
+  factor : Float
 
-  # Which dimension this unit measures.
+  # The dimension as an atom, for code that runs on any measure, such as
+  # +scaled+.
   dimension : Atom
 
-  # How the unit is written.
-  notation : String
-end
-
-make UnitDefinition, implement: Unit do
-  # How many base units one of this unit is.
-  #
-  # @return [Float] the conversion factor
-  let factor = @conversionFactor
-
-  # Which dimension this unit measures.
-  #
-  # @return [Atom] the dimension tag
-  let kind = @dimension
-
-  # How the unit is written.
-  #
-  # @return [String] the unit's symbol
-  let symbol = @notation
+  # The symbol a measure in this unit is shown with.
+  symbol : String
 end
 
 # The dimensions a measure can have, as types: the +D+ of +Measure<D>+.
@@ -146,7 +110,7 @@ record Measure<D> do
   value : Float
 
   # The unit this measure displays in.
-  unit : UnitDefinition
+  unit : Unit<D>
 end
 
 make Measure<D>, implement: Showable do
@@ -163,7 +127,7 @@ make Measure<D>, implement: Showable do
   #
   # @example
   #   5.second.kind   # => :time
-  let kind -> Atom = this.unit.kind
+  let kind -> Atom = this.unit.dimension
   # Returns the symbol of the measure's unit.
   #
   # @return [String] the unit's symbol
@@ -193,45 +157,35 @@ make Measure<D>, implement: Showable do
   #   1.second.to(String, Number.format`#.##`)       # => Just("1 s")
   #   1.125.second.to(String, Number.format`#.00`)   # => Just("1.13 s")
   let to(String, format: NumberFormat) -> String? do
-    return @value.to(String, format).map { |text| "${text} ${@unit.notation}" }
+    return @value.to(String, format).map { |text| "${text} ${@unit.symbol}" }
   end
 
-  # Renders the measure in another time unit.
+  # Renders the measure in another unit of its dimension.
   #
-  # Each unit module has the same function for its own units, so a measure
-  # of any kind is shown in a chosen unit the same way: +in: Kilo(Meter)+
-  # with +Units.SI+, +in: MiB+ with +Units.Data+.
-  #
-  # Returns +None+ when the measure is not a time.
+  # A unit of another dimension does not type-check.
   #
   # @param String [Type] the target type
-  # @param in [TimeUnit] the unit to display in
-  # @return [String?] the rendered measure, or +None+
+  # @param in [Unit<D>] the unit to display in
+  # @return [String?] the rendered measure
   #
   # @example
   #   90.minute.to(String, in: TimeUnit.Hour)   # => Just("1.5 h")
   #   1.5.hour.to(String, in: TimeUnit.Minute)  # => Just("90.0 min")
-  let to(String, in: TimeUnit) -> String? do
-    match this.convertTo(in) do
-      Ok(converted) => return converted.to(String)
-      Error(_) => return None
-    end
-  end
+  let to(String, in: Unit<D>) -> String? = Just(this.convertTo(in).showValue)
 
-  # Renders the measure in another time unit, with its number written by a
-  # digit pattern (see +Number.format+).
+  # Renders the measure in another unit of its dimension, with its number
+  # written by a digit pattern (see +Number.format+).
   #
-  # Returns +None+ when the measure is not a time.
+  # @param String [Type] the target type
+  # @param in [Unit<D>] the unit to display in
+  # @param format [NumberFormat] how to write the value
+  # @return [String?] the rendered measure, or +None+ for a pattern that is
+  #   not valid
   #
   # @example
   #   100.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.00`)   # => Just("1.67 h")
   #   90.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.###`)   # => Just("1.5 h")
-  let to(String, in: TimeUnit, format: NumberFormat) -> String? do
-    match this.convertTo(in) do
-      Ok(converted) => return converted.to(String, format)
-      Error(_) => return None
-    end
-  end
+  let to(String, in: Unit<D>, format: NumberFormat) -> String? = this.convertTo(in).to(String, format)
 
   # Returns the measure in the largest unit in which its size is at least 1.
   #
@@ -254,11 +208,11 @@ make Measure<D>, implement: Showable do
     let family = scaledMeasureFamily(base, binary)
     let magnitude = Math.abs(floatOf(@canonical))
     let selected = magnitude == 0.0 then base else
-      family.filter { |unit| unit.conversionFactor <= magnitude }
+      family.filter { |unit| unit.factor <= magnitude }
         .last.or(family.first.or(base))
     return Measure {
       canonical: @canonical,
-      value: scaledValue(floatOf(@canonical), selected.conversionFactor),
+      value: scaledValue(floatOf(@canonical), selected.factor),
       unit: selected
     }
   end
@@ -291,46 +245,23 @@ make Measure<D>, implement: Showable do
     unit: @unit
   }
 
-  # Returns this measure's unit raised to +exponent+, for +squared+ and
-  # +cubed+: the factor raised to that power, a notation such as +m^2+, and
-  # the given dimension.
+  # Converts the measure to another unit of its dimension: the same quantity,
+  # shown in +unit+.
   #
-  # @param exponent [Integer] the power
-  # @param dimension [Atom] the resulting dimension (+:area+, +:volume+)
-  # @return [UnitDefinition] the raised unit
-  let raisedUnit(exponent: Integer, dimension: Atom) -> UnitDefinition = UnitDefinition {
-    conversionFactor: Kex.Intrinsic.Math.pow(this.factor, exponent),
-    dimension: dimension,
-    notation: "${this.symbol}^${exponent}"
-  }
-
-  # Converts the measure to another unit of the same dimension.
+  # A unit of another dimension, such as seconds to metres, does not
+  # type-check.
   #
-  # Units from opt-in modules such as +Units.SI+ and +Units.Data+ work too.
-  # Converting to a unit of another dimension, such as seconds to meters, is
-  # an +Error+.
-  #
-  # @param unit [Unit] the unit to convert to
-  # @return [Result<Measure, String>] the converted measure, or why it could not be
+  # @param unit [Unit<D>] the unit to convert to
+  # @return [Measure<D>] the same quantity in +unit+
   #
   # @example
-  #   1.day.convertTo(TimeUnit.Hour).map { |m| m.showValue }     # => Ok("24.0 h")
-  #   90.minute.convertTo(TimeUnit.Hour).map { |m| m.showValue } # => Ok("1.5 h")
-  let convertTo(unit: Unit) -> Result<This, String> do
-    let target = UnitDefinition {
-      conversionFactor: unit.factor,
-      dimension: unit.kind,
-      notation: unit.symbol
-    }
-    match this.unit.kind == target.kind do
-      true => return Ok(Measure {
-        canonical: this.canonical,
-        value: scaledValue(floatOf(this.canonical), target.factor),
-        unit: target
-      })
-      false => return Error("cannot convert between different measurement kinds")
-    end
-  end
+  #   1.day.convertTo(TimeUnit.Hour).showValue       # => "24.0 h"
+  #   90.minute.convertTo(TimeUnit.Hour).showValue   # => "1.5 h"
+  let convertTo(unit: Unit<D>) -> Measure<D> = Measure {
+    canonical: @canonical,
+    value: scaledValue(floatOf(@canonical), unit.factor),
+    unit: unit
+  }
 
   # Adds two measures of the same dimension.
   #
@@ -360,7 +291,7 @@ make Measure<D>, implement: Showable do
 
   # Returns a measure of +total+ base units, shown in this measure's unit.
   let inOwnUnit(total: Number) -> This = Measure {
-    canonical: total, value: total / @unit.conversionFactor, unit: @unit
+    canonical: total, value: total / @unit.factor, unit: @unit
   }
 
   private do
@@ -369,7 +300,7 @@ make Measure<D>, implement: Showable do
 
     # A scaled canonical value kept exact where the dimension is: time holds
     # whole nanoseconds, so a fractional product is rounded to the nearest.
-    let exactIn(unit: UnitDefinition, total: Number) -> Number do
+    let exactIn(unit: Unit<D>, total: Number) -> Number do
       return total if unit.dimension != :time
       return Kex.Intrinsic.Number.round(total)
     end
@@ -394,7 +325,7 @@ make Measure<D>, implement: Showable do
       return (raw / inverse).round / scale
     end
 
-    let scaledMeasureBase(unit: UnitDefinition) -> UnitDefinition do
+    let scaledMeasureBase(unit: Unit<D>) -> Unit<D> do
       let (factor, symbol) = match unit.dimension do
         :time => (1000000000.0, "s")
         :data => (1.0, "B")
@@ -409,22 +340,22 @@ make Measure<D>, implement: Showable do
         :current => (1.0, "A")
         :resistance => (1.0, "Ω")
         :charge => (1.0, "C")
-        _ => (unit.conversionFactor, unit.notation)
+        _ => (unit.factor, unit.symbol)
       end
-      return UnitDefinition {
-        conversionFactor: factor, dimension: unit.dimension, notation: symbol
+      return Unit {
+        factor: factor, dimension: unit.dimension, symbol: symbol
       }
     end
 
-    let scaledMeasureFamily(base: UnitDefinition, binary: Bool) -> [UnitDefinition] do
+    let scaledMeasureFamily(base: Unit<D>, binary: Bool) -> [Unit<D>] do
       match base.dimension do
         :time => [
             (1.0, "ns"), (1000.0, "μs"), (1000000.0, "ms"),
             (1000000000.0, "s"), (60000000000.0, "min"), (3600000000000.0, "h"),
             (86400000000000.0, "d"), (604800000000000.0, "wk")
           ].map do |factor, symbol|
-            UnitDefinition {
-              conversionFactor: factor, dimension: :time, notation: symbol
+            Unit {
+              factor: factor, dimension: :time, symbol: symbol
             }
           end
         :data => do
@@ -433,10 +364,10 @@ make Measure<D>, implement: Showable do
             ["B", "KB", "MB", "GB", "TB"]
 
           (0..4).map do |power|
-            UnitDefinition {
-              conversionFactor: Math.pow(radix, power),
+            Unit {
+              factor: Math.pow(radix, power),
               dimension: :data,
-              notation: symbols[power].or("")
+              symbol: symbols[power].or("")
             }
           end
         end
@@ -445,10 +376,10 @@ make Measure<D>, implement: Showable do
             (0.000000001, "n"), (0.000001, "μ"), (0.001, "m"),
             (1.0, ""), (1000.0, "k"), (1000000.0, "M"), (1000000000.0, "G")
           ].map do |factor, prefix|
-            UnitDefinition {
-              conversionFactor: base.conversionFactor * factor,
+            Unit {
+              factor: base.factor * factor,
               dimension: base.dimension,
-              notation: "${prefix}${base.notation}"
+              symbol: "${prefix}${base.symbol}"
             }
           end
         _ => [base]
@@ -482,7 +413,7 @@ make Measure<Quantity.Length> do
   let squared -> Measure<Quantity.Area> = Measure {
     canonical: @canonical * @canonical,
     value: @value * @value,
-    unit: this.raisedUnit(2, :area)
+    unit: raised(@unit, 2, :area)
   }
 
   # Returns the length cubed, which is a volume and converts to litres.
@@ -494,17 +425,24 @@ make Measure<Quantity.Length> do
   let cubed -> Measure<Quantity.Volume> = Measure {
     canonical: @canonical * @canonical * @canonical,
     value: @value * @value * @value,
-    unit: this.raisedUnit(3, :volume)
+    unit: raised(@unit, 3, :volume)
   }
+
+  private do
+    # The unit of a length raised to a power: +m^2+, +km^3+.
+    let raised(unit: Unit<Quantity.Length>, exponent: Integer, dimension: Atom) = Unit {
+      factor: Kex.Intrinsic.Math.pow(unit.factor, exponent),
+      dimension: dimension,
+      symbol: "${unit.symbol}^${exponent}"
+    }
+  end
 end
 
 # Equality and ordering of measures by quantity: +1.minute == 60.second+ and
 # +1.kilometer == 1000.meter+, whatever units each was written in.
 #
-# Measures of different dimensions are never equal, and ordering them, as in
-# +1.second < 1.meter+, is a type error. A measure whose dimension is only
-# known at run time, made by unit arithmetic, is compared by its base-unit
-# value alone.
+# Comparing measures of different dimensions, as in +1.second < 1.meter+, is
+# a type error.
 make Measure<D>, implement: Comparable do
   # Returns +true+ when +other+ is the same quantity of the same dimension.
   #
@@ -515,9 +453,7 @@ make Measure<D>, implement: Comparable do
   #   1.minute == 60.second   # => true
   #   1.hour == 59.minute     # => false
   == :> Measure<D> -> Bool
-  let ==(other) do
-    return this.unit.kind == other.unit.kind && this.canonical == other.canonical
-  end
+  let ==(other) = this.canonical == other.canonical
 
   # Compares this quantity with +other+, a measure of the same dimension.
   #

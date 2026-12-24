@@ -2063,7 +2063,7 @@ int main() {
                 "main do\n"
                 "  let measure: Duration = 2.5.second\n"
                 "  let duration: Duration = measure.wholeSeconds.second\n"
-                "  let converted: Result<Duration, String> = "
+                "  let converted: Duration = "
                 "measure.convertTo(TimeUnit.Millisecond)\n"
                 "end\n"));
         });

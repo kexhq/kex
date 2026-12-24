@@ -27,7 +27,7 @@ auto importsUnitsSi(KexReplSession* session) -> void {
 
     auto measured = eval(session, "3.meter");
     assertTrue(
-        measured.find("notation:") != std::string::npos &&
+        measured.find("symbol:") != std::string::npos &&
             measured.find("\"m\"") != std::string::npos,
         measured);
 }
