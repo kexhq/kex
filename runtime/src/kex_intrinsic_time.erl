@@ -54,10 +54,10 @@ epoch_gregorian_seconds() ->
 %% unit.
 seconds(Seconds) when is_integer(Seconds) ->
     {'Measure', Seconds * 1000000000, Seconds * 1.0,
-     {'UnitDefinition', 1.0e9, time, <<"s">>}};
+     {'Unit', 1.0e9, time, <<"s">>}};
 seconds(Seconds) when is_float(Seconds) ->
     {'Measure', round(Seconds * 1.0e9), Seconds,
-     {'UnitDefinition', 1.0e9, time, <<"s">>}}.
+     {'Unit', 1.0e9, time, <<"s">>}}.
 
 %% Nanoseconds as the whole milliseconds a wait takes, rounded up so a wait
 %% never ends before its span; a negative span is zero.
@@ -67,6 +67,6 @@ nanos_ms(Nanos) when is_integer(Nanos) -> 0.
 %% A timeout as the milliseconds `receive ... after` waits: a Duration, Integer
 %% milliseconds (the older spelling, still accepted) or `infinity`.
 timeout_ms(Milliseconds) when is_integer(Milliseconds) -> max(0, Milliseconds);
-timeout_ms({'Measure', Nanos, _, {'UnitDefinition', _, time, _}}) when is_integer(Nanos) ->
+timeout_ms({'Measure', Nanos, _, {'Unit', _, time, _}}) when is_integer(Nanos) ->
     nanos_ms(Nanos);
 timeout_ms(infinity) -> infinity.

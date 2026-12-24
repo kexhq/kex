@@ -114,7 +114,7 @@ eq_key(X) when is_float(X) ->
         I when I == X -> I;
         _ -> X
     end;
-eq_key({'Measure', Canonical, _, {'UnitDefinition', _, Dimension, _}}) ->
+eq_key({'Measure', Canonical, _, {'Unit', _, Dimension, _}}) ->
     {'Measure', Dimension, eq_key(Canonical)};
 eq_key(X) -> X.
 %% Exactly one level, as documented: lists:flatten/1 would flatten every level.
@@ -232,7 +232,7 @@ get_walk(_, _, Default) -> Default.
 %% found by Kex `==`, as `uniq` keys it; anything else exactly. No
 %% lists:indexOf/2 BIF.
 index_of(Value, List) when is_number(Value) -> index_of_number(Value, List, 0);
-index_of({'Measure', _, _, {'UnitDefinition', _, _, _}} = Value, List) -> index_of(Value, List, 0);
+index_of({'Measure', _, _, {'Unit', _, _, _}} = Value, List) -> index_of(Value, List, 0);
 index_of(Value, List) ->
     case kex_compare:declares_compare(Value) of
         true -> index_of(Value, List, 0);

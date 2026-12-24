@@ -45,7 +45,7 @@ run(Command, Args, TimeoutMs) ->
 
 normalize_timeout(N) when is_integer(N), N >= 0 -> {ok, N};
 normalize_timeout(N) when is_integer(N) -> {ok, 0};
-normalize_timeout({'Measure', Nanos, _, {'UnitDefinition', _, time, _}}) when is_integer(Nanos) ->
+normalize_timeout({'Measure', Nanos, _, {'Unit', _, time, _}}) when is_integer(Nanos) ->
     {ok, kex_intrinsic_time:nanos_ms(Nanos)};
 normalize_timeout(_) ->
     {error, <<"System.run timeout must be a Duration or Integer milliseconds">>}.

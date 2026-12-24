@@ -6,10 +6,7 @@ main do
   let cache = 2.gibibyte
 
   IO.printLine("download: ${download.to(String)}")
-  match download.convertTo(MiB) do
-    Ok(binary) => IO.printLine("download in MiB: ${binary.to(String)}")
-    Error(error) => IO.printLine(error)
-  end
+  IO.printLine("download in MiB: ${download.convertTo(MiB)}")
   IO.printLine("cache: ${cache.to(String)}")
   IO.printLine("cache bytes: ${cache.canonical}")
 end

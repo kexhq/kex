@@ -1662,7 +1662,7 @@ int main() {
                 "let kilowatts = &.kilowatt.to(String)\n"
                 "kilowatts(54)\n"
                 "kilowatts(99)\n");
-            assertTrue(out.find("=> B : Units.Data.DataUnit") != std::string::npos, out);
+            assertTrue(out.find(": Unit<Quantity.Data>") != std::string::npos, out);
             assertTrue(out.find("\"3.0 kW\"") != std::string::npos, out);
             assertTrue(out.find("\"54.0 kW\"") != std::string::npos, out);
             assertTrue(out.find("\"99.0 kW\"") != std::string::npos, out);

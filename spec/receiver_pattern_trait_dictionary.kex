@@ -22,12 +22,7 @@ make Note, implement: Priced do
   let price(@Ten) = 10.0
 end
 
-make Coin, implement: Unit do
-  let factor(@Penny) = 1.0
-  let factor(@Dime) = 10.0
-
-  let kind = :money
-
+make Coin do
   let symbol(@Penny) = "p"
   let symbol(@Dime) = "d"
 end
@@ -38,7 +33,6 @@ main do
   IO.printLine(double(Dime))
   IO.printLine(double(Ten))
   IO.printLine(Five.price)
-  IO.printLine(1.hour.convertTo(Dime))
   IO.printLine(Dime.symbol)
   IO.printLine(90.minute.symbol)
 end

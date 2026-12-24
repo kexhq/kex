@@ -13,7 +13,6 @@ describe("Units.Data") do
     assert(10485760.byte.to(String, in: MB, format: Number.format`#.0`) == Just("10.5 MB"))
     assert(10485760.byte.to(String, in: MiB, format: Number.format`#.0`) == Just("10.0 MiB"))
     assert(1000.byte.to(String, in: KB, format: Number.format`#.##`) == Just("1 KB"))
-    assert(1.second.to(String, in: MB, format: Number.format`#.0`) == None)
   end
 
   it("selects decimal or binary units without changing canonical bytes") do
@@ -113,14 +112,10 @@ describe("Units.Data") do
   end
 
   it("converts display units without losing the canonical value") do
-    match 10.megabyte.convertTo(MiB) do
-      Ok(size) => do
-        assert(size.canonical == 10000000.0)
-        assert(size.value == 9.5367431640625)
-        assert(size.unit.symbol == "MiB")
-      end
-      Error(_) => assert(false)
-    end
+    let size = 10.megabyte.convertTo(MiB)
+    assert(size.canonical == 10000000.0)
+    assert(size.value == 9.5367431640625)
+    assert(size.unit.symbol == "MiB")
   end
 
   it("formats data units from canonical bytes") do
@@ -130,19 +125,11 @@ describe("Units.Data") do
     assert(size.to(String, in: GB) == Just("0.005 GB"))
     assert(5.megabyte.to(String, in: MB) == Just("5.0 MB"))
     assert(1048576.byte.to(String, in: MiB) == Just("1.0 MiB"))
-    assert(1.second.to(String, in: MB) == None)
   end
 
   it("adds data measures using canonical bytes") do
     let total = 1.megabyte + 500.kilobyte
     assert(total.canonical == 1500000.0)
     assert(total.value == 1.5)
-  end
-
-  it("rejects converting a non-data measure") do
-    match 1.second.convertTo(KB) do
-      Ok(_) => assert(false)
-      Error(_) => assert(true)
-    end
   end
 end

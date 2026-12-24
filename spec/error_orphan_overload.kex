@@ -13,7 +13,7 @@ module Orphan do
     let /(other: Measure<Quantity.Length>) -> Measure<Quantity.Speed> = Measure {
       canonical: 1.0,
       value: 1.0,
-      unit: UnitDefinition { conversionFactor: 1.0, dimension: :x, notation: "x" }
+      unit: Unit { factor: 1.0, dimension: :x, symbol: "x" }
     }
   end
 end
