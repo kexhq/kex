@@ -1,6 +1,7 @@
 // A unit whose expansion reads another file (`Kex.embed`, a template) is
 // cached keyed by what it read (kexhq/kex#672): reused while that file is
-// unchanged, and rebuilt, with the new contents, once it changes.
+// unchanged, and rebuilt, with the new contents, once it changes. So is a unit
+// that uses a constant another module works out in a `compiled` block.
 #include "test.hxx"
 
 #include <cstdlib>
@@ -100,6 +101,40 @@ int main() {
                 !package.pageHit(changed),
                 "the unit was answered from the cache after what it embeds changed: " + changed);
             assertEqual(package.run(), std::string("second, longer\n"));
+        });
+    });
+    describe("the unit cache and another module's compiled constants", []() {
+        it("rebuilds a unit when a constant it uses changes", []() {
+            Package package;
+            const auto figures = [&](const std::string& last) {
+                package.write(
+                    "lib/figures.kex", "module Figures\n\nusing Steps\n\ncompiled do\n"
+                                       "  let SIZES = [step(1), step(2), " +
+                                           last + "]\nend\n");
+            };
+            package.write(
+                "lib/steps.kex", "module Steps\n\nlet step(n: Integer) -> Integer = n + 1\n");
+            figures("3");
+            package.write(
+                "lib/page.kex",
+                "module Page\n\nusing Figures\n\nlet text -> String = \"${SIZES.sum}\"\n");
+            package.build();
+            assertEqual(package.run(), std::string("8"));
+
+            const auto warm = package.build();
+            assertTrue(package.pageHit(warm), "the unchanged unit was rebuilt: " + warm);
+            assertEqual(package.run(), std::string("8"));
+
+            // The block itself, then a function it calls: `Page`'s own text
+            // stays the same both times.
+            figures("30");
+            package.build();
+            assertEqual(package.run(), std::string("35"));
+
+            package.write(
+                "lib/steps.kex", "module Steps\n\nlet step(n: Integer) -> Integer = n + 100\n");
+            package.build();
+            assertEqual(package.run(), std::string("233"));
         });
     });
     return runAll();

@@ -3951,8 +3951,7 @@ auto roundStore() -> std::optional<RoundStore> {
 }
 
 // Where the round `key` names is kept.
-auto storedRoundEntry(
-    const RoundStore& store, const ExpandOptions& options, const std::string& key)
+auto storedRoundEntry(const RoundStore& store, const ExpandOptions& options, const std::string& key)
     -> std::filesystem::path {
     // With the roots: which file a module comes from depends on them, and so
     // does every dependency an entry lists.

@@ -205,9 +205,24 @@ end
 # Reads the text of a +package.kex+ into a +ManifestPackage+, or returns the
 # first problem found.
 #
-# The text is parsed with +Kex.AST+, so the manifest follows the same grammar
-# as any Kex file, comments and multi-line calls included.
-let read(text: String) -> ManifestPackage or! String do
+# A text is parsed once for each run of Tey, however many commands and build
+# tasks ask for it: parsing starts the compiler, and a workspace build reads
+# the same few manifests a hundred times.
+foul read(text: String) -> ManifestPackage or! String do
+  let known : Process.Shared<ManifestPackage or! String> = Process.Shared.named("tey.manifest:${text}")
+  match known.get do
+    Just(manifest) => manifest
+    None           => do
+      let manifest = Tey.Manifest.parse(text)
+      known.put(manifest)
+      manifest
+    end
+  end
+end
+
+# Parses the text of a +package.kex+ with +Kex.AST+, so the manifest follows
+# the same grammar as any Kex file, comments and multi-line calls included.
+let parse(text: String) -> ManifestPackage or! String do
   var name = ""
   var version = "0.1.0"
   var description = ""

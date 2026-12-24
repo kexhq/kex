@@ -6,13 +6,13 @@ using Tey.Manifest, only: [BuildSetting, ManifestPackage]
 # compiler as `--define tag=...`.
 
 let settingsOf(text: String) -> [(String, String?, String?)] or! String do
-  let package = Tey.Manifest.read(text).try
+  let package = Tey.Manifest.parse(text).try
   Ok(package.buildSettings.map do |setting|
     (setting.settingName, setting.settingValue, setting.settingEnv)
   end)
 end
 
-let failureOf(text: String) -> String = match Tey.Manifest.read(text) do
+let failureOf(text: String) -> String = match Tey.Manifest.parse(text) do
   Ok(_) => ""
   Error(message) => message
 end
