@@ -1,0 +1,16 @@
+spec/error_undefined_name_in_pattern.kex:12:5: [KEXET-0153]: Error, undefined constructor or type: `LIMTI`, did you mean `LIMIT`?
+   |
+12 |     LIMTI => "limit"
+   |     ^^^^^
+spec/error_undefined_name_in_pattern.kex:19:20: [KEXET-0153]: Error, undefined constructor or type: `LIMTI`, did you mean `LIMIT`?
+   |
+19 |     (_, Point { x: LIMTI }) => "limit"
+   |                    ^^^^^
+spec/error_undefined_name_in_pattern.kex:20:6: [KEXET-0152]: Error, undefined constructor or type: `NOPE`
+   |
+20 |     (NOPE, _) => "nope"
+   |      ^^^^
+spec/error_undefined_name_in_pattern.kex:25:15: [KEXET-0153]: Error, undefined constructor or type: `LIMTI`, did you mean `LIMIT`?
+   |
+25 | let parameter(LIMTI) = "limit"
+   |               ^^^^^

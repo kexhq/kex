@@ -743,6 +743,9 @@ struct Lowering {
     auto fieldAccess(const std::string& fname, ExprPtr base) -> ExprPtr;
     auto fieldAccessIn(const std::string& typeName, const std::string& fname, ExprPtr base)
         -> ExprPtr;
+    // Whether a record pattern only names fields, at any depth, which plain
+    // reads bind: `{ x: 0, y }` tests one too.
+    static auto bindsOnlyNames(const ast::RecordPattern& pattern) -> bool;
     void destructureRecordPattern(
         const std::string& baseVar,
         const ast::RecordPattern& rp,

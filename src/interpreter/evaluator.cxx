@@ -7663,7 +7663,11 @@ auto Evaluator::bindPattern(
             // not just bare variable names.
             for (size_t i = 0; i < tuplePat->elements.size() && i < tupleVal->elements.size();
                  i++) {
-                matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable);
+                // `let (8, a) = (9, 1)` went on with `a` bound, where the
+                // BEAM reports the mismatch.
+                if (!matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable)) {
+                    throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                }
             }
         }
     } else if (auto* recPat = std::get_if<ast::RecordPattern>(&pattern.kind)) {
@@ -7679,7 +7683,9 @@ auto Evaluator::bindPattern(
             for (const auto& field : recPat->fields) {
                 if (auto it = recVal->fields.find(field.name); it != recVal->fields.end()) {
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, it->second, isMutable);
+                        if (!matchPattern(**field.pattern, it->second, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, it->second, isMutable);
                     }
@@ -7715,7 +7721,9 @@ auto Evaluator::bindPattern(
                         throw RuntimeError("pattern mismatch", loc);
                     }
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, found, isMutable);
+                        if (!matchPattern(**field.pattern, found, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + found->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, found, isMutable);
                     }
