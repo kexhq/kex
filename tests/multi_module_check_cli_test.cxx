@@ -371,6 +371,7 @@ end
 
         // Each module's alias of one spelling is its own (kexhq/kex#1453):
         // `Web`'s `Duration` became every module's, a private one included.
+        // The tests run after this block is left, so they copy what they use.
         const auto countingPackage = [](const std::string& web, const std::string& entry) {
             auto package = makePackage(web, entry);
             writeFile(package->lib / "counting.kex", R"KEX(module Counting
@@ -387,13 +388,13 @@ main do
   IO.printLine(hello("a"))
 end
 )KEX";
-        const auto assertClean = [&](const std::shared_ptr<Package>& package) {
+        const auto assertClean = [](const std::shared_ptr<Package>& package) {
             auto result = runCheck(*package);
             assertEqual(result.output, std::string("No errors found.\n"));
             assertEqual(result.exitCode, 0);
         };
 
-        it("keeps a module's alias out of the other modules", [&]() {
+        it("keeps a module's alias out of the other modules", [=]() {
             assertClean(countingPackage(
                 R"KEX(module Web
 
@@ -404,7 +405,7 @@ let hello(d: Duration) -> Integer = d.length
                 callsBoth));
         });
 
-        it("keeps a private alias out of the other modules", [&]() {
+        it("keeps a private alias out of the other modules", [=]() {
             assertClean(countingPackage(
                 R"KEX(module Web
 
@@ -417,7 +418,7 @@ let hello(d: Duration) -> Integer = d.length
                 callsBoth));
         });
 
-        it("does not know another module's private alias", [&]() {
+        it("does not know another module's private alias", [=]() {
             auto package = makePackage(
                 R"KEX(module Web
 
@@ -441,7 +442,7 @@ end
             assertTrue(result.exitCode != 0, "exit code");
         });
 
-        it("keeps the entry file's own alias out of the modules it uses", [&]() {
+        it("keeps the entry file's own alias out of the modules it uses", [=]() {
             assertClean(countingPackage(
                 "module Web\n",
                 R"KEX(using Counting
@@ -457,7 +458,7 @@ end
 )KEX"));
         });
 
-        it("reads an alias through the module's `as:` name", [&]() {
+        it("reads an alias through the module's `as:` name", [=]() {
             assertClean(makePackage(
                 R"KEX(module Web
 
@@ -478,7 +479,7 @@ end
         });
 
         // `type Tick = Tick` in a nested module crashed the checker.
-        it("reads an alias named like the enclosing module's", [&]() {
+        it("reads an alias named like the enclosing module's", [=]() {
             assertClean(makePackage(
                 R"KEX(module Web
 
@@ -498,7 +499,7 @@ end
 )KEX"));
         });
 
-        it("asks for a `using` where another module's alias is written bare", [&]() {
+        it("asks for a `using` where another module's alias is written bare", [=]() {
             auto package = makePackage(
                 R"KEX(module Web
 
@@ -516,7 +517,7 @@ end
 )KEX");
             auto result = runCheck(*package);
             assertTrue(result.output.find("KEXET") != std::string::npos, result.output);
-            assertTrue(result.output.find("`Web`") != std::string::npos, result.output);
+            assertTrue(result.output.find("`Web.Size`") != std::string::npos, result.output);
             assertTrue(result.exitCode != 0, "exit code");
         });
     });
