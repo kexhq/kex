@@ -42,9 +42,6 @@ src/interpreter/stdlib/file.cxx Read 1
 src/interpreter/stdlib/file.cxx ReadWrite 1
 src/interpreter/stdlib/file.cxx Write 2
 src/interpreter/stdlib/kex.cxx None 1
-src/interpreter/stdlib/list.cxx Equal 1
-src/interpreter/stdlib/list.cxx Greater 2
-src/interpreter/stdlib/list.cxx Less 3
 src/interpreter/stdlib/net.cxx Just 1
 src/interpreter/stdlib/net.cxx Ok 1
 src/interpreter/stdlib/regex.cxx Regex.Regex 2

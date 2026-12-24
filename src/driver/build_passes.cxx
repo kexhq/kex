@@ -31,6 +31,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 
@@ -1360,6 +1361,26 @@ auto runBuild(
 auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
     -> std::map<std::string, std::string> {
     std::map<std::string, std::string> methodOwners;
+    // The module that declares a type owns its methods when it has any: a
+    // unit that only adds to the type (Culture's `make DateTime`) loaded
+    // first, and `<` on two DateTimes called a `<` Culture has not got.
+    std::set<std::pair<std::string, std::string>> declared;
+    for (const auto* module : registry.allLoadedModules()) {
+        for (const auto& record : module->chunk.metadata.records) {
+            declared.emplace(
+                module->beamAtom, record.tagAtom.empty() ? record.name : record.tagAtom);
+        }
+        for (const auto& adt : module->chunk.metadata.adts) {
+            declared.emplace(module->beamAtom, adt.name);
+        }
+    }
+    const auto own = [&](const std::string& type, const std::string& module) {
+        if (declared.contains({module, type})) {
+            methodOwners.insert_or_assign(type, module);
+        } else {
+            methodOwners.try_emplace(type, module);
+        }
+    };
     for (const auto* module : registry.allLoadedModules()) {
         for (const auto& method : module->chunk.typeInterface.receiverFunctions) {
             if (method.moduleFunction || method.typeOnly || !method.receiverType) {
@@ -1367,11 +1388,11 @@ auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
             }
             const auto& receiver = *method.receiverType;
             if (receiver.kind == kex::beam::KexiType::Named) {
-                methodOwners.try_emplace(receiver.name, module->beamAtom);
+                own(receiver.name, module->beamAtom);
             } else if (receiver.kind == kex::beam::KexiType::Union) {
                 for (const auto& member : receiver.typeArgs) {
                     if (member && member->kind == kex::beam::KexiType::Named) {
-                        methodOwners.try_emplace(member->name, module->beamAtom);
+                        own(member->name, module->beamAtom);
                     }
                 }
             }

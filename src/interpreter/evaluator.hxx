@@ -1075,6 +1075,12 @@ private:
     auto reportTestSummary() -> void;
     auto testCaseSelected(const std::vector<std::string>& path, bool isGroup) const -> bool;
     auto emitTestRecord(const std::string& json) -> void;
+    // Let Kex `==` lift a plain number into a `Numeric` type and ask a type's
+    // own `compare` (valuesEqual). Last, so it is the first member gone.
+    auto liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr;
+    auto declaredEqual(const ValuePtr& a, const ValuePtr& b) -> std::optional<bool>;
+    auto equalityHooks() -> EqualityHooks;
+    std::optional<EqualityScope> m_equality;
 };
 
 } // namespace kex::interpreter

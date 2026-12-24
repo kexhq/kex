@@ -3,6 +3,8 @@ spec/error_operator_overload_argument.kex:17:28: [KEXET-0491]: Error, `==` expec
 == : Col -> String -> Cond
 
 == : Measure<A> -> Measure<A> -> Bool
+
+== : Comparable -> This -> Bool
    |
 17 |   IO.printLine("${email == 5}")
    |                   ^^^^^^^^^^

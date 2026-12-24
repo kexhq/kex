@@ -1,0 +1,27 @@
+# A plain number equals a value of another `Numeric` type when it is that
+# value (`Rational.of(2, 2) == 1`). The functions that look for an equal
+# element agree, and so does `==` on a value whose type is a union of the two:
+# both backends kept `[(1/1), 1]` from `uniq`, and the union compared the
+# terms (kexhq/kex#1490).
+let one?(x: Rational | Integer) -> Bool = x == 1
+let ones?(xs: [Rational | Integer]) -> Bool = xs == [1, 2]
+
+main do
+  let whole = Rational.of(2, 2)
+  let half = 2.pow(-1)
+  IO.printLine(whole == 1)
+  IO.printLine([whole, 1].uniq)
+  IO.printLine([1, whole, 1.0].uniq)
+  IO.printLine([half, 0.5].uniq)
+  IO.printLine([1, 1.0].uniq)
+  IO.printLine([whole, 2].contains?(1))
+  IO.printLine([whole, 2].indexOf(2))
+  IO.printLine([3, whole].indexOf(1))
+  IO.printLine([whole, 1, 3].count { |x| x == 1 })
+  IO.printLine([whole, 2].difference([1]))
+  IO.printLine([whole, 2].intersect([1, 3]))
+  IO.printLine([whole, 2].union([1, 3]))
+  IO.printLine([one?(whole), one?(half), one?(1), one?(2)])
+  IO.printLine([ones?([whole, 2]), ones?([half, 2])])
+  IO.printLine([half != 0.5, whole != 2])
+end

@@ -968,6 +968,19 @@ auto rangeElements(const RangeValue& range) -> std::vector<ValuePtr> {
     return elements;
 }
 
+namespace {
+
+thread_local EqualityHooks t_equality;
+
+} // namespace
+
+EqualityScope::EqualityScope(EqualityHooks hooks)
+    : m_previous(std::exchange(t_equality, std::move(hooks))) {}
+
+EqualityScope::~EqualityScope() {
+    t_equality = std::move(m_previous);
+}
+
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
     ensureStackFor("compare");
     if (!a && !b) {
@@ -1012,6 +1025,27 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         }
     }
 
+    // A plain number beside a value of a `Numeric` type: as one of that type
+    // (`Rational.of(2, 2) == 1`, kexhq/kex#1490).
+    if (t_equality.lift) {
+        const auto isNumber = [](const ValuePtr& value) {
+            return std::holds_alternative<FloatValue>(value->data) || asInteger(value).has_value();
+        };
+        const auto lifted = [&](const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
+            const auto* record = std::get_if<RecordValue>(&like->data);
+            if (!record || record->typeName == names::kMeasureRecord || !isNumber(number)) {
+                return nullptr;
+            }
+            return t_equality.lift(number, like);
+        };
+        if (const auto left = lifted(a, b)) {
+            return valuesEqual(left, b);
+        }
+        if (const auto right = lifted(b, a)) {
+            return valuesEqual(a, right);
+        }
+    }
+
     // A measure is its quantity (units.kex): two compare by dimension and
     // canonical value, whatever unit each displays in, wherever they are
     // (a list of durations, a record holding one), as numbers compare across
@@ -1051,6 +1085,18 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
     for (const auto* side : {&a, &b}) {
         if (const auto* ph = std::get_if<PlaceholderValue>(&(*side)->data)) {
             throw PlaceholderMisuse(ph->name, "comparing it");
+        }
+    }
+
+    // Two values of one type with its own `compare`: equal when it answers
+    // Equal, as Comparable's `==` is.
+    const auto tagged = [](const ValuePtr& value) {
+        return std::holds_alternative<RecordValue>(value->data) ||
+               std::holds_alternative<VariantValue>(value->data);
+    };
+    if (t_equality.declared && tagged(a) && tagged(b)) {
+        if (const auto declared = t_equality.declared(a, b)) {
+            return *declared;
         }
     }
 

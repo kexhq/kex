@@ -81,27 +81,21 @@ Traits declare type contracts. A trait lists required function signatures; defau
 
 ```kex
 trait Comparable do
-  compare : This -> Comparison
+  compare :> This -> Ordering
 end
 
 trait Describable do
   let describe = "a ${this.to(String).or("")}"   # default — overridable
 end
 
-make Point implement: Comparable do
-  let compare(other) -> Comparison do
-    if @x != other.x then @x < other.x then Less else Greater
-    elif @y < other.y then Less
-    elif @y > other.y then Greater
-    else Equal
-    end
-  end
+make Point, implement: Comparable do
+  let compare(other: Point) -> Ordering = @x.compare(other.x).thenBy { @y.compare(other.y) }
 end
 ```
 
 - `This` — the concrete implementing type (type-level); `this` — the instance (value-level)
 - `let name(...) = ...` inside a `trait` block is a default implementation, overridable in `make`
-- A type can implement multiple traits: `make X implement: Comparable, Describable do`
+- A type can implement multiple traits: `make X, implement: Comparable, Describable do`
 - No diamond problem — trait membership is structural, not class-style inheritance
 
 ### Built-in Traits
@@ -139,15 +133,47 @@ let lowest = readings.reduce(Float.MAX) { |low, x| x < low then x else low }
 For a float type, `MIN` is the most negative finite value, not the smallest
 positive one.
 
-### `Comparison` Type
+### `compare`, ordering and equality
 
-`compare` returns a `Comparison` value — a built-in sum type:
+`compare` answers an `Ordering`, declared in the standard library
+(src/stdlib/comparable.kex):
 
 ```kex
-type Comparison = Less | Equal | Greater
+type Ordering = Less | Equal | Greater
 ```
 
-`sort`, `min`, and `max` all use `Comparison` dispatch for user types.
+`compare` is the one function a type writes to be ordered. `Comparable`
+builds the rest from it as defaults: `<`, `>`, `<=`, `>=`, `==`, `!=`, `min`,
+`max` and `clamp`. A list's `sort`, `min`, `max` and `uniq`, and its
+`contains?` and `indexOf`, use it as well.
+
+So for a type with `compare`, `==` means "compares `Equal`", even when the
+fields differ, and this holds wherever two values meet: on their own, in a
+list, an optional, a tuple or a map:
+
+```kex
+record Fraction do
+  num : Integer
+  den : Integer
+end
+
+make Fraction, implement: Comparable do
+  let compare(other: Fraction) -> Ordering = (@num * other.den).compare(other.num * @den)
+end
+
+let half = Fraction { num: 1, den: 2 }
+half == Fraction { num: 2, den: 4 }          # true: they compare Equal
+[half].contains?(Fraction { num: 2, den: 4 })  # true
+```
+
+A type without `compare` keeps structural equality: two values are `==` when
+their fields are. That is the default and the fast one. Where the checker
+knows such a type, `==` compiles to one term comparison. Where it knows a type
+with `compare`, `==` calls that `compare` directly, and it is inlined as for
+`<`. Only a value whose type is unknown until it runs is looked up then.
+
+A `compare` should call two values `Equal` only when the program may treat
+them as the same: `==`, `uniq` and `contains?` will.
 
 ## Sum Types (Enums)
 
@@ -396,9 +422,10 @@ moment.compare(other)                    # Less | Equal | Greater, by instant
 DateTime.now()                               # foul: reads the host clock
 ```
 
-`Date`, `Time`, `DateTime` and `Duration` are `Comparable`, so `<`, `max` and a
-list's `sort`, `min` and `max` order them: a `DateTime` by instant, whatever its
-offset. A list's `sort`, `min` and `max` need a `Comparable` element type; for
+`Date`, `Time`, `DateTime` and `Duration` are `Comparable`, so `<`, `==`, `max`
+and a list's `sort`, `min` and `max` order them: a `DateTime` by instant,
+whatever its offset. 12:00Z and 14:00+02:00 are `==`; compare their `offset`
+too to tell them apart. A list's `sort`, `min` and `max` need a `Comparable` element type; for
 anything else, pass a block to `sort` or use `sortBy`, `minBy` and `maxBy`.
 
 Each type has a module of its own — `Date.of`, `Date.parse`, `Date.fromEpochDay`,

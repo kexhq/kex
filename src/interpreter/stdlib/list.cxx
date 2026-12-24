@@ -638,11 +638,13 @@ auto Evaluator::registerListBuiltins() -> void {
         auto lexicographic = [recurse](const auto& xs, const auto& ys) -> std::string {
             for (size_t i = 0; i < xs.size() && i < ys.size(); ++i) {
                 auto r = (*recurse)(xs[i], ys[i]);
-                if (r != "Equal") {
+                if (r != names::kOrderingEqual) {
                     return r;
                 }
             }
-            return xs.size() < ys.size() ? "Less" : (xs.size() > ys.size() ? "Greater" : "Equal");
+            return xs.size() < ys.size()
+                       ? names::kOrderingLess
+                       : (xs.size() > ys.size() ? names::kOrderingGreater : names::kOrderingEqual);
         };
         if (auto* at = std::get_if<TupleValue>(&a->data)) {
             if (auto* bt = std::get_if<TupleValue>(&b->data)) {
@@ -656,19 +658,23 @@ auto Evaluator::registerListBuiltins() -> void {
         }
         if (auto* ab = std::get_if<BoolValue>(&a->data)) {
             if (auto* bb = std::get_if<BoolValue>(&b->data)) {
-                return ab->value == bb->value ? "Equal" : (bb->value ? "Less" : "Greater");
+                return ab->value == bb->value
+                           ? names::kOrderingEqual
+                           : (bb->value ? names::kOrderingLess : names::kOrderingGreater);
             }
         }
         if (auto* ai = std::get_if<IntValue>(&a->data)) {
             if (auto* bi = std::get_if<IntValue>(&b->data)) {
-                return ai->value < bi->value ? "Less"
-                                             : (ai->value > bi->value ? "Greater" : "Equal");
+                return ai->value < bi->value ? names::kOrderingLess
+                                             : (ai->value > bi->value ? names::kOrderingGreater
+                                                                      : names::kOrderingEqual);
             }
         }
         if (auto* af = std::get_if<FloatValue>(&a->data)) {
             if (auto* bf = std::get_if<FloatValue>(&b->data)) {
-                return af->value < bf->value ? "Less"
-                                             : (af->value > bf->value ? "Greater" : "Equal");
+                return af->value < bf->value ? names::kOrderingLess
+                                             : (af->value > bf->value ? names::kOrderingGreater
+                                                                      : names::kOrderingEqual);
             }
         }
         // One numeric tower: an Integer and a Float compare by value, the same
@@ -680,7 +686,8 @@ auto Evaluator::registerListBuiltins() -> void {
             auto ai = asInteger(a);
             auto bi = asInteger(b);
             if (ai && bi) {
-                return *ai < *bi ? "Less" : (*ai > *bi ? "Greater" : "Equal");
+                return *ai < *bi ? names::kOrderingLess
+                                 : (*ai > *bi ? names::kOrderingGreater : names::kOrderingEqual);
             }
             auto asDouble = [](const ValuePtr& v) -> std::optional<double> {
                 if (auto* f = std::get_if<FloatValue>(&v->data)) {
@@ -694,32 +701,36 @@ auto Evaluator::registerListBuiltins() -> void {
             auto ad = asDouble(a);
             auto bd = asDouble(b);
             if (ad && bd) {
-                return *ad < *bd ? "Less" : (*ad > *bd ? "Greater" : "Equal");
+                return *ad < *bd ? names::kOrderingLess
+                                 : (*ad > *bd ? names::kOrderingGreater : names::kOrderingEqual);
             }
         }
         if (auto* as = std::get_if<StringValue>(&a->data)) {
             if (auto* bs = std::get_if<StringValue>(&b->data)) {
-                return as->value < bs->value ? "Less"
-                                             : (as->value > bs->value ? "Greater" : "Equal");
+                return as->value < bs->value ? names::kOrderingLess
+                                             : (as->value > bs->value ? names::kOrderingGreater
+                                                                      : names::kOrderingEqual);
             }
         }
         if (auto* ac = std::get_if<CharValue>(&a->data)) {
             if (auto* bc = std::get_if<CharValue>(&b->data)) {
-                return ac->value < bc->value ? "Less"
-                                             : (ac->value > bc->value ? "Greater" : "Equal");
+                return ac->value < bc->value ? names::kOrderingLess
+                                             : (ac->value > bc->value ? names::kOrderingGreater
+                                                                      : names::kOrderingEqual);
             }
         }
         // Byte by byte, a prefix first: Binary's `compare` and BEAM's term
         // order (kexhq/kex#852).
         if (auto* ab = std::get_if<BinaryValue>(&a->data)) {
             if (auto* bb = std::get_if<BinaryValue>(&b->data)) {
-                return ab->bytes < bb->bytes ? "Less"
-                                             : (ab->bytes > bb->bytes ? "Greater" : "Equal");
+                return ab->bytes < bb->bytes ? names::kOrderingLess
+                                             : (ab->bytes > bb->bytes ? names::kOrderingGreater
+                                                                      : names::kOrderingEqual);
             }
         }
         auto dispatchCompare = [&](const std::string& typeName) -> std::string {
             try {
-                auto r = callFunction(typeName + ".compare", {a, b}, {}, {});
+                auto r = callFunction(typeName + "." + names::kCompareFunction, {a, b}, {}, {});
                 if (auto* var = std::get_if<VariantValue>(&r->data)) {
                     return var->tag;
                 }
@@ -768,7 +779,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 return r;
             }
         }
-        return "Equal";
+        return names::kOrderingEqual;
     };
 
     reg("sort", [getElements, compareVia](std::vector<ValuePtr> args) -> ValuePtr {
@@ -799,7 +810,7 @@ auto Evaluator::registerListBuiltins() -> void {
         // 1-arg form: natural order for primitives, or Comparable.compare for records
         std::stable_sort(
             elems.begin(), elems.end(), [&compareVia](const ValuePtr& a, const ValuePtr& b) {
-                return compareVia(a, b) == "Less";
+                return compareVia(a, b) == names::kOrderingLess;
             });
         return Value::list(std::move(elems));
     });
@@ -832,7 +843,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 auto bestKey = keyOf({result});
                 for (size_t i = 1; i < elems.size(); i++) {
                     auto k = keyOf({elems[i]});
-                    if (compareVia(k, bestKey) == "Less") {
+                    if (compareVia(k, bestKey) == names::kOrderingLess) {
                         result = elems[i];
                         bestKey = k;
                     }
@@ -842,7 +853,7 @@ auto Evaluator::registerListBuiltins() -> void {
         }
         auto result = elems[0];
         for (size_t i = 1; i < elems.size(); i++) {
-            if (compareVia(elems[i], result) == "Less") {
+            if (compareVia(elems[i], result) == names::kOrderingLess) {
                 result = elems[i];
             }
         }
@@ -865,7 +876,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 auto bestKey = keyOf({result});
                 for (size_t i = 1; i < elems.size(); i++) {
                     auto k = keyOf({elems[i]});
-                    if (compareVia(k, bestKey) == "Greater") {
+                    if (compareVia(k, bestKey) == names::kOrderingGreater) {
                         result = elems[i];
                         bestKey = k;
                     }
@@ -875,7 +886,7 @@ auto Evaluator::registerListBuiltins() -> void {
         }
         auto result = elems[0];
         for (size_t i = 1; i < elems.size(); i++) {
-            if (compareVia(elems[i], result) == "Greater") {
+            if (compareVia(elems[i], result) == names::kOrderingGreater) {
                 result = elems[i];
             }
         }
@@ -885,8 +896,8 @@ auto Evaluator::registerListBuiltins() -> void {
     // minBy/maxBy — the intrinsic backing for the prelude's `min { |x| key }`
     // and `max { |x| key }` (Kex.Intrinsic.List.minBy/maxBy): the element
     // whose key is smallest/largest, Just-wrapped, or None for [].
-    auto extremeBy = [getElements,
-                      compareVia](std::vector<ValuePtr>& args, const char* wins) -> ValuePtr {
+    auto extremeBy = [getElements, compareVia](
+                         std::vector<ValuePtr>& args, const std::string& wins) -> ValuePtr {
         if (args.size() < 2) {
             return Value::none();
         }
@@ -910,10 +921,12 @@ auto Evaluator::registerListBuiltins() -> void {
         }
         return Value::just(result);
     };
-    reg("minBy",
-        [extremeBy](std::vector<ValuePtr> args) -> ValuePtr { return extremeBy(args, "Less"); });
-    reg("maxBy",
-        [extremeBy](std::vector<ValuePtr> args) -> ValuePtr { return extremeBy(args, "Greater"); });
+    reg("minBy", [extremeBy](std::vector<ValuePtr> args) -> ValuePtr {
+        return extremeBy(args, names::kOrderingLess);
+    });
+    reg("maxBy", [extremeBy](std::vector<ValuePtr> args) -> ValuePtr {
+        return extremeBy(args, names::kOrderingGreater);
+    });
 
     auto numericSum = [](const std::vector<ValuePtr>& elems) -> ValuePtr {
         bool hasFloat = false;

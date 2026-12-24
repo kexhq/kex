@@ -1,0 +1,56 @@
+# A type with its own `compare` gets `==` and `!=` from it, as it gets `<`:
+# two values that compare Equal are equal though their fields differ, at the
+# top and inside a list, an optional or a tuple. A type without `compare`
+# keeps structural equality.
+using DateTime
+
+record Fraction do
+  num : Integer
+  den : Integer
+end
+
+make Fraction, implement: Comparable do
+  let compare(other: Fraction) -> Ordering = (@num * other.den).compare(other.num * @den)
+end
+
+type Size = Small | Large(Integer)
+
+make Size, implement: Comparable do
+  let rank -> Integer = match this do
+    Small    => 0
+    Large(_) => 1
+  end
+
+  let compare(other: Size) -> Ordering = rank.compare(other.rank)
+end
+
+record Plain do
+  a : Integer
+end
+
+let same?(x: Fraction, y: Fraction) -> Bool = x == y
+let plainSame?(x: Plain, y: Plain) -> Bool = x == y
+
+main do
+  let half = Fraction { num: 1, den: 2 }
+  let twoQuarters = Fraction { num: 2, den: 4 }
+  let third = Fraction { num: 1, den: 3 }
+  IO.printLine(half == twoQuarters)
+  IO.printLine(half != twoQuarters)
+  IO.printLine(half == third)
+  IO.printLine(same?(half, twoQuarters))
+  IO.printLine(Large(1) == Large(2))
+  IO.printLine(Small == Large(2))
+  IO.printLine([half] == [twoQuarters])
+  IO.printLine([third, half].contains?(twoQuarters))
+  IO.printLine([third, half].indexOf(twoQuarters))
+  IO.printLine(Just(half) == Just(twoQuarters))
+  IO.printLine((half, 1) == (twoQuarters, 1))
+  IO.printLine([Large(1), Large(2), Small].uniq.count)
+  IO.printLine(plainSame?(Plain { a: 1 }, Plain { a: 1 }))
+  IO.printLine(plainSame?(Plain { a: 1 }, Plain { a: 2 }))
+  match (DateTime.parse("2026-07-30T12:00:00Z"), DateTime.parse("2026-07-30T14:00:00+02:00")) do
+    (Ok(utc), Ok(local)) => IO.printLine("${utc == local} ${utc.offset == local.offset}")
+    _                    => IO.printLine("unparsed")
+  end
+end
