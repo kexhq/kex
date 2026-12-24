@@ -13727,6 +13727,9 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next, int
     if (auto known = moreKnownBranch(a, b)) {
         return known;
     }
+    if (auto known = moreKnownBranch(b, a)) {
+        return known;
+    }
     // One type applied twice, each with holes the other fills: `Error("x")`
     // is `Result<T0, String>` and `Ok(4)` is `Result<Integer, T5>`, so
     // `[Error("x"), Ok(4)]` is `[Result<Integer, String>]` in either order
@@ -14190,7 +14193,25 @@ auto TypeChecker::moreKnownBranch(const TypePtr& held, const TypePtr& next) cons
     if (!containsUnsolved(heldType) || containsUnsolved(nextType)) {
         return nullptr;
     }
-    return argMatchesParam(nextType, heldType) ? nextType : nullptr;
+    // Of a union, `next` completes the members it matches and no other: `1,
+    // None` is `Integer | T?`, and `Just(3)` beside them makes that `Integer |
+    // Integer?`. Taken whole, it left the `1` out of the type.
+    if (const auto* either = std::get_if<UnionType>(&heldType->kind)) {
+        TypePtr completed;
+        bool filled = false;
+        for (const auto& member : either->members) {
+            const bool completes = containsUnsolved(member) && argMatchesParam(nextType, member) &&
+                                   argMatchesParam(member, nextType);
+            filled = filled || completes;
+            const auto& part = completes ? nextType : member;
+            completed = completed ? unionOf(completed, part) : part;
+        }
+        return filled ? completed : nullptr;
+    }
+    // Both ways, so that nothing `held` has is lost further in: `[Integer |
+    // T?]` is not less known than `[Integer?]`.
+    return argMatchesParam(nextType, heldType) && argMatchesParam(heldType, nextType) ? nextType
+                                                                                      : nullptr;
 }
 
 } // namespace kex::semantic

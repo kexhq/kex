@@ -1,0 +1,10 @@
+2
+2
+3
+3
+None : Optional
+Just([1, 3]) : Optional<[Integer]>
+Error("no") : Result<?, String>
+[1] : [Integer]
+3 : Integer
+[None, Just("a")] : [Optional<String>]

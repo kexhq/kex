@@ -1,0 +1,23 @@
+# kex: check-only
+# A list holding a plain value, a `None` and a `Just` is one of either, not of
+# optionals only: the `Just` completed the `None`'s type and took the place of
+# the plain value's, so these checked clean and failed when run.
+let optionals(xs: [Integer?]) -> Integer = xs.count
+
+let choose(n: Integer) do
+  match n do
+    0 => 1
+    1 => None
+    _ => Just(3)
+  end
+end
+
+main do
+  IO.printLine(Algebra.sequence([1, None, Just(3)]).inspected)
+  IO.printLine(Algebra.sequence([None, 1, Just(3)]).inspected)
+  IO.printLine(optionals([1, None, Just(3)]))
+  let table = { "a": 1, "b": None, "c": Just(3) }
+  IO.printLine(optionals(table.values))
+  let chosen : Integer? = choose(0)
+  IO.inspect(chosen)
+end

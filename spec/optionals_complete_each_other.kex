@@ -1,0 +1,18 @@
+# What a `None`, an `Ok` or an empty list leaves open, the elements beside it
+# fill in, whatever their order.
+let optionals(xs: [Integer?]) -> Integer = xs.count
+
+let either(xs: [Integer | Integer?]) -> Integer = xs.count
+
+main do
+  IO.printLine(optionals([None, Just(3)]))
+  IO.printLine(optionals([Just(3), None]))
+  IO.printLine(either([1, None, Just(3)]))
+  IO.printLine(either([Just(3), None, 1]))
+  IO.inspect(Algebra.sequence([None, Just(3)]))
+  IO.inspect(Algebra.sequence([Just(1), Just(3)]))
+  IO.inspect(Algebra.sequence([Error("no"), Ok(1)]))
+  IO.inspect([[], [1], []].flatten)
+  IO.inspect([Ok([]), Ok([1]), Error("x")].count)
+  IO.inspect([(None, 1), (Just("a"), 2)].map { |(name, _)| name })
+end
