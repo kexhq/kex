@@ -990,7 +990,7 @@ Patterns appear in `match`, function heads, `let` destructuring, and `if let`.
 | `{ name, age }` | Record destructuring (shorthand) |
 | `{ x: x1, y: y1 }` | Record field binding |
 | `{ "key": val }` | Map string-key destructuring |
-| `@Circle(r)` | Match on `this` (inside make blocks) |
+| `@Circle(r)` | Match on `this`, in the clause head of a function in a make block |
 
 ### Record Destructuring
 
@@ -1392,6 +1392,25 @@ make [A] do
   let head(@[])      = None
 end
 ```
+
+The receiver is a make function's one unwritten parameter, and `@` is the only
+way to match it. Every other parameter is written, so in a make block a
+clause-head pattern without `@` matches an argument, whatever its shape. A
+function outside a make, trait or serving block has no receiver: it writes all
+its parameters, and has no `:>`, `this`, `This` or `@`.
+
+```kex
+make User do
+  greet :> String
+  let greet(@{ name }) = "Hi, ${name}!"            # the receiver's name
+
+  greetOther :> This -> String                     # This -> This -> String
+  let greetOther({ name }) = "${@name} greets ${name}"  # the argument's name
+end
+```
+
+A clause that matches both writes the receiver first: `let ship(@Paid(_), id)`.
+A range is written in parentheses: `let begins(@(x.._))`.
 
 ### Bounded Make
 

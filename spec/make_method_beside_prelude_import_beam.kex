@@ -12,7 +12,7 @@ record Cursor do
 end
 
 make Cursor do
-  let advance({ input, pos }) -> Cursor do
+  let advance(@{ input, pos }) -> Cursor do
     Cursor { input: input, pos: pos + 1 }
   end
 

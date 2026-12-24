@@ -30,20 +30,14 @@ auto methodDispatchTypes(const FunctionDef& function, const std::string& receive
 auto separableOverloadSignatures(const std::map<std::string, std::vector<std::string>>& signatures)
     -> bool;
 
-// Whether a make-block method's first parameter is its receiver, matched by
-// pattern (`@[x | _]`, `Point { x, y }`, `x.._`), rather than an argument
-// after an implicit `this`: `repeat(0)`'s `0` is an argument.
+// Whether a make-block method's first parameter is its receiver, matched by an
+// `@` pattern (`@[x | _]`, `@{ name }`, `@(x.._)`). The receiver is otherwise the
+// implicit `this`: a pattern without `@` matches an argument, whatever its shape.
 auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 
-// Writes the `@` a make block's clauses leave out where its declaration says
-// their first pattern is the receiver: under `ship :> String -> Reply`, which
-// takes two values counting the receiver, `let ship(Paid(_), id)` is `let
-// ship(@Paid(_), id)`. Done once, as the block is parsed, so the checker and
-// both backends read one rule (kexhq/kex#1362). `let to(String)` under `to :>
-// Type<T> -> T?` names one of the two, so its receiver stays implicit. So does
-// that of `let read(1..5)` under `read :> Integer -> String`, whose range is
-// the one argument declared: marked on the clause (kexhq/kex#1483).
-auto markReceiverPatterns(MakeDef& block) -> void;
+// Whether a make block's declaration writes its receiver out: `same? : This ->
+// This -> Bool`, which `same? :> This -> Bool` leaves out.
+auto writesReceiver(const TypeAnnotation& annotation) -> bool;
 
 // A make-block method's BEAM arity: its receiver occupies position 0, either
 // implicitly as `this` or explicitly as a receiver pattern.

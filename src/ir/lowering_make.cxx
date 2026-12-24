@@ -20,11 +20,9 @@ auto Lowering::lowerMakeGroup(
     if (isStaticCtor) {
         throw LowerError(diag::Code::StaticConstructorNotPorted, {{"name", first.name}});
     }
-    // A receiver pattern is specifically the `@` sigil (ThisPattern), a
-    // record destructure (RecordPattern), or a range (RangePattern) —
-    // NOT any pattern. A bare type-name param like `to(String)` is a
-    // ConstructorPattern *value* argument, and such a method still uses
-    // its implicit `this` (spec/type_dispatch.kex's `to(String)` body is
+    // Only an `@` pattern matches the receiver. Any other (`to(String)`,
+    // `same?({ x, y })`) is an argument's, and such a method still uses its
+    // implicit `this` (spec/type_dispatch.kex's `to(String)` body is
     // `"(${@x}, ${@y})"`).
     const bool receiverPattern =
         !first.clauses.empty() && ast::takesReceiverPattern(first.clauses[0]);

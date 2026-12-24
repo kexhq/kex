@@ -20,8 +20,13 @@ let factorial(n: Int) = n * factorial(n - 1)
 
 Two forms:
 
-- `:>` — implicit `This` as first param (used inside `make` blocks)
-- `:` — full explicit signature (used at top level)
+- `:` — the full signature
+- `:>` — the same with the receiver, `This`, left out. Only for a function that
+  has a receiver, in a `make` or `trait` block: the block says which type was
+  left out. Elsewhere there is no `:>`, `this` or `This`.
+
+Either way, a `make` function's clauses do not write the receiver, unless
+they match it with `@`. See [`@` — Match on This](pattern-matching.md#--match-on-this).
 
 ```kex
 # Inside make Integer:
@@ -90,23 +95,32 @@ explicitly unwrap, pattern-match, or propagate that result.
 ## Pattern Matching in Functions
 
 ```kex
-# Match on this (@ prefix)
+# `@` matches `this`, the parameter that is not written
 make [A] do
   let first(@[]) = None
   let first(@[x | _]) = Just(x)
 end
 
-# Destructure record fields
+# Destructure the receiver's fields
 make User do
-  let greet({ name }) = "Hi, ${name}!"
-  let adult?({ age }) = age >= 18
+  let greet(@{ name }) = "Hi, ${name}!"
+  let adult?(@{ age }) = age >= 18
 end
 
 # Nested destructuring
 make Line do
-  let horizontal?({ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
+  let horizontal?(@{ start: { y: y1 }, end: { y: y2 } }) = y1 == y2
+end
+
+# Without `@`, a pattern matches an argument
+make Point do
+  same? :> This -> Bool
+  let same?({ x, y }) = x == @x && y == @y
 end
 ```
+
+See [`@` — Match on This](pattern-matching.md#--match-on-this) for how the
+patterns line up with the declaration.
 
 ## Default Parameters
 

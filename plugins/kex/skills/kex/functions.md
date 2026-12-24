@@ -123,7 +123,8 @@ end
   the `let` under it must keep. A parameter that is itself a function is
   parenthesized: `(Integer -> Integer) -> Integer -> Integer`. Inside a
   `make` a declaration is written `name :> B -> Result`, with the first
-  parameter, the receiver, implied.
+  parameter, the receiver, implied. Its clauses leave the receiver out too,
+  or match it with `@`: see `kex --skill make`.
 - **Calling.** `f(a, b)` and `a.f(b)` are the same call, for every function,
   so `4.square` works on a function you wrote a line earlier.
 - **Several results** are a tuple: `-> (Integer, Integer)`, received with

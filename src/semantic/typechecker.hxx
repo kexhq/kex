@@ -1915,6 +1915,9 @@ private:
     // same-named plain `let` method on an unrelated type (Input's
     // `string(expected: String)`) from ever registering (#251).
     std::unordered_map<std::string, std::unordered_set<std::string>> m_annotatedReceiverKeys;
+    // The arities each receiver type's make blocks define a function with,
+    // filed as m_annotatedReceiverKeys files its declarations.
+    std::unordered_map<std::string, std::unordered_set<std::string>> m_definedReceiverKeys;
     auto checkPatternArity(const ast::Pattern& pattern) -> void;
     // The ADT a scrutinee type belongs to ("Optional", "Result", …), or ""
     // when the type is not a closed ADT (a type variable, Any, a record).

@@ -1,0 +1,49 @@
+# `@` before any pattern matches the receiver, which a make function takes
+# without writing it. A pattern without `@` matches an argument.
+record Point do
+  x : Integer
+  y : Integer
+end
+
+make Point do
+  sum :> Integer
+  let sum(@{ x, y }) = x + y
+
+  # The same function twice: the receiver left out by `:>`, and written.
+  same? :> This -> Bool
+  let same?({ x, y }) = x == @x && y == @y
+
+  equal? : This -> This -> Bool
+  let equal?({ x, y }) = x == @x && y == @y
+
+  # The receiver and an argument, both matched.
+  towards :> This -> String
+  let towards(@{ x: 0 }, { x: 0 }) = "along the axis"
+  let towards(@{ x }, { x: other }) = "${x} to ${other}"
+
+  axis? :> Bool
+  let axis?(@Point { x: 0 }) = true
+  let axis?(@_)               = false
+end
+
+make Range do
+  let begins(@(x.._)) = x
+  let ends(@(_..y)) = y
+end
+
+make List do
+  let spanned(@[a, b]) = b - a
+  let spanned(@_)       = 0
+end
+
+main do
+  let p = Point { x: 0, y: 2 }
+  let q = Point { x: 1, y: 2 }
+  IO.printLine(p.sum)
+  IO.printLine([p.same?(p), p.same?(q)])
+  IO.printLine([p.equal?(p), p.equal?(q)])
+  IO.printLine([p.towards(p), p.towards(q), q.towards(p)])
+  IO.printLine([p.axis?, q.axis?])
+  IO.printLine([(3..9).begins, (3..9).ends])
+  IO.printLine([[3, 9].spanned, [1].spanned])
+end

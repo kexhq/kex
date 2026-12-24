@@ -19,9 +19,9 @@ record Profile do
 end
 
 make User do
-  let greet({ name }) = "Hi, ${name}!"
+  let greet(@{ name }) = "Hi, ${name}!"
 
-  let adult?({ age }) = age >= 18
+  let adult?(@{ age }) = age >= 18
 
   let withEmail(email: String) -> User do
     return User { name: this.name, age: this.age, email: Just(email) }
@@ -30,7 +30,7 @@ end
 
 make Profile do
   # Nested destructuring
-  let city({ address: { city } }) = city
+  let city(@{ address: { city } }) = city
 
   let addTag(tag: String) -> Profile do
     return Profile {
