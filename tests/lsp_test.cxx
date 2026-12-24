@@ -374,6 +374,94 @@ int main() {
                     definition);
         });
 
+        it("documents a selected call with the types of that call", []() {
+            const std::string text = "record Item do\n"
+                                     "  name  : String\n"
+                                     "  cents : Integer\n"
+                                     "end\n"
+                                     "\n"
+                                     "main do\n"
+                                     "  let menu = [Item { name: \"latte\", cents: 450 }]\n"
+                                     "  let cheap = menu.filter { |i| i.cents < 400 }\n"
+                                     "  IO.inspect(cheap.first)\n"
+                                     "end\n";
+            const auto uri = "file:///tmp/kex-lsp-call-types.kex";
+            const auto filter = askAt(uri, text, "hover", 7, 20);
+            assertTrue(filter.find("`:** `Item -> Bool`") != std::string::npos, filter);
+            assertTrue(filter.find("X -> Bool") == std::string::npos, filter);
+            const auto first = askAt(uri, text, "hover", 8, 20);
+            assertTrue(first.find("**Returns:** `Item?`") != std::string::npos, first);
+        });
+
+        it("shows a whole nested type and an example's title in documentation", []() {
+            const std::string text = "# Splits the rows.\n"
+                                     "#\n"
+                                     "# @param rows [[[String]]] the rows, in order\n"
+                                     "# @return [[String]] the cells\n"
+                                     "#\n"
+                                     "# @example Splitting two rows\n"
+                                     "#   cells([[\"a\"]])\n"
+                                     "let cells(rows: [[String]]) -> [String] = rows.flatten\n";
+            const auto hover = askAt("file:///tmp/kex-lsp-nested-doc.kex", text, "hover", 7, 5);
+            assertTrue(
+                hover.find("**Parameter `rows`:** `[[String]]` the rows, in order") !=
+                    std::string::npos,
+                hover);
+            assertTrue(hover.find("**Returns:** `[String]` the cells") != std::string::npos, hover);
+            assertTrue(
+                hover.find("**Example:** Splitting two rows\\n\\n```kex\\ncells(") !=
+                    std::string::npos,
+                hover);
+        });
+
+        it("hovers a field refused on an optional as that field", []() {
+            const std::string text = "record Item do\n"
+                                     "  name  : String\n"
+                                     "  cents : Integer\n"
+                                     "end\n"
+                                     "\n"
+                                     "main do\n"
+                                     "  let menu = [Item { name: \"latte\", cents: 450 }]\n"
+                                     "  IO.printLine(menu.first.name)\n"
+                                     "end\n";
+            const auto result =
+                askAt("file:///tmp/kex-lsp-optional-field.kex", text, "hover", 7, 27);
+            assertTrue(result.find("name : String") != std::string::npos, result);
+            assertTrue(result.find("Weekday") == std::string::npos, result);
+            assertTrue(result.find("culture") == std::string::npos, result);
+        });
+
+        it("underlines the field a read on an optional names", []() {
+            const std::string text = "record Item do\n"
+                                     "  name : String\n"
+                                     "end\n"
+                                     "\n"
+                                     "main do\n"
+                                     "  let menu = [Item { name: \"latte\" }]\n"
+                                     "  IO.printLine(menu.first.name)\n"
+                                     "end\n";
+            const auto uri = std::string("file:///tmp/kex-lsp-optional-field-range.kex");
+            std::string messages;
+            messages += frame(
+                R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+            messages += frame(
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":")" +
+                uri + R"(","languageId":"kex","version":1,"text":")" + jsonText(text) + R"("}}})");
+            messages += frame(R"({"jsonrpc":"2.0","id":2,"method":"shutdown"})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
+            std::istringstream input(messages);
+            std::ostringstream output;
+            assertEqual(kex::lsp::run(input, output, testRuntimeBeamDir()), 0);
+            const auto result = output.str();
+            assertTrue(result.find("KEXET-0478") != std::string::npos, result);
+            assertTrue(
+                result.find(
+                    R"("range":{"end":{"character":30,"line":6},"start":{"character":26,"line":6}})") !=
+                    std::string::npos,
+                result);
+        });
+
         it("documents only the overload a call selected", []() {
             // `reduce` on a list: the list's documentation, not Queue's,
             // Set's, Stack's or the traits' beside it (kexhq/kex#1013).

@@ -93,26 +93,6 @@ auto styled(const char* code, const std::string& text) -> std::string {
     return std::string(color::apply(code)) + text + color::apply(color::reset);
 }
 
-// A doc tag's `[Type]`, without the brackets that only delimit it: `[X?]` is
-// `X?` and `[[Y]]` is `[Y]`. `rest` receives what follows it.
-auto tagType(const std::string& text, std::string& rest) -> std::string {
-    const auto start = text.find_first_not_of(' ');
-    if (start == std::string::npos || text[start] != '[') {
-        rest = trimmed(text);
-        return {};
-    }
-    int depth = 0;
-    for (size_t at = start; at < text.size(); ++at) {
-        depth += text[at] == '[' ? 1 : text[at] == ']' ? -1 : 0;
-        if (depth == 0) {
-            rest = trimmed(text.substr(at + 1));
-            return text.substr(start + 1, at - start - 1);
-        }
-    }
-    rest = trimmed(text);
-    return {};
-}
-
 // Lines of example code, their shared indentation taken off.
 auto dedented(std::vector<std::string> lines) -> std::vector<std::string> {
     while (!lines.empty() && trimmed(lines.back()).empty()) {
@@ -565,6 +545,24 @@ private:
 };
 
 } // namespace
+
+auto tagType(const std::string& text, std::string& rest) -> std::string {
+    const auto start = text.find_first_not_of(' ');
+    if (start == std::string::npos || text[start] != '[') {
+        rest = trimmed(text);
+        return {};
+    }
+    int depth = 0;
+    for (size_t at = start; at < text.size(); ++at) {
+        depth += text[at] == '[' ? 1 : text[at] == ']' ? -1 : 0;
+        if (depth == 0) {
+            rest = trimmed(text.substr(at + 1));
+            return text.substr(start + 1, at - start - 1);
+        }
+    }
+    rest = trimmed(text);
+    return {};
+}
 
 auto renderDoc(const std::string& doc) -> std::string {
     struct Param {

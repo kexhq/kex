@@ -19,6 +19,11 @@ enum class OwnerKind { Module, Type, Record, Trait };
 // highlighted code block. Colored when kex::color is enabled.
 auto renderDoc(const std::string& doc) -> std::string;
 
+// The type a doc tag's text starts with, without the brackets that delimit it:
+// `[X?]` is `X?` and `[[Y]]` is `[Y]`. Empty when it starts with none. `rest`
+// receives the description after it.
+auto tagType(const std::string& text, std::string& rest) -> std::string;
+
 // One thing a caller can write: a function of a module, or a method a `make`
 // or `trait` block gives a type.
 struct ApiMember {
