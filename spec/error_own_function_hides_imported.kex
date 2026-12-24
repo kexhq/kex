@@ -1,3 +1,4 @@
+# kex: check-only
 # A program's own function hides an imported one of its name, whatever each
 # takes. A bare call only the imported one fits passed `kex -C` and failed in
 # the build (kexhq/kex#1462).

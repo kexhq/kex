@@ -315,6 +315,9 @@ struct FunctionValue {
     // A caller whose parameter is Block<[A]> raises this for the duration of
     // the call. Lambda evaluation consults it to collect body expressions.
     std::shared_ptr<int> collectionDepth;
+    // The definition a declared function's value is of, as the evaluator files
+    // it (`Lib.one`): which function this is, by whatever name it is reached.
+    std::string definition;
 };
 
 // A runtime value standing in for ITSELF during compile-time evaluation.

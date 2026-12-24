@@ -8,10 +8,18 @@ using Crates.Sums
 
 let total(a: Integer) -> Integer = a
 
+# A `make` block's own function comes before an imported one, named bare too:
+# the interpreter called the imported one.
+make Crate do
+  let depth = 40
+  let deeper -> Integer = depth * 2
+end
+
 main do
   IO.printLine(total(4))
   IO.printLine(Crates.Sums.total(4, 1))
   IO.printLine(4.total(2))
   IO.printLine(size("abc"))
   IO.printLine(Crate { value: 4 }.answer)
+  IO.printLine(Crate { value: 4 }.deeper)
 end

@@ -12,3 +12,5 @@ make Crate do
     let total(f: Integer -> Integer) -> Integer = f(Crates.Sums.total(@value, 1))
   end
 end
+
+let depth = 3
