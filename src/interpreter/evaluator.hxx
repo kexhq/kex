@@ -552,6 +552,8 @@ private:
     // is a call the program wrote (not the stdlib): nothing otherwise.
     auto locatedFault(const ProgramError& fault, const ast::Expr& expr) const
         -> std::optional<RuntimeError>;
+    // `capture`, a function value, placing its call's faults at `expr`.
+    auto locatedCapture(ValuePtr capture, const ast::Expr& expr) -> ValuePtr;
     // Whether `expr` is a call the program wrote, in its own source rather
     // than the stdlib's: what a fault or a CompileTimeEffect is placed at.
     auto writtenCall(const ast::Expr& expr) const -> bool;

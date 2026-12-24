@@ -2796,6 +2796,13 @@ int main() {
             const auto tail = body(emitted(), "root");
             assertTrue(contains(tail, "apply '__kexLocated") && !contains(tail, "-| ["), tail);
         });
+        it("leaves a function value called last a tail call", [=]() {
+            const auto out = emit(
+                "let applied(f: Float -> Float, x: Float) -> Float = f(x)\n"
+                "main do\n  IO.printLine(applied(~Math.sqrt, 4.0))\nend\n");
+            const auto tail = body(out, "applied");
+            assertTrue(!tail.empty() && !contains(tail, "try") && contains(tail, "-| ["), tail);
+        });
         it("gives the calls inside a spread site lines", [=]() {
             const auto out = emit(
                 "let flip(xs: [Integer], k: Integer) -> [Integer] =\n"
