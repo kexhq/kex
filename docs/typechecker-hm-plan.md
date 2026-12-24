@@ -579,12 +579,12 @@ make Measure<Quantity.Voltage> do
 end
 ```
 
-- **The dimension is in the type, the unit is in the value.** The type is
-  chosen by the overload above. The display unit is chosen at run time by
-  patterns on unit constructors, as `make SIUnit do let *(@Watt, @Hour) ->
-  UnitDefinition` already does (`units/si.kex:228`). So `2.watt * 3.hour` is
-  typed `Measure<Quantity.Energy>` and displays as `6.0 Wh`, while
-  `2.watt * 3.meter` is a type error.
+- **The dimension is in the type, of measures and of units.** `Watt` is a
+  `Unit<Quantity.Power>`, so `convertTo(unit: Unit<D>)` takes only a unit of
+  the measure's dimension, and units have the products measures have:
+  `Watt * TimeUnit.Hour` is a `Unit<Quantity.Energy>` and
+  `Volt * TimeUnit.Hour` a type error. Which unit of the dimension a measure
+  is shown in stays a value.
 - **Each overload builds its result as a record** (`Measure { canonical: …,
   value: …, unit: … }`), so its declared result fixes `D`. The private `product`
   helper that returns a bare `Measure` goes.
@@ -618,9 +618,8 @@ end
 let pay: Measure<Money.Rate> = Money.euro(3600.0) / 1.hour
 ```
 
-They declare a record for the dimension, define units with `UnitDefinition`
-(or the `Unit` trait for a unit ADT, like `TimeUnit`), and declare the
-products that make sense. `+`, `-`, comparisons and display come from the
+They declare a record for the dimension, define units as values of
+`Unit<Currency>`, and declare the products that make sense. `+`, `-`, comparisons and display come from the
 stdlib's generic `Measure<D>`.
 
 **What the language needs.** These are general fixes, needed beyond units:

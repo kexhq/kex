@@ -448,38 +448,56 @@ using Units.SI
 
 let distance = 100.meter  # Measure
 let speed = distance / 9.58.second
-distance.to(String, in: Kilo(Meter))  # Just("0.1 km")
+distance.to(String, in: kilo(Meter))  # Just("0.1 km")
 5.kilometer.to(String)                # Just("5.0 km")
 let energy = 31544.watt * 1.hour
-energy.to(String, in: Kilo(Watt * TimeUnit.Hour))  # Just("31.544 kWh")
+energy.to(String, in: kilo(Watt * TimeUnit.Hour))  # Just("31.544 kWh")
 ```
 
-`Kilo`, `Mega`, `Giga`, `Milli`, `Micro`, and `Nano` applied to a unit make a
-unit of their own: `Kilo(Meter)` is the kilometre, `Kilo(Watt * TimeUnit.Hour)`
-the kilowatt-hour. Like any unit, one is a target for `convertTo` and for
-`to(String, in:)`, which formats a measure without changing its canonical
-value. To *write* a measure in a prefixed unit, use the fused constructor:
-`5.kilometer`, `3.kilowatt`, `250.milligram`.
+What a unit measures is part of its type: `Meter` is a `Unit<Quantity.Length>`
+and `Watt` a `Unit<Quantity.Power>`, as `5.meter` is a
+`Measure<Quantity.Length>`. Converting to a unit of another dimension is a
+compile error, so `convertTo` returns the measure itself:
+
+```kex
+5.kilometer.convertTo(Meter).showValue   # "5000.0 m"
+1500.watt.convertTo(Meter)               # does not compile
+```
+
+`kilo`, `mega`, `giga`, `milli`, `micro` and `nano` take a unit and return one
+of the same dimension: `kilo(Meter)` is the kilometre. To *write* a measure in
+a prefixed unit, use the fused constructor: `5.kilometer`, `3.kilowatt`,
+`250.milligram`.
+
+Units multiply and divide as measures do, with the same table of dimensions:
+
+```kex
+let energy = 31544.watt * 1.hour
+energy.to(String, in: kilo(Watt * TimeUnit.Hour))            # Just("31.544 kWh")
+let pace = 10.meter / 1.second
+pace.to(String, in: kilo(Meter) / TimeUnit.Hour)             # Just("36.0 km/h")
+Volt * TimeUnit.Hour                                         # does not compile
+```
 
 Every unit is displayed the same way: `90.minute.to(String, in: TimeUnit.Hour)`,
-`5000.meter.to(String, in: Kilo(Meter))`, `size.to(String, in: MiB)`. Each
+`5000.meter.to(String, in: kilo(Meter))`, `size.to(String, in: MiB)`. Each
 takes a digit pattern as well (see [Formatting numbers](#formatting-numbers)),
 labelled `format:` after `in:`:
-`` 1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.00`) `` is
-`Just("1.50 kW")`. A target of a different measurement kind answers `None`.
+`` 1500.watt.to(String, in: kilo(Watt), format: Number.format`#.00`) `` is
+`Just("1.50 kW")`.
 
-The time units' `to(String, in:)` is in the prelude; each unit module supplies
-it for its own units, so `in: Kilo(Meter)` needs `using Units.SI` —
-qualifying the arguments alone is not enough. Without it the call is an
-undefined function that names the module to import.
+The time units, `TimeUnit.Nanosecond` through `TimeUnit.Week`, are in the
+prelude. They live in the module `TimeUnit`, so they are always written with
+it and never collide with a `Second` or a `Day` of your own.
 
-Note that `TimeUnit.Hour` in that example is *not* an `Units.SI` name. The
-time units (`TimeUnit.Nanosecond` through `TimeUnit.Week`) are in the
-prelude, because every unit module measures against the same dimensions:
-`Units.SI` defines `Watt * TimeUnit.Hour` in terms of the shared hour, and
-`Units.Data` uses the same units for transfer rates. Their constructors live
-in the module `TimeUnit`, so they are always written with it and never
-collide with a `Second` or a `Day` of your own.
+A unit of your own is a value of the `Unit` record, typed by its dimension:
+
+```kex
+let Fortnight: Unit<Quantity.Time> = Unit {
+  factor: 1209600000000000.0, dimension: :time, symbol: "fn"
+}
+6.week.to(String, in: Fortnight)   # Just("3.0 fn")
+```
 
 Decimal and binary information units are provided separately by `Units.Data`.
 They produce the same `Measure` type; the uppercase names are conversion unit
@@ -488,8 +506,8 @@ values:
 ```kex
 using Units.Data
 
-let asset: Measure = 5.megabyte
-let binary: Result<Measure, String> = asset.convertTo(MiB)
+let asset: Measure<Quantity.Data> = 5.megabyte
+let binary: Measure<Quantity.Data> = asset.convertTo(MiB)
 let cache = 2.gibibyte
 asset.to(String, in: MB)   # Just("5.0 MB")
 asset.to(String, in: MiB)  # Just("4.76837158203125 MiB")
@@ -520,7 +538,7 @@ end
 `<`, `>`, `<=`, and `>=` work with the byte count on either side. They compare
 against the measure's size in bytes, so `1048576 > 1.megabyte` is true while
 `1048576 > 1.mebibyte` is false. Comparing a byte count with a time or SI
-measure raises an error.
+measure is a compile error.
 
 Use `.byte` when you want to display or convert a byte count:
 
@@ -532,7 +550,7 @@ main do
     Ok(count) => do
       let fileSize = count.byte
       IO.printLine(fileSize.to(String, in: MB).or(""))   # decimal MB
-      IO.printLine(fileSize.convertTo(MiB).map { |m| m.to(String) }.or(""))
+      IO.printLine(fileSize.convertTo(MiB))
     end
     Error(_) => IO.printError("Cannot read the file size")
   end
@@ -549,7 +567,7 @@ let payload = Binary.fromBytes([104, 105])
 payload.length.byte.to(String)  # Just("2.0 B")
 "é".count                      # 1 character
 "é".bytes.count.byte.to(String) # Just("2.0 B")
-1048576.byte.convertTo(MiB).map { |m| m.showValue } # Ok("1.0 MiB")
+1048576.byte.convertTo(MiB).showValue # "1.0 MiB"
 ```
 
 Keep integer byte counts for file offsets, read lengths, and buffer sizes.

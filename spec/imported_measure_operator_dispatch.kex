@@ -7,9 +7,9 @@ main do
   let doubled = 3.second * 2
   IO.printLine(doubled.canonical)
   IO.printLine(doubled.value)
-  IO.printLine(doubled.unit.notation)
-  IO.printLine(3.meter.squared.unit.notation)
+  IO.printLine(doubled.unit.symbol)
+  IO.printLine(3.meter.squared.unit.symbol)
 
   let energy = 31544.watt * 1.hour
-  IO.printLine(energy.to(String, in: Kilo(Watt * TimeUnit.Hour)).or("missing"))
+  IO.printLine(energy.to(String, in: kilo(Watt * TimeUnit.Hour)).or("missing"))
 end

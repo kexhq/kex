@@ -7,87 +7,52 @@
 #
 #   main do
 #     IO.printLine(3.kilowatt.to(String))           # prints: 3.0 kW
-#     IO.printLine(5000.meter.to(String, in: Kilo(Meter)).or("")) # prints: 5.0 km
+#     IO.printLine(5000.meter.to(String, in: kilo(Meter)).or("")) # prints: 5.0 km
 #     IO.printLine((100.meter / 10.second).to(String)) # prints: 10.0 m/s
 #   end
 #
 # Every value is a prelude +Measure+, with its arithmetic, conversion and
 # comparison. This module adds the SI unit names, including prefixed ones such
-# as +kilometer+; the prefixes as units (+Kilo(Meter)+) for +convertTo+ and
-# +to(String, in:)+; and the dimension of each product and quotient, so
-# +2.newton * 3.meter+ is in joules and +100.meter / 10.second+ in metres per
-# second.
+# as +kilometer+; the units themselves (+Meter+, +kilo(Meter)+,
+# +Watt * TimeUnit.Hour+) for +convertTo+ and +to(String, in:)+; and the
+# dimension of each product and quotient, so +2.newton * 3.meter+ is in joules
+# and +100.meter / 10.second+ in metres per second.
 module Units.SI
 
-# The SI units this module names.
+# The SI units this module names, each typed by what it measures.
 #
-# Each has a dimension (+:length+, +:mass+, +:power+, ...) and the symbol a
-# +Measure+ in it displays with.
-type SIUnit = Meter | Gram | Kelvin | Liter | Newton | Joule | Watt
-            | Volt | Ampere | Ohm | Coulomb
+#   5.kilometer.convertTo(Meter).showValue   # => "5000.0 m"
+let Meter: Unit<Quantity.Length> = Unit { factor: 1.0, dimension: :length, symbol: "m" }
+let Gram: Unit<Quantity.Mass> = Unit { factor: 0.001, dimension: :mass, symbol: "g" }
+let Kelvin: Unit<Quantity.Temperature> = Unit { factor: 1.0, dimension: :temperature, symbol: "K" }
+let Liter: Unit<Quantity.Volume> = Unit { factor: 0.001, dimension: :volume, symbol: "L" }
+let Newton: Unit<Quantity.Force> = Unit { factor: 1.0, dimension: :force, symbol: "N" }
+let Joule: Unit<Quantity.Energy> = Unit { factor: 1.0, dimension: :energy, symbol: "J" }
+let Watt: Unit<Quantity.Power> = Unit { factor: 1.0, dimension: :power, symbol: "W" }
+let Volt: Unit<Quantity.Voltage> = Unit { factor: 1.0, dimension: :voltage, symbol: "V" }
+let Ampere: Unit<Quantity.Current> = Unit { factor: 1.0, dimension: :current, symbol: "A" }
+let Ohm: Unit<Quantity.Resistance> = Unit { factor: 1.0, dimension: :resistance, symbol: "Ω" }
+let Coulomb: Unit<Quantity.Charge> = Unit { factor: 1.0, dimension: :charge, symbol: "C" }
 
-# A decimal prefix applied to a unit, which makes another unit.
+# Decimal prefixes. Each takes a unit and returns a unit of the same
+# dimension: +kilo(Meter)+ is the kilometre and +kilo(Watt * TimeUnit.Hour)+
+# the kilowatt-hour. To write a measure in a prefixed unit, use the prefixed
+# name: +5.kilometer+.
 #
-# +Kilo(Meter)+ is the kilometre and +Kilo(Watt * TimeUnit.Hour)+ the
-# kilowatt-hour. Use one as the target of +convertTo+ or +to(String, in:)+.
-# To write a measure in a prefixed unit, use the prefixed name: +5.kilometer+.
-#
-#   5000.meter.convertTo(Kilo(Meter)).map(&.showValue)   # => Ok("5.0 km")
-#   1500.watt.to(String, in: Kilo(Watt))    # => Just("1.5 kW")
-type SIPrefix = Kilo(Unit) | Mega(Unit) | Giga(Unit)
-              | Milli(Unit) | Micro(Unit) | Nano(Unit)
-
-make SIPrefix, implement: Unit do
-  let factor(@Kilo(unit)) = displayFactor(unit) * 1000.0
-  let factor(@Mega(unit)) = displayFactor(unit) * 1000000.0
-  let factor(@Giga(unit)) = displayFactor(unit) * 1000000000.0
-  let factor(@Milli(unit)) = displayFactor(unit) * 0.001
-  let factor(@Micro(unit)) = displayFactor(unit) * 0.000001
-  let factor(@Nano(unit)) = displayFactor(unit) * 0.000000001
-
-  let kind(@Kilo(unit)) = displayKind(unit)
-  let kind(@Mega(unit)) = displayKind(unit)
-  let kind(@Giga(unit)) = displayKind(unit)
-  let kind(@Milli(unit)) = displayKind(unit)
-  let kind(@Micro(unit)) = displayKind(unit)
-  let kind(@Nano(unit)) = displayKind(unit)
-
-  let symbol(@Kilo(unit)) = "k${displaySymbol(unit)}"
-  let symbol(@Mega(unit)) = "M${displaySymbol(unit)}"
-  let symbol(@Giga(unit)) = "G${displaySymbol(unit)}"
-  let symbol(@Milli(unit)) = "m${displaySymbol(unit)}"
-  let symbol(@Micro(unit)) = "μ${displaySymbol(unit)}"
-  let symbol(@Nano(unit)) = "n${displaySymbol(unit)}"
-end
-
-make SIUnit, implement: Unit do
-  let factor(@Gram) = 0.001
-  let factor(@Liter) = 0.001
-  let factor(_) = 1.0
-  let kind(@Meter) = :length
-  let kind(@Gram) = :mass
-  let kind(@Kelvin) = :temperature
-  let kind(@Liter) = :volume
-  let kind(@Newton) = :force
-  let kind(@Joule) = :energy
-  let kind(@Watt) = :power
-  let kind(@Volt) = :voltage
-  let kind(@Ampere) = :current
-  let kind(@Ohm) = :resistance
-  let kind(@Coulomb) = :charge
-
-  let symbol(@Meter) = "m"
-  let symbol(@Gram) = "g"
-  let symbol(@Kelvin) = "K"
-  let symbol(@Liter) = "L"
-  let symbol(@Newton) = "N"
-  let symbol(@Joule) = "J"
-  let symbol(@Watt) = "W"
-  let symbol(@Volt) = "V"
-  let symbol(@Ampere) = "A"
-  let symbol(@Ohm) = "Ω"
-  let symbol(@Coulomb) = "C"
-end
+#   5000.meter.convertTo(kilo(Meter)).showValue   # => "5.0 km"
+#   1500.watt.to(String, in: kilo(Watt))          # => Just("1.5 kW")
+# Returns the unit of a thousand of +unit+.
+let kilo(unit: Unit<D>) -> Unit<D> = prefixed(unit, 1000.0, "k")
+# Returns the unit of a million of +unit+.
+let mega(unit: Unit<D>) -> Unit<D> = prefixed(unit, 1000000.0, "M")
+# Returns the unit of a billion of +unit+.
+let giga(unit: Unit<D>) -> Unit<D> = prefixed(unit, 1000000000.0, "G")
+# Returns the unit a thousandth of +unit+.
+let milli(unit: Unit<D>) -> Unit<D> = prefixed(unit, 0.001, "m")
+# Returns the unit a millionth of +unit+.
+let micro(unit: Unit<D>) -> Unit<D> = prefixed(unit, 0.000001, "μ")
+# Returns the unit a billionth of +unit+.
+let nano(unit: Unit<D>) -> Unit<D> = prefixed(unit, 0.000000001, "n")
 
 # Returns +value+ metres as a +Measure+.
 #
@@ -96,7 +61,7 @@ end
 #
 # @example
 #   5000.meter.to(String)        # => Just("5000.0 m")
-#   5000.meter.to(String, in: Kilo(Meter))   # => Just("5.0 km")
+#   5000.meter.to(String, in: kilo(Meter))   # => Just("5.0 km")
 let meter(value: Number) -> Measure<Quantity.Length> = measure(value, Meter)
 # Returns +value+ grams as a +Measure+.
 #
@@ -145,7 +110,7 @@ let joule(value: Number) -> Measure<Quantity.Energy> = measure(value, Joule)
 #
 # @example
 #   3.kilowatt.to(String)                  # => Just("3.0 kW")
-#   1500.watt.to(String, in: Kilo(Watt))   # => Just("1.5 kW")
+#   1500.watt.to(String, in: kilo(Watt))   # => Just("1.5 kW")
 #
 # @example Power times time is energy
 #   (3.kilowatt * 2.hour).to(String)   # => Just("21600000.0 J")
@@ -211,105 +176,7 @@ compiled do
   ]
   prefixes.each do |prefixName, factor, notation|
     units.each do |unitName, unit, dimension|
-      let %{prefixName + unitName}(value: Number) -> Measure<%{dimension}> = prefixedMeasure(value, factor, notation, unit)
-    end
-  end
-end
-
-make SIUnit do
-  # Returns the unit of this one times a unit of time: a power gives an energy
-  # and a current a charge.
-  #
-  # No other unit has a product with time. Its unit measures no dimension, so
-  # nothing converts to it.
-  #
-  # @param time [TimeUnit] the unit of time
-  # @return [UnitDefinition] the product, to use as a target unit
-  #
-  # @example
-  #   (3.kilowatt * 2.hour).to(String, in: Kilo(Watt * TimeUnit.Hour))   # => Just("6.0 kWh")
-  #   (2.ampere * 1.hour).to(String, in: Milli(Ampere * TimeUnit.Hour))   # => Just("2000.0 mAh")
-  let *(time: TimeUnit) -> UnitDefinition = UnitDefinition {
-    conversionFactor: this.factor * time.factor / 1000000000.0,
-    dimension: kindTimesTime(this.kind),
-    notation: "${this.symbol}${time.symbol}"
-  }
-end
-
-# Displays a measure in a prefixed unit, as the prelude's +to(String, in:)+
-# does for other units.
-make Measure do
-  # Renders the measure in a prefixed unit.
-  #
-  # Returns +None+ when the unit has a different dimension from the measure,
-  # such as watts shown in metres.
-  #
-  # @param String [Type] the target type
-  # @param in [SIPrefix] the prefixed unit to display in
-  # @return [String?] the rendered measure, or +None+
-  #
-  # @example
-  #   5000.meter.to(String, in: Kilo(Meter))   # => Just("5.0 km")
-  #   1500.watt.to(String, in: Kilo(Watt))     # => Just("1.5 kW")
-  #
-  # @example A mismatched dimension gives None
-  #   1500.watt.to(String, in: Kilo(Meter))   # => None
-  let to(String, in: SIPrefix) -> String? do
-    this.rescaled(in.factor, in.kind, in.symbol).map(&.showValue)
-  end
-
-  # Renders the measure in a prefixed unit, formatting the number with a
-  # digit pattern (see +Number.format+).
-  #
-  # Returns +None+ when the unit has a different dimension from the measure.
-  #
-  # @param String [Type] the target type
-  # @param in [SIPrefix] the prefixed unit to display in
-  # @param format [NumberFormat] the pattern for the number
-  # @return [String?] the rendered measure, or +None+
-  #
-  # @example
-  #   1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.00`)   # => Just("1.50 kW")
-  #   1500.watt.to(String, in: Kilo(Watt), format: Number.format`#.##`)   # => Just("1.5 kW")
-  let to(String, in: SIPrefix, format: NumberFormat) -> String? do
-    this.rescaled(in.factor, in.kind, in.symbol).into do |converted|
-      converted.value.to(String, format).map { |text| "${text} ${converted.unit.notation}" }
-    end
-  end
-
-  private do
-    # The measure in a unit of `factor`, or None across dimensions.
-    let rescaled(factor: Float, kind: Atom, symbol: String) -> This? do
-      return None if this.kind != kind
-      return Just(Measure {
-        canonical: this.canonical,
-        value: this.prefixScaled(factor),
-        unit: UnitDefinition {
-          conversionFactor: factor, dimension: kind, notation: symbol
-        }
-      })
-    end
-
-    # Divides the canonical value by a prefix factor. The conversion is exact in
-    # principle (0.000005 W is 5 μW) but neither the measured value nor the
-    # prefix factor is exactly representable in binary, so the quotient lands an
-    # ulp or two off (5.000000000000001). Round back to 15 significant digits,
-    # comfortably inside a double's ~15.95, so prefixed measures read the way
-    # they were written.
-    let prefixScaled(factor: Float) -> Float do
-      let raw: Float = this.canonical / factor
-      return raw if raw == 0.0
-      # Scaling past the exponent range would overflow to infinity; nothing that
-      # extreme is a meaningful measurement anyway.
-      return raw if Math.abs(raw) < 1.0e-300 || Math.abs(raw) > 1.0e300
-      # Shift by dividing rather than multiplying: this module also declares `*`
-      # overloads on units, and `Float * Float` resolves to one of those. Both
-      # powers of ten come from `pow` rather than one being the other's
-      # reciprocal, which would reintroduce the rounding this is here to remove.
-      let exponent = 14 - Math.floor(Math.log10(Math.abs(raw)))
-      let scale = Math.pow(10.0, exponent)
-      let inverse = Math.pow(10.0, 0 - exponent)
-      return (raw / inverse).round / scale
+      let %{prefixName + unitName}(value: Number) -> Measure<%{dimension}> = measure(value, prefixed(unit, factor, notation))
     end
   end
 end
@@ -333,7 +200,7 @@ make Measure<Quantity.Mass> do
 end
 
 make Measure<Quantity.Acceleration> do
-  let *(other: Measure<Quantity.Mass>) -> Measure<Quantity.Force> = multiplyMeasures(other, this)
+  let *(other: Measure<Quantity.Mass>) -> Measure<Quantity.Force> = multiplyMeasures(this, other)
 end
 
 make Measure<Quantity.Force> do
@@ -342,7 +209,7 @@ make Measure<Quantity.Force> do
 end
 
 make Measure<Quantity.Length> do
-  let *(other: Measure<Quantity.Force>) -> Measure<Quantity.Energy> = multiplyMeasures(other, this)
+  let *(other: Measure<Quantity.Force>) -> Measure<Quantity.Energy> = multiplyMeasures(this, other)
   let *(other: Measure<Quantity.Length>) -> Measure<Quantity.Area> = multiplyMeasures(this, other)
   let *(other: Measure<Quantity.Area>) -> Measure<Quantity.Volume> = multiplyMeasures(this, other)
   let /(other: Measure<Quantity.Time>) -> Measure<Quantity.Speed> = divideMeasures(this, other)
@@ -362,13 +229,13 @@ make Measure<Quantity.Voltage> do
 end
 
 make Measure<Quantity.Current> do
-  let *(other: Measure<Quantity.Voltage>) -> Measure<Quantity.Power> = multiplyMeasures(other, this)
+  let *(other: Measure<Quantity.Voltage>) -> Measure<Quantity.Power> = multiplyMeasures(this, other)
   let *(other: Measure<Quantity.Resistance>) -> Measure<Quantity.Voltage> = multiplyMeasures(this, other)
   let *(other: Measure<Quantity.Time>) -> Measure<Quantity.Charge> = multiplyMeasures(this, other)
 end
 
 make Measure<Quantity.Resistance> do
-  let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Voltage> = multiplyMeasures(other, this)
+  let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Voltage> = multiplyMeasures(this, other)
 end
 
 make Measure<Quantity.Power> do
@@ -376,86 +243,114 @@ make Measure<Quantity.Power> do
 end
 
 make Measure<Quantity.Time> do
-  let *(other: Measure<Quantity.Power>) -> Measure<Quantity.Energy> = multiplyMeasures(other, this)
-  let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Charge> = multiplyMeasures(other, this)
+  let *(other: Measure<Quantity.Power>) -> Measure<Quantity.Energy> = multiplyMeasures(this, other)
+  let *(other: Measure<Quantity.Current>) -> Measure<Quantity.Charge> = multiplyMeasures(this, other)
 end
 
 make Measure<Quantity.Energy> do
   let /(other: Measure<Quantity.Time>) -> Measure<Quantity.Power> = divideMeasures(this, other)
 end
 
+# Products and quotients of units, by dimension: the unit a product of
+# measures can be converted to or shown in.
+#
+# They are the products measures have. One with no dimension declared, such as
+# +Volt * TimeUnit.Hour+, is a type error.
+#
+# @example
+#   (3.kilowatt * 2.hour).to(String, in: kilo(Watt * TimeUnit.Hour))           # => Just("6.0 kWh")
+#   (2.ampere * 1.hour).to(String, in: Ampere * TimeUnit.Hour)                 # => Just("2.0 Ah")
+#   (10.meter / 1.second).to(String, in: kilo(Meter) / TimeUnit.Hour)          # => Just("36.0 km/h")
+make Unit<Quantity.Mass> do
+  let *(other: Unit<Quantity.Acceleration>) -> Unit<Quantity.Force> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Acceleration> do
+  let *(other: Unit<Quantity.Mass>) -> Unit<Quantity.Force> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Force> do
+  let *(other: Unit<Quantity.Length>) -> Unit<Quantity.Energy> = multiplyUnits(this, other)
+  let /(other: Unit<Quantity.Length>) -> Unit<Quantity.Pressure> = divideUnits(this, other)
+end
+
+make Unit<Quantity.Length> do
+  let *(other: Unit<Quantity.Force>) -> Unit<Quantity.Energy> = multiplyUnits(this, other)
+  let *(other: Unit<Quantity.Length>) -> Unit<Quantity.Area> = multiplyUnits(this, other)
+  let *(other: Unit<Quantity.Area>) -> Unit<Quantity.Volume> = multiplyUnits(this, other)
+  let /(other: Unit<Quantity.Time>) -> Unit<Quantity.Speed> = divideUnits(this, other)
+end
+
+make Unit<Quantity.Area> do
+  let *(other: Unit<Quantity.Length>) -> Unit<Quantity.Volume> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Speed> do
+  let /(other: Unit<Quantity.Time>) -> Unit<Quantity.Acceleration> = divideUnits(this, other)
+end
+
+make Unit<Quantity.Voltage> do
+  let *(other: Unit<Quantity.Current>) -> Unit<Quantity.Power> = multiplyUnits(this, other)
+  let /(other: Unit<Quantity.Current>) -> Unit<Quantity.Resistance> = divideUnits(this, other)
+end
+
+make Unit<Quantity.Current> do
+  let *(other: Unit<Quantity.Voltage>) -> Unit<Quantity.Power> = multiplyUnits(this, other)
+  let *(other: Unit<Quantity.Resistance>) -> Unit<Quantity.Voltage> = multiplyUnits(this, other)
+  let *(other: Unit<Quantity.Time>) -> Unit<Quantity.Charge> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Resistance> do
+  let *(other: Unit<Quantity.Current>) -> Unit<Quantity.Voltage> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Power> do
+  let *(other: Unit<Quantity.Time>) -> Unit<Quantity.Energy> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Time> do
+  let *(other: Unit<Quantity.Power>) -> Unit<Quantity.Energy> = multiplyUnits(this, other)
+  let *(other: Unit<Quantity.Current>) -> Unit<Quantity.Charge> = multiplyUnits(this, other)
+end
+
+make Unit<Quantity.Energy> do
+  let /(other: Unit<Quantity.Time>) -> Unit<Quantity.Power> = divideUnits(this, other)
+end
+
 private do
-  let displayFactor(Meter) = 1.0
-  let displayFactor(Gram) = 0.001
-  let displayFactor(Kelvin) = 1.0
-  let displayFactor(Liter) = 0.001
-  let displayFactor(Newton) = 1.0
-  let displayFactor(Joule) = 1.0
-  let displayFactor(Watt) = 1.0
-  let displayFactor(Volt) = 1.0
-  let displayFactor(Ampere) = 1.0
-  let displayFactor(Ohm) = 1.0
-  let displayFactor(Coulomb) = 1.0
-  let displayFactor(unit) = unit.factor
-
-  let displayKind(Meter) = :length
-  let displayKind(Gram) = :mass
-  let displayKind(Kelvin) = :temperature
-  let displayKind(Liter) = :volume
-  let displayKind(Newton) = :force
-  let displayKind(Joule) = :energy
-  let displayKind(Watt) = :power
-  let displayKind(Volt) = :voltage
-  let displayKind(Ampere) = :current
-  let displayKind(Ohm) = :resistance
-  let displayKind(Coulomb) = :charge
-  let displayKind(unit) = unit.kind
-
-  let displaySymbol(Meter) = "m"
-  let displaySymbol(Gram) = "g"
-  let displaySymbol(Kelvin) = "K"
-  let displaySymbol(Liter) = "L"
-  let displaySymbol(Newton) = "N"
-  let displaySymbol(Joule) = "J"
-  let displaySymbol(Watt) = "W"
-  let displaySymbol(Volt) = "V"
-  let displaySymbol(Ampere) = "A"
-  let displaySymbol(Ohm) = "Ω"
-  let displaySymbol(Coulomb) = "C"
-  let displaySymbol(unit) = unit.symbol
-
   let amount(value) = Kex.Intrinsic.Fun.convertTo(value, Float).or(0.0)
-  let prefixedMeasure(value, prefixFactor, prefix, unit: SIUnit) = Measure {
-    canonical: amount(value) * prefixFactor * unit.factor,
-    value: amount(value),
-    unit: UnitDefinition {
-      conversionFactor: prefixFactor * unit.factor,
-      dimension: unit.kind,
-      notation: "${prefix}${unit.symbol}"
-    }
-  }
 
-  let measure(value, unit: SIUnit) = Measure {
+  let measure(value, unit: Unit<D>) -> Measure<D> = Measure {
     canonical: amount(value) * unit.factor,
     value: amount(value),
-    unit: UnitDefinition {
-      conversionFactor: unit.factor,
-      dimension: unit.kind,
-      notation: unit.symbol
-    }
+    unit: unit
   }
 
+  let prefixed(unit: Unit<D>, factor: Float, prefix: String) -> Unit<D> = Unit {
+    factor: factor * unit.factor,
+    dimension: unit.dimension,
+    symbol: "${prefix}${unit.symbol}"
+  }
+
+  # A dimension is only in the type, so at run time every product of measures
+  # runs the same clause. The operands' own dimensions say which unit the
+  # result is in: the SI unit of its dimension, so 1.kilometer / 1.second is
+  # 1000.0 m/s, never km/s.
   let multiplyMeasures(left, right) do
-    let kind = productKind(left.kind, right.kind)
-    let symbol = productSymbol(kind, left.symbol, right.symbol)
-    return derived(siValue(left) * siValue(right), kind, symbol)
+    let dimension = productKind(left.kind, right.kind)
+    return derived(siValue(left) * siValue(right), dimension)
   end
 
   let divideMeasures(left, right) do
-    let kind = quotientKind(left.kind, right.kind)
-    let symbol = quotientSymbol(kind, left.symbol, right.symbol)
-    return derived(siValue(left) / siValue(right), kind, symbol)
+    let dimension = quotientKind(left.kind, right.kind)
+    return derived(siValue(left) / siValue(right), dimension)
   end
+
+  let derived(value: Float, dimension: Atom) = Measure {
+    canonical: value,
+    value: value,
+    unit: Unit { factor: 1.0, dimension: dimension, symbol: derivedSymbol(dimension) }
+  }
 
   # A measure's value in its SI base unit: seconds for time, whose canonical
   # value is Integer nanoseconds, and the canonical value for the rest.
@@ -464,19 +359,34 @@ private do
     return measure.kind == :time then canonical / 1000000000.0 else canonical
   end
 
-  let derived(value, kind, symbol) = Measure {
-    canonical: value,
-    value: value,
-    unit: UnitDefinition {
-      conversionFactor: 1.0,
-      dimension: kind,
-      notation: symbol
-    }
+  let multiplyUnits(left, right) = Unit {
+    factor: siFactor(left) * siFactor(right),
+    dimension: productKind(left.dimension, right.dimension),
+    symbol: productSymbol(left, right)
   }
 
-  let kindTimesTime(:power) = :energy
-  let kindTimesTime(:current) = :charge
-  let kindTimesTime(_) = :undefined
+  let divideUnits(left, right) = Unit {
+    factor: siFactor(left) / siFactor(right),
+    dimension: quotientKind(left.dimension, right.dimension),
+    symbol: quotientSymbol(left.symbol, right.symbol)
+  }
+
+  # A unit's factor to the SI base unit, as +siValue+ is a measure's.
+  let siFactor(unit) -> Float = unit.dimension == :time then unit.factor / 1000000000.0 else unit.factor
+
+  # A product with a time is written together, Wh and Ah; others with a dot.
+  let productSymbol(left, right) -> String do
+    return "${left.symbol}^2" if left.symbol == right.symbol
+    return "${left.symbol}${right.symbol}" if right.dimension == :time
+    return "${right.symbol}${left.symbol}" if left.dimension == :time
+    return "${left.symbol}·${right.symbol}"
+  end
+
+  # Dividing by the same unit twice squares it: m/s over s is m/s^2.
+  let quotientSymbol(left: String, right: String) -> String do
+    return "${left}^2" if left.endsWith?("/${right}")
+    return "${left}/${right}"
+  end
 
   let productKind(:mass, :acceleration) = :force
   let productKind(:force, :length) = :energy
@@ -487,8 +397,6 @@ private do
   let productKind(:length, :length) = :area
   let productKind(:length, :area) = :volume
   let productKind(:area, :length) = :volume
-  # Either order: whichever of a type's `*` clauses runs, the operands'
-  # dimensions decide the product.
   let productKind(:acceleration, :mass) = :force
   let productKind(:length, :force) = :energy
   let productKind(:current, :voltage) = :power
@@ -504,21 +412,16 @@ private do
   let quotientKind(:voltage, :current) = :resistance
   let quotientKind(left, _) = left
 
-  let productSymbol(:force, _, _) = "N"
-  let productSymbol(:energy, _, _) = "J"
-  let productSymbol(:power, _, _) = "W"
-  let productSymbol(:voltage, _, _) = "V"
-  let productSymbol(:charge, _, _) = "C"
-  let productSymbol(:area, _, _) = "m^2"
-  let productSymbol(:volume, _, _) = "m^3"
-  let productSymbol(_, left, right) = "${left}·${right}"
-
-  # The quotient holds canonical (base-unit) values, so its symbol is the
-  # base unit too: 1.kilometer / 1.second is 1000.0 m/s, never km/s.
-  let quotientSymbol(:speed, _, _) = "m/s"
-  let quotientSymbol(:acceleration, _, _) = "m/s^2"
-  let quotientSymbol(:power, _, _) = "W"
-  let quotientSymbol(:pressure, _, _) = "Pa"
-  let quotientSymbol(:resistance, _, _) = "Ω"
-  let quotientSymbol(_, left, right) = "${left}/${right}"
+  let derivedSymbol(:force) = "N"
+  let derivedSymbol(:energy) = "J"
+  let derivedSymbol(:power) = "W"
+  let derivedSymbol(:voltage) = "V"
+  let derivedSymbol(:charge) = "C"
+  let derivedSymbol(:resistance) = "Ω"
+  let derivedSymbol(:area) = "m^2"
+  let derivedSymbol(:volume) = "m^3"
+  let derivedSymbol(:speed) = "m/s"
+  let derivedSymbol(:acceleration) = "m/s^2"
+  let derivedSymbol(:pressure) = "Pa"
+  let derivedSymbol(_) = ""
 end

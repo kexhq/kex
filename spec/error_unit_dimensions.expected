@@ -1,0 +1,204 @@
+spec/error_unit_dimensions.kex:12:41: [KEXET-0491]: Error, `to` expects argument 3 to be Unit<A>, but got Unit<Quantity.Length>
+
+to : A? -> Type<B> -> B?
+
+to : Any -> Type<A> -> A?
+
+to : Atom -> Type<String> -> String?
+
+to : Binary -> Type<String> -> String?
+
+to : Integer -> Type<Rational.Rational> -> Rational.Rational?
+
+to : Measure<A> -> Type<String> -> String?
+
+to : Rational.Rational -> Type<Float> -> Float?
+
+to : Rational.Rational -> Type<Integer> -> Integer?
+
+to : Rational.Rational -> Type<String> -> String?
+
+to : Result<A, B> -> Type<Optional> -> A?
+
+to : Result<A, B> -> Type<String> -> String?
+
+to : Showable -> Type<String> -> String?
+
+to : Type<A> -> Type<String> -> String?
+
+to : A? -> Type<Result> -> B -> Result<A, B>
+
+to : A? -> Type<Result> -> (Block<B>) -> Result<A, B>
+
+to : Any -> Type<A> -> Integer -> A?
+
+to : Measure<A> -> Type<String> -> NumberFormat -> String?
+
+to : Measure<A> -> Type<String> -> Unit<A> -> String?
+
+to : Number -> Type<String> -> Integer -> String?
+
+to : Number -> Type<String> -> NumberFormat -> String?
+
+to : Rational.Rational -> Type<String> -> NumberFormat -> String?
+
+to : Measure<A> -> Type<String> -> Unit<A> -> NumberFormat -> String?
+   |
+12 |   IO.printLine(1500.watt.to(String, in: kilo(Meter)).or(""))
+   |                                         ^^^^^^^^^^^ this has type Unit<Quantity.Length>
+spec/error_unit_dimensions.kex:13:33: [KEXET-0491]: Error, `convertTo` expects argument 2 to be Unit<A>, but got Unit<Quantity.Length>
+
+convertTo : Measure<A> -> Unit<A> -> Measure<A>
+   |
+13 |   IO.printLine(1.hour.convertTo(Meter))
+   |                                 ^^^^^ this has type Unit<Quantity.Length>
+spec/error_unit_dimensions.kex:14:50: [KEXET-0491]: Error, `convertTo` expects argument 2 to be Unit<A>, but got Unit<Quantity.Time>
+
+convertTo : Measure<A> -> Unit<A> -> Measure<A>
+   |
+14 |   IO.printLine(5.megabyte.convertTo(TimeUnit.Hour))
+   |                                     ^^^^^^^^^^^^^ this has type Unit<Quantity.Time>
+spec/error_unit_dimensions.kex:15:40: [KEXET-0491]: Error, `to` expects argument 3 to be Unit<A>, but got Unit<Quantity.Data>
+
+to : A? -> Type<B> -> B?
+
+to : Any -> Type<A> -> A?
+
+to : Atom -> Type<String> -> String?
+
+to : Binary -> Type<String> -> String?
+
+to : Integer -> Type<Rational.Rational> -> Rational.Rational?
+
+to : Measure<A> -> Type<String> -> String?
+
+to : Rational.Rational -> Type<Float> -> Float?
+
+to : Rational.Rational -> Type<Integer> -> Integer?
+
+to : Rational.Rational -> Type<String> -> String?
+
+to : Result<A, B> -> Type<Optional> -> A?
+
+to : Result<A, B> -> Type<String> -> String?
+
+to : Showable -> Type<String> -> String?
+
+to : Type<A> -> Type<String> -> String?
+
+to : A? -> Type<Result> -> B -> Result<A, B>
+
+to : A? -> Type<Result> -> (Block<B>) -> Result<A, B>
+
+to : Any -> Type<A> -> Integer -> A?
+
+to : Measure<A> -> Type<String> -> NumberFormat -> String?
+
+to : Measure<A> -> Type<String> -> Unit<A> -> String?
+
+to : Number -> Type<String> -> Integer -> String?
+
+to : Number -> Type<String> -> NumberFormat -> String?
+
+to : Rational.Rational -> Type<String> -> NumberFormat -> String?
+
+to : Measure<A> -> Type<String> -> Unit<A> -> NumberFormat -> String?
+   |
+15 |   IO.printLine(1.second.to(String, in: MiB).or(""))
+   |                                        ^^^ this has type Unit<Quantity.Data>
+spec/error_unit_dimensions.kex:16:21: [KEXET-0491]: Error, `*` expects argument 2 to be Unit<Quantity.Current>, but got Unit<Quantity.Time>
+
+* : Measure<Quantity.Acceleration> -> Measure<Quantity.Mass> -> Measure<Quantity.Force>
+
+* : Measure<Quantity.Area> -> Measure<Quantity.Length> -> Measure<Quantity.Volume>
+
+* : Measure<Quantity.Current> -> Measure<Quantity.Resistance> -> Measure<Quantity.Voltage>
+
+* : Measure<Quantity.Current> -> Measure<Quantity.Time> -> Measure<Quantity.Charge>
+
+* : Measure<Quantity.Current> -> Measure<Quantity.Voltage> -> Measure<Quantity.Power>
+
+* : Measure<Quantity.Force> -> Measure<Quantity.Length> -> Measure<Quantity.Energy>
+
+* : Measure<Quantity.Length> -> Measure<Quantity.Area> -> Measure<Quantity.Volume>
+
+* : Measure<Quantity.Length> -> Measure<Quantity.Force> -> Measure<Quantity.Energy>
+
+* : Measure<Quantity.Length> -> Measure<Quantity.Length> -> Measure<Quantity.Area>
+
+* : Measure<Quantity.Mass> -> Measure<Quantity.Acceleration> -> Measure<Quantity.Force>
+
+* : Measure<Quantity.Power> -> Measure<Quantity.Time> -> Measure<Quantity.Energy>
+
+* : Measure<Quantity.Resistance> -> Measure<Quantity.Current> -> Measure<Quantity.Voltage>
+
+* : Measure<Quantity.Time> -> Measure<Quantity.Current> -> Measure<Quantity.Charge>
+
+* : Measure<Quantity.Time> -> Measure<Quantity.Power> -> Measure<Quantity.Energy>
+
+* : Measure<Quantity.Time> -> Number -> Measure<Quantity.Time>
+
+* : Measure<Quantity.Voltage> -> Measure<Quantity.Current> -> Measure<Quantity.Power>
+
+* : Rational.Rational -> Float -> Float
+
+* : Rational.Rational -> Integer -> Rational.Rational
+
+* : Rational.Rational -> Rational.Rational -> Rational.Rational
+
+* : Unit<Quantity.Acceleration> -> Unit<Quantity.Mass> -> Unit<Quantity.Force>
+
+* : Unit<Quantity.Area> -> Unit<Quantity.Length> -> Unit<Quantity.Volume>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Resistance> -> Unit<Quantity.Voltage>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Time> -> Unit<Quantity.Charge>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Voltage> -> Unit<Quantity.Power>
+
+* : Unit<Quantity.Force> -> Unit<Quantity.Length> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Area> -> Unit<Quantity.Volume>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Force> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Length> -> Unit<Quantity.Area>
+
+* : Unit<Quantity.Mass> -> Unit<Quantity.Acceleration> -> Unit<Quantity.Force>
+
+* : Unit<Quantity.Power> -> Unit<Quantity.Time> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Resistance> -> Unit<Quantity.Current> -> Unit<Quantity.Voltage>
+
+* : Unit<Quantity.Time> -> Unit<Quantity.Current> -> Unit<Quantity.Charge>
+
+* : Unit<Quantity.Time> -> Unit<Quantity.Power> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Voltage> -> Unit<Quantity.Current> -> Unit<Quantity.Power>
+   |
+16 |   IO.inspect(Volt * TimeUnit.Hour)
+   |              ^^^^^^^^^^^^^^^^^^^^
+spec/error_unit_dimensions.kex:18:20: [KEXET-0491]: Error, `>` expects argument 2 to be Measure<Quantity.Data>, but got Measure<Quantity.Time>
+
+> : Integer -> Measure<Quantity.Data> -> Bool
+
+> : Measure<A> -> Measure<A> -> Bool
+
+> : Measure<Quantity.Data> -> Integer -> Bool
+
+> : Comparable -> This -> Bool
+   |
+18 |   IO.printLine(5 > 1.second)
+   |                ^^^^^^^^^^^^
+spec/error_unit_dimensions.kex:19:27: [KEXET-0491]: Error, `<` expects argument 2 to be Measure<A>, but got Integer
+
+< : Integer -> Measure<Quantity.Data> -> Bool
+
+< : Measure<A> -> Measure<A> -> Bool
+
+< : Measure<Quantity.Data> -> Integer -> Bool
+
+< : Comparable -> This -> Bool
+   |
+19 |   IO.printLine(1.second < 5)
+   |                ^^^^^^^^^^^^

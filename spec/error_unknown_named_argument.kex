@@ -4,7 +4,7 @@
 #
 # Reported at COMPILE time, by name resolution, against the union of the
 # labels every clause of the name declares (plus the imported overloads', so
-# `to(String, in: Kilo)` stays legal). Catching it here rather than when the
+# `to(String, in: Hour)` stays legal). Catching it here rather than when the
 # line runs is what puts it in front of an editor: a `package.kex` is READ and
 # never run, so `command("fmt", runn: ...)` used to reach nobody until Tey
 # refused the manifest.

@@ -1,0 +1,9 @@
+# `to(String, in:)` and `convertTo` are the prelude's, for a unit of any
+# module: the unit's type says what it measures, so showing a measure in a
+# qualified unit needs no `using` of the unit's module.
+main do
+  let power: Measure<Quantity.Power> = Units.SI.watt(11_111)
+  IO.printLine(90.minute.to(String, in: TimeUnit.Hour).or("none"))
+  IO.printLine(power.to(String, in: Units.SI.kilo(Units.SI.Watt)).or("none"))
+  IO.printLine(power.convertTo(Units.SI.mega(Units.SI.Watt)))
+end
