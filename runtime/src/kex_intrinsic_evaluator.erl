@@ -75,19 +75,36 @@ request(Request) ->
                 {0, {ok, Printed, Answer}} ->
                     %% What the evaluated code printed, where the walker prints it.
                     Printed =/= <<>> andalso io:put_chars(Printed),
-                    %% Never an atom this program does not have: atoms are not
-                    %% freed, so evaluated code could fill the table and stop
-                    %% the node (kexhq/kex#1388).
-                    try binary_to_term(Answer, [safe])
-                    catch _:_ -> {'Error', <<"the evaluator's answer holds an atom, a type or a "
-                                             "constructor this program does not have">>}
-                    end;
+                    decoded(Answer);
                 _ ->
                     Output =/= <<>> andalso io:put_chars(Output),
                     {'Error', iolist_to_binary(
                         io_lib:format("evaluator command failed (~B, ~ts)", [Status, Executable]))}
             end
     end.
+
+%% The answer as a term, never making an atom this program does not have: atoms
+%% are not freed, so evaluated code could fill the table and stop the node
+%% (kexhq/kex#1388). A module's atoms exist only once it is loaded, which BEAM
+%% does at its first call, so a refused answer is tried again with every Kex
+%% module of the program loaded: `Kex.VERSION` may come back before anything
+%% here has read it.
+decoded(Answer) ->
+    try binary_to_term(Answer, [safe])
+    catch error:badarg ->
+        load_kex_modules(),
+        try binary_to_term(Answer, [safe])
+        catch error:badarg ->
+            {'Error', <<"the evaluator's answer holds an atom, a type or a "
+                        "constructor this program does not have">>}
+        end
+    end.
+
+load_kex_modules() ->
+    Missing = [list_to_atom(Name) || {Name, _, false} <- code:all_available(),
+                                     lists:prefix("Kex.", Name)],
+    _ = code:ensure_modules_loaded(Missing),
+    ok.
 
 %% The atoms Kex's own values are made of (valueToTerm, eval.cxx). Named here,
 %% they exist once this module is loaded, so `[safe]` never refuses one: a
