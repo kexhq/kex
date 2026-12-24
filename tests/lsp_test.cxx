@@ -651,6 +651,28 @@ int main() {
                 "references of `Label`: " + references);
         });
 
+        it("finds a type's uses from its declaration", []() {
+            // The declaration was known by its first word, `record`, so its
+            // own name led nowhere.
+            const std::string text =
+                "record Item do\n  title : String\nend\n\ntype Color = Red | Blue\n\n"
+                "let f(i: Item, c: Color) -> Color = c\n\n"
+                "main do\n  IO.printLine(f(Item { title: \"a\" }, Red))\nend\n";
+            const std::string uri = "file:///tmp/kex-lsp-type-uses.kex";
+            const auto uses = [&](int line, int character) {
+                return askAt(
+                    uri, text, "references", line, character, "{}",
+                    R"(,"context":{"includeDeclaration":true})");
+            };
+            const auto item = uses(0, 8);
+            assertTrue(item.find("\"line\":0") != std::string::npos, item);
+            assertTrue(item.find("\"line\":6") != std::string::npos, item);
+            assertTrue(item.find("\"line\":9") != std::string::npos, item);
+            const auto color = uses(4, 6);
+            assertTrue(color.find("\"line\":4") != std::string::npos, color);
+            assertTrue(color.find("\"line\":6") != std::string::npos, color);
+        });
+
         it("completes a field shorthand and a `.try` as the value they are", []() {
             // `@timeout.` shares its position with the implicit `this`, which
             // was completed instead (Throttle's members); `.try` is no call, and a

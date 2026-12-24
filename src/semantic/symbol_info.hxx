@@ -18,6 +18,9 @@ struct SymbolInfo {
     SymbolKind kind;
     TypePtr type; // resolved type (Unknown until checked)
     SourceLocation definition;
+    // Where a type's or a record's name is written, `definition` being its
+    // declaration's first word; line 0 for anything else.
+    SourceLocation nameLocation;
     std::vector<SourceLocation> references;
     // How much of the source each reference spans, aligned with `references`;
     // 0 when it is the name itself. A constructor (`Orders(me)`) is a

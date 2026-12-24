@@ -622,6 +622,7 @@ auto Parser::parseTypeDef() -> std::unique_ptr<ast::TypeDef> {
     }
     expect(TokenType::Type, diag::Code::ExpectedToken, {{"expected", "'type'"}});
 
+    def->nameLocation = currentLocation();
     def->name = expect(TokenType::UpperIdent, diag::Code::ExpectedTypeName).value;
     rejectSingleLetterTypeName(def->name, diag::Code::SingleLetterTypeNameForType);
 
@@ -830,6 +831,7 @@ auto Parser::parseRecordDef() -> std::unique_ptr<ast::RecordDef> {
     def->location = currentLocation();
     expect(TokenType::Record, diag::Code::ExpectedToken, {{"expected", "'record'"}});
 
+    def->nameLocation = currentLocation();
     def->name = expect(TokenType::UpperIdent, diag::Code::ExpectedRecordName).value;
     rejectSingleLetterTypeName(def->name, diag::Code::SingleLetterTypeNameForRecord);
 

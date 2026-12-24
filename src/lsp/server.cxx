@@ -6457,7 +6457,7 @@ private:
         }
         if (symbol) {
             if (includeDeclaration) {
-                append(symbol->definition);
+                append(symbol->nameLocation.line > 0 ? symbol->nameLocation : symbol->definition);
             }
             for (const auto& reference : symbol->references) {
                 if (spellsWord(reference)) {

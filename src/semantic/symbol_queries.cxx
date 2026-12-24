@@ -61,7 +61,8 @@ auto symbolAt(const IndexedFiles& files, const std::string& file, uint32_t line,
     for (const auto& indexed : files) {
         for (const auto& sym : *indexed.symbols) {
             // Check definition site
-            if (sym.definition.file == file && contains(sym.definition, sym.name.size())) {
+            const auto& declared = sym.nameLocation.line > 0 ? sym.nameLocation : sym.definition;
+            if (declared.file == file && contains(declared, sym.name.size())) {
                 return &sym;
             }
             // Check reference sites

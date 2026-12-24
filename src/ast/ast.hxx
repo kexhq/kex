@@ -738,6 +738,8 @@ struct AbstractFunction {
 struct TypeDef {
     SourceLocation location;
     std::string name;
+    // Where the name is written, as FunctionDef::nameLocation.
+    SourceLocation nameLocation;
     bool isDistinct = false;
     std::vector<std::string> typeParams;
     std::vector<TypeName> parents;
@@ -758,6 +760,8 @@ struct RecordField {
 struct RecordDef {
     SourceLocation location;
     std::string name;
+    // Where the name is written, as FunctionDef::nameLocation.
+    SourceLocation nameLocation;
     std::vector<std::string> typeParams;
     std::vector<RecordField> fields;
 };
