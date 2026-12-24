@@ -3950,6 +3950,34 @@ auto roundStore() -> std::optional<RoundStore> {
     return RoundStore{root, toolchain};
 }
 
+// Where the round `key` names is kept.
+auto storedRoundEntry(
+    const RoundStore& store, const ExpandOptions& options, const std::string& key)
+    -> std::filesystem::path {
+    // With the roots: which file a module comes from depends on them, and so
+    // does every dependency an entry lists.
+    std::string material = "kex-collapse-v1\n" + store.toolchainKey + "\n";
+    for (const auto& root : options.moduleRoots) {
+        material += root + "\n";
+    }
+    // And with the build's settings: a value the round reads from
+    // Kex.BUILD_ARGS changes with them (kexhq/kex#1059). Each part is
+    // length-prefixed, as a value may hold any character.
+    for (const auto& [name, value] : kex::buildArgs()) {
+        material += "define " + std::to_string(name.size()) + ":" + name +
+                    std::to_string(value.size()) + ":" + value + "\n";
+    }
+
+    return storedRoundPath(store.root, sha256Hex(material + key));
+}
+
+auto addShadows(std::set<std::string>& dependencies, const ExpandOptions& options) -> void {
+    const auto roots = effectiveModuleRoots(options.moduleRoots);
+    for (auto& path : shadowsOf(dependencies, roots)) {
+        dependencies.insert(std::move(path));
+    }
+}
+
 // The files a program's own items were read from: a dependency merged into
 // it is part of what its collapses ran.
 auto programFiles(const ast::Program& program) -> std::set<std::string> {
@@ -4314,21 +4342,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
         const auto store = reuse ? roundStore() : std::nullopt;
         std::filesystem::path entry;
         if (store) {
-            // With the roots: which file a module comes from depends on them,
-            // and so does every dependency an entry lists.
-            std::string material = "kex-collapse-v1\n" + store->toolchainKey + "\n";
-            for (const auto& root : options.moduleRoots) {
-                material += root + "\n";
-            }
-            // And with the build's settings: a value the round reads from
-            // Kex.BUILD_ARGS changes with them (kexhq/kex#1059). Each part
-            // is length-prefixed, as a value may hold any character.
-            for (const auto& [name, value] : kex::buildArgs()) {
-                material += "define " + std::to_string(name.size()) + ":" + name +
-                            std::to_string(value.size()) + ":" + value + "\n";
-            }
-            material += key;
-            entry = storedRoundPath(store->root, sha256Hex(material));
+            entry = storedRoundEntry(*store, options, key);
         }
         if (auto kept = store ? readStoredRound(entry) : std::nullopt;
             kept && kept->outcomes.size() == collapser.candidates.size()) {
@@ -4482,10 +4496,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             for (auto& path : canonicalFiles(own)) {
                 remembered.dependencies.insert(std::move(path));
             }
-            const auto roots = effectiveModuleRoots(options.moduleRoots);
-            for (auto& path : shadowsOf(remembered.dependencies, roots)) {
-                remembered.dependencies.insert(std::move(path));
-            }
+            addShadows(remembered.dependencies, options);
             if (store) {
                 if (const auto text = storedRoundText(
                         remembered.dependencies, keptValues, keptWhy, layouts, typeModules)) {
@@ -5266,10 +5277,40 @@ auto expand(
     // which on BEAM is its tuple layout.
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> typeModules;
-    // Checked first, so the sandbox reads the checker's answers.
-    const auto checked =
-        options.interfaces ? hir::checkCompileTime(program, options.interfaces) : nullptr;
-    {
+    // Evaluated already, by an earlier build from files as they still are? A
+    // block that generates declarations is run each time: they are made from
+    // its own nodes.
+    const auto store = reuseCollapses() && !options.sourcePath.empty() && templateOwner.empty()
+                           ? roundStore()
+                           : std::nullopt;
+    std::filesystem::path entry;
+    std::optional<StoredRound> kept;
+    if (store) {
+        const auto own = *canonicalFiles({options.sourcePath}).begin();
+        entry = storedRoundEntry(*store, options, "constants " + own);
+        kept = readStoredRound(entry);
+        if (kept && kept->outcomes.size() != names.size()) {
+            kept.reset();
+        }
+    }
+    const auto define = [&](std::size_t i, const interpreter::ValuePtr& value) {
+        constants[kex::mangle::scopeOf(names[i])].emplace(kex::mangle::memberOf(names[i]), value);
+    };
+    if (kept) {
+        for (const auto& [path, _] : kept->dependencies) {
+            noteDependency(path);
+        }
+        layouts = std::move(kept->layouts);
+        typeModules = std::move(kept->modules);
+        for (std::size_t i = 0; i < names.size(); i++) {
+            if (kept->outcomes[i].value) {
+                define(i, kept->outcomes[i].value);
+            }
+        }
+    } else {
+        // Checked first, so the sandbox reads the checker's answers.
+        const auto checked =
+            options.interfaces ? hir::checkCompileTime(program, options.interfaces) : nullptr;
         const SourceLocation blame = locations.empty() ? SourceLocation{} : locations.front();
         std::vector<interpreter::ValuePtr> values;
         try {
@@ -5302,12 +5343,24 @@ auto expand(
             return false;
         }
         for (std::size_t i = 0; i < names.size() && i < values.size(); i++) {
-            if (!values[i]) {
-                continue;
+            if (values[i]) {
+                define(i, values[i]);
             }
-            const auto scope = kex::mangle::scopeOf(names[i]);
-            const auto bare = kex::mangle::memberOf(names[i]);
-            constants[scope].emplace(bare, values[i]);
+        }
+        if (store && generated.empty() && values.size() == names.size()) {
+            std::set<std::string> dependencies;
+            if (const auto* reading = DependencyRecorder::current()) {
+                dependencies = reading->files();
+            }
+            for (auto& path : canonicalFiles({options.sourcePath})) {
+                dependencies.insert(std::move(path));
+            }
+            addShadows(dependencies, options);
+            if (const auto text = storedRoundText(
+                    dependencies, values, std::vector<std::string>(values.size()), layouts,
+                    typeModules)) {
+                writeStoredRound(entry, *text);
+            }
         }
     }
     if (exportSink && exportSink->path == options.sourcePath) {

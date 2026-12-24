@@ -1,6 +1,9 @@
 #include "dependencies.hxx"
 
 #include "../ast/clone.hxx"
+#include "../ast/convert.hxx"
+#include "../beam/etf.hxx"
+#include "../beam/term_builder.hxx"
 #include "../cache/cache.hxx"
 #include "../common/color.hxx"
 #include "../common/diagnostics.hxx"
@@ -89,6 +92,14 @@ auto setDefaultScanCache() -> void {
 }
 
 namespace {
+
+// What a program is, for a cache: its tree, as `--emit-ast` writes it.
+auto programDigest(const kex::ast::Program& program) -> std::string {
+    kex::beam::TermBuilder builder;
+    kex::ast::Converter converter(builder);
+
+    return kex::sha256Hex(kex::beam::encodeEtf(converter.program(program, {}, {})));
+}
 
 auto discoveryCacheEntry(const std::string& source) -> std::optional<std::filesystem::path> {
     const auto base = kex::cache::base();
@@ -273,7 +284,6 @@ struct ExpandedDependency {
     std::string source;
     std::vector<std::string> roots; // effective (kex::compiled::effectiveModuleRoots)
     kex::ast::Program program;
-    std::optional<std::set<std::string>> reads;
 };
 bool g_memoizeDependencyExpansion = false;
 static std::unordered_map<std::string, ExpandedDependency> g_expandedDependencies;
@@ -435,10 +445,6 @@ auto loadDependencies(
                     }
                 }
                 const bool memoized = depProg != nullptr;
-                std::optional<std::set<std::string>> reads;
-                if (memoized) {
-                    reads = g_expandedDependencies.find(*path)->second.reads;
-                }
                 std::optional<kex::Parser> parser;
                 if (!memoized) {
                     kex::Lexer lexer(std::string(*src), *path);
@@ -483,12 +489,8 @@ auto loadDependencies(
                 const auto expandStart = std::chrono::steady_clock::now();
                 bool expanded = memoized;
                 if (!memoized) {
-                    // What the expansion reads, for the unit cache's key
-                    // (kexhq/kex#672). An outer recorder still sees it all.
-                    kex::compiled::DependencyRecorder recorder;
                     expanded =
                         kex::compiled::expand(*depProg, depExpandDiagnostics, depExpandOptions);
-                    reads = recorder.files();
                 }
                 const auto expandSpent = std::chrono::steady_clock::now() - expandStart;
                 expandTime += expandSpent;
@@ -563,13 +565,13 @@ auto loadDependencies(
                 if (g_memoizeDependencyExpansion && !memoized) {
                     if (auto copy = kex::ast::clone(*depProg)) {
                         g_expandedDependencies[*path] = {
-                            *src, kex::compiled::effectiveModuleRoots(roots), std::move(*copy),
-                            reads};
+                            *src, kex::compiled::effectiveModuleRoots(roots), std::move(*copy)};
                     }
                 }
                 resolve(*depProg, std::nullopt, src.get(), *path);
+                auto digest = programDigest(*depProg);
                 deps.push_back(
-                    {std::move(src), std::move(path), std::move(depProg), std::move(reads)});
+                    {std::move(src), std::move(path), std::move(depProg), std::move(digest)});
             }
         };
     resolve(program, qualifiedModules, nullptr, std::string{});
