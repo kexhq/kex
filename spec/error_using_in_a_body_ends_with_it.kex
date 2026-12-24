@@ -1,3 +1,4 @@
+# kex: check-only
 # A `using` inside a body holds for that body only, though its module is
 # loaded for the whole program.
 let block -> Integer do
