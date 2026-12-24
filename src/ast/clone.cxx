@@ -426,6 +426,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.alias = node.alias;
                 copy.onlyNames = node.onlyNames;
                 copy.exceptNames = node.exceptNames;
+                copy.inlinedNames = node.inlinedNames;
                 copy.body = cloneVec(node.body);
                 out->kind = std::move(copy);
             } else {
@@ -456,6 +457,7 @@ auto clone(const UsingBlock& block) -> std::unique_ptr<UsingBlock> {
     out->alias = block.alias;
     out->onlyNames = block.onlyNames;
     out->exceptNames = block.exceptNames;
+    out->inlinedNames = block.inlinedNames;
     for (const auto& expr : block.body) {
         out->body.push_back(clone(expr));
     }

@@ -582,6 +582,8 @@ struct UsingExpr {
     std::vector<std::string> onlyNames;
     std::vector<std::string> exceptNames;
     std::vector<ExprPtr> body; // empty for bare `using Module`
+    // As UsingBlock::inlinedNames.
+    std::vector<std::string> inlinedNames;
 };
 
 // `with FS.File = FakeFiles { ... } do ... end` — replaces a capability's
@@ -899,6 +901,10 @@ struct UsingBlock {
     std::vector<std::string> onlyNames;
     std::vector<std::string> exceptNames;
     std::vector<ExprPtr> body;
+    // Those of `onlyNames` that are constants of the module's `compiled`
+    // blocks. Each use of one is its literal by the time anything is checked,
+    // and the module no longer has the name.
+    std::vector<std::string> inlinedNames;
 };
 
 struct ExportDecl {

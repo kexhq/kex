@@ -181,7 +181,7 @@ auto forEachUsing(
         if (const auto* written = std::get_if<ast::UsingExpr>(&expr.kind)) {
             visit(
                 {written->module, written->alias, written->onlyNames, written->exceptNames,
-                 expr.location, path});
+                 written->inlinedNames, expr.location, path});
         }
         ast::forEachChild(expr, [&](const ast::ExprPtr& child) {
             if (child) {
@@ -207,7 +207,7 @@ auto forEachUsing(
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::UsingBlock>>) {
                         visit(
                             {node->module, node->alias, node->onlyNames, node->exceptNames,
-                             node->location, path});
+                             node->inlinedNames, node->location, path});
                         inBody(node->body, path);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         for (const auto& clause : node->clauses) {
@@ -257,10 +257,15 @@ auto findModuleRuleViolations(
         };
         const auto requested = written.module.dotted();
         const auto module = resolved(written.within, requested);
+        auto onlyNames = written.onlyNames;
+        std::erase_if(onlyNames, [&](const std::string& name) {
+            return std::find(written.inlinedNames.begin(), written.inlinedNames.end(), name) !=
+                   written.inlinedNames.end();
+        });
         if (modules.hasModule(module)) {
-            checkUsing(modules, module, written.onlyNames, written.exceptNames, report);
+            checkUsing(modules, module, onlyNames, written.exceptNames, report);
         } else if (const auto* interface = interfaceOf(requested)) {
-            checkUsing(*interfaces, *interface, requested, written.onlyNames, report);
+            checkUsing(*interfaces, *interface, requested, onlyNames, report);
         }
         // A module nothing here describes and no source root holds. A build
         // refuses it: it used to warn, and every call through the module then

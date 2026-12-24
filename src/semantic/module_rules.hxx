@@ -125,6 +125,8 @@ struct WrittenUsing {
     const std::optional<std::string>& alias;
     const std::vector<std::string>& onlyNames;
     const std::vector<std::string>& exceptNames;
+    // Those of `onlyNames` already replaced by their values.
+    const std::vector<std::string>& inlinedNames;
     SourceLocation location;
     // The module it is written in, "" at file level.
     std::string within;

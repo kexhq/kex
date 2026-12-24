@@ -1,0 +1,54 @@
+# kex: skip-wasm
+# A `using` brings in the constants of a module's `compiled` blocks as it does
+# its plain ones (kexhq/kex#1461, kexhq/kex#1480), in a pattern as well.
+using Crates.Bounds
+using Crates.Doubled
+using Crates.Limits, only: [LIMIT, ROWS, WIDTH, depth]
+
+module Own do
+  compiled do
+    let TINY = 1
+  end
+end
+
+module User do
+  using Own, only: [TINY]
+
+  let sum -> Integer = TINY + LIMIT
+end
+
+let named(n: Integer) -> String do
+  match n do
+    LIMIT => "limit"
+    _ => "other"
+  end
+end
+
+# What a clause or a parameter binds hides the constant.
+let bound(n: Integer) -> Integer do
+  match n do
+    depth => depth
+  end
+end
+
+let given(depth: Integer) -> Integer = depth
+
+main do
+  IO.printLine(LIMIT)
+  IO.printLine("${LIMIT} and ${WIDTH * 2}")
+  IO.printLine(ROWS.map(&.name))
+  IO.printLine(Crates.Bounds.LIMIT)
+  IO.printLine(User.sum)
+  IO.printLine(named(9))
+  IO.printLine(named(1))
+  IO.printLine(bound(5))
+  IO.printLine(given(6))
+  IO.printLine([1, 2].map { |depth| depth })
+  IO.printLine(depth)
+  IO.printLine(doubled)
+  IO.printLine(area)
+
+  # So does a local `let`, from there on.
+  let LIMIT = 2
+  IO.printLine(LIMIT)
+end

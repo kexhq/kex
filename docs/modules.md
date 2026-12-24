@@ -94,6 +94,26 @@ parentheses:
 using Vector, only: [magnitude, (+), (==)]
 ```
 
+A constant of a module's `compiled` block is brought in the same way as a plain
+one, by a bare `using` or an `only:` list:
+
+```kex
+# limits.kex
+module Limits
+
+compiled do
+  let WIDTH = 4 * 20
+end
+```
+
+```kex
+using Limits, only: [WIDTH]
+
+main do
+  IO.printLine(WIDTH)        # 80
+end
+```
+
 A type brings its constructors along. After `using Shades, only: [Shade]`,
 `Shade`'s constructors (`Light`, `Tint`) can be named bare, both to build a
 value and in a pattern. `except: [Shade]` leaves them out. Without a `using`

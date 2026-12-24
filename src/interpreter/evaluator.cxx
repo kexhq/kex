@@ -7419,7 +7419,16 @@ auto Evaluator::autoCallZeroArgConstant(
 
     auto defIt = m_functionDefs.find(name);
     for (auto scope = m_currentModule; defIt == m_functionDefs.end() && !scope.empty();) {
-        defIt = m_functionDefs.find(kex::mangle::qualify(scope, name));
+        const auto member = kex::mangle::qualify(scope, name);
+        defIt = m_functionDefs.find(member);
+        // Or one a `using` in that module brought in, defined under the
+        // module it is from: `one` in `twice(one)` was passed as a function
+        // where no check had decided the call, in a module's `compiled` block
+        // (kexhq/kex#1458).
+        if (const auto origin = m_moduleImportOrigins.find(member);
+            defIt == m_functionDefs.end() && origin != m_moduleImportOrigins.end()) {
+            defIt = m_functionDefs.find(kex::mangle::qualify(origin->second.module, name));
+        }
         const auto dot = scope.rfind('.');
         if (dot == std::string::npos) {
             break;
