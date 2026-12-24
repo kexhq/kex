@@ -916,17 +916,32 @@ private:
     // tried: in source order, the first answered every call
     // (kexhq/kex#1409).
     const ast::FunctionClause* m_selectedOverload = nullptr;
-    // Sets m_selectedOverload for one call, and puts back what it was when the
-    // call is over: a call in an argument has its own.
+    // That call's function name and the signature selected for it, which says
+    // the module of a make function whose signature is a `:>` line of its own
+    // and so names no clause.
+    struct SelectedCall {
+        const std::string* name = nullptr;
+        const semantic::Signature* signature = nullptr;
+    };
+    SelectedCall m_selectedCall;
+    // Sets both for one call, and puts back what they were when the call is
+    // over: a call in an argument has its own.
     struct OverloadScope {
-        const ast::FunctionClause*& slot;
-        const ast::FunctionClause* saved;
-        OverloadScope(const ast::FunctionClause*& slot, const ast::FunctionClause* saved)
-            : slot(slot), saved(saved) {}
+        Evaluator& evaluator;
+        const ast::FunctionClause* savedOverload;
+        SelectedCall savedCall;
+        OverloadScope(Evaluator& evaluator, const ast::FunctionClause* overload, SelectedCall call)
+            : evaluator(evaluator),
+              savedOverload(evaluator.m_selectedOverload),
+              savedCall(evaluator.m_selectedCall) {
+            evaluator.m_selectedOverload = overload;
+            evaluator.m_selectedCall = call;
+        }
         OverloadScope(const OverloadScope&) = delete;
         auto operator=(const OverloadScope&) -> OverloadScope& = delete;
         ~OverloadScope() {
-            slot = saved;
+            evaluator.m_selectedOverload = savedOverload;
+            evaluator.m_selectedCall = savedCall;
         }
     };
     auto selectOverload(const ast::Expr& call) -> OverloadScope;

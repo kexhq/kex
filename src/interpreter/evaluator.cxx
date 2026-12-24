@@ -2278,15 +2278,21 @@ auto Evaluator::execFunctionDef(
                     const auto owner = m_makeModules.find(entry.first);
                     return owner != m_makeModules.end() && owner->second.module == guard.saved;
                 });
-            // The definition the checker selected: of two modules' functions of
-            // one name, not the other for writing its types on its parameters
-            // (kexhq/kex#1457).
-            const ast::FunctionDef* selectedDef = nullptr;
-            for (const auto& [funcDef, clause] : orderedClauses) {
-                if (m_selectedOverload && clause == m_selectedOverload) {
-                    selectedDef = funcDef;
+            // Of two modules' functions of one name, whether this is the one of
+            // the module the checker selected and the type-matched one is not:
+            // it keeps its place, though only the other writes its types on its
+            // parameters (kexhq/kex#1457).
+            const auto selectedOverTyped = [&](const ast::FunctionDef* candidate) {
+                const auto* signature = m_selectedCall.signature;
+                if (!signature || !m_selectedCall.name || *m_selectedCall.name != candidate->name) {
+                    return false;
                 }
-            }
+                const auto own = m_makeModules.find(candidate);
+                const auto typed = m_makeModules.find(typeMatchedDef);
+                return own != m_makeModules.end() && typed != m_makeModules.end() &&
+                       own->second.module == signature->makeModule &&
+                       typed->second.module != signature->makeModule;
+            };
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
@@ -2398,7 +2404,7 @@ auto Evaluator::execFunctionDef(
                     // discriminates by pattern and keeps its place, or the typed
                     // sibling shadows it and `repeat(0)` runs the general
                     // clause's negative-count guard.
-                    if (preferTypeMatched && funcDef != selectedDef) {
+                    if (preferTypeMatched && !selectedOverTyped(funcDef)) {
                         // One taking only the receiver, written beside the typed
                         // one, says so by its arity: `let -()` next to `let
                         // -(other: Vec)` is what `-v` calls, and stepping aside
@@ -3159,10 +3165,16 @@ auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCa
 // capabilityDispatchLowered asks the context first. "" when the value decides.
 auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     const auto* selected = m_programs.empty() ? nullptr : m_programs.selectedSignatureOf(call);
-
-    return OverloadScope{
-        m_selectedOverload,
-        std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
+    SelectedCall made;
+    if (selected) {
+        made.signature = selected;
+        if (const auto* method = std::get_if<ast::MethodCall>(&call.kind)) {
+            made.name = &method->method;
+        } else if (const auto* function = std::get_if<ast::FunctionCall>(&call.kind)) {
+            made.name = &function->name;
+        }
+    }
+    return OverloadScope{*this, selected ? selected->clause : nullptr, made};
 }
 
 auto Evaluator::importedConstructor(const ast::Expr& written, const std::string& name) const

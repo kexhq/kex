@@ -7,7 +7,9 @@
 #include "typechecker.hxx"
 
 #include <algorithm>
+#include <map>
 #include <optional>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -130,6 +132,34 @@ auto indexNames(
             references.emplace_back(expr->location, symbol);
         }
     }
+    // The types each make function is for, by where its name is written.
+    std::map<std::tuple<std::string_view, int, int>, const std::vector<std::string>*> madeFor;
+    const auto placeOf = [](const SourceLocation& location) {
+        return std::tuple{location.file, location.line, location.column};
+    };
+    ast::forEachDeclared<ast::MakeDef>(program, [&](const ast::MakeDef& make) {
+        const auto targets = checker.makeTargetIdentities().find(&make);
+        if (targets == checker.makeTargetIdentities().end()) {
+            return;
+        }
+        const auto note = [&](const auto& item) {
+            if (const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);
+                function && *function) {
+                const auto& def = **function;
+                madeFor[placeOf(def.nameLocation.line > 0 ? def.nameLocation : def.location)] =
+                    &targets->second;
+            }
+        };
+        for (const auto& item : make.body) {
+            note(item);
+            if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
+                block && *block) {
+                for (const auto& inner : (*block)->items) {
+                    note(inner);
+                }
+            }
+        }
+    });
     // A method call is a reference to the function the checker decided it
     // runs: the receiver type's own `make` function, or its home module's.
     for (const auto& [expr, decided] : checker.decidedCalls()) {
@@ -155,7 +185,13 @@ auto indexNames(
                     candidate.module.empty() || candidate.makeTarget.find('.') != std::string::npos
                         ? candidate.makeTarget
                         : candidate.module + "." + candidate.makeTarget;
-                if (written == decided.owner || candidate.makeTarget == decided.owner) {
+                const auto targets = madeFor.find(placeOf(candidate.definition));
+                const bool isMadeFor =
+                    targets != madeFor.end()
+                        ? std::ranges::find(*targets->second, decided.owner) !=
+                              targets->second->end()
+                        : written == decided.owner || candidate.makeTarget == decided.owner;
+                if (isMadeFor) {
                     const bool isSelected = selected == checker.selectedCallSignatures().end() ||
                                             candidate.module == selected->second.makeModule;
                     symbol = symbol && !isSelected ? symbol : &candidate;
