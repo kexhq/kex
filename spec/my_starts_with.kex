@@ -4,7 +4,7 @@ make String do
   startsWith_ :> (HelloWorld, String)
   let startsWith_(@['_' | rest]) = (Underscore, rest)
   let startsWith_(@['-' | rest]) = (Dash, rest)
-  let startsWith_(@[]) = (Nope, "")
+  let startsWith_(@other) = (Nope, other)
 end
 
 main do

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <set>
 #include <unordered_set>
 #include <utility>
@@ -6991,18 +6992,25 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         // `(A) -> (B) -> C` and `(A, B) -> C` are the same callable shape
         // in Kex. Normalize both sides before comparing so a multi-parameter
         // lambda matches a curried source annotation (and vice versa).
-        auto flatten = [](const TypePtr& type) {
+        auto flatten = [](const TypePtr& type, std::size_t wanted) {
             std::pair<std::vector<TypePtr>, TypePtr> result{{}, type};
             auto current = type;
+            // A function of no parameters asks for none, whatever is wanted.
             while (auto* fn = std::get_if<FuncType>(&current->kind)) {
+                if (result.first.size() >= wanted && !fn->params.empty()) {
+                    break;
+                }
                 result.first.insert(result.first.end(), fn->params.begin(), fn->params.end());
                 current = fn->result;
             }
             result.second = current;
             return result;
         };
-        auto [argParams, argResult] = flatten(argType);
-        auto [paramParams, paramResult] = flatten(paramType);
+        auto [paramParams, paramResult] =
+            flatten(paramType, std::numeric_limits<std::size_t>::max());
+        // Only as many as are asked for: what `{ |i| { |x| x * i } }` answers
+        // to an `A -> B` is a function, not a second parameter.
+        auto [argParams, argResult] = flatten(argType, paramParams.size());
         // A block may DESTRUCTURE a tuple element instead of naming it:
         // `pairs.each do |k, v|` over `[(String, Int)]` binds one element
         // across two parameters, and both backends spread it. The checker was
@@ -8398,13 +8406,23 @@ auto TypeChecker::checkCallCore(
                 }
             }
         }
-        std::string receiverTrait;
+        // The traits it is known by: one, or each of a bound's
+        // (`T is Speaker & Mover`).
+        std::vector<std::string> receiverTraits;
         if (auto* constrained = std::get_if<ConstrainedType>(&receiver->kind)) {
-            receiverTrait = constrained->traitName;
+            receiverTraits.push_back(constrained->traitName);
         } else if (auto* named = std::get_if<NamedType>(&receiver->kind);
                    named && named->typeArgs.empty() && !m_recordFields.count(named->name) &&
                    !m_adtVariants.count(named->name)) {
-            receiverTrait = named->name;
+            receiverTraits.push_back(named->name);
+        } else if (auto* intersection = std::get_if<IntersectionType>(&receiver->kind)) {
+            for (const auto& member : intersection->members) {
+                if (auto* part = std::get_if<NamedType>(&member->kind)) {
+                    receiverTraits.push_back(part->name);
+                } else if (auto* bound = std::get_if<ConstrainedType>(&member->kind)) {
+                    receiverTraits.push_back(bound->traitName);
+                }
+            }
         }
         // A method the receiver's trait requires or defaults: dispatched on
         // the value at run time, through that trait.
@@ -8413,7 +8431,7 @@ auto TypeChecker::checkCallCore(
                 m_decidedCalls[callExpr] = {CallKind::TraitMethod, trait};
             }
         };
-        if (!receiverTrait.empty()) {
+        for (const auto& receiverTrait : receiverTraits) {
             if (const TraitDef* trait = m_traits.get(receiverTrait)) {
                 for (const auto& required : trait->requiredMethods) {
                     if (required.name == name && argTypes.size() == requirementArity(required)) {
@@ -8454,32 +8472,14 @@ auto TypeChecker::checkCallCore(
                     }
                     return Type::unknown();
                 }
+            }
+        }
+        for (const auto& receiverTrait : receiverTraits) {
+            if (const TraitDef* trait = m_traits.get(receiverTrait)) {
                 for (const auto& required : trait->requiredMethods) {
                     if (required.name == name &&
                         missesRequiredArity(required, argTypes.size(), name, loc)) {
                         return required.result;
-                    }
-                }
-            }
-        }
-        if (auto* intersection = std::get_if<IntersectionType>(&receiver->kind)) {
-            for (const auto& member : intersection->members) {
-                std::string traitName;
-                if (auto* named = std::get_if<NamedType>(&member->kind)) {
-                    traitName = named->name;
-                } else if (auto* constrained = std::get_if<ConstrainedType>(&member->kind)) {
-                    traitName = constrained->traitName;
-                }
-                if (traitName.empty()) {
-                    continue;
-                }
-                if (const TraitDef* trait = m_traits.get(traitName)) {
-                    for (const auto& required : trait->requiredMethods) {
-                        if (required.name == name &&
-                            argTypes.size() == requirementArity(required)) {
-                            viaTrait(traitName);
-                            return substituteThis(required.result, receiver);
-                        }
                     }
                 }
             }

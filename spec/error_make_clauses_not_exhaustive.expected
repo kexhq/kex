@@ -1,0 +1,18 @@
+spec/error_make_clauses_not_exhaustive.kex:12:3: [KEXET-0186]: Error, non-exhaustive clauses of `ship`: missing case(s) Shipped of Order
+   |
+ 5 | type Order = Placed
+   | ------------------- `Order` is declared here
+  ...
+12 |   let ship(@Paid(_), id)       = Ok(Shipped(id))
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_make_clauses_not_exhaustive.kex:20:3: [KEXET-0186]: Error, non-exhaustive clauses of `follows?`: missing case(s) Shipped, Cancelled of Order
+   |
+ 5 | type Order = Placed
+   | ------------------- `Order` is declared here
+  ...
+20 |   let follows?(@_, Placed)  = false
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_make_clauses_not_exhaustive.kex:25:3: [KEXET-0582]: Error, non-exhaustive clauses of `firstTwo`: no clause takes firstTwo([_])
+   |
+25 |   let firstTwo(@[])     = 0
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^

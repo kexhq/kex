@@ -1,0 +1,26 @@
+# Through a bound of two traits, the default functions of each are callable, as
+# the functions they require are (kexhq/kex#1410).
+
+trait Speaker do
+  name :> String
+  let greet = "I am ${name}"
+end
+trait Mover do
+  speed :> Integer
+  let fast? = speed > 10
+end
+record Dog do
+  nick : String
+end
+make Dog, implement: Speaker do
+  let name = @nick
+end
+make Dog, implement: Mover do
+  let speed = 20
+end
+
+let both(T is Speaker & Mover => x: T) -> String = "${x.greet} ${x.fast?} ${x.name} ${x.speed}"
+
+main do
+  IO.printLine(both(Dog { nick: "Al" }))
+end

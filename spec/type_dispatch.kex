@@ -36,8 +36,10 @@ end
 # first/last/empty? come from the sealed stdlib; head/tail are new methods
 # added here to test @-pattern dispatch on `this`.
 make [A] do
-  let head(@[x | _]) = x
+  let head(@[x | _]) = Just(x)
+  let head(@[]) = None
   let tail(@[_ | rest]) = rest
+  let tail(@[]) = []
 end
 
 main do

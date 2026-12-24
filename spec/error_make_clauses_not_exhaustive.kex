@@ -1,0 +1,39 @@
+# kex: check-only
+# Clauses in a `make` block must take every case, the receiver's included, as
+# clauses at the top level must (kexhq/kex#1363).
+
+type Order = Placed
+           | Paid(Integer)
+           | Shipped(String)
+           | Cancelled(String)
+
+make Order do
+  ship :> String -> Order or! String
+  let ship(@Paid(_), id)       = Ok(Shipped(id))
+  let ship(@Placed, _)         = Error("not paid yet")
+  let ship(@Cancelled(why), _) = Error("cancelled: ${why}")
+end
+
+# A second position is judged on its own, and so is a list receiver.
+make Order do
+  follows? :> Order -> Bool
+  let follows?(@_, Placed)  = false
+  let follows?(@_, Paid(_)) = true
+end
+
+make [Integer] do
+  let firstTwo(@[])     = 0
+  let firstTwo(@[a, b]) = a + b
+end
+
+# Every case taken: nothing to say.
+make Order do
+  let open?(@Placed)       = true
+  let open?(@Paid(_))      = true
+  let open?(@Shipped(_))   = false
+  let open?(@Cancelled(_)) = false
+end
+
+main do
+  IO.inspect(Shipped("1Z999").ship("again"))
+end
