@@ -1,0 +1,52 @@
+# kex: run-beam — calls Erlang through BEAM.*
+# kex: skip-wasm
+# Small functions over Erlang's `atomics` are copied where they are called
+# (kexhq/kex#1484). They still run once each, in the order written, and one
+# that fails does so where it is called.
+module Cells do
+  record Board do
+    cells : Any
+  end
+
+  foul board(size: Integer) -> Board = Board { cells: BEAM.atomics.new(size, []) }
+
+  make Board do
+    foul peek(at: Integer) -> Integer = BEAM.atomics.get(@cells, at)
+
+    foul poke(at: Integer, value: Integer) -> Void do
+      BEAM.atomics.put(@cells, at, value)
+    end
+
+    foul doubled(at: Integer) -> Integer = this.peek(at) * 2
+
+    # Adds one, and answers what was there before.
+    foul bump(at: Integer) -> Integer do
+      let before = this.peek(at)
+      this.poke(at, before + 1)
+      before
+    end
+  end
+end
+
+using Cells
+
+foul failed(board: Board) -> String do
+  board.peek(99).to(String).or("")
+rescue return "no such cell"
+end
+
+main do
+  let board = Cells.board(4)
+  board.poke(1, 20)
+  IO.printLine(board.doubled(1))
+  # Each read sees the write before it.
+  IO.printLine([board.bump(1), board.bump(1), board.peek(1)])
+  let kept = board.peek(1)
+  board.poke(1, 0)
+  IO.printLine("${kept} ${board.peek(1)}")
+  # A read nothing uses, and an argument with an effect of its own.
+  board.peek(2)
+  board.poke(3, board.bump(2) + 5)
+  IO.printLine([board.peek(2), board.peek(3)])
+  IO.printLine(failed(board))
+end

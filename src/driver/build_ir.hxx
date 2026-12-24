@@ -53,7 +53,7 @@ struct DescribedUnit {
     std::set<std::string> files;
     std::vector<std::string> names;
     beam::LoadedUnit unit;
-    // Its functions they may inline (ir::infallibleFunctions).
+    // Its functions they may inline (ir::copyableFunctions).
     std::shared_ptr<const cache::InlinableTables> inlinable;
     // SeparateUnitCache::interfaceDigest of the two.
     std::string digest;

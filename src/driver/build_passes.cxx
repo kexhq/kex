@@ -986,7 +986,7 @@ auto RecordInlinablePass::run(Unit& unit, UnitAnalysisManager&) -> pass::Preserv
         return preservesAll();
     }
     for (const auto& module : unit.modules) {
-        if (const auto functions = ir::infallibleFunctions(module); !functions.empty()) {
+        if (const auto functions = ir::copyableFunctions(module); !functions.empty()) {
             unit.inlinable[module.name] = ir::encodeFunctionTable(functions);
         }
     }

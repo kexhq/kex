@@ -681,13 +681,22 @@ auto reachableClauses(const Match& m) -> std::size_t {
     return exhaustive(m, n) ? n : 0;
 }
 
-// Whether evaluating `e` can neither fail nor have an effect.
-auto pure(const Expr& e) -> bool {
+// What `pure` lets an expression do.
+enum class Effects {
+    None,
+    // Read and write what Erlang keeps outside the process
+    // (names::isErlangStateModule), and fail as that does.
+    State,
+};
+
+// Whether evaluating `e` can neither fail nor have an effect, but for those
+// `effects` allows.
+auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
     return std::visit(
         [&](const auto& n) -> bool {
             using T = std::decay_t<decltype(n)>;
             const auto allPure = [&] {
-                return !anyChild(e, [](const ExprPtr& c) { return !pure(*c); });
+                return !anyChild(e, [&](const ExprPtr& c) { return !pure(*c, effects); });
             };
             if constexpr (std::is_same_v<T, Lit> || std::is_same_v<T, Var>) {
                 return true;
@@ -723,7 +732,9 @@ auto pure(const Expr& e) -> bool {
                     default: return false;
                 }
             } else if constexpr (std::is_same_v<T, Call>) {
-                return pureBif(n) && allPure();
+                return (pureBif(n) ||
+                        (effects == Effects::State && names::isErlangStateModule(n.module))) &&
+                       allPure();
             } else if constexpr (std::is_same_v<T, Match>) {
                 if (n.guards == GuardExpansion::Rescue) {
                     return false;
@@ -733,14 +744,14 @@ auto pure(const Expr& e) -> bool {
                     return false;
                 }
                 for (const auto& s : n.subjects) {
-                    if (!s || !pure(*s)) {
+                    if (!s || !pure(*s, effects)) {
                         return false;
                     }
                 }
                 for (std::size_t i = 0; i < reachable; ++i) {
                     const auto& clause = n.clauses[i];
                     if ((clause.guard && *clause.guard && !pure(**clause.guard)) || !clause.body ||
-                        !pure(*clause.body)) {
+                        !pure(*clause.body, effects)) {
                         return false;
                     }
                 }
@@ -2273,13 +2284,15 @@ private:
 
     // The remote call `e` ends in when everything before it, a chain of
     // lets, cannot fail and the call's arguments are names and literals: a
-    // function that only forwards its call. Null for any other.
+    // function that only forwards its call. Null for any other, and for one
+    // that raises: a copy without its fallback clause (dropRaisingFallback)
+    // would raise a reason of its own.
     static auto forwardedCall(ExprPtr& e) -> Call* {
         if (auto* let = std::get_if<Let>(&e->node)) {
             return let->value && pure(*let->value) ? forwardedCall(let->body) : nullptr;
         }
         auto* call = std::get_if<Call>(&e->node);
-        if (!call || call->module.empty()) {
+        if (!call || call->module.empty() || raisesOnly(*e)) {
             return nullptr;
         }
         for (const auto& a : call->args) {
@@ -2289,6 +2302,18 @@ private:
             }
         }
         return call;
+    }
+
+    static auto placeStateCalls(Expr& e, const std::string& site) -> void {
+        if (auto* c = std::get_if<Call>(&e.node);
+            c && names::isErlangStateModule(c->module) && c->faultSite.empty()) {
+            c->faultSite = site;
+        }
+        forEachChild(e, [&](ExprPtr& c) {
+            if (c) {
+                placeStateCalls(*c, site);
+            }
+        });
     }
 
     auto tryInline(ExprPtr& e) -> void {
@@ -2349,7 +2374,8 @@ private:
             return copy;
         };
         const auto fits = [&](ExprPtr& copy) {
-            return (pure(*copy) && sizeOf(*copy) <= kMaxInlinedSize) || forwardedCall(copy);
+            return (pure(*copy, Effects::State) && sizeOf(*copy) <= kMaxInlinedSize) ||
+                   forwardedCall(copy);
         };
         // First with what it calls left as calls: one too big even so is
         // left, before anything it calls is tried (a dispatcher such as
@@ -2377,7 +2403,11 @@ private:
         if (!toOwnModule(call) && holdsLongString(*candidate)) {
             return;
         }
-        if (pure(*candidate) && sizeOf(*candidate) <= kMaxInlinedSize) {
+        if (pure(*candidate, Effects::State) && sizeOf(*candidate) <= kMaxInlinedSize) {
+            // What touches Erlang's state came without a place out of another
+            // module (copyableFunctions): it names the call it is written in
+            // place of.
+            placeStateCalls(*candidate, call.faultSite);
             e = std::move(candidate);
         } else if (auto* forwarded = forwardedCall(candidate)) {
             // The prelude's `take/List` is `kex_intrinsic_list:take(this, n)`:
@@ -2429,6 +2459,19 @@ auto tableCopy(const FunDef& fn) -> FunDef {
     return copy;
 }
 
+// Takes the places off the calls in `e` that touch Erlang's state: a table
+// holds none, and the caller that copies `e` gives them its own.
+auto unplaceStateCalls(Expr& e) -> void {
+    if (auto* c = std::get_if<Call>(&e.node); c && names::isErlangStateModule(c->module)) {
+        c->faultSite.clear();
+    }
+    forEachChild(e, [](ExprPtr& c) {
+        if (c) {
+            unplaceStateCalls(*c);
+        }
+    });
+}
+
 // Whether `e` is only a call into the runtime, on names and literals: what a
 // standard library function that forwards (`Bits.shiftRight`) is. A call
 // written in a program has its place (Call::faultSite), and stays in the
@@ -2443,6 +2486,15 @@ auto forwardsToRuntime(const Expr& e) -> bool {
            });
 }
 
+// Takes off the clause that only raises, for a receiver of another type
+// (a `make` function's last). A caller copies `fn` only where the clauses left
+// take what it passes: where the receiver's type is proven.
+auto dropRaisingFallback(FunDef& fn) -> void {
+    if (fn.clauses.size() > 1 && raisesOnly(*fn.clauses.back().body)) {
+        fn.clauses.pop_back();
+    }
+}
+
 } // namespace
 
 auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
@@ -2453,22 +2505,24 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
     return out;
 }
 
-auto infallibleFunctions(const Module& mod) -> std::vector<FunDef> {
+auto copyableFunctions(const Module& mod) -> std::vector<FunDef> {
     std::vector<FunDef> out;
     for (const auto& [_, fn] : inlinableIndex(mod)) {
         if (!fn->exported) {
             continue;
         }
         auto copy = tableCopy(*fn);
+        dropRaisingFallback(copy);
         std::size_t size = 0;
         const auto travels = std::ranges::all_of(copy.clauses, [&](FunClause& clause) {
             stripTailReturns(clause.body);
+            unplaceStateCalls(*clause.body);
             size += sizeOf(*clause.body);
             const bool guarded = clause.guard && *clause.guard;
             if (guarded) {
                 size += sizeOf(**clause.guard);
             }
-            return (pure(*clause.body) || forwardsToRuntime(*clause.body)) &&
+            return (pure(*clause.body, Effects::State) || forwardsToRuntime(*clause.body)) &&
                    (!guarded || pure(**clause.guard)) && !holdsLongString(*clause.body) &&
                    !buildsTagged(*clause.body);
         });

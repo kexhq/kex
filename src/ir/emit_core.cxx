@@ -1392,9 +1392,11 @@ struct Emitter {
                         return emitCall(n);
                     }
                     // An Erlang BIF raises no message of Kex's for the helper
-                    // to place (`badarg`, never a String): its try would
-                    // only cost, so the call keeps just its line.
-                    if (m_consumed.contains(&n) || n.module == names::kErlangBifModule) {
+                    // to place (`badarg`, never a String), nor does a module
+                    // that keeps state: the try would only cost, so the call
+                    // keeps just its line.
+                    if (m_consumed.contains(&n) || n.module == names::kErlangBifModule ||
+                        names::isErlangStateModule(n.module)) {
                         return atSite(emitCall(n), n.faultSite);
                     }
                     return n.module.empty() ? locatedCall(emitCall(n), n.faultSite)

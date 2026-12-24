@@ -202,6 +202,15 @@ inline const std::string kGleamModule = "Gleam";
 inline const std::string kErlangBifModule = "erlang";
 // OTP's map functions, which a Kex `Map` is backed by.
 inline const std::string kErlangMapsModule = "maps";
+// Erlang's modules that only keep state: none calls a function it is given,
+// and each raises an atom, never a message of Kex's.
+inline const std::string kErlangAtomicsModule = "atomics";
+inline const std::string kErlangCountersModule = "counters";
+inline const std::string kErlangPersistentTermModule = "persistent_term";
+inline auto isErlangStateModule(const std::string& module) -> bool {
+    return module == kErlangAtomicsModule || module == kErlangCountersModule ||
+           module == kErlangPersistentTermModule;
+}
 // Erlang's bit operators, as the BIFs they are.
 inline const std::string kErlangBitAnd = "band";
 inline const std::string kErlangBitOr = "bor";
