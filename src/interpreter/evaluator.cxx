@@ -1976,8 +1976,8 @@ auto Evaluator::execVisibilityBlock(
             [this, &typeScope, hasImplicitReceiver, &module, &block](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                    if (hasImplicitReceiver && !block.isPublic && node) {
-                        m_privateMakeModules[node.get()] = module;
+                    if (hasImplicitReceiver && node) {
+                        m_makeModules[node.get()] = {module, !block.isPublic};
                     }
                     execFunctionDef(*node, typeScope, hasImplicitReceiver, module);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
@@ -2264,12 +2264,20 @@ auto Evaluator::execFunctionDef(
             // type is that module's own: the caller, in its own module, gets
             // its own one (kexhq/kex#1444).
             const auto foreignPrivate = [&](const auto& entry) {
-                const auto owner = m_privateMakeModules.find(entry.first);
-                return owner != m_privateMakeModules.end() && owner->second != guard.saved;
+                const auto owner = m_makeModules.find(entry.first);
+                return owner != m_makeModules.end() && owner->second.isPrivate &&
+                       owner->second.module != guard.saved;
             };
             if (!std::all_of(orderedClauses.begin(), orderedClauses.end(), foreignPrivate)) {
                 std::erase_if(orderedClauses, foreignPrivate);
             }
+            // Of two modules' public ones, the caller's own answers first
+            // (kexhq/kex#1457).
+            std::stable_partition(
+                orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
+                    const auto owner = m_makeModules.find(entry.first);
+                    return owner != m_makeModules.end() && owner->second.module == guard.saved;
+                });
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
@@ -2944,6 +2952,7 @@ auto Evaluator::execMakeDefFor(
             [this, &typeName, &enclosingModule](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                    m_makeModules[node.get()] = {enclosingModule, false};
                     execFunctionDef(*node, typeName, true, enclosingModule);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                     execVisibilityBlock(*node, typeName, true, enclosingModule);

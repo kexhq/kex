@@ -901,11 +901,15 @@ private:
     std::vector<std::shared_ptr<std::string>> m_loadedModulePaths;
     std::vector<std::shared_ptr<ast::Program>> m_loadedModulePrograms;
     std::string m_currentModule;
-    // A method a `make` block declares inside `private do ... end`, with the
-    // module of that block. Two modules' blocks for one type may each have
-    // their own of a name, filed under the same key; a call picks the one of
-    // its own module (kexhq/kex#1444).
-    std::unordered_map<const ast::FunctionDef*, std::string> m_privateMakeModules;
+    // A function a `make` block declares, with the module of that block. Two
+    // modules' blocks for one type may each have their own of a name, filed
+    // under the same key; a call picks the one of its own module
+    // (kexhq/kex#1444, #1457).
+    struct MakeModule {
+        std::string module;
+        bool isPrivate = false;
+    };
+    std::unordered_map<const ast::FunctionDef*, MakeModule> m_makeModules;
     // The clause the checker selected for the bare call being made, read by
     // the function it reaches. Among overloads no value can choose between
     // (ast::inseparableOverloads), only the selected one's clauses are
