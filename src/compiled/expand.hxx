@@ -78,6 +78,9 @@ struct ExpandOptions {
     // makes every `Kex.embed` there fail to resolve rather than guessing a
     // directory.
     std::string sourcePath;
+    // False for source an Evaluator sandbox runs without `:File`: `Kex.embed`
+    // reads a file, so it is refused as `File.read` is.
+    bool mayEmbed = true;
     // Where the program's modules are found — the roots the rest of the
     // build resolves `using` against. A `compiled do` block runs its module in
     // a sandbox of its own, and one given no roots knew only the standard

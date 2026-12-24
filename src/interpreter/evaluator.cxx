@@ -211,7 +211,7 @@ auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFu
         if (m_compileTime) {
             throw CompileTimeEffect(sourceName(name));
         }
-        if (m_sandbox && !sandboxAllows(category)) {
+        if (m_sandbox && !m_sandbox->allows(category)) {
             throw SandboxViolation(
                 "Evaluator sandbox: " + sourceName(name) + " is not allowed (add :" + category +
                 " to EvaluatorOptions.allow)");
@@ -226,7 +226,7 @@ auto Evaluator::setSandbox(SandboxLimits limits) -> void {
     m_sandboxDepth = 0;
 }
 
-auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
+auto SandboxLimits::allows(const std::string& category) const -> bool {
     const auto lower = [](std::string_view text) {
         std::string result(text);
         for (auto& c : result) {
@@ -235,7 +235,7 @@ auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
         return result;
     };
     const auto wanted = lower(category);
-    for (const auto& allowed : m_sandbox->allow) {
+    for (const auto& allowed : allow) {
         const auto name = lower(allowed);
         // `Net` covers `NetHTTP`: a prefix ending where the next word starts.
         if (wanted == name ||

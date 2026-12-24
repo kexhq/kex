@@ -138,6 +138,7 @@ struct SandboxLimits {
     // also allows `NetHTTP`, `NetDNS` and the other `Net*`; case is ignored,
     // so `ENV` names `Env`.
     std::vector<std::string> allow;
+    auto allows(const std::string& category) const -> bool;
 };
 
 // `kex --eval-etf`: `Evaluator.run` and `runExpression` for a BEAM program
@@ -970,7 +971,6 @@ private:
     std::optional<SandboxLimits> m_sandbox;
     int64_t m_sandboxSteps = 0;
     int64_t m_sandboxDepth = 0;
-    auto sandboxAllows(const std::string& category) const -> bool;
     // Declarations recorded by `let %name(...)` during compile-time
     // evaluation; drained by src/compiled/expand.cxx.
     std::vector<GeneratedDeclaration> m_generatedDeclarations;
