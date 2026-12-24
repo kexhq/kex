@@ -1,0 +1,6 @@
+module Figures.Drawing
+
+using Figures.Shapes
+
+let mixed -> [Shape] = [Either, Figures.Shapes.Dot]
+let bare -> [Shape] = [Either, Field]

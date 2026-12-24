@@ -30,7 +30,7 @@ src/interpreter/evaluator.cxx New 2
 src/interpreter/evaluator.cxx None 5
 src/interpreter/evaluator.cxx Number 2
 src/interpreter/evaluator.cxx Ok 1
-src/interpreter/evaluator.cxx Optional 3
+src/interpreter/evaluator.cxx Optional 1
 src/interpreter/evaluator.cxx String 3
 src/interpreter/evaluator.cxx This 1
 src/interpreter/evaluator.cxx True 1

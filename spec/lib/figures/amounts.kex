@@ -1,0 +1,3 @@
+module Figures.Amounts
+
+type Number = Zero | Of(Integer)

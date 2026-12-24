@@ -1,0 +1,34 @@
+# A constructor that a `using` brings in is that constructor in code that runs
+# while compiling too, also when the prelude has a type of its name: in a
+# `compiled` block, and in an expression that is evaluated early
+# (kexhq/kex#1525).
+using Figures.Shapes
+using Figures.Drawing, only: [mixed, bare]
+
+name : Shape -> String
+let name(Dot)    = "dot"
+let name(Either) = "either"
+let name(Field)  = "field"
+
+let all -> [Shape] = [Either, Figures.Shapes.Dot]
+
+compiled do
+  let NAMES = [Either, Dot, Field].map { |shape| name(shape) }
+  let ONE = Either
+  let MIXED = mixed
+  let KIND = String
+end
+
+main do
+  IO.printLine([Either, Figures.Shapes.Dot])
+  IO.printLine((Either, Figures.Shapes.Dot))
+  IO.printLine(Either == Figures.Shapes.Either)
+  IO.printLine(all)
+  IO.printLine(all.contains?(Either))
+  IO.printLine(NAMES)
+  IO.printLine(ONE == Either)
+  IO.printLine(MIXED)
+  IO.printLine(mixed)
+  IO.printLine(bare.contains?(Field))
+  IO.printLine(KIND)
+end

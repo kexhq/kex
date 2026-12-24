@@ -1,0 +1,4 @@
+# `Either` and `Field` are also types of the prelude.
+module Figures.Shapes
+
+type Shape = Dot | Either | Field

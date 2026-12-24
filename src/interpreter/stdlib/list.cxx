@@ -728,30 +728,15 @@ auto Evaluator::registerListBuiltins() -> void {
                                                                       : names::kOrderingEqual);
             }
         }
-        auto dispatchCompare = [&](const std::string& typeName) -> std::string {
+        // Two values of one type with its own `compare`, registered under the
+        // type's name, not under each constructor's (kexhq/kex#283).
+        if (const auto compare = declaredCompare(a, b); !compare.empty()) {
             try {
-                auto r = callFunction(typeName + "." + names::kCompareFunction, {a, b}, {}, {});
-                if (auto* var = std::get_if<VariantValue>(&r->data)) {
-                    return var->tag;
+                const auto answer = callFunction(compare, {a, b}, {}, {});
+                if (const auto* ordering = std::get_if<VariantValue>(&answer->data)) {
+                    return ordering->tag;
                 }
             } catch (...) {}
-            return "";
-        };
-        if (auto* var = std::get_if<VariantValue>(&a->data)) {
-            auto r = dispatchCompare(var->tag);
-            // A `make Priority, implement: Comparable` registers its method
-            // under the ADT's name, not under each constructor's — so a
-            // variant has to ask its OWNING type. Without this every ADT
-            // compared Equal and `.sort` silently left the list alone, while
-            // BEAM used atom order (kexhq/kex#283).
-            if (r.empty()) {
-                if (auto parent = m_variantParent.find(var->tag); parent != m_variantParent.end()) {
-                    r = dispatchCompare(parent->second);
-                }
-            }
-            if (!r.empty()) {
-                return r;
-            }
         }
         // A plain number beside a value of a `Numeric` type is compared as one
         // of that type, as `<` between them is (kexhq/kex#1412).
@@ -772,12 +757,6 @@ auto Evaluator::registerListBuiltins() -> void {
         }
         if (const auto right = liftedInto(b, a)) {
             return (*recurse)(a, right);
-        }
-        if (auto* rec = std::get_if<RecordValue>(&a->data)) {
-            auto r = dispatchCompare(rec->typeName);
-            if (!r.empty()) {
-                return r;
-            }
         }
         return names::kOrderingEqual;
     };

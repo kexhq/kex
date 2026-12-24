@@ -3142,6 +3142,31 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
         std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
 }
 
+auto Evaluator::importedConstructor(const ast::Expr& written, const std::string& name) const
+    -> ValuePtr {
+    // Collapse carries a name it cannot tell from a binding of the running
+    // program through as it is written.
+    auto bound = m_env->get(name);
+    if (bound && std::holds_alternative<PlaceholderValue>(bound->data)) {
+        return bound;
+    }
+    const auto isConstructor = [](const ValuePtr& value) {
+        return value && std::holds_alternative<VariantValue>(value->data);
+    };
+    for (auto scope = m_currentModule; !scope.empty(); scope = kex::mangle::scopeOf(scope)) {
+        if (auto found = m_env->get(kex::mangle::qualify(scope, name)); isConstructor(found)) {
+            return found;
+        }
+    }
+    // The program's own top-level `using`s: a loaded module does not see them.
+    const bool imported = m_mainProgram && m_programs.ownerOf(written) == m_mainProgram &&
+                          std::ranges::any_of(m_importScopes, [&](const auto& scope) {
+                              return scope.contains(name);
+                          });
+
+    return imported && isConstructor(bound) ? bound : nullptr;
+}
+
 auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
     const std::vector<ValuePtr> args{like, number};
     const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
@@ -3149,26 +3174,50 @@ auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> Valu
     return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
 }
 
-auto Evaluator::declaredEqual(const ValuePtr& a, const ValuePtr& b) -> std::optional<bool> {
-    // The type a record or a variant is of; a variant may know only its tag.
-    const auto typeOf = [this](const ValuePtr& value) -> std::string {
-        if (const auto* record = std::get_if<RecordValue>(&value->data)) {
-            return record->typeName;
-        }
-        const auto* variant = std::get_if<VariantValue>(&value->data);
-        if (!variant || !variant->parentType.empty()) {
-            return variant ? variant->parentType : std::string{};
-        }
-        const auto parent = m_variantParent.find(variant->tag);
-        return parent == m_variantParent.end() ? std::string{} : parent->second;
-    };
-    const auto type = typeOf(a);
-    if (type.empty() || type != typeOf(b) || type == names::kOrderingType) {
-        return std::nullopt;
+auto Evaluator::declaredTypeName(const ValuePtr& value) const -> std::string {
+    if (const auto* record = std::get_if<RecordValue>(&value->data)) {
+        return record->typeName;
+    }
+    const auto* variant = std::get_if<VariantValue>(&value->data);
+    if (!variant || !variant->parentType.empty()) {
+        return variant ? variant->parentType : std::string{};
+    }
+    const auto parent = m_variantParent.find(variant->tag);
+    return parent == m_variantParent.end() ? std::string{} : parent->second;
+}
+
+auto Evaluator::isVariantOf(const ValuePtr& value, const std::string& type) const -> bool {
+    const auto* variant = std::get_if<VariantValue>(&value->data);
+    if (!variant) {
+        return false;
+    }
+    if (variant->parentType == type) {
+        return true;
+    }
+    // A native function may name the type otherwise than its declaration
+    // (Kex.AST's nodes): then by the constructor.
+    const auto parent = m_variantParent.find(variant->tag);
+    return parent != m_variantParent.end() && parent->second == type;
+}
+
+auto Evaluator::declaredCompare(const ValuePtr& a, const ValuePtr& b) const -> std::string {
+    const auto type = declaredTypeName(a);
+    // `Number.compare` is the built-in Number's, also for a `record Number`:
+    // the checker refuses a second one under that name.
+    if (type.empty() || type != declaredTypeName(b) || type == names::kOrderingType ||
+        semantic::isPrimitiveTypeName(type)) {
+        return {};
     }
     const std::vector<ValuePtr> args{a, b};
     const auto compare = resolveMethodName(a, names::kCompareFunction, &args);
-    if (compare == names::kCompareFunction) {
+
+    return compare == names::kCompareFunction ? std::string{} : compare;
+}
+
+auto Evaluator::declaredEqual(const ValuePtr& a, const ValuePtr& b) -> std::optional<bool> {
+    const std::vector<ValuePtr> args{a, b};
+    const auto compare = declaredCompare(a, b);
+    if (compare.empty()) {
         return std::nullopt;
     }
     const auto answer = callFunction(compare, args, {}, {});
@@ -5491,6 +5540,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // A type named as a value is its `Type` record, as the checker typed
                 // it (`Type<String>`).
                 if (auto value = m_programs.typeValueOf(expr)) {
+                    if (auto constructor = importedConstructor(expr, node.name)) {
+                        return constructor;
+                    }
                     return structuredTypeValue(*value);
                 }
                 // Look up in environment first (variants, modules, record namespaces,
@@ -6613,8 +6665,7 @@ auto Evaluator::receiverArgumentOffset(
         return 1;
     }
 
-    auto parent = m_variantParent.find(receiverType);
-    return parent != m_variantParent.end() && scope == parent->second ? 1 : 0;
+    return isVariantOf(args[0], scope) ? 1 : 0;
 }
 
 auto Evaluator::registerRuntimeSignature(
@@ -6783,8 +6834,7 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 if (expected == "Number" && (actual == "Integer" || actual == "Float")) {
                     return true;
                 }
-                if (auto parent = m_variantParent.find(actual);
-                    parent != m_variantParent.end() && parent->second == expected) {
+                if (isVariantOf(value, expected)) {
                     return true;
                 }
                 // An alias is whatever it stands for: `handler: CommandHandler`
@@ -6806,11 +6856,9 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 auto actual = dispatchTypeName(value);
                 if (expected == "Optional") {
                     return actual == "None" || actual == "Just" ||
-                           (m_variantParent.contains(actual) &&
-                            m_variantParent.at(actual) == "Optional");
+                           isVariantOf(value, names::kOptionalType);
                 }
-                if (matchesName(actual, expected) ||
-                    (m_variantParent.contains(actual) && m_variantParent.at(actual) == expected)) {
+                if (matchesName(actual, expected) || isVariantOf(value, expected)) {
                     return true;
                 }
                 // An APPLIED alias stands for its right-hand side just as a bare
@@ -6890,8 +6938,7 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
             } else if constexpr (std::is_same_v<T, ast::OptionalType>) {
                 auto actual = dispatchTypeName(value);
                 return actual == "None" || actual == "Just" ||
-                       (m_variantParent.contains(actual) &&
-                        m_variantParent.at(actual) == "Optional");
+                       isVariantOf(value, names::kOptionalType);
             } else if constexpr (std::is_same_v<T, ast::AtomType>) {
                 return value && std::holds_alternative<AtomValue>(value->data);
             } else if constexpr (std::is_same_v<T, ast::GenericVar>) {
@@ -6969,17 +7016,35 @@ auto Evaluator::ownMethodName(const std::string& type, const std::string& method
 auto Evaluator::resolveMethodName(
     const ValuePtr& receiver, const std::string& method, const std::vector<ValuePtr>* args) const
     -> std::string {
-    auto receiverType = dispatchTypeName(receiver);
+    // A variant is a value of the type that declares it, never of a type its
+    // constructor shares the spelling with: `Number(1.5)` is no Number. Its
+    // functions are found by that type, below.
+    const auto* variant = std::get_if<VariantValue>(&receiver->data);
+    const bool isVariant = variant != nullptr;
+    std::vector<std::string> variantTypes;
+    if (isVariant) {
+        variantTypes.push_back(declaredTypeName(receiver));
+        // A native function may name the type otherwise than its declaration.
+        if (const auto parent = m_variantParent.find(variant->tag);
+            parent != m_variantParent.end() && parent->second != variantTypes.front()) {
+            variantTypes.push_back(parent->second);
+        }
+    }
+    auto receiverType = isVariant ? variantTypes.front() : dispatchTypeName(receiver);
     // Records and their own make functions share the qualified identity.
-    // Keep short-name fallback for existing generic/foreign registrations.
+    // Keep short-name fallback for existing generic/foreign registrations,
+    // but not onto a built-in type: an `App.Number` is no Number either.
     if (const auto dot = receiverType.rfind('.'); dot != std::string::npos) {
         const auto qualified = kex::mangle::qualify(receiverType, method);
         const auto shortType = receiverType.substr(dot + 1);
-        if (!m_env->get(qualified) && !m_functionValues.count(qualified)) {
+        if (!m_env->get(qualified) && !m_functionValues.count(qualified) &&
+            !semantic::isPrimitiveTypeName(shortType)) {
             receiverType = std::move(shortType);
         }
     }
-    auto typed = kex::mangle::qualify(receiverType, method);
+    const auto supertypes =
+        isVariant ? std::vector<std::string>{} : dispatchSupertypes(receiverType);
+    const auto typed = isVariant ? std::string{} : kex::mangle::qualify(receiverType, method);
     const bool protocolMethod =
         std::any_of(m_traitMethods.begin(), m_traitMethods.end(), [&](const auto& trait) {
             return std::find(trait.second.begin(), trait.second.end(), method) !=
@@ -7113,7 +7178,7 @@ auto Evaluator::resolveMethodName(
                 }
                 size_t offset = 0;
                 if (!signature.receiverType.empty()) {
-                    if (receiverType != signature.receiverType) {
+                    if (isVariant || receiverType != signature.receiverType) {
                         continue;
                     }
                     offset = 1;
@@ -7160,17 +7225,8 @@ auto Evaluator::resolveMethodName(
             }
             return false;
         };
-        for (const auto& parent :
-             {std::get_if<VariantValue>(&receiver->data) != nullptr
-                  ? std::get<VariantValue>(receiver->data).parentType
-                  : std::string{},
-              m_variantParent.count(receiverType) ? m_variantParent.at(receiverType)
-                                                  : std::string{}}) {
-            if (parent.empty()) {
-                continue;
-            }
-            auto candidate = kex::mangle::qualify(parent, method);
-            if (!takesCount(candidate)) {
+        for (const auto& type : variantTypes) {
+            if (auto candidate = kex::mangle::qualify(type, method); !takesCount(candidate)) {
                 rejected.insert(std::move(candidate));
             }
         }
@@ -7186,7 +7242,7 @@ auto Evaluator::resolveMethodName(
             if (!typedMatches && checkable(typed)) {
                 rejected.insert(typed);
             }
-            for (const auto& super : dispatchSupertypes(receiverType)) {
+            for (const auto& super : supertypes) {
                 if (auto candidate = kex::mangle::qualify(super, method);
                     checkable(candidate) && !matches(candidate)) {
                     rejected.insert(std::move(candidate));
@@ -7196,7 +7252,7 @@ auto Evaluator::resolveMethodName(
             // A supertype's function that fits is proof enough too: Rational's
             // `Integer.to(Rational)` took `7.to(String, format)` from Number's
             // `to(String, format: NumberFormat)`, and answered None.
-            for (const auto& super : dispatchSupertypes(receiverType)) {
+            for (const auto& super : supertypes) {
                 if (const auto candidate = kex::mangle::qualify(super, method);
                     checkable(candidate) && matches(candidate)) {
                     rejected.insert(typed);
@@ -7244,7 +7300,7 @@ auto Evaluator::resolveMethodName(
     // `make Number do ... end` covers Integer and Float. Below the concrete
     // lookup above, so a type defining the method itself still wins, and
     // above the trait fallback, since it is a real implementation.
-    for (const auto& super : dispatchSupertypes(receiverType)) {
+    for (const auto& super : supertypes) {
         auto typedBySuper = kex::mangle::qualify(super, method);
         if (m_env->get(typedBySuper) && !rejected.count(typedBySuper)) {
             return typedBySuper;
@@ -7261,18 +7317,10 @@ auto Evaluator::resolveMethodName(
     // reason)`), and `m_variantParent` keeps only the last one declared, so
     // `WriteFailed("enospc").message` ran FS.FileError's clauses and matched
     // none.
-    if (const auto* variant = std::get_if<VariantValue>(&receiver->data);
-        variant && !variant->parentType.empty()) {
-        auto typedByOwn = kex::mangle::qualify(variant->parentType, method);
+    for (const auto& type : variantTypes) {
+        const auto typedByOwn = kex::mangle::qualify(type, method);
         if (m_env->get(typedByOwn) && !rejected.count(typedByOwn)) {
             return typedByOwn;
-        }
-    }
-    auto parentIt = m_variantParent.find(receiverType);
-    if (parentIt != m_variantParent.end()) {
-        auto typedByParent = kex::mangle::qualify(parentIt->second, method);
-        if (m_env->get(typedByParent) && !rejected.count(typedByParent)) {
-            return typedByParent;
         }
     }
 
