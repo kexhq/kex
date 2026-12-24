@@ -2429,6 +2429,21 @@ int main() {
                 "a division that can fail keeps the call, and its place");
         });
 
+        it("copies a function over Erlang's state where it is called", []() {
+            auto out = emitSimplified(
+                "foul peek(cells: Any, at: Integer) -> Integer = BEAM.atomics.get(cells, at)\n"
+                "foul stepped(cells: Any, at: Integer) -> Integer = peek(cells, at) + 1\n"
+                "foul sum(cells: Any) -> Integer = stepped(cells, 1) + stepped(cells, 2)\n",
+                "simplify_state");
+            const auto body = bodyOf(out, "sum", 2);
+            assertTrue(
+                contains(body, "'atomics':'get'") && !contains(body, "'stepped'") &&
+                    !contains(body, "'peek'"),
+                "both reads are written in sum: " + body);
+            // `atomics` raises an atom, which needs no place of the helper's.
+            assertTrue(!contains(out, "__kexLocated"), out);
+        });
+
         it("tests a modulo compared with zero as a remainder", []() {
             const auto out = emitSimplified(
                 "let byThree?(n: Integer) -> Bool = n.modulo(3) == 0\n"
