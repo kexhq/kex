@@ -8947,6 +8947,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             if (param.pattern) {
                 bindPatternVars(**param.pattern, paramType);
             }
+            if ((param.type || param.signatureType) && !declaredTraitOf(paramType).empty()) {
+                m_traitTypedParameters.insert(&param);
+            }
             // A parameter declared as a trait is passed with its dictionary.
             if (param.type && *param.type &&
                 std::holds_alternative<ast::TypeName>((*param.type)->kind)) {

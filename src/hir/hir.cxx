@@ -314,6 +314,10 @@ auto Program::dictionaryTypeOf(const ast::Expr& value) const -> std::string {
     return m_analysis ? m_analysis->dictionaryTypeOf(value) : std::string{};
 }
 
+auto Program::takesTrait(const ast::Param& param) const -> bool {
+    return m_analysis && m_analysis->takesTrait(param);
+}
+
 auto Program::parameterTraitOf(const ast::Param& param) const -> std::string {
     return m_analysis ? m_analysis->parameterTraitOf(param) : std::string{};
 }
@@ -910,6 +914,15 @@ auto ProgramSet::makeTargetsOf(const ast::MakeDef& make) const -> const std::vec
         }
     }
     return m_base ? m_base->makeTargetsOf(make) : nullptr;
+}
+
+auto ProgramSet::takesTrait(const ast::Param& param) const -> bool {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if ((*program)->takesTrait(param)) {
+            return true;
+        }
+    }
+    return m_base && m_base->takesTrait(param);
 }
 
 auto ProgramSet::destructuresString(const ast::Pattern& pattern) const -> bool {

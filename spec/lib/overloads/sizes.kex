@@ -1,0 +1,39 @@
+module Overloads.Sizes
+
+trait Sized do
+  size :> Integer
+end
+
+make Integer, implement: Sized do
+  let size = this + 10
+end
+
+make String, implement: Sized do
+  let size = this.count
+end
+
+# With its trait's hidden argument, the first is as long as the third.
+let total(a: Sized) -> Integer = a.size
+let total(a: Sized, b: Sized, c: Integer) -> Integer = a.size + b.size + c
+let total(a: Integer, b: Integer) -> Integer = a * b
+
+# As many parameters, one of them a trait.
+let show(a: Sized) -> String = "sized ${a.size}"
+let show(a: Bool) -> String = "bool ${a}"
+
+let pair(a: Sized, b: Integer) -> String = "${a.size} and ${b}"
+let pair(a: Integer, b: String) -> String = "${a} and ${b}"
+
+describeAll : Sized -> String
+describeAll : Bool -> String
+let describeAll(a: Sized) = "all ${a.size}"
+let describeAll(a: Bool) = "all ${a}"
+
+let padded(a: Sized, by: Integer = 3) -> Integer = a.size + by
+let padded(a: Bool, by: Integer = 5) -> Integer = by
+
+foul announce(a: Sized) -> Void = IO.printLine("announce ${a.size}")
+foul announce(a: Sized, b: Sized) -> Void = IO.printLine("announce ${a.size} ${b.size}")
+foul announce(a: Bool) -> Void = IO.printLine("announce ${a}")
+
+let inside -> [Integer] = [total(1), total("ab", 1, 2), total(3, 4), padded("ab"), padded(true)]

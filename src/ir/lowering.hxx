@@ -180,9 +180,20 @@ struct Lowering {
     const std::vector<const ast::FunctionClause*>* clauseFilter = nullptr;
     auto noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
         -> void;
+    // A free function. One whose overloads only their traits tell apart is a
+    // dispatcher: the concrete types are tried first, then the traits.
+    auto lowerFreeFunction(const ast::FunctionDef& function, const std::string& symbol) -> FunDef;
+    // The test a declared type makes of the value in `subject`, or null when
+    // it cannot tell values apart.
+    auto declaredTypeTest(const ast::TypeExpr& type, const std::string& subject) -> ExprPtr;
     // The functions of `function`'s overloads, one each; none when its
     // overloads can be told apart by their values.
     auto lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef>;
+    // A function takes a dictionary for each of its trait parameters after the
+    // others, so `f(a: Sized)` had the name and arity of an `f(a, b)` and the
+    // two were merged. Such a one moves to a name of its own, and a wrapper at
+    // its source arity keeps the name every call uses.
+    auto separateDictionaryArities(std::vector<FunDef>& functions) -> void;
     // The function of the overload the checker selected for `call`, or "".
     auto selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string;
     auto selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string;
@@ -275,7 +286,11 @@ struct Lowering {
     // Top-level trailing defaults, used to expand omitted arguments at local
     // call sites.
     std::unordered_map<std::string, std::vector<const ast::ExprPtr*>> fnDefaults;
-    std::unordered_map<std::string, std::vector<std::pair<std::size_t, std::string>>> fnTraitParams;
+    // The parameters of a top-level function that are declared as traits, by
+    // each of its clauses: a call the checker bound to one passes a dictionary
+    // for each.
+    std::unordered_map<const ast::FunctionClause*, std::vector<std::pair<std::size_t, std::string>>>
+        fnTraitParams;
     // Names that are real functions in this module (top-level + make methods).
     // A call to a name NOT in here is an indirect apply through a variable
     // holding a fun (e.g. a `block` parameter).

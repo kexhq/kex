@@ -314,6 +314,11 @@ public:
         const auto found = m_checker.parameterTraits().find(&param);
         return found == m_checker.parameterTraits().end() ? std::string{} : found->second;
     }
+    // Whether a parameter's type, written on it or in a declaration above, is
+    // a trait: no test on a value tells whether it takes it.
+    auto takesTrait(const ast::Param& param) const -> bool {
+        return m_checker.traitTypedParameters().contains(&param);
+    }
     // The trait a type spelling written in module `scope` names, or "".
     auto traitWrittenAs(const std::string& scope, const std::string& written) const -> std::string {
         return m_checker.traitWrittenAs(scope, written);

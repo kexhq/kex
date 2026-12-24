@@ -948,6 +948,9 @@ private:
         }
     };
     auto selectOverload(const ast::Expr& call) -> OverloadScope;
+    // Whether a parameter of the clause is declared as a trait.
+    auto clauseTakesTrait(const ast::FunctionClause& clause) -> bool;
+    std::unordered_map<const ast::FunctionClause*, bool> m_clauseTakesTrait;
     std::
         unordered_map<const ast::FunctionDef*, std::vector<std::vector<const ast::FunctionClause*>>>
             m_inseparableOverloads;

@@ -245,9 +245,16 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     for (const auto& a : n.args) {
         args.push_back(atomize(a, binds));
     }
+    const auto* selected = hir->selectedSignatureOf(n);
     // A trailing do-block is passed as the function's last argument.
     if (n.block) {
         args.push_back(atomize(*n.block, binds));
+    } else if (!selectedOverloadSymbol(n).empty()) {
+        // The overload's own defaults, which it fills in itself: by name they
+        // are those of its first sibling.
+        while (args.size() < selected->clause->params.size()) {
+            args.push_back(defaultArgument());
+        }
     } else if (auto defaults = fnDefaults.find(n.name);
                defaults != fnDefaults.end() && args.size() < defaults->second.size() &&
                std::all_of(
@@ -266,19 +273,17 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
             fillDefaultSlots(key, args, binds);
         }
     }
-    if (auto requirements = fnTraitParams.find(n.name); requirements != fnTraitParams.end()) {
+    if (const auto requirements = fnTraitParams.find(selected ? selected->clause : nullptr);
+        requirements != fnTraitParams.end()) {
         for (const auto& [index, trait] : requirements->second) {
             const ast::Expr* source = index < n.args.size() ? n.args[index].get() : nullptr;
             // A trait-typed parameter with a default may be omitted at the
             // call site, and then the dictionary comes from the default
             // value — the same expression the loop above passes as the
             // argument itself (kexhq/kex#175).
-            if (!source) {
-                if (auto defaults = fnDefaults.find(n.name); defaults != fnDefaults.end() &&
-                                                             index < defaults->second.size() &&
-                                                             defaults->second[index]) {
-                    source = defaults->second[index]->get();
-                }
+            if (const auto& param = selected->clause->params[index];
+                !source && param.defaultValue && *param.defaultValue) {
+                source = param.defaultValue->get();
             }
             if (!source) {
                 throw LowerError(diag::Code::MissingDictionarySource, {{"trait", trait}});

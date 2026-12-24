@@ -2289,7 +2289,12 @@ auto Evaluator::execFunctionDef(
                     auto cached = m_inseparableOverloads.find(candidate);
                     if (cached == m_inseparableOverloads.end()) {
                         cached = m_inseparableOverloads
-                                     .emplace(candidate, ast::inseparableOverloads(*candidate))
+                                     .emplace(
+                                         candidate, ast::inseparableOverloads(
+                                                        *candidate,
+                                                        [&](const ast::Param& param) {
+                                                            return m_programs.takesTrait(param);
+                                                        }))
                                      .first;
                     }
                     const auto chosen = std::find_if(
@@ -2308,6 +2313,13 @@ auto Evaluator::execFunctionDef(
                         break;
                     }
                 }
+            }
+            // With no call the checker bound (`~f`), a trait takes what no
+            // concrete type does.
+            else if (dispatchByParamType) {
+                std::stable_partition(
+                    orderedClauses.begin(), orderedClauses.end(),
+                    [&](const auto& entry) { return !clauseTakesTrait(*entry.second); });
             }
             // Whether a definition under this name takes the receiver: a
             // module function filed beside a make block's (`Date.tomorrow()`
@@ -2578,8 +2590,10 @@ auto Evaluator::execFunctionDef(
                                 "__kex_default_argument__";
                         if ((i + argOffset) < args.size() && !omittedDefault) {
                             const auto* dispatchType = dispatchParamType(param);
+                            // The checker passed only what implements a trait.
                             if (dispatchByParamType && dispatchType &&
-                                !runtimeTypeMatches(args[i + argOffset], *dispatchType)) {
+                                !runtimeTypeMatches(args[i + argOffset], *dispatchType) &&
+                                !m_programs.takesTrait(param)) {
                                 matched = false;
                                 break;
                             }
@@ -3165,6 +3179,16 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
         }
     }
     return OverloadScope{*this, selected ? selected->clause : nullptr, made};
+}
+
+auto Evaluator::clauseTakesTrait(const ast::FunctionClause& clause) -> bool {
+    const auto [known, added] = m_clauseTakesTrait.emplace(&clause, false);
+    if (added) {
+        known->second = std::ranges::any_of(
+            clause.params, [&](const ast::Param& param) { return m_programs.takesTrait(param); });
+    }
+
+    return known->second;
 }
 
 auto Evaluator::importedBinding(const ast::Expr& written, const std::string& name) const
