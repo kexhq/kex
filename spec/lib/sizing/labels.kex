@@ -1,0 +1,13 @@
+module Sizing.Labels
+
+record Label do
+  text : String
+end
+
+make Label do
+  # Foul, unlike the one of a Box.
+  foul size(times: Integer) -> Integer do
+    IO.printLine(@text)
+    @text.count * times
+  end
+end

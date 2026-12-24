@@ -1,0 +1,9 @@
+spec/error_closure_from_branch.kex:10:22: [KEXET-0491]: Error, `size` expects argument 2 to be Integer, but got String
+
+size : Sizing.Boxes.Box -> Integer -> Integer
+
+size : Sizing.Labels.Label -> Integer -> Integer
+   |
+10 |     { |box| box.size("two") }
+   |                      ^^^^^ this has type String
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

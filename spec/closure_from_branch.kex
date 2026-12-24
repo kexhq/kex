@@ -1,0 +1,11 @@
+# A function given back by a branch takes its parameters' types from the
+# declared result, also through nested branches.
+using Sizing.Boxes
+using Sizing.Sizers
+
+main do
+  let box = Box { side: 3 }
+  IO.printLine([0, 1, 2].map { |n| fromIf(n)(1, box) })
+  IO.printLine([0, 1, 2, 9].map { |n| fromMatch(n)(1, box) })
+  IO.printLine([1, 2].map { |n| fromThen(n)(box) })
+end

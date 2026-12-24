@@ -1,0 +1,16 @@
+# A call in a function given back by a branch is checked like any other: its
+# parameters have the types of the declared result.
+using Sizing.Boxes
+using Sizing.Labels
+
+foul fromIf(times: Integer) -> (Box -> Integer) do
+  if times == 0
+    { |_| 0 }
+  else
+    { |box| box.size("two") }
+  end
+end
+
+main do
+  IO.printLine(fromIf(2)(Box { side: 3 }))
+end
