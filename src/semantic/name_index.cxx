@@ -102,9 +102,11 @@ auto indexNames(
         }
         // The declaration the checker bound it to, where it recorded one.
         std::string module;
+        bool isTopLevel = false;
         if (const auto called = checker.calledFunctions().find(expr);
             called != checker.calledFunctions().end()) {
             module = owningModule(called->second);
+            isTopLevel = module.empty();
         } else if (const auto constant = checker.referencedConstants().find(expr);
                    constant != checker.referencedConstants().end()) {
             module = owningModule(constant->second);
@@ -112,7 +114,7 @@ auto indexNames(
         auto* symbol = module.empty() ? nullptr : modules.referenced(module, *name, path);
         if (!symbol) {
             const auto& origins = importedIn(context).origins.front();
-            if (const auto origin = origins.find(*name); origin != origins.end()) {
+            if (const auto origin = origins.find(*name); !isTopLevel && origin != origins.end()) {
                 // A name of a module known only by its interface has no
                 // declaration here.
                 symbol = modules.referenced(origin->second.module, *name, path);
