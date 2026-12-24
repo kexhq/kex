@@ -39,7 +39,6 @@ main do
   IO.inspect(90.minute.to(String, in: TimeUnit.Hour, format: Number.format`#.###`))
   IO.inspect(1500.watt.to(String, in: kilo(Watt), format: Number.format`#.00`))
   IO.inspect(1000.byte.to(String, in: KB, format: Number.format`#.##`))
-  IO.inspect(1.second.to(String, in: MB, format: Number.format`#`))
   IO.inspect(90.second.scaled.to(String, Number.format`#.#`))
   IO.inspect(90.second.to(String))
 

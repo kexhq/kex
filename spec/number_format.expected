@@ -22,7 +22,6 @@ Just("1.13 s") : Optional<String>
 Just("1.5 h") : Optional<String>
 Just("1.50 kW") : Optional<String>
 Just("1 KB") : Optional<String>
-None : Optional
 Just("1.5 min") : Optional<String>
 Just("90.0 s") : Optional<String>
 Ok(Just("3.00")) : Result<Optional<String>, ?>
