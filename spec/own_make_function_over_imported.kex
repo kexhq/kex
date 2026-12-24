@@ -1,0 +1,29 @@
+# kex: skip-wasm
+# A `make` function of this program is its own, although a module it imports
+# declares one of the same name and parameters for that type: the program was
+# checked against the module's (kexhq/kex#1457). The module still calls its
+# own, and what the program does not declare is the module's.
+using Crates.Crate
+using Crates.Labels, only: [weight]
+
+make Crate do
+  foul label -> Integer do
+    IO.printLine("mine")
+    @value
+  end
+
+  sealed :> String -> Integer
+  foul sealed(by) do
+    IO.printLine("mine by ${by}")
+    @value + 1
+  end
+
+  foul total -> Integer = this.label + this.sealed("me") + this.weight
+end
+
+main do
+  let crate = Crate { value: 4 }
+  IO.printLine(crate.total)
+  IO.printLine(crate.label + 1)
+  crate.printed
+end

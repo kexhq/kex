@@ -7306,22 +7306,28 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
 }
 
 auto TypeChecker::hasAnnotatedSignatureForReceiver(
-    const std::string& name, const TypePtr& receiverType, std::size_t arity) const -> bool {
+    const std::string& name,
+    const TypePtr& receiverType,
+    std::size_t arity,
+    const std::string& module) const -> bool {
     auto it = m_annotatedReceiverKeys.find(name);
     if (it == m_annotatedReceiverKeys.end()) {
         return false;
     }
-    return it->second.count(annotatedReceiverKey(receiverType, arity)) > 0;
+    return it->second.contains({module, annotatedReceiverKey(receiverType, arity)});
 }
 
 auto TypeChecker::noteAnnotatedReceiver(
-    const std::string& name, const TypePtr& receiverType, const Signature& signature) -> void {
+    const std::string& name,
+    const TypePtr& receiverType,
+    const Signature& signature,
+    const std::string& module) -> void {
     // Past the receiver; a defaulted trailing parameter makes the contract one
     // for each arity from the required ones to all of them.
     const auto all = signature.params.size() - 1;
     const auto required = signature.requiredParams.value_or(signature.params.size()) - 1;
     for (auto arity = std::min(required, all); arity <= all; ++arity) {
-        m_annotatedReceiverKeys[name].insert(annotatedReceiverKey(receiverType, arity));
+        m_annotatedReceiverKeys[name].insert({module, annotatedReceiverKey(receiverType, arity)});
     }
 }
 
@@ -7357,6 +7363,29 @@ auto TypeChecker::sameMethod(const Signature& left, const Signature& right) cons
         return found == m_traitDefaultClauses.end() ? std::string{} : found->second;
     };
     return traitOf(left) == traitOf(right);
+}
+
+auto TypeChecker::outrankedMethod(
+    const std::vector<Signature>& declared, const Signature& method) const -> bool {
+    if (method.makeModule == m_currentModulePath) {
+        return false;
+    }
+    // Of two imported modules' the first answers, as one signature did when
+    // the second was not kept.
+    bool earlier = true;
+    for (const auto& other : declared) {
+        if (&other == &method) {
+            earlier = false;
+            continue;
+        }
+        if (other.makeModule != method.makeModule &&
+            (other.makeModule == m_currentModulePath ||
+             (earlier && makeModuleVisible(other.makeModule))) &&
+            sameMethod(other, method)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 auto TypeChecker::displayTypes(const Signature& sig) const -> DisplayedTypes {
@@ -9321,6 +9350,9 @@ auto TypeChecker::checkCallCore(
                     if (!argTypes.empty() && isThisPlaceholder(resolve(argTypes.front()))) {
                         merged.push_back(method);
                     }
+                    continue;
+                }
+                if (outrankedMethod(methodIt->second, method)) {
                     continue;
                 }
                 // A make for a type declared in its module, or in one nested
@@ -12218,7 +12250,8 @@ auto TypeChecker::ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std
         for (const auto& signature : local->second) {
             if (signature.params.empty() ||
                 !(makeModuleVisible(signature.makeModule) ||
-                  signature.makeModule == kex::mangle::scopeOf(owner))) {
+                  signature.makeModule == kex::mangle::scopeOf(owner)) ||
+                outrankedMethod(local->second, signature)) {
                 continue;
             }
             const auto* receiver = std::get_if<NamedType>(&resolve(signature.params.front())->kind);

@@ -1235,11 +1235,17 @@ private:
     // and `+(Period)`), so checking "any signature already there" would make
     // the first overload block every sibling one from ever registering.
     auto hasAnnotatedSignatureForReceiver(
-        const std::string& name, const TypePtr& receiverType, std::size_t arity) const -> bool;
+        const std::string& name,
+        const TypePtr& receiverType,
+        std::size_t arity,
+        const std::string& module) const -> bool;
     // Files `signature`, a `:>` contract for `name` on `receiverType`, under
-    // each arity it takes.
+    // each arity it takes, as the `make` blocks of `module` declare it.
     auto noteAnnotatedReceiver(
-        const std::string& name, const TypePtr& receiverType, const Signature& signature) -> void;
+        const std::string& name,
+        const TypePtr& receiverType,
+        const Signature& signature,
+        const std::string& module) -> void;
     // A receiver type and an arity as m_annotatedReceiverKeys files them:
     // `Set<A>` by its head, since each pass spells its variables apart;
     // `[Integer]` whole.
@@ -1680,6 +1686,11 @@ private:
     // the defaults of two different traits (`Geo.Shape`'s and `Ui.Shape`'s
     // `describe`, both `This -> String`).
     auto sameMethod(const Signature& left, const Signature& right) const -> bool;
+    // Whether a call here means another module's function than `method`, one of
+    // `declared`: this module's own of the same parameters comes first
+    // (kexhq/kex#1457).
+    auto outrankedMethod(const std::vector<Signature>& declared, const Signature& method) const
+        -> bool;
     std::unordered_map<const ast::Expr*, Signature> m_selectedCallSignatures;
     std::unordered_map<const ast::Expr*, Signature> m_bareCalls;
     // A `~name` capture of a function, as the checker settled it (#640).
@@ -1934,10 +1945,12 @@ private:
     // — which let one type's annotation (Char's `string :> String`) block a
     // same-named plain `let` method on an unrelated type (Input's
     // `string(expected: String)`) from ever registering (#251).
-    std::unordered_map<std::string, std::unordered_set<std::string>> m_annotatedReceiverKeys;
+    std::unordered_map<std::string, std::set<std::pair<std::string, std::string>>>
+        m_annotatedReceiverKeys;
     // The arities each receiver type's make blocks define a function with,
     // filed as m_annotatedReceiverKeys files its declarations.
-    std::unordered_map<std::string, std::unordered_set<std::string>> m_definedReceiverKeys;
+    std::unordered_map<std::string, std::set<std::pair<std::string, std::string>>>
+        m_definedReceiverKeys;
     // Declarations in a make block written with `:` whose first parameter is
     // not the receiver.
     std::unordered_set<const ast::TypeAnnotation*> m_receiverlessSignatures;

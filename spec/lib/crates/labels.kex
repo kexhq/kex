@@ -1,0 +1,16 @@
+# Its own public `label` and `sealed` for `Crate`, beside those of the program
+# that imports it: spec/own_make_function_over_imported.kex (kexhq/kex#1457).
+module Crates.Labels
+
+using Crates.Crate
+
+make Crate do
+  label :> Void
+  foul label = IO.printLine("labels ${@value}")
+
+  foul sealed(by: String) -> Void = IO.printLine("labels ${@value} by ${by}")
+
+  let weight -> Integer = @value * 100
+
+  foul printed -> Void = this.label
+end

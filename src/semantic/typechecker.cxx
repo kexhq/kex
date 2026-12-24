@@ -4433,7 +4433,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     const auto addDelayed = [&](std::vector<Signature>& existing, const Signature& handler) {
         auto delayed = delayedSlotSignature(handler);
         if (std::none_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                return sameParameters(other, delayed);
+                return sameParameters(other, delayed) && other.makeModule == delayed.makeModule;
             })) {
             existing.push_back(std::move(delayed));
         }
@@ -4493,7 +4493,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             // this makes the source agree.
             generalizeSignature(*sig, targetVarMark, nullptr, true);
             m_annotatedMethods.insert(ann->name);
-            noteAnnotatedReceiver(ann->name, receiver, *sig);
+            noteAnnotatedReceiver(ann->name, receiver, *sig, modulePath);
             // Skip a signature already registered with the same parameters —
             // the same guard checkFunctionDef applies. A prelude type whose
             // method is registered both from the imported interface and from
@@ -4504,7 +4504,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             auto& existing = m_methodSignatures[ann->name];
             const bool duplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                    return sameParameters(other, *sig);
+                    return sameParameters(other, *sig) && other.makeModule == modulePath;
                 });
             sig->makeModule = modulePath;
             sig->receiverBounds = receiverBounds;
@@ -4515,7 +4515,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 auto remote = remoteSlotSignature(*sig, slotWaitsHere);
                 const bool remoteDuplicate =
                     std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                        return sameParameters(other, remote);
+                        return sameParameters(other, remote) && other.makeModule == modulePath;
                     });
                 if (!remoteDuplicate) {
                     existing.push_back(std::move(remote));
@@ -4550,7 +4550,8 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 --least;
             }
             for (auto arity = least; arity <= all; ++arity) {
-                m_definedReceiverKeys[function->name].insert(annotatedReceiverKey(receiver, arity));
+                m_definedReceiverKeys[function->name].insert(
+                    {modulePath, annotatedReceiverKey(receiver, arity)});
             }
         }
     };
@@ -4576,20 +4577,6 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // is checked first; the body still refines it later.
     // `letters`: what an inherited default reads its letters as, the target's
     // and the trait's parameters as this type's claim fills them.
-    // What the block declares inside `private do ... end`. One of these is
-    // the block's own even when another module's `make` for the same type
-    // declares it too (kexhq/kex#1444).
-    std::unordered_set<const ast::FunctionDef*> privateMethods;
-    for (const auto& item : def.body) {
-        if (const auto* visibility = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
-            visibility && *visibility && !(*visibility)->isPublic) {
-            for (const auto& inner : (*visibility)->items) {
-                if (const auto* member = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
-                    privateMethods.insert(member->get());
-                }
-            }
-        }
-    }
     const auto preRegister = [&](const ast::FunctionDef& method, const ast::FunctionClause& clause,
                                  bool inherited = false,
                                  std::unordered_map<std::string, TypePtr>* letters = nullptr) {
@@ -4613,7 +4600,8 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         // from registering, and `this.split(pattern, 2)` in the prelude was
         // left to the value at run time.
         if (hasAnnotatedSignatureForReceiver(
-                method.name, receiver, clause.params.size() - (explicitReceiver ? 1 : 0))) {
+                method.name, receiver, clause.params.size() - (explicitReceiver ? 1 : 0),
+                modulePath)) {
             return;
         }
         const auto takesAnyValue = [](const ast::Param& param) {
@@ -4698,14 +4686,11 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         signature.receiverBounds = receiverBounds;
         generalizeTargetVariables(signature, receiver);
         auto& existing = m_methodSignatures[method.name];
-        // A private method of another module's block is not this one: kept
-        // apart, each module's own calls find their own
-        // (kexhq/kex#1444).
-        const bool ownPrivate = privateMethods.contains(&method);
+        // Another module's function of the same name is not this one: each
+        // module's own calls find their own (kexhq/kex#1444, #1457).
         const bool duplicate =
             std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                return sameMethod(other, signature) &&
-                       (!ownPrivate || other.makeModule == signature.makeModule);
+                return sameMethod(other, signature) && other.makeModule == modulePath;
             });
         if (!duplicate) {
             existing.push_back(signature);
@@ -4714,7 +4699,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             auto remote = remoteSlotSignature(signature, !method.isAsync);
             const bool remoteDuplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                    return sameParameters(other, remote);
+                    return sameParameters(other, remote) && other.makeModule == modulePath;
                 });
             if (!remoteDuplicate) {
                 existing.push_back(std::move(remote));
@@ -4868,12 +4853,15 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     generalizeSignature(*signature, varMark, nullptr, true);
                     // The declaration is this type's contract for it, as a `:>` of
                     // its own would be: checking the body does not retype it.
-                    noteAnnotatedReceiver(inherited->name, applied, *signature);
+                    noteAnnotatedReceiver(inherited->name, applied, *signature, modulePath);
                     // In place of an untyped one an earlier pass registered.
                     auto& existing = m_methodSignatures[inherited->name];
                     if (const auto same = std::find_if(
                             existing.begin(), existing.end(),
-                            [&](const Signature& other) { return sameMethod(other, *signature); });
+                            [&](const Signature& other) {
+                                return sameMethod(other, *signature) &&
+                                       other.makeModule == modulePath;
+                            });
                         same != existing.end()) {
                         *same = std::move(*signature);
                     } else {
@@ -8465,7 +8453,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             const auto arity = def.clauses.empty() ? size_t(0) : def.clauses.front().params.size();
             const auto receiverOffset = receiverIsFirstParam ? 0u : 1u;
             for (const auto& signature : methods->second) {
-                if (signature.params.size() != arity + receiverOffset ||
+                if (signature.makeModule != m_currentMakeModule ||
+                    signature.params.size() != arity + receiverOffset ||
                     !isOwnReceiver(signature.params.front())) {
                     continue;
                 }
@@ -8490,7 +8479,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                              def.clauses.front().params.empty();
         if (!def.isSlot && def.hook == ast::ServingHook::None && !isValue && !def.clauses.empty() &&
             !isStandardLibrarySource(def.location.file) &&
-            !hasAnnotatedSignatureForReceiver(def.name, m_currentMakeType, written)) {
+            !hasAnnotatedSignatureForReceiver(
+                def.name, m_currentMakeType, written, m_currentMakeModule)) {
             const auto defined = m_definedReceiverKeys.find(def.name);
             const Signature* unmet = nullptr;
             bool several = false;
@@ -8498,16 +8488,20 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 methods != m_methodSignatures.end()) {
                 for (const auto& signature : methods->second) {
                     if (signature.params.empty() || signature.clause ||
+                        signature.makeModule != m_currentMakeModule ||
                         !isOwnReceiver(signature.params.front())) {
                         continue;
                     }
                     const auto takes = signature.params.size() - 1;
-                    if (!hasAnnotatedSignatureForReceiver(def.name, m_currentMakeType, takes) ||
+                    if (!hasAnnotatedSignatureForReceiver(
+                            def.name, m_currentMakeType, takes, m_currentMakeModule) ||
                         (defined != m_definedReceiverKeys.end() &&
                          defined->second.contains(
-                             annotatedReceiverKey(m_currentMakeType, takes))) ||
+                             {m_currentMakeModule,
+                              annotatedReceiverKey(m_currentMakeType, takes)})) ||
                         std::ranges::any_of(methods->second, [&](const Signature& other) {
-                            return other.clause && other.params.size() == signature.params.size() &&
+                            return other.clause && other.makeModule == m_currentMakeModule &&
+                                   other.params.size() == signature.params.size() &&
                                    isOwnReceiver(other.params.front());
                         })) {
                         continue;
@@ -9464,7 +9458,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         auto methods = m_methodSignatures.find(def.name);
         if (methods != m_methodSignatures.end()) {
             for (auto& method : methods->second) {
-                if (method.params.empty() || !sameNamedType(method.params.front())) {
+                if (method.makeModule != m_currentMakeModule || method.params.empty() ||
+                    !sameNamedType(method.params.front())) {
                     continue;
                 }
                 for (const auto& checked : signatures) {
@@ -9495,8 +9490,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     if (m_inMakeBlock && m_currentMakeType &&
         !hasAnnotatedSignatureForReceiver(
             def.name, m_currentMakeType,
-            def.clauses.empty() ? 0
-                                : def.clauses[0].params.size() - (receiverIsFirstParam ? 1 : 0))) {
+            def.clauses.empty() ? 0 : def.clauses[0].params.size() - (receiverIsFirstParam ? 1 : 0),
+            m_currentMakeModule)) {
         // A method reaches its receiver implicitly through `this`, or as a
         // first parameter that MATCHES the receiver: `let head(@[x | _])`,
         // `let rangeStart(x.._)`. Only the implicit form needs a receiver
@@ -9576,12 +9571,14 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             // first registration does for a `make` method's own clauses.
             if (traitDefault) {
                 for (auto later = existing.begin(); later != existing.end();) {
-                    later =
-                        std::any_of(
-                            existing.begin(), later,
-                            [&](const Signature& earlier) { return sameMethod(earlier, *later); })
-                            ? existing.erase(later)
-                            : std::next(later);
+                    later = std::any_of(
+                                existing.begin(), later,
+                                [&](const Signature& earlier) {
+                                    return sameMethod(earlier, *later) &&
+                                           earlier.makeModule == later->makeModule;
+                                })
+                                ? existing.erase(later)
+                                : std::next(later);
                 }
             }
             const auto placeholder =
@@ -9594,7 +9591,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             }
             const bool duplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                    return sameMethod(other, withReceiver);
+                    return sameMethod(other, withReceiver) &&
+                           other.makeModule == withReceiver.makeModule;
                 });
             if (!duplicate) {
                 existing.push_back(std::move(withReceiver));

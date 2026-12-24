@@ -1976,8 +1976,8 @@ auto Evaluator::execVisibilityBlock(
             [this, &typeScope, hasImplicitReceiver, &module, &block](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
-                    if (hasImplicitReceiver && !block.isPublic && node) {
-                        m_privateMakeModules[node.get()] = module;
+                    if (hasImplicitReceiver && node) {
+                        m_makeModules[node.get()] = {module, !block.isPublic};
                     }
                     execFunctionDef(*node, typeScope, hasImplicitReceiver, module);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
@@ -2264,12 +2264,35 @@ auto Evaluator::execFunctionDef(
             // type is that module's own: the caller, in its own module, gets
             // its own one (kexhq/kex#1444).
             const auto foreignPrivate = [&](const auto& entry) {
-                const auto owner = m_privateMakeModules.find(entry.first);
-                return owner != m_privateMakeModules.end() && owner->second != guard.saved;
+                const auto owner = m_makeModules.find(entry.first);
+                return owner != m_makeModules.end() && owner->second.isPrivate &&
+                       owner->second.module != guard.saved;
             };
             if (!std::all_of(orderedClauses.begin(), orderedClauses.end(), foreignPrivate)) {
                 std::erase_if(orderedClauses, foreignPrivate);
             }
+            // Of two modules' public ones, the caller's own answers first
+            // (kexhq/kex#1457).
+            std::stable_partition(
+                orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
+                    const auto owner = m_makeModules.find(entry.first);
+                    return owner != m_makeModules.end() && owner->second.module == guard.saved;
+                });
+            // Of two modules' functions of one name, whether this is the one of
+            // the module the checker selected and the type-matched one is not:
+            // it keeps its place, though only the other writes its types on its
+            // parameters (kexhq/kex#1457).
+            const auto selectedOverTyped = [&](const ast::FunctionDef* candidate) {
+                const auto* signature = m_selectedCall.signature;
+                if (!signature || !m_selectedCall.name || *m_selectedCall.name != candidate->name) {
+                    return false;
+                }
+                const auto own = m_makeModules.find(candidate);
+                const auto typed = m_makeModules.find(typeMatchedDef);
+                return own != m_makeModules.end() && typed != m_makeModules.end() &&
+                       own->second.module == signature->makeModule &&
+                       typed->second.module != signature->makeModule;
+            };
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
@@ -2381,7 +2404,7 @@ auto Evaluator::execFunctionDef(
                     // discriminates by pattern and keeps its place, or the typed
                     // sibling shadows it and `repeat(0)` runs the general
                     // clause's negative-count guard.
-                    if (preferTypeMatched) {
+                    if (preferTypeMatched && !selectedOverTyped(funcDef)) {
                         // One taking only the receiver, written beside the typed
                         // one, says so by its arity: `let -()` next to `let
                         // -(other: Vec)` is what `-v` calls, and stepping aside
@@ -2944,6 +2967,7 @@ auto Evaluator::execMakeDefFor(
             [this, &typeName, &enclosingModule](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                    m_makeModules[node.get()] = {enclosingModule, false};
                     execFunctionDef(*node, typeName, true, enclosingModule);
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                     execVisibilityBlock(*node, typeName, true, enclosingModule);
@@ -3141,10 +3165,16 @@ auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCa
 // capabilityDispatchLowered asks the context first. "" when the value decides.
 auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     const auto* selected = m_programs.empty() ? nullptr : m_programs.selectedSignatureOf(call);
-
-    return OverloadScope{
-        m_selectedOverload,
-        std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
+    SelectedCall made;
+    if (selected) {
+        made.signature = selected;
+        if (const auto* method = std::get_if<ast::MethodCall>(&call.kind)) {
+            made.name = &method->method;
+        } else if (const auto* function = std::get_if<ast::FunctionCall>(&call.kind)) {
+            made.name = &function->name;
+        }
+    }
+    return OverloadScope{*this, selected ? selected->clause : nullptr, made};
 }
 
 auto Evaluator::importedConstructor(const ast::Expr& written, const std::string& name) const
