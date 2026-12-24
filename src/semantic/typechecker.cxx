@@ -7551,6 +7551,53 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
         pattern.kind);
 }
 
+auto TypeChecker::isNeverTuple(const TypePtr& type) const -> bool {
+    const auto* named = std::get_if<NamedType>(&type->kind);
+    return std::holds_alternative<PrimitiveType>(type->kind) ||
+           std::holds_alternative<ListType>(type->kind) ||
+           std::holds_alternative<MapType>(type->kind) ||
+           std::holds_alternative<FuncType>(type->kind) ||
+           std::holds_alternative<RecordType>(type->kind) ||
+           (named && findRecordFields(*named) != m_recordFields.end());
+}
+
+// A list may hold tuples of two sizes, `[(1, 2), (1, 2, 3)]`, and
+// `{ |(a, _)| a }` over it was accepted: BEAM raised a pattern mismatch at
+// the second, and the walker dropped its last value.
+auto TypeChecker::tupleMembersMatched(
+    const ast::TuplePattern& pattern, SourceLocation location, const TypePtr& either) -> TypePtr {
+    TypePtr matched;
+    TypePtr missed;
+    bool open = false;
+    for (const auto& written : std::get<UnionType>(either->kind).members) {
+        const auto member = resolve(written);
+        const auto shape = resolve(distinctBacking(member));
+        const auto* tuple = std::get_if<TupleType>(&shape->kind);
+        if (tuple ? tuple->elements.size() != pattern.elements.size() : isNeverTuple(shape)) {
+            missed = missed ? missed : member;
+        } else if (!tuple) {
+            open = true;
+        } else if (!matched) {
+            matched = shape;
+        } else {
+            std::vector<TypePtr> elements;
+            const auto& before = std::get<TupleType>(matched->kind).elements;
+            for (std::size_t i = 0; i < before.size(); ++i) {
+                elements.push_back(joinBranchType(before[i], tuple->elements[i]));
+            }
+            matched = Type::tuple(std::move(elements));
+        }
+    }
+    if (missed && !matched && !open) {
+        error(diag::Code::TuplePatternNeverMatches, location, {{"type", typeToString(either)}});
+    } else if (missed && m_patternIsParameter) {
+        error(
+            diag::Code::TupleParameterMayNotMatch, location,
+            {{"type", typeToString(missed)}, {"given", std::to_string(pattern.elements.size())}});
+    }
+    return open ? nullptr : matched;
+}
+
 auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> void {
     if (outOfStack(pat.location)) {
         return;
@@ -7817,6 +7864,11 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // Only a whole value of it is kept from standing in for another.
                 const auto shape = expected ? resolve(distinctBacking(expected)) : nullptr;
                 const TupleType* tuple = shape ? std::get_if<TupleType>(&shape->kind) : nullptr;
+                TypePtr matched;
+                if (shape && std::holds_alternative<UnionType>(shape->kind)) {
+                    matched = tupleMembersMatched(node, pat.location, shape);
+                    tuple = matched ? std::get_if<TupleType>(&matched->kind) : nullptr;
+                }
                 // `let (a, b) = (1, 2, 3)` matches nothing: BEAM raised a pattern
                 // mismatch, and the walker bound the first two and dropped the
                 // third (kexhq/kex#767).
@@ -7833,14 +7885,7 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // A record is no tuple either: `let (w, _) = generator` with a
                 // Random.Generator left `w` undefined on the walker, and BEAM, whose
                 // records are tuples, bound it to a field.
-                const auto* named = expected ? std::get_if<NamedType>(&expected->kind) : nullptr;
-                const bool record =
-                    expected && (std::holds_alternative<RecordType>(expected->kind) ||
-                                 (named && findRecordFields(*named) != m_recordFields.end()));
-                if (expected && (std::holds_alternative<PrimitiveType>(expected->kind) ||
-                                 std::holds_alternative<ListType>(expected->kind) ||
-                                 std::holds_alternative<MapType>(expected->kind) ||
-                                 std::holds_alternative<FuncType>(expected->kind) || record)) {
+                if (expected && isNeverTuple(expected)) {
                     error(
                         diag::Code::TuplePatternNeverMatches, pat.location,
                         {{"type", typeToString(expected)}});

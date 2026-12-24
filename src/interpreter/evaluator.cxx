@@ -7821,18 +7821,24 @@ auto Evaluator::bindPattern(
         m_env->define(varPat->name, value, isMutable);
     } else if (auto* tuplePat = std::get_if<ast::TuplePattern>(&pattern.kind)) {
         if (auto* tupleVal = std::get_if<TupleValue>(&value->data)) {
+            // `let (a, _) = pair` with a tuple of three dropped the third,
+            // where the BEAM reports the mismatch.
+            if (tuplePat->elements.size() != tupleVal->elements.size()) {
+                throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+            }
             // Delegate each element to the general matchPattern() so
             // nested patterns (e.g. `let (JsonString(key), rest) =
             // ...`, a ConstructorPattern element) bind correctly —
             // not just bare variable names.
-            for (size_t i = 0; i < tuplePat->elements.size() && i < tupleVal->elements.size();
-                 i++) {
+            for (size_t i = 0; i < tuplePat->elements.size(); i++) {
                 // `let (8, a) = (9, 1)` went on with `a` bound, where the
                 // BEAM reports the mismatch.
                 if (!matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable)) {
                     throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
                 }
             }
+        } else {
+            throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
         }
     } else if (auto* recPat = std::get_if<ast::RecordPattern>(&pattern.kind)) {
         // `field.pattern` holds the rename/sub-pattern for

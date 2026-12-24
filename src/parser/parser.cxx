@@ -4189,7 +4189,8 @@ auto Parser::parseBlockParams(std::vector<ast::ExprPtr>& body) -> std::vector<as
             argument->kind = ast::Identifier{param.name};
             auto destructure = std::make_unique<ast::Expr>();
             destructure->location = location;
-            destructure->kind = ast::LetExpr{std::move(pattern), std::move(argument), std::nullopt};
+            destructure->kind = ast::LetExpr{
+                std::move(pattern), std::move(argument), std::nullopt, /*parameter=*/true};
             body.push_back(std::move(destructure));
         } else {
             param.name = expect(TokenType::LowerIdent, diag::Code::ExpectedParamName).value;

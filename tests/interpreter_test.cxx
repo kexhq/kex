@@ -480,6 +480,24 @@ int main() {
             assertEqual(std::get<IntValue>(result->data).value, int64_t(3));
         });
 
+        // A tuple of three lost its last value to `(a, _)`, where the BEAM
+        // raises the mismatch.
+        it("raises when a let's tuple pattern has another size", []() {
+            std::string refusal;
+            try {
+                run("let first(value: (Integer, Integer) | (Integer, Integer, Integer)) do\n"
+                    "  let (a, _) = value\n"
+                    "  a\n"
+                    "end\n"
+                    "main do\n"
+                    "  first((1, 2, 3))\n"
+                    "end\n");
+            } catch (const RuntimeError& error) {
+                refusal = error.what();
+            }
+            assertTrue(refusal.find("pattern mismatch") != std::string::npos, refusal);
+        });
+
         it("keeps imports inside a visibility block positional and scoped", []() {
             auto inside =
                 run("module Util do\n"

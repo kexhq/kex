@@ -1,0 +1,20 @@
+spec/error_tuple_parameter_of_a_union.kex:6:16: [KEXET-0606]: Error, this block is also given values of type `(Integer, Integer, Integer)`, which its parameter, a tuple of 2, does not match: take the value by name and `match` on it
+  |
+6 |   pairs.map { |(a, _)| a }
+  |                ^^^^^^
+spec/error_tuple_parameter_of_a_union.kex:11:54: [KEXET-0606]: Error, this block is also given values of type `(A?, Integer, Integer)`, which its parameter, a tuple of 2, does not match: take the value by name and `match` on it
+   |
+11 |   IO.printLine([(None, 1, 0), (Just("a"), 2)].map { |(name, _)| name })
+   |                                                      ^^^^^^^^^
+spec/error_tuple_parameter_of_a_union.kex:13:37: [KEXET-0606]: Error, this block is also given values of type `String`, which its parameter, a tuple of 2, does not match: take the value by name and `match` on it
+   |
+13 |   IO.printLine([(1, 2), "x"].map { |(a, _)| a })
+   |                                     ^^^^^^
+spec/error_tuple_parameter_of_a_union.kex:15:43: [KEXET-0523]: Error, a tuple pattern never matches a value of type `(Integer, Integer) | (Integer, Integer, Integer)`
+   |
+15 |   IO.printLine([(1, 2), (1, 2, 3)].map { |(a, _, _, _)| a })
+   |                                           ^^^^^^^^^^^^
+spec/error_tuple_parameter_of_a_union.kex:16:7: [KEXET-0523]: Error, a tuple pattern never matches a value of type `(Integer, Integer) | (Integer, Integer, Integer)`
+   |
+16 |   let (a, _, _, _) = [(1, 2), (1, 2, 3)].first.or((0, 0))
+   |       ^^^^^^^^^^^^

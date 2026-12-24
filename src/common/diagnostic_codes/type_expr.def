@@ -113,6 +113,7 @@ KEX_DIAGNOSTIC(BlockResultMismatch, "KEXET-0519", "the block given to `{name}` m
 KEX_DIAGNOSTIC(RecordCalledLikeFunction, "KEXET-0520", "`{name}` is a record, not a function: build one by writing its fields in braces after the name")
 KEX_DIAGNOSTIC(NestedTooDeepToCheck, "KEXET-0521", "this is nested too deeply to check: give an inner part a name with `let`, and use the name")
 KEX_DIAGNOSTIC(TuplePatternNeverMatches, "KEXET-0523", "a tuple pattern never matches a value of type `{type}`")
+KEX_DIAGNOSTIC(TupleParameterMayNotMatch, "KEXET-0606", "this block is also given values of type `{type}`, which its parameter, a tuple of {given}, does not match: take the value by name and `match` on it")
 KEX_DIAGNOSTIC(RangePatternNeverMatches, "KEXET-0565", "a range pattern matches a `Range`, or a number or Char within its bounds, and never a value of type `{type}`")
 KEX_DIAGNOSTIC(RangeMembershipBound, "KEXET-0567", "a range pattern on `{type}` asks whether the value is within its bounds, so each bound is a literal, or `_` for no bound")
 KEX_DIAGNOSTIC(RepeatedDeclaration, "KEXET-0566", "`{name} : {type}` is declared twice in this scope: remove one, or give it another type to declare an overload")
