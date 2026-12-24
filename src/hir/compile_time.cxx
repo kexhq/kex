@@ -1,15 +1,6 @@
 #include "compile_time.hxx"
 
-#include "persist.hxx"
-#include "../ast/convert.hxx"
-#include "../beam/etf.hxx"
-#include "../beam/term_builder.hxx"
-#include "../cache/cache.hxx"
-#include "../common/digest.hxx"
-#include "../common/file_io.hxx"
-
 #include <algorithm>
-#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -170,23 +161,13 @@ private:
     std::vector<Loan<ast::ModuleItem>> m_modules;
 };
 
-// What a program is, for the cache: its tree, as `--emit-ast` writes it.
-auto programDigest(const ast::Program& program) -> std::string {
-    beam::TermBuilder builder;
-    ast::Converter converter(builder);
-    return sha256Hex(beam::encodeEtf(converter.program(program, {}, {})));
-}
-
 } // namespace
 
 auto checkCompileTime(ast::Program& program, const semantic::ImportedInterfaces* interfaces)
     -> std::unique_ptr<CheckedProgram> {
-    // Keyed by the program as written, before its blocks are lent; answered by
-    // the lent program's nodes, which a cached check is read back onto.
-    const auto key = "compile-time\n" + programDigest(program);
     Lender lender;
     lender.lend(program.items);
-    return cachedCheck(program, interfaces, key);
+    return checkSilently(program, interfaces);
 }
 
 auto checkSilently(const ast::Program& program, const semantic::ImportedInterfaces* interfaces)
@@ -195,35 +176,6 @@ auto checkSilently(const ast::Program& program, const semantic::ImportedInterfac
     checked->analyzer = std::make_unique<semantic::Analyzer>(interfaces);
     checked->analyzer->analyze(program);
     checked->program = std::make_unique<Program>(program, *checked->analyzer);
-    return checked;
-}
-
-auto cachedCheck(
-    const ast::Program& program,
-    const semantic::ImportedInterfaces* interfaces,
-    const std::string& key) -> std::unique_ptr<CheckedProgram> {
-    const auto order = nodeOrder(program);
-    std::optional<std::filesystem::path> path;
-    if (const auto dir = cache::directory("walker-modules")) {
-        path = *dir /
-               (sha256Hex("kex-walker-module-v1\n" + cache::toolchainFingerprint() + "\n" + key) +
-                ".bin");
-    }
-    if (path) {
-        if (const auto bytes = readFileBytes(*path)) {
-            if (auto loaded = load(program, order, *bytes)) {
-                auto checked = std::make_unique<CheckedProgram>();
-                checked->program = std::move(loaded);
-                return checked;
-            }
-        }
-    }
-    auto checked = checkSilently(program, interfaces);
-    if (path) {
-        const auto bytes = save(*checked->program, program, order);
-        cache::atomicWrite(
-            *path, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-    }
     return checked;
 }
 

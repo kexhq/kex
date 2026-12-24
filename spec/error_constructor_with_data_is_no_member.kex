@@ -1,0 +1,13 @@
+# A constructor that carries data makes no value of the type it is spelled
+# like a value of its own type (kexhq/kex#1532).
+type Digit = Integer(Integer) | Other
+type Text = String(String) | Blank
+
+let shown(digit: Digit) -> String = "digit"
+let read(text: Text) -> String = "text"
+
+main do
+  let digit: Digit = 5
+  IO.printLine(shown(3))
+  IO.printLine(read("a"))
+end

@@ -759,29 +759,18 @@ auto Evaluator::ensureModuleLoaded(
         }
 
         // Checked as its own unit against the prelude's interfaces, so a module
-        // loaded at run time is evaluated on the checker's answers too: once per
-        // process, and read back from the cache by every later process that loads
-        // the same module (its source, and the files its expansion read).
+        // loaded at run time is evaluated on the checker's answers too, once per
+        // process.
         if (m_interfaces) {
-            const auto checkOf = [&](const std::set<std::string>& expansionReads) {
-                std::string key = *path + "\n" + kex::sha256Hex(readFile(*path));
-                for (const auto& root : m_moduleRoots) {
-                    key += "\n" + root;
-                }
-                for (const auto& read : expansionReads) {
-                    key += "\n" + read + "=" + compiled::fileStamp(read);
-                }
-                return hir::cachedCheck(*program, m_interfaces, key);
-            };
             std::shared_ptr<hir::CheckedProgram> checked;
             if (const auto cached = expandedModules.find(cacheKey);
                 cached != expandedModules.end() && cached->second.program == program) {
                 if (!cached->second.checked) {
-                    cached->second.checked = checkOf(cached->second.dependencies);
+                    cached->second.checked = hir::checkSilently(*program, m_interfaces);
                 }
                 checked = cached->second.checked;
             } else {
-                checked = checkOf({});
+                checked = hir::checkSilently(*program, m_interfaces);
             }
             m_programs.push(&*checked->program);
             m_checkedPrograms.push_back(std::move(checked));
@@ -3178,19 +3167,10 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     return OverloadScope{*this, selected ? selected->clause : nullptr, made};
 }
 
-auto Evaluator::importedConstructor(const ast::Expr& written, const std::string& name) const
+auto Evaluator::importedBinding(const ast::Expr& written, const std::string& name) const
     -> ValuePtr {
-    // Collapse carries a name it cannot tell from a binding of the running
-    // program through as it is written.
-    auto bound = m_env->get(name);
-    if (bound && std::holds_alternative<PlaceholderValue>(bound->data)) {
-        return bound;
-    }
-    const auto isConstructor = [](const ValuePtr& value) {
-        return value && std::holds_alternative<VariantValue>(value->data);
-    };
     for (auto scope = m_currentModule; !scope.empty(); scope = kex::mangle::scopeOf(scope)) {
-        if (auto found = m_env->get(kex::mangle::qualify(scope, name)); isConstructor(found)) {
+        if (auto found = m_env->get(kex::mangle::qualify(scope, name))) {
             return found;
         }
     }
@@ -3200,7 +3180,28 @@ auto Evaluator::importedConstructor(const ast::Expr& written, const std::string&
                               return scope.contains(name);
                           });
 
-    return imported && isConstructor(bound) ? bound : nullptr;
+    return imported ? m_env->get(name) : nullptr;
+}
+
+auto Evaluator::importedConstructor(const ast::Expr& written, const std::string& name) const
+    -> ValuePtr {
+    // Collapse carries a name it cannot tell from a binding of the running
+    // program through as it is written.
+    if (auto bound = m_env->get(name);
+        bound && std::holds_alternative<PlaceholderValue>(bound->data)) {
+        return bound;
+    }
+    auto found = importedBinding(written, name);
+
+    return found && std::holds_alternative<VariantValue>(found->data) ? found : nullptr;
+}
+
+auto Evaluator::importedRecord(const ast::Expr& written, const std::string& name) const
+    -> std::string {
+    const auto found = importedBinding(written, name);
+    const auto* token = found ? std::get_if<RecordValue>(&found->data) : nullptr;
+
+    return token && m_recordDefs.count(token->typeName) ? token->typeName : std::string{};
 }
 
 auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
@@ -5136,9 +5137,13 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     // which follows a type alias (kexhq/kex#891) or a distinct
                     // type to its record; the written name only resolves a
                     // record of that name.
-                    const auto checked = m_programs.recordOf(expr);
-                    typeName = m_recordDefs.count(checked) ? checked
-                                                           : resolveRecordTypeName(node.typeName);
+                    typeName = importedRecord(expr, node.typeName);
+                    if (typeName.empty()) {
+                        const auto checked = m_programs.recordOf(expr);
+                        typeName = m_recordDefs.count(checked)
+                                       ? checked
+                                       : resolveRecordTypeName(node.typeName);
+                    }
                     // A `Mock.*` stand-in is test-only like the mock functions are
                     // (issue #144): building one is where a program starts to
                     // lie about the world, so that is where the grant is checked.

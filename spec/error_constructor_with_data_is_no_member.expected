@@ -1,0 +1,25 @@
+spec/error_constructor_with_data_is_no_member.kex:10:22: [KEXET-0001]: Error, type mismatch: expected Digit, got Integer
+   |
+10 |   let digit: Digit = 5
+   |              -----   ^ this has type Integer
+   |              |
+   |              expected because of this annotation
+spec/error_constructor_with_data_is_no_member.kex:11:22: [KEXET-0491]: Error, `shown` expects argument 1 to be Digit, but got Integer
+
+shown : Digit -> String
+   |
+ 6 | let shown(digit: Digit) -> String = "digit"
+   |                  ----- expected because of this parameter
+  ...
+11 |   IO.printLine(shown(3))
+   |                      ^ this has type Integer
+spec/error_constructor_with_data_is_no_member.kex:12:21: [KEXET-0491]: Error, `read` expects argument 1 to be Text, but got String
+
+read : Text -> String
+   |
+ 7 | let read(text: Text) -> String = "text"
+   |                ---- expected because of this parameter
+  ...
+12 |   IO.printLine(read("a"))
+   |                     ^^^ this has type String
+Aborted: 3 type errors. Fix them before running, or skip the check with --no-check.
