@@ -394,6 +394,7 @@ struct Lowering {
     // marked with that place when it leads into library code
     // (Call::faultSite).
     auto locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> ExprPtr;
+    auto locateCapture(ExprPtr lowered, const SourceLocation* at) -> ExprPtr;
 
     // `overloadKey` spells the parameter types of the overload the checker
     // selected (`String`), so a stand-in's same-arity overloads each have a

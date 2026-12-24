@@ -1,0 +1,32 @@
+# kex: run-beam — calls Erlang through BEAM.*
+# kex: skip-wasm
+# BEAM only: a chain of function values that call one another last leaves no
+# frame behind, however long it gets.
+let after(by: Integer, rest: Integer -> Integer -> Integer) -> (Integer -> Integer -> Integer) do
+  match by do
+    1 => { |n, sum| rest(n, sum + 1) }
+    _ => { |n, sum| rest(n, sum + by) }
+  end
+end
+
+foul stackWords -> Integer do
+  let (_, words): (Atom, Integer) = BEAM.erlang.process_info(BEAM.erlang.self(), :stack_size)
+  words
+end
+
+# How deep the stack is once `n` steps have run.
+foul depth(n: Integer, sum: Integer) -> Integer do
+  if n == 0
+    stackWords
+  else
+    let step: Integer -> Integer -> Integer = BEAM.erlang.get(:step)
+    step(n, sum)
+  end
+end
+
+main do
+  BEAM.erlang.put(:step, after(1) { |n, sum| depth(n - 1, sum) })
+  let short = depth(10, 0)
+  let long = depth(10000, 0)
+  IO.printLine(long == short)
+end

@@ -5129,7 +5129,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                 }
                                 return eval(*decided);
                             }};
-                        return function;
+                        return locatedCapture(std::move(function), expr);
                     }
                 }
                 // `~startsWith?(s)` / `~s.startsWith?`: a function of a
@@ -5197,7 +5197,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                             return run(env);
                         }};
-                    return function;
+                    return locatedCapture(std::move(function), expr);
                 }
                 struct Slot {
                     bool isOpen;
@@ -5393,7 +5393,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         return makeCurriedCall(
                             fnName, arity, isOp, isUnaryOp, opToken, std::move(finalArgs));
                     }};
-                return lambda;
+                return locatedCapture(std::move(lambda), expr);
             } else if constexpr (std::is_same_v<T, ast::LoopExpr>) {
                 // `loop\n...end` runs forever — the only ways out are `break`
                 // (BreakException), `return` (ReturnException, which unwinds to
@@ -8082,7 +8082,7 @@ auto Evaluator::writtenCall(const ast::Expr& expr) const -> bool {
             if constexpr (std::is_same_v<T, ast::FunctionCall>) {
                 return !testBuiltinCalled(node).has_value();
             } else {
-                return std::is_same_v<T, ast::MethodCall> ||
+                return std::is_same_v<T, ast::MethodCall> || std::is_same_v<T, ast::CurryExpr> ||
                        std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
                        std::is_same_v<T, ast::UnaryOp>;
             }
@@ -8126,6 +8126,24 @@ auto Evaluator::locatedFault(const ProgramError& fault, const ast::Expr& expr) c
         message.remove_prefix(unplaced.size());
     }
     return RuntimeError(std::string(message), expr.location);
+}
+
+// A capture (`~Math.sqrt`) is the call it stands for, written where the capture
+// is: a fault of that call names the capture's place, on BEAM too
+// (Lowering::locateCapture).
+auto Evaluator::locatedCapture(ValuePtr capture, const ast::Expr& expr) -> ValuePtr {
+    auto& native = std::get<FunctionValue>(capture->data).native;
+    native = [this, call = std::move(native), &expr](std::vector<ValuePtr> args) -> ValuePtr {
+        try {
+            return call(std::move(args));
+        } catch (const ProgramError& fault) {
+            if (auto located = locatedFault(fault, expr)) {
+                throw *located;
+            }
+            throw;
+        }
+    };
+    return capture;
 }
 
 auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {
