@@ -1,0 +1,23 @@
+# A clause that follows an `@` clause with as many parameters continues it,
+# its first pattern the receiver, though written without the `@`. BEAM read
+# `pick(Full(x), _default: A)` as a method of an implicit `this` taking two
+# arguments, so the next clause's call met a String where a block was due.
+type Slot<A> = Full(A) | Empty
+
+make Slot<A> do
+  pick :> Block<A> -> A
+  let pick(@Full(x), _compute: Block<A>) = x
+  let pick(@Empty, compute: Block<A>) = compute()
+
+  pick :> A -> A
+  let pick(Full(x), _default: A) = x
+  let pick(@Empty, default: A) = default
+end
+
+main do
+  let full: Slot<String> = Full("kept")
+  let empty: Slot<String> = Empty
+  IO.printLine(full.pick("default"))
+  IO.printLine(empty.pick("default"))
+  IO.printLine(empty.pick { "computed" })
+end
