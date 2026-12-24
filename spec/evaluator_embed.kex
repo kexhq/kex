@@ -1,0 +1,26 @@
+# `Kex.embed` reads a file, so the Evaluator's sandbox refuses it as it does
+# `File.read`, wherever the source writes it, and `:File` allows both
+# (kexhq/kex#1386).
+using Evaluator
+
+let tried(source: String, options: EvaluatorOptions) -> String do
+  match Evaluator.run(source, options) do
+    Ok(_)      => "read a file"
+    Error(why) => why
+  end
+end
+
+main do
+  let sources = [
+    "main do Kex.embed(\"/etc/hosts\") end",
+    "compiled do\n  let HOSTS = Kex.embed(\"/etc/hosts\")\nend\nmain do HOSTS end",
+    "let read(name: String) -> String = Kex.embed(\"/etc/$" + "{name}\")\nmain do read(\"hosts\") end",
+    "main do FS.File.read(\"/etc/hosts\") end"
+  ]
+  sources.each { |source| IO.printLine(tried(source, EvaluatorOptions { allow: [] })) }
+  [0, 3].each { |i| IO.printLine(tried(sources[i].or(""), EvaluatorOptions { allow: [:File] })) }
+  match Evaluator.runExpression("Kex.embed(\"/etc/hosts\")") do
+    Ok(_)      => IO.printLine("read a file")
+    Error(why) => IO.printLine(why)
+  end
+end

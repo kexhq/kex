@@ -90,17 +90,99 @@ auto reverseOnto(const Call& call, CallRewriteContext&) -> ExprPtr {
     return front;
 }
 
+auto bif(const std::string& name, ExprPtr left, ExprPtr right) -> ExprPtr {
+    Call call;
+    call.module = names::kErlangBifModule;
+    call.name = name;
+    call.arity = 2;
+    call.args.push_back(std::move(left));
+    call.args.push_back(std::move(right));
+    return exprOf(std::move(call));
+}
+
+auto intLit(const mpz_class& value) -> ExprPtr {
+    return lit(LitKind::Int, value.get_str());
+}
+
+// 2^position: the number with that bit set.
+auto maskOf(unsigned long position) -> mpz_class {
+    return mpz_class(1) << position;
+}
+
+// `Bits.shiftLeft` and `Bits.shiftRight` at a literal distance: Erlang's own
+// shift. The runtime's function only adds the check that the distance is not
+// negative, and keeps it for any other distance (kexhq/kex#1440).
+auto shiftBy(const Call& call, const std::string& shift) -> ExprPtr {
+    return literalBitPosition(call.args[1])
+               ? bif(shift, cloneExpr(*call.args[0]), cloneExpr(*call.args[1]))
+               : nullptr;
+}
+auto shiftLeft(const Call& call, CallRewriteContext&) -> ExprPtr {
+    return shiftBy(call, names::kErlangShiftLeft);
+}
+auto shiftRight(const Call& call, CallRewriteContext&) -> ExprPtr {
+    return shiftBy(call, names::kErlangShiftRight);
+}
+
+// `Bits.set`, `clear` and `toggle` at a literal index: one operation with the
+// bit's mask.
+auto setBit(const Call& call, CallRewriteContext&) -> ExprPtr {
+    const auto position = literalBitPosition(call.args[1]);
+    return position ? bif(names::kErlangBitOr, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
+                    : nullptr;
+}
+auto clearBit(const Call& call, CallRewriteContext&) -> ExprPtr {
+    const auto position = literalBitPosition(call.args[1]);
+    return position
+               ? bif(names::kErlangBitAnd, cloneExpr(*call.args[0]), intLit(-maskOf(*position) - 1))
+               : nullptr;
+}
+auto toggleBit(const Call& call, CallRewriteContext&) -> ExprPtr {
+    const auto position = literalBitPosition(call.args[1]);
+    return position ? bif(names::kErlangBitXor, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
+                    : nullptr;
+}
+
+// `Bits.test?` at a literal index: whether the number has the bit's mask.
+auto testBit(const Call& call, CallRewriteContext& context) -> ExprPtr {
+    const auto position = literalBitPosition(call.args[1]);
+    if (!position) {
+        return nullptr;
+    }
+    const auto bit = context.fresh("_Bit");
+    return exprOf(
+        Let{bit, bif(names::kErlangBitAnd, cloneExpr(*call.args[0]), intLit(maskOf(*position))),
+            intrinsic(Op::Neq, var(bit), intLit(0))});
+}
+
 using Key = std::tuple<std::string, std::string, std::size_t>;
 
 auto registry() -> const std::map<Key, CallRewrite>& {
     static const std::map<Key, CallRewrite> rewrites = {
         {{"kex_intrinsic_integer", "modulo", 2}, flooredModulo},
         {{"lists", "append", 2}, reverseOnto},
+        {{"kex_intrinsic_bits", "shiftLeft", 2}, shiftLeft},
+        {{"kex_intrinsic_bits", "shiftRight", 2}, shiftRight},
+        {{"kex_intrinsic_bits", "set", 2}, setBit},
+        {{"kex_intrinsic_bits", "clear", 2}, clearBit},
+        {{"kex_intrinsic_bits", "toggle", 2}, toggleBit},
+        {{"kex_intrinsic_bits", "test?", 2}, testBit},
     };
     return rewrites;
 }
 
 } // namespace
+
+auto literalBitPosition(const ExprPtr& e) -> std::optional<unsigned long> {
+    constexpr unsigned long kLargest = 1024;
+    const auto* l = e ? std::get_if<Lit>(&e->node) : nullptr;
+    mpz_class value;
+    if (!l || l->kind != LitKind::Int || l->text.empty() || value.set_str(l->text, 10) != 0 ||
+        value < 0 || value > kLargest) {
+        return std::nullopt;
+    }
+    return value.get_ui();
+}
 
 auto findCallRewrite(const std::string& module, const std::string& name, std::size_t arity)
     -> CallRewrite {

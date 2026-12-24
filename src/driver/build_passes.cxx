@@ -183,6 +183,7 @@ auto BelowAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
             }
         }
         below.registry.registerUnit(described.unit);
+        below.inlinable.push_back(described.inlinable);
         below.digests.push_back(described.digest);
     }
     // The build's own units as one package, every module of them a provider:
@@ -638,11 +639,13 @@ auto UnitCachePass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Pres
         std::set<std::string>(unit.files().begin(), unit.files().end()),
         {},
         std::move(cached->interface),
+        std::make_shared<const cache::InlinableTables>(std::move(cached->inlinable)),
         {}};
     for (const auto& module : described.unit.modules) {
         described.names.push_back(module.chunk.metadata.sourceModule);
     }
-    described.digest = cache::SeparateUnitCache::interfaceDigest(described.unit);
+    described.digest =
+        cache::SeparateUnitCache::interfaceDigest(described.unit, *described.inlinable);
     unit.program().described.push_back(described);
     unit.described = std::move(described);
     unit.checked = unit.lowered = unit.answered = true;
@@ -952,6 +955,44 @@ auto ReceiverForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::Preser
     return changedModulesOnly();
 }
 
+auto LinkInlinablePass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses {
+    ir::setUnitModules(unit.modules);
+    // Only of the units this one reaches: a change in any other does not
+    // build it again.
+    ir::setProgramFunctions(
+        [below = analyses.result<BelowAnalysis>(unit).inlinable](
+            const std::string& module) -> std::optional<ir::FunctionTable> {
+            const std::vector<uint8_t>* only = nullptr;
+            for (const auto& tables : below) {
+                const auto found = tables->find(module);
+                if (found == tables->end()) {
+                    continue;
+                }
+                // Split across units: which part defines a name is not told here.
+                if (only) {
+                    return std::nullopt;
+                }
+                only = &found->second;
+            }
+            return only ? std::optional(ir::FunctionTable(*only)) : std::nullopt;
+        });
+    return preservesAll();
+}
+
+auto RecordInlinablePass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnalyses {
+    ir::clearUnitModules();
+    // Nothing is above the entry.
+    if (unit.isEntry()) {
+        return preservesAll();
+    }
+    for (const auto& module : unit.modules) {
+        if (const auto functions = ir::infallibleFunctions(module); !functions.empty()) {
+            unit.inlinable[module.name] = ir::encodeFunctionTable(functions);
+        }
+    }
+    return preservesAll();
+}
+
 auto EmitCorePass::run(Unit& unit, UnitAnalysisManager&) -> pass::PreservedAnalyses {
     if (!unit.lowered) {
         return preservesAll();
@@ -1071,8 +1112,9 @@ auto DescribePass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Prese
                 std::set<std::string>(unit.files().begin(), unit.files().end()),
                 moduleNames,
                 std::move(described),
+                std::make_shared<const cache::InlinableTables>(std::move(unit.inlinable)),
                 {}};
-            own.digest = cache::SeparateUnitCache::interfaceDigest(own.unit);
+            own.digest = cache::SeparateUnitCache::interfaceDigest(own.unit, *own.inlinable);
             unit.program().described.push_back(own);
             unit.described = std::move(own);
         }
@@ -1114,6 +1156,7 @@ auto StoreUnitPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Pres
     }
     cache::CachedSeparateUnit cached;
     cached.interface = unit.described->unit;
+    cached.inlinable = *unit.described->inlinable;
     cached.modules = unit.emitted;
     cached.attachChunks = unit.attachChunks;
     unit.program().unitCache->store(*key, cached);
@@ -1213,6 +1256,8 @@ auto unitPassRegistry() -> const pass::PassRegistry<Unit>& {
         passes.registerPass<RegistryForwardsPass>();
         passes.registerPass<CompanionForwardsPass>();
         passes.registerPass<ReceiverForwardsPass>();
+        passes.registerPass<LinkInlinablePass>();
+        passes.registerPass<RecordInlinablePass>();
         passes.registerPass<EmitCorePass>();
         passes.registerPass<DescribePass>();
         passes.registerPass<StoreUnitPass>();
@@ -1240,14 +1285,20 @@ auto programPassRegistry() -> const pass::PassRegistry<Program>& {
 }
 
 auto defaultProgramPipeline() -> std::string {
-    const auto modules =
-        pass::pipelineText(pass::IRUnitLevel<ir::Module>::kName, ir::kDefaultModulePipeline);
+    // The user's module pipeline (`--passes=module(...)`) is run as it is
+    // written, with nothing inlined between modules.
+    const auto& pipelines = pass::passOptions().pipelines;
+    const auto written = pipelines.find(pass::IRUnitLevel<ir::Module>::kName);
+    const auto modules = written != pipelines.end()
+                             ? "module(" + written->second + ")"
+                             : "link-inlinable,module(" + std::string(ir::kSimplifyPipeline) +
+                                   "),record-inlinable,module(" + std::string(ir::kEmitPipeline) +
+                                   ")";
     return "spec-base,load-dependencies,run-cache,"
            "unit(unit-cache,assemble,check,lower,registry-forwards,companion-forwards,receiver-"
-           "forwards,"
-           "module(" +
+           "forwards," +
            modules +
-           "),emit-core,describe,store-unit,return-items),"
+           ",emit-core,describe,store-unit,return-items),"
            "merge-dependencies";
 }
 
@@ -1288,6 +1339,14 @@ auto runBuild(
     unitAnalyses.registerAnalysis<LinkAnalysis>();
     unitAnalyses.registerAnalysis<UnitCacheKeyAnalysis>();
     unitAnalyses.registerAnalysis<HirAnalysis>();
+    // What a later compile in this process (the REPL's lines) may inline is not
+    // this program's.
+    struct Unlink {
+        ~Unlink() {
+            ir::clearUnitModules();
+            ir::setProgramFunctions({});
+        }
+    } unlink;
     try {
         pipeline.run(program, programAnalyses);
     } catch (const std::exception& error) {

@@ -743,7 +743,8 @@ auto prepareForWalker(
     kex::ast::Program& program,
     const std::vector<std::string>& roots,
     const kex::semantic::ImportedInterfaces* interfaces,
-    const std::string& sourcePath) -> std::unique_ptr<hir::CheckedProgram> {
+    const std::string& sourcePath,
+    bool mayEmbed) -> std::unique_ptr<hir::CheckedProgram> {
     // A harness or an embedder catches a module that cannot be loaded.
     struct Throwing {
         bool previous = g_dependencyFailureThrows;
@@ -759,6 +760,7 @@ auto prepareForWalker(
     std::vector<kex::semantic::Diagnostic> diagnostics;
     kex::compiled::ExpandOptions options;
     options.sourcePath = sourcePath;
+    options.mayEmbed = mayEmbed;
     options.moduleRoots = roots;
     options.interfaces = interfaces;
     setScanCache(options);

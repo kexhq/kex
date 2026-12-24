@@ -1261,6 +1261,7 @@ struct EmbedFolder {
     // would make the same program embed a different file depending on where
     // it happened to be invoked from.
     std::filesystem::path sourceDir;
+    bool mayEmbed;
     std::vector<semantic::Diagnostic>& diagnostics;
     bool ok = true;
 
@@ -1283,6 +1284,9 @@ struct EmbedFolder {
         if (!call || call->method != names::kEmbedFunction || !call->receiver ||
             !isKexReceiver(*call->receiver)) {
             return false;
+        }
+        if (!mayEmbed) {
+            return fail(slot->location, diag::Code::EmbedInSandbox);
         }
         if (call->args.size() != 1 || !call->namedArgs.empty() || call->block) {
             return fail(slot->location, diag::Code::EmbedArity);
@@ -1313,9 +1317,10 @@ struct EmbedFolder {
 // folding is unconditional, unlike everything below it in this file.
 auto foldEmbeds(
     ast::Program& program,
-    const std::string& sourcePath,
+    const ExpandOptions& options,
     std::vector<semantic::Diagnostic>& diagnostics) -> bool {
-    EmbedFolder folder{std::filesystem::path(sourcePath).parent_path(), diagnostics};
+    EmbedFolder folder{
+        std::filesystem::path(options.sourcePath).parent_path(), options.mayEmbed, diagnostics};
     Constants none;
     Substituter walk{none, diagnostics, {}, {}, {}};
     walk.onSlot = [&](ast::ExprPtr& slot) { return folder.claim(slot); };
@@ -4714,11 +4719,13 @@ auto expand(
     // literal before the template call's own argument-shape check runs.
     // A function whose embed path names its own parameter becomes one clause
     // per matching file first, so each clause has a literal path to fold.
-    if (!expandEmbedDispatch(program, options.sourcePath, diagnostics)) {
+    // Looking for those files reads the disk too: where embedding is refused,
+    // the fold below reports the call.
+    if (options.mayEmbed && !expandEmbedDispatch(program, options.sourcePath, diagnostics)) {
         return false;
     }
     int templateCounter = 0;
-    if (!foldEmbeds(program, options.sourcePath, diagnostics)) {
+    if (!foldEmbeds(program, options, diagnostics)) {
         return false;
     }
     if (!foldTemplates(program, diagnostics, options, templateCounter)) {
@@ -5128,7 +5135,7 @@ auto expand(
     // template is only a declaration until the loop runs. Now that the
     // bindings are literals, fold those embeds and templates too.
     if (ok && !generated.empty()) {
-        ok = foldEmbeds(program, options.sourcePath, diagnostics) &&
+        ok = foldEmbeds(program, options, diagnostics) &&
              foldTemplates(program, diagnostics, options, templateCounter);
     }
 

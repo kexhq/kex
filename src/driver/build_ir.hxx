@@ -13,7 +13,9 @@
 //
 //   spec-base,load-dependencies,run-cache,
 //   unit(unit-cache,assemble,check,lower,load-order,companion-forwards,
-//        receiver-forwards,module(clause-tests,simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),emit-core,
+//        receiver-forwards,link-inlinable,module(clause-tests,simplify),record-inlinable,
+//        module(specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
+//        emit-core,
 //        describe,store-unit,return-items),
 //   merge-dependencies
 //
@@ -51,7 +53,9 @@ struct DescribedUnit {
     std::set<std::string> files;
     std::vector<std::string> names;
     beam::LoadedUnit unit;
-    // SeparateUnitCache::interfaceDigest of `unit`.
+    // Its functions they may inline (ir::infallibleFunctions).
+    std::shared_ptr<const cache::InlinableTables> inlinable;
+    // SeparateUnitCache::interfaceDigest of the two.
     std::string digest;
 };
 
@@ -91,6 +95,8 @@ public:
     std::vector<ir::Module> modules;
     std::string fileModule;
     bool lowered = false;
+    // What `record-inlinable` found in them, for the units above.
+    cache::InlinableTables inlinable;
     std::vector<ir::EmitResult> emitted;
     // What `describe` (or the cache) said of it, and each emitted module's
     // KexI chunk, in `emitted`'s order.
@@ -266,6 +272,9 @@ struct BelowAnalysis : pass::AnalysisInfoMixin<BelowAnalysis> {
     using Dependencies = std::tuple<ReachAnalysis>;
     struct Result {
         beam::KexiRegistry registry;
+        // Their functions this unit may inline: they are in the digests, so
+        // in the key this unit is cached under.
+        std::vector<std::shared_ptr<const cache::InlinableTables>> inlinable;
         std::vector<std::string> digests;
     };
     auto run(Unit& unit, UnitAnalysisManager& analyses) -> Result;
@@ -384,6 +393,20 @@ struct ReceiverForwardsPass : pass::PassInfoMixin<ReceiverForwardsPass> {
     static constexpr std::string_view kName = "receiver-forwards";
     static constexpr std::string_view kDescription =
         "give a receiver function its advertised plain entry point";
+    auto run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
+struct LinkInlinablePass : pass::PassInfoMixin<LinkInlinablePass> {
+    static constexpr std::string_view kName = "link-inlinable";
+    static constexpr std::string_view kDescription =
+        "let simplify inline small functions of the unit's modules and the units below";
+    auto run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
+struct RecordInlinablePass : pass::PassInfoMixin<RecordInlinablePass> {
+    static constexpr std::string_view kName = "record-inlinable";
+    static constexpr std::string_view kDescription =
+        "record the simplified functions the units above may inline";
     auto run(Unit& unit, UnitAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 

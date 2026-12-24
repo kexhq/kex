@@ -213,7 +213,7 @@ auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFu
         if (m_compileTime) {
             throw CompileTimeEffect(sourceName(name));
         }
-        if (m_sandbox && !sandboxAllows(category)) {
+        if (m_sandbox && !m_sandbox->allows(category)) {
             throw SandboxViolation(
                 "Evaluator sandbox: " + sourceName(name) + " is not allowed (add :" + category +
                 " to EvaluatorOptions.allow)");
@@ -228,7 +228,7 @@ auto Evaluator::setSandbox(SandboxLimits limits) -> void {
     m_sandboxDepth = 0;
 }
 
-auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
+auto SandboxLimits::allows(const std::string& category) const -> bool {
     const auto lower = [](std::string_view text) {
         std::string result(text);
         for (auto& c : result) {
@@ -237,7 +237,7 @@ auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
         return result;
     };
     const auto wanted = lower(category);
-    for (const auto& allowed : m_sandbox->allow) {
+    for (const auto& allowed : allow) {
         const auto name = lower(allowed);
         // `Net` covers `NetHTTP`: a prefix ending where the next word starts.
         if (wanted == name ||
@@ -7710,7 +7710,11 @@ auto Evaluator::bindPattern(
             // not just bare variable names.
             for (size_t i = 0; i < tuplePat->elements.size() && i < tupleVal->elements.size();
                  i++) {
-                matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable);
+                // `let (8, a) = (9, 1)` went on with `a` bound, where the
+                // BEAM reports the mismatch.
+                if (!matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable)) {
+                    throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                }
             }
         }
     } else if (auto* recPat = std::get_if<ast::RecordPattern>(&pattern.kind)) {
@@ -7726,7 +7730,9 @@ auto Evaluator::bindPattern(
             for (const auto& field : recPat->fields) {
                 if (auto it = recVal->fields.find(field.name); it != recVal->fields.end()) {
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, it->second, isMutable);
+                        if (!matchPattern(**field.pattern, it->second, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, it->second, isMutable);
                     }
@@ -7762,7 +7768,9 @@ auto Evaluator::bindPattern(
                         throw RuntimeError("pattern mismatch", loc);
                     }
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, found, isMutable);
+                        if (!matchPattern(**field.pattern, found, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + found->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, found, isMutable);
                     }

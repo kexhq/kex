@@ -139,11 +139,12 @@ auto mergeDependencies(
 // A program the walker runs, checked first, as `kex -R` runs one: the project
 // modules it uses merged in, expanded, and checked silently against
 // `interfaces`. For a harness or an embedder; a dependency that cannot be
-// loaded throws.
+// loaded throws. `mayEmbed`: whether its `Kex.embed` may read files.
 auto prepareForWalker(
     ast::Program& program,
     const std::vector<std::string>& roots,
     const semantic::ImportedInterfaces* interfaces,
-    const std::string& sourcePath = {}) -> std::unique_ptr<hir::CheckedProgram>;
+    const std::string& sourcePath = {},
+    bool mayEmbed = true) -> std::unique_ptr<hir::CheckedProgram>;
 
 } // namespace kex::driver

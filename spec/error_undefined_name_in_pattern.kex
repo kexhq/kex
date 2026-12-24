@@ -1,0 +1,26 @@
+# kex: check-only
+# A name in a pattern that is no constructor, type or constant could never
+# match, and nothing said so.
+let LIMIT = 8
+
+record Point do
+  x : Integer
+end
+
+let misspelled(n: Integer) -> String do
+  match n do
+    LIMTI => "limit"
+    _ => "other"
+  end
+end
+
+let nested(value: (Integer, Point)) -> String do
+  match value do
+    (_, Point { x: LIMTI }) => "limit"
+    (NOPE, _) => "nope"
+    _ => "other"
+  end
+end
+
+let parameter(LIMTI) = "limit"
+let parameter(n: String) = n
