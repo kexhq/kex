@@ -5707,6 +5707,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                 }
                 const bool scoped = !node.body.empty();
+                // A block's value is its last expression's.
+                auto result = Value::unit();
                 if (scoped) {
                     pushEnv();
                 }
@@ -5737,7 +5739,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     for (const auto& e : node.body) {
                         if (e) {
-                            eval(*e);
+                            result = eval(*e);
                         }
                     }
                 } catch (...) {
@@ -5749,7 +5751,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (scoped) {
                     popEnv();
                 }
-                return Value::unit();
+                return result;
             } else {
                 return Value::none();
             }
