@@ -104,6 +104,7 @@ auto TypeChecker::check(
     m_parameterTypes.clear();
     m_boundPatternTypes.clear();
     m_recordKeys.clear();
+    m_optionalFields.clear();
     m_typeReferences.clear();
     m_stringPatterns.clear();
     m_formOnlyTypePatterns.clear();
@@ -14373,6 +14374,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_ownerCaptureCalls, nodes);
     forget(m_liftedOperators, nodes);
     forget(m_calledModules, nodes);
+    forget(m_optionalFields, nodes);
     forget(m_selectedCallSignatures, nodes);
     forget(m_captureSignatures, nodes);
     forget(m_capturesIntoFoul, nodes);

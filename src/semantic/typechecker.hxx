@@ -81,6 +81,16 @@ public:
     auto patternBindings() const -> const std::vector<PatternBinding>& {
         return m_patternBindings;
     }
+    // A field read on an optional whose value has it (`menu.first.name`), which
+    // is refused: the record and the field's type, for tooling to show what the
+    // refusal is about.
+    struct OptionalField {
+        std::string record;
+        TypePtr type;
+    };
+    auto optionalFields() const -> const std::unordered_map<const ast::Expr*, OptionalField>& {
+        return m_optionalFields;
+    }
     // Each key of a record construction, `x` in `Point { x: 1 }`: the record
     // the checker resolved the construction to and the field it names.
     struct RecordKey {
@@ -316,6 +326,12 @@ public:
     // Canonical source-facing rendering. Internal inference variable IDs are
     // deliberately normalized to A, B, C, ... for diagnostics and tooling.
     auto displaySignature(const std::string& name, const Signature& sig) const -> std::string;
+    // The types of that rendering one by one, under the same letters.
+    struct DisplayedTypes {
+        std::vector<std::string> params;
+        std::string result;
+    };
+    auto displayTypes(const Signature& sig) const -> DisplayedTypes;
     // A function NAMED, not called (`f`, `Geo.area`, `List.first`): every
     // clause the name has, found in the tables `Type.of(f)` reads — the
     // program's own signatures, then the imported functions — and, for
@@ -1893,6 +1909,7 @@ private:
     std::unordered_map<std::string, size_t> m_constructorArity;
     std::vector<PatternBinding> m_patternBindings;
     std::vector<RecordKey> m_recordKeys;
+    std::unordered_map<const ast::Expr*, OptionalField> m_optionalFields;
     std::vector<TypeReference> m_typeReferences;
     std::unordered_set<const ast::Pattern*> m_stringPatterns;
     // Type patterns whose run-time test is the form alone (unionMembersTaken).

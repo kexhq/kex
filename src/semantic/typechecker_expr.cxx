@@ -7356,8 +7356,7 @@ auto TypeChecker::sameMethod(const Signature& left, const Signature& right) cons
     return traitOf(left) == traitOf(right);
 }
 
-auto TypeChecker::displaySignature(const std::string& name, const Signature& sig) const
-    -> std::string {
+auto TypeChecker::displayTypes(const Signature& sig) const -> DisplayedTypes {
     // Collect TypeVar IDs in order of first appearance, then remap to
     // sequential negative IDs so they display as A, B, C, ... regardless
     // of the internal counter state when the signature was built.
@@ -7409,9 +7408,21 @@ auto TypeChecker::displaySignature(const std::string& name, const Signature& sig
         }
         return typeToString(remap(t));
     };
-    std::string result = sourceName(name) + " : ";
+    DisplayedTypes shown;
     for (const auto& param : sig.params) {
-        auto text = displayType(param);
+        shown.params.push_back(displayType(param));
+    }
+    shown.result = displayType(sig.result);
+    return shown;
+}
+
+auto TypeChecker::displaySignature(const std::string& name, const Signature& sig) const
+    -> std::string {
+    const auto shown = displayTypes(sig);
+    std::string result = sourceName(name) + " : ";
+    for (size_t i = 0; i < sig.params.size(); ++i) {
+        const auto& param = sig.params[i];
+        auto text = shown.params[i];
         // A function-typed parameter needs parentheses of its own, or its
         // arrow merges into the signature's: `filter : [A] -> (A -> Bool) -> [A]`
         // rather than `[A] -> A -> Bool -> [A]`, which reads as three
@@ -7427,7 +7438,7 @@ auto TypeChecker::displaySignature(const std::string& name, const Signature& sig
     // parameter: `mk : String -> (String -> String)`, not
     // `mk : String -> String -> String`, which reads as a flat 2-parameter
     // function rather than a 1-parameter function returning one (#350).
-    auto resultText = displayType(sig.result);
+    auto resultText = shown.result;
     if (sig.result && std::holds_alternative<FuncType>(sig.result->kind)) {
         resultText = "(" + resultText + ")";
     }
@@ -8783,45 +8794,42 @@ auto TypeChecker::checkCallCore(
             // Once said, the read is done: going on to the method lookup
             // only blamed an unrelated same-named function as well
             // (`name : Weekday -> String`, kexhq/kex#699).
-            bool reported = false;
             auto inner = resolve(optional->inner);
+            std::optional<OptionalField> read;
             if (auto* innerNamed = std::get_if<NamedType>(&inner->kind)) {
-                if (auto record = findRecordFields(*innerNamed);
-                    record != m_recordFields.end() && record->second.count(name)) {
-                    error(
-                        diag::Code::FieldOfOptional, loc,
-                        {{"field", name},
-                         {"inner", typeToString(inner)},
-                         {"receiver", typeToString(receiver)},
-                         {"example", ".map { |v| v." + name + " }"}});
-                    reported = true;
-                } else if (m_importedInterfaces) {
+                if (auto record = findRecordFields(*innerNamed); record != m_recordFields.end()) {
+                    if (const auto field = record->second.find(name);
+                        field != record->second.end()) {
+                        read = OptionalField{record->first, field->second};
+                    }
+                }
+                if (!read && m_importedInterfaces) {
                     auto record = m_importedInterfaces->recordFieldNames.find(innerNamed->name);
                     if (record != m_importedInterfaces->recordFieldNames.end() &&
                         record->second.count(name)) {
-                        error(
-                            diag::Code::FieldOfOptional, loc,
-                            {{"field", name},
-                             {"inner", typeToString(inner)},
-                             {"receiver", typeToString(receiver)},
-                             {"example", ".map { |v| v." + name + " }"}});
-                        reported = true;
+                        read = OptionalField{innerNamed->name, Type::unknown()};
                     }
                 }
             } else if (auto* innerRecord = std::get_if<RecordType>(&inner->kind)) {
-                if (std::any_of(
-                        innerRecord->fields.begin(), innerRecord->fields.end(),
-                        [&](const auto& field) { return field.first == name; })) {
-                    error(
-                        diag::Code::FieldOfOptional, loc,
-                        {{"field", name},
-                         {"inner", typeToString(inner)},
-                         {"receiver", typeToString(receiver)},
-                         {"example", ".map { |v| v." + name + " }"}});
-                    reported = true;
+                for (const auto& [fieldName, type] : innerRecord->fields) {
+                    if (fieldName == name) {
+                        read = OptionalField{typeToString(inner), type};
+                    }
                 }
             }
-            if (reported) {
+            if (read) {
+                // At the field's name: the call's own location is past its end.
+                error(
+                    diag::Code::FieldOfOptional,
+                    methodCall && methodCall->methodLocation.line > 0 ? methodCall->methodLocation
+                                                                      : loc,
+                    {{"field", name},
+                     {"inner", typeToString(inner)},
+                     {"receiver", typeToString(receiver)},
+                     {"example", ".map { |v| v." + name + " }"}});
+                if (callExpr) {
+                    m_optionalFields.insert_or_assign(callExpr, std::move(*read));
+                }
                 return Type::unknown();
             }
         }

@@ -5,6 +5,7 @@
 #include "../common/prelude_interfaces.hxx"
 #include "../common/prelude_loader.hxx"
 #include "../common/version.hxx"
+#include "../help/api_help.hxx"
 #include "../ast/walk.hxx"
 #include "../lexer/lexer.hxx"
 #include "../parser/parser.hxx"
@@ -67,6 +68,10 @@ struct Document {
         // A function call, recorded at its callee's name: `detail` is what the
         // call answers, not the callee's type.
         bool callResult = false;
+        // For a selected call: each named parameter's type and the result's, as
+        // `detail` shows them. The documentation writes the declaration's.
+        std::unordered_map<std::string, std::string> parameterTypes;
+        std::string resultType;
     };
 
     // Where a typed expression ENDS, and what to complete against there.
@@ -1644,7 +1649,10 @@ auto documentationBefore(const FileState& state, const SourceLocation& definitio
     return documentationBeforeSource(state.source, definition);
 }
 
-auto renderRdoc(std::string documentation) -> std::string {
+// `call`, when the documentation is that of the function a call selected, says
+// the types there: `Item?`, where the documentation has the declaration's `X?`.
+auto renderRdoc(std::string documentation, const Document::HoverEntry* call = nullptr)
+    -> std::string {
     auto inlineCode = [](std::string line) {
         size_t cursor = 0;
         while ((cursor = line.find('+', cursor)) != std::string::npos) {
@@ -1667,6 +1675,7 @@ auto renderRdoc(std::string documentation) -> std::string {
     std::string output;
     std::string line;
     bool example = false;
+    bool fenced = false;
     auto appendLine = [&](const std::string& value = std::string{}) {
         if (!output.empty()) {
             output += '\n';
@@ -1677,21 +1686,21 @@ auto renderRdoc(std::string documentation) -> std::string {
         if (!example) {
             return;
         }
-        appendLine("```");
+        if (fenced) {
+            appendLine("```");
+        }
         example = false;
+        fenced = false;
     };
     while (std::getline(input, line)) {
         if (line.rfind("@example", 0) == 0) {
             closeExample();
-            appendLine("**Example:**");
-            appendLine();
-            appendLine("```kex");
+            // What follows the tag on its line is the example's title.
+            const auto title = line.find_first_not_of(" \t", std::string("@example").size());
+            appendLine(
+                title == std::string::npos ? "**Example:**"
+                                           : "**Example:** " + inlineCode(line.substr(title)));
             example = true;
-            auto inlineExample = line.substr(std::string("@example").size());
-            const auto first = inlineExample.find_first_not_of(" \t");
-            if (first != std::string::npos) {
-                appendLine(inlineExample.substr(first));
-            }
             continue;
         }
         if (line.rfind("@param ", 0) == 0 || line.rfind("@return", 0) == 0) {
@@ -1704,21 +1713,19 @@ auto renderRdoc(std::string documentation) -> std::string {
                 name = rest.substr(0, separator);
                 rest = separator == std::string::npos ? std::string{} : rest.substr(separator + 1);
             }
-            const auto first = rest.find_first_not_of(" \t");
-            if (first != std::string::npos) {
-                rest.erase(0, first);
-            }
-            std::string type;
-            if (!rest.empty() && rest.front() == '[') {
-                if (const auto end = rest.find(']'); end != std::string::npos) {
-                    type = rest.substr(1, end - 1);
-                    rest.erase(0, end + 1);
-                    const auto description = rest.find_first_not_of(" \t");
-                    if (description != std::string::npos) {
-                        rest.erase(0, description);
-                    } else {
-                        rest.clear();
-                    }
+            std::string description;
+            auto type = help::tagType(rest, description);
+            rest = std::move(description);
+            if (call && !type.empty()) {
+                std::string called;
+                if (!parameter) {
+                    called = call->resultType;
+                } else if (const auto given = call->parameterTypes.find(name);
+                           given != call->parameterTypes.end()) {
+                    called = given->second;
+                }
+                if (!called.empty()) {
+                    type = std::move(called);
                 }
             }
             std::string rendered = parameter ? "**Parameter `" + name + "`:**" : "**Returns:**";
@@ -1733,9 +1740,16 @@ auto renderRdoc(std::string documentation) -> std::string {
         }
         if (example) {
             if (line.empty()) {
-                closeExample();
+                if (fenced) {
+                    closeExample();
+                }
                 appendLine();
             } else {
+                if (!fenced) {
+                    appendLine();
+                    appendLine("```kex");
+                    fenced = true;
+                }
                 if (line.rfind("  ", 0) == 0) {
                     line.erase(0, 2);
                 }
@@ -2952,6 +2966,21 @@ void recordNavigation(
         } else if (decided.kind == semantic::CallKind::OwnMethod) {
             document.ownMethodCalls.insert_or_assign(at, decided.owner);
         }
+    }
+    // A read refused because the receiver is optional: still that field.
+    for (const auto& [expression, field] : analyzer.checker().optionalFields()) {
+        const auto* call = expression ? std::get_if<ast::MethodCall>(&expression->kind) : nullptr;
+        if (!call || call->methodLocation.line == 0 || expression->location.file != document.path) {
+            continue;
+        }
+        const auto at = Document::receiverKey(
+            static_cast<unsigned int>(call->methodLocation.line),
+            static_cast<unsigned int>(call->methodLocation.column));
+        document.fieldReads.insert_or_assign(at, field.record);
+        const bool unknown =
+            !field.type || std::holds_alternative<semantic::UnknownType>(field.type->kind);
+        document.fieldReadTypes.insert_or_assign(
+            at, call->method + " : " + (unknown ? "Any" : semantic::typeToString(field.type)));
     }
     for (const auto& key : analyzer.checker().recordKeys()) {
         if (key.location.file != document.path) {
@@ -4204,6 +4233,33 @@ private:
                     documentationKey.starts_with(prelude)) {
                     documentationKey.erase(0, prelude.size());
                 }
+                // An imported signature names no parameters; what the call
+                // resolved to does.
+                auto parameterNames = signature.paramNames;
+                if (parameterNames.empty()) {
+                    if (const auto* methodCall = std::get_if<ast::MethodCall>(&expression->kind)) {
+                        if (auto resolved = analyzer.resolvedCalls().find(methodCall);
+                            resolved != analyzer.resolvedCalls().end()) {
+                            parameterNames = resolved->second.paramNames;
+                        }
+                    }
+                }
+                auto shown = analyzer.checker().displayTypes(signature);
+                // An unknown type says less than the documentation does.
+                const auto known = [](const semantic::TypePtr& type) {
+                    return type && !std::holds_alternative<semantic::UnknownType>(type->kind);
+                };
+                std::unordered_map<std::string, std::string> parameterTypes;
+                if (parameterNames.size() <= shown.params.size()) {
+                    // The receiver comes first and has no name here.
+                    const auto receivers = shown.params.size() - parameterNames.size();
+                    for (size_t i = 0; i < parameterNames.size(); ++i) {
+                        if (known(signature.params[receivers + i])) {
+                            parameterTypes.emplace(
+                                parameterNames[i], std::move(shown.params[receivers + i]));
+                        }
+                    }
+                }
                 document.selectedCallEntries.push_back({
                     .line = static_cast<unsigned int>(location->line),
                     .byteColumn = static_cast<unsigned int>(location->column),
@@ -4214,6 +4270,8 @@ private:
                     .declaredFile = std::string(signature.declaredAt.file),
                     .declaredLine = signature.declaredAt.line,
                     .completeDetail = true,
+                    .parameterTypes = std::move(parameterTypes),
+                    .resultType = known(signature.result) ? std::move(shown.result) : std::string{},
                 });
             }
             diagnostics.insert(
@@ -5840,7 +5898,9 @@ private:
                 "\n\n`" + word.text + "` calls `" + lookupName + "` and rebinds the receiver.";
         }
         if (!documentation.empty()) {
-            markdown += "\n\n" + renderRdoc(documentation);
+            markdown +=
+                "\n\n" +
+                renderRdoc(documentation, documentationDecided ? selectedCallHover : nullptr);
         }
         SourceLocation start{
             document.path, static_cast<int>(params.position.line + 1),
