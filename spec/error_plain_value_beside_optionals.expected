@@ -1,0 +1,36 @@
+spec/error_plain_value_beside_optionals.kex:16:33: [KEXET-0491]: Error, `Algebra.sequence` expects argument 1 to be [F<B>], but got [Integer | Integer?]
+
+Algebra.sequence : [F<A>] -> F<[A]>
+   |
+16 |   IO.printLine(Algebra.sequence([1, None, Just(3)]).inspected)
+   |                                 ^^^^^^^^^^^^^^^^^^ this has type [Integer | Integer?]
+spec/error_plain_value_beside_optionals.kex:17:33: [KEXET-0491]: Error, `Algebra.sequence` expects argument 1 to be [F<B>], but got [Integer? | Integer]
+
+Algebra.sequence : [F<A>] -> F<[A]>
+   |
+17 |   IO.printLine(Algebra.sequence([None, 1, Just(3)]).inspected)
+   |                                 ^^^^^^^^^^^^^^^^^^ this has type [Integer? | Integer]
+spec/error_plain_value_beside_optionals.kex:18:26: [KEXET-0491]: Error, `optionals` expects argument 1 to be [Integer?], but got [Integer | Integer?]
+
+optionals : [Integer?] -> Integer
+   |
+ 5 | let optionals(xs: [Integer?]) -> Integer = xs.count
+   |                   ---------- expected because of this parameter
+  ...
+18 |   IO.printLine(optionals([1, None, Just(3)]))
+   |                          ^^^^^^^^^^^^^^^^^^ this has type [Integer | Integer?]
+spec/error_plain_value_beside_optionals.kex:20:38: [KEXET-0491]: Error, `optionals` expects argument 1 to be [Integer?], but got [Integer | Integer?]
+
+optionals : [Integer?] -> Integer
+   |
+ 5 | let optionals(xs: [Integer?]) -> Integer = xs.count
+   |                   ---------- expected because of this parameter
+  ...
+20 |   IO.printLine(optionals(table.values))
+   |                          ^^^^^^^^^^^^ this has type [Integer | Integer?]
+spec/error_plain_value_beside_optionals.kex:21:27: [KEXET-0001]: Error, type mismatch: expected Integer?, got Integer | Integer?
+   |
+21 |   let chosen : Integer? = choose(0)
+   |                --------   ^^^^^^^^^ this has type Integer | Integer?
+   |                |
+   |                expected because of this annotation

@@ -1,0 +1,72 @@
+# A make function may match its receiver with `@` in one clause and leave it
+# out in another: both take the same call. BEAM refused the clause that leaves
+# it out, with an internal error (KEXEB-0040), where the walker ran it.
+record Hero do
+  name : String
+  health : Integer = 100
+end
+
+type Light = Red | Green | Blue
+
+make Hero do
+  status :> String
+  let status(@Hero { health: 0 }) = "${@name} has fallen."
+  let status() = "${@name} is ready."
+
+  # The receiver left out first, and arguments beside it.
+  hit :> Integer -> String
+  let hit(0) = "${@name} dodges."
+  let hit(@Hero { health: 0 }, _) = "${@name} is down already."
+  let hit(damage) = "${this.name} takes ${damage}, ${this.left(damage)} left."
+
+  # Without a declaration, and with another function between the clauses.
+  let rank(@Hero { name: "Ilona" }) = 1
+  let left(damage: Integer) -> Integer = @health - damage
+  let rank() = 2
+
+  # Told apart by the argument's type.
+  let give(@Hero { health: 0 }, item: String) -> String = "${@name} drops the ${item}."
+  let give(item: String) -> String = "${@name} takes the ${item}."
+  let give(coins: Integer) -> String = "${@name} takes ${coins} coins."
+end
+
+make Light do
+  let next(@Red) = Green
+  let next(@Green) = Blue
+  let next = Red
+
+  # The `_` after an `@` clause is still the receiver.
+  let warm?(@Red) = true
+  let warm?(_) = false
+end
+
+trait Greeter do
+  title :> String
+  greeting :> String
+  let greeting(@Hero { health: 0 }) = "..."
+  let greeting() = "I am ${this.title}."
+end
+
+make Hero, implement: Greeter do
+  let title = @name
+end
+
+main do
+  let hero = Hero { name: "Zsófi" }
+  let fallen = Hero { name: "Ilona", health: 0 }
+  IO.printLine(hero.status)
+  IO.printLine(fallen.status)
+  IO.printLine(hero.greeting)
+  IO.printLine(fallen.greeting)
+  IO.printLine(hero.hit(0))
+  IO.printLine(fallen.hit(0))
+  IO.printLine(fallen.hit(5))
+  IO.printLine(hero.hit(30))
+  IO.printLine("${hero.rank} ${fallen.rank}")
+  IO.printLine(hero.give("sword"))
+  IO.printLine(fallen.give("sword"))
+  IO.printLine(hero.give(3))
+  IO.printLine(fallen.give(3))
+  IO.printLine("${Red.next} ${Green.next} ${Blue.next}")
+  IO.printLine("${Red.warm?} ${Blue.warm?}")
+end

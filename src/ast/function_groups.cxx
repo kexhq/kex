@@ -363,7 +363,78 @@ auto collectOverloads(
 template <typename Item>
 auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void;
 
+template <typename Item, typename Visit>
+auto eachMethod(std::vector<Item>& items, const Visit& visit) -> void {
+    for (auto& item : items) {
+        if (auto* function = functionIn(item)) {
+            if (!function->isSlot && !function->computedName) {
+                visit(*function);
+            }
+        }
+        if constexpr (std::is_constructible_v<Item, std::unique_ptr<VisibilityBlock>>) {
+            if (auto* block = std::get_if<std::unique_ptr<VisibilityBlock>>(&item);
+                block && *block) {
+                eachMethod((*block)->items, visit);
+            }
+        }
+    }
+}
+
+// Writes `@_` where a clause leaves out the receiver another clause of the
+// same function matches: `let status() = ...` beside `let status(@Hero {
+// health: 0 }) = ...` is `let status(@_) = ...`. Both take the receiver alone,
+// so they are one function, and its clauses must agree on their parameters:
+// BEAM refused the shorter one.
+template <typename Item>
+auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
+    // The parameter counts of each name's `@` clauses.
+    std::map<std::string, std::set<std::size_t>> matching;
+    eachMethod(items, [&](FunctionDef& function) {
+        for (const auto& clause : function.clauses) {
+            if (takesReceiverPattern(clause)) {
+                matching[function.name].insert(clause.params.size());
+            }
+        }
+    });
+    if (matching.empty()) {
+        return;
+    }
+    // The count of the `@` clause last seen: a clause of as many parameters
+    // after it continues it, its first one the receiver (`factor(_)` after
+    // `factor(@Gram)`).
+    std::map<std::string, std::size_t> continued;
+    eachMethod(items, [&](FunctionDef& function) {
+        const auto counts = matching.find(function.name);
+        if (counts == matching.end()) {
+            return;
+        }
+        for (auto& clause : function.clauses) {
+            const auto count = clause.params.size();
+            if (takesReceiverPattern(clause)) {
+                continued[function.name] = count;
+                continue;
+            }
+            const auto last = continued.find(function.name);
+            if ((last != continued.end() && last->second == count) ||
+                !counts->second.contains(count + 1)) {
+                continue;
+            }
+            auto any = std::make_unique<Pattern>();
+            any->location = clause.location;
+            any->kind = WildcardPattern{};
+            auto receiver = std::make_unique<Pattern>();
+            receiver->location = clause.location;
+            receiver->kind = ThisPattern{std::move(any)};
+            Param param;
+            param.pattern = std::move(receiver);
+            param.location = clause.location;
+            clause.params.insert(clause.params.begin(), std::move(param));
+        }
+    });
+}
+
 auto groupMake(MakeDef& make) -> void {
+    writeLeftOutReceivers(make.body);
     // The overload decision looks at the whole block, the methods in its
     // `private do` / `public do` sections included.
     std::unordered_map<std::string, std::map<std::string, std::vector<std::string>>> signatures;
@@ -381,6 +452,7 @@ auto groupMake(MakeDef& make) -> void {
 }
 
 auto groupTrait(TraitDef& trait) -> void {
+    writeLeftOutReceivers(trait.body);
     GroupContext context;
     context.methods = true;
     foldItems(trait.body, context);
