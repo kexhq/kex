@@ -4,9 +4,11 @@
 
 #include "../clone.hxx"
 #include "../walk.hxx"
+#include "../../common/backend_tables.hxx"
 
 #include <gmpxx.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <map>
@@ -296,6 +298,32 @@ auto division(bool remainder, const TermPtr& a, const TermPtr& b) -> TermPtr {
     return intTerm(out);
 }
 
+// Erlang's bit operators on two integers, a negative one as two's complement
+// without end, which is GMP's model too.
+auto bitwise(const std::string& name, const TermPtr& a, const TermPtr& b) -> TermPtr {
+    if (!a || !b || a->kind != Term::Kind::Int || b->kind != Term::Kind::Int) {
+        return nullptr;
+    }
+    if (name == names::kErlangBitAnd) {
+        return intTerm(a->integer & b->integer);
+    }
+    if (name == names::kErlangBitOr) {
+        return intTerm(a->integer | b->integer);
+    }
+    if (name == names::kErlangBitXor) {
+        return intTerm(a->integer ^ b->integer);
+    }
+    const auto distance = literalBitPosition(lit(LitKind::Int, b->integer.get_str()));
+    if (!distance) {
+        return nullptr;
+    }
+    if (name == names::kErlangShiftLeft) {
+        return intTerm(a->integer << *distance);
+    }
+    // GMP's `>>` rounds down, as an arithmetic shift does.
+    return name == names::kErlangShiftRight ? intTerm(a->integer >> *distance) : nullptr;
+}
+
 auto ordered(const std::string& name, const TermPtr& a, const TermPtr& b) -> TermPtr {
     const auto order = compareNumbers(a, b);
     if (!order) {
@@ -366,6 +394,9 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
             const auto b = boolOf(args[0]);
             return b ? boolTerm(!*b) : nullptr;
         }
+        if (name == names::kErlangBitNot) {
+            return args[0] && args[0]->kind == Kind::Int ? intTerm(~args[0]->integer) : nullptr;
+        }
         if (name == "tuple_size") {
             return args[0] && args[0]->kind == Kind::Tuple
                        ? intTerm(static_cast<long>(args[0]->elements.size()))
@@ -405,6 +436,9 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
         }
         if (name == "<" || name == ">" || name == "=<" || name == ">=") {
             return ordered(name, a, b);
+        }
+        if (auto bits = bitwise(name, a, b)) {
+            return bits;
         }
         if (name == "and" || name == "or") {
             const auto x = boolOf(a);
@@ -478,14 +512,19 @@ auto pureBif(const Call& call) -> bool {
     if (call.module != names::kErlangBifModule) {
         return false;
     }
-    static const std::set<std::string> names = {
+    static const std::set<std::string> plain = {
         "is_integer", "is_float",   "is_number", "is_atom", "is_binary",   "is_bitstring",
         "is_tuple",   "is_boolean", "is_list",   "is_map",  "is_function", "is_pid",
         "is_record",  "=:=",        "=/=",       "==",      "/=",          "<",
         ">",          "=<",         ">=",        "not",     "and",         "or",
         "tuple_size", "element",
     };
-    return names.contains(call.name);
+    static const std::set<std::string> bitwise = {
+        names::kErlangBitAnd, names::kErlangBitOr, names::kErlangBitXor, names::kErlangBitNot};
+    if (call.name == names::kErlangShiftLeft || call.name == names::kErlangShiftRight) {
+        return call.args.size() == 2 && literalBitPosition(call.args[1]);
+    }
+    return plain.contains(call.name) || bitwise.contains(call.name);
 }
 
 auto isNonzeroIntLit(const ExprPtr& e) -> bool {
@@ -798,6 +837,20 @@ constexpr std::size_t kBudgetPerFunction = 20000;
 // A longer string literal is not copied into each place that reads it.
 constexpr std::size_t kMaxCopiedString = 64;
 
+// Whether `e` calls something, so is not a value written out.
+auto worksOut(const Expr& e) -> bool {
+    return std::holds_alternative<Call>(e.node) || std::holds_alternative<CallIndirect>(e.node) ||
+           std::holds_alternative<LetRec>(e.node) ||
+           anyChild(e, [](const ExprPtr& c) { return worksOut(*c); });
+}
+
+// Whether `e` holds a string too long to copy into another module.
+auto holdsLongString(const Expr& e) -> bool {
+    const auto* l = std::get_if<Lit>(&e.node);
+    return (l && l->kind == LitKind::String && l->text.size() > kMaxCopiedString) ||
+           anyChild(e, [](const ExprPtr& c) { return holdsLongString(*c); });
+}
+
 auto inlinable(const FunDef& fn) -> bool {
     std::size_t size = 0;
     for (const auto& clause : fn.clauses) {
@@ -887,6 +940,37 @@ auto compiledByProgram(const std::string& module) -> bool {
     });
 }
 
+// The small functions of the program's units already built, below the one
+// being built.
+auto programRegistry() -> ForeignFunctionSource& {
+    static ForeignFunctionSource source;
+    return source;
+}
+
+using FunctionIndex = std::map<std::pair<std::string, int>, const FunDef*>;
+
+// The functions of `mod` a call in it, or in another module of its unit, may
+// inline.
+auto inlinableIndex(const Module& mod) -> FunctionIndex {
+    std::map<std::pair<std::string, int>, int> defined;
+    for (const auto& fn : mod.functions) {
+        ++defined[{fn.name, fn.arity}];
+    }
+    FunctionIndex index;
+    for (const auto& fn : mod.functions) {
+        if (defined[{fn.name, fn.arity}] == 1 && inlinable(fn)) {
+            index[{fn.name, fn.arity}] = &fn;
+        }
+    }
+    return index;
+}
+
+// Those of the modules of the unit being built, by module name.
+auto unitModules() -> std::map<std::string, FunctionIndex>& {
+    static std::map<std::string, FunctionIndex> modules;
+    return modules;
+}
+
 auto callsIntoProgram(const Expr& e) -> bool {
     if (const auto* call = std::get_if<Call>(&e.node);
         call && !call->module.empty() && compiledByProgram(call->module)) {
@@ -900,6 +984,13 @@ auto callsIntoProgram(const Expr& e) -> bool {
 
 auto foreignFunction(const std::string& module, const std::string& name, int arity)
     -> const FunDef* {
+    if (const auto own = unitModules().find(module); own != unitModules().end()) {
+        const auto found = own->second.find({name, arity});
+        return found == own->second.end() ? nullptr : found->second;
+    }
+    if (const auto* fn = programRegistry().find(module, name, arity)) {
+        return fn;
+    }
     if (compiledByProgram(module)) {
         return nullptr;
     }
@@ -930,17 +1021,7 @@ auto redirectLocalCalls(Expr& e, const std::string& module) -> void {
 
 class Simplifier {
 public:
-    explicit Simplifier(Module& mod) : m_mod(mod) {
-        std::map<std::pair<std::string, int>, int> defined;
-        for (const auto& fn : mod.functions) {
-            ++defined[{fn.name, fn.arity}];
-        }
-        for (const auto& fn : mod.functions) {
-            if (defined[{fn.name, fn.arity}] == 1 && inlinable(fn)) {
-                m_local[{fn.name, fn.arity}] = &fn;
-            }
-        }
-    }
+    explicit Simplifier(Module& mod) : m_mod(mod), m_local(inlinableIndex(mod)) {}
 
     auto run() -> void {
         for (auto& fn : m_mod.functions) {
@@ -985,7 +1066,7 @@ private:
     };
 
     Module& m_mod;
-    std::map<std::pair<std::string, int>, const FunDef*> m_local;
+    FunctionIndex m_local;
     std::map<std::string, std::vector<Binding>> m_scope;
     std::set<std::tuple<std::string, std::string, int>> m_inProgress;
     int m_nextId = 1;
@@ -2110,8 +2191,14 @@ private:
 
     // ---- Inlining ----
 
+    // Whether `call` goes to this module, by its name or without one: a
+    // module reads its own constant as `call 'Kex.Ports':'WIDTH'()`.
+    auto toOwnModule(const Call& call) const -> bool {
+        return call.module.empty() || call.module == m_mod.name;
+    }
+
     auto calleeOf(const Call& call) -> const FunDef* {
-        if (call.module.empty()) {
+        if (toOwnModule(call)) {
             if (m_loops.contains({call.name, call.arity})) {
                 return nullptr;
             }
@@ -2178,7 +2265,7 @@ private:
             }
             out = exprOf(std::move(m));
         }
-        if (!call.module.empty()) {
+        if (!toOwnModule(call)) {
             redirectLocalCalls(*out, call.module);
         }
         return out;
@@ -2213,7 +2300,8 @@ private:
         if (!callee) {
             return;
         }
-        const std::tuple<std::string, std::string, int> key{call.module, call.name, call.arity};
+        const std::tuple<std::string, std::string, int> key{
+            toOwnModule(call) ? "" : call.module, call.name, call.arity};
         if (m_inProgress.contains(key)) {
             return;
         }
@@ -2281,6 +2369,14 @@ private:
                 candidate = std::move(nested);
             }
         }
+        // A constant that works its value out does it once, where it is
+        // defined (FunDef::isFreeFunction, emit_core's cachesValue).
+        if (callee->arity == 0 && callee->isFreeFunction && worksOut(*candidate)) {
+            return;
+        }
+        if (!toOwnModule(call) && holdsLongString(*candidate)) {
+            return;
+        }
         if (pure(*candidate) && sizeOf(*candidate) <= kMaxInlinedSize) {
             e = std::move(candidate);
         } else if (auto* forwarded = forwardedCall(candidate)) {
@@ -2289,7 +2385,7 @@ private:
             // names the call the program wrote, so the forwarded call takes
             // that one's place; a function of the program's own keeps the
             // place its call already names.
-            if (!call.module.empty()) {
+            if (!toOwnModule(call)) {
                 forwarded->faultSite = call.faultSite;
             }
             forwarded->tail = call.tail;
@@ -2304,33 +2400,100 @@ auto simplifyModule(Module& mod) -> void {
     Simplifier(mod).run();
 }
 
-auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
-    std::map<std::pair<std::string, int>, int> defined;
-    for (const auto& fn : mod.functions) {
-        ++defined[{fn.name, fn.arity}];
+namespace {
+
+// Whether `e` builds a record or a variant. How one is shown is asked of the
+// module that declares it, which is only loaded by a call into it: a caller
+// holding a copy of the body would show a bare tuple.
+auto buildsTagged(const Expr& e) -> bool {
+    return std::holds_alternative<Construct>(e.node) ||
+           anyChild(e, [](const ExprPtr& c) { return buildsTagged(*c); });
+}
+
+// What a table of functions keeps of `fn`: its clauses.
+auto tableCopy(const FunDef& fn) -> FunDef {
+    FunDef copy;
+    copy.name = fn.name;
+    copy.arity = fn.arity;
+    for (const auto& clause : fn.clauses) {
+        FunClause c;
+        for (const auto& p : clause.params) {
+            c.params.push_back(clonePattern(*p));
+        }
+        if (clause.guard && *clause.guard) {
+            c.guard = cloneExpr(**clause.guard);
+        }
+        c.body = cloneExpr(*clause.body);
+        copy.clauses.push_back(std::move(c));
     }
+    return copy;
+}
+
+// Whether `e` is only a call into the runtime, on names and literals: what a
+// standard library function that forwards (`Bits.shiftRight`) is. A call
+// written in a program has its place (Call::faultSite), and stays in the
+// function it is written in.
+auto forwardsToRuntime(const Expr& e) -> bool {
+    const auto* call = std::get_if<Call>(&e.node);
+    return call && !call->module.empty() && call->faultSite.empty() &&
+           call->module.starts_with(kIntrinsicModulePrefix) &&
+           std::ranges::all_of(call->args, [](const ExprPtr& a) {
+               return a && (std::holds_alternative<Var>(a->node) ||
+                            std::holds_alternative<Lit>(a->node));
+           });
+}
+
+} // namespace
+
+auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
     std::vector<FunDef> out;
-    for (const auto& fn : mod.functions) {
-        if (defined[{fn.name, fn.arity}] != 1 || !inlinable(fn)) {
-            continue;
-        }
-        FunDef copy;
-        copy.name = fn.name;
-        copy.arity = fn.arity;
-        for (const auto& clause : fn.clauses) {
-            FunClause c;
-            for (const auto& p : clause.params) {
-                c.params.push_back(clonePattern(*p));
-            }
-            if (clause.guard && *clause.guard) {
-                c.guard = cloneExpr(**clause.guard);
-            }
-            c.body = cloneExpr(*clause.body);
-            copy.clauses.push_back(std::move(c));
-        }
-        out.push_back(std::move(copy));
+    for (const auto& [_, fn] : inlinableIndex(mod)) {
+        out.push_back(tableCopy(*fn));
     }
     return out;
+}
+
+auto infallibleFunctions(const Module& mod) -> std::vector<FunDef> {
+    std::vector<FunDef> out;
+    for (const auto& [_, fn] : inlinableIndex(mod)) {
+        if (!fn->exported) {
+            continue;
+        }
+        auto copy = tableCopy(*fn);
+        std::size_t size = 0;
+        const auto travels = std::ranges::all_of(copy.clauses, [&](FunClause& clause) {
+            stripTailReturns(clause.body);
+            size += sizeOf(*clause.body);
+            const bool guarded = clause.guard && *clause.guard;
+            if (guarded) {
+                size += sizeOf(**clause.guard);
+            }
+            return (pure(*clause.body) || forwardsToRuntime(*clause.body)) &&
+                   (!guarded || pure(**clause.guard)) && !holdsLongString(*clause.body) &&
+                   !buildsTagged(*clause.body);
+        });
+        const auto constantAtWork =
+            fn->arity == 0 && fn->isFreeFunction && worksOut(*copy.clauses.front().body);
+        if (travels && size <= kMaxInlinedSize && !constantAtWork) {
+            out.push_back(std::move(copy));
+        }
+    }
+    return out;
+}
+
+auto setUnitModules(const std::vector<Module>& modules) -> void {
+    unitModules().clear();
+    for (const auto& module : modules) {
+        unitModules().emplace(module.name, inlinableIndex(module));
+    }
+}
+
+auto clearUnitModules() -> void {
+    unitModules().clear();
+}
+
+auto setProgramFunctions(ForeignFunctions load) -> void {
+    programRegistry().set(std::move(load));
 }
 
 auto setInlinableFunctions(ForeignFunctions load) -> void {
