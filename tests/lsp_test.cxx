@@ -644,8 +644,7 @@ int main() {
             leadsTo(38, 5);
             leadsTo(58, 4);
             const auto references = askAt(
-                uri, text, "references", 4, 6, "{}",
-                R"(,"context":{"includeDeclaration":true})");
+                uri, text, "references", 4, 6, "{}", R"(,"context":{"includeDeclaration":true})");
             assertTrue(
                 references.find("\"line\":4") != std::string::npos &&
                     references.find("\"line\":7") != std::string::npos,
