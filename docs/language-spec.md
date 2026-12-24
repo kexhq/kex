@@ -2911,7 +2911,11 @@ including across the two, since the ordering operators promote:
 1.compare(1.0)    # Equal
 ```
 
-`==` stays independent: a type may be `Equatable` without being ordered.
+A type that implements `compare` also gets `<`, `>`, `<=`, `>=`, `==` and
+`!=` from it: two of its values are `==` when they compare `Equal`, even if
+their fields differ, wherever they meet (a list, an optional, `contains?`).
+A type without `compare` keeps structural equality, which compiles to a
+single term comparison.
 
 ### Algebraic
 

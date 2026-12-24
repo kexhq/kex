@@ -285,9 +285,15 @@ private:
     // Numbers the hidden parameter each tuple block parameter becomes.
     int m_tupleParams = 0;
     static constexpr int kMaxNesting = 256;
-    // How deep each operator node built so far is: a chain of `+` is a tree
-    // as deep as it is long, though parsing it does not recurse.
-    std::unordered_map<const ast::Expr*, int> m_operatorDepth;
+    // How deep each operator node and each chain of calls built so far is: `a + b
+    // + c` and `a.b.c` are trees as deep as they are long, though parsing them
+    // does not recurse.
+    std::unordered_map<const ast::Expr*, int> m_chainDepth;
+    auto chainDepth(const ast::ExprPtr& expr) const -> int;
+    // Refuses a tree `depth` levels deep where it does not fit in kMaxNesting.
+    auto checkDepth(int depth) -> void;
+    // The most arguments a BEAM function takes.
+    static constexpr std::size_t kMaxParams = 255;
     struct NestingGuard {
         Parser& parser;
         explicit NestingGuard(Parser& owner);

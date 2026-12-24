@@ -327,6 +327,14 @@ end
   type and answers that type (`larger(3, 7)` is an Integer), where
   `a: Comparable, b: Comparable` would take any two. A `make` takes a bound
   the same way: `make A is Discrete => Range<A>, implement: Enumerable`.
+- **`compare` is how a type is ordered and compared.** Implement
+  `Comparable`'s one required function, `compare :> This -> Ordering`, and
+  the type gets `<`, `>`, `<=`, `>=`, `==`, `!=`, `min`, `max` and `clamp`
+  from it, and `sort`, `uniq`, `contains?` and `indexOf` work on lists of it.
+  `==` then means "compares `Equal`", even when the fields differ
+  (`Fraction { num: 1, den: 2 } == Fraction { num: 2, den: 4 }` can be true).
+  Do not write `==` or `<` by hand for that. A type without `compare` keeps
+  structural equality, which is the fast default.
 - **Operators** are functions named by the operator:
   `let +(other: This) -> This = ...`.
   Override only the existing ones, with their usual meaning.

@@ -42,20 +42,25 @@ Parser::NestingGuard::~NestingGuard() {
     --parser.m_nesting;
 }
 
-auto Parser::binaryNode(
-    ast::ExprPtr left, TokenType op, ast::ExprPtr right, SourceLocation location) -> ast::ExprPtr {
-    const auto depthOf = [&](const ast::ExprPtr& operand) {
-        const auto found = operand ? m_operatorDepth.find(operand.get()) : m_operatorDepth.end();
-        return found == m_operatorDepth.end() ? 0 : found->second;
-    };
-    const int depth = 1 + std::max(depthOf(left), depthOf(right));
+auto Parser::chainDepth(const ast::ExprPtr& expr) const -> int {
+    const auto found = expr ? m_chainDepth.find(expr.get()) : m_chainDepth.end();
+    return found == m_chainDepth.end() ? 0 : found->second;
+}
+
+auto Parser::checkDepth(int depth) -> void {
     if (m_nesting + depth > kMaxNesting) {
         error(diag::Code::NestedTooDeep, {{"limit", std::to_string(kMaxNesting)}});
     }
+}
+
+auto Parser::binaryNode(
+    ast::ExprPtr left, TokenType op, ast::ExprPtr right, SourceLocation location) -> ast::ExprPtr {
+    const int depth = 1 + std::max(chainDepth(left), chainDepth(right));
+    checkDepth(depth);
     auto node = std::make_unique<ast::Expr>();
     node->location = location;
     node->kind = ast::BinaryOp{std::move(left), op, std::move(right)};
-    m_operatorDepth[node.get()] = depth;
+    m_chainDepth[node.get()] = depth;
     return node;
 }
 
@@ -281,6 +286,8 @@ auto Parser::error(diag::Code code, diag::Args args) -> void {
     }
     auto msg = diag::render(code, args);
     m_diagnostics.push_back({loc, msg, code, std::move(args)});
+    // What was being parsed is dropped, and a node made later may get its address.
+    m_chainDepth.clear();
     throw ParseError{loc, msg};
 }
 
@@ -1440,6 +1447,9 @@ auto Parser::parseParams() -> std::vector<ast::Param> {
     std::vector<ast::Param> params;
     params.push_back(parseParam());
     while (match(TokenType::Comma)) {
+        if (params.size() == kMaxParams) {
+            error(diag::Code::TooManyParameters, {{"limit", std::to_string(kMaxParams)}});
+        }
         params.push_back(parseParam());
     }
     return params;
@@ -1616,7 +1626,9 @@ auto Parser::parseTypeOr() -> ast::TypeExprPtr {
 auto Parser::parseTypeUnion() -> ast::TypeExprPtr {
     auto left = parseTypeFunction();
 
+    int depth = 0; // each member holds the ones before it
     while (match(TokenType::Pipe)) {
+        checkDepth(++depth);
         auto startOffset = left->location.startOffset;
         auto unionType = std::make_unique<ast::TypeExpr>();
         unionType->location = currentLocation();
@@ -1651,6 +1663,7 @@ auto Parser::parseTypeFunction() -> ast::TypeExprPtr {
         // Nothing but a type can follow `->`, so a line break after it never
         // ends the signature: `summed : Integer ->` + `Integer -> Integer`.
         skipNewlines();
+        const NestingGuard nested(*this);
         auto right = parseTypeFunction(); // right-associative
         funcType->kind = ast::FunctionType{std::move(left), std::move(right)};
         return complete(std::move(funcType));
@@ -1662,7 +1675,9 @@ auto Parser::parseTypeFunction() -> ast::TypeExprPtr {
 auto Parser::parseTypeIntersection() -> ast::TypeExprPtr {
     auto left = parseTypeOr();
 
+    int depth = 0; // as in a union
     while (match(TokenType::Amp)) {
+        checkDepth(++depth);
         auto startOffset = left->location.startOffset;
         auto intersection = std::make_unique<ast::TypeExpr>();
         intersection->location = currentLocation();
@@ -1989,6 +2004,7 @@ auto Parser::parseAssignment() -> ast::ExprPtr {
                 error(diag::Code::ExpectedFieldName);
             }
             path.push_back(advance().value);
+            checkDepth(static_cast<int>(path.size()));
         }
         auto opType = advance().type; // = or <op>=
         // The value stops short of a trailing `if`: in
@@ -1996,6 +2012,8 @@ auto Parser::parseAssignment() -> ast::ExprPtr {
         // ASSIGNMENT happens. Read as part of the value it would instead
         // store None whenever the condition was false — silently replacing
         // the variable's contents with nothing, which is never the intent.
+        // `a = a = ...` comes back here for each `=`.
+        const NestingGuard nested(*this);
         auto value = parseExprWithoutGuard();
 
         if (auto binaryOp = compoundAssignBinaryOp(opType)) {
@@ -2233,6 +2251,20 @@ static auto isModulePathExpr(const ast::Expr* e) -> bool {
 }
 
 auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
+    // Every link holds what is before it.
+    int depth = chainDepth(expr);
+    const auto linked = [&](ast::ExprPtr link, int levels = 1) {
+        depth += levels;
+        checkDepth(depth);
+        auto node = complete(std::move(link));
+        m_chainDepth[node.get()] = depth;
+        return node;
+    };
+    const auto holds = [&](const std::vector<ast::ExprPtr>& arguments) {
+        for (const auto& argument : arguments) {
+            depth = std::max(depth, chainDepth(argument));
+        }
+    };
     while (true) {
         // Skip newlines if followed by . (method chaining across lines)
         if (check(TokenType::Newline)) {
@@ -2254,7 +2286,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 tryExpr->location = currentLocation();
                 tryExpr->location.startOffset = startOffset;
                 tryExpr->kind = ast::TryExpr{std::move(expr)};
-                expr = complete(std::move(tryExpr));
+                expr = linked(std::move(tryExpr));
                 continue;
             }
 
@@ -2314,7 +2346,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 auto callExpr = std::make_unique<ast::Expr>();
                 callExpr->location = location;
                 callExpr->kind = std::move(call);
-                expr = complete(std::move(callExpr));
+                expr = linked(std::move(callExpr));
                 continue;
             }
 
@@ -2425,12 +2457,13 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 block = parsePrimary();
             }
 
+            holds(args);
             call->kind =
                 ast::MethodCall{std::move(expr),  method,   std::move(args), std::move(namedArgs),
                                 std::move(block), mutating, hasParens};
             std::get<ast::MethodCall>(call->kind).targetType = std::move(targetType);
             std::get<ast::MethodCall>(call->kind).methodLocation = methodTok.location;
-            expr = complete(std::move(call));
+            expr = linked(std::move(call));
             continue;
         }
 
@@ -2445,9 +2478,10 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             // Desugar to method call: expr.get(key)
             std::vector<ast::ExprPtr> args;
             args.push_back(std::move(key));
+            holds(args);
             call->kind =
                 ast::MethodCall{std::move(expr), "get", std::move(args), {}, std::nullopt, false};
-            expr = complete(std::move(call));
+            expr = linked(std::move(call));
             continue;
         }
 
@@ -2497,6 +2531,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             }
             expect(TokenType::RParen, diag::Code::ExpectedToken, {{"expected", "')'"}});
 
+            holds(args);
             auto startOffset = expr->location.startOffset;
             auto calleeName = "_chain" + std::to_string(callParenOffset);
 
@@ -2522,7 +2557,8 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             block->location = currentLocation();
             block->location.startOffset = startOffset;
             block->kind = ast::BlockExpr{std::move(body)};
-            expr = complete(std::move(block));
+            // A block, its `let` and the call.
+            expr = linked(std::move(block), 2);
             continue;
         }
 

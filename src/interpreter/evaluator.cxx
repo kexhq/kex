@@ -70,6 +70,7 @@ Evaluator::Evaluator(IntrinsicsOnly) : m_interfaces(nullptr) {
     m_env = m_globalEnv;
     m_scheduler = std::make_unique<Scheduler>(*this);
     registerBuiltins();
+    m_equality.emplace(equalityHooks());
 }
 
 Evaluator::Evaluator(const semantic::ImportedInterfaces* interfaces) : m_interfaces(interfaces) {
@@ -87,6 +88,7 @@ Evaluator::Evaluator(const semantic::ImportedInterfaces* interfaces) : m_interfa
     // spawn/receive use.
     m_scheduler = std::make_unique<Scheduler>(*this);
     registerBuiltins();
+    m_equality.emplace(equalityHooks());
     // The Kex-written stdlib shadows the native builtins on every Evaluator, so
     // there is a single source of truth for stdlib behaviour regardless of entry
     // point (CLI, REPL, tests). No-op when no prelude source root is available.
@@ -3138,6 +3140,51 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     return OverloadScope{
         m_selectedOverload,
         std::exchange(m_selectedOverload, selected ? selected->clause : nullptr)};
+}
+
+auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
+    const std::vector<ValuePtr> args{like, number};
+    const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
+
+    return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
+}
+
+auto Evaluator::declaredEqual(const ValuePtr& a, const ValuePtr& b) -> std::optional<bool> {
+    // The type a record or a variant is of; a variant may know only its tag.
+    const auto typeOf = [this](const ValuePtr& value) -> std::string {
+        if (const auto* record = std::get_if<RecordValue>(&value->data)) {
+            return record->typeName;
+        }
+        const auto* variant = std::get_if<VariantValue>(&value->data);
+        if (!variant || !variant->parentType.empty()) {
+            return variant ? variant->parentType : std::string{};
+        }
+        const auto parent = m_variantParent.find(variant->tag);
+        return parent == m_variantParent.end() ? std::string{} : parent->second;
+    };
+    const auto type = typeOf(a);
+    if (type.empty() || type != typeOf(b) || type == names::kOrderingType) {
+        return std::nullopt;
+    }
+    const std::vector<ValuePtr> args{a, b};
+    const auto compare = resolveMethodName(a, names::kCompareFunction, &args);
+    if (compare == names::kCompareFunction) {
+        return std::nullopt;
+    }
+    const auto answer = callFunction(compare, args, {}, {});
+    const auto* ordering = std::get_if<VariantValue>(&answer->data);
+    if (!ordering) {
+        return std::nullopt;
+    }
+
+    return ordering->tag == names::kOrderingEqual;
+}
+
+auto Evaluator::equalityHooks() -> EqualityHooks {
+    return {
+        [this](const ValuePtr& number, const ValuePtr& like) { return liftNumber(number, like); },
+        [this](const ValuePtr& a, const ValuePtr& b) { return declaredEqual(a, b); },
+    };
 }
 
 auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& call) const

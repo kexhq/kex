@@ -333,6 +333,11 @@ main do
 end
 ```
 
+A type is ordered and compared through one function: implement `Comparable`'s
+`compare` and it gets `<`, `>`, `==`, `!=`, `min`, `max` and `sort` from it,
+`==` meaning "compares `Equal`". Without `compare`, `==` compares the fields.
+`kex --skill make` has the rest.
+
 ## Files, input and other modules
 
 Do not write what the standard library already has. Above all, never parse

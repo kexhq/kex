@@ -2032,6 +2032,45 @@ int main() {
             assertTrue(refusedAsTooDeep("let x = " + repeated("2 ^ ", 5000) + "2\n"));
             assertTrue(refusedAsTooDeep("let x = " + repeated("- ", 5000) + "1\n"));
         });
+        // kexhq/kex#1398, kexhq/kex#1379: these parsed, or overflowed the
+        // parser's own stack, and then the checker's.
+        it("refuses a long chain of assignments, calls, indexes and arrows", [&]() {
+            assertTrue(refusedAsTooDeep("main do\n  a" + repeated(" = a", 20000) + "\nend\n"));
+            assertTrue(refusedAsTooDeep("main do\n  a" + repeated(" += a", 20000) + "\nend\n"));
+            for (const std::string link : {".abs", ".try", "[0]", "(1)", ".get(1)", ".a.b"}) {
+                assertTrue(refusedAsTooDeep("let x = f" + repeated(link, 20000) + "\n"));
+            }
+            assertTrue(refusedAsTooDeep("let x = &" + repeated(".a", 20000) + "\n"));
+            assertTrue(
+                refusedAsTooDeep("let f(x: " + repeated("Integer -> ", 20000) + "Integer) = 1\n"));
+        });
+        it("refuses a long union, intersection and field path", [&]() {
+            assertTrue(
+                refusedAsTooDeep("let f(x: " + repeated("Integer | ", 20000) + "String) = 1\n"));
+            assertTrue(
+                refusedAsTooDeep("let f(x: " + repeated("Showable & ", 20000) + "Showable) = 1\n"));
+            assertTrue(refusedAsTooDeep("main do\n  a" + repeated(".b", 20000) + " += 1\nend\n"));
+        });
+        it("takes such a chain up to the limit", [&]() {
+            assertFalse(parseFails("let x = f" + repeated(".abs", 250) + "\n"));
+            assertFalse(parseFails("let x = f" + repeated("[0]", 250) + "\n"));
+            assertFalse(parseFails("let f(x: " + repeated("Integer -> ", 250) + "Integer) = 1\n"));
+        });
+        it("counts a chain inside another's argument", [&]() {
+            const auto inner = "f" + repeated(".abs", 200);
+            assertTrue(refusedAsTooDeep("let x = g(1).h(" + inner + ")" + repeated(".abs", 200)));
+        });
+        it("forgets a refused chain before the next declaration", [&]() {
+            Lexer lexer(
+                "let x = f" + repeated(".abs", 300) + "\n" + repeated("let y = a.b\n", 300));
+            Parser parser(lexer.tokenizeAll());
+            parser.parseProgram();
+            assertEqual(parser.diagnostics().size(), size_t(1));
+        });
+        it("refuses more parameters than a BEAM function takes", [&]() {
+            assertFalse(parseFails("let f(" + repeated("a: Integer, ", 254) + "b: Integer) = 1\n"));
+            assertTrue(parseFails("let f(" + repeated("a: Integer, ", 255) + "b: Integer) = 1\n"));
+        });
     });
 
     return runAll();

@@ -504,6 +504,49 @@ let join(first, second) = [first, second].join(":")
         assertTrue(
             dependent.find("'Kex.Paths'") == std::string::npos,
             "a constant of another unit is read by a call: " + dependent);
+        // A function over Erlang's state is copied into the unit that calls it,
+        // a `make` one without the clause that refuses another type; one whose last clause raises on purpose keeps its reason.
+        write("lib/paths.kex", R"KEX(module Paths
+
+record Slots do
+  key : Atom
+end
+
+make Slots do
+  foul held -> String = BEAM.persistent_term.get(@key, "none")
+end
+
+chosen : Integer -> String
+foul chosen(1) = "one"
+foul chosen(_) = BEAM.erlang.error("not one of ours")
+
+join : String -> String -> String
+let join(first, second) = "${first}-${second}"
+)KEX");
+        write("lib/path_user.kex", R"KEX(module PathUser
+
+using Paths
+
+shown : String
+let shown = Paths.join("x", chosenOr(5))
+
+foul held(slots: Slots) -> String = slots.held
+
+foul chosenOr(n: Integer) -> String do
+  Paths.chosen(n)
+rescue |reason|
+  reason
+end
+)KEX");
+        runShell(actualBuild);
+        const auto user = read(root / "actual" / "Kex.PathUser.core");
+        assertTrue(
+            user.find("'persistent_term':'get'") != std::string::npos,
+            "a make function over Erlang's state is called, not copied: " + user);
+        const auto refused = runAs("actual");
+        assertTrue(
+            refused.find("not one of ours") != std::string::npos,
+            "a copied function lost its own reason: " + refused);
         return {std::move(actual), std::move(separate)};
     }
 

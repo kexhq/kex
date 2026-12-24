@@ -2,6 +2,9 @@
 # runs in constant stack. It used to run in a `try` that added a place to a
 # library function's fault, and so kept a frame for every call.
 #
+# The chain is short here, since the interpreter keeps a frame for each call;
+# spec/tail_call_of_function_value_beam.kex runs a long one.
+#
 # A capture (`~Math.sqrt`) places the fault itself, where it is written, as
 # `&.sqrt` and a block do.
 
@@ -32,7 +35,7 @@ rescue |reason|
 end
 
 main do
-  IO.printLine(count(2, 1000, 0))
+  IO.printLine(count(2, 100, 0))
   rescued(~Math.sqrt)
   rescued(&.sqrt)
   rescued { |x| Math.sqrt(x) }

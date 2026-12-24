@@ -118,9 +118,14 @@ inline const std::string kOptionalType = "Optional";
 // JSON's `null`, a type of the JSON module (src/stdlib/json.kex): an optional
 // record field takes it as None (`Type.construct`).
 inline const std::string kJSONNullType = "JSON.Null";
-// The Ordering variant a comparator answers when its first argument goes
-// first: `sort` with a block orders by it.
+// Comparable's `compare` (src/stdlib/comparable.kex) and the Ordering type
+// its variants come from. A comparator answers Less when its first argument
+// goes first: `sort` with a block orders by it.
+inline const std::string kCompareFunction = "compare";
+inline const std::string kOrderingType = "Ordering";
 inline const std::string kOrderingLess = "Less";
+inline const std::string kOrderingEqual = "Equal";
+inline const std::string kOrderingGreater = "Greater";
 // The hole a type lambda leaves (`make Result<_, E>`, §8.2).
 inline const std::string kTypeHole = "_";
 
@@ -197,6 +202,15 @@ inline const std::string kGleamModule = "Gleam";
 inline const std::string kErlangBifModule = "erlang";
 // OTP's map functions, which a Kex `Map` is backed by.
 inline const std::string kErlangMapsModule = "maps";
+// Erlang's modules that only keep state: none calls a function it is given,
+// and each raises an atom, never a message of Kex's.
+inline const std::string kErlangAtomicsModule = "atomics";
+inline const std::string kErlangCountersModule = "counters";
+inline const std::string kErlangPersistentTermModule = "persistent_term";
+inline auto isErlangStateModule(const std::string& module) -> bool {
+    return module == kErlangAtomicsModule || module == kErlangCountersModule ||
+           module == kErlangPersistentTermModule;
+}
 // Erlang's bit operators, as the BIFs they are.
 inline const std::string kErlangBitAnd = "band";
 inline const std::string kErlangBitOr = "bor";

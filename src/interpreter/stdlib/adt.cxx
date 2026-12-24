@@ -19,12 +19,6 @@ auto Evaluator::registerAdtConstructors() -> void {
     regGenericCtor1("Just", &Value::just);
     regGenericCtor1("Ok", &Value::ok);
     regGenericCtor1("Error", &Value::error);
-
-    // Comparison — the result type of Comparable.compare.
-    // Less/Equal/Greater are zero-arg variant constructors.
-    m_globalEnv->define("Less", Value::variant("Less", "Ordering"));
-    m_globalEnv->define("Equal", Value::variant("Equal", "Ordering"));
-    m_globalEnv->define("Greater", Value::variant("Greater", "Ordering"));
 }
 
 } // namespace kex::interpreter
