@@ -1,0 +1,19 @@
+# `Kex.VERSION`, `Kex.BACKEND` and `Kex.BUILD_ARGS` depend on what runs or
+# builds the program, so they are `foul`. A `compiled do` block reads them all
+# the same, and what it binds is an ordinary constant.
+compiled do
+  let BUILT_WITH = Kex.VERSION.major
+  let TAG = Kex.BUILD_ARGS.get("tag", "none")
+end
+
+let label() -> String = "${TAG}, ${BUILT_WITH >= 0}"
+
+foul running() -> Bool = Kex.BACKEND.interpreted? || Kex.BACKEND.beam?
+
+foul release() -> String = Kex.VERSION.release
+
+main do
+  IO.printLine(label())
+  IO.printLine(running())
+  IO.printLine(release().empty?)
+end

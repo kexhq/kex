@@ -1,0 +1,22 @@
+# kex: check-only
+# A pure function cannot read what depends on how the program is run, written
+# with its module or bare after a `using`.
+using Kex, only: [VERSION, BACKEND]
+using System, only: [OS]
+
+module Own do
+  foul MAJOR = Kex.VERSION.major
+  let inside() -> Integer = MAJOR
+end
+
+foul START = Kex.VERSION.minor
+
+let version() -> String = Kex.VERSION.release
+let onBeam?() -> Bool = Kex.BACKEND.beam?
+let bareVersion() -> String = VERSION.release
+let bareBackend() -> Bool = BACKEND.beam?
+let system() -> Atom = OS
+let own() -> Integer = Own.MAJOR
+let start() -> Integer = START
+
+foul allowed() -> String = "${VERSION.release} ${OS} ${START}"

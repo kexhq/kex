@@ -1,0 +1,28 @@
+spec/error_foul_kex_constants.kex:9:29: [KEXEF-0001]: Error, cannot call foul function 'MAJOR' from pure context
+  |
+9 |   let inside() -> Integer = MAJOR
+  |                             ^^^^^
+spec/error_foul_kex_constants.kex:14:38: [KEXEF-0001]: Error, cannot call foul function 'Kex.VERSION' from pure context
+   |
+14 | let version() -> String = Kex.VERSION.release
+   |                           ^^^^^^^^^^^
+spec/error_foul_kex_constants.kex:15:36: [KEXEF-0001]: Error, cannot call foul function 'Kex.BACKEND' from pure context
+   |
+15 | let onBeam?() -> Bool = Kex.BACKEND.beam?
+   |                         ^^^^^^^^^^^
+spec/error_foul_kex_constants.kex:16:31: [KEXEF-0001]: Error, cannot call foul function 'VERSION' from pure context
+   |
+16 | let bareVersion() -> String = VERSION.release
+   |                               ^^^^^^^
+spec/error_foul_kex_constants.kex:17:29: [KEXEF-0001]: Error, cannot call foul function 'BACKEND' from pure context
+   |
+17 | let bareBackend() -> Bool = BACKEND.beam?
+   |                             ^^^^^^^
+spec/error_foul_kex_constants.kex:18:24: [KEXEF-0001]: Error, cannot call foul function 'OS' from pure context
+   |
+18 | let system() -> Atom = OS
+   |                        ^^
+spec/error_foul_kex_constants.kex:19:33: [KEXEF-0001]: Error, cannot call foul function 'Own.MAJOR' from pure context
+   |
+19 | let own() -> Integer = Own.MAJOR
+   |                        ^^^^^^^^^

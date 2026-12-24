@@ -2808,10 +2808,10 @@ end
 
 | Function | Description |
 |---|---|
-| `Kex.BACKEND` | Active backend (`Kex.Interpreter` or `Kex.Beam`) |
+| `Kex.BACKEND` | Active backend (`Kex.Interpreter` or `Kex.Beam`); `foul` |
 | `Kex.BACKEND.interpreted?` / `.compiled?` / `.beam?` | Which kind of backend it is |
-| `Kex.VERSION` | The running toolchain's version (`.release`, `.number`, `.revision`) |
-| `Kex.BUILD_ARGS` | The build's `--define KEY=VALUE` settings, read only by compile-time code |
+| `Kex.VERSION` | The running toolchain's version (`.release`, `.number`, `.revision`); `foul` |
+| `Kex.BUILD_ARGS` | The build's `--define KEY=VALUE` settings, read only by compile-time code; `foul` |
 | `X.module` | The module `X`, described: its functions and what of it runs here (§ Module info) |
 
 ```kex
