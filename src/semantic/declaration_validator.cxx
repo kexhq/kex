@@ -325,7 +325,7 @@ private:
     }
 
     // `let short([x | _])` after `let short(@[])`: the first pattern is an
-    // argument, where the clause before it matches the receiver.
+    // argument, where a clause beside it matches the receiver.
     auto refuseMissingAt(const ast::FunctionDef& def) -> void {
         for (const auto& clause : def.clauses) {
             if (clause.missesReceiverAt) {

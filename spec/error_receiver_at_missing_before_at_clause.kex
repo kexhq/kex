@@ -1,0 +1,20 @@
+# kex: check-only
+# A pattern without `@` before an `@` clause of as many parameters matches an
+# argument too, so the method it makes takes one more than the `@` clause:
+# `"".capital` met only `@[x | rest]` and failed at run time (found by
+# `make fuzz-metamorphic`).
+type Slot = Full(String) | Empty
+
+make String do
+  let capital([]) = ""
+  let capital(@[x | rest]) = x.upperCase + rest
+end
+
+make Slot do
+  let or(Full(text), _default: String) = text
+  let or(@Empty, default: String) = default
+end
+
+main do
+  IO.printLine("hello".capital)
+end

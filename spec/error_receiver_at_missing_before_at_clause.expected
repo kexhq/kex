@@ -1,0 +1,8 @@
+spec/error_receiver_at_missing_before_at_clause.kex:9:15: [KEXET-0605]: Error, this pattern matches an argument of `capital`, where a clause beside it matches the receiver: write `@` before it, or `@_` as a parameter before it if it is an argument
+  |
+9 |   let capital([]) = ""
+  |               ^^
+spec/error_receiver_at_missing_before_at_clause.kex:14:10: [KEXET-0605]: Error, this pattern matches an argument of `or`, where a clause beside it matches the receiver: write `@` before it, or `@_` as a parameter before it if it is an argument
+   |
+14 |   let or(Full(text), _default: String) = text
+   |          ^^^^^^^^^^
