@@ -56,6 +56,17 @@ describe("Units.SI") do
     assert(1.watt.to(String, in: Kilo(Watt * TimeUnit.Hour)) == None)
   end
 
+  it("multiplies a unit by a unit of time") do
+    let charge = 2.ampere * 1.hour
+    let shown(measure: Measure<D>, unit: UnitDefinition) = measure.convertTo(unit).map(&.showValue)
+    assert(shown(charge, Ampere * TimeUnit.Hour) == Ok("2.0 Ah"))
+    assert(charge.to(String, in: Milli(Ampere * TimeUnit.Hour)) == Just("2000.0 mAh"))
+    assert(shown(60.watt * 1.minute, Watt * TimeUnit.Minute) == Ok("60.0 Wmin"))
+    # A voltage has no product with time: nothing converts to that unit.
+    assert(1.volt.convertTo(Volt * TimeUnit.Hour).error?)
+    assert(charge.convertTo(Volt * TimeUnit.Hour).error?)
+  end
+
   it("exposes prefix Unit functions to callers outside the module") do
     # SIPrefix's `make` body reads module-private display helpers. Those are
     # reachable from a call site outside Units.SI, not just from within it.

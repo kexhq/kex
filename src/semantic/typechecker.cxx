@@ -1,4 +1,5 @@
 #include "../ast/function_groups.hxx"
+#include "../common/signature_params.hxx"
 #include "../ast/type_text.hxx"
 #include "../common/name_case.hxx"
 #include "../ast/clone.hxx"
@@ -5229,6 +5230,9 @@ auto TypeChecker::uncoveredConstructors(
 
     for (const auto& arm : arms) {
         const auto* pat = arm.pattern;
+        if (const auto* receiver = pat ? std::get_if<ast::ThisPattern>(&pat->kind) : nullptr) {
+            pat = receiver->inner.get();
+        }
         if (!pat || std::holds_alternative<ast::WildcardPattern>(pat->kind) ||
             std::holds_alternative<ast::VarPattern>(pat->kind)) {
             if (!arm.guarded) {
@@ -5330,11 +5334,14 @@ auto TypeChecker::checkMatchExhaustiveness(
 // and arity in its scope is judged, since clauses written apart are
 // separate definitions that overload one another.
 auto TypeChecker::noteClauseCoverage(const ast::FunctionDef& def) -> void {
-    if (m_inMakeBlock || m_currentMakeType || def.clauses.empty() || def.computedName) {
+    // A trait's defaults have no one type whose cases to count.
+    if ((m_inMakeBlock && !m_currentMakeType) || def.clauses.empty() || def.computedName) {
         return;
     }
     const auto arity = def.clauses.front().params.size();
-    const ClauseCoverageKey key{m_currentModulePath, def.name, arity};
+    const ClauseCoverageKey key{
+        m_currentModulePath, m_currentMakeType ? typeToString(m_currentMakeType) : std::string{},
+        def.name, arity};
     if (!m_clauseCoverageSites[key]
              .emplace(def.location.file, def.location.line, def.location.column)
              .second) {
@@ -5345,6 +5352,16 @@ auto TypeChecker::noteClauseCoverage(const ast::FunctionDef& def) -> void {
         })) {
         return;
     }
+    // `let ^(2) -> Measure<Area>` beside `let ^(3) -> Measure<Volume>`: the
+    // literal is the parameter's type, which every call is checked against, so
+    // a value no clause takes is refused there (`3.meter ^ 4`).
+    for (size_t pi = 0; pi < arity; ++pi) {
+        if (std::all_of(def.clauses.begin(), def.clauses.end(), [&](const auto& clause) {
+                return literalParameterType(clause, clause.params[pi]) != nullptr;
+            })) {
+            return;
+        }
+    }
     for (size_t pi = 0; pi < arity; ++pi) {
         std::vector<CoverageArm> arms;
         for (const auto& clause : def.clauses) {
@@ -5353,7 +5370,9 @@ auto TypeChecker::noteClauseCoverage(const ast::FunctionDef& def) -> void {
             // is written or not.
             arms.push_back({param.pattern ? param.pattern->get() : nullptr, false, true});
         }
-        if (auto uncovered = uncoveredConstructors(arms, nullptr)) {
+        // The receiver, `@Paid(_)`, is matched against the type the `make` is for.
+        const bool receiver = pi == 0 && takesReceiverPattern(def.clauses.front());
+        if (auto uncovered = uncoveredConstructors(arms, receiver ? m_currentMakeType : nullptr)) {
             m_clauseCoverageGaps.push_back(
                 {key, def.name, def.location, std::move(uncovered->first),
                  std::move(uncovered->second)});
@@ -8998,6 +9017,32 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 return id && !m_rigidVars.contains(*id);
             });
         // `A.identity` in the body goes through the clause's own A.
+        // So does one its signature line bounds (`total : M is Monad => ...`),
+        // which is the placeholder the contract's types hold.
+        if (contract && clause.signature) {
+            for (const auto& [letter, _] : clause.signature->typeParamBounds) {
+                const auto boundHere = [&](const TypePtr& type) {
+                    const auto* bound = std::get_if<ConstrainedType>(&type->kind);
+                    return bound && bound->varName == letter;
+                };
+                const auto adopt = [&](const TypePtr& part) {
+                    const auto* both = std::get_if<IntersectionType>(&part->kind);
+                    if (!boundHere(part) &&
+                        !(both &&
+                          std::any_of(both->members.begin(), both->members.end(), boundHere))) {
+                        return false;
+                    }
+                    genericVars.try_emplace(letter, part);
+                    return true;
+                };
+                if (std::none_of(
+                        contract->params.begin(), contract->params.end(),
+                        [&](const TypePtr& param) { return anyType(param, adopt); }) &&
+                    contract->result) {
+                    anyType(contract->result, adopt);
+                }
+            }
+        }
         const auto outerBodyTypeVars = std::exchange(m_bodyTypeVars, genericVars);
         // Variables made from here on are the body's own; the parameters'
         // came before, and stay in a joined result (kexhq/kex#1237).
@@ -13771,7 +13816,12 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
         }
         if (!def.clauses.empty()) {
             auto& mine = letters[&def];
-            for (const auto& [letter, _] : def.clauses.front().typeParamBounds) {
+            // Written on the clause, or on the signature line above it.
+            const auto& clause = def.clauses.front();
+            const auto& bounds = clause.typeParamBounds.empty() && clause.signature
+                                     ? clause.signature->typeParamBounds
+                                     : clause.typeParamBounds;
+            for (const auto& [letter, _] : bounds) {
                 if (std::find(mine.begin(), mine.end(), letter) == mine.end()) {
                     mine.push_back(letter);
                 }
@@ -13933,8 +13983,8 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
         const auto& params = call.callee->clauses.front().params;
         const auto args = argumentsOf(*call.expr, params.size());
         for (std::size_t i = 0; i < params.size() && i < args.size(); ++i) {
-            if (params[i].type && *params[i].type && args[i]) {
-                match(**params[i].type, typeOf(args[i]));
+            if (const auto* written = dispatchParamType(params[i]); written && args[i]) {
+                match(*written, typeOf(args[i]));
             }
         }
         // And what the call answers, for a letter only the result and a block
@@ -13943,6 +13993,10 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
         if (const auto& returns = call.callee->clauses.front().returnAnnotation;
             returns && *returns) {
             match(**returns, typeOf(call.expr));
+        } else if (const auto* signature = call.callee->clauses.front().signature) {
+            if (const auto* result = signatureResultType(signature->type.get(), params.size())) {
+                match(*result, typeOf(call.expr));
+            }
         }
         std::vector<TypeArgument> result;
         for (const auto& letter : wanted) {

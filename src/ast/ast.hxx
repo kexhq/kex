@@ -687,6 +687,10 @@ struct FunctionClause {
     std::vector<std::pair<std::string, TypeName>> typeParamBounds;
     // Where each bound's trait is written, for tooling.
     std::vector<SourceLocation> typeParamBoundLocations;
+    // The standalone signature line above it (`total : M is Monad => ...`),
+    // whose bounded type variables its body may name. NON-OWNING, as
+    // Param::signatureType is.
+    const TypeAnnotation* signature = nullptr;
     std::vector<ExprPtr> body;
     std::optional<TypeExprPtr> returnAnnotation;
     std::optional<RescueBlock> rescue;

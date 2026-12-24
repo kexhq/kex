@@ -62,6 +62,20 @@ inline auto signatureParamTypes(const ast::TypeExpr* annotation, size_t count)
     return out;
 }
 
+// What `annotation` says a definition of `count` parameters answers, or nullptr
+// when it cannot supply that many.
+inline auto signatureResultType(const ast::TypeExpr* annotation, size_t count)
+    -> const ast::TypeExpr* {
+    for (size_t i = 0; i < count; ++i) {
+        const ast::TypeExpr* rest = nullptr;
+        if (!peelSignatureParam(annotation, &rest)) {
+            return nullptr;
+        }
+        annotation = rest;
+    }
+    return annotation;
+}
+
 // Attach the signature types in one body of declarations, recursing into
 // nested modules and visibility/compiled blocks.
 //
@@ -115,7 +129,8 @@ inline auto attachSignatureParamTypes(Items& items) -> void {
                     if (found->second.count != 1) {
                         return;
                     }
-                    const auto* annotation = found->second.annotation->type.get();
+                    const auto* signature = found->second.annotation;
+                    const auto* annotation = signature->type.get();
                     for (auto& clause : node->clauses) {
                         if (clause.params.empty()) {
                             continue;
@@ -124,6 +139,7 @@ inline auto attachSignatureParamTypes(Items& items) -> void {
                         if (types.empty()) {
                             continue;
                         }
+                        clause.signature = signature;
                         for (size_t i = 0; i < clause.params.size(); ++i) {
                             if (!clause.params[i].type || !*clause.params[i].type) {
                                 clause.params[i].signatureType = types[i];

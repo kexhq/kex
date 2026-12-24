@@ -1,0 +1,11 @@
+# A block may answer another function: `B` of `map` is then that function's
+# type, not a second parameter of the block (kexhq/kex#1383).
+
+main do
+  let fs = [1, 2].map { |i| { |x| x * i } }
+  IO.printLine(fs.count)
+  let gs = [1, 2].map { |i| { |x| "${x}${i}" } }
+  IO.printLine(gs.count)
+  let hs = (1..3).map { |i| { |x| x * i } }
+  IO.printLine(hs.map { |h| h(10) })
+end

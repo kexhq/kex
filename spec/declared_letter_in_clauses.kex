@@ -1,0 +1,16 @@
+# A type parameter bounded on a signature line is in scope in every clause
+# below it, as one bounded on the clause itself is (kexhq/kex#1361).
+total : M is Monad => [M<Integer>] -> M<Integer>
+let total([]) = M.wrap(0)
+let total([first | rest]) = first.into { |x| total(rest).into { |y| M.wrap(x + y) } }
+
+both : M is Monad => M<Integer> -> M<Integer> -> M<Integer>
+let both(a, b) do
+  a.into { |x| b.into { |y| M.wrap(x + y) } }
+end
+
+main do
+  IO.printLine(total([Just(1), Just(2)]).inspectValue(false))
+  IO.printLine(both(Just(1), Just(2)).inspectValue(false))
+  IO.printLine(both([1, 2], [10]).inspectValue(false))
+end

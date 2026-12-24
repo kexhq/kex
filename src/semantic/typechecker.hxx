@@ -1819,8 +1819,9 @@ private:
     // What checkClauseCoverage found, each under its definition's scope,
     // name and arity; and where each definition of those is written, since
     // only the sole definition of them is judged.
-    // A definition's scope, name and arity, and where one is written.
-    using ClauseCoverageKey = std::tuple<std::string, std::string, std::size_t>;
+    // A definition's module, the type its `make` is for ("" for none), its name
+    // and arity, and where one is written.
+    using ClauseCoverageKey = std::tuple<std::string, std::string, std::string, std::size_t>;
     using ClauseCoverageSite = std::tuple<std::string_view, int, int>;
     struct ClauseCoverageGap {
         ClauseCoverageKey key;

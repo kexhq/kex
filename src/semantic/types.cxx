@@ -428,6 +428,13 @@ auto typeToString(const TypePtr& type) -> std::string {
             } else if constexpr (std::is_same_v<T, IntersectionType>) {
                 std::string result;
                 for (size_t i = 0; i < t.members.size(); i++) {
+                    // One letter with several bounds is that letter, once.
+                    const auto* bound = std::get_if<ConstrainedType>(&t.members[i]->kind);
+                    const auto* before =
+                        i > 0 ? std::get_if<ConstrainedType>(&t.members[i - 1]->kind) : nullptr;
+                    if (bound && before && bound->varName == before->varName) {
+                        continue;
+                    }
                     if (i > 0) {
                         result += " & ";
                     }
