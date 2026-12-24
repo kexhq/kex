@@ -1,0 +1,23 @@
+# kex: check-only
+# A pattern without `@` matches an argument, in any clause. After an `@`
+# clause of as many parameters it was meant for the receiver: a call that met
+# neither the first clause nor an argument failed at run time (found by
+# `make fuzz-metamorphic`). `@_`, or no receiver at all, takes any other.
+type Slot = Full(String) | Empty
+
+make String do
+  let capital(@[]) = ""
+  let capital([x | rest]) = x.upperCase + rest
+end
+
+make Slot do
+  let full?(@Full(_)) = true
+  let full?(_) = false
+
+  let or(@Empty, default: String) = default
+  let or(Full(text), _default: String) = text
+end
+
+main do
+  IO.printLine("hello".capital)
+end

@@ -145,4 +145,5 @@ KEX_DIAGNOSTIC(ModuleInfoIsReserved, "KEXET-0598", "`module_info` is a function 
 KEX_DIAGNOSTIC(UnorderedElements, "KEXET-0600", "`{name}` cannot order {receiver}: `compare` defines no order between {left} and {right}")
 KEX_DIAGNOSTIC(ThisTypeWithoutReceiver, "KEXET-0601", "`This` is the receiver's type, and `{name}` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type")
 KEX_DIAGNOSTIC(ReceiverPatternWithoutReceiver, "KEXET-0602", "`@` matches the receiver, and there is none here: it exists only in a `make`, `trait` or `serving` block. Write the pattern without `@`")
+KEX_DIAGNOSTIC(ReceiverPatternWithoutAt, "KEXET-0605", "this pattern matches an argument of `{name}`, where a clause beside it matches the receiver: write `@` before it, or `@_` as a parameter before it if it is an argument")
 KEX_DIAGNOSTIC(MakeSignatureWithoutReceiver, "KEXET-0603", "`:` writes every parameter, and in a `make` block the first is the receiver: declare `{name} : This -> ...`, or leave the receiver out with `{name} :> ...`")

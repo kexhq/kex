@@ -8,6 +8,7 @@
 #include <set>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 
 namespace kex::ast {
@@ -315,12 +316,7 @@ auto continuesGroup(const GroupContext& context, const FunctionDef& open, const 
         return false;
     }
     const auto arity = arityIn(context, open);
-    // The same parameter count also continues a method: in `factor(@Gram)`,
-    // `factor(@Liter)`, `factor(_)` the `_` is the receiver too, although
-    // only an `@`/record/range pattern says so on its own.
-    const bool sameParamCount =
-        context.methods && open.clauses.front().params.size() == next.clauses.front().params.size();
-    if (arity != arityIn(context, next) && !sameParamCount) {
+    if (arity != arityIn(context, next)) {
         return false;
     }
     if (context.methods && context.overloaded.count({open.name, arity})) {
@@ -399,10 +395,26 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
     if (matching.empty()) {
         return;
     }
-    // The count of the `@` clause last seen: a clause of as many parameters
-    // after it continues it, its first one the receiver (`factor(_)` after
-    // `factor(@Gram)`).
+    // A clause of as many parameters as an `@` clause beside it, whose first
+    // is a bare pattern (`factor(_)` after `factor(@Gram)`, `capital([])`
+    // before `capital(@[x | rest])`), left the `@` out. A pattern without `@`
+    // matches an argument, so the clause takes one more than its neighbour,
+    // and a call meant for both met only the `@` one. It is refused, and given
+    // the `@` here so that nothing else is said about it.
+    const auto missesAt = [](FunctionClause& clause) {
+        auto& first = clause.params.front();
+        if (!first.name && first.pattern && *first.pattern) {
+            auto receiver = std::make_unique<Pattern>();
+            receiver->location = (*first.pattern)->location;
+            receiver->kind = ThisPattern{std::move(*first.pattern)};
+            first.pattern = std::move(receiver);
+            clause.missesReceiverAt = true;
+        }
+    };
+    // The count of the `@` clause last seen, and the bare clauses written
+    // since it, which the next `@` clause may be continued by.
     std::map<std::string, std::size_t> continued;
+    std::map<std::string, std::vector<FunctionClause*>> pending;
     eachMethod(items, [&](FunctionDef& function) {
         const auto counts = matching.find(function.name);
         if (counts == matching.end()) {
@@ -412,23 +424,22 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
             const auto count = clause.params.size();
             if (takesReceiverPattern(clause)) {
                 continued[function.name] = count;
+                for (auto* before : std::exchange(pending[function.name], {})) {
+                    if (before->params.size() == count) {
+                        missesAt(*before);
+                    }
+                }
                 continue;
             }
             const auto last = continued.find(function.name);
             if (last != continued.end() && last->second == count) {
-                // Its first pattern matches the receiver, so it takes the `@`
-                // it left out: BEAM read `pick(Full(x), _default: A)` as a
-                // method of an implicit `this` and an extra argument.
-                auto& first = clause.params.front();
-                if (!first.name && first.pattern && *first.pattern) {
-                    auto receiver = std::make_unique<Pattern>();
-                    receiver->location = (*first.pattern)->location;
-                    receiver->kind = ThisPattern{std::move(*first.pattern)};
-                    first.pattern = std::move(receiver);
-                }
+                missesAt(clause);
                 continue;
             }
             if (!counts->second.contains(count + 1)) {
+                if (count > 0) {
+                    pending[function.name].push_back(&clause);
+                }
                 continue;
             }
             auto any = std::make_unique<Pattern>();

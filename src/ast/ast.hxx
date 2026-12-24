@@ -693,6 +693,10 @@ struct FunctionClause {
     // whose bounded type variables its body may name. NON-OWNING, as
     // Param::signatureType is.
     const TypeAnnotation* signature = nullptr;
+    // Its first pattern stands where an `@` clause before it matches the
+    // receiver, and is written without the `@`. Set by groupFunctionClauses,
+    // refused by validateDeclarations.
+    bool missesReceiverAt = false;
     std::vector<ExprPtr> body;
     std::optional<TypeExprPtr> returnAnnotation;
     std::optional<RescueBlock> rescue;
