@@ -2278,6 +2278,15 @@ auto Evaluator::execFunctionDef(
                     const auto owner = m_makeModules.find(entry.first);
                     return owner != m_makeModules.end() && owner->second.module == guard.saved;
                 });
+            // The definition the checker selected: of two modules' functions of
+            // one name, not the other for writing its types on its parameters
+            // (kexhq/kex#1457).
+            const ast::FunctionDef* selectedDef = nullptr;
+            for (const auto& [funcDef, clause] : orderedClauses) {
+                if (m_selectedOverload && clause == m_selectedOverload) {
+                    selectedDef = funcDef;
+                }
+            }
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
@@ -2389,7 +2398,7 @@ auto Evaluator::execFunctionDef(
                     // discriminates by pattern and keeps its place, or the typed
                     // sibling shadows it and `repeat(0)` runs the general
                     // clause's negative-count guard.
-                    if (preferTypeMatched) {
+                    if (preferTypeMatched && funcDef != selectedDef) {
                         // One taking only the receiver, written beside the typed
                         // one, says so by its arity: `let -()` next to `let
                         // -(other: Vec)` is what `-v` calls, and stepping aside

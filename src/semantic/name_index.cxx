@@ -141,6 +141,9 @@ auto indexNames(
         if (decided.kind == CallKind::ModuleFunction) {
             symbol = modules.referenced(owningModule(decided.owner), call->method, path);
         } else if (decided.kind == CallKind::OwnMethod) {
+            // Of two modules' functions of one name for the type, the one the
+            // checker selected (kexhq/kex#1457).
+            const auto selected = checker.selectedCallSignatures().find(expr);
             // The type as the checker names it (`Geo.Circle`); a `make`
             // target as written (`Circle` inside `module Geo`).
             for (auto& candidate : modules.symbols()) {
@@ -153,8 +156,12 @@ auto indexNames(
                         ? candidate.makeTarget
                         : candidate.module + "." + candidate.makeTarget;
                 if (written == decided.owner || candidate.makeTarget == decided.owner) {
-                    symbol = &candidate;
-                    break;
+                    const bool isSelected = selected == checker.selectedCallSignatures().end() ||
+                                            candidate.module == selected->second.makeModule;
+                    symbol = symbol && !isSelected ? symbol : &candidate;
+                    if (isSelected) {
+                        break;
+                    }
                 }
             }
         }
