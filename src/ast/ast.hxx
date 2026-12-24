@@ -424,6 +424,9 @@ struct LetExpr {
     // binds THIS rather than what the initializer happens to infer to, which
     // is the point of writing it (`let xs: [Colour] = []`).
     std::optional<TypeExprPtr> type;
+    // Takes a block's tuple parameter apart (`{ |(a, b)| ... }`): it is given
+    // every value the block is, so the pattern has to match all of them.
+    bool parameter = false;
 };
 
 struct VarExpr {

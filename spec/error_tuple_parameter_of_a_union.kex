@@ -1,0 +1,18 @@
+# kex: check-only
+# A block is given every element, and its tuple parameter has no other pattern
+# beside it: one that does not match them all failed when it ran (found by
+# `make fuzz-metamorphic`).
+let sizes(pairs: [(Integer, Integer) | (Integer, Integer, Integer)]) -> [Integer] do
+  pairs.map { |(a, _)| a }
+end
+
+main do
+  # Two sizes in one list.
+  IO.printLine([(None, 1, 0), (Just("a"), 2)].map { |(name, _)| name })
+  # Not every element is a tuple.
+  IO.printLine([(1, 2), "x"].map { |(a, _)| a })
+  # No element matches, in a `let` either.
+  IO.printLine([(1, 2), (1, 2, 3)].map { |(a, _, _, _)| a })
+  let (a, _, _, _) = [(1, 2), (1, 2, 3)].first.or((0, 0))
+  IO.printLine(a)
+end

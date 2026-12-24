@@ -1507,7 +1507,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         m_curryOrigin.erase(varPat->name);
                     }
                 } else if (node.pattern) {
+                    const auto outer = std::exchange(m_patternIsParameter, node.parameter);
                     bindDestructuredPattern(*node.pattern, valueType);
+                    m_patternIsParameter = outer;
                 }
                 return Type::voidType();
             } else if constexpr (std::is_same_v<T, ast::VarExpr>) {

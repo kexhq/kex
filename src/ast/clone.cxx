@@ -357,6 +357,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 out->kind = WhileExpr{clone(node.condition), cloneVec(node.body)};
             } else if constexpr (std::is_same_v<T, LetExpr>) {
                 LetExpr copy;
+                copy.parameter = node.parameter;
                 copy.pattern = clone(node.pattern);
                 copy.value = clone(node.value);
                 copy.type = cloneOpt(node.type);

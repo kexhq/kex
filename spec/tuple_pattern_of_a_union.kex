@@ -1,0 +1,22 @@
+# Tuples of one size match whatever each holds, `match` tells sizes apart, and
+# a `let` that does not match raises on both backends.
+let pairs: [(Integer, String) | (Integer, Integer)] = [(1, "a"), (2, 3)]
+
+let size(value: (Integer, Integer) | (Integer, Integer, Integer)) -> Integer do
+  match value do
+    (_, _) => 2
+    (_, _, _) => 3
+  end
+end
+
+let second(value: (Integer, Integer) | (Integer, Integer, Integer)) -> Integer do
+  let (_, b) = value
+  b
+end
+
+main do
+  IO.printLine(pairs.map { |(n, _)| n + 1 })
+  IO.printLine([(1, 2), (1, 2, 3)].map(~size))
+  IO.printLine(second((1, 2)))
+  IO.printLine([(None, 1), (Just("a"), 2)].map { |(name, _)| name })
+end

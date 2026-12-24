@@ -906,6 +906,14 @@ private:
     // scope as a fresh type var — mirrors how checkFunctionDef already
     // treats untyped params, just recursing into pattern structure.
     auto bindPatternVars(const ast::Pattern& pat, TypePtr expected = nullptr) -> void;
+    // A type no tuple pattern matches.
+    auto isNeverTuple(const TypePtr& type) const -> bool;
+    // The members of a union a tuple pattern matches, as one tuple type; none
+    // where there is none, or one is open. Reports a pattern that matches no
+    // member, and a block's parameter that does not match them all.
+    auto tupleMembersMatched(
+        const ast::TuplePattern& pattern, SourceLocation location, const TypePtr& either)
+        -> TypePtr;
     // A destructuring `let`/`var` against its value's type: arity first,
     // then an early constructor-mismatch error (so `var` and `let` agree),
     // then the bindings a `match` arm gets from its subject.
@@ -1457,6 +1465,9 @@ private:
     auto bindingScope(const std::string& name) const -> std::optional<std::size_t>;
     // Whether a pattern being bound is a `var`'s (set by `var` destructuring).
     bool m_patternBindsVar = false;
+    // Binding a block's tuple parameter, which has no other pattern to take
+    // what it does not match.
+    bool m_patternIsParameter = false;
     // The concrete declared result of a zero-parameter binding, which a bare
     // reference to it auto-calls; nullptr when there is none (#329).
     auto zeroArgBindingResult(const std::string& name) -> TypePtr;
