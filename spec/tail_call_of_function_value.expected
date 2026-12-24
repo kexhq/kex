@@ -1,5 +1,5 @@
-2000
-spec/tail_call_of_function_value.kex:36:11: runtime error: Math.sqrt: undefined result (NaN)
-spec/tail_call_of_function_value.kex:37:11: runtime error: sqrt: undefined result (NaN)
-spec/tail_call_of_function_value.kex:38:26: runtime error: Math.sqrt: undefined result (NaN)
-spec/tail_call_of_function_value.kex:39:11: runtime error: sqrt: undefined result (NaN)
+200
+spec/tail_call_of_function_value.kex:39:11: runtime error: Math.sqrt: undefined result (NaN)
+spec/tail_call_of_function_value.kex:40:11: runtime error: sqrt: undefined result (NaN)
+spec/tail_call_of_function_value.kex:41:26: runtime error: Math.sqrt: undefined result (NaN)
+spec/tail_call_of_function_value.kex:42:11: runtime error: sqrt: undefined result (NaN)
