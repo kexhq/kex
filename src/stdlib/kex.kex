@@ -85,12 +85,15 @@ module Kex do
   # The backend running this program. Ask it with +interpreted?+,
   # +compiled?+ or +beam?+.
   #
+  # It is +foul+, as +VERSION+ and +BUILD_ARGS+ are: the answer belongs to how
+  # the program is run, not to the program.
+  #
   # @return [Backend] the running backend
   #
   # @example
   #   Kex.BACKEND   # => Interpreter
   BACKEND : Backend
-  let BACKEND = Kex.Intrinsic.Kex.backend()
+  foul BACKEND = Kex.Intrinsic.Kex.backend()
 
   # The version of the Kex toolchain running a program, as +Kex.VERSION+
   # holds it. +kex --version+ and the REPL banner report the same numbers.
@@ -187,6 +190,9 @@ module Kex do
 
   # This build's version.
   #
+  # It is +foul+: the answer belongs to the toolchain the program runs on. A
+  # +compiled do+ block may read it, and bakes in the version that builds it.
+  #
   # @return [Version] the running toolchain's version
   #
   # @example
@@ -196,7 +202,7 @@ module Kex do
   # @example Reporting the version in a tool's output
   #   IO.printLine("built with Kex ${Kex.VERSION.number}")
   VERSION : Version
-  let VERSION = match Kex.Intrinsic.Kex.version() do
+  foul VERSION = match Kex.Intrinsic.Kex.version() do
     (major, minor, patch, revision) =>
       Version { major: major, minor: minor, patch: patch, revision: revision,
                 preRelease: Kex.Intrinsic.Kex.versionPreRelease() }
@@ -223,7 +229,7 @@ module Kex do
   #     let TRACING = Kex.BUILD_ARGS.get("tracing", "off") == "on"
   #   end
   BUILD_ARGS : {String: String}
-  let BUILD_ARGS = Kex.Intrinsic.Kex.buildArgs()
+  foul BUILD_ARGS = Kex.Intrinsic.Kex.buildArgs()
 
   # A compiled module loaded into the running program by +Kex.load+.
   #

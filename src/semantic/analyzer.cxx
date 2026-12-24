@@ -355,6 +355,12 @@ auto Analyzer::analyzeExpr(const ast::Expr& expr) -> void {
         if (callsFoul(expr)) {
             foulCall(diag::Code::FoulCallFromPure, ident->name);
         }
+    } else if (const auto* constant = std::get_if<ast::UpperIdentifier>(&expr.kind)) {
+        // A `foul` constant (`foul OS = ...`) named bare, in its own module or
+        // under a `using`, is read as `System.OS` is.
+        if (callsFoul(expr)) {
+            foulCall(diag::Code::FoulCallFromPure, constant->name);
+        }
     } else if (const auto* call = std::get_if<ast::FunctionCall>(&expr.kind)) {
         if (callsFoul(expr)) {
             foulCall(diag::Code::FoulCallFromPure, call->name);
