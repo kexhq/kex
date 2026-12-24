@@ -6995,9 +6995,11 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         auto flatten = [](const TypePtr& type, std::size_t wanted) {
             std::pair<std::vector<TypePtr>, TypePtr> result{{}, type};
             auto current = type;
-            // A function of no parameters asks for none, whatever is wanted.
+            // Its own parameters always count, so `{ |n| ... }` is no function
+            // of none. One a function answers counts only as far as asked for,
+            // or when it takes no parameters and so asks for nothing more.
             while (auto* fn = std::get_if<FuncType>(&current->kind)) {
-                if (result.first.size() >= wanted && !fn->params.empty()) {
+                if (current != type && result.first.size() >= wanted && !fn->params.empty()) {
                     break;
                 }
                 result.first.insert(result.first.end(), fn->params.begin(), fn->params.end());

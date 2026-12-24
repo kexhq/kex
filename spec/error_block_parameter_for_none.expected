@@ -1,0 +1,6 @@
+spec/error_block_parameter_for_none.kex:11:24: [KEXET-0491]: Error, `run` expects argument 1 to be Block<A>, but got N -> Integer
+
+run : (Block<A>) -> A
+   |
+11 |   let wrong: Integer = run { |n| n * 2 }
+   |                        ^^^^^^^^^^^^^^^^^

@@ -1,0 +1,25 @@
+# Every clause that matches the receiver writes the `@`, and one that leaves
+# the receiver out takes any. What is written without `@` is an argument, so
+# `pad(width: Integer)` is a function beside `pad(@_)`, not a clause of it.
+type Slot = Full(String) | Empty
+
+make Slot do
+  let shown(@Full(text)) = text
+  let shown(@_) = "empty"
+
+  let empty?(@Empty) = true
+  let empty?() = false
+
+  let has?(@Full(text), "") = text.empty?
+  let has?(@_, _) = false
+
+  let pad(@_) = "-"
+  let pad(width: Integer) = "-".repeat(width)
+end
+
+main do
+  IO.printLine([Full("a").shown, Empty.shown])
+  IO.printLine([Full("a").empty?, Empty.empty?])
+  IO.printLine([Full("").has?(""), Full("a").has?(""), Empty.has?("a")])
+  IO.printLine(Full("a").pad + Empty.pad(3))
+end

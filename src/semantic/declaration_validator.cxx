@@ -324,6 +324,18 @@ private:
         });
     }
 
+    // `let short([x | _])` after `let short(@[])`: the first pattern is an
+    // argument, where the clause before it matches the receiver.
+    auto refuseMissingAt(const ast::FunctionDef& def) -> void {
+        for (const auto& clause : def.clauses) {
+            if (clause.missesReceiverAt) {
+                diagnostics.push_back(makeDiagnostic(
+                    Diagnostic::Level::Error, diag::Code::ReceiverPatternWithoutAt,
+                    (*clause.params.front().pattern)->location, {{"name", def.name}}));
+            }
+        }
+    }
+
     // Outside a `make`, `trait` or `serving` block there is no receiver to
     // leave out (`:>`) or to name the type of (`This`). The checker refuses
     // `@` and `this` there, where it binds patterns and types expressions.
@@ -362,6 +374,7 @@ private:
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         function(*node);
                         moduleInfo(*node, method);
+                        refuseMissingAt(*node);
                         if (!method) {
                             refuseReceiver(*node);
                         }

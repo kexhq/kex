@@ -1,0 +1,13 @@
+# kex: check-only
+# A block that takes a parameter is no function of none: `run` calls `f()`,
+# and the block's `n` was undefined on the walker (found by
+# `make fuzz-metamorphic`). One that answers a function is fine.
+let run(f: Block<A>) -> A = f()
+
+main do
+  let double: Integer -> Integer = run { { |n| n * 2 } }
+  IO.printLine(double(4))
+  IO.printLine(run { "done" })
+  let wrong: Integer = run { |n| n * 2 }
+  IO.printLine(wrong)
+end

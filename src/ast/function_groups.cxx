@@ -315,12 +315,7 @@ auto continuesGroup(const GroupContext& context, const FunctionDef& open, const 
         return false;
     }
     const auto arity = arityIn(context, open);
-    // The same parameter count also continues a method: in `factor(@Gram)`,
-    // `factor(@Liter)`, `factor(_)` the `_` is the receiver too, although
-    // only an `@`/record/range pattern says so on its own.
-    const bool sameParamCount =
-        context.methods && open.clauses.front().params.size() == next.clauses.front().params.size();
-    if (arity != arityIn(context, next) && !sameParamCount) {
+    if (arity != arityIn(context, next)) {
         return false;
     }
     if (context.methods && context.overloaded.count({open.name, arity})) {
@@ -400,8 +395,8 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
         return;
     }
     // The count of the `@` clause last seen: a clause of as many parameters
-    // after it continues it, its first one the receiver (`factor(_)` after
-    // `factor(@Gram)`).
+    // after it whose first is a bare pattern (`factor(_)` after
+    // `factor(@Gram)`) left the `@` out.
     std::map<std::string, std::size_t> continued;
     eachMethod(items, [&](FunctionDef& function) {
         const auto counts = matching.find(function.name);
@@ -416,15 +411,17 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
             }
             const auto last = continued.find(function.name);
             if (last != continued.end() && last->second == count) {
-                // Its first pattern matches the receiver, so it takes the `@`
-                // it left out: BEAM read `pick(Full(x), _default: A)` as a
-                // method of an implicit `this` and an extra argument.
+                // A pattern without `@` matches an argument, so this clause
+                // takes one more than the one it follows, and a call meant for
+                // both met only the first. It is refused, and given the `@`
+                // here so that nothing else is said about it.
                 auto& first = clause.params.front();
                 if (!first.name && first.pattern && *first.pattern) {
                     auto receiver = std::make_unique<Pattern>();
                     receiver->location = (*first.pattern)->location;
                     receiver->kind = ThisPattern{std::move(*first.pattern)};
                     first.pattern = std::move(receiver);
+                    clause.missesReceiverAt = true;
                 }
                 continue;
             }

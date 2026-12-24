@@ -407,6 +407,15 @@ make Order do
 end
 ```
 
+Every clause that matches the receiver writes the `@`, the last `@_` too:
+
+```kex
+make Order do
+  let paid?(@Paid(_)) = true
+  let paid?(@_)       = false      # `paid?(_)` does not compile
+end
+```
+
 `@` is only needed at the top level of a clause head; inside a nested pattern,
 ordinary pattern syntax applies (`let render(@{ children: [first | _] }) = ...`).
 

@@ -47,12 +47,12 @@ end
 make Point do
   side :> String
   let side(@Point { x: 0 }) = "axis"
-  let side(_)              = "off"
+  let side(@_)              = "off"
 
   from :> Integer -> String
   let from(@Point { x: 0 }, 1..5) = "axis, near"
-  let from(_, 1..5)               = "near"
-  let from(_, _)                  = "far"
+  let from(@_, 1..5)              = "near"
+  let from(@_, _)                 = "far"
 end
 
 main do

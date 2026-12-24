@@ -35,9 +35,8 @@ make Light do
   let next(@Green) = Blue
   let next = Red
 
-  # The `_` after an `@` clause is still the receiver.
   let warm?(@Red) = true
-  let warm?(_) = false
+  let warm?(@_) = false
 end
 
 trait Greeter do
