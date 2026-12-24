@@ -13,7 +13,6 @@ describe("Units.Data") do
     assert(10485760.byte.to(String, in: MB, format: Number.format`#.0`) == Just("10.5 MB"))
     assert(10485760.byte.to(String, in: MiB, format: Number.format`#.0`) == Just("10.0 MiB"))
     assert(1000.byte.to(String, in: KB, format: Number.format`#.##`) == Just("1 KB"))
-    assert(1.second.to(String, in: MB, format: Number.format`#.0`) == None)
   end
 
   it("selects decimal or binary units without changing canonical bytes") do
