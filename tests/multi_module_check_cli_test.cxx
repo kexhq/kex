@@ -368,6 +368,158 @@ end
             assertEqual(result.output, std::string("No errors found.\n"));
             assertEqual(result.exitCode, 0);
         });
+
+        // Each module's alias of one spelling is its own (kexhq/kex#1453):
+        // `Web`'s `Duration` became every module's, a private one included.
+        // The tests run after this block is left, so they copy what they use.
+        const auto countingPackage = [](const std::string& web, const std::string& entry) {
+            auto package = makePackage(web, entry);
+            writeFile(package->lib / "counting.kex", R"KEX(module Counting
+
+let long(time: Duration) -> Integer = time.wholeNanoseconds
+)KEX");
+            return package;
+        };
+        const std::string callsBoth = R"KEX(using Web
+using Counting
+
+main do
+  IO.printLine(long(1.second))
+  IO.printLine(hello("a"))
+end
+)KEX";
+        const auto assertClean = [](const std::shared_ptr<Package>& package) {
+            auto result = runCheck(*package);
+            assertEqual(result.output, std::string("No errors found.\n"));
+            assertEqual(result.exitCode, 0);
+        };
+
+        it("keeps a module's alias out of the other modules", [=]() {
+            assertClean(countingPackage(
+                R"KEX(module Web
+
+type Duration = String
+
+let hello(d: Duration) -> Integer = d.length
+)KEX",
+                callsBoth));
+        });
+
+        it("keeps a private alias out of the other modules", [=]() {
+            assertClean(countingPackage(
+                R"KEX(module Web
+
+private do
+  type Duration = String
+end
+
+let hello(d: Duration) -> Integer = d.length
+)KEX",
+                callsBoth));
+        });
+
+        it("does not know another module's private alias", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+private do
+  type Token = String
+end
+
+let hello(token: Token) -> Integer = token.length
+)KEX",
+                R"KEX(using Web
+
+let grow(token: Token) -> Integer = 1
+
+main do
+  IO.printLine(hello("a"))
+end
+)KEX");
+            auto result = runCheck(*package);
+            assertTrue(
+                result.output.find("unknown type `Token`") != std::string::npos, result.output);
+            assertTrue(result.exitCode != 0, "exit code");
+        });
+
+        it("keeps the entry file's own alias out of the modules it uses", [=]() {
+            assertClean(countingPackage(
+                "module Web\n",
+                R"KEX(using Counting
+
+type Duration = String
+
+let greet(d: Duration) -> Integer = d.length
+
+main do
+  IO.printLine(long(1.second))
+  IO.printLine(greet("a"))
+end
+)KEX"));
+        });
+
+        it("reads an alias through the module's `as:` name", [=]() {
+            assertClean(makePackage(
+                R"KEX(module Web
+
+type Name = String
+type Test<E> = E -> Bool
+
+let keep(xs: [Integer], test: Test<Integer>) -> [Integer] = xs.filter(test)
+)KEX",
+                R"KEX(using Web, as: Site
+
+let size(name: Site.Name) -> Integer = name.length
+
+main do
+  IO.printLine(size("abc"))
+  IO.printLine(Site.keep([1, 2, 3]) { |x| x > 1 })
+end
+)KEX"));
+        });
+
+        // `type Tick = Tick` in a nested module crashed the checker.
+        it("reads an alias named like the enclosing module's", [=]() {
+            assertClean(makePackage(
+                R"KEX(module Web
+
+type Tick = String
+
+module Inner do
+  type Tick = Tick
+
+  let size(tick: Tick) -> Integer = tick.length
+end
+)KEX",
+                R"KEX(using Web
+
+main do
+  IO.printLine(Web.Inner.size("abc"))
+end
+)KEX"));
+        });
+
+        it("asks for a `using` where another module's alias is written bare", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+type Size = Integer
+
+let hello -> Integer = 1
+)KEX",
+                R"KEX(using Web, only: [hello]
+
+let grow(size: Size) -> Integer = size + hello
+
+main do
+  IO.printLine(grow(1))
+end
+)KEX");
+            auto result = runCheck(*package);
+            assertTrue(result.output.find("KEXET") != std::string::npos, result.output);
+            assertTrue(result.output.find("`Web.Size`") != std::string::npos, result.output);
+            assertTrue(result.exitCode != 0, "exit code");
+        });
     });
     return runAll();
 }

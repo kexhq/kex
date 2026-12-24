@@ -3025,7 +3025,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 !(!imported && namesModule(written)) &&
                                 !m_userSignatures.count(
                                     kex::mangle::qualify(written, node.method)) &&
-                                (m_typeAliases.count(written) || importedAliasReached({written}) ||
+                                (aliasNamed(written) ||
                                  (m_importedInterfaces &&
                                   m_importedInterfaces->typeAliases.count(written)));
                      }());
@@ -5827,8 +5827,7 @@ auto TypeChecker::namespaceCallProblem(
         const bool rootIsSomething =
             root == names::kForeignRoot || root == names::kRuntimeRoot ||
             root == names::kThisType || isPrimitiveTypeName(root) || recordInReach ||
-            m_adtVariants.count(root) || m_typeAliases.count(root) ||
-            importedAliasReached({root}) || m_nullaryConstructors.contains(root) ||
+            m_adtVariants.count(root) || aliasNamed(root) || m_nullaryConstructors.contains(root) ||
             constructorResultType(root, {}) != nullptr || m_capabilities.count(root) ||
             m_traits.get(root) != nullptr || lookupVar(root) != nullptr || constantInScope(root) ||
             // A module's constructor only where it is in reach: `Match` of
@@ -5920,7 +5919,7 @@ auto TypeChecker::namespaceCallProblem(
             m_scopedDeclaredSignatures.count(deepest + "\n" + next) ||
             m_recordFields.count(resolveRecordName(next)) ||
             m_recordFields.count(deepest + "." + next) || m_adtVariants.count(next) ||
-            m_typeAliases.count(next) || m_nullaryConstructors.contains(next) ||
+            aliasNamed(next) || m_nullaryConstructors.contains(next) ||
             constructorResultType(next, {}) != nullptr ||
             (m_moduleConstructors.count(deepest) && m_moduleConstructors.at(deepest).count(next));
         // Or the type's own module holds it, which a `using` lets the module
@@ -6006,8 +6005,8 @@ auto TypeChecker::namespaceCallProblem(
 auto TypeChecker::moduleNamesType(const std::string& path) const -> bool {
     const auto last = kex::mangle::memberOf(path);
     return isPrimitiveTypeName(last) || m_recordFields.count(resolveRecordName(last)) ||
-           m_recordFields.count(path) || m_adtVariants.count(last) || m_typeAliases.count(last) ||
-           m_typeAliases.count(path);
+           m_recordFields.count(path) || m_adtVariants.count(last) || aliasNamed(last) ||
+           aliasNamed(path);
 }
 
 // The single signature of the function an expression NAMES, or null when the
@@ -12890,8 +12889,7 @@ namespace kex::semantic {
 auto TypeChecker::namesKnownType(const std::string& name) const -> bool {
     // A type the imported sources declare counts too: `Binary`, `List`.
     return isPrimitiveTypeName(name) || m_recordFields.count(resolveRecordName(name)) ||
-           m_adtVariants.count(name) || m_typeAliases.count(name) ||
-           importedAliasReached(kex::mangle::segmentsOf(name)) ||
+           m_adtVariants.count(name) || aliasNamed(name) ||
            (m_importedInterfaces && m_importedInterfaces->typeNames.count(name));
 }
 
