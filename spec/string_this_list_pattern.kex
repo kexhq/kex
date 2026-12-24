@@ -2,17 +2,19 @@
 # both backends, also when written through the `@` wrapper. BEAM coerced the
 # string to a list only for a bare `[...]` pattern, so `@[a | rest]` never
 # matched there and fell through to the next arm.
-let tailOf(s: String) -> String = match s do
-  @[_ | rest] => rest
-  _ => "none"
-end
+make String do
+  let tailOf -> String = match this do
+    @[_ | rest] => rest
+    _ => "none"
+  end
 
-let firstOf(s: String) -> String = match s do
-  @[a | _] => "${a}"
-  _ => "none"
+  let firstOf -> String = match this do
+    @[a | _] => "${a}"
+    _ => "none"
+  end
 end
 
 main do
-  IO.printLine("[${tailOf("abc")}] [${firstOf("xyz")}] [${tailOf("")}]")
+  IO.printLine("[${"abc".tailOf}] [${"xyz".firstOf}] [${"".tailOf}]")
   IO.printLine("[${"a".rest}]")
 end

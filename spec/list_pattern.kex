@@ -1,11 +1,11 @@
-# List pattern matching: @[x] matches only a 1-element list,
-# @[x|xs] matches 1+, @[] matches empty. Regression cover for
-# @[x] incorrectly matching any non-empty list.
+# List pattern matching: [x] matches only a 1-element list,
+# [x|xs] matches 1+, [] matches empty. Regression cover for
+# [x] incorrectly matching any non-empty list.
 
-let describe(@[]) = "empty"
-let describe(@[x]) = "one: ${x}"
-let describe(@[x, y]) = "two: ${x}, ${y}"
-let describe(@[x|_]) = "many, head: ${x}"
+let describe([]) = "empty"
+let describe([x]) = "one: ${x}"
+let describe([x, y]) = "two: ${x}, ${y}"
+let describe([x|_]) = "many, head: ${x}"
 
 main do
   IO.printLine(describe([]))

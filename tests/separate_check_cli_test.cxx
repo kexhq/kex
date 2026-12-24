@@ -243,15 +243,15 @@ let LONGEST_HANDLE = 30
 # Another type's function of the same name, first in the interface: the
 # alias still names Team.
 make Box do
-  handled : String -> String
+  handled :> String -> String
   let handled(name) = "box ${name}"
 end
 
 make Team do
-  handle? : String -> Bool
+  handle? :> String -> Bool
   let handle?(text) = text.length >= 2
 
-  handled : String -> String
+  handled :> String -> String
   let handled(name) = name.lowerCase
 end
 )KEX");

@@ -430,6 +430,6 @@ end
 private do
   # Builds a +Set+ from a list that is already sorted and free of duplicates,
   # such as a filtered +sorted+ list.
-  fromSorted :> [A] -> Set<A>
+  fromSorted : [A] -> Set<A>
   let fromSorted(sorted) = Set { sorted: sorted, members: Kex.Intrinsic.Map.fromEntries(sorted.map { |x| (x, true) }) }
 end

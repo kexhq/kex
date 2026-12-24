@@ -127,7 +127,7 @@ module Kex do
     # @example
     #   let (major, minor, patch, revision) = Kex.VERSION.tuple
     #   major   # => 0
-    tuple : (Integer, Integer, Integer, String?)
+    tuple :> (Integer, Integer, Integer, String?)
     let tuple = (this.major, this.minor, this.patch, this.revision)
 
     # Returns the version as +0.4.0+, or +0.4.0-rc.1+ for a pre-release.
@@ -137,7 +137,7 @@ module Kex do
     #
     # @example
     #   Kex.VERSION.release   # => "0.4.0-alpha.2"
-    release : String
+    release :> String
     let release = @preRelease.empty? then "${this.major}.${this.minor}.${this.patch}" else "${this.major}.${this.minor}.${this.patch}-${@preRelease}"
 
     # Returns +release+ followed by the build revision, if there is one. This
@@ -150,7 +150,7 @@ module Kex do
     #
     # @example Reporting the toolchain in a tool's output
     #   IO.printLine("built with Kex ${Kex.VERSION.number}")
-    number : String
+    number :> String
     let number = match this.revision do
       Just(hash) => "${this.release} (${hash})"
       None => this.release

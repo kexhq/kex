@@ -40,7 +40,7 @@ type Stream<A>
 # @example A geometric decay
 #   Stream.from(1.0) { |x| x / 2.0 }.take(4)
 #   # => [1.0, 0.5, 0.25, 0.125]
-from :> A -> (A -> A) -> Stream<A>
+from : A -> (A -> A) -> Stream<A>
 let from(start, step) = Kex.Intrinsic.Stream.generate(start, step)
 
 # Returns the stream with no elements.
@@ -49,7 +49,7 @@ let from(start, step) = Kex.Intrinsic.Stream.generate(start, step)
 #
 # @example
 #   Stream.empty.take(3)   # => []
-empty :> Stream<A>
+empty : Stream<A>
 let empty = Kex.Intrinsic.Stream.empty()
 
 make Stream<A> do

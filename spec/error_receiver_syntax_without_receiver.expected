@@ -1,0 +1,45 @@
+spec/error_receiver_syntax_without_receiver.kex:9:8: [KEXET-0601]: Error, `This` is the receiver's type, and `same` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type
+  |
+9 | same : This -> Order -> Bool
+  |        ^^^^
+spec/error_receiver_syntax_without_receiver.kex:12:18: [KEXET-0601]: Error, `This` is the receiver's type, and `first` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type
+   |
+12 | let first(order: This, others: [This]) -> This? = [order, ...others].first
+   |                  ^^^^
+spec/error_receiver_syntax_without_receiver.kex:12:33: [KEXET-0601]: Error, `This` is the receiver's type, and `first` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type
+   |
+12 | let first(order: This, others: [This]) -> This? = [order, ...others].first
+   |                                 ^^^^
+spec/error_receiver_syntax_without_receiver.kex:12:43: [KEXET-0601]: Error, `This` is the receiver's type, and `first` has no receiver: it is not in a `make`, `trait` or `serving` block. Name the type
+   |
+12 | let first(order: This, others: [This]) -> This? = [order, ...others].first
+   |                                           ^^^^
+spec/error_receiver_syntax_without_receiver.kex:15:3: [KEXEP-0002]: Error, `:>` leaves out the receiver's type, and only a `make` or `trait` block says which type that is. Use `:` here, and write every parameter
+   |
+15 |   describe :> String
+   |   ^^^^^^^^^^^^^^^^^^
+spec/error_receiver_syntax_without_receiver.kex:6:11: [KEXET-0602]: Error, `@` matches the receiver, and there is none here: it exists only in a `make`, `trait` or `serving` block. Write the pattern without `@`
+  |
+6 | let paid?(@Paid(_)) = true
+  |           ^^^^^^^^
+spec/error_receiver_syntax_without_receiver.kex:7:11: [KEXET-0602]: Error, `@` matches the receiver, and there is none here: it exists only in a `make`, `trait` or `serving` block. Write the pattern without `@`
+  |
+7 | let paid?(@_)       = false
+  |           ^^
+spec/error_receiver_syntax_without_receiver.kex:10:23: [KEXET-0498]: Error, `This` and `Order` are never equal: values of unrelated types
+   |
+10 | let same(a, b) = a == b
+   |                  ^^^^^^
+spec/error_receiver_syntax_without_receiver.kex:21:5: [KEXET-0602]: Error, `@` matches the receiver, and there is none here: it exists only in a `make`, `trait` or `serving` block. Write the pattern without `@`
+   |
+21 |     @Paid(n) => n
+   |     ^^^^^^^^
+spec/error_receiver_syntax_without_receiver.kex:16:3: [KEXWT-0001]: Warning, type annotation for 'describe' declares 0 parameter(s) but definition has 1
+   |
+16 |   let describe(order) = "${order}"
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_syntax_without_receiver.kex:28:3: [KEXET-0603]: Error, `:` writes every parameter, and in a `make` block the first is the receiver: declare `label : This -> ...`, or leave the receiver out with `label :> ...`
+   |
+28 |   label : String -> String
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 10 type errors. Fix them before running, or skip the check with --no-check.

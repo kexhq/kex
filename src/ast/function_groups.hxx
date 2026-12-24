@@ -35,10 +35,6 @@ auto separableOverloadSignatures(const std::map<std::string, std::vector<std::st
 // implicit `this`: a pattern without `@` matches an argument, whatever its shape.
 auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 
-// Whether a make block's declaration writes its receiver out: `same? : This ->
-// This -> Bool`, which `same? :> This -> Bool` leaves out.
-auto writesReceiver(const TypeAnnotation& annotation) -> bool;
-
 // A make-block method's BEAM arity: its receiver occupies position 0, either
 // implicitly as `this` or explicitly as a receiver pattern.
 auto methodArity(const FunctionClause& clause) -> size_t;
