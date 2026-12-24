@@ -1,0 +1,25 @@
+# A pattern without `@` matches an argument. Where the declaration leaves it
+# no argument to match, it was meant for the receiver (kexhq/kex#1362).
+type Order = Placed | Paid(Integer)
+
+make Order do
+  ship :> String -> String
+  let ship(Paid(_), id) = "sent ${id}"
+  let ship(Placed, _)   = "not paid yet"
+end
+
+record User do
+  name : String
+end
+
+make User do
+  greet :> String
+  let greet({ name }) = "Hi, ${name}!"
+
+  shout : This -> String
+  let shout({ name }) = name.upperCase
+end
+
+main do
+  IO.printLine(Paid(1).ship("x"))
+end
