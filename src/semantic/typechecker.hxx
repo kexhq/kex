@@ -1949,7 +1949,8 @@ private:
         m_annotatedReceiverKeys;
     // The arities each receiver type's make blocks define a function with,
     // filed as m_annotatedReceiverKeys files its declarations.
-    std::unordered_map<std::string, std::unordered_set<std::string>> m_definedReceiverKeys;
+    std::unordered_map<std::string, std::set<std::pair<std::string, std::string>>>
+        m_definedReceiverKeys;
     // Declarations in a make block written with `:` whose first parameter is
     // not the receiver.
     std::unordered_set<const ast::TypeAnnotation*> m_receiverlessSignatures;

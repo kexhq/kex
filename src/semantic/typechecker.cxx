@@ -4550,7 +4550,8 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 --least;
             }
             for (auto arity = least; arity <= all; ++arity) {
-                m_definedReceiverKeys[function->name].insert(annotatedReceiverKey(receiver, arity));
+                m_definedReceiverKeys[function->name].insert(
+                    {modulePath, annotatedReceiverKey(receiver, arity)});
             }
         }
     };
@@ -8487,6 +8488,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 methods != m_methodSignatures.end()) {
                 for (const auto& signature : methods->second) {
                     if (signature.params.empty() || signature.clause ||
+                        signature.makeModule != m_currentMakeModule ||
                         !isOwnReceiver(signature.params.front())) {
                         continue;
                     }
@@ -8495,9 +8497,11 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                             def.name, m_currentMakeType, takes, m_currentMakeModule) ||
                         (defined != m_definedReceiverKeys.end() &&
                          defined->second.contains(
-                             annotatedReceiverKey(m_currentMakeType, takes))) ||
+                             {m_currentMakeModule,
+                              annotatedReceiverKey(m_currentMakeType, takes)})) ||
                         std::ranges::any_of(methods->second, [&](const Signature& other) {
-                            return other.clause && other.params.size() == signature.params.size() &&
+                            return other.clause && other.makeModule == m_currentMakeModule &&
+                                   other.params.size() == signature.params.size() &&
                                    isOwnReceiver(other.params.front());
                         })) {
                         continue;
