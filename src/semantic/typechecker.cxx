@@ -609,6 +609,8 @@ auto TypeChecker::check(
     // that declares it: a name written bare or qualified reaches it through
     // that module (reachImportedAlias), never by its spelling alone.
     m_moduleAliasMembers.clear();
+    m_programAliases.clear();
+    m_moduleFiles.clear();
     m_automaticAliasModules.clear();
     if (m_importedInterfaces) {
         for (const auto& [identity, alias] : m_importedInterfaces->typeAliases) {
@@ -704,7 +706,7 @@ auto TypeChecker::check(
     // program that imported it.
     for (const auto& alias : m_computedAliases) {
         const auto outer = std::exchange(m_currentModulePath, alias.module);
-        m_typeAliases[alias.name] = resolveTypeQuery(*alias.query);
+        m_typeAliases[alias.identity] = resolveTypeQuery(*alias.query);
         m_currentModulePath = outer;
     }
     m_computedAliases.clear();
@@ -1552,7 +1554,11 @@ auto TypeChecker::reachImportedAlias(const std::vector<std::string>& written) co
             return nullptr;
         }
         const auto alias = members->second.find(name);
-        return alias == members->second.end() ? nullptr : &alias->second;
+        if (alias == members->second.end() || alias->second == m_aliasBeingNamed ||
+            !aliasVisible(alias->second)) {
+            return nullptr;
+        }
+        return &alias->second;
     };
     // The module the written qualifier names below `base`: `Inner.Tick`
     // below `Outer` is `Outer.Inner`'s, `M.Tick` under `using Mock, as: M`
@@ -1625,7 +1631,9 @@ auto TypeChecker::reachImportedAlias(const std::vector<std::string>& written) co
     // Written bare and reached nowhere: the modules that declare it.
     if (bare) {
         for (const auto& [module, members] : m_moduleAliasMembers) {
-            if (const auto alias = members.find(name); alias != members.end()) {
+            if (const auto alias = members.find(name); alias != members.end() &&
+                                                       alias->second != m_aliasBeingNamed &&
+                                                       aliasVisible(alias->second)) {
                 reach.unreached.push_back(alias->second);
             }
         }
@@ -1636,9 +1644,52 @@ auto TypeChecker::reachImportedAlias(const std::vector<std::string>& written) co
 
 auto TypeChecker::importedAliasReached(const std::vector<std::string>& written) const -> TypePtr {
     if (const auto reach = reachImportedAlias(written); reach.identity) {
-        return m_typeAliases.at(*reach.identity);
+        return aliasBody(*reach.identity);
     }
     return nullptr;
+}
+
+auto TypeChecker::aliasBody(const std::string& identity) const -> TypePtr {
+    const auto alias = m_typeAliases.find(identity);
+    return alias == m_typeAliases.end() ? Type::named(identity) : alias->second;
+}
+
+auto TypeChecker::aliasVisible(const std::string& identity) const -> bool {
+    const auto alias = m_programAliases.find(identity);
+    if (alias == m_programAliases.end()) {
+        return true;
+    }
+    // One at the top level of a file is not what a module in another file
+    // means by a prelude alias's name.
+    if (alias->second.module.empty() && m_typeAliases.contains(preludeRecordKey(identity))) {
+        const auto module = m_moduleFiles.find(m_currentModulePath);
+        return module == m_moduleFiles.end() || module->second == alias->second.file;
+    }
+    if (!alias->second.isPrivate) {
+        return true;
+    }
+    for (auto scope = m_currentModulePath;; scope = kex::mangle::scopeOf(scope)) {
+        if (scope == alias->second.module) {
+            return true;
+        }
+        if (scope.empty()) {
+            return false;
+        }
+    }
+}
+
+auto TypeChecker::aliasNamed(const std::string& written) const -> std::optional<std::string> {
+    if (auto reach = reachImportedAlias(kex::mangle::segmentsOf(written)); reach.identity) {
+        return reach.identity;
+    }
+    // The prelude's own, which every module sees.
+    if (auto prelude = preludeRecordKey(written); m_typeAliases.contains(prelude)) {
+        return prelude;
+    }
+    if (m_typeAliases.contains(written) && written != m_aliasBeingNamed) {
+        return written;
+    }
+    return std::nullopt;
 }
 
 auto TypeChecker::qualifiedNominalType(const std::string& qualified) const
@@ -1925,18 +1976,14 @@ auto TypeChecker::declaresOperatorFor(const TypePtr& type, const std::string& op
 }
 
 auto TypeChecker::recordThroughAlias(const std::string& written) const -> TypePtr {
-    // The lookups an annotation naming `written` makes for an alias: its
-    // own name (a module's alias is registered by its last segment), one an
-    // import or an enclosing module reaches, then a qualified spelling's
-    // nominal identity.
-    TypePtr target = declaredTypeAlias(written);
-    if (!target) {
-        if (const auto reached = importedAliasReached(kex::mangle::segmentsOf(written))) {
-            target = reached;
-        } else if (written.find('.') != std::string::npos) {
-            if (const auto nominal = qualifiedNominalType(written)) {
-                target = Type::named(*nominal);
-            }
+    // The alias an annotation naming `written` reaches, then a qualified
+    // spelling's nominal identity.
+    TypePtr target;
+    if (const auto alias = aliasNamed(written)) {
+        target = aliasBody(*alias);
+    } else if (written.find('.') != std::string::npos) {
+        if (const auto nominal = qualifiedNominalType(written)) {
+            target = Type::named(*nominal);
         }
     }
     if (!target) {
@@ -2091,7 +2138,7 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
     // `Net.HTTP.Request` and reported its fields instead.
     // So does any other type declared under that name: an alias (`type Name
     // = String`), a trait, a distinct type.
-    if (m_recordFields.count(name) || m_adtVariants.count(name) || m_typeAliases.count(name) ||
+    if (m_recordFields.count(name) || m_adtVariants.count(name) || aliasNamed(name) ||
         m_traits.get(name) || m_distinctTypes.count(name)) {
         return name;
     }
@@ -2216,7 +2263,7 @@ auto TypeChecker::shortTypeNameReaches(const std::string& type) const -> bool {
 // level of an imported file.
 auto TypeChecker::bareTypeDeclared(const std::string& name) const -> bool {
     return m_declaredTypeNames.count(name) || m_recordFields.count(name) ||
-           m_adtVariants.count(name) || m_typeAliases.count(name) || m_distinctTypes.count(name) ||
+           m_adtVariants.count(name) || aliasNamed(name) || m_distinctTypes.count(name) ||
            m_traits.lookup(name);
 }
 
@@ -3794,109 +3841,150 @@ auto TypeChecker::resolveTraitReference(
     return kex::resolveTraitName(written, scope, modules, known, eachKnown, ambiguous);
 }
 
-auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
-    for (const auto& item : program.items) {
-        std::visit(
-            [this](const auto& node) {
-                using T = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
-                    if (!node->variants) {
-                        return;
-                    }
-                    if (node->isDistinct) {
-                        std::unordered_map<std::string, TypePtr> vars;
-                        for (size_t i = 0; i < node->typeParams.size(); ++i) {
-                            vars[node->typeParams[i]] =
-                                Type::genericLetter(-static_cast<int>(i + 1));
-                        }
-                        m_programDistinctTypes.insert(node->name);
-                        m_distinctTypes[node->name] = {
-                            node->typeParams, resolveTypeExpr(*node->variants->front(), vars)};
-                        return;
-                    }
-                    // `type Row = Type.returnedBy(parseRow)` resolves against
-                    // function signatures, which are registered after this pass —
-                    // so it is deferred rather than resolved here.
-                    if (node->variants->size() == 1) {
-                        if (auto* query =
-                                std::get_if<ast::TypeQuery>(&(*node->variants)[0]->kind)) {
-                            // Resolved after the builtin type names are
-                            // registered — before them, `String` is just a name
-                            // and the alias would bind NamedType("String")
-                            // instead of the real string type.
-                            m_computedAliases.push_back({node->name, query, m_currentModulePath});
-                            return;
-                        }
-                    }
-                    // Transparent type alias: single bare TypeName — register
-                    // immediately, before falling through to the constructor check.
-                    // A leading `|` opts out, declaring a one-variant ADT instead.
-                    if (node->variants->size() == 1 && !node->leadingPipe) {
-                        const auto& only = (*node->variants)[0]->kind;
-                        // An APPLIED generic is transparent too. `type ReadOnlyFile
-                        // = FileHandle<CanRead, CannotWrite>` looks
-                        // constructor-shaped to the check below — `Name<args>`
-                        // parses much like `Name(args)` — so it fell through and
-                        // became an opaque type of its own, matching not even the
-                        // type it aliases (kexhq/kex#173).
-                        const auto* generic = std::get_if<ast::GenericType>(&only);
-                        if (std::holds_alternative<ast::TypeName>(only) ||
-                            (generic && generic->applied)) {
-                            m_typeAliases[node->name] = typeDefToType(*node);
-                            return;
-                        }
-                    }
-                    // Only register as an alias if this is not an ADT.
-                    // ADT, not an alias — but only when EVERY variant is
-                    // constructor-shaped, which is the same bar `registerAdt`
-                    // sets. A union mixing a bare name with a QUALIFIED one
-                    // (`type Reply = String | Web.Flat`) satisfied neither: this
-                    // loop saw `String`, called it an ADT and skipped the alias,
-                    // while registerAdt saw `Web.Flat`, could not name a
-                    // constructor for it and registered nothing. `Reply` then
-                    // existed nowhere and refused every member. A qualified
-                    // member means a union of TYPES, so it belongs here.
-                    if (std::all_of(
-                            node->variants->begin(), node->variants->end(),
-                            [](const auto& v) { return extractConstructorName(v).has_value(); })) {
-                        return;
-                    }
-                    // The alias is in scope in its own body: `type Value = Integer | [Value]`
-                    // names itself, which is no type yet while the body is read, and inside
-                    // a module the name went on to whatever else it reached (the prelude's
-                    // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
-                    m_typeAliases[node->name] = Type::named(node->name);
-                    m_typeAliases[node->name] = typeDefToType(*node);
-                } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
-                    registerTypeAliasesInModule(*node);
-                }
-            },
-            item);
-    }
-}
-
-auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
-    // The aliases the program declares, in source order, with where.
-    std::vector<const ast::TypeDef*> declared;
-    const auto collect = [&](const auto& self, const auto& items) -> void {
+auto TypeChecker::eachTypeDef(
+    const ast::Program& program,
+    const std::function<void(const ast::TypeDef&, bool isPrivate)>& visit) -> void {
+    const auto outer = m_currentModulePath;
+    const auto walk = [&](const auto& self, const auto& items, bool isPrivate) -> void {
         for (const auto& item : items) {
             std::visit(
                 [&](const auto& node) {
                     using T = std::decay_t<decltype(node)>;
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
-                        if (node && m_typeAliases.contains(node->name)) {
-                            declared.push_back(node.get());
+                        if (node) {
+                            visit(*node, isPrivate);
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                         if (node) {
-                            self(self, node->body);
+                            const auto enclosing = m_currentModulePath;
+                            m_currentModulePath =
+                                enclosing.empty() || node->name.rfind(enclosing + ".", 0) == 0
+                                    ? node->name
+                                    : enclosing + "." + node->name;
+                            m_moduleFiles.emplace(m_currentModulePath, node->location.file);
+                            self(self, node->body, false);
+                            m_currentModulePath = enclosing;
+                        }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
+                        if (node) {
+                            self(self, node->items, !node->isPublic);
                         }
                     }
                 },
                 item);
         }
     };
-    collect(collect, program.items);
+    walk(walk, program.items, false);
+    m_currentModulePath = outer;
+}
+
+namespace {
+enum class AliasForm { None, Computed, Name, Structure };
+
+// The types a `type` declaration only gives another name to, as against one
+// that declares a type of its own (an ADT, a distinct type, an opaque one).
+auto aliasForm(const ast::TypeDef& def) -> AliasForm {
+    if (!def.variants || def.isDistinct) {
+        return AliasForm::None;
+    }
+    if (def.variants->size() == 1) {
+        const auto& only = def.variants->front()->kind;
+        if (std::holds_alternative<ast::TypeQuery>(only)) {
+            return AliasForm::Computed;
+        }
+        // A single type name. A leading `|` opts out, declaring a one-variant
+        // ADT instead. An APPLIED generic is one too: `type ReadOnlyFile =
+        // FileHandle<CanRead, CannotWrite>` looks constructor-shaped to the
+        // check below, and became an opaque type matching not even the type it
+        // aliases (kexhq/kex#173).
+        const auto* generic = std::get_if<ast::GenericType>(&only);
+        if (!def.leadingPipe &&
+            (std::holds_alternative<ast::TypeName>(only) || (generic && generic->applied))) {
+            return AliasForm::Name;
+        }
+    }
+    // An ADT only when EVERY variant is constructor-shaped, the bar
+    // `registerAdt` sets. A union mixing a bare name with a QUALIFIED one
+    // (`type Reply = String | Web.Flat`) satisfied neither, and `Reply` then
+    // existed nowhere: a qualified member means a union of TYPES.
+    return std::all_of(
+               def.variants->begin(), def.variants->end(),
+               [](const auto& v) { return extractConstructorName(v).has_value(); })
+               ? AliasForm::None
+               : AliasForm::Structure;
+}
+
+} // namespace
+
+auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
+    // Every alias is declared before any body is read: a body may name one
+    // declared below it, or in a module further on.
+    eachTypeDef(program, [&](const ast::TypeDef& def, bool isPrivate) {
+        if (aliasForm(def) == AliasForm::None) {
+            return;
+        }
+        const auto identity = kex::mangle::qualify(m_currentModulePath, def.name);
+        m_moduleAliasMembers[m_currentModulePath][def.name] = identity;
+        m_programAliases[identity] = {
+            m_currentModulePath, def.name, std::string(def.location.file), isPrivate};
+        // The prelude's alias of that name stays, for the modules that mean it.
+        if (auto prelude = m_typeAliases.extract(identity)) {
+            prelude.key() = preludeRecordKey(identity);
+            m_typeAliases.insert(std::move(prelude));
+        }
+    });
+    // A body names types the way its own module sees them: `type Handler =
+    // Request -> Response` inside `module Http` means Http's records, not a
+    // same-named record some other module exports.
+    eachTypeDef(program, [&](const ast::TypeDef& def, bool) {
+        const auto identity = kex::mangle::qualify(m_currentModulePath, def.name);
+        if (def.variants && def.isDistinct) {
+            std::unordered_map<std::string, TypePtr> vars;
+            for (size_t i = 0; i < def.typeParams.size(); ++i) {
+                vars[def.typeParams[i]] = Type::genericLetter(-static_cast<int>(i + 1));
+            }
+            ImportedDistinctType info{
+                def.typeParams, resolveTypeExpr(*def.variants->front(), vars)};
+            m_programDistinctTypes.insert(def.name);
+            m_programDistinctTypes.insert(identity);
+            m_distinctTypes[def.name] = info;
+            m_distinctTypes[identity] = std::move(info);
+            return;
+        }
+        switch (aliasForm(def)) {
+            case AliasForm::None: return;
+            case AliasForm::Computed:
+                // `type Row = Type.returnedBy(parseRow)` resolves against function
+                // signatures, which are registered after this pass.
+                m_computedAliases.push_back(
+                    {identity, &std::get<ast::TypeQuery>(def.variants->front()->kind),
+                     m_currentModulePath});
+                return;
+            case AliasForm::Name: {
+                // `type Handler = Handler` names the one outside.
+                m_aliasBeingNamed = identity;
+                auto body = typeDefToType(def);
+                m_aliasBeingNamed.clear();
+                m_typeAliases[identity] = std::move(body);
+                return;
+            }
+            case AliasForm::Structure:
+                // In scope in its own body: `type Value = Integer | [Value]`.
+                m_typeAliases[identity] = typeDefToType(def);
+                return;
+        }
+    });
+}
+
+auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
+    // The aliases the program declares, in source order, by identity.
+    std::vector<std::pair<const ast::TypeDef*, std::string>> declared;
+    eachTypeDef(program, [&](const ast::TypeDef& def, bool) {
+        if (auto identity = kex::mangle::qualify(m_currentModulePath, def.name);
+            m_programAliases.contains(identity) && m_typeAliases.contains(identity)) {
+            declared.emplace_back(&def, std::move(identity));
+        }
+    });
 
     // An alias's expansion goes from alias to alias exactly as
     // expandTypeAliases does — by the identity its body holds, a key of
@@ -3914,13 +4002,13 @@ auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
         return named->name;
     };
     std::vector<std::string> cyclic;
-    for (const auto* def : declared) {
-        std::vector<std::string> path{def->name};
-        for (auto next = nextAlias(def->name); next; next = nextAlias(*next)) {
+    for (const auto& [def, identity] : declared) {
+        std::vector<std::string> path{identity};
+        for (auto next = nextAlias(identity); next; next = nextAlias(*next)) {
             if (std::find(path.begin(), path.end(), *next) != path.end()) {
                 error(
                     diag::Code::AliasCycle, def->location, {{"name", def->name}, {"again", *next}});
-                cyclic.push_back(def->name);
+                cyclic.push_back(identity);
                 break;
             }
             path.push_back(*next);
@@ -3930,102 +4018,6 @@ auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
     for (const auto& name : cyclic) {
         m_typeAliases[name] = Type::unknown();
     }
-}
-
-auto TypeChecker::registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void {
-    // An alias body names types the way its own module sees them: `type
-    // Handler = Request -> Response` inside `module Http` means Http's
-    // records, not a same-named record some other module exports.
-    const auto previousModule = m_currentModulePath;
-    m_currentModulePath = previousModule.empty() || mod.name.rfind(previousModule + ".", 0) == 0
-                              ? mod.name
-                              : previousModule + "." + mod.name;
-    const auto registerItem = [this](const auto& node) {
-        using T = std::decay_t<decltype(node)>;
-        if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
-            if (!node->variants) {
-                return;
-            }
-            if (node->isDistinct) {
-                std::unordered_map<std::string, TypePtr> vars;
-                for (size_t i = 0; i < node->typeParams.size(); ++i) {
-                    vars[node->typeParams[i]] = Type::genericLetter(-static_cast<int>(i + 1));
-                }
-                ImportedDistinctType info{
-                    node->typeParams, resolveTypeExpr(*node->variants->front(), vars)};
-                m_programDistinctTypes.insert(node->name);
-                m_programDistinctTypes.insert(m_currentModulePath + "." + node->name);
-                m_distinctTypes[node->name] = info;
-                m_distinctTypes[m_currentModulePath + "." + node->name] = std::move(info);
-                return;
-            }
-            // `type Row = Type.returnedBy(parseRow)` resolves against
-            // function signatures, which are registered after this pass —
-            // so it is deferred rather than resolved here.
-            if (node->variants->size() == 1) {
-                if (auto* query = std::get_if<ast::TypeQuery>(&(*node->variants)[0]->kind)) {
-                    // Resolved after the builtin type names are
-                    // registered — before them, `String` is just a name
-                    // and the alias would bind NamedType("String")
-                    // instead of the real string type.
-                    m_computedAliases.push_back({node->name, query, m_currentModulePath});
-                    return;
-                }
-            }
-            // Transparent type alias: single bare TypeName — register
-            // immediately, before falling through to the constructor check.
-            // A leading `|` opts out, declaring a one-variant ADT instead.
-            if (node->variants->size() == 1 && !node->leadingPipe) {
-                const auto& only = (*node->variants)[0]->kind;
-                // An APPLIED generic is transparent too. `type ReadOnlyFile
-                // = FileHandle<CanRead, CannotWrite>` looks
-                // constructor-shaped to the check below — `Name<args>`
-                // parses much like `Name(args)` — so it fell through and
-                // became an opaque type of its own, matching not even the
-                // type it aliases (kexhq/kex#173).
-                const auto* generic = std::get_if<ast::GenericType>(&only);
-                if (std::holds_alternative<ast::TypeName>(only) || (generic && generic->applied)) {
-                    m_typeAliases[node->name] = typeDefToType(*node);
-                    return;
-                }
-            }
-            // ADT, not an alias — but only when EVERY variant is
-            // constructor-shaped, which is the same bar `registerAdt`
-            // sets. A union mixing a bare name with a QUALIFIED one
-            // (`type Reply = String | Web.Flat`) satisfied neither: this
-            // loop saw `String`, called it an ADT and skipped the alias,
-            // while registerAdt saw `Web.Flat`, could not name a
-            // constructor for it and registered nothing. `Reply` then
-            // existed nowhere and refused every member. A qualified
-            // member means a union of TYPES, so it belongs here.
-            if (std::all_of(node->variants->begin(), node->variants->end(), [](const auto& v) {
-                    return extractConstructorName(v).has_value();
-                })) {
-                return;
-            }
-            // The alias is in scope in its own body: `type Value = Integer | [Value]`
-            // names itself, which is no type yet while the body is read, and inside
-            // a module the name went on to whatever else it reached (the prelude's
-            // `Data` for `[Data]`, `JSON.Value` for `[Value]`).
-            m_typeAliases[node->name] = Type::named(node->name);
-            m_typeAliases[node->name] = typeDefToType(*node);
-        } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
-            registerTypeAliasesInModule(*node);
-        }
-    };
-    for (const auto& item : mod.body) {
-        std::visit(registerItem, item);
-        // A `private do ... end` block declares its aliases for the module as
-        // the rest do: `type Row = (String, Integer)` inside one was never
-        // registered, and `[Row]` matched no tuple (kexhq/kex#1301).
-        if (const auto* block = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
-            block && *block) {
-            for (const auto& inner : (*block)->items) {
-                std::visit(registerItem, inner);
-            }
-        }
-    }
-    m_currentModulePath = previousModule;
 }
 
 auto TypeChecker::annotationToSignature(
@@ -6817,19 +6809,15 @@ auto TypeChecker::resolveTypeExprNode(
                 if (auto distinct = resolveDistinctName(last); m_distinctTypes.count(distinct)) {
                     return Type::named(distinct);
                 }
-                // User type alias (e.g. `type Level = :debug | :info | ...`)
-                auto aliasIt = m_typeAliases.find(last);
-                if (aliasIt != m_typeAliases.end()) {
-                    return aliasIt->second;
-                }
-                // An imported module's alias written bare: the one the scope
-                // reaches (`Handler` under `using Net.HTTP`), or out of reach,
-                // as a module's record would be (`Tick` with no `using Mock`).
+                // An alias written bare: the one the scope reaches (this
+                // module's `type Level = :debug | :info`, `Handler` under
+                // `using Net.HTTP`), or out of reach, as a module's record
+                // would be (`Tick` with no `using Mock`).
                 if (node.parts.size() == 1) {
-                    const auto reach = reachImportedAlias(node.parts);
-                    if (reach.identity) {
-                        return m_typeAliases.at(*reach.identity);
+                    if (const auto alias = aliasNamed(last)) {
+                        return aliasBody(*alias);
                     }
+                    const auto reach = reachImportedAlias(node.parts);
                     if (!reach.unreached.empty()) {
                         if (m_reportUnknownTypes && m_reportedUnknownTypes.insert(&node).second) {
                             if (reach.unreached.size() == 1) {
@@ -6837,9 +6825,7 @@ auto TypeChecker::resolveTypeExprNode(
                                     diag::Code::UndefinedConstructorOrTypeNotUsed,
                                     typeExpr.location,
                                     {{"name", last},
-                                     {"module",
-                                      m_importedInterfaces->typeAliases.at(reach.unreached.front())
-                                          .module}});
+                                     {"module", kex::mangle::scopeOf(reach.unreached.front())}});
                             } else {
                                 reportUnreachedName(
                                     "constructor or type", last, reach.unreached,
@@ -7031,15 +7017,13 @@ auto TypeChecker::resolveTypeExprNode(
                 // An applied generic alias is its body with the arguments put in:
                 // `Predicate<E>` for `type Predicate<E> = E -> Bool` is `E -> Bool`.
                 // Left as a named type, no lambda ever matched it (#337).
-                if (auto alias = m_typeAliases.find(name);
-                    alias != m_typeAliases.end() &&
-                    !m_recordFields.count(resolveRecordName(name))) {
-                    return substituteInterfaceGenerics(alias->second, args);
-                }
-                // An imported module's, as the scope reaches it.
+                // One whose body is not read yet stays named, to be expanded later.
                 if (node.name.parts.size() == 1 && !m_recordFields.count(resolveRecordName(name))) {
-                    if (const auto alias = importedAliasReached(node.name.parts)) {
-                        return substituteInterfaceGenerics(alias, args);
+                    if (const auto alias = aliasNamed(name)) {
+                        const auto body = m_typeAliases.find(*alias);
+                        return body == m_typeAliases.end()
+                                   ? Type::named(*alias, std::move(args))
+                                   : substituteInterfaceGenerics(body->second, args);
                     }
                 }
                 if (node.name.parts.size() > 1) {
@@ -11846,7 +11830,8 @@ auto TypeChecker::receiverPatternAdt(const ast::Pattern& pattern) const -> std::
 }
 
 auto TypeChecker::aliasedModuleType(const std::string& name) const -> std::string {
-    const auto alias = name.empty() ? m_typeAliases.end() : m_typeAliases.find(name);
+    const auto identity = name.empty() ? std::nullopt : aliasNamed(name);
+    const auto alias = identity ? m_typeAliases.find(*identity) : m_typeAliases.end();
     if (alias == m_typeAliases.end() || !alias->second) {
         return {};
     }

@@ -116,17 +116,12 @@ public:
         return m_typeReferences;
     }
     // The alias `name` is, as the check resolved it: by its identity
-    // (`Net.HTTP.Handler`), else as written. Null when it is none.
+    // (`Net.HTTP.Handler`). Null when it is none.
     auto declaredTypeAlias(const std::string& name) const -> TypePtr {
         if (const auto alias = m_typeAliases.find(name); alias != m_typeAliases.end()) {
             return alias->second;
         }
-        const auto dot = name.rfind('.');
-        if (dot == std::string::npos) {
-            return nullptr;
-        }
-        const auto bare = m_typeAliases.find(name.substr(dot + 1));
-        return bare == m_typeAliases.end() ? nullptr : bare->second;
+        return nullptr;
     }
 
     // One `using`: its module as written, and what it brings in.
@@ -559,7 +554,11 @@ private:
     // constructor-shaped (no UpperIdent variants) — the aliased type is
     // expanded inline whenever X appears in a type annotation.
     auto registerTypeAliases(const ast::Program& program) -> void;
-    auto registerTypeAliasesInModule(const ast::ModuleDef& mod) -> void;
+    // Each `type` the program declares, in source order, with
+    // m_currentModulePath set to the module it is in.
+    auto eachTypeDef(
+        const ast::Program& program,
+        const std::function<void(const ast::TypeDef&, bool isPrivate)>& visit) -> void;
     // Reports every alias whose expansion, followed from alias to alias,
     // comes back around (`type Alpha = Beta`, `type Beta = Alpha`): it names
     // no type, and a walk that expands it never ends (kexhq/kex#1234). Each
@@ -1390,7 +1389,7 @@ private:
     // Each with the module it is declared in, whose names its query reads
     // (`Type.of(handlerType)`, a private function of `Net.HTTP`).
     struct ComputedAlias {
-        std::string name;
+        std::string identity;
         const ast::TypeQuery* query;
         std::string module;
     };
@@ -2175,7 +2174,14 @@ private:
         std::vector<std::string> unreached;
     };
     auto reachImportedAlias(const std::vector<std::string>& written) const -> AliasReach;
-    // The body of the imported alias `written` reaches, or null.
+    // The alias `written` names from here: one in scope, else the prelude's.
+    auto aliasNamed(const std::string& written) const -> std::optional<std::string>;
+    // Its body; while the aliases are being registered, a name for it.
+    auto aliasBody(const std::string& identity) const -> TypePtr;
+    // Whether the module being checked may name it: a `private` one only from
+    // inside the module that declares it.
+    auto aliasVisible(const std::string& identity) const -> bool;
+    // The body of the alias `written` reaches through scope, or null.
     auto importedAliasReached(const std::vector<std::string>& written) const -> TypePtr;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
     auto resolveRecordName(const std::string& name) const -> std::string;
@@ -2314,10 +2320,21 @@ private:
         const SourceLocation& at) -> void;
 
     // Type alias map — populated before function bodies are checked. Keyed
-    // by identity: an imported alias by the one its interface carries
-    // (`Mock.Tick`), this program's by the name it declares.
+    // by identity, the module that declares it and its name (`Mock.Tick`).
     std::unordered_map<std::string, TypePtr> m_typeAliases;
-    // The imported aliases each module declares, by the name it declares
+    // The aliases this program declares, by identity.
+    struct ProgramAlias {
+        std::string module;
+        std::string name;
+        std::string file;
+        bool isPrivate = false;
+    };
+    std::unordered_map<std::string, ProgramAlias> m_programAliases;
+    // The file each of the program's modules is written in.
+    std::unordered_map<std::string, std::string> m_moduleFiles;
+    // The alias whose body, a single type name, is being read.
+    std::string m_aliasBeingNamed;
+    // The aliases each module declares, by the name it declares
     // them under (`Mock` -> `Tick` -> `Mock.Tick`): the scope a written name
     // is resolved through (reachImportedAlias).
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>>
