@@ -13124,6 +13124,10 @@ auto TypeChecker::comparedExactly(
                     // Met again inside itself: the rest of it decides.
                     return true;
                 }
+                // Its own `compare` decides `==` (Comparable), not the terms.
+                if (equalByCompare(type)) {
+                    return false;
+                }
                 const auto& args = node.typeArgs;
                 if (const auto record = findRecordFields(node); record != m_recordFields.end()) {
                     return std::all_of(
@@ -13303,9 +13307,13 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
         if (const auto own = notEqual ? overloadTaking(equal) : std::nullopt) {
             return decideAs(equal, own->imported);
         }
-        // Any two values are equal or not structurally (kexhq/kex#486): no
-        // trait decides `==`.
+        // Two values of a type with its own `compare` are equal when they
+        // compare Equal: Comparable's `==`, called directly. Any other two
+        // are equal or not structurally (kexhq/kex#486).
         if (notEqual || node.op == TokenType::EqEq) {
+            if (equalByCompare(left) && argMatchesParam(right, left)) {
+                return decideAs(equal, nullptr);
+            }
             return builtin();
         }
         // `+` and `*` commute: the right type's overload for the left operand,
@@ -13373,6 +13381,15 @@ auto TypeChecker::knownWhenChecked(const TypePtr& type) const -> bool {
     }
     const auto* named = std::get_if<NamedType>(&type->kind);
     return !named || (named->name != names::kThisType && !m_traits.lookup(named->name));
+}
+
+// A record or variant type whose `==` is Comparable's, from its own
+// `compare`. A type with built-in operators (Binary, String) keeps them, as
+// it keeps its `<`: its `compare` is built on them.
+auto TypeChecker::equalByCompare(const TypePtr& type) const -> bool {
+    return std::holds_alternative<NamedType>(type->kind) &&
+           lacksBuiltinOperator(type, std::string(tokenTypeName(TokenType::LessThan))) &&
+           traitDeclaresOperator(type, std::string(tokenTypeName(TokenType::EqEq)));
 }
 
 } // namespace kex::semantic

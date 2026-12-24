@@ -11,9 +11,8 @@ using DateFormat, only: [DateFormat]
 #   m.iso        # => "2026-07-30T14:03:00+02:00"
 #   m.utc.iso    # => "2026-07-30T12:03:00Z"
 #
-# +compare+, +before?+ and +after?+ compare instants, so 12:00Z and
-# 14:00+02:00 compare +Equal+. +==+ compares the fields, so those two are not
-# +==+; compare their +epochSeconds+ or +utc+ forms instead.
+# +compare+, +before?+, +after?+ and +==+ compare instants, so 12:00Z and
+# 14:00+02:00 are +==+. To tell the offsets apart, compare +offset+ too.
 record DateTime do
   # The calendar date at this offset.
   date : Date

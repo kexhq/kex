@@ -118,9 +118,14 @@ inline const std::string kOptionalType = "Optional";
 // JSON's `null`, a type of the JSON module (src/stdlib/json.kex): an optional
 // record field takes it as None (`Type.construct`).
 inline const std::string kJSONNullType = "JSON.Null";
-// The Ordering variant a comparator answers when its first argument goes
-// first: `sort` with a block orders by it.
+// Comparable's `compare` (src/stdlib/comparable.kex) and the Ordering type
+// its variants come from. A comparator answers Less when its first argument
+// goes first: `sort` with a block orders by it.
+inline const std::string kCompareFunction = "compare";
+inline const std::string kOrderingType = "Ordering";
 inline const std::string kOrderingLess = "Less";
+inline const std::string kOrderingEqual = "Equal";
+inline const std::string kOrderingGreater = "Greater";
 // The hole a type lambda leaves (`make Result<_, E>`, §8.2).
 inline const std::string kTypeHole = "_";
 

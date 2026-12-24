@@ -1824,6 +1824,9 @@ private:
     std::unordered_set<std::string> m_shadowingConstructors;
     // `type` as the program's own when it names one of m_preludeShadows.
     auto ownType(const TypePtr& type) const -> TypePtr;
+    // Whether `type` is a record or variant type whose `==` is Comparable's,
+    // from its own `compare`: no `=:=` for it, at any depth.
+    auto equalByCompare(const TypePtr& type) const -> bool;
     // Whether every value of `type` holds no number Kex compares by value (no
     // Float, `Number` or Measure, nothing unknown), so two of them are `==`
     // exactly when they are the same term (BuiltinOperands::Exact).

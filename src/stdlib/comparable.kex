@@ -16,12 +16,13 @@ type Ordering = Less | Equal | Greater
 #
 # +Number+ (both +Integer+ and +Float+), +String+ and +Measure+ implement it.
 # A type that implements +compare+ gets +max+, +min+, +clamp+ and the
-# operators +<+, +>+, +<=+ and +>=+.
+# operators +<+, +>+, +<=+, +>=+, +==+ and +!=+.
 trait Comparable do
   # Compares this value with +other+, returning +Less+, +Equal+ or +Greater+.
   #
-  # +==+ does not use it, since a type can be equatable without being
-  # ordered.
+  # +==+ and +!=+ use it too, so two values that compare +Equal+ are equal
+  # even when their fields differ. A type without +compare+ keeps structural
+  # equality.
   #
   # @param other [This] the value to compare against
   # @return [Ordering] how this value orders against +other+
@@ -92,6 +93,18 @@ trait Comparable do
   #
   #   Grade { level: 1 } < Grade { level: 2 }   # => true
   let <(other: This) -> Bool = this.compare(other) == Less
+
+  # Returns +true+ when this value compares +Equal+ to +other+.
+  #
+  # Defined from +compare+, so a record whose +compare+ ignores a field, or
+  # reduces it first, is equal to one that differs only there.
+  #
+  # @param other [This] the value to compare against
+  # @return [Bool] whether the two compare +Equal+
+  #
+  # @example
+  #   Grade { level: 1 } == Grade { level: 1 }   # => true
+  let ==(other: This) -> Bool = this.compare(other) == Equal
 
   # Returns +true+ when this value orders after +other+.
   #

@@ -16,7 +16,7 @@
 %% `compare` of its own, or one whose comparison does not answer an `Ordering`,
 %% falls back to term order exactly as before.
 -module(kex_compare).
--export([lifted/2, compare/2, less/2, less_or_equal/2, greater/2, min/2, max/2, taggable/1]).
+-export([lifted/2, equal/2, declares_compare/1, compare/2, less/2, less_or_equal/2, greater/2, min/2, max/2, taggable/1]).
 
 %% 'Less' | 'Equal' | 'Greater', the Ordering ADT's nullary variants.
 %%
@@ -67,6 +67,37 @@ taggable(X) when is_list(X) -> lists:any(fun taggable/1, X);
 taggable(_) -> false.
 
 less(A, B) -> compare(A, B) =:= 'Less'.
+
+%% Whether two values of one type with its own `compare` are equal by it, or
+%% `undefined` when no such type holds both: a variant and another of its
+%% type are asked too, whichever of them is the bare atom.
+equal(A, B) when is_atom(A) orelse tuple_size(A) > 0, is_atom(B) orelse tuple_size(B) > 0 ->
+    case same_type(tag(A), tag(B), A, B) of
+        undefined -> undefined;
+        Ordering -> Ordering =:= 'Equal'
+    end;
+equal(_, _) -> undefined.
+
+%% Whether X is, or holds at any depth, a value of a type with its own
+%% `compare`: only then can `==` find it equal to a different term, so only
+%% then do `uniq` and `indexOf` give up their exact, keyed scans for it.
+declares_compare(X) when is_tuple(X), tuple_size(X) > 0 ->
+    own_compare(X) orelse lists:any(fun declares_compare/1, tl(tuple_to_list(X)));
+declares_compare(X) when is_atom(X) -> own_compare(X);
+declares_compare([H | T]) -> declares_compare(H) orelse declares_compare(T);
+declares_compare(X) when is_map(X) ->
+    lists:any(fun declares_compare/1, maps:keys(X) ++ maps:values(X));
+declares_compare(_) -> false.
+
+own_compare(X) ->
+    case tag(X) of
+        Tag when is_atom(Tag) ->
+            case owner(Tag) of
+                undefined -> false;
+                Module -> exported(Module, <<"compare">>, X, 2) =/= undefined
+            end;
+        _ -> false
+    end.
 %% lists:sort/2 wants an `=<` ordering function: returning false for equal
 %% elements makes the sort UNSTABLE (equal elements come back reversed), which
 %% is not what either backend's stable sort promises.
@@ -121,7 +152,6 @@ owner(Tag) ->
     kex_io:lookup(kex_method_owners, Tag).
 
 dispatch(Module, A, B) ->
-    _ = code:ensure_loaded(Module),
     case exported(Module, <<"compare">>, A, 2) of
         undefined -> undefined;
         Name ->
@@ -136,7 +166,22 @@ dispatch(Module, A, B) ->
 %% alone left a rational in term order, numerator first, so `sort` put 1/2
 %% before 1/4 (kexhq/kex#1412). The type's own one comes first, by its
 %% qualified tag and then its last segment; then the plain name.
+%% The answer is kept per module and tag, since `==` asks for every pair of
+%% unequal tagged values and the names are built from binaries. It holds
+%% until the registry next changes, which a module (re)load does.
 exported(Module, Function, Value, Arity) ->
+    Key = {?MODULE, exported, Module, Function, tag(Value), Arity},
+    Generation = kex_io:generation(),
+    case persistent_term:get(Key, unknown) of
+        {Generation, Found} -> Found;
+        _ ->
+            Found = find_exported(Module, Function, Value, Arity),
+            persistent_term:put(Key, {Generation, Found}),
+            Found
+    end.
+
+find_exported(Module, Function, Value, Arity) ->
+    _ = code:ensure_loaded(Module),
     Qualified = atom_to_binary(tag(Value), utf8),
     Short = lists:last(binary:split(Qualified, <<".">>, [global])),
     Names = [<<Function/binary, "/", Type/binary>> || Type <- [Qualified, Short]] ++ [Function],

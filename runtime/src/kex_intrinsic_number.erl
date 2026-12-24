@@ -153,6 +153,11 @@ ordering(A, B, Loc, _Op) ->
 %%
 %% A plain number beside a value of a `Numeric` type compares as one of that
 %% type (`Rational.of(2, 2) == 1`), as `<` and `sort` do (kexhq/kex#1490).
+%%
+%% Two unequal terms of one type that has its own `compare` are equal when it
+%% answers Equal, as Comparable's `==` is where the checker sees the type;
+%% this is the same rule for the values inside a list, an optional or a
+%% tuple. Equal terms never get that far.
 eq(A, B) when A =:= B -> true;
 eq(A, B) when is_number(A), is_number(B) -> A == B;
 eq(A, B) when is_number(A), is_tuple(B) -> lifted_eq(A, B);
@@ -162,7 +167,12 @@ eq({'Measure', CanonicalA, _, {'UnitDefinition', _, DimensionA, _}},
     DimensionA =:= DimensionB andalso CanonicalA == CanonicalB;
 eq([HeadA | TailA], [HeadB | TailB]) -> eq(HeadA, HeadB) andalso eq(TailA, TailB);
 eq(A, B) when is_tuple(A), is_tuple(B), tuple_size(A) =:= tuple_size(B) ->
-    eq_elements(A, B, tuple_size(A));
+    case kex_compare:equal(A, B) of
+        undefined -> eq_elements(A, B, tuple_size(A));
+        Equal -> Equal
+    end;
+eq(A, B) when is_atom(A) orelse is_tuple(A), is_atom(B) orelse is_tuple(B) ->
+    kex_compare:equal(A, B) =:= true;
 eq(A, B) when is_map(A), is_map(B), map_size(A) =:= map_size(B) ->
     maps:fold(fun(Key, Value, Equal) ->
                       Equal andalso maps:is_key(Key, B) andalso eq(Value, maps:get(Key, B))

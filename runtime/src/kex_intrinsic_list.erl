@@ -66,19 +66,31 @@ sort(L, Fun) ->
 %% A plain number in a list that also holds a value of a `Numeric` type is
 %% keyed as one of that type (`[Rational.of(2, 2), 1].uniq` keeps one), the
 %% first such value's: Kex `==` lifts it so (kexhq/kex#1490).
+%% A value whose type has its own `compare` is a duplicate when it compares
+%% Equal to one kept before, which no key shows: those alone are compared
+%% with each kept one of their kind, and the rest keep the keyed scan.
 uniq(L) ->
     Items = as_list(L),
-    uniq_seen(Items, #{}, [], numeric_like(Items)).
-uniq_seen([], _Seen, Acc, _Like) -> lists:reverse(Acc);
-uniq_seen([H | T], Seen, Acc, Like) ->
-    Key = uniq_key(H, Like),
-    case maps:is_key(Key, Seen) of
-        true -> uniq_seen(T, Seen, Acc, Like);
-        false -> uniq_seen(T, Seen#{Key => true}, [H | Acc], Like)
+    uniq_seen(Items, #{}, [], [], numeric_like(Items)).
+uniq_seen([], _Seen, _Declared, Acc, _Like) -> lists:reverse(Acc);
+uniq_seen([H | T], Seen, Declared, Acc, Like) ->
+    Value = lifted(H, Like),
+    case kex_compare:declares_compare(Value) of
+        true ->
+            case lists:any(fun(Kept) -> kex_intrinsic_number:eq(Kept, Value) end, Declared) of
+                true -> uniq_seen(T, Seen, Declared, Acc, Like);
+                false -> uniq_seen(T, Seen, [Value | Declared], [H | Acc], Like)
+            end;
+        false ->
+            Key = eq_key(Value),
+            case maps:is_key(Key, Seen) of
+                true -> uniq_seen(T, Seen, Declared, Acc, Like);
+                false -> uniq_seen(T, Seen#{Key => true}, Declared, [H | Acc], Like)
+            end
     end.
 
-uniq_key(X, Like) when is_number(X), Like =/= none -> eq_key(kex_compare:lifted(X, Like));
-uniq_key(X, _Like) -> eq_key(X).
+lifted(X, Like) when is_number(X), Like =/= none -> kex_compare:lifted(X, Like);
+lifted(X, _Like) -> X.
 
 %% The first element a plain number lifts into, when the list holds both; none
 %% otherwise. A list of numbers alone, or of records alone, is not searched.
@@ -221,7 +233,11 @@ get_walk(_, _, Default) -> Default.
 %% lists:indexOf/2 BIF.
 index_of(Value, List) when is_number(Value) -> index_of_number(Value, List, 0);
 index_of({'Measure', _, _, {'UnitDefinition', _, _, _}} = Value, List) -> index_of(Value, List, 0);
-index_of(Value, List) -> index_of_exact(Value, List, 0).
+index_of(Value, List) ->
+    case kex_compare:declares_compare(Value) of
+        true -> index_of(Value, List, 0);
+        false -> index_of_exact(Value, List, 0)
+    end.
 %% A number is `==` only to a number, and Erlang's `==` is Kex's there.
 index_of_number(_Value, [], _I) -> 'None';
 index_of_number(Value, [H | _], I) when H == Value -> {'Just', I};

@@ -442,21 +442,27 @@ struct Value {
 
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool;
 
-// A plain number as a value of the `Numeric` type `like` has, by that type's
-// `fromNumber`; null when the type has none. Kex `==` compares the two as
-// values of that type, as `<` does (kexhq/kex#1412), wherever they meet: in a
-// list, in `uniq` and `contains?`. Only an evaluator can run `fromNumber`, so
-// it installs this for as long as it lives.
-using NumberLift = std::function<ValuePtr(const ValuePtr& number, const ValuePtr& like)>;
-class NumberLiftScope {
+// What Kex `==` needs a program's own functions for, wherever two values
+// meet: in a list, in `uniq` and `contains?`. Only an evaluator can run them,
+// so it installs these for as long as it lives.
+struct EqualityHooks {
+    // A plain number as a value of the `Numeric` type `like` has, by that
+    // type's `fromNumber`; null when the type has none. The two compare as
+    // values of that type, as `<` does (kexhq/kex#1412).
+    std::function<ValuePtr(const ValuePtr& number, const ValuePtr& like)> lift;
+    // Whether two values of one type with its own `compare` compare Equal,
+    // which is Comparable's `==`; nullopt when no such type holds both.
+    std::function<std::optional<bool>(const ValuePtr& a, const ValuePtr& b)> declared;
+};
+class EqualityScope {
 public:
-    explicit NumberLiftScope(NumberLift lift);
-    NumberLiftScope(const NumberLiftScope&) = delete;
-    auto operator=(const NumberLiftScope&) -> NumberLiftScope& = delete;
-    ~NumberLiftScope();
+    explicit EqualityScope(EqualityHooks hooks);
+    EqualityScope(const EqualityScope&) = delete;
+    auto operator=(const EqualityScope&) -> EqualityScope& = delete;
+    ~EqualityScope();
 
 private:
-    NumberLift m_previous;
+    EqualityHooks m_previous;
 };
 
 // The order a record type declares its fields in, which is the order its
