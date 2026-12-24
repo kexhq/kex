@@ -233,9 +233,19 @@ auto indexNames(
         return modules.referenced(
             module, module.empty() ? identity : identity.substr(module.size() + 1), path);
     };
+    // Where the type's own name is written: `Name` of `Web.Name`.
+    const auto nameWrittenAt = [](const ast::TypeExpr& type) {
+        auto location = type.location;
+        const auto* generic = std::get_if<ast::GenericType>(&type.kind);
+        const auto* name = generic ? &generic->name : std::get_if<ast::TypeName>(&type.kind);
+        for (size_t i = 0; name && i + 1 < name->parts.size(); ++i) {
+            location.column += static_cast<int>(name->parts[i].size()) + 1;
+        }
+        return location;
+    };
     for (const auto& [type, identity] : checker.annotatedAliases()) {
         if (auto* symbol = recordNamed(identity)) {
-            references.emplace_back(type->location, symbol);
+            references.emplace_back(nameWrittenAt(*type), symbol);
         }
     }
     for (const auto& [type, identity] : checker.annotatedTypes()) {
@@ -244,7 +254,7 @@ auto indexNames(
             continue;
         }
         if (auto* symbol = recordNamed(identity)) {
-            references.emplace_back(type->location, symbol);
+            references.emplace_back(nameWrittenAt(*type), symbol);
         }
     }
     // A record named in a pattern (`Point { x }`), and a constructor

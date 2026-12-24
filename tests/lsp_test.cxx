@@ -74,11 +74,12 @@ auto askAt(
     int line,
     int character,
     const std::string& capabilities = "{}",
-    const std::string& extraParams = "") -> std::string {
+    const std::string& extraParams = "",
+    const std::string& rootUri = "null") -> std::string {
     std::string messages;
     messages += frame(
-        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":)" +
-        capabilities + "}}");
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":)" +
+        rootUri + R"(,"capabilities":)" + capabilities + "}}");
     messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
     messages += frame(
         R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":")" +
@@ -779,6 +780,29 @@ int main() {
                 assertTrue(
                     answer.find("geo.kex") != std::string::npos,
                     "the declaration in geo.kex was not renamed: " + answer);
+                fs::remove_all(root);
+            });
+
+            it("finds a type's uses across the workspace, qualified ones too", [=]() {
+                // `Web.Name` made the index read web.kex again, and freed what the
+                // checker had recorded of it.
+                namespace fs = std::filesystem;
+                const fs::path root = "/tmp/kex-lsp-type-uses-ws";
+                fs::remove_all(root);
+                fs::create_directories(root);
+                const std::string web = "module Web\n\nrecord Name do\n  text : String\nend\n\n"
+                                        "let size(name: Name) -> Integer = 1\n";
+                std::ofstream(root / "web.kex") << web;
+                std::ofstream(root / "main.kex")
+                    << "using Web\n\nlet f(n: Web.Name) -> Integer = 1\n\n"
+                       "main do\n  IO.printLine(\"\")\nend\n";
+                const auto uses = askAt(
+                    "file://" + (root / "web.kex").string(), web, "references", 2, 8, "{}",
+                    R"(,"context":{"includeDeclaration":true})",
+                    "\"file://" + root.string() + "\"");
+                assertTrue(
+                    starts(uses) == std::vector<std::string>{"2:13", "2:7", "6:15"},
+                    "the declaration and both uses: " + uses);
                 fs::remove_all(root);
             });
         });
