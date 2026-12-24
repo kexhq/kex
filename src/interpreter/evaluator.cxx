@@ -1667,7 +1667,12 @@ auto Evaluator::execTypeDef(const ast::TypeDef& def, const std::string& moduleSc
             std::holds_alternative<ast::BlockType>(only->kind) ||
             std::holds_alternative<ast::TypeQuery>(only->kind) ||
             kex::isTransparentTypeAlias(def) || (def.isDistinct && def.typeParams.empty())) {
-            m_typeAliases[def.name] = only.get();
+            // `type Tick = Tick` in a nested module means the enclosing one,
+            // whose entry stays: naming itself, it was followed without end.
+            const auto* named = std::get_if<ast::TypeName>(&only->kind);
+            if (!named || named->parts.size() != 1 || named->parts.front() != def.name) {
+                m_typeAliases[def.name] = only.get();
+            }
         }
     }
     if (const auto* target = kex::aliasTarget(def)) {

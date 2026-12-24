@@ -417,6 +417,30 @@ let hello(d: Duration) -> Integer = d.length
                 callsBoth));
         });
 
+        it("does not know another module's private alias", [&]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+private do
+  type Token = String
+end
+
+let hello(token: Token) -> Integer = token.length
+)KEX",
+                R"KEX(using Web
+
+let grow(token: Token) -> Integer = 1
+
+main do
+  IO.printLine(hello("a"))
+end
+)KEX");
+            auto result = runCheck(*package);
+            assertTrue(
+                result.output.find("unknown type `Token`") != std::string::npos, result.output);
+            assertTrue(result.exitCode != 0, "exit code");
+        });
+
         it("keeps the entry file's own alias out of the modules it uses", [&]() {
             assertClean(countingPackage(
                 "module Web\n",

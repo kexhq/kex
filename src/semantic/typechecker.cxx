@@ -1678,6 +1678,21 @@ auto TypeChecker::aliasVisible(const std::string& identity) const -> bool {
     }
 }
 
+auto TypeChecker::privateAliasElsewhere(const std::string& name) const -> bool {
+    // A type of that name in an enclosing module is the one meant.
+    for (auto scope = m_currentModulePath;; scope = kex::mangle::scopeOf(scope)) {
+        if (m_moduleTypeIdentities.count(kex::mangle::qualify(scope, name))) {
+            return false;
+        }
+        if (scope.empty()) {
+            break;
+        }
+    }
+    return std::any_of(m_programAliases.begin(), m_programAliases.end(), [&](const auto& alias) {
+        return alias.second.name == name && alias.second.isPrivate && !aliasVisible(alias.first);
+    });
+}
+
 auto TypeChecker::aliasNamed(const std::string& written) const -> std::optional<std::string> {
     if (auto reach = reachImportedAlias(kex::mangle::segmentsOf(written)); reach.identity) {
         return reach.identity;
@@ -3965,6 +3980,12 @@ auto TypeChecker::registerTypeAliases(const ast::Program& program) -> void {
                 m_aliasBeingNamed = identity;
                 auto body = typeDefToType(def);
                 m_aliasBeingNamed.clear();
+                // Nothing outside has the name: a cycle of one (reportAliasCycles).
+                if (const auto* named = std::get_if<NamedType>(&body->kind);
+                    named && named->name == def.name && !m_recordFields.count(def.name) &&
+                    !m_adtDeclarations.contains(def.name) && !m_traits.lookup(def.name)) {
+                    body = Type::named(identity);
+                }
                 m_typeAliases[identity] = std::move(body);
                 return;
             }
@@ -6832,6 +6853,10 @@ auto TypeChecker::resolveTypeExprNode(
                                     typeExpr.location);
                             }
                         }
+                        return Type::unknown();
+                    }
+                    if (privateAliasElsewhere(last)) {
+                        reportUnknownType(node, typeExpr.location);
                         return Type::unknown();
                     }
                 }

@@ -2181,6 +2181,8 @@ private:
     // Whether the module being checked may name it: a `private` one only from
     // inside the module that declares it.
     auto aliasVisible(const std::string& identity) const -> bool;
+    // Whether `name` is only another module's `private` alias here.
+    auto privateAliasElsewhere(const std::string& name) const -> bool;
     // The body of the alias `written` reaches through scope, or null.
     auto importedAliasReached(const std::vector<std::string>& written) const -> TypePtr;
     auto qualifiedNominalType(const std::string& qualified) const -> std::optional<std::string>;
