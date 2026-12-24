@@ -11,6 +11,20 @@ module Own do
   end
 end
 
+# A nested module reads the constants of the one around it, but its own first.
+module Outer do
+  compiled do
+    let NEAR = 20
+    let HIDDEN = 30
+  end
+
+  module Inner do
+    let HIDDEN = 31
+
+    let both -> Integer = NEAR + HIDDEN
+  end
+end
+
 module User do
   using Own, only: [TINY]
 
@@ -39,6 +53,7 @@ main do
   IO.printLine(ROWS.map(&.name))
   IO.printLine(Crates.Bounds.LIMIT)
   IO.printLine(User.sum)
+  IO.printLine(Outer.Inner.both)
   IO.printLine(named(9))
   IO.printLine(named(1))
   IO.printLine(bound(5))

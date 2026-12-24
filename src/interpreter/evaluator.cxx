@@ -7419,16 +7419,7 @@ auto Evaluator::autoCallZeroArgConstant(
 
     auto defIt = m_functionDefs.find(name);
     for (auto scope = m_currentModule; defIt == m_functionDefs.end() && !scope.empty();) {
-        const auto member = kex::mangle::qualify(scope, name);
-        defIt = m_functionDefs.find(member);
-        // Or one a `using` in that module brought in, defined under the
-        // module it is from: `one` in `twice(one)` was passed as a function
-        // where no check had decided the call, in a module's `compiled` block
-        // (kexhq/kex#1458).
-        if (const auto origin = m_moduleImportOrigins.find(member);
-            defIt == m_functionDefs.end() && origin != m_moduleImportOrigins.end()) {
-            defIt = m_functionDefs.find(kex::mangle::qualify(origin->second.module, name));
-        }
+        defIt = m_functionDefs.find(kex::mangle::qualify(scope, name));
         const auto dot = scope.rfind('.');
         if (dot == std::string::npos) {
             break;
@@ -7447,6 +7438,13 @@ auto Evaluator::autoCallZeroArgConstant(
                 defIt = m_functionDefs.find(kex::mangle::qualify(found->second.module, name));
             }
         }
+    }
+    // One a `using` in a module brought in is in neither once the module is
+    // set up: its value says which definition it is. `one` in `twice(one)` was
+    // passed as a function in a module's `compiled` block, where no check had
+    // decided the call (kexhq/kex#1458).
+    if (defIt == m_functionDefs.end() && !func->definition.empty()) {
+        defIt = m_functionDefs.find(func->definition);
     }
     // A function the walker implements natively has no definition here
     // (`IO.printLine` under `using IO`). The checker decided whether the bare

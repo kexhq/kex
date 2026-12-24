@@ -296,6 +296,8 @@ struct Substituter {
     // of that body (or its own block): the innermost is last, and whole.
     std::function<BareNames(ast::UsingExpr&)> onUsing;
     std::vector<BareNames> opened;
+    // Whether a name was reported as one of two modules'.
+    bool isAmbiguous = false;
     // Whether `name` names a module here. A call's receiver is one before it
     // is an imported constant: `Users.count` under a `using` of a module with
     // a constant `Users`.
@@ -318,6 +320,7 @@ struct Substituter {
             addError(
                 diagnostics, slot->location, diag::Code::AmbiguousImportedName,
                 {{"name", name}, {"first", constant.first}, {"second", constant.second}});
+            isAmbiguous = true;
             return;
         }
         if (constant.value) {
@@ -5073,6 +5076,7 @@ auto importConstants(
                 namesDeclaredIn(make.body, own);
                 substituter.inScope({own.begin(), own.end()}, walk);
             });
+        ok = ok && !substituter.isAmbiguous;
         for (const auto& reference : substituter.remaining) {
             if (!reported.insert(qualifiedName(scope, reference)).second) {
                 continue;
@@ -5316,12 +5320,21 @@ auto expand(
     std::unordered_set<std::string> keep;
     bool ok = true;
     std::unordered_set<std::string> reportedFailures;
-    auto substituteScope = [&](auto&& self, auto& items, const std::string& scope) -> void {
-        Constants visible = constants[""];
-        if (!scope.empty()) {
-            for (const auto& [name, value] : constants[scope]) {
-                visible[name] = value;
-            }
+    // `outer` is the module of each constant in reach around this scope. What
+    // the scope declares itself comes before those.
+    using ConstantOwners = std::unordered_map<std::string, std::string>;
+    auto substituteScope = [&](auto&& self, auto& items, const std::string& scope,
+                               ConstantOwners inReach) -> void {
+        std::unordered_set<std::string> declared;
+        namesDeclaredIn(items, declared);
+        std::erase_if(
+            inReach, [&](const auto& constant) { return declared.contains(constant.first); });
+        for (const auto& [name, value] : constants[scope]) {
+            inReach[name] = scope;
+        }
+        Constants visible;
+        for (const auto& [name, owner] : inReach) {
+            visible[name] = constants[owner].at(name);
         }
         Substituter substituter{visible, diagnostics, {}, {},
                                 {},      {},          {}, {&layouts, nullptr, &typeModules}};
@@ -5330,9 +5343,8 @@ auto expand(
         walkScopeBodies(items, [&](auto& target) { substituter.scopeBody(target); });
         for (const auto& reference : substituter.remaining) {
             const auto name = kex::mangle::memberOf(reference);
-            const auto owner = kex::mangle::hasScope(reference)
-                                   ? kex::mangle::scopeOf(reference)
-                                   : (constants[scope].count(name) ? scope : std::string{});
+            const auto owner = kex::mangle::hasScope(reference) ? kex::mangle::scopeOf(reference)
+                                                                : inReach.at(name);
             const auto identity = qualifiedName(owner, name);
             keep.insert(identity);
             if (!reportedFailures.insert(identity).second) {
@@ -5346,12 +5358,12 @@ auto expand(
         for (auto& item : items) {
             if (auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
                 if (*mod) {
-                    self(self, (*mod)->body, (*mod)->name);
+                    self(self, (*mod)->body, (*mod)->name, inReach);
                 }
             }
         }
     };
-    substituteScope(substituteScope, program.items, "");
+    substituteScope(substituteScope, program.items, "", {});
 
     // --- 3b. Instantiate the generated declarations.
     //
