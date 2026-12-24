@@ -154,7 +154,9 @@ and a name added to the module later cannot appear here without an edit. See
 
 ### Scope
 
-Three placements, narrowest first:
+Three placements, narrowest first. When only one function needs a module, put
+the `using` in that function: the names stay out of the rest of the file, and
+nothing at the top of the file has to mention the module.
 
 ```kex
 let summary(rows: [Row]) -> String do

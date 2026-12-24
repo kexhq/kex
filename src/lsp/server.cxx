@@ -15,6 +15,7 @@
 #include "../semantic/types.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../module/discovery.hxx"
+#include "../semantic/module_rules.hxx"
 #include "../module/resolver.hxx"
 #include "../validation/tag_validator.hxx"
 #include "ket_template.hxx"
@@ -227,26 +228,15 @@ struct ProjectModules {
     std::vector<semantic::Diagnostic> diagnostics;
 };
 
-// Where `module` is named by a `using` in `program`, at its top level or in
-// its modules; nullopt when it is reached only by a qualified name.
+// Where `module` is first named by a `using` in `program`; nullopt when it is reached only by a qualified name.
 auto usingLocationOf(const ast::Program& program, const std::string& module)
     -> std::optional<SourceLocation> {
     std::optional<SourceLocation> found;
-    auto scan = [&](auto& self, const auto& items) -> void {
-        for (const auto& item : items) {
-            if (found) {
-                return;
-            }
-            if (const auto* block = std::get_if<std::unique_ptr<ast::UsingBlock>>(&item);
-                block && *block && (*block)->module.dotted() == module) {
-                found = (*block)->location;
-            } else if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
-                       mod && *mod) {
-                self(self, (*mod)->body);
-            }
+    semantic::forEachUsing(program, [&](const semantic::WrittenUsing& written) {
+        if (!found && written.module.dotted() == module) {
+            found = written.location;
         }
-    };
-    scan(scan, program.items);
+    });
     return found;
 }
 

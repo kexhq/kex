@@ -4,6 +4,7 @@
 
 #include "../ast/ast.hxx"
 #include "../common/prelude_loader.hxx"
+#include "../semantic/module_rules.hxx"
 
 #include <cctype>
 #include <fstream>
@@ -44,38 +45,12 @@ auto standardModuleRoots() -> std::unordered_set<std::string> {
 
 auto collectUsingModules(const kex::ast::Program& program) -> std::vector<std::string> {
     std::vector<std::string> result;
-    auto addFrom = [&](const kex::ast::TypeName& tn) {
-        std::string name = tn.dotted();
+    semantic::forEachUsing(program, [&](const semantic::WrittenUsing& written) {
+        auto name = written.module.dotted();
         if (!Resolver::isForeignNamespace(name)) {
             result.push_back(std::move(name));
         }
-    };
-    auto scanModuleBody = [&](auto& self, const std::vector<kex::ast::ModuleItem>& body) -> void {
-        for (const auto& item : body) {
-            if (auto* ub = std::get_if<std::unique_ptr<kex::ast::UsingBlock>>(&item)) {
-                if (*ub) {
-                    addFrom((*ub)->module);
-                }
-            }
-            if (auto* md = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item)) {
-                if (*md) {
-                    self(self, (*md)->body);
-                }
-            }
-        }
-    };
-    for (const auto& item : program.items) {
-        if (auto* ub = std::get_if<std::unique_ptr<kex::ast::UsingBlock>>(&item)) {
-            if (*ub) {
-                addFrom((*ub)->module);
-            }
-        }
-        if (auto* md = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item)) {
-            if (*md) {
-                scanModuleBody(scanModuleBody, (*md)->body);
-            }
-        }
-    }
+    });
     return result;
 }
 

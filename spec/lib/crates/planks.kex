@@ -1,0 +1,6 @@
+module Crates.Planks
+
+type Wood = Oak | Elm
+
+let plank -> Integer = 7
+let sawn(n: Integer) -> Integer = n * 2

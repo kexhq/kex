@@ -1,0 +1,7 @@
+module Crates.Paint
+
+let coat -> Integer = 11
+
+compiled do
+  let COATS = 2 + 2
+end

@@ -211,12 +211,35 @@ auto forEachUsing(
                         inBody(node->body, path);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         for (const auto& clause : node->clauses) {
+                            for (const auto& param : clause.params) {
+                                if (param.defaultValue && *param.defaultValue) {
+                                    inExpr(inExpr, **param.defaultValue, path);
+                                }
+                            }
                             inBody(clause.body, path);
+                            if (!clause.rescue) {
+                                continue;
+                            }
+                            for (const auto& rescued : clause.rescue->clauses) {
+                                if (rescued.body) {
+                                    inExpr(inExpr, *rescued.body, path);
+                                }
+                            }
+                            inBody(clause.rescue->catchAllBody, path);
+                            if (clause.rescue->inlineReturnExpr) {
+                                inExpr(inExpr, *clause.rescue->inlineReturnExpr, path);
+                            }
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MainBlock>>) {
                         inBody(node->body, path);
-                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
+                    } else if constexpr (
+                        std::is_same_v<T, std::unique_ptr<ast::MakeDef>> ||
+                        std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
                         self(self, node->body, path);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
+                        self(self, node->items, path);
+                    } else if constexpr (std::is_same_v<T, ast::ExprPtr>) {
+                        inExpr(inExpr, *node, path);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                         self(self, node->items, path);
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {

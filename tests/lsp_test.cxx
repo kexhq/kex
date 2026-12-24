@@ -2587,6 +2587,39 @@ int main() {
                 "member completion missed the sibling module's method: " + completion);
             fs::remove_all(root);
         });
+        it("loads a module only a `using` in a body names", []() {
+            namespace fs = std::filesystem;
+            const fs::path root = "/tmp/kex-lsp-using-in-body";
+            fs::remove_all(root);
+            fs::create_directories(root / "lib");
+            {
+                std::ofstream library(root / "lib" / "planks.kex");
+                library << "module Planks\n\nlet plank -> Integer = 7\n";
+            }
+            std::string messages;
+            messages += frame(
+                R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///tmp/kex-lsp-using-in-body","capabilities":{}}})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+            messages += frame(
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-using-in-body/main.kex","languageId":"kex","version":1,"text":"let f -> Integer do\n  using Planks\n  plank\nend\n\nmain do\n  IO.printLine(f)\nend\n"}}})");
+            messages += frame(
+                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-using-in-body/main.kex"},"position":{"line":2,"character":3}}})");
+            messages += frame(R"({"jsonrpc":"2.0","id":3,"method":"shutdown"})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
+
+            std::istringstream input(messages);
+            std::ostringstream output;
+            assertEqual(kex::lsp::run(input, output, testRuntimeBeamDir()), 0);
+            const auto text = output.str();
+            assertTrue(
+                text.find("not found in source roots") == std::string::npos &&
+                    text.find("undefined name") == std::string::npos,
+                "the module was not loaded: " + text.substr(0, 2000));
+            const auto definition = responseForId(text, 2);
+            assertTrue(definition.find("planks.kex") != std::string::npos, definition);
+            fs::remove_all(root);
+        });
+
         // A sibling module's `compiled do` declarations exist for the editor
         // too: Metro.Html's element constructors were "has no function" in
         // every file that called them, while the same files built.

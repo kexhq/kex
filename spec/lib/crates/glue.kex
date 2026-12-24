@@ -1,0 +1,3 @@
+module Crates.Glue
+
+let pot -> Integer = 5
