@@ -18,6 +18,7 @@
 #include "../module/resolver.hxx"
 #include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
+#include "../semantic/resolve_core.hxx"
 
 #include <algorithm>
 #include <cstdint>
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <optional>
 #include <random>
 #include <regex>
@@ -236,6 +238,22 @@ auto templateId(const ast::GeneratedTemplate& tmpl) -> const void* {
 // carries its own source location, and so no node is ever shared.
 // ---------------------------------------------------------------------------
 
+// The names the `using`s in scope bring in of modules' `compiled` constants,
+// each with what it stands for. A name of anything else is not in it.
+struct BareNames {
+    struct Constant {
+        interpreter::ValuePtr value;
+        // For a module of this very file, whose constants are not evaluated
+        // yet: the module, and no value. The name is written out in full
+        // instead (`Own.LIMIT`), and substituted with the file's own.
+        std::vector<std::string> ownModule;
+        // The two modules it could be of, when it could be of two.
+        std::string first;
+        std::string second;
+    };
+    std::map<std::string, Constant> constants;
+};
+
 struct Substituter {
     const Constants& constants;
     std::vector<semantic::Diagnostic>& diagnostics;
@@ -274,6 +292,66 @@ struct Substituter {
     // qualifier is read from there outward, as the checker reads it:
     // `Own.CS` in `module M.Own` is `M.Own.CS` (kexhq/kex#1437).
     std::string scope;
+    // What a `using` written inside a body has in scope with it, for the rest
+    // of that body (or its own block): the innermost is last, and whole.
+    std::function<BareNames(ast::UsingExpr&)> onUsing;
+    std::vector<BareNames> opened;
+    // Whether a name was reported as one of two modules'.
+    bool isAmbiguous = false;
+    // Whether `name` names a module here. A call's receiver is one before it
+    // is an imported constant: `Users.count` under a `using` of a module with
+    // a constant `Users`.
+    std::function<bool(const std::string&)> namesModule;
+
+    // What a `using` makes of a bare `name`, or null.
+    auto importedConstant(const std::string& name) const -> const BareNames::Constant* {
+        if (opened.empty() || shadowed.count(name)) {
+            return nullptr;
+        }
+        const auto found = opened.back().constants.find(name);
+        return found == opened.back().constants.end() ? nullptr : &found->second;
+    }
+
+    // Puts what `constant` stands for in `slot`; whether it is a literal.
+    auto
+    writeImported(ast::ExprPtr& slot, const std::string& name, const BareNames::Constant& constant)
+        -> void {
+        if (!constant.second.empty()) {
+            addError(
+                diagnostics, slot->location, diag::Code::AmbiguousImportedName,
+                {{"name", name}, {"first", constant.first}, {"second", constant.second}});
+            isAmbiguous = true;
+            return;
+        }
+        if (constant.value) {
+            std::string why;
+            if (auto literal = valueToLiteral(constant.value, slot->location, why, reify)) {
+                slot = std::move(literal);
+            } else {
+                remaining.push_back(name);
+            }
+            return;
+        }
+        ast::ExprPtr path;
+        const auto step = [&](const std::string& part) {
+            auto next = std::make_unique<ast::Expr>();
+            next->location = slot->location;
+            if (path) {
+                ast::MethodCall member;
+                member.receiver = std::move(path);
+                member.method = part;
+                next->kind = std::move(member);
+            } else {
+                next->kind = ast::UpperIdentifier{part};
+            }
+            path = std::move(next);
+        };
+        for (const auto& part : constant.ownModule) {
+            step(part);
+        }
+        step(name);
+        slot = std::move(path);
+    }
 
     // The module a written qualifier names, with its constants: the
     // innermost of `scope.owner`, then each enclosing module's, then `owner`
@@ -345,7 +423,11 @@ struct Substituter {
             }
         }
         if (const auto* name = nameOf(*slot)) {
-            auto found = constants.find(*name);
+            if (const auto* constant = importedConstant(*name)) {
+                writeImported(slot, *name, *constant);
+                return;
+            }
+            const auto found = constants.find(*name);
             if (found != constants.end() && !shadowed.count(*name)) {
                 std::string why;
                 auto literal = valueToLiteral(found->second, slot->location, why, reify);
@@ -435,8 +517,19 @@ struct Substituter {
 
     auto body(std::vector<ast::ExprPtr>& expressions) -> void {
         std::vector<std::string> locals;
+        const auto outerUsings = opened.size();
         inScope(locals, [&] {
             for (auto& expression : expressions) {
+                auto* use = expression ? std::get_if<ast::UsingExpr>(&expression->kind) : nullptr;
+                if (use && onUsing) {
+                    opened.push_back(onUsing(*use));
+                    const bool block = !use->body.empty();
+                    substitute(expression);
+                    if (block) {
+                        opened.pop_back();
+                    }
+                    continue;
+                }
                 substitute(expression);
                 if (!expression) {
                     continue;
@@ -467,6 +560,7 @@ struct Substituter {
         for (const auto& name : locals) {
             shadowed.erase(name);
         }
+        opened.resize(outerUsings);
     }
     auto each(std::optional<ast::ExprPtr>& slot) -> void {
         if (slot) {
@@ -496,7 +590,10 @@ struct Substituter {
                     if (node.value && !node.isExpanded) {
                         const auto* written = node.value.get();
                         substitute(node.value);
-                        if (node.value.get() != written) {
+                        // Not one written out in full, for the file's own
+                        // constants to replace.
+                        if (node.value.get() != written &&
+                            !std::holds_alternative<ast::MethodCall>(node.value->kind)) {
                             node.isExpanded = true;
                             replaced = literalPattern(*node.value, slot->location);
                         }
@@ -576,10 +673,19 @@ struct Substituter {
             for (auto& pattern : clause.patterns) {
                 inPattern(pattern);
             }
-            if (clause.guard) {
-                substitute(*clause.guard);
+            // What the clause binds hides a constant of that name.
+            std::vector<std::string> names;
+            for (const auto& pattern : clause.patterns) {
+                if (pattern) {
+                    patternNames(*pattern, names);
+                }
             }
-            substitute(clause.body);
+            inScope(names, [&] {
+                if (clause.guard) {
+                    substitute(*clause.guard);
+                }
+                substitute(clause.body);
+            });
         }
     }
     auto each(ast::RescueBlock& rescue) -> void {
@@ -622,13 +728,13 @@ struct Substituter {
             return;
         }
         const std::string& text = literal.value;
-        bool mentions = false;
-        for (const auto& [name, _] : constants) {
-            if (text.find(name) != std::string::npos) {
-                mentions = true;
-                break;
-            }
-        }
+        const auto mentionedIn = [&](const auto& named) {
+            return std::any_of(named.begin(), named.end(), [&](const auto& constant) {
+                return text.find(constant.first) != std::string::npos;
+            });
+        };
+        const bool mentions =
+            mentionedIn(constants) || (!opened.empty() && mentionedIn(opened.back().constants));
         if (!mentions && !(alsoSplit && alsoSplit(text))) {
             return;
         }
@@ -696,7 +802,13 @@ struct Substituter {
                     }
                     substitute(node.name);
                 } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
-                    substitute(node.receiver);
+                    const auto* owner =
+                        node.receiver ? std::get_if<ast::UpperIdentifier>(&node.receiver->kind)
+                                      : nullptr;
+                    if (!owner || !namesModule || !importedConstant(owner->name) ||
+                        !namesModule(owner->name)) {
+                        substitute(node.receiver);
+                    }
                     each(node.args);
                     each(node.namedArgs);
                     each(node.block);
@@ -733,13 +845,17 @@ struct Substituter {
                 } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
                     inPattern(node.letPattern);
                     substitute(node.condition);
-                    each(node.thenBody);
-                    for (auto& [condition, body] : node.elifs) {
+                    std::vector<std::string> names;
+                    if (node.letPattern) {
+                        patternNames(*node.letPattern, names);
+                    }
+                    inScope(names, [&] { body(node.thenBody); });
+                    for (auto& [condition, branch] : node.elifs) {
                         substitute(condition);
-                        each(body);
+                        body(branch);
                     }
                     if (node.elseBody) {
-                        each(*node.elseBody);
+                        body(*node.elseBody);
                     }
                 } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                     substitute(node.subject);
@@ -750,7 +866,7 @@ struct Substituter {
                     each(node.afterBody);
                 } else if constexpr (std::is_same_v<T, ast::WhileExpr>) {
                     substitute(node.condition);
-                    each(node.body);
+                    body(node.body);
                 } else if constexpr (
                     std::is_same_v<T, ast::LetExpr> || std::is_same_v<T, ast::VarExpr> ||
                     std::is_same_v<T, ast::AssignExpr> || std::is_same_v<T, ast::ReturnExpr>) {
@@ -792,12 +908,28 @@ struct Substituter {
                 } else if constexpr (std::is_same_v<T, ast::TryingExpr>) {
                     each(node.body);
                     each(node.rescue);
+                } else if constexpr (std::is_same_v<T, ast::UsingExpr>) {
+                    body(node.body);
+                } else if constexpr (std::is_same_v<T, ast::WithExpr>) {
+                    substitute(node.value);
+                    body(node.body);
                 }
                 // Remaining kinds hold no sub-expressions: the literals,
                 // Identifier/UpperIdentifier (handled above), ThisExpr,
                 // Break/Next, CurryPlaceholder, ErrorNode.
             },
             expr.kind);
+    }
+
+    // A body walkScopeBodies visits.
+    auto scopeBody(ast::FunctionDef& fn) -> void {
+        functionBody(fn);
+    }
+    auto scopeBody(std::vector<ast::ExprPtr>& expressions) -> void {
+        body(expressions);
+    }
+    auto scopeBody(ast::ExprPtr& expression) -> void {
+        substitute(expression);
     }
 
     auto functionBody(ast::FunctionDef& fn) -> void {
@@ -1064,8 +1196,16 @@ auto walkBodies(Items& items, Visit&& visit, bool intoCompiled = true) -> void {
 // Like walkBodies, but deliberately stops at a nested module. Compile-time
 // constants are lexical: a bare `X` in module A must not be substituted with
 // module B's `X`, so each module gets its own Substituter invocation.
-template <typename Items, typename Visit>
-auto walkScopeBodies(Items& items, Visit&& visit) -> void {
+// `inMake` runs the walk of a `make` block's bodies, for a visitor to whom
+// the block's own functions are names in scope there.
+struct WalkMake {
+    template <typename Walk>
+    auto operator()(const ast::MakeDef&, Walk&& walk) const -> void {
+        walk();
+    }
+};
+template <typename Items, typename Visit, typename InMake = WalkMake>
+auto walkScopeBodies(Items& items, Visit&& visit, const InMake& inMake = {}) -> void {
     for (auto& item : items) {
         std::visit(
             [&](auto& node) {
@@ -1076,15 +1216,13 @@ auto walkScopeBodies(Items& items, Visit&& visit) -> void {
                 if constexpr (std::is_same_v<Ptr, ast::FunctionDef>) {
                     visit(*node);
                 } else if constexpr (std::is_same_v<Ptr, ast::MainBlock>) {
-                    for (auto& expr : node->body) {
-                        visit(expr);
-                    }
+                    visit(node->body);
                 } else if constexpr (std::is_same_v<Ptr, ast::MakeDef>) {
-                    walkScopeBodies(node->body, visit);
+                    inMake(*node, [&] { walkScopeBodies(node->body, visit, inMake); });
                 } else if constexpr (std::is_same_v<Ptr, ast::VisibilityBlock>) {
-                    walkScopeBodies(node->items, visit);
+                    walkScopeBodies(node->items, visit, inMake);
                 } else if constexpr (std::is_same_v<Ptr, ast::CompiledBlock>) {
-                    walkScopeBodies(node->items, visit);
+                    walkScopeBodies(node->items, visit, inMake);
                 }
                 // ModuleDef starts a new lexical constant scope and is walked
                 // by the caller with a different Substituter.
@@ -2791,14 +2929,7 @@ auto foldTemplates(
     // `card.name` read became a call to a same-named prelude function
     // (kexhq/kex#533).
     auto foldScope = [&](auto&& self, auto& items) -> void {
-        walkScopeBodies(items, [&](auto& target) {
-            using T = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<T, ast::FunctionDef>) {
-                walk.functionBody(target);
-            } else {
-                walk.substitute(target);
-            }
-        });
+        walkScopeBodies(items, [&](auto& target) { walk.scopeBody(target); });
         for (auto& fn : folder.generated) {
             items.push_back(std::move(fn));
         }
@@ -4379,6 +4510,13 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
 // written into the program. A builder chain over such a value is then known
 // all the way through, and collapses.
 
+// What a `using` of one module brings in by bare name: the constants of its
+// `compiled` blocks, and everything else public.
+struct ModuleNames {
+    std::unordered_set<std::string> constants;
+    std::unordered_set<std::string> others;
+};
+
 // What a module's `compiled do` blocks evaluated, by the module that owns
 // each constant, with the record layouts that writing them as literals needs.
 struct ModuleExports {
@@ -4387,6 +4525,8 @@ struct ModuleExports {
     std::unordered_map<std::string, std::string> modules;
     // Every module the file declares, constants or not.
     std::unordered_set<std::string> declared;
+    // What a `using` of each brings in.
+    std::unordered_map<std::string, ModuleNames> names;
     // The files these were made from (DependencyRecorder), repeated to
     // whoever is answered from this entry instead of reading them.
     std::set<std::string> dependencies;
@@ -4446,6 +4586,151 @@ auto declaredModules(const ast::Program& program) -> std::unordered_set<std::str
     return names;
 }
 
+// The names one declaration takes in the scope it is written in: a function's,
+// or a type's with its constructors'.
+template <typename Node>
+auto declaredBy(const Node& node, std::unordered_set<std::string>& names) -> void {
+    if constexpr (std::is_same_v<Node, ast::FunctionDef> || std::is_same_v<Node, ast::RecordDef>) {
+        names.insert(node.name);
+    } else if constexpr (std::is_same_v<Node, ast::TypeDef>) {
+        names.insert(node.name);
+        if (!node.variants || isTransparentTypeAlias(node)) {
+            return;
+        }
+        for (const auto& variant : *node.variants) {
+            if (!variant) {
+                continue;
+            }
+            if (const auto* plain = std::get_if<ast::TypeName>(&variant->kind)) {
+                names.insert(plain->dotted());
+            } else if (const auto* applied = std::get_if<ast::GenericType>(&variant->kind)) {
+                names.insert(applied->name.dotted());
+            }
+        }
+    }
+}
+
+// Those of each module of a parsed file, by module.
+auto moduleNames(const ast::Program& program) -> std::unordered_map<std::string, ModuleNames> {
+    std::unordered_map<std::string, ModuleNames> names;
+    auto scan = [&](auto&& self, const auto& items, const std::string& module,
+                    bool compiled) -> void {
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(*node)>;
+                    if (!node) {
+                        return;
+                    }
+                    if constexpr (std::is_same_v<T, ast::ModuleDef>) {
+                        self(self, node->body, node->name, false);
+                    } else if constexpr (std::is_same_v<T, ast::VisibilityBlock>) {
+                        if (node->isPublic) {
+                            self(self, node->items, module, false);
+                        }
+                    } else if constexpr (std::is_same_v<T, ast::CompiledBlock>) {
+                        self(self, node->items, module, true);
+                    } else if constexpr (std::is_same_v<T, ast::FunctionDef>) {
+                        auto& into = names[module];
+                        (compiled && isValueBinding(*node) ? into.constants : into.others)
+                            .insert(node->name);
+                    } else {
+                        declaredBy(*node, names[module].others);
+                    }
+                },
+                item);
+        }
+    };
+    scan(scan, program.items, "", false);
+    return names;
+}
+
+// Whether a file could declare a `compiled` block at all: most modules a
+// program uses do not, and need no parse to say so.
+auto mentionsCompiled(const std::string& path) -> bool {
+    static std::unordered_map<std::string, bool> seen;
+    noteDependency(path);
+    if (const auto found = seen.find(path); found != seen.end()) {
+        return found->second;
+    }
+    std::ifstream input(path);
+    std::stringstream source;
+    source << input.rdbuf();
+    return seen.emplace(path, source.str().find("compiled") != std::string::npos).first->second;
+}
+
+// The names the items of one scope declare, which come before any a `using`
+// brings in.
+template <typename Items>
+auto namesDeclaredIn(const Items& items, std::unordered_set<std::string>& names) -> void {
+    for (const auto& item : items) {
+        std::visit(
+            [&](const auto& node) {
+                using T = std::decay_t<decltype(*node)>;
+                if (!node) {
+                    return;
+                }
+                if constexpr (
+                    std::is_same_v<T, ast::VisibilityBlock> ||
+                    std::is_same_v<T, ast::CompiledBlock>) {
+                    namesDeclaredIn(node->items, names);
+                } else {
+                    declaredBy(*node, names);
+                }
+            },
+            item);
+    }
+}
+
+// The names the `using`s in reach bring in, by the rules a plain name is
+// imported by: a declaration of the scope's own comes first, then one an
+// `only:` lists, then a whole module's. One that two modules bring in alike is
+// ambiguous where it is written.
+struct UsingReach {
+    struct Import {
+        BareNames::Constant constant;
+        std::string module;
+        bool isConstant = false;
+        bool isExplicit = false;
+    };
+    std::map<std::string, Import> imports;
+    std::unordered_set<std::string> declared;
+
+    auto declare(const std::unordered_set<std::string>& names) -> void {
+        declared.insert(names.begin(), names.end());
+        std::erase_if(imports, [&](const auto& import) { return names.contains(import.first); });
+    }
+
+    auto offer(const std::string& name, Import import) -> void {
+        if (declared.contains(name)) {
+            return;
+        }
+        const auto [found, added] = imports.try_emplace(name, import);
+        auto& standing = found->second;
+        if (added || standing.module == import.module ||
+            (standing.isExplicit && !import.isExplicit)) {
+            return;
+        }
+        if (import.isExplicit && !standing.isExplicit) {
+            standing = std::move(import);
+        } else if (standing.isConstant || import.isConstant) {
+            standing.isConstant = true;
+            standing.constant = {{}, {}, standing.module, import.module};
+        }
+    }
+
+    auto names() const -> BareNames {
+        BareNames bare;
+        for (const auto& [name, import] : imports) {
+            // Anything else is the checker's to resolve.
+            if (import.isConstant) {
+                bare.constants.emplace(name, import.constant);
+            }
+        }
+        return bare;
+    }
+};
+
 // The constants a module's file declares, evaluated: by expanding a fresh
 // parse of it, once per file. Null for a file already being expanded for its
 // constants further up — modules that refer to each other's constants in a
@@ -4476,6 +4761,7 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
         Parser parser(lexer.tokenizeAll(), path);
         auto program = parser.parseProgram();
         exports.declared = declaredModules(program);
+        exports.names = moduleNames(program);
         if (parser.diagnostics().empty() && declaresConstants(program)) {
             ExpandOptions inner;
             inner.sourcePath = path;
@@ -4516,9 +4802,11 @@ auto importConstants(
     // two modules may both call their own, different dependency `Config`.
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> owners;
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> aliases;
-    auto scanUsings = [&](auto&& self, const auto& items, const std::string& scope) -> void {
-        for (const auto& item : items) {
-            if (const auto* use = std::get_if<std::unique_ptr<ast::UsingBlock>>(&item)) {
+    // The `using`s that bring names in, by the scope they are written in.
+    std::unordered_map<std::string, std::vector<ast::UsingBlock*>> usings;
+    auto scanUsings = [&](auto&& self, auto& items, const std::string& scope) -> void {
+        for (auto& item : items) {
+            if (auto* use = std::get_if<std::unique_ptr<ast::UsingBlock>>(&item)) {
                 if (!*use) {
                     continue;
                 }
@@ -4526,7 +4814,10 @@ auto importConstants(
                 if ((*use)->alias) {
                     aliases[scope][*(*use)->alias] = name;
                 }
-            } else if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
+                if (semantic::resolve_core::usingImportsNames((*use)->alias, (*use)->onlyNames)) {
+                    usings[scope].push_back(use->get());
+                }
+            } else if (auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
                 if (*mod) {
                     self(self, (*mod)->body, (*mod)->name);
                 }
@@ -4534,6 +4825,30 @@ auto importConstants(
         }
     };
     scanUsings(scanUsings, program.items, "");
+    const auto ownModules = declaredModules(program);
+    const auto ownNames = moduleNames(program);
+    // The module of this file `named` names from `scope`, or null.
+    const auto ownModule = [&](const std::string& named, const std::string& scope) {
+        const auto path = semantic::resolve_core::resolveModulePathIn(
+            scope, named,
+            [&](const std::string& candidate) { return ownModules.contains(candidate); });
+        return ownModules.contains(path) ? std::optional(path) : std::nullopt;
+    };
+    // Whether the module `named` names from `scope` could declare a constant.
+    const auto couldDeclare = [&](const std::string& named, const std::string& scope) {
+        if (const auto own = ownModule(named, scope)) {
+            const auto declared = ownNames.find(*own);
+            return declared != ownNames.end() && !declared->second.constants.empty();
+        }
+        const auto resolved = resolver.resolve(named, scope);
+        return resolved && mentionsCompiled(resolved->path);
+    };
+    bool bareConstants = false;
+    for (const auto& [scope, uses] : usings) {
+        for (const auto* use : uses) {
+            bareConstants = bareConstants || couldDeclare(use->module.dotted(), scope);
+        }
+    }
     {
         Constants none;
         std::vector<semantic::Diagnostic> unused;
@@ -4548,16 +4863,17 @@ auto importConstants(
             }
             return false;
         };
+        finder.onUsing = [&](ast::UsingExpr& use) -> BareNames {
+            const auto named = use.module.dotted();
+            if (use.alias) {
+                aliases[currentScope].emplace(*use.alias, named);
+            }
+            bareConstants = bareConstants || couldDeclare(named, currentScope);
+            return {};
+        };
         auto scanOwners = [&](auto&& self, auto& items, const std::string& scope) -> void {
             currentScope = scope;
-            walkScopeBodies(items, [&](auto& target) {
-                using T = std::decay_t<decltype(target)>;
-                if constexpr (std::is_same_v<T, ast::FunctionDef>) {
-                    finder.functionBody(target);
-                } else {
-                    finder.substitute(target);
-                }
-            });
+            walkScopeBodies(items, [&](auto& target) { finder.scopeBody(target); });
             for (auto& item : items) {
                 if (auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
                     if (*mod) {
@@ -4573,12 +4889,14 @@ auto importConstants(
     std::unordered_map<std::string, ScopedConstants> scopedImports;
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> modules;
-    const auto ownModules = declaredModules(program);
-    auto gather = [&](const std::string& written, const std::string& named,
-                      const std::string& scope, ScopedConstants& destination) -> void {
+    // What the file of the module `named` names from `scope` declares, with
+    // that module's full name; null for this file itself.
+    const auto moduleAt =
+        [&](const std::string& named,
+            const std::string& scope) -> std::pair<const ModuleExports*, std::string> {
         auto resolved = resolver.resolve(named, scope);
         if (!resolved) {
-            return;
+            return {};
         }
         const auto self = [&](const module::Resolution& found) {
             return std::filesystem::weakly_canonical(found.path) ==
@@ -4602,23 +4920,97 @@ auto importConstants(
             }
         }
         if (self(*resolved)) {
-            return;
+            return {};
         }
         const auto* exports = exportsOf(resolved->path, options);
         if (!exports) {
+            return {};
+        }
+        return {exports, resolved->moduleName};
+    };
+    // Writing one of its constants as a literal needs its records' layouts.
+    const auto useLayouts = [&](const ModuleExports& exports) {
+        for (const auto& [record, fields] : exports.layouts) {
+            layouts.emplace(record, fields);
+        }
+        for (const auto& [type, owner] : exports.modules) {
+            modules.emplace(type, owner);
+        }
+    };
+    auto gather = [&](const std::string& written, const std::string& named,
+                      const std::string& scope, ScopedConstants& destination) -> void {
+        const auto [exports, module] = moduleAt(named, scope);
+        if (!exports) {
             return;
         }
-        const auto theirs = exports->constants.find(resolved->moduleName);
+        const auto theirs = exports->constants.find(module);
         if (theirs == exports->constants.end() || theirs->second.empty()) {
             return;
         }
         destination[written] = theirs->second;
-        for (const auto& [record, fields] : exports->layouts) {
-            layouts.emplace(record, fields);
+        useLayouts(*exports);
+    };
+    // Adds what one `using` brings in.
+    const auto addUsing = [&](UsingReach& reach, auto& use, const std::string& scope) -> void {
+        if (!bareConstants ||
+            !semantic::resolve_core::usingImportsNames(use.alias, use.onlyNames)) {
+            return;
         }
-        for (const auto& [type, owner] : exports->modules) {
-            modules.emplace(type, owner);
+        const auto offer = [&](const std::string& module, const ModuleNames& names,
+                               const auto& constantOf) {
+            const auto selected = [&](const std::string& name) {
+                return semantic::resolve_core::usingSelectsName(
+                    name, use.onlyNames, use.exceptNames);
+            };
+            const bool isExplicit = !use.onlyNames.empty();
+            for (const auto& name : names.constants) {
+                if (selected(name)) {
+                    reach.offer(name, {constantOf(name), module, true, isExplicit});
+                }
+            }
+            for (const auto& name : names.others) {
+                if (selected(name)) {
+                    reach.offer(name, {{}, module, false, isExplicit});
+                }
+            }
+            for (const auto& name : use.onlyNames) {
+                if (names.constants.contains(name)) {
+                    use.inlinedNames.push_back(name);
+                }
+            }
+        };
+        const auto written = use.module.dotted();
+        if (const auto own = ownModule(written, scope)) {
+            if (const auto names = ownNames.find(*own); names != ownNames.end()) {
+                std::vector<std::string> path;
+                for (auto at = *own; !at.empty(); at = kex::mangle::scopeOf(at)) {
+                    path.insert(path.begin(), kex::mangle::memberOf(at));
+                }
+                offer(*own, names->second, [&](const std::string&) {
+                    return BareNames::Constant{{}, path, {}, {}};
+                });
+            }
+            return;
         }
+        const auto [exports, module] = moduleAt(written, scope);
+        if (!exports) {
+            return;
+        }
+        const auto names = exports->names.find(module);
+        if (names == exports->names.end()) {
+            return;
+        }
+        useLayouts(*exports);
+        const auto values = exports->constants.find(module);
+        offer(module, names->second, [&, exports = exports](const std::string& name) {
+            BareNames::Constant constant;
+            if (values != exports->constants.end()) {
+                if (const auto value = values->second.find(name); value != values->second.end()) {
+                    constant.value = value->second;
+                }
+            }
+            return constant;
+        });
     };
     for (const auto& [scope, names] : owners) {
         for (const auto& [written, named] : names) {
@@ -4630,14 +5022,22 @@ auto importConstants(
             gather(written, named, scope, scopedImports[scope]);
         }
     }
-    if (imported.empty() && scopedImports.empty()) {
+    if (imported.empty() && scopedImports.empty() && !bareConstants) {
         return true;
     }
 
     bool ok = true;
     std::unordered_set<std::string> reported;
     auto substituteScope = [&](auto&& self, auto& items, const std::string& scope,
-                               ScopedConstants visible) -> void {
+                               ScopedConstants visible, UsingReach reach) -> void {
+        std::unordered_set<std::string> declared;
+        namesDeclaredIn(items, declared);
+        reach.declare(declared);
+        if (const auto here = usings.find(scope); here != usings.end()) {
+            for (auto* use : here->second) {
+                addUsing(reach, *use, scope);
+            }
+        }
         if (auto local = scopedImports.find(scope); local != scopedImports.end()) {
             for (const auto& [name, values] : local->second) {
                 visible[name] = values;
@@ -4647,14 +5047,36 @@ auto importConstants(
         Substituter substituter{none, diagnostics, {}, {},
                                 {},   {},          {}, {&layouts, nullptr, &modules}};
         substituter.scoped = &visible;
-        walkScopeBodies(items, [&](auto& target) {
-            using T = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<T, ast::FunctionDef>) {
-                substituter.functionBody(target);
-            } else {
-                substituter.substitute(target);
+        substituter.opened.push_back(reach.names());
+        std::vector<UsingReach> local{reach};
+        substituter.namesModule = [&](const std::string& name) {
+            for (auto from = scope;; from = kex::mangle::scopeOf(from)) {
+                if (const auto here = aliases.find(from);
+                    here != aliases.end() && here->second.contains(name)) {
+                    return true;
+                }
+                if (from.empty()) {
+                    break;
+                }
             }
-        });
+            return ownModule(name, scope) || resolver.resolve(name, scope).has_value();
+        };
+        substituter.onUsing = [&](ast::UsingExpr& use) {
+            // Those already open are the ones around this one.
+            local.resize(substituter.opened.size());
+            auto inner = local.back();
+            addUsing(inner, use, scope);
+            local.push_back(inner);
+            return inner.names();
+        };
+        walkScopeBodies(
+            items, [&](auto& target) { substituter.scopeBody(target); },
+            [&](const ast::MakeDef& make, const auto& walk) {
+                std::unordered_set<std::string> own;
+                namesDeclaredIn(make.body, own);
+                substituter.inScope({own.begin(), own.end()}, walk);
+            });
+        ok = ok && !substituter.isAmbiguous;
         for (const auto& reference : substituter.remaining) {
             if (!reported.insert(qualifiedName(scope, reference)).second) {
                 continue;
@@ -4669,6 +5091,11 @@ auto importConstants(
                             value->second, SourceLocation{}, why, {&layouts, nullptr, &modules});
                     }
                 }
+            } else if (const auto found = reach.imports.find(reference);
+                       found != reach.imports.end() && found->second.constant.value) {
+                (void)valueToLiteral(
+                    found->second.constant.value, SourceLocation{}, why,
+                    {&layouts, nullptr, &modules});
             }
             addNotInlinable(diagnostics, reference, std::move(why));
             ok = false;
@@ -4676,12 +5103,12 @@ auto importConstants(
         for (auto& item : items) {
             if (auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
                 if (*mod) {
-                    self(self, (*mod)->body, (*mod)->name, visible);
+                    self(self, (*mod)->body, (*mod)->name, visible, reach);
                 }
             }
         }
     };
-    substituteScope(substituteScope, program.items, "", imported);
+    substituteScope(substituteScope, program.items, "", imported, {});
     return ok;
 }
 } // namespace
@@ -4893,30 +5320,31 @@ auto expand(
     std::unordered_set<std::string> keep;
     bool ok = true;
     std::unordered_set<std::string> reportedFailures;
-    auto substituteScope = [&](auto&& self, auto& items, const std::string& scope) -> void {
-        Constants visible = constants[""];
-        if (!scope.empty()) {
-            for (const auto& [name, value] : constants[scope]) {
-                visible[name] = value;
-            }
+    // `outer` is the module of each constant in reach around this scope. What
+    // the scope declares itself comes before those.
+    using ConstantOwners = std::unordered_map<std::string, std::string>;
+    auto substituteScope = [&](auto&& self, auto& items, const std::string& scope,
+                               ConstantOwners inReach) -> void {
+        std::unordered_set<std::string> declared;
+        namesDeclaredIn(items, declared);
+        std::erase_if(
+            inReach, [&](const auto& constant) { return declared.contains(constant.first); });
+        for (const auto& [name, value] : constants[scope]) {
+            inReach[name] = scope;
+        }
+        Constants visible;
+        for (const auto& [name, owner] : inReach) {
+            visible[name] = constants[owner].at(name);
         }
         Substituter substituter{visible, diagnostics, {}, {},
                                 {},      {},          {}, {&layouts, nullptr, &typeModules}};
         substituter.scoped = &constants;
         substituter.scope = scope;
-        walkScopeBodies(items, [&](auto& target) {
-            using T = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<T, ast::FunctionDef>) {
-                substituter.functionBody(target);
-            } else {
-                substituter.substitute(target);
-            }
-        });
+        walkScopeBodies(items, [&](auto& target) { substituter.scopeBody(target); });
         for (const auto& reference : substituter.remaining) {
             const auto name = kex::mangle::memberOf(reference);
-            const auto owner = kex::mangle::hasScope(reference)
-                                   ? kex::mangle::scopeOf(reference)
-                                   : (constants[scope].count(name) ? scope : std::string{});
+            const auto owner = kex::mangle::hasScope(reference) ? kex::mangle::scopeOf(reference)
+                                                                : inReach.at(name);
             const auto identity = qualifiedName(owner, name);
             keep.insert(identity);
             if (!reportedFailures.insert(identity).second) {
@@ -4930,12 +5358,12 @@ auto expand(
         for (auto& item : items) {
             if (auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
                 if (*mod) {
-                    self(self, (*mod)->body, (*mod)->name);
+                    self(self, (*mod)->body, (*mod)->name, inReach);
                 }
             }
         }
     };
-    substituteScope(substituteScope, program.items, "");
+    substituteScope(substituteScope, program.items, "", {});
 
     // --- 3b. Instantiate the generated declarations.
     //

@@ -76,11 +76,42 @@ using Math, except: [cube]           # everything public but cube
 using Pricing, as: Price             # no names imported; call it Price.total
 ```
 
+A module's own function hides an imported one of the same name, whatever
+parameters each takes, and so does a function of the `make` block a call is
+written in. A bare call that only the imported one fits is an error. Write its
+full name instead:
+
+```kex
+using Stats            # has total(a: Integer, b: Integer)
+
+let total(a: Integer) -> Integer = Stats.total(a, 1)
+```
+
 A name in an `only:`/`except:` list is a function, a type, or an operator in
 parentheses:
 
 ```kex
 using Vector, only: [magnitude, (+), (==)]
+```
+
+A constant of a module's `compiled` block is brought in the same way as a plain
+one, by a bare `using` or an `only:` list:
+
+```kex
+# limits.kex
+module Limits
+
+compiled do
+  let WIDTH = 4 * 20
+end
+```
+
+```kex
+using Limits, only: [WIDTH]
+
+main do
+  IO.printLine(WIDTH)        # 80
+end
 ```
 
 A type brings its constructors along. After `using Shades, only: [Shade]`,
@@ -123,7 +154,9 @@ and a name added to the module later cannot appear here without an edit. See
 
 ### Scope
 
-Three placements, narrowest first:
+Three placements, narrowest first. When only one function needs a module, put
+the `using` in that function: the names stay out of the rest of the file, and
+nothing at the top of the file has to mention the module.
 
 ```kex
 let summary(rows: [Row]) -> String do

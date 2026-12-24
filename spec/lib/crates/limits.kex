@@ -1,0 +1,15 @@
+module Crates.Limits
+
+record Row do
+  id : Integer
+  name : String
+end
+
+compiled do
+  let LIMIT = 4 + 5
+  let WIDTH = 8
+  let depth = 3
+  let ROWS = [Row { id: 1, name: "oak" }, Row { id: 2, name: "elm" }]
+end
+
+let PLAIN = 7

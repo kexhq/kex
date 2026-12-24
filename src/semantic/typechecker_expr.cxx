@@ -2092,6 +2092,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         return Type::unknown();
                     }
                 }
+                if (reportHiddenImport(expr, node, argTypes)) {
+                    return Type::unknown();
+                }
                 if (auto method = bareMethodCall(expr, node, argTypes)) {
                     return method;
                 }
@@ -8647,8 +8650,18 @@ auto TypeChecker::checkCallCore(
         for (const auto& signature : *userSignatures) {
             modules.insert(signature.declaringModule);
         }
-        // Several modules declare it: the one a `using` here imports.
-        if (modules.size() > 1) {
+        // Several modules declare it: this one or the nearest around it, else
+        // the one a `using` here imports.
+        const Signature* own = nullptr;
+        for (const auto& signature : *userSignatures) {
+            if (ownFreeFunction(signature) &&
+                (!own || signature.declaringModule.size() > own->declaringModule.size())) {
+                own = &signature;
+            }
+        }
+        if (own) {
+            modules = {own->declaringModule};
+        } else if (modules.size() > 1) {
             std::erase_if(modules, [&](const std::string& module) {
                 return module.empty() || !moduleMemberImported(module, name, true);
             });

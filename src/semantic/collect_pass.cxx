@@ -238,6 +238,7 @@ auto CollectPass::collectType(const ast::TypeDef& def, const std::string& module
     info.name = def.name;
     info.kind = SymbolKind::Type;
     info.definition = def.location;
+    info.nameLocation = def.nameLocation;
     info.module = module;
     info.type = Type::unknown();
     info.detail = std::string(def.isDistinct ? "distinct type " : "type ") + def.name;
@@ -328,6 +329,7 @@ auto CollectPass::collectRecord(const ast::RecordDef& def, const std::string& mo
     info.name = def.name;
     info.kind = SymbolKind::Record;
     info.definition = def.location;
+    info.nameLocation = def.nameLocation;
     info.module = module;
     info.type = Type::unknown();
     info.detail = "record " + def.name;

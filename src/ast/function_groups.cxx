@@ -415,8 +415,20 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
                 continue;
             }
             const auto last = continued.find(function.name);
-            if ((last != continued.end() && last->second == count) ||
-                !counts->second.contains(count + 1)) {
+            if (last != continued.end() && last->second == count) {
+                // Its first pattern matches the receiver, so it takes the `@`
+                // it left out: BEAM read `pick(Full(x), _default: A)` as a
+                // method of an implicit `this` and an extra argument.
+                auto& first = clause.params.front();
+                if (!first.name && first.pattern && *first.pattern) {
+                    auto receiver = std::make_unique<Pattern>();
+                    receiver->location = (*first.pattern)->location;
+                    receiver->kind = ThisPattern{std::move(*first.pattern)};
+                    first.pattern = std::move(receiver);
+                }
+                continue;
+            }
+            if (!counts->second.contains(count + 1)) {
                 continue;
             }
             auto any = std::make_unique<Pattern>();

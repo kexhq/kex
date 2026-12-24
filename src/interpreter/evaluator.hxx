@@ -565,6 +565,9 @@ private:
     // (constant) — auto-call it on lookup so `NAME` reads as its value, not
     // as the function itself. Shared by both Identifier (lowercase) and
     // UpperIdentifier (ALL_CAPS constants like `let MAX = 10`) lookup.
+    // Whether a declared function is of a module that is neither the running
+    // one nor around it: here through a `using`.
+    auto isOtherModules(const FunctionValue& function) const -> bool;
     auto autoCallZeroArgConstant(
         const std::string& name, const ValuePtr& val, const ast::Expr* reference = nullptr)
         -> ValuePtr;

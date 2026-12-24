@@ -1,0 +1,40 @@
+# kex: skip-wasm
+# A module named only by a `using` inside a body is loaded as one named at the
+# top of the file: it was "not found in source roots".
+record Box do
+  size : Integer
+end
+
+make Box do
+  let nails -> Integer do
+    using Crates.Nails
+    nail * @size
+  end
+end
+
+module Shop do
+  let glue -> Integer do
+    using Crates.Glue, as: Pots
+    Pots.pot
+  end
+end
+
+let block -> Integer do
+  using Crates.Planks do
+    sawn(plank)
+  end
+end
+
+main do
+  IO.printLine(block)
+  IO.printLine(Box { size: 2 }.nails)
+  IO.printLine(Shop.glue)
+
+  using Crates.Paint, only: [COATS, coat]
+  IO.printLine(coat)
+  IO.printLine(COATS)
+  IO.printLine([1, 2].map do |n|
+    using Crates.Planks, only: [sawn]
+    sawn(n)
+  end)
+end

@@ -1,0 +1,5 @@
+module Crates.Bounds
+
+compiled do
+  let LIMIT = 100
+end

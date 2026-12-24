@@ -74,11 +74,12 @@ auto askAt(
     int line,
     int character,
     const std::string& capabilities = "{}",
-    const std::string& extraParams = "") -> std::string {
+    const std::string& extraParams = "",
+    const std::string& rootUri = "null") -> std::string {
     std::string messages;
     messages += frame(
-        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":)" +
-        capabilities + "}}");
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":)" +
+        rootUri + R"(,"capabilities":)" + capabilities + "}}");
     messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
     messages += frame(
         R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":")" +
@@ -624,6 +625,55 @@ int main() {
                 "Label's `size` declaration: " + definition);
         });
 
+        it("leads a type alias to its declaration", []() {
+            // An alias was indexed as the type it stands for, `String`, so it
+            // had no definition and no references.
+            const std::string text =
+                "module Shapes do\n  type Name = String\nend\n\n"
+                "type Label = String\ntype Test<E> = E -> Bool\n\n"
+                "let show(l: Label, n: Shapes.Name, t: Test<Integer>) -> Label = l\n\n"
+                "main do\n  IO.printLine(show(\"a\", \"b\") { |x| x > 1 })\nend\n";
+            const std::string uri = "file:///tmp/kex-lsp-alias-definition.kex";
+            const auto leadsTo = [&](int character, int line) {
+                const auto definition = askAt(uri, text, "definition", 7, character);
+                assertTrue(
+                    definition.find("\"line\":" + std::to_string(line)) != std::string::npos,
+                    "column " + std::to_string(character) + ": " + definition);
+            };
+            leadsTo(12, 4);
+            leadsTo(29, 1);
+            leadsTo(38, 5);
+            leadsTo(58, 4);
+            const auto references = askAt(
+                uri, text, "references", 4, 6, "{}", R"(,"context":{"includeDeclaration":true})");
+            assertTrue(
+                references.find("\"line\":4") != std::string::npos &&
+                    references.find("\"line\":7") != std::string::npos,
+                "references of `Label`: " + references);
+        });
+
+        it("finds a type's uses from its declaration", []() {
+            // The declaration was known by its first word, `record`, so its
+            // own name led nowhere.
+            const std::string text =
+                "record Item do\n  title : String\nend\n\ntype Color = Red | Blue\n\n"
+                "let f(i: Item, c: Color) -> Color = c\n\n"
+                "main do\n  IO.printLine(f(Item { title: \"a\" }, Red))\nend\n";
+            const std::string uri = "file:///tmp/kex-lsp-type-uses.kex";
+            const auto uses = [&](int line, int character) {
+                return askAt(
+                    uri, text, "references", line, character, "{}",
+                    R"(,"context":{"includeDeclaration":true})");
+            };
+            const auto item = uses(0, 8);
+            assertTrue(item.find("\"line\":0") != std::string::npos, item);
+            assertTrue(item.find("\"line\":6") != std::string::npos, item);
+            assertTrue(item.find("\"line\":9") != std::string::npos, item);
+            const auto color = uses(4, 6);
+            assertTrue(color.find("\"line\":4") != std::string::npos, color);
+            assertTrue(color.find("\"line\":6") != std::string::npos, color);
+        });
+
         it("completes a field shorthand and a `.try` as the value they are", []() {
             // `@timeout.` shares its position with the implicit `this`, which
             // was completed instead (Throttle's members); `.try` is no call, and a
@@ -730,6 +780,29 @@ int main() {
                 assertTrue(
                     answer.find("geo.kex") != std::string::npos,
                     "the declaration in geo.kex was not renamed: " + answer);
+                fs::remove_all(root);
+            });
+
+            it("finds a type's uses across the workspace, qualified ones too", [=]() {
+                // `Web.Name` made the index read web.kex again, and freed what the
+                // checker had recorded of it.
+                namespace fs = std::filesystem;
+                const fs::path root = "/tmp/kex-lsp-type-uses-ws";
+                fs::remove_all(root);
+                fs::create_directories(root);
+                const std::string web = "module Web\n\nrecord Name do\n  text : String\nend\n\n"
+                                        "let size(name: Name) -> Integer = 1\n";
+                std::ofstream(root / "web.kex") << web;
+                std::ofstream(root / "main.kex")
+                    << "using Web\n\nlet f(n: Web.Name) -> Integer = 1\n\n"
+                       "main do\n  IO.printLine(\"\")\nend\n";
+                const auto uses = askAt(
+                    "file://" + (root / "web.kex").string(), web, "references", 2, 8, "{}",
+                    R"(,"context":{"includeDeclaration":true})",
+                    "\"file://" + root.string() + "\"");
+                assertTrue(
+                    starts(uses) == std::vector<std::string>{"2:13", "2:7", "6:15"},
+                    "the declaration and both uses: " + uses);
                 fs::remove_all(root);
             });
         });
@@ -2514,6 +2587,39 @@ int main() {
                 "member completion missed the sibling module's method: " + completion);
             fs::remove_all(root);
         });
+        it("loads a module only a `using` in a body names", []() {
+            namespace fs = std::filesystem;
+            const fs::path root = "/tmp/kex-lsp-using-in-body";
+            fs::remove_all(root);
+            fs::create_directories(root / "lib");
+            {
+                std::ofstream library(root / "lib" / "planks.kex");
+                library << "module Planks\n\nlet plank -> Integer = 7\n";
+            }
+            std::string messages;
+            messages += frame(
+                R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///tmp/kex-lsp-using-in-body","capabilities":{}}})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+            messages += frame(
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-using-in-body/main.kex","languageId":"kex","version":1,"text":"let f -> Integer do\n  using Planks\n  plank\nend\n\nmain do\n  IO.printLine(f)\nend\n"}}})");
+            messages += frame(
+                R"({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///tmp/kex-lsp-using-in-body/main.kex"},"position":{"line":2,"character":3}}})");
+            messages += frame(R"({"jsonrpc":"2.0","id":3,"method":"shutdown"})");
+            messages += frame(R"({"jsonrpc":"2.0","method":"exit"})");
+
+            std::istringstream input(messages);
+            std::ostringstream output;
+            assertEqual(kex::lsp::run(input, output, testRuntimeBeamDir()), 0);
+            const auto text = output.str();
+            assertTrue(
+                text.find("not found in source roots") == std::string::npos &&
+                    text.find("undefined name") == std::string::npos,
+                "the module was not loaded: " + text.substr(0, 2000));
+            const auto definition = responseForId(text, 2);
+            assertTrue(definition.find("planks.kex") != std::string::npos, definition);
+            fs::remove_all(root);
+        });
+
         // A sibling module's `compiled do` declarations exist for the editor
         // too: Metro.Html's element constructors were "has no function" in
         // every file that called them, while the same files built.

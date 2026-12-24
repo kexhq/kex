@@ -1,0 +1,16 @@
+# A `make` function that hides an imported function of its name, which the
+# block calls by its full name: spec/own_function_beside_imported.kex.
+module Crates.Hidden
+
+using Crates.Crate
+using Crates.Sums
+
+make Crate do
+  let answer -> Integer = this.total { |x| x * 2 }
+
+  private do
+    let total(f: Integer -> Integer) -> Integer = f(Crates.Sums.total(@value, 1))
+  end
+end
+
+let depth = 3

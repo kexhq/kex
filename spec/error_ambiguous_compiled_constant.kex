@@ -1,0 +1,9 @@
+# kex: check-only
+# Two modules' `compiled` constants of one name are as ambiguous as two plain
+# ones (kexhq/kex#1461).
+using Crates.Bounds
+using Crates.Limits
+
+main do
+  IO.printLine(LIMIT)
+end

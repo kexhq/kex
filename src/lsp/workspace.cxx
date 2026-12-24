@@ -188,9 +188,15 @@ auto Workspace::ensureModule(const std::string& moduleName, const std::string& c
         return resolution->moduleName;
     }
 
-    std::ifstream input(resolution->path);
-    std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    updateFile(resolution->path, std::move(source));
+    // Not a file already here, which declares no such module: `Web.Name`, a type,
+    // resolves to web.kex. Read again, it freed the AST a checker's answers
+    // still named, and finding references failed.
+    if (!m_files.contains(resolution->path)) {
+        std::ifstream input(resolution->path);
+        std::string source(
+            (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        updateFile(resolution->path, std::move(source));
+    }
     m_loadingModules.erase(resolution->moduleName);
     if (hasModule(resolution->moduleName)) {
         return resolution->moduleName;
@@ -213,7 +219,8 @@ auto Workspace::ensureModule(const std::string& moduleName, const std::string& c
             if (hasModule(plain->moduleName)) {
                 return plain->moduleName;
             }
-            if (m_loadingModules.insert(plain->moduleName).second) {
+            if (!m_files.contains(plain->path) &&
+                m_loadingModules.insert(plain->moduleName).second) {
                 std::ifstream plainInput(plain->path);
                 std::string plainSource(
                     (std::istreambuf_iterator<char>(plainInput)), std::istreambuf_iterator<char>());

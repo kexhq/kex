@@ -1,0 +1,14 @@
+# Its `compiled` block calls another module's parameterless function by its
+# bare name (kexhq/kex#1458), and reads another module's constant.
+module Crates.Doubled
+
+using Crates.Limits
+using Crates.Units
+
+compiled do
+  let DOUBLED = twice(one)
+  let AREA = LIMIT * WIDTH
+end
+
+let doubled -> Integer = DOUBLED
+let area -> Integer = AREA

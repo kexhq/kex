@@ -1,0 +1,27 @@
+# kex: check-only
+# A program's own function hides an imported one of its name, whatever each
+# takes. A bare call only the imported one fits passed `kex -C` and failed in
+# the build (kexhq/kex#1462).
+using Crates.Crate
+using Crates.Sums
+
+let total(a: Integer) -> Integer = a
+
+# By its argument's type, not only by the count.
+let size(count: Integer) -> Integer = count
+
+make Crate do
+  let answer -> Integer = this.weigh { |x| x }
+
+  let twice -> Integer = size("ab")
+
+  private do
+    let weigh(f: Integer -> Integer) -> Integer = f(total(@value, 1))
+  end
+end
+
+main do
+  IO.printLine(total(4, 1))
+  IO.printLine(size("abc"))
+  IO.printLine(Crate { value: 4 }.answer)
+end

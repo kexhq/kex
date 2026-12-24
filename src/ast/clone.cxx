@@ -187,6 +187,7 @@ auto clone(const TypeDef& type) -> std::unique_ptr<TypeDef> {
     auto out = std::make_unique<TypeDef>();
     out->location = type.location;
     out->name = type.name;
+    out->nameLocation = type.nameLocation;
     out->isDistinct = type.isDistinct;
     out->leadingPipe = type.leadingPipe;
     out->typeParams = type.typeParams;
@@ -204,6 +205,7 @@ auto clone(const RecordDef& record) -> std::unique_ptr<RecordDef> {
     auto out = std::make_unique<RecordDef>();
     out->location = record.location;
     out->name = record.name;
+    out->nameLocation = record.nameLocation;
     out->typeParams = record.typeParams;
     for (const auto& field : record.fields) {
         out->fields.push_back(
@@ -424,6 +426,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.alias = node.alias;
                 copy.onlyNames = node.onlyNames;
                 copy.exceptNames = node.exceptNames;
+                copy.inlinedNames = node.inlinedNames;
                 copy.body = cloneVec(node.body);
                 out->kind = std::move(copy);
             } else {
@@ -454,6 +457,7 @@ auto clone(const UsingBlock& block) -> std::unique_ptr<UsingBlock> {
     out->alias = block.alias;
     out->onlyNames = block.onlyNames;
     out->exceptNames = block.exceptNames;
+    out->inlinedNames = block.inlinedNames;
     for (const auto& expr : block.body) {
         out->body.push_back(clone(expr));
     }

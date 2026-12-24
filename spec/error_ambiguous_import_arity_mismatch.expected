@@ -2,3 +2,7 @@ spec/error_ambiguous_import_arity_mismatch.kex:13:1: [KEXET-0140]: Error, ambigu
    |
 13 | using DateFormat
    | ^^^^^^^^^^^^^^^^
+spec/error_ambiguous_import_arity_mismatch.kex:16:16: [KEXET-0604]: Error, this program's own `parse : String -> String -> String` hides `Date.parse` and does not take these arguments. Write `Date.parse(...)` to call the imported function
+   |
+16 |   IO.printLine(parse("x"))
+   |                ^^^^^^^^^^

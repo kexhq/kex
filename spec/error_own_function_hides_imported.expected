@@ -1,0 +1,16 @@
+spec/error_own_function_hides_imported.kex:16:26: [KEXET-0604]: Error, this program's own `size : Integer -> Integer` hides `Crates.Sums.size` and does not take these arguments. Write `Crates.Sums.size(...)` to call the imported function
+   |
+16 |   let twice -> Integer = size("ab")
+   |                          ^^^^^^^^^^
+spec/error_own_function_hides_imported.kex:19:53: [KEXET-0604]: Error, this program's own `total : Integer -> Integer` hides `Crates.Sums.total` and does not take these arguments. Write `Crates.Sums.total(...)` to call the imported function
+   |
+19 |     let weigh(f: Integer -> Integer) -> Integer = f(total(@value, 1))
+   |                                                     ^^^^^^^^^^^^^^^^
+spec/error_own_function_hides_imported.kex:24:16: [KEXET-0604]: Error, this program's own `total : Integer -> Integer` hides `Crates.Sums.total` and does not take these arguments. Write `Crates.Sums.total(...)` to call the imported function
+   |
+24 |   IO.printLine(total(4, 1))
+   |                ^^^^^^^^^^^
+spec/error_own_function_hides_imported.kex:25:16: [KEXET-0604]: Error, this program's own `size : Integer -> Integer` hides `Crates.Sums.size` and does not take these arguments. Write `Crates.Sums.size(...)` to call the imported function
+   |
+25 |   IO.printLine(size("abc"))
+   |                ^^^^^^^^^^^

@@ -231,7 +231,9 @@ int main() {
             assertEqual(std::get<IntValue>(result->data).value, int64_t(42));
         });
 
-        it("qualifies a leaf declaration by its source path", []() {
+        it("refuses a module file declaring only the leaf of its path", []() {
+            // As a `using` at the top of a file does: the module is loaded with
+            // the program, wherever the `using` is written.
             namespace fs = std::filesystem;
             const auto root = fs::temp_directory_path() / "kex-qualified-leaf-load-test";
             fs::remove_all(root);
@@ -242,14 +244,19 @@ int main() {
                           "  let answer() = 42\n"
                           "end\n";
             }
-            auto result = runWithModuleRoots(
-                "main do\n"
-                "  using Acme.Tools, only: [answer]\n"
-                "  answer()\n"
-                "end\n",
-                {root.string()});
+            std::string refusal;
+            try {
+                runWithModuleRoots(
+                    "main do\n"
+                    "  using Acme.Tools, only: [answer]\n"
+                    "  answer()\n"
+                    "end\n",
+                    {root.string()});
+            } catch (const std::exception& error) {
+                refusal = error.what();
+            }
             fs::remove_all(root);
-            assertEqual(std::get<IntValue>(result->data).value, int64_t(42));
+            assertTrue(refusal.find("declares another module") != std::string::npos, refusal);
         });
 
         it("resolves a relative using from the enclosing module", []() {

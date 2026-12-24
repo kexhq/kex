@@ -1,0 +1,4 @@
+spec/error_using_in_a_body_ends_with_it.kex:11:16: [KEXET-0148]: Error, undefined name: `plank`. `Crates.Planks.plank` is not imported here
+   |
+11 |   IO.printLine(plank)
+   |                ^^^^^

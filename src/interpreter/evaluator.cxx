@@ -2847,6 +2847,7 @@ auto Evaluator::execFunctionDef(
             }
             return Value::none();
         }};
+    std::get<FunctionValue>(funcValue->data).definition = regName;
 
     m_env->define(regName, funcValue);
     m_functionValues[regName] = funcValue;
@@ -3704,7 +3705,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (!val) {
                     val = m_env->get(node.name);
                 }
-                if (!val) {
+                // `blockOnly`: one of a `make` block of this module's own.
+                const auto siblingCall = [&](bool blockOnly) -> ValuePtr {
                     // A bare reference to one of the enclosing `make` block's own
                     // PARAMETERLESS methods — the identifier form of the
                     // implicit-receiver call rule: `seed` means `this.seed`
@@ -3720,6 +3722,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             auto parameterless = [&](const std::string& resolved) {
                                 auto defs = m_functionDefs.find(resolved);
                                 if (defs == m_functionDefs.end()) {
+                                    return false;
+                                }
+                                if (blockOnly &&
+                                    !std::ranges::any_of(defs->second, [&](const auto* d) {
+                                        const auto owner = m_makeModules.find(d);
+                                        return owner != m_makeModules.end() &&
+                                               owner->second.module == m_currentModule;
+                                    })) {
                                     return false;
                                 }
                                 for (const auto* d : defs->second) {
@@ -3739,6 +3749,20 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                     methodName, std::move(withReceiver), {}, expr.location);
                             }
                         }
+                    }
+                    return nullptr;
+                };
+                // One of the block's own comes before an imported function, as
+                // it does where it is called with arguments (kexhq/kex#1462).
+                if (const auto* function = val ? std::get_if<FunctionValue>(&val->data) : nullptr;
+                    function && isOtherModules(*function)) {
+                    if (auto called = siblingCall(true)) {
+                        return called;
+                    }
+                }
+                if (!val) {
+                    if (auto called = siblingCall(false)) {
+                        return called;
                     }
                     throw RuntimeError("undefined variable: " + node.name, expr.location);
                 }
@@ -5683,6 +5707,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                 }
                 const bool scoped = !node.body.empty();
+                // A block's value is its last expression's.
+                auto result = Value::unit();
                 if (scoped) {
                     pushEnv();
                 }
@@ -5713,7 +5739,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     for (const auto& e : node.body) {
                         if (e) {
-                            eval(*e);
+                            result = eval(*e);
                         }
                     }
                 } catch (...) {
@@ -5725,7 +5751,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (scoped) {
                     popEnv();
                 }
-                return Value::unit();
+                return result;
             } else {
                 return Value::none();
             }
@@ -7366,6 +7392,21 @@ auto Evaluator::resolveMethodName(
     return method;
 }
 
+auto Evaluator::isOtherModules(const FunctionValue& function) const -> bool {
+    if (function.definition.empty()) {
+        return false;
+    }
+    const auto module = kex::mangle::scopeOf(function.definition);
+    for (auto scope = m_currentModule;; scope = kex::mangle::scopeOf(scope)) {
+        if (scope == module) {
+            return false;
+        }
+        if (scope.empty()) {
+            return true;
+        }
+    }
+}
+
 auto Evaluator::autoCallZeroArgConstant(
     const std::string& name, const ValuePtr& val, const ast::Expr* reference) -> ValuePtr {
     // Only acts on user-defined Kex functions (tracked in m_functionDefs);
@@ -7399,6 +7440,13 @@ auto Evaluator::autoCallZeroArgConstant(
                 defIt = m_functionDefs.find(kex::mangle::qualify(found->second.module, name));
             }
         }
+    }
+    // One a `using` in a module brought in is in neither once the module is
+    // set up: its value says which definition it is. `one` in `twice(one)` was
+    // passed as a function in a module's `compiled` block, where no check had
+    // decided the call (kexhq/kex#1458).
+    if (defIt == m_functionDefs.end() && !func->definition.empty()) {
+        defIt = m_functionDefs.find(func->definition);
     }
     // A function the walker implements natively has no definition here
     // (`IO.printLine` under `using IO`). The checker decided whether the bare

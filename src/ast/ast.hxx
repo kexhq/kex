@@ -582,6 +582,8 @@ struct UsingExpr {
     std::vector<std::string> onlyNames;
     std::vector<std::string> exceptNames;
     std::vector<ExprPtr> body; // empty for bare `using Module`
+    // As UsingBlock::inlinedNames.
+    std::vector<std::string> inlinedNames;
 };
 
 // `with FS.File = FakeFiles { ... } do ... end` — replaces a capability's
@@ -738,6 +740,8 @@ struct AbstractFunction {
 struct TypeDef {
     SourceLocation location;
     std::string name;
+    // Where the name is written, as FunctionDef::nameLocation.
+    SourceLocation nameLocation;
     bool isDistinct = false;
     std::vector<std::string> typeParams;
     std::vector<TypeName> parents;
@@ -758,6 +762,8 @@ struct RecordField {
 struct RecordDef {
     SourceLocation location;
     std::string name;
+    // Where the name is written, as FunctionDef::nameLocation.
+    SourceLocation nameLocation;
     std::vector<std::string> typeParams;
     std::vector<RecordField> fields;
 };
@@ -895,6 +901,10 @@ struct UsingBlock {
     std::vector<std::string> onlyNames;
     std::vector<std::string> exceptNames;
     std::vector<ExprPtr> body;
+    // Those of `onlyNames` that are constants of the module's `compiled`
+    // blocks. Each use of one is its literal by the time anything is checked,
+    // and the module no longer has the name.
+    std::vector<std::string> inlinedNames;
 };
 
 struct ExportDecl {

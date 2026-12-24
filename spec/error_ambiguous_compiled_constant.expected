@@ -1,0 +1,5 @@
+spec/error_ambiguous_compiled_constant.kex:8:16: [KEXET-0140]: Error, ambiguous name `LIMIT`, imported from both `Crates.Bounds` and `Crates.Limits`
+  |
+8 |   IO.printLine(LIMIT)
+  |                ^^^^^
+Aborted: compile-time expansion failed.

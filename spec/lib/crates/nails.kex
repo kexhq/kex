@@ -1,0 +1,3 @@
+module Crates.Nails
+
+let nail -> Integer = 3
