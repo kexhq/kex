@@ -2947,7 +2947,7 @@ int main() {
                                    "end\n";
         it("hovers a function's own letter as a type parameter", [source]() {
             const auto reply = askAt("file:///tmp/kex-lsp-letter.kex", source, "hover", 6, 25);
-            assertTrue(reply.find("DataUnit") == std::string::npos, "B: " + reply);
+            assertTrue(reply.find("Quantity.Data") == std::string::npos, "B: " + reply);
             assertTrue(reply.find("type parameter") != std::string::npos, "B: " + reply);
         });
         it("hovers a make block's letter as a type parameter", [source]() {

@@ -58,7 +58,35 @@ spec/error_measure_products.kex:17:24: [KEXET-0491]: Error, `*` expects argument
 
 * : Rational.Rational -> Rational.Rational -> Rational.Rational
 
-* : Units.SI.SIUnit -> TimeUnit.TimeUnit -> UnitDefinition
+* : Unit<Quantity.Acceleration> -> Unit<Quantity.Mass> -> Unit<Quantity.Force>
+
+* : Unit<Quantity.Area> -> Unit<Quantity.Length> -> Unit<Quantity.Volume>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Resistance> -> Unit<Quantity.Voltage>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Time> -> Unit<Quantity.Charge>
+
+* : Unit<Quantity.Current> -> Unit<Quantity.Voltage> -> Unit<Quantity.Power>
+
+* : Unit<Quantity.Force> -> Unit<Quantity.Length> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Area> -> Unit<Quantity.Volume>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Force> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Length> -> Unit<Quantity.Length> -> Unit<Quantity.Area>
+
+* : Unit<Quantity.Mass> -> Unit<Quantity.Acceleration> -> Unit<Quantity.Force>
+
+* : Unit<Quantity.Power> -> Unit<Quantity.Time> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Resistance> -> Unit<Quantity.Current> -> Unit<Quantity.Voltage>
+
+* : Unit<Quantity.Time> -> Unit<Quantity.Current> -> Unit<Quantity.Charge>
+
+* : Unit<Quantity.Time> -> Unit<Quantity.Power> -> Unit<Quantity.Energy>
+
+* : Unit<Quantity.Voltage> -> Unit<Quantity.Current> -> Unit<Quantity.Power>
    |
 17 |   let odd = 2.second * 3.meter
    |             ^^^^^^^^^^^^^^^^^^

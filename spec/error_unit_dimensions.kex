@@ -1,0 +1,20 @@
+# kex: check-only
+# What a unit measures is in its type, so a conversion to another dimension
+# and a product of units nobody declared are errors before the program runs.
+# `Volt * TimeUnit.Hour` passed the checker and crashed on BEAM, and
+# `1500.watt.to(String, in: Kilo(Meter))` answered None.
+using Units.SI
+using Units.Data, only: [megabyte, MiB]
+
+main do
+  IO.printLine((2.ampere * 1.hour).to(String, in: Ampere * TimeUnit.Hour).or(""))
+  IO.printLine((10.meter / 1.second).convertTo(kilo(Meter) / TimeUnit.Hour))
+  IO.printLine(1500.watt.to(String, in: kilo(Meter)).or(""))
+  IO.printLine(1.hour.convertTo(Meter))
+  IO.printLine(5.megabyte.convertTo(TimeUnit.Hour))
+  IO.printLine(1.second.to(String, in: MiB).or(""))
+  IO.inspect(Volt * TimeUnit.Hour)
+  # A byte count compares only with a size.
+  IO.printLine(5 > 1.second)
+  IO.printLine(1.second < 5)
+end

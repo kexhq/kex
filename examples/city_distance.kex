@@ -42,7 +42,7 @@ main do
   let kmFormat = Number.format`#`
   cities.each do |city|
     let distance     = city.distanceTo(bp)
-    let distanceText = distance.to(String, in: Kilo(Meter), format: kmFormat).or("")
+    let distanceText = distance.to(String, in: kilo(Meter), format: kmFormat).or("")
     IO.printLine("${city.name} -> ${bp.name}: ${distanceText}")
   end
 end

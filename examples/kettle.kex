@@ -5,7 +5,7 @@ main do
   let usage = 2.kilowatt * 4.minute
 
   let yearly = usage.scale(365)
-  let kWh = Kilo(Watt * TimeUnit.Hour)
+  let kWh = kilo(Watt * TimeUnit.Hour)
 
   IO.printLine(usage)
 
@@ -14,7 +14,7 @@ main do
 
   # Power times time is energy, so it converts to kWh.
   # 2.kilowatt + 4.minute would not compile.
-  let used = yearly.convertTo(kWh).map(&.value).or(0.0)
+  let used = yearly.convertTo(kWh).value
   let cost = (used * 0.30).to(String, hundredths)
   IO.printLine("€${cost.or("")} a year")
 end

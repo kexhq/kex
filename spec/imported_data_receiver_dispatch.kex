@@ -5,5 +5,4 @@ using Units.Data
 main do
   IO.printLine(5000000.byteSize.to(String, in: KB).or("missing"))
   IO.printLine(5000000.byteSize.to(String, in: MB).or("missing"))
-  IO.printLine(1.second.to(String, in: MB).or("none"))
 end
