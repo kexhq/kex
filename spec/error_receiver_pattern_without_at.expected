@@ -1,0 +1,37 @@
+spec/error_receiver_pattern_without_at.kex:7:3: [KEXET-0187]: Error, `ship` is declared in this `make` block but never defined: give it a body in the block, `let ship(...) = ...`
+  |
+7 |   let ship(Paid(_), id) = "sent ${id}"
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:7:12: [KEXET-0113]: Error, `Paid` is a constructor of `Order`, but the value being matched has type `String`. This pattern can never match
+  |
+7 |   let ship(Paid(_), id) = "sent ${id}"
+  |            ^^^^^^^
+spec/error_receiver_pattern_without_at.kex:7:3: [KEXWT-0001]: Warning, type annotation for 'ship' declares 1 parameter(s) but definition has 2
+  |
+7 |   let ship(Paid(_), id) = "sent ${id}"
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:8:12: [KEXET-0113]: Error, `Placed` is a constructor of `Order`, but the value being matched has type `String`. This pattern can never match
+  |
+8 |   let ship(Placed, _)   = "not paid yet"
+  |            ^^^^^^
+spec/error_receiver_pattern_without_at.kex:7:3: [KEXWT-0001]: Warning, type annotation for 'ship' declares 1 parameter(s) but definition has 2
+  |
+7 |   let ship(Paid(_), id) = "sent ${id}"
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:17:3: [KEXET-0187]: Error, `greet` is declared in this `make` block but never defined: give it a body in the block, `let greet(...) = ...`
+   |
+17 |   let greet({ name }) = "Hi, ${name}!"
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:17:3: [KEXWT-0001]: Warning, type annotation for 'greet' declares 0 parameter(s) but definition has 1
+   |
+17 |   let greet({ name }) = "Hi, ${name}!"
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:20:3: [KEXET-0187]: Error, `shout` is declared in this `make` block but never defined: give it a body in the block, `let shout(...) = ...`
+   |
+20 |   let shout({ name }) = name.upperCase
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_receiver_pattern_without_at.kex:20:3: [KEXWT-0001]: Warning, type annotation for 'shout' declares 0 parameter(s) but definition has 1
+   |
+20 |   let shout({ name }) = name.upperCase
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 5 type errors. Fix them before running, or skip the check with --no-check.
