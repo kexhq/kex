@@ -10455,21 +10455,26 @@ auto TypeChecker::inferBody(const std::vector<ast::ExprPtr>& body, const TypePtr
         if (!expr) {
             continue;
         }
-        // Only the last expression's arms answer to the expectation.
-        const bool last =
-            expected && &expr == &body.back() &&
-            (std::holds_alternative<ast::MatchExpr>(expr->kind) ||
-             std::holds_alternative<ast::IfExpr>(expr->kind) ||
-             std::holds_alternative<ast::ThenElseExpr>(expr->kind) ||
-             std::holds_alternative<ast::ListExpr>(expr->kind) || writtenFunction(*expr));
         markThreadedBlocks(*expr);
-        const auto outer = last ? std::exchange(m_branchExpectation, expected) : nullptr;
-        lastType = inferExpr(*expr);
-        if (last) {
-            m_branchExpectation = outer;
-        }
+        // Only the last expression is the body's value.
+        lastType = inferValue(*expr, &expr == &body.back() ? expected : nullptr);
     }
     return lastType;
+}
+
+auto TypeChecker::inferValue(const ast::Expr& expr, const TypePtr& expected) -> TypePtr {
+    const bool passesOn = std::holds_alternative<ast::MatchExpr>(expr.kind) ||
+                          std::holds_alternative<ast::IfExpr>(expr.kind) ||
+                          std::holds_alternative<ast::ThenElseExpr>(expr.kind) ||
+                          std::holds_alternative<ast::BlockExpr>(expr.kind) ||
+                          std::holds_alternative<ast::ListExpr>(expr.kind) || writtenFunction(expr);
+    if (!expected || !passesOn) {
+        return inferExpr(expr);
+    }
+    const auto outer = std::exchange(m_branchExpectation, expected);
+    auto type = inferExpr(expr);
+    m_branchExpectation = outer;
+    return type;
 }
 
 auto TypeChecker::importedCandidateSignatures(const std::string& name) const

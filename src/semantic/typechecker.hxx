@@ -1063,6 +1063,10 @@ private:
     auto inferScopedBody(const std::vector<ast::ExprPtr>& body, const TypePtr& expected = nullptr)
         -> TypePtr;
 
+    // Infer an expression whose value is wanted as `expected`, when one is: a
+    // conditional checks its branches against it, and a block written there
+    // takes its parameters' types from it.
+    auto inferValue(const ast::Expr& expr, const TypePtr& expected) -> TypePtr;
     // Infer a trailing block (Lambda or BlockExpr) with optional hint param
     // types so the call site constrains the lambda's params before the body
     // is checked. Returns a FuncType wrapping inferred param and body types.
@@ -1476,8 +1480,8 @@ private:
     // The type a typed binding asks of the conditional or `match` it is bound
     // to (`let answer : Any = match …`). Each arm is checked against it
     // rather than against the first arm (kexhq/kex#506). Taken — and so
-    // cleared — by the construct it was set for, so nested branches are
-    // checked as before.
+    // cleared — by the construct it was set for, which passes it on to the
+    // values of its branches (inferValue).
     TypePtr m_branchExpectation;
     TypeEnv m_globals;
     // Analyzer::setLinkedModules.

@@ -3683,8 +3683,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // conditional to agree with, so it must not drive the result type.
                 // Each branch has a scope of its own (#999); the `if let`
                 // then-branch shares the one its pattern binds into.
-                auto branchBodyType = [this](const std::vector<ast::ExprPtr>& body, bool scoped) {
-                    auto inferred = scoped ? inferScopedBody(body) : inferBody(body);
+                const auto target = node.elseBody ? branchCheckTarget(expected) : nullptr;
+                auto branchBodyType = [&](const std::vector<ast::ExprPtr>& body, bool scoped) {
+                    auto inferred =
+                        scoped ? inferScopedBody(body, target) : inferBody(body, target);
                     return alwaysReturns(body) ? Type::never() : inferred;
                 };
                 const auto valueOf = [&](const std::vector<ast::ExprPtr>& body) {
@@ -3717,7 +3719,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (!node.elseBody) {
                     return Type::voidType();
                 }
-                return joinBranches(branches, branchCheckTarget(expected), firstOwnVar);
+                return joinBranches(branches, target, firstOwnVar);
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 const auto expected = std::exchange(m_branchExpectation, nullptr);
                 TypePtr subjectType = node.subject ? inferExpr(*node.subject) : Type::unknown();
@@ -3785,7 +3787,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (clause.body) {
                         // An arm that exits the function produces nothing for the
                         // match to agree with: it drops out of the join as Never.
-                        auto armType = inferExpr(*clause.body);
+                        auto armType = inferValue(*clause.body, branchCheckTarget(expected));
                         arms.push_back(
                             {alwaysReturns(*clause.body) ? Type::never() : armType,
                              clause.body->location});
@@ -4297,7 +4299,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
-                return inferBody(node.body);
+                return inferBody(node.body, std::exchange(m_branchExpectation, nullptr));
             } else if constexpr (std::is_same_v<T, ast::ThenElseExpr>) {
                 const auto expected = std::exchange(m_branchExpectation, nullptr);
                 if (node.condition) {
@@ -4308,11 +4310,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 std::vector<Branch> branches;
                 if (node.thenExpr) {
                     branches.push_back(
-                        {inferExpr(*node.thenExpr), node.thenExpr->location, node.thenExpr.get()});
+                        {inferValue(*node.thenExpr, branchCheckTarget(expected)),
+                         node.thenExpr->location, node.thenExpr.get()});
                 }
                 if (node.elseExpr) {
                     branches.push_back(
-                        {inferExpr(*node.elseExpr), node.elseExpr->location, node.elseExpr.get()});
+                        {inferValue(*node.elseExpr, branchCheckTarget(expected)),
+                         node.elseExpr->location, node.elseExpr.get()});
                 }
                 return joinBranches(branches, branchCheckTarget(expected), firstOwnVar);
             } else if constexpr (std::is_same_v<T, ast::ShorthandLambda>) {

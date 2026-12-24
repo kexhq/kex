@@ -1,0 +1,36 @@
+# Two types in scope have a `size`, so a block needs its parameters' types to
+# call the right one.
+module Sizing.Sizers
+
+using Sizing.Boxes
+using Sizing.Labels
+
+type Sizer = Integer -> Box -> Integer
+
+foul fromIf(times: Integer) -> Sizer do
+  if times == 0
+    { |_, _| 0 }
+  elif times == 1
+    { |_, box| box.size(1) }
+  else
+    let twice = times * 2
+    { |extra, box| box.size(twice) + extra }
+  end
+end
+
+foul fromMatch(times: Integer) -> Sizer do
+  match times do
+    0 => { |_, _| 0 }
+    1 => do
+      let more = 10
+      { |_, box| box.size(more) }
+    end
+    _ => if times > 5
+      { |_, box| box.size(5) }
+    else
+      { |_, box| box.size(times) }
+    end
+  end
+end
+
+foul fromThen(times: Integer) -> (Box -> Integer) = times > 1 then { |box| box.size(times) } else { |_| 0 }

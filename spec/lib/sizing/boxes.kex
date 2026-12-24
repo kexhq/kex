@@ -1,0 +1,9 @@
+module Sizing.Boxes
+
+record Box do
+  side : Integer
+end
+
+make Box do
+  let size(times: Integer) -> Integer = @side * times
+end
