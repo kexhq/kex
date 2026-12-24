@@ -197,6 +197,13 @@ inline const std::string kGleamModule = "Gleam";
 inline const std::string kErlangBifModule = "erlang";
 // OTP's map functions, which a Kex `Map` is backed by.
 inline const std::string kErlangMapsModule = "maps";
+// Erlang's bit operators, as the BIFs they are.
+inline const std::string kErlangBitAnd = "band";
+inline const std::string kErlangBitOr = "bor";
+inline const std::string kErlangBitXor = "bxor";
+inline const std::string kErlangBitNot = "bnot";
+inline const std::string kErlangShiftLeft = "bsl";
+inline const std::string kErlangShiftRight = "bsr";
 inline const std::string kErlangError = "error";
 inline const std::string kFunctionClause = "function_clause";
 inline const std::string kCaseClause = "case_clause";

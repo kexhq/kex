@@ -10,6 +10,7 @@
 #include "../ir.hxx"
 
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace kex::ir {
@@ -28,5 +29,11 @@ using CallRewrite = ExprPtr (*)(const Call& call, CallRewriteContext& context);
 // The lowering registered for `module:name/arity`, or null.
 auto findCallRewrite(const std::string& module, const std::string& name, std::size_t arity)
     -> CallRewrite;
+
+// The bit position a literal names, when it is one an operation on bits can
+// be written out for: not negative, which `Bits` refuses, and small enough
+// that `1 bsl position` is a number to compute here and cannot reach the
+// size the BEAM refuses. None for any other expression.
+auto literalBitPosition(const ExprPtr& e) -> std::optional<unsigned long>;
 
 } // namespace kex::ir

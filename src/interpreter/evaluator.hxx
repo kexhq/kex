@@ -138,6 +138,7 @@ struct SandboxLimits {
     // also allows `NetHTTP`, `NetDNS` and the other `Net*`; case is ignored,
     // so `ENV` names `Env`.
     std::vector<std::string> allow;
+    auto allows(const std::string& category) const -> bool;
 };
 
 // `kex --eval-etf`: `Evaluator.run` and `runExpression` for a BEAM program
@@ -551,6 +552,8 @@ private:
     // is a call the program wrote (not the stdlib): nothing otherwise.
     auto locatedFault(const ProgramError& fault, const ast::Expr& expr) const
         -> std::optional<RuntimeError>;
+    // `capture`, a function value, placing its call's faults at `expr`.
+    auto locatedCapture(ValuePtr capture, const ast::Expr& expr) -> ValuePtr;
     // Whether `expr` is a call the program wrote, in its own source rather
     // than the stdlib's: what a fault or a CompileTimeEffect is placed at.
     auto writtenCall(const ast::Expr& expr) const -> bool;
@@ -970,7 +973,6 @@ private:
     std::optional<SandboxLimits> m_sandbox;
     int64_t m_sandboxSteps = 0;
     int64_t m_sandboxDepth = 0;
-    auto sandboxAllows(const std::string& category) const -> bool;
     // Declarations recorded by `let %name(...)` during compile-time
     // evaluation; drained by src/compiled/expand.cxx.
     std::vector<GeneratedDeclaration> m_generatedDeclarations;

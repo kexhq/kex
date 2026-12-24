@@ -333,7 +333,9 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         }
         // Record destructure `let { f, g: { h } } = value`: fields are read
         // by name, not structurally — bind the value then prepend accessors.
-        if (auto* rp = std::get_if<ast::RecordPattern>(&le->pattern->kind)) {
+        // One that tests a field too (`let Point { x: 0, y } = p`) is matched.
+        if (auto* rp = std::get_if<ast::RecordPattern>(&le->pattern->kind);
+            rp && (rp->typeName.empty() || bindsOnlyNames(*rp))) {
             // Anonymous `{ f, g }`: no type name, so the field offsets are
             // only knowable per candidate tag (or per map key) at runtime.
             if (rp->typeName.empty()) {
@@ -388,8 +390,8 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             return makeLet(ssa, std::move(val), std::move(rest));
         }
         // Record destructure, mirroring `let` above — bound mutable.
-        if (auto* rp =
-                ve->pattern ? std::get_if<ast::RecordPattern>(&ve->pattern->kind) : nullptr) {
+        if (auto* rp = ve->pattern ? std::get_if<ast::RecordPattern>(&ve->pattern->kind) : nullptr;
+            rp && (rp->typeName.empty() || bindsOnlyNames(*rp))) {
             if (rp->typeName.empty()) {
                 std::string rv = fresh("Anon");
                 std::vector<std::string> names;

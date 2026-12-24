@@ -102,7 +102,9 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
 
 auto buildModulePipeline() -> ModulePassManager {
     ModulePassManager pipeline;
-    const auto text = pass::pipelineText(pass::IRUnitLevel<Module>::kName, kDefaultModulePipeline);
+    const auto text = pass::pipelineText(
+        pass::IRUnitLevel<Module>::kName,
+        std::string(kSimplifyPipeline) + "," + std::string(kEmitPipeline));
     if (auto problem = modulePassRegistry().build(pipeline, text)) {
         throw std::invalid_argument(*problem);
     }

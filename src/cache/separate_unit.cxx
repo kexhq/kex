@@ -39,11 +39,16 @@ auto SeparateUnitCache::digest(const std::string& bytes) -> std::string {
     return sha256Hex(bytes);
 }
 
-auto SeparateUnitCache::interfaceDigest(const beam::LoadedUnit& unit) -> std::string {
+auto SeparateUnitCache::interfaceDigest(
+    const beam::LoadedUnit& unit, const InlinableTables& inlinable) -> std::string {
     std::string material;
     for (const auto& module : unit.modules) {
         const auto bytes = beam::serializeKexi(module.chunk);
         material += module.beamAtom + ":" + digest(std::string(bytes.begin(), bytes.end())) + "\n";
+    }
+    for (const auto& [module, table] : inlinable) {
+        material +=
+            "inline:" + module + ":" + digest(std::string(table.begin(), table.end())) + "\n";
     }
     return digest(material);
 }
@@ -137,6 +142,21 @@ auto SeparateUnitCache::load(const std::string& key) const -> std::optional<Cach
         }
         cached.modules.push_back({std::move(*source), std::move(name), arity});
     }
+    const auto inlinableCount = readCount(manifest);
+    if (!inlinableCount) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < *inlinableCount; ++i) {
+        std::string module, expected;
+        if (!std::getline(manifest, module) || !std::getline(manifest, expected)) {
+            return std::nullopt;
+        }
+        const auto bytes = readFileText(dir / (std::to_string(i) + ".inline"));
+        if (!bytes || digest(*bytes) != expected) {
+            return std::nullopt;
+        }
+        cached.inlinable.emplace(module, std::vector<uint8_t>(bytes->begin(), bytes->end()));
+    }
     return cached;
 }
 
@@ -186,6 +206,16 @@ auto SeparateUnitCache::store(const std::string& key, const CachedSeparateUnit& 
         }
         manifest += module.moduleName + "\n" + std::to_string(module.mainArity) + "\n" +
                     digest(module.source) + "\n" + digest(attach) + "\n";
+    }
+    manifest += std::to_string(unit.inlinable.size()) + "\n";
+    std::size_t table = 0;
+    for (const auto& [module, data] : unit.inlinable) {
+        const std::string bytes(data.begin(), data.end());
+        if (!writeFile(temporary / (std::to_string(table++) + ".inline"), bytes)) {
+            fs::remove_all(temporary, error);
+            return;
+        }
+        manifest += module + "\n" + digest(bytes) + "\n";
     }
     if (!writeFile(temporary / "manifest.txt", manifest)) {
         fs::remove_all(temporary, error);

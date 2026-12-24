@@ -13,7 +13,9 @@
 //   (Call::faultSite); code that cannot fail needs no place. The callee is a
 //   function of this module, or one of the standard library's: its build
 //   records the small functions a caller may inline (`inlinableFunctions`)
-//   beside `kex_prelude.beam`.
+//   beside `kex_prelude.beam`. Or it is one of the program's other modules:
+//   its unit's (`setUnitModules`), or a unit's below, which records those
+//   that cannot fail (`infallibleFunctions`) in its interface.
 // - Arithmetic and comparisons on literals are computed (integers exactly).
 // - A `let` of a literal or a variable is substituted into its body; a
 //   `let` nothing reads, of a value that cannot fail, is dropped.
@@ -36,6 +38,23 @@ auto simplifyModule(Module& mod) -> void;
 // in them that belongs to the function they are written in (an early
 // `return`, a `.try`, a `receive`). Taken as lowered, before any module pass.
 auto inlinableFunctions(const Module& mod) -> std::vector<FunDef>;
+
+// Of a simplified module, the small functions that cannot fail whatever they
+// are passed, constants of a literal value among them: what a unit of the
+// program lets the units above it inline. None builds a record or a variant,
+// which its module must be loaded to show. They are part of its interface, so
+// they hold no place in a source file: an edit that only moves code changes
+// none of them.
+auto infallibleFunctions(const Module& mod) -> std::vector<FunDef>;
+
+// The modules of the unit being built, whose functions its modules may inline
+// from each other. They are read where they are: cleared before a pass that
+// adds functions to a module.
+auto setUnitModules(const std::vector<Module>& modules) -> void;
+auto clearUnitModules() -> void;
+// The functions (`infallibleFunctions`) of the units the one being built
+// reaches, by module.
+auto setProgramFunctions(ForeignFunctions load) -> void;
 
 // Where those functions come from, by the module that defines them: read the
 // first time a call might use one.

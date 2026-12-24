@@ -1,0 +1,40 @@
+# A call of a function value in last position is a tail call: a chain of them
+# runs in constant stack. It used to run in a `try` that added a place to a
+# library function's fault, and so kept a frame for every call.
+#
+# A capture (`~Math.sqrt`) places the fault itself, where it is written, as
+# `&.sqrt` and a block do.
+
+# The function to run `rest` after counting `by`.
+let after(by: Integer, rest: Integer -> Integer -> Integer) -> (Integer -> Integer -> Integer) do
+  match by do
+    0 => { |n, sum| rest(n, sum) }
+    1 => { |n, sum| rest(n, sum + 1) }
+    _ => { |n, sum| rest(n, sum + by) }
+  end
+end
+
+let count(by: Integer, n: Integer, sum: Integer) -> Integer do
+  if n == 0
+    sum
+  else
+    let step = after(by) { |left, total| count(by, left - 1, total) }
+    step(n, sum)
+  end
+end
+
+let applied(f: Float -> Float, x: Float) -> Float = f(x)
+
+foul rescued(f: Float -> Float) -> Void do
+  IO.printLine(applied(f, -9.0))
+rescue |reason|
+  IO.printLine(reason)
+end
+
+main do
+  IO.printLine(count(2, 1000, 0))
+  rescued(~Math.sqrt)
+  rescued(&.sqrt)
+  rescued { |x| Math.sqrt(x) }
+  rescued(~sqrt)
+end

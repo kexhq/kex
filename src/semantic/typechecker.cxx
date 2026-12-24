@@ -7340,7 +7340,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // (`type UnixConnection`): a handle, never a Result. Anything still
         // open (a type variable, a union, a trait, unknown) is left alone.
         const auto owner = m_adtOfConstructor.find(ctorName);
-        if (owner == m_adtOfConstructor.end() || !expected) {
+        if (!expected) {
             return;
         }
         const auto& kind = expected->kind;
@@ -7355,6 +7355,17 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             (named && named->typeArgs.empty() && m_recordFields.count(named->name)) ||
             (named && declaredWithoutConstructors(named->name));
         if (!closed) {
+            return;
+        }
+        // No constructor, constant or type at all (`LIMTI =>`): the arm could
+        // never match, and nothing said so.
+        if (owner == m_adtOfConstructor.end()) {
+            const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
+            if (written.module.empty() && ctorName.size() > 1 && !namesKnownType(ctorName) &&
+                builtinType(ctorName) == nullptr && !isTrait(ctorName) &&
+                !constructorArityInScope(ctorName) && !bareTypeDeclared(ctorName)) {
+                reportUndefined("constructor or type", ctorName, pattern.location);
+            }
             return;
         }
         error(
@@ -7752,7 +7763,10 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                     if (field.pattern) {
                         bindPatternVars(**field.pattern, fieldType);
                     } else if (!field.isStringKey) {
-                        defineVar(field.name, fieldType ? fieldType : freshTypeVar());
+                        // `var Point { x, y } = p` binds them for reassignment.
+                        defineVar(
+                            field.name, fieldType ? fieldType : freshTypeVar(),
+                            {.isVar = m_patternBindsVar});
                     }
                 }
             } else if constexpr (std::is_same_v<T, ast::ListPattern>) {

@@ -1,0 +1,33 @@
+# Bit operations at a literal position compile to Erlang's own, and answer what
+# the ones at a computed position do, for negative and big numbers too
+# (kexhq/kex#1440).
+using Bits
+
+let literal(n: Integer) -> [Integer] = [
+  Bits.set(n, 3), Bits.clear(n, 0), Bits.toggle(n, 70),
+  Bits.shiftRight(n, 1), Bits.shiftLeft(n, 70), Bits.shiftRight(n, 5000)
+]
+
+let computed(n: Integer, by: [Integer]) -> [Integer] do
+  let [three, zero, seventy, one, far] = by
+  [
+    Bits.set(n, three), Bits.clear(n, zero), Bits.toggle(n, seventy),
+    Bits.shiftRight(n, one), Bits.shiftLeft(n, seventy), Bits.shiftRight(n, far)
+  ]
+end
+
+let folded -> [Integer] = [
+  Bits.and(-9, 0xFF), Bits.or(-9, 4), Bits.xor(-9, 4),
+  Bits.not(-9), Bits.shiftRight(-9, 1), Bits.shiftLeft(-9, 3)
+]
+
+let tests(n: Integer) -> [Bool] = [Bits.test?(n, 0), Bits.test?(n, 1), Bits.test?(n, 99)]
+
+main do
+  [5, -9, 0, 0xFFFFFFFFFFFFFFFFFFFF].each do |n|
+    IO.printLine(literal(n))
+    IO.printLine(literal(n) == computed(n, [3, 0, 70, 1, 5000]))
+    IO.printLine(tests(n))
+  end
+  IO.printLine(folded)
+end

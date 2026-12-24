@@ -1152,7 +1152,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     }
                     return slotMessage(n.name, std::move(args));
                 }
-                return lowerCurry(*e, n);
+                return locateCapture(lowerCurry(*e, n), &e->location);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 // A `do ... end` block as an expression (e.g. a match arm) is
                 // just its body sequence, scoped so its bindings don't leak.

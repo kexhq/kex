@@ -176,6 +176,22 @@ auto Lowering::locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> E
     return lowered;
 }
 
+// A capture (`~Math.sqrt`) is the call it stands for, written where the capture
+// is: a fault of that call names the capture's place, as `&.sqrt` and a block
+// name theirs. Whoever calls the function value then has no place to add, so a
+// tail call of one stays a tail call.
+auto Lowering::locateCapture(ExprPtr lowered, const SourceLocation* at) -> ExprPtr {
+    Expr* last = lowered.get();
+    while (auto* let = last ? std::get_if<Let>(&last->node) : nullptr) {
+        last = let->body.get();
+    }
+    if (auto* fun = last ? std::get_if<Lambda>(&last->node) : nullptr) {
+        fun->body = locateLibraryCall(std::move(fun->body), at);
+        return lowered;
+    }
+    return locateLibraryCall(std::move(lowered), at);
+}
+
 // The same dispatch where the arguments are already lowered — the
 // qualified-call path builds its argument slots before it knows the
 // target is a capability.

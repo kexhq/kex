@@ -94,6 +94,17 @@ auto Lowering::fieldAccessIn(const std::string& typeName, const std::string& fna
     return fieldAccess(fname, std::move(base));
 }
 
+auto Lowering::bindsOnlyNames(const ast::RecordPattern& pattern) -> bool {
+    return std::all_of(
+        pattern.fields.begin(), pattern.fields.end(), [](const ast::FieldPattern& field) {
+            if (!field.pattern || std::holds_alternative<ast::VarPattern>((*field.pattern)->kind)) {
+                return true;
+            }
+            const auto* nested = std::get_if<ast::RecordPattern>(&(*field.pattern)->kind);
+            return nested && bindsOnlyNames(*nested);
+        });
+}
+
 void Lowering::destructureRecordPattern(
     const std::string& baseVar,
     const ast::RecordPattern& rp,
@@ -397,7 +408,8 @@ auto Lowering::anonymousRecordPattern(const std::vector<ast::PatternPtr>& pats)
 // Each one re-runs the right-hand side and keeps its own component, which
 // is already how top-level constants behave.
 auto Lowering::topLevelPatternBinding(const ast::LetExpr& le, const std::string& name) -> ExprPtr {
-    if (auto* rp = std::get_if<ast::RecordPattern>(&le.pattern->kind)) {
+    if (auto* rp = std::get_if<ast::RecordPattern>(&le.pattern->kind);
+        rp && (rp->typeName.empty() || bindsOnlyNames(*rp))) {
         if (rp->typeName.empty()) {
             std::string rv = fresh("Anon");
             std::vector<std::string> names;

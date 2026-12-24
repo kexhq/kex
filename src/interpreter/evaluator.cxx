@@ -211,7 +211,7 @@ auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFu
         if (m_compileTime) {
             throw CompileTimeEffect(sourceName(name));
         }
-        if (m_sandbox && !sandboxAllows(category)) {
+        if (m_sandbox && !m_sandbox->allows(category)) {
             throw SandboxViolation(
                 "Evaluator sandbox: " + sourceName(name) + " is not allowed (add :" + category +
                 " to EvaluatorOptions.allow)");
@@ -226,7 +226,7 @@ auto Evaluator::setSandbox(SandboxLimits limits) -> void {
     m_sandboxDepth = 0;
 }
 
-auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
+auto SandboxLimits::allows(const std::string& category) const -> bool {
     const auto lower = [](std::string_view text) {
         std::string result(text);
         for (auto& c : result) {
@@ -235,7 +235,7 @@ auto Evaluator::sandboxAllows(const std::string& category) const -> bool {
         return result;
     };
     const auto wanted = lower(category);
-    for (const auto& allowed : m_sandbox->allow) {
+    for (const auto& allowed : allow) {
         const auto name = lower(allowed);
         // `Net` covers `NetHTTP`: a prefix ending where the next word starts.
         if (wanted == name ||
@@ -5110,7 +5110,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                 }
                                 return eval(*decided);
                             }};
-                        return function;
+                        return locatedCapture(std::move(function), expr);
                     }
                 }
                 // `~startsWith?(s)` / `~s.startsWith?`: a function of a
@@ -5178,7 +5178,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                             return run(env);
                         }};
-                    return function;
+                    return locatedCapture(std::move(function), expr);
                 }
                 struct Slot {
                     bool isOpen;
@@ -5374,7 +5374,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         return makeCurriedCall(
                             fnName, arity, isOp, isUnaryOp, opToken, std::move(finalArgs));
                     }};
-                return lambda;
+                return locatedCapture(std::move(lambda), expr);
             } else if constexpr (std::is_same_v<T, ast::LoopExpr>) {
                 // `loop\n...end` runs forever — the only ways out are `break`
                 // (BreakException), `return` (ReturnException, which unwinds to
@@ -7644,7 +7644,11 @@ auto Evaluator::bindPattern(
             // not just bare variable names.
             for (size_t i = 0; i < tuplePat->elements.size() && i < tupleVal->elements.size();
                  i++) {
-                matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable);
+                // `let (8, a) = (9, 1)` went on with `a` bound, where the
+                // BEAM reports the mismatch.
+                if (!matchPattern(*tuplePat->elements[i], tupleVal->elements[i], isMutable)) {
+                    throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                }
             }
         }
     } else if (auto* recPat = std::get_if<ast::RecordPattern>(&pattern.kind)) {
@@ -7660,7 +7664,9 @@ auto Evaluator::bindPattern(
             for (const auto& field : recPat->fields) {
                 if (auto it = recVal->fields.find(field.name); it != recVal->fields.end()) {
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, it->second, isMutable);
+                        if (!matchPattern(**field.pattern, it->second, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + value->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, it->second, isMutable);
                     }
@@ -7696,7 +7702,9 @@ auto Evaluator::bindPattern(
                         throw RuntimeError("pattern mismatch", loc);
                     }
                     if (field.pattern && *field.pattern) {
-                        matchPattern(**field.pattern, found, isMutable);
+                        if (!matchPattern(**field.pattern, found, isMutable)) {
+                            throw RuntimeError("pattern mismatch — got " + found->inspect(), loc);
+                        }
                     } else {
                         m_env->define(field.name, found, isMutable);
                     }
@@ -8063,7 +8071,7 @@ auto Evaluator::writtenCall(const ast::Expr& expr) const -> bool {
             if constexpr (std::is_same_v<T, ast::FunctionCall>) {
                 return !testBuiltinCalled(node).has_value();
             } else {
-                return std::is_same_v<T, ast::MethodCall> ||
+                return std::is_same_v<T, ast::MethodCall> || std::is_same_v<T, ast::CurryExpr> ||
                        std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
                        std::is_same_v<T, ast::UnaryOp>;
             }
@@ -8107,6 +8115,24 @@ auto Evaluator::locatedFault(const ProgramError& fault, const ast::Expr& expr) c
         message.remove_prefix(unplaced.size());
     }
     return RuntimeError(std::string(message), expr.location);
+}
+
+// A capture (`~Math.sqrt`) is the call it stands for, written where the capture
+// is: a fault of that call names the capture's place, on BEAM too
+// (Lowering::locateCapture).
+auto Evaluator::locatedCapture(ValuePtr capture, const ast::Expr& expr) -> ValuePtr {
+    auto& native = std::get<FunctionValue>(capture->data).native;
+    native = [this, call = std::move(native), &expr](std::vector<ValuePtr> args) -> ValuePtr {
+        try {
+            return call(std::move(args));
+        } catch (const ProgramError& fault) {
+            if (auto located = locatedFault(fault, expr)) {
+                throw *located;
+            }
+            throw;
+        }
+    };
+    return capture;
 }
 
 auto Evaluator::rescuedFault(const ProgramError& fault, const FaultScope& scope) -> ValuePtr {

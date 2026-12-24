@@ -436,7 +436,9 @@ struct Emitter {
     // its site as its line, the caller's frame keeps that line on the stack
     // while the callee runs, and whoever catches a fault reads it off the
     // stack trace (kex_intrinsic_fun:placed). A call that may be a tail call
-    // leaves no frame, so it keeps its try.
+    // leaves no frame, so it keeps its try. A call of a function value never has
+    // one: the function places its own faults (Lowering::locateCapture), and a
+    // try would keep a frame for every such call in a chain of them.
     std::set<const void*> m_consumed;
     // The module's sites, numbered from 1 by the line each call carries,
     // which '__kexSites'/0 turns back into `file:line:col`.
@@ -469,15 +471,10 @@ struct Emitter {
         return out + "}\n";
     }
     // The targets of the remote calls (module, function, arity), each
-    // numbering its helper, and the arities of the function-value calls
-    // this module makes through its located helpers.
+    // numbering its helper.
     std::map<std::tuple<std::string, std::string, size_t>, size_t> m_locatedRemote;
-    std::set<size_t> m_locatedApply;
     static auto locatedRemoteName(size_t helper, size_t arity) -> std::string {
         return "'__kexLocated" + std::to_string(helper) + "'/" + std::to_string(arity + 1);
-    }
-    static auto locatedApplyName(size_t arity) -> std::string {
-        return "'__kexLocatedApply'/" + std::to_string(arity + 2);
     }
     static auto helperParams(size_t arity) -> std::string {
         std::string params;
@@ -486,9 +483,8 @@ struct Emitter {
         }
         return params;
     }
-    // `'__kexLocatedN'(Args..., Site)` calls its target with Args...
-    // and `'__kexLocatedApply'(Fun, Args..., Site)` the function value, as
-    // CallIndirect does, each placing a fault at Site (locatedCall).
+    // `'__kexLocatedN'(Args..., Site)` calls its target with Args..., placing a
+    // fault at Site (locatedCall).
     auto locatedHelpers() -> std::string {
         std::string out;
         for (const auto& [target, helper] : m_locatedRemote) {
@@ -498,17 +494,6 @@ struct Emitter {
                    (params.empty() ? "" : params + ", ") + "_Site) ->\n    " +
                    locatedTry("call '" + module + "':'" + name + "'(" + params + ")", "_Site") +
                    "\n";
-        }
-        for (const auto arity : m_locatedApply) {
-            const auto params = helperParams(arity);
-            const auto applied = "case call 'erlang':'is_function'(_G, " + std::to_string(arity) +
-                                 ") of\n  <'true'> when 'true' -> apply _G(" + params +
-                                 ")\n  <_NotArity> when 'true' -> "
-                                 "call 'kex_intrinsic_fun':'applyFlexible'(_G, [" +
-                                 params + "])\nend";
-            out += locatedApplyName(arity) + " =\n  fun (_G" +
-                   (params.empty() ? "" : ", " + params) + ", _Site) ->\n    " +
-                   locatedTry(applied, "_Site") + "\n";
         }
         return out;
     }
@@ -1501,13 +1486,6 @@ struct Emitter {
                         }
                         args += emit(n.args[i]);
                     }
-                    const bool atSiteLine = !n.faultSite.empty() && m_consumed.contains(&n);
-                    if (!n.faultSite.empty() && !atSiteLine) {
-                        m_locatedApply.insert(n.args.size());
-                        return "apply " + locatedApplyName(n.args.size()) + "(" + emit(n.callee) +
-                               (args.empty() ? "" : ", " + args) + ", " +
-                               erlByteString(n.faultSite) + ")";
-                    }
                     // A function value is called with the arity it has when that
                     // matches (the fast path, a plain apply); otherwise through
                     // applyFlexible, which fills a partial application in over
@@ -1518,7 +1496,7 @@ struct Emitter {
                     const auto callee = uniq("_Callee");
                     const auto count = std::to_string(n.args.size());
                     const auto lined = [&](const std::string& call) {
-                        return atSiteLine ? atSite(call, n.faultSite) : call;
+                        return n.faultSite.empty() ? call : atSite(call, n.faultSite);
                     };
                     auto applied = "let <" + callee + "> = " + emit(n.callee) +
                                    "\n"
