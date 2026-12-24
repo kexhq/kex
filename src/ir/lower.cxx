@@ -474,6 +474,13 @@ auto lowerProgram(
                     L.localMethodArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
                     auto dispatchTypes = methodSignatureTypes(*L.hir, *fd, typeName);
                     const auto signature = mangleReceiverSignature(fd->name, dispatchTypes);
+                    const auto& params = fd->clauses[0].params;
+                    const auto receiver = dispatchTypes.size() - params.size();
+                    for (std::size_t i = 0; i < params.size(); ++i) {
+                        if (params[i].defaultValue) {
+                            L.defaultedParameters[signature].insert(receiver + i);
+                        }
+                    }
                     signaturesByNameAndArity[fd->name + "/" + std::to_string(beamArity(fd))]
                         .emplace(signature, std::move(dispatchTypes));
                 }

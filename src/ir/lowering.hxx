@@ -211,6 +211,9 @@ struct Lowering {
     // named calls select the exact symbol directly from semantic analysis.
     std::unordered_map<std::string, std::vector<std::pair<std::string, std::vector<std::string>>>>
         argumentOverloadSignatures;
+    // Exact symbol -> its parameters with a default, counted receiver first. A
+    // dispatcher lets an argument left out through where one is.
+    std::unordered_map<std::string, std::set<std::size_t>> defaultedParameters;
     // Operator symbols overloaded by a make block (`make T do let +(o) ...`).
     // The corresponding binary-op Intrinsic then dispatches at runtime: a
     // tuple (record) receiver → the user's `'+'/2`, otherwise the builtin.
@@ -546,11 +549,17 @@ struct Lowering {
     auto fillOmittedArguments(const std::vector<std::string>& defaults, std::vector<ExprPtr>& slots)
         -> void;
 
+    // The arguments a call leaves out, which the callee fills in from its own
+    // defaults: those of `clause`, or without one of the function `name`.
     auto fillDefaultSlots(
         const std::string& name,
         std::vector<ExprPtr>& slots,
-        std::vector<Binding>& binds,
         const ast::FunctionClause* clause = nullptr) -> void;
+
+    // The same for a call of the function the checker selected, by position.
+    // False when it selected none.
+    auto passOmittedArguments(std::vector<ExprPtr>& args, const semantic::Signature* selected)
+        -> bool;
 
     auto
     nextExtendingModule(const std::string& method, const std::string& typeName, int arity) const

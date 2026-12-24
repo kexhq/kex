@@ -1612,6 +1612,10 @@ private:
         const ast::Expr* value;
         const ast::CurryExpr* capture;
         TypePtr receiver;
+        // The program's own functions the name reaches where it is written: one
+        // taking the receiver is what it names, as `name(x)` is, before a
+        // method `x.name`.
+        std::vector<Signature> functions;
     };
     std::vector<PendingCaptureCall> m_pendingCaptureCalls;
     // `~(+)` types as `(T, T) -> T`, its `T` decided by the function it is

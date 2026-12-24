@@ -5540,9 +5540,13 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 auto capturedCapabilities = m_capabilityBindings;
                 lambda->data = FunctionValue{
                     "~" + fnName,
-                    [this, fnName, slots, isOp, isUnaryOp, opToken, arity,
-                     capturedCapabilities](std::vector<ValuePtr> fillArgs) mutable -> ValuePtr {
+                    [this, fnName, slots, isOp, isUnaryOp, opToken, arity, capturedCapabilities,
+                     written = LexicalScope{m_env, m_currentModule}](
+                        std::vector<ValuePtr> fillArgs) mutable -> ValuePtr {
                         CapabilityScope capabilityScope{m_capabilityBindings, capturedCapabilities};
+                        // The name means what it does where the capture is
+                        // written: `~f` passed to `map(f)` called itself.
+                        WithinScope within{*this, written};
                         std::vector<ValuePtr> finalArgs;
                         size_t fillIdx = 0;
                         for (const auto& s : slots) {
@@ -6331,7 +6335,9 @@ auto Evaluator::makeCurriedCall(
     lambda->data = FunctionValue{
         "~" + fnName,
         [this, fnName, arity, isOp, isUnaryOp, opToken,
+         written = LexicalScope{m_env, m_currentModule},
          boundArgs = std::move(boundArgs)](std::vector<ValuePtr> more) mutable -> ValuePtr {
+            WithinScope within{*this, written};
             auto next = boundArgs;
             for (auto& v : more) {
                 next.push_back(std::move(v));

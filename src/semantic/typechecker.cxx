@@ -1044,7 +1044,15 @@ auto TypeChecker::check(
                 receiver = function->params.front();
             }
         }
-        decideCaptureAsCall(*pending.value, *pending.capture, receiver);
+        const bool ownFunction =
+            isFullyConcrete(resolve(receiver)) &&
+            std::ranges::any_of(pending.functions, [&](const Signature& signature) {
+                return signature.params.size() == 1 &&
+                       argMatchesParam(resolve(receiver), signature.params.front());
+            });
+        if (!ownFunction) {
+            decideCaptureAsCall(*pending.value, *pending.capture, receiver);
+        }
     }
     m_pendingCaptureCalls.clear();
 

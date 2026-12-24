@@ -904,6 +904,25 @@ private:
     std::vector<std::shared_ptr<std::string>> m_loadedModulePaths;
     std::vector<std::shared_ptr<ast::Program>> m_loadedModulePrograms;
     std::string m_currentModule;
+    // Where an expression is written: what its names mean. WithinScope runs a
+    // capture there, whoever calls it, and puts the caller's back.
+    struct LexicalScope {
+        std::shared_ptr<Environment> env;
+        std::string module;
+    };
+    struct WithinScope {
+        Evaluator& evaluator;
+        LexicalScope caller;
+        WithinScope(Evaluator& evaluator, const LexicalScope& written)
+            : evaluator(evaluator), caller{evaluator.m_env, evaluator.m_currentModule} {
+            evaluator.m_env = written.env;
+            evaluator.m_currentModule = written.module;
+        }
+        ~WithinScope() {
+            evaluator.m_env = std::move(caller.env);
+            evaluator.m_currentModule = std::move(caller.module);
+        }
+    };
     // A function a `make` block declares, with the module of that block. Two
     // modules' blocks for one type may each have their own of a name, filed
     // under the same key; a call picks the one of its own module
