@@ -1,0 +1,17 @@
+# `Integer(Integer)` declares a constructor. It does not make every integer a
+# Digit, as the member `String` of a union makes every string an Answer
+# (kexhq/kex#1532).
+type Digit = Integer(Integer) | Other
+type Answer = Digit | String
+
+make Digit, implement: Comparable do
+  let compare(other: Digit) -> Ordering = Less
+end
+
+let shown(answer: Answer) -> String = "answer"
+
+main do
+  IO.printLine(4.compare(3))
+  IO.printLine(Integer(4).compare(Integer(3)))
+  IO.printLine(shown("text"))
+end

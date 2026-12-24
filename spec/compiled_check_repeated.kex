@@ -1,0 +1,31 @@
+# Code that runs while compiling gives the same result however often the
+# program is built. The checker's answers used to be read back from a cache
+# that left some out: the first build was right, and every later one was not
+# (kexhq/kex#1523).
+using Algebra, only: [traverse]
+
+type Oops = | Oops(Integer)
+
+let half(n: Integer) -> Integer or! Oops = n.even? then Ok(n / 2) else Error(Oops(n))
+let halves(ns: [Integer]) -> [Integer] or! Oops = traverse(ns) { |n| half(n) }
+
+let one -> Float = 1
+let orSeven(n: Integer? = None) -> Integer = n.or(7)
+let greet(who: String = "you") -> String = "hi ${who}"
+let digits(text: String) -> String = text.filter(~digit?)
+
+compiled do
+  let HALVES = halves([2, 4])
+  let ONE = one
+  let FIVE = orSeven(5)
+  let GREETING = greet
+  let DIGITS = digits("a1b2")
+end
+
+main do
+  IO.printLine(HALVES == Ok([1, 2]))
+  IO.printLine(ONE)
+  IO.printLine(FIVE)
+  IO.printLine(GREETING)
+  IO.printLine(DIGITS)
+end

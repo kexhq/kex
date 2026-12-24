@@ -7098,7 +7098,8 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                     if (auto members = m_adtVariants.find(paramNamed->name);
                         members != m_adtVariants.end()) {
                         for (const auto& member : members->second) {
-                            if (namedTypesMatch(argNamed->name, member)) {
+                            if (isNullaryVariant(paramNamed->name, member) &&
+                                namedTypesMatch(argNamed->name, member)) {
                                 return true;
                             }
                         }
@@ -7109,7 +7110,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                 // per provider module rather than in m_adtOfConstructor.
                 for (const auto& [module, constructors] : m_moduleConstructors) {
                     for (const auto& [constructor, imported] : constructors) {
-                        if (imported.typeName != paramNamed->name) {
+                        if (imported.typeName != paramNamed->name || imported.arity > 0) {
                             continue;
                         }
                         // A union declared in a module registers its members
@@ -7151,7 +7152,8 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                 if (auto members = m_adtVariants.find(paramNamed->name);
                     members != m_adtVariants.end()) {
                     for (const auto& member : members->second) {
-                        if (namedTypesMatch(actual, member)) {
+                        if (isNullaryVariant(paramNamed->name, member) &&
+                            namedTypesMatch(actual, member)) {
                             return true;
                         }
                     }
@@ -7161,7 +7163,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                 // in `module Web` has to answer for its String the same way.
                 for (const auto& [module, constructors] : m_moduleConstructors) {
                     for (const auto& [constructor, imported] : constructors) {
-                        if (imported.typeName != paramNamed->name) {
+                        if (imported.typeName != paramNamed->name || imported.arity > 0) {
                             continue;
                         }
                         if (!namedTypesMatch(actual, constructor)) {

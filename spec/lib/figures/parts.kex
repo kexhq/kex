@@ -1,0 +1,6 @@
+# A record with the name of one of the prelude's (`Type.Field`).
+module Figures.Parts
+
+record Field do
+  width : Integer
+end

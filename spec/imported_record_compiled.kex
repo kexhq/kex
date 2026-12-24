@@ -1,0 +1,14 @@
+# A record that a `using` brings in is built as itself in code that runs
+# while compiling, also when the prelude has a record of its name
+# (kexhq/kex#1533).
+using Figures.Parts
+
+compiled do
+  let WIDE = Field { width: 9 }
+  let ALL = [Field { width: 1 }, WIDE]
+end
+
+main do
+  IO.printLine(WIDE)
+  IO.printLine(ALL == [Field { width: 1 }, Field { width: 9 }])
+end

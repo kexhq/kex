@@ -1110,11 +1110,15 @@ private:
     auto isVariantOf(const ValuePtr& value, const std::string& type) const -> bool;
     // The `compare` that the declared type of both values has, or "".
     auto declaredCompare(const ValuePtr& a, const ValuePtr& b) const -> std::string;
-    // The constructor without values that a `using` brought in as `name`,
-    // which the checker took for a type of that name, or null. Compile-time
-    // code and loaded modules are checked before the modules they use are
-    // known, so there `Either` of `using Shapes` is the prelude's type to it.
+    // What `name` is bound to by an enclosing module or a `using` in scope, or
+    // null. Compile-time code and loaded modules are checked before the
+    // modules they use are known, so there `Either` of `using Shapes` is the
+    // prelude's type to the checker; the evaluator has loaded Shapes.
+    auto importedBinding(const ast::Expr& written, const std::string& name) const -> ValuePtr;
+    // The same, when it is a constructor without values.
     auto importedConstructor(const ast::Expr& written, const std::string& name) const -> ValuePtr;
+    // The identity of the record it is, or "".
+    auto importedRecord(const ast::Expr& written, const std::string& name) const -> std::string;
     auto equalityHooks() -> EqualityHooks;
     std::optional<EqualityScope> m_equality;
 };
