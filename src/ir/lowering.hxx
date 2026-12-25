@@ -441,6 +441,14 @@ struct Lowering {
         const std::string& beamFunction,
         int arity,
         std::vector<ExprPtr> args) -> ExprPtr;
+    // A call to the overload of another unit's function the checker selected,
+    // when no value tells it from its siblings (Signature::overloadFunction):
+    // emitted at its source arity, and given the capability context when it
+    // is foul, as the unit that declares it calls it. Null for any other
+    // selection (kexhq/kex#1495).
+    auto overloadCallExpr(
+        const semantic::Signature* selected, const std::string& atom, std::vector<ExprPtr>& args)
+        -> ExprPtr;
     auto localCallExpr(const std::string& name, std::vector<ExprPtr> args) -> ExprPtr;
     auto ownsMethod(const std::string& typeName, const std::string& method) const -> bool;
 

@@ -1,0 +1,9 @@
+module Overloads.Labels
+
+# Two overloads that no run-time test tells apart: both take a list.
+let label(items: [Integer]) -> String = "ints"
+let label(items: [String]) -> String = "strs"
+
+# And two foul ones, which take the capability context.
+foul shout(items: [Integer]) -> Void = IO.printLine("ints!")
+foul shout(items: [String]) -> Void = IO.printLine("strs!")

@@ -554,6 +554,25 @@ auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclar
                                    : fd.location);
 }
 
+// The suffix of the function lowering emits for the overload `clause`
+// belongs to, when no value tells it from its siblings (`@2` of `label@2`,
+// Lowering::lowerInseparableOverloads); "" when the values choose.
+auto inseparableOverloadSuffix(
+    const kex::ast::FunctionDef& fd, size_t clause, const kex::semantic::Analyzer* analysis)
+    -> std::string {
+    if (clause >= fd.clauses.size()) {
+        return {};
+    }
+    const auto overloads = kex::ast::inseparableOverloads(
+        fd, [&](const kex::ast::Param& param) { return analysis && analysis->takesTrait(param); });
+    for (size_t k = 0; k < overloads.size(); ++k) {
+        if (std::ranges::find(overloads[k], &fd.clauses[clause]) != overloads[k].end()) {
+            return "@" + std::to_string(k + 1);
+        }
+    }
+    return {};
+}
+
 // A function folded from several typed declarations exports one entry per
 // signature it declares (`clause` picks which), as separate declarations did.
 void collectFromFunctionDef(
@@ -564,6 +583,9 @@ void collectFromFunctionDef(
     KexiExport exp;
     exp.name = fd.name;
     exp.beamFunction = fd.name;
+    if (const auto suffix = inseparableOverloadSuffix(fd, clause, analysis); !suffix.empty()) {
+        exp.overloadFunction = fd.name + suffix;
+    }
     exp.declaration = declarationOf(fd, clause);
     exp.isFoul = fd.isFoul;
     exp.requiredCapabilities =
@@ -845,6 +867,10 @@ void addReceiverFunction(
     auto receiverFunction = receiverFunctionFromDef(
         fd, std::move(receiverType), analysis, firstParamIsReceiver, clause);
     receiverFunction.moduleFunction = firstParamIsReceiver;
+    if (const auto suffix = inseparableOverloadSuffix(fd, clause, analysis);
+        firstParamIsReceiver && !suffix.empty()) {
+        receiverFunction.overloadFunction = receiverFunction.beamFunction + suffix;
+    }
     meta.functionOwnership.push_back({receiverFunction.name, receiverFunction.beamFunction});
     iface.receiverFunctions.push_back(std::move(receiverFunction));
 }
@@ -1750,6 +1776,7 @@ void collectFromModuleBody(
         if (!modulePath.empty() && ownReceiverNames.count(fd.name)) {
             for (auto i = firstExport; i < iface.exports.size(); ++i) {
                 iface.exports[i].beamFunction = fd.name + "$free";
+                iface.exports[i].overloadFunction.clear();
             }
         }
         // A nested companion module's typed operations participate in UFCS
@@ -1767,6 +1794,10 @@ void collectFromModuleBody(
                 }
             }
             addReceiverFunction(fd, std::move(receiver), iface, meta, analysis, true, clause);
+            // Emitted as `name$free` beside a method of the name: no overload of it here.
+            if (ownReceiverNames.count(fd.name)) {
+                iface.receiverFunctions.back().overloadFunction.clear();
+            }
             if (it != standaloneSigs.end()) {
                 auto receiverFunction = std::move(iface.receiverFunctions.back());
                 iface.receiverFunctions.pop_back();
@@ -2003,6 +2034,10 @@ void collectFlattenedModuleBody(
                         auto& exp = iface.exports.back();
                         exp.name = modulePath + "." + ptr->name;
                         exp.beamFunction = emittedPrefix + "__" + ptr->name;
+                        if (const auto suffix = inseparableOverloadSuffix(*ptr, clause, analysis);
+                            !suffix.empty()) {
+                            exp.overloadFunction = exp.beamFunction + suffix;
+                        }
                         meta.publicExports.push_back(exp.name);
                         auto it = standaloneSigs.find(ptr->name);
                         if (it != standaloneSigs.end()) {

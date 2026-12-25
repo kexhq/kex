@@ -397,6 +397,22 @@ auto Lowering::externalCallExpr(
     return callE(atom, beamFunction, arity, std::move(args));
 }
 
+auto Lowering::overloadCallExpr(
+    const semantic::Signature* selected, const std::string& atom, std::vector<ExprPtr>& args)
+    -> ExprPtr {
+    if (!selected || selected->overloadFunction.empty()) {
+        return nullptr;
+    }
+    if (threadsCapabilities() && selected->isFoul) {
+        args.push_back(currentContext());
+    }
+    auto call = std::make_unique<Expr>();
+    const auto arity = static_cast<int>(args.size());
+    call->node = Call{atom, selected->overloadFunction, arity, std::move(args), false};
+
+    return call;
+}
+
 auto Lowering::localCallExpr(const std::string& name, std::vector<ExprPtr> args) -> ExprPtr {
     auto e = std::make_unique<Expr>();
     e->node = localCall(name, std::move(args));

@@ -164,7 +164,7 @@ auto signaturesEqual(const Signature& a, const Signature& b) -> bool {
            a.requiredParams == b.requiredParams && a.paramNames == b.paramNames &&
            a.makeModule == b.makeModule && a.declaringModule == b.declaringModule &&
            a.declaredAt.file == b.declaredAt.file && a.declaredAt.line == b.declaredAt.line &&
-           a.declaredAt.column == b.declaredAt.column;
+           a.declaredAt.column == b.declaredAt.column && a.overloadFunction == b.overloadFunction;
 }
 
 auto functionsEqual(const ImportedFunction& a, const ImportedFunction& b) -> bool {
@@ -431,6 +431,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     sig.makeModule = "Maker";
     sig.declaringModule = "Decl";
     sig.declaredAt = {"/stdlib/parsing.kex", 42, 5};
+    sig.overloadFunction = "parse@2";
 
     ImportedFunction fn;
     fn.sourceName = "parse";

@@ -36,7 +36,7 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // slot; 13: an alias keeps its module and declared name; 16: a trait keeps
 // the traits it requires): old files must
 // read as bad-version, never misparse.
-constexpr int kVersion = 16;
+constexpr int kVersion = 17;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
@@ -51,7 +51,7 @@ namespace schema {
 constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
 constexpr size_t kModuleBody = 7;
-constexpr size_t kSignature = 14;
+constexpr size_t kSignature = 15;
 constexpr size_t kFn = 19;
 constexpr size_t kTrait = 7;
 constexpr size_t kAdt = 9;
@@ -423,7 +423,8 @@ auto signatureToTerm(const kex::semantic::Signature& sig) -> TermPtr {
          stringsTerm(sig.typeParameters), stringsTerm(sig.reachedIntrinsics),
          Term::tuple(
              {Term::binary(std::string(sig.declaredAt.file)), Term::integer(sig.declaredAt.line),
-              Term::integer(sig.declaredAt.column)})},
+              Term::integer(sig.declaredAt.column)}),
+         Term::binary(sig.overloadFunction)},
         schema::kSignature, "signature");
 }
 
@@ -483,6 +484,7 @@ auto signatureFromSax(SaxReader& sax) -> kex::semantic::Signature {
     if (line > 0 && !file.empty()) {
         sig.declaredAt = {internFilename(file), line, column};
     }
+    sig.overloadFunction = sax.readBinary();
     return sig;
 }
 

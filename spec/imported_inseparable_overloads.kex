@@ -1,0 +1,15 @@
+# Overloads of another module that no value tells apart (both take a list)
+# each answer for themselves, called bare, qualified or on a receiver: the
+# call reaches the one the checker chose, as a call within its own module
+# does (kexhq/kex#1495).
+using Overloads.Labels
+
+main do
+  IO.printLine([label([1]), label(["a"])])
+  IO.printLine([Overloads.Labels.label([1]), Overloads.Labels.label(["a"])])
+  IO.printLine([[1].label, ["a"].label])
+
+  shout([1])
+  Overloads.Labels.shout(["a"])
+  ["a"].shout
+end

@@ -53,6 +53,12 @@ struct Signature {
     // table holds every module's functions, so a plain call keeps only the
     // ones its module may see (kexhq/kex#496, #494).
     std::string declaringModule;
+    // For one known only through an imported interface: the function of
+    // its own that the unit declaring it emits for this overload, when no
+    // value tells it from its siblings (`label@2`, ast::inseparableOverloads).
+    // A call the checker bound to it goes there; "" otherwise
+    // (kexhq/kex#1495).
+    std::string overloadFunction;
     // The capabilities a call to it needs, for one known only through an
     // imported interface (KexI). A function of this program has its
     // requirements computed from its body instead

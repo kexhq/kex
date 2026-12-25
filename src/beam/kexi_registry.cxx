@@ -240,6 +240,7 @@ auto importedFunction(
     result.signature.reachedIntrinsics = exported.reachedIntrinsics;
     result.signature.declaredAt = declaredAt(exported.declaration);
     result.signature.typeParameters = exported.typeParameters;
+    result.signature.overloadFunction = exported.overloadFunction;
     if (exported.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - exported.defaultedParams;
     }
@@ -324,6 +325,7 @@ auto importedReceiverFunction(
     result.signature.reachedIntrinsics = receiver.reachedIntrinsics;
     result.signature.declaredAt = declaredAt(receiver.declaration);
     result.signature.receiverBounds = receiver.receiverBounds;
+    result.signature.overloadFunction = receiver.overloadFunction;
     if (receiver.defaultedParams > 0) {
         result.signature.requiredParams = result.signature.params.size() - receiver.defaultedParams;
     }

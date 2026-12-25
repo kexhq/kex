@@ -976,6 +976,10 @@ auto Lowering::lowerModuleFunctionCall(
                 indirect->node = CallIndirect{std::move(callee), std::move(args), false};
                 return wrapLets(binds, std::move(indirect));
             }
+            if (auto overload = overloadCallExpr(
+                    hir ? hir->selectedSignatureOf(n) : nullptr, ait->second, args)) {
+                return wrapLets(binds, std::move(overload));
+            }
             return wrapLets(
                 binds, externalCallExpr(qualKey, ait->second, eit->second, ar, std::move(args)));
         }
@@ -1511,6 +1515,12 @@ auto Lowering::lowerResolvedCall(
         args.push_back(atomize_ir(makeTraitDictionary(trait, *source), binds));
     }
     auto backendFunction = target.backendFunction;
+    // An imported overload no value tells from its siblings: the one the
+    // checker selected (kexhq/kex#1495).
+    if (const auto* selected = hir ? hir->selectedSignatureOf(n) : nullptr;
+        selected && !selected->overloadFunction.empty()) {
+        backendFunction = selected->overloadFunction;
+    }
     // A trait-default→dispatcher demotion used to rewrite
     // `backendFunction` here (`showValue/Showable` → `showValue`)
     // so unpinned-receiver calls reached the dispatcher's
