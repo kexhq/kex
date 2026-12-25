@@ -1,0 +1,8 @@
+spec/error_builtin_operator_never_runs.kex:9:3: [KEXET-0609]: Error, this `+` never runs: `Integer` + `Integer` is built in, and the built-in one answers
+  |
+9 |   let +(other: Integer) -> Integer = 42
+  |   ^^^
+spec/error_builtin_operator_never_runs.kex:10:3: [KEXET-0609]: Error, this `<` never runs: `Integer` < `Float` is built in, and the built-in one answers
+   |
+10 |   let <(other: Float) -> Bool = false
+   |   ^^^

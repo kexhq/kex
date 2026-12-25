@@ -1317,7 +1317,7 @@ auto Parser::parseFunctionClause() -> ast::FunctionClause {
         expect(TokenType::RParen, diag::Code::ExpectedRParenAfterParameters);
     }
     clause.hasParamList = hasParamList;
-    skipClauseGuard();
+    clause.refusedGuard = skipClauseGuard();
 
     // The return type may open on the line AFTER the parameters, the same way
     // an `=` body may:
@@ -1339,7 +1339,7 @@ auto Parser::parseFunctionClause() -> ast::FunctionClause {
     // Return type annotation: -> Type
     if (match(TokenType::Arrow)) {
         clause.returnAnnotation = parseTypeExpr();
-        skipClauseGuard();
+        clause.refusedGuard = skipClauseGuard() || clause.refusedGuard;
     }
     // A parameterless binding may annotate with `:` instead, which is how the
     // docs spell it — `foul lines : Feed<String> = …`. `let` reaches the same
@@ -1419,9 +1419,9 @@ auto Parser::parseFunctionClause() -> ast::FunctionClause {
 // "unexpected token at top level", and the cut-off clause was checked as a
 // function with no body (kexhq/kex#806). Report the rule once, then skip the
 // guard so the body after it still parses as this clause's.
-auto Parser::skipClauseGuard() -> void {
+auto Parser::skipClauseGuard() -> bool {
     if (!check(TokenType::When)) {
-        return;
+        return false;
     }
     report(diag::Code::GuardOnFunctionClause, peek().location);
     advance(); // when
@@ -1433,16 +1433,18 @@ auto Parser::skipClauseGuard() -> void {
         } else if (
             type == TokenType::RParen || type == TokenType::RBracket || type == TokenType::RBrace) {
             if (depth == 0) {
-                return;
+                return true;
             }
             --depth;
         } else if (
             depth == 0 && (type == TokenType::Equals || type == TokenType::Do ||
                            type == TokenType::Arrow || type == TokenType::Newline)) {
-            return;
+            return true;
         }
         advance();
     }
+
+    return true;
 }
 
 auto Parser::parseParams() -> std::vector<ast::Param> {

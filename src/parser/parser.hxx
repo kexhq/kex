@@ -149,7 +149,8 @@ private:
 
     // Functions
     auto parseFunctionClause() -> ast::FunctionClause;
-    auto skipClauseGuard() -> void;
+    // Whether it skipped one.
+    auto skipClauseGuard() -> bool;
     auto parseParams() -> std::vector<ast::Param>;
     auto parseParam() -> ast::Param;
     auto parseTypeAnnotation() -> std::unique_ptr<ast::TypeAnnotation>;

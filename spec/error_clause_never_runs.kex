@@ -1,0 +1,28 @@
+# kex: check-only
+# A clause whose parameters an earlier one takes, with the same types and
+# nothing but names, never runs (kexhq/kex#1378). Patterns, other types and
+# other arities are cases or overloads of their own; another result type is
+# KEXET-0527.
+let same(x: Integer) -> Integer = 1
+let same(x: Integer) -> Integer = 2
+
+let untyped(a, b) = a
+let untyped(_, b) = b
+
+let fine(0) = "zero"
+let fine(n: Integer) -> String = "some"
+let fine(n: String) -> String = n
+let fine(n: Integer, m: Integer) -> String = "two"
+
+record Box do
+  held : Integer
+end
+
+make Box do
+  let add(n: Integer) -> Integer = @held + n
+  let add(m: Integer) -> Integer = @held - m
+end
+
+main do
+  IO.printLine(fine(0))
+end
