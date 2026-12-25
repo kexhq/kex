@@ -108,7 +108,9 @@ auto internFilename(std::string_view filename) -> std::string_view {
 }
 
 Lexer::Lexer(std::string source, std::string_view filename)
-    : m_source(std::move(source)), m_filename(internFilename(filename)) {}
+    : m_source(std::move(source)),
+      m_filename(internFilename(filename)),
+      m_invalidUtf8(utf8::invalidOffset(m_source)) {}
 
 // Can a token of this type END an expression? If so, a following `%` is the
 // modulo operator; otherwise `%name` is a splice. Without this, `x %y` lexes
@@ -137,7 +139,35 @@ static auto canEndExpression(TokenType type) -> bool {
 
 auto Lexer::nextToken() -> Token {
     Token token = scanToken();
+    // A literal, comment or name with bytes that are not text: a String is
+    // always UTF-8, and one read from here was not (kexhq/kex#1399).
+    if (m_invalidUtf8 && token.type != TokenType::Error &&
+        static_cast<std::size_t>(m_pos) > *m_invalidUtf8) {
+        token = invalidUtf8Token(*m_invalidUtf8);
+    }
     m_prevType = token.type;
+    return token;
+}
+
+auto Lexer::invalidUtf8Token(std::size_t offset) const -> Token {
+    const auto before = std::string_view(m_source).substr(0, offset);
+    const auto lineStart = before.rfind('\n');
+    const auto line = 1 + static_cast<int>(std::ranges::count(before, '\n'));
+    const auto column =
+        1 + static_cast<int>(lineStart == std::string_view::npos ? offset : offset - lineStart - 1);
+    constexpr std::string_view kHexDigits = "0123456789ABCDEF";
+    const auto byte = static_cast<unsigned char>(m_source[offset]);
+    diag::Args args{{"byte", std::string{"0x"} + kHexDigits[byte >> 4] + kHexDigits[byte & 0xf]}};
+    const auto start = static_cast<int>(offset);
+    SourceLocation location{m_filename, line, column};
+    location.startOffset = start;
+    location.endOffset = start + 1;
+    Token token{
+        TokenType::Error, diag::render(diag::Code::InvalidUtf8Source, args), location, start,
+        start + 1};
+    token.errorCode = diag::Code::InvalidUtf8Source;
+    token.errorArgs = std::move(args);
+
     return token;
 }
 
@@ -510,6 +540,9 @@ auto Lexer::lexNumber() -> Token {
         std::string digits;
         while (!atEnd() && (isHexDigit(peek()) || peek() == '_')) {
             if (peek() == '_') {
+                if (digits.empty() || !isHexDigit(peekNext())) {
+                    return errorToken(diag::Code::MisplacedDigitSeparator);
+                }
                 advance();
                 continue;
             }
@@ -536,8 +569,13 @@ auto Lexer::lexNumber() -> Token {
     std::string num(1, first);
     bool isFloat = false;
 
+    // A `_` separates two digits, one at a time: `1__2` and `1_` were read as
+    // 12 and 1 (kexhq/kex#1399). Each run below starts on a digit.
     while (!atEnd() && (isDigit(peek()) || peek() == '_')) {
         if (peek() == '_') {
+            if (!isDigit(peekNext())) {
+                return errorToken(diag::Code::MisplacedDigitSeparator);
+            }
             advance();
             continue;
         }
@@ -549,6 +587,9 @@ auto Lexer::lexNumber() -> Token {
         num += advance();
         while (!atEnd() && (isDigit(peek()) || peek() == '_')) {
             if (peek() == '_') {
+                if (!isDigit(peekNext())) {
+                    return errorToken(diag::Code::MisplacedDigitSeparator);
+                }
                 advance();
                 continue;
             }
@@ -578,6 +619,9 @@ auto Lexer::lexNumber() -> Token {
         }
         while (!atEnd() && (isDigit(peek()) || peek() == '_')) {
             if (peek() == '_') {
+                if (!isDigit(peekNext())) {
+                    return errorToken(diag::Code::MisplacedDigitSeparator);
+                }
                 advance();
                 continue;
             }

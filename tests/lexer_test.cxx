@@ -554,6 +554,45 @@ int main() {
             auto tok = firstToken("\"unterminated");
             assertEqual(tok.type, TokenType::Error);
         });
+        // A source file is UTF-8: a String read from one always is
+        // (kexhq/kex#1399).
+        it("refuses bytes that are not UTF-8, at the first of them", []() {
+            const auto refused = [](const std::string& source) {
+                const auto tokens = tokenize(source);
+                const auto& last = tokens.back().type == TokenType::Eof && tokens.size() > 1
+                                       ? tokens[tokens.size() - 2]
+                                       : tokens.back();
+                // The column refused at, or 0.
+                return last.type == TokenType::Error &&
+                               last.errorCode == diag::Code::InvalidUtf8Source
+                           ? last.location.column
+                           : 0;
+            };
+            assertEqual(
+                refused(
+                    "let s = \"a\xc0\x80"
+                    "b\""),
+                11);
+            assertEqual(refused("let s = \"\xff\""), 10);
+            assertEqual(refused("let s = \"\xed\xa0\x80\""), 10);
+            assertEqual(refused("let s = \"\xf4\x90\x80\x80\""), 10);
+            assertEqual(refused("let c = '\xff'"), 10);
+            assertEqual(refused("# \xff\nlet x = 1"), 3);
+            assertEqual(refused("let s = \"caf\xc3\xa9 \xf0\x9f\x8e\x89\""), 0);
+        });
+        // A `_` goes between two digits, one at a time (kexhq/kex#1399).
+        it("refuses a digit separator that is not between two digits", []() {
+            for (const auto* source :
+                 {"1__2", "1_", "0x_1", "0xF__F", "0b1_", "1_.5", "1.5_", "1.0e5_", "1_e5"}) {
+                const auto tok = firstToken(source);
+                assertEqual(tok.type, TokenType::Error);
+                assertEqual(tok.errorCode, diag::Code::MisplacedDigitSeparator);
+            }
+            for (const auto* source :
+                 {"1_000", "0xFF_FF", "0b1010_1010", "1_000.000_5", "1.5e1_0"}) {
+                assertFalse(firstToken(source).type == TokenType::Error);
+            }
+        });
     });
 
     // kexhq/kex#136: every byte of the source belongs to exactly one token,

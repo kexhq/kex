@@ -108,7 +108,12 @@ names are unavailable; two-letter initialisms like `IO` are fine.
 | Bool | `true`, `false` | `Bool` |
 | Atom | `:ok`, `:b@localhost`, `:"b@host.example.com"` | `Atom` |
 
-Underscores in numeric literals are ignored (`1_000 == 1000`).
+An underscore in a numeric literal separates two digits and is otherwise
+ignored (`1_000 == 1000`, `0xFF_FF`, `1_000.000_5`). It goes between two
+digits, one at a time: `1__000`, `1_`, `0x_FF` and `1_.5` are errors.
+
+A source file is UTF-8 text. A byte that is not part of valid UTF-8, in a
+literal, a comment or anywhere else, is an error at that byte.
 
 An atom is a named value, often used as a label, a status, or a message tag.
 Write it with a leading colon: `:ok`, `:error`, or `:reset`. Atoms with the
