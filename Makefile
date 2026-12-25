@@ -213,7 +213,10 @@ test-all: test spec-orphans check-examples spec spec-prelude spec-stdlib spec-ex
 # an end is reported where it happens. Optimized, to keep the suites
 # bearable; frame pointers kept for the reports. Leak checking is off: the
 # interpreter keeps its values to the end on purpose.
-.PHONY: build-sanitize test-sanitize lower-sanitize
+#
+# In two parts, which CI runs on a machine each: one after the other they came
+# close to its time limit, and a slow machine went past it.
+.PHONY: build-sanitize test-sanitize test-sanitize-units test-sanitize-specs lower-sanitize
 SANITIZE_BUILD_DIR ?= build-sanitize
 SANITIZE_KEX = $(SANITIZE_BUILD_DIR)/kex
 export ASAN_OPTIONS ?= detect_leaks=0:abort_on_error=0:halt_on_error=1
@@ -223,8 +226,13 @@ build-sanitize:
 		-DKEX_SANITIZE=address,undefined > /dev/null
 	@cmake --build $(SANITIZE_BUILD_DIR) $(CMAKE_BUILD_JOBS)
 
-test-sanitize: build-sanitize
-	@$(MAKE) --no-print-directory -o build -o build-sanitize BUILD_DIR=$(SANITIZE_BUILD_DIR) SANITIZED=1 test spec lower-sanitize
+test-sanitize: test-sanitize-units test-sanitize-specs
+
+test-sanitize-units: build-sanitize
+	@$(MAKE) --no-print-directory -o build BUILD_DIR=$(SANITIZE_BUILD_DIR) SANITIZED=1 test
+
+test-sanitize-specs: build-sanitize
+	@$(MAKE) --no-print-directory -o build -o build-sanitize BUILD_DIR=$(SANITIZE_BUILD_DIR) SANITIZED=1 spec lower-sanitize
 	@"$(SANITIZE_KEX)" --run-walker --no-colors -- tools/garbage.kex "$(GARBAGE_SEED)" 60 "$(SANITIZE_KEX)" "$(GARBAGE_OUTDIR)" 60000
 	@"$(SANITIZE_KEX)" --run-walker --no-colors -- tools/metamorphic.kex "$(METAMORPHIC_SEED)" 30 "$(SANITIZE_KEX)" "$(METAMORPHIC_OUTDIR)" 60000 search
 	@"$(SANITIZE_BUILD_DIR)/lsp_sweep" --kex "$(SANITIZE_KEX)" --out "$(LSP_SWEEP_OUTDIR)" --checks garbage,crash --timeout 300 $(wildcard examples/*.kex)

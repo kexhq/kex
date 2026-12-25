@@ -437,13 +437,23 @@ jobs:
   # build or this workflow: the sanitizers watch the compiler, and an hour of
   # them on a change to specs or the standard library's Kex held runners the
   # required jobs were waiting for. Not a required check.
+  #
+  # Two machines, each with its own time limit: the C++ tests on one, the
+  # specs and the fuzzers on the other, which builds no test programs. On one,
+  # a slow machine reached the limit in the last fuzzer.
   sanitize:
+    name: sanitize (${{ matrix.part }})
     needs: changes
     if: >-
       needs.changes.outputs.extension-only != 'true' &&
       (github.event_name != 'pull_request' || needs.changes.outputs.native == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # On main only the part that builds everything, for its cache.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["units", "specs"]' || '["units"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -462,6 +472,8 @@ jobs:
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: sanitize-${{ runner.os }}
+          # Both parts start from the cache of the one that builds everything.
+          save: ${{ matrix.part == 'units' }}
           # The sanitized objects are larger than the native ones; at 500MB
           # every saved cache sat at the cap, evicting part of the build.
           max-size: 1500MB
@@ -472,20 +484,21 @@ jobs:
           cmake -B build-sanitize -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DKEX_SANITIZE=address,undefined \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build-sanitize --parallel "$(getconf _NPROCESSORS_ONLN)"
+          cmake --build build-sanitize --parallel "$(getconf _NPROCESSORS_ONLN)" \
+            ${{ matrix.part == 'specs' && '--target kex kex_prelude_beam lsp_sweep' || '' }}
 
-      - name: Tests, specs and fuzzers under the sanitizers
+      - name: Tests, or specs and fuzzers, under the sanitizers
         if: github.event_name == 'pull_request'
         env:
           GARBAGE_SEED: ${{ github.run_id }}
           METAMORPHIC_SEED: ${{ github.run_id }}
-        run: make -o build-sanitize test-sanitize
+        run: make -o build-sanitize test-sanitize-${{ matrix.part }}
 
       - name: Upload findings
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: kex-sanitize-findings
+          name: kex-sanitize-findings-${{ matrix.part }}
           path: |
             /tmp/kex-garbage/garbage_*
             /tmp/kex-metamorphic/*/finding.txt
