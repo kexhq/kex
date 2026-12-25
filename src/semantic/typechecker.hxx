@@ -2169,6 +2169,25 @@ private:
         SourceLocation location;
     };
     std::vector<DemandedCall> m_demandedCalls;
+    // The calls of this program's functions, by the clause of the signature
+    // each selected, with what each passes its parameters (none where it is
+    // not known): judged against the clauses' patterns once every type is.
+    struct PatternCall {
+        const ast::Expr* call = nullptr;
+        Signature selected;
+        std::string name;
+        std::vector<TypePtr> argTypes;
+        SourceLocation location;
+    };
+    std::vector<PatternCall> m_patternCalls;
+    std::unordered_map<const ast::FunctionClause*, const ast::FunctionDef*> m_definitionOfClause;
+    // Whether no value of `type` matches `pattern`; false for what is open.
+    auto neverMatches(const ast::Pattern& pattern, const TypePtr& type) const -> bool;
+    // Whether every clause of the function `signature` is made from has a
+    // pattern its argument never matches.
+    auto noClauseMatches(const Signature& signature, const std::vector<TypePtr>& argTypes) const
+        -> bool;
+    auto reportUnmatchedCalls() -> void;
     // Whether `type` has a function or field `name`: a field of its record,
     // or a function whose first parameter takes it.
     auto typeHasFunction(const TypePtr& type, const std::string& name) -> bool;

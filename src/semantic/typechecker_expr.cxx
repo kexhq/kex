@@ -11601,6 +11601,20 @@ auto TypeChecker::checkCallCore(
                 }
             }
         }
+        if (matched.clause) {
+            const std::vector<std::pair<std::string, ast::ExprPtr>>* named = nullptr;
+            if (methodCall) {
+                named = &methodCall->namedArgs;
+            } else if (
+                const auto* function =
+                    callExpr ? std::get_if<ast::FunctionCall>(&callExpr->kind) : nullptr) {
+                named = &function->namedArgs;
+            }
+            // A named argument does not stand at its parameter's place.
+            if (!named || named->empty()) {
+                m_patternCalls.push_back({callExpr, matched, name, argTypes, loc});
+            }
+        }
         if (callExpr) {
             Signature selected = matched;
             selected.name = name;

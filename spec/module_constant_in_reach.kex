@@ -1,0 +1,31 @@
+# A module's constant, named bare where it is in reach and by its path
+# elsewhere.
+using Units.SI
+
+module Sizes do
+  let Big = 5
+  let Small = 1
+
+  let both() = Big + Small
+
+  module Inner do
+    let outer() = Big
+  end
+end
+
+using Sizes, only: [Big]
+
+let unitName(unit: Unit<Quantity.Time>) -> String do
+  using TimeUnit
+  match unit do
+    Hour => "an hour"
+    _ => unit.symbol
+  end
+end
+
+main do
+  IO.printLine([Big, Sizes.Small, Sizes.both(), Sizes.Inner.outer()])
+  IO.printLine((3.kilowatt * 2.hour).to(String, in: kilo(Watt * TimeUnit.Hour)))
+  IO.printLine(unitName(TimeUnit.Hour))
+  IO.printLine(unitName(TimeUnit.Minute))
+end

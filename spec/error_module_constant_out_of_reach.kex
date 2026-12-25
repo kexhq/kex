@@ -1,0 +1,25 @@
+# kex: check-only
+# A module's constant is a bare name only inside the module and under a `using`
+# of it. Used anywhere else it was accepted: the walker had no such name, and
+# BEAM took it for an atom.
+using Units.SI
+
+module Sizes do
+  let Big = 5
+  let Small: Integer = 1
+end
+
+module Other do
+  let twice() = Big * 2
+end
+
+main do
+  IO.printLine(Big)
+  IO.printLine(Small + 1)
+  IO.printLine(PI * 2.0)
+  IO.printLine((3.kilowatt * 2.hour).to(String, in: kilo(Watt * Hour)))
+  match TimeUnit.Hour do
+    Hour => IO.printLine("an hour")
+    _ => IO.printLine("another unit")
+  end
+end

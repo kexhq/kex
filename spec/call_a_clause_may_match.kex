@@ -1,0 +1,33 @@
+# What some clause may match is still accepted: a list of any length, a union
+# one member of which fits, and a type only the call settles.
+let first((a, _)) = a
+let first((a, _, _)) = a
+
+let head([a, _]) = a
+let head([a]) = a
+let head(_) = "none"
+
+let nameOf({ name }) = name
+
+let pick(value: (Integer, Integer) | String) = pair(value)
+let pair((a, b)) = a + b
+let pair(_) = 0
+
+let through(value) = first(value)
+
+
+record Person do
+  name : String
+end
+
+main do
+  IO.printLine(first((1, 2)))
+  IO.printLine(first((1, 2, 3)))
+  IO.printLine(head(["a", "b"]))
+  IO.printLine(head("text"))
+  IO.printLine(nameOf(Person { name: "Ada" }))
+  IO.printLine(pick((1, 2)))
+  IO.printLine(pick("x"))
+  IO.printLine(through((4, 5)))
+  IO.printLine([(1, 2), (3, 4)].map(~first))
+end
