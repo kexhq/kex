@@ -1048,9 +1048,19 @@ auto KexiRegistry::buildSemanticInterfaces() const -> kex::semantic::ImportedInt
                 // `Integer?` only if `Just` is known to fill `X`.
                 imported.typeParamCount = adt.typeParams.size();
                 imported.typeParamNames = adt.typeParams;
+                TypeVarMap payloadVars;
+                for (std::size_t p = 0; p < adt.typeParams.size(); ++p) {
+                    payloadVars.emplace(adt.typeParams[p], -(static_cast<int>(p) + 1));
+                }
                 for (const auto& ctor : adt.constructors) {
                     if (!ctor.typeParamSlots.empty()) {
                         imported.constructorTypeParamSlots[ctor.name] = ctor.typeParamSlots;
+                    }
+                    auto& payloads = imported.constructorParamTypes[ctor.name];
+                    for (const auto& payload : ctor.payloadTypes) {
+                        payloads.push_back(
+                            payload ? semanticType(payload, payloadVars)
+                                    : semantic::Type::unknown());
                     }
                 }
                 interfaces.adts.push_back(std::move(imported));

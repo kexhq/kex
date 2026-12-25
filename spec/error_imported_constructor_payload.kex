@@ -1,0 +1,24 @@
+# kex: check-only
+# What an imported type's constructor holds is known: in `FunctionDef(info)`,
+# `info` is a `Kex.AST.FunctionInfo`. It had no type, so any call on it or on
+# its fields was accepted, and failed when it ran.
+using Kex.AST
+
+let docOf(item: Kex.AST.Node) -> String? do
+  match item do
+    TypeDef(info) => info.doc.shout
+    _ => None
+  end
+end
+
+main do
+  match Kex.AST.parse("let one() = 1") do
+    Ok(program) => match program.items do
+      [FunctionDef(info)] => IO.printLine(info.name.shout)
+      _ => IO.printLine("something else")
+    end
+    Error(e) => IO.printLine(e.message)
+  end
+  # And a value put into one is checked against it.
+  IO.printLine(docOf(TypeDef("one")).or("none"))
+end

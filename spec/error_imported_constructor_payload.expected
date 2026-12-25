@@ -1,0 +1,12 @@
+spec/error_imported_constructor_payload.kex:23:22: [KEXET-0104]: Error, `TypeDef` expects a value of type Kex.AST.TypeInfo, but got String
+   |
+23 |   IO.printLine(docOf(TypeDef("one")).or("none"))
+   |                      ^^^^^^^^^^^^^^
+spec/error_imported_constructor_payload.kex:9:36: [KEXET-0101]: Error, undefined function `shout` for `String?`
+  |
+9 |     TypeDef(info) => info.doc.shout
+  |                      ^^^^^^^^^^^^^^
+spec/error_imported_constructor_payload.kex:17:58: [KEXET-0101]: Error, undefined function `shout` for `String`
+   |
+17 |       [FunctionDef(info)] => IO.printLine(info.name.shout)
+   |                                           ^^^^^^^^^^^^^^^

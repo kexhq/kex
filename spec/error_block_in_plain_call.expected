@@ -1,0 +1,12 @@
+spec/error_block_in_plain_call.kex:6:27: [KEXET-0101]: Error, undefined function `shout` for `String`
+  |
+6 |   IO.printLine(map(names, &.shout))
+  |                           ^
+spec/error_block_in_plain_call.kex:7:47: [KEXET-0101]: Error, undefined function `shout` for `String`
+  |
+7 |   IO.printLine(map(names) { |name| name.shout })
+  |                                    ^^^^^^^^^^
+spec/error_block_in_plain_call.kex:8:31: [KEXET-0101]: Error, undefined function `shout` for `Integer`
+  |
+8 |   IO.printLine(filter([1, 2], &.shout))
+  |                               ^

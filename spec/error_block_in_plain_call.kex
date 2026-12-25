@@ -1,0 +1,9 @@
+# kex: check-only
+# `map(names, &.shout)` is `names.map(&.shout)`: the block takes a String
+# either way. Called plainly, its parameter had no type and anything passed.
+main do
+  let names = ["a", "b"]
+  IO.printLine(map(names, &.shout))
+  IO.printLine(map(names) { |name| name.shout })
+  IO.printLine(filter([1, 2], &.shout))
+end

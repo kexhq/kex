@@ -1,0 +1,30 @@
+# A constructor's value is a type of its own module, also when the type is
+# declared below it or a library has one of that name: `Info` here is
+# `Shop.Info`, not Control.Retry's `Info<X>`, which takes a type argument.
+module Shop do
+  type Event = Opened(Info) | Moved(Place) | Closed
+
+  record Info do
+    label : String
+  end
+
+  type Place = Shelf(Integer) | Window
+end
+
+using Shop
+
+let describe(event: Event) -> String do
+  match event do
+    Opened(info) => info.label.upperCase
+    Moved(Shelf(number)) => "shelf ${number + 1}"
+    Moved(Window) => "window"
+    Closed => "closed"
+  end
+end
+
+main do
+  IO.printLine(describe(Opened(Info { label: "a" })))
+  IO.printLine(describe(Moved(Shelf(1))))
+  IO.printLine(describe(Moved(Window)))
+  IO.printLine(describe(Closed))
+end

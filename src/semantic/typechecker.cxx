@@ -163,6 +163,7 @@ auto TypeChecker::check(
     m_recordFields.clear();
     m_guessedReceiverTypes.clear();
     m_constructorOwners.clear();
+    m_declaredConstructors.clear();
     m_requiredRecordFields.clear();
     if (m_importedInterfaces) {
         m_distinctTypes = m_importedInterfaces->distinctTypes;
@@ -437,6 +438,13 @@ auto TypeChecker::check(
         // ADTs is dropped rather than resolved last-writer-wins — which would
         // reject correct patterns against whichever ADT lost.
         std::unordered_set<std::string> ambiguous;
+        // What each constructor holds, as declared: `info` in `FunctionDef(info)`
+        // is a `Kex.AST.FunctionInfo`.
+        const auto importedPayloads = [](const ImportedADT& adt, const std::string& ctor) {
+            const auto declared = adt.constructorParamTypes.find(ctor);
+            return declared == adt.constructorParamTypes.end() ? std::vector<TypePtr>{}
+                                                               : declared->second;
+        };
         for (const auto& adt : m_importedInterfaces->adts) {
             m_adtVariants[adt.name] = adt.constructors;
             for (const auto& ctor : adt.constructors) {
@@ -464,6 +472,7 @@ auto TypeChecker::check(
                             slots != adt.constructorTypeParamSlots.end()) {
                             result.slots = slots->second;
                         }
+                        result.payloadTypes = importedPayloads(adt, ctor);
                         result.modulePath = adt.module;
                         m_constructorResult[kex::mangle::qualify(adt.module, ctor)] =
                             std::move(result);
@@ -490,6 +499,7 @@ auto TypeChecker::check(
                         slots != adt.constructorTypeParamSlots.end()) {
                         result.slots = slots->second;
                     }
+                    result.payloadTypes = importedPayloads(adt, ctor);
                     m_constructorResult[ctor] = std::move(result);
                 }
             }
@@ -679,6 +689,7 @@ auto TypeChecker::check(
             fieldType = expandTypeAliases(fieldType);
         }
     }
+    settleConstructorPayloads();
 
     if (m_importedInterfaces) {
         for (const auto& trait : m_importedInterfaces->traits) {
@@ -2903,16 +2914,9 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
                 result.slots.push_back(slot);
                 // Keep the declared type too, so a pattern binding can take
                 // its type from the declaration rather than waiting for a use
-                // to constrain it.
-                TypePtr declared;
-                if (payload) {
-                    std::unordered_map<std::string, TypePtr> generics;
-                    declared = resolveTypeExpr(*payload, generics);
-                    if (declared && std::holds_alternative<UnknownType>(declared->kind)) {
-                        declared = nullptr;
-                    }
-                }
-                result.payloadTypes.push_back(std::move(declared));
+                // to constrain it. Resolved once every declaration is
+                // registered (settleConstructorPayloads).
+                result.payloadTypes.push_back(nullptr);
                 result.payloadExprs.push_back(payload.get());
             }
         }
@@ -2920,6 +2924,7 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         result.declaredHere = true;
         const auto key = modulePath.empty() ? *name : kex::mangle::qualify(modulePath, *name);
         m_constructorResult[key] = std::move(result);
+        m_declaredConstructors.push_back(key);
     }
 }
 
@@ -3114,6 +3119,46 @@ auto TypeChecker::constructorInfo(const std::string& name, const std::string& sc
     return found == m_constructorResult.end() ? nullptr : &found->second;
 }
 
+auto TypeChecker::constructorOf(const std::string& adt, const std::string& name) const
+    -> const ConstructorResult* {
+    const auto declaredBy = [&](const std::string& key) -> const ConstructorResult* {
+        const auto found = m_constructorResult.find(key);
+        return found != m_constructorResult.end() && found->second.adtName == adt ? &found->second
+                                                                                  : nullptr;
+    };
+    if (const auto* topLevel = declaredBy(name)) {
+        return topLevel;
+    }
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (const auto constructor = constructors.find(name);
+            constructor != constructors.end() && constructor->second.typeName == adt) {
+            if (const auto* member = declaredBy(kex::mangle::qualify(module, name))) {
+                return member;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// What each constructor holds, now that every type is known. Read as the sum
+// type was registered, `Opened(Info)` did not know its own module's `Info`
+// yet, and took the arity of Control.Retry's (`Info` "takes 1 type argument").
+auto TypeChecker::settleConstructorPayloads() -> void {
+    for (const auto& key : m_declaredConstructors) {
+        auto& info = m_constructorResult.at(key);
+        for (std::size_t i = 0; i < info.payloadTypes.size(); ++i) {
+            info.payloadTypes[i] = declaredPayload(info, i);
+        }
+    }
+    for (auto& [_, info] : m_constructorResult) {
+        if (!info.declaredHere) {
+            for (auto& payload : info.payloadTypes) {
+                payload = expandTypeAliases(payload);
+            }
+        }
+    }
+}
+
 auto TypeChecker::declaredPayload(const ConstructorResult& info, std::size_t i) -> TypePtr {
     auto payload = i < info.payloadTypes.size() ? info.payloadTypes[i] : nullptr;
     if (i >= info.payloadExprs.size() || !info.payloadExprs[i]) {
@@ -3143,8 +3188,7 @@ auto TypeChecker::checkConstructorPayloads(
         return;
     }
     // How many values, wherever the constructor is declared: `Just()` was
-    // accepted, and failed on BEAM with a pattern mismatch. An imported
-    // one's payload types are not kept, its arity is.
+    // accepted, and failed on BEAM with a pattern mismatch.
     std::optional<size_t> declaredArity;
     if (info->declaredHere) {
         declaredArity = info->payloadTypes.size();
@@ -3194,7 +3238,9 @@ auto TypeChecker::checkConstructorPayloads(
         }
         return;
     }
-    if (!info->declaredHere) {
+    // Taken as another type's constructor of this spelling, whose payloads
+    // these are not.
+    if (argTypes.size() != arity) {
         return;
     }
     // Each value against the payload as declared, where both are known:
@@ -3282,7 +3328,7 @@ auto TypeChecker::constructorResultType(
     // A parameter inside a payload (`Node(T, [T])`) is filled as a record
     // field's is.
     std::unordered_map<int, TypePtr> nested;
-    for (std::size_t i = 0; i < info.payloadExprs.size() && i < argTypes.size(); ++i) {
+    for (std::size_t i = 0; i < info.payloadTypes.size() && i < argTypes.size(); ++i) {
         if ((i < info.slots.size() && info.slots[i] >= 0) || typeArgs.empty() || !argTypes[i]) {
             continue;
         }
@@ -7854,8 +7900,12 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // so `Boxed(b) -> b.size` worked only because `.size` constrained
                 // `b`, and the editor could say nothing about `b` itself.
                 const ConstructorResult* declaration = nullptr;
+                if (const auto matched = m_patternConstructors.find(&pat);
+                    matched != m_patternConstructors.end()) {
+                    declaration = constructorOf(matched->second, node.name);
+                }
                 if (auto found = m_constructorResult.find(node.name);
-                    found != m_constructorResult.end()) {
+                    !declaration && found != m_constructorResult.end()) {
                     declaration = &found->second;
                 }
                 // A constructor declared inside a module is registered as
