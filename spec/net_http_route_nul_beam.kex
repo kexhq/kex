@@ -1,0 +1,35 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# Route captures arrive decoded, `/` included, but one that decodes to a NUL
+# byte is answered 400 before any handler runs (kexhq/kex#1397).
+
+using Net.HTTP
+
+foul echo(_request: Request<Binary>, context: Context) -> Response<Binary> do
+  let name = context.route.parameter("name").or(context.route.parameter("rest").or("?"))
+
+  Response.text(200, name)
+end
+
+foul fetched(client: Server<Client>, url: String) -> String do
+  let response = client.request("GET", url, Headers.empty, Binary.empty).try
+
+  "${response.status.code} ${response.body.to(String).or("")}"
+rescue return "failed"
+end
+
+main do
+  let router = Router.build
+    .get("/user/:name", ~echo)
+    .get("/files/*rest", ~echo)
+  let server = HTTP.start("http://127.0.0.1:0", router).try
+  let base = server.url
+  let client = Client.open().try
+
+  IO.printLine(fetched(client, "${base}/user/ada"))
+  IO.printLine(fetched(client, "${base}/user/a%2Fb"))
+  IO.printLine(fetched(client, "${base}/user/a%00b").startsWith?("400"))
+  IO.printLine(fetched(client, "${base}/files/docs/a.txt"))
+  IO.printLine(fetched(client, "${base}/files/docs/%00").startsWith?("400"))
+  server.stop
+end

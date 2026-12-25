@@ -1,0 +1,27 @@
+# `FS.Directory.within` answers a file only when it stays inside its root: not an
+# absolute path, a `..` above it, a NUL byte, a missing file, or a symlink
+# that leads out (kexhq/kex#1397).
+using FS
+
+foul inside?(root: String, relative: String) -> Bool = FS.Directory.within(root, relative).set?
+
+main do
+  let scratch = FS.Directory.createTemporary("within").or("")
+  let site = FS.Path.join(scratch, "site")
+  FS.Directory.create(FS.Path.join(site, "docs"))
+  FS.File.write(FS.Path.join(site, "index.html"), "home")
+  FS.File.write(FS.Path.join(site, "docs/a.txt"), "a")
+  FS.File.write(FS.Path.join(scratch, "secret"), "s")
+  System.run("ln", ["-s", FS.Path.join(scratch, "secret"), FS.Path.join(site, "leak")])
+
+  IO.printLine(inside?(site, "index.html"))
+  IO.printLine(inside?(site, "docs/a.txt"))
+  IO.printLine(inside?(site, "docs/../index.html"))
+  IO.printLine(inside?(site, "../secret"))
+  IO.printLine(inside?(site, "/etc/hosts"))
+  IO.printLine(inside?(site, "missing.html"))
+  IO.printLine(inside?(site, "index.html\0"))
+  IO.printLine(inside?(site, "leak"))
+  IO.printLine(FS.Directory.within(site, "docs/a.txt").map { |path| path.endsWith?("/site/docs/a.txt") }.or(false))
+  FS.Directory.deleteAll(scratch)
+end

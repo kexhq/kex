@@ -339,13 +339,12 @@ handle_connection(Socket, Service, Buffered, Owner) ->
 dispatch(Request, Method, Found) ->
     case Found of
         {route, Route, Parameters} ->
-            Handler = handler(Route),
-            Context = {'Net.HTTP.Context', {'Net.HTTP.RouteContext', Parameters}},
-            try Handler(Request, Context) of
-                Value = {'Net.HTTP.Response', _, _, _} -> Value;
-                Value = {'Net.HTTP.WebSocket.UpgradeResponse', _, _, _} -> Value;
-                _ -> response(500, <<"Internal Server Error\n">>)
-            catch _:_ -> response(500, <<"Internal Server Error\n">>) end;
+            %% No handler wants a NUL byte in a decoded parameter, and file
+            %% APIs treat one badly (kexhq/kex#1397).
+            case lists:any(fun has_nul/1, maps:values(Parameters)) of
+                true -> response(400, <<"Bad Request\n">>);
+                false -> run_handler(Request, Route, Parameters)
+            end;
         {methods, Methods} when Method =:= <<"OPTIONS">> ->
             {'Net.HTTP.Response', {'Net.HTTP.Status', 204},
              {'Net.HTTP.Headers', [{<<"Allow">>, join_methods(Methods)}]}, {'Binary', <<>>}};
@@ -354,6 +353,17 @@ dispatch(Request, Method, Found) ->
              {'Net.HTTP.Headers', [{<<"Allow">>, join_methods(Methods)}]}, {'Binary', <<"Method Not Allowed\n">>}};
         none -> response(404, <<"Not Found\n">>)
     end.
+
+run_handler(Request, Route, Parameters) ->
+    Handler = handler(Route),
+    Context = {'Net.HTTP.Context', {'Net.HTTP.RouteContext', Parameters}},
+    try Handler(Request, Context) of
+        Value = {'Net.HTTP.Response', _, _, _} -> Value;
+        Value = {'Net.HTTP.WebSocket.UpgradeResponse', _, _, _} -> Value;
+        _ -> response(500, <<"Internal Server Error\n">>)
+    catch _:_ -> response(500, <<"Internal Server Error\n">>) end.
+
+has_nul(Value) -> binary:match(Value, <<0>>) =/= nomatch.
 
 find_route(Method, Path, Routes) ->
     Exact = route_matches(Method, Path, Routes),
