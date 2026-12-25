@@ -41,6 +41,14 @@ auto isEntryFile(const std::filesystem::path& candidate) -> bool {
     return std::filesystem::equivalent(candidate, entryFile(), ec) && !ec;
 }
 
+// Whether `path` is a file. A path the system cannot look up, one too long
+// for it above all, is no file: a module name of a few hundred letters ended
+// in a raw `File name too long` (kexhq/kex#1382).
+auto isSourceFile(const std::filesystem::path& path) -> bool {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec) && !ec;
+}
+
 } // namespace
 
 auto Resolver::setEntryFile(const std::string& path) -> void {
@@ -161,7 +169,7 @@ auto standardLibraryHasFile(const std::string& moduleName, const std::vector<std
             continue;
         }
         for (const auto& relative : sourcePaths(moduleName)) {
-            if (std::filesystem::is_regular_file(std::filesystem::path(root) / relative)) {
+            if (isSourceFile(std::filesystem::path(root) / relative)) {
                 return true;
             }
         }
@@ -236,7 +244,7 @@ auto Resolver::resolveUncached(const std::string& moduleName, const std::string&
             bool enclosing = false;
             for (const auto& relative : sourcePaths(candidateName)) {
                 auto direct = std::filesystem::path(root) / relative;
-                if (std::filesystem::is_regular_file(direct) && !isEntryFile(direct)) {
+                if (isSourceFile(direct) && !isEntryFile(direct)) {
                     matchedPath = direct.string();
                     break;
                 }
@@ -258,7 +266,7 @@ auto Resolver::resolveUncached(const std::string& moduleName, const std::string&
                 }
                 for (const auto& relative : sourcePaths(container)) {
                     auto path = std::filesystem::path(root) / relative;
-                    if (std::filesystem::is_regular_file(path) && !isEntryFile(path)) {
+                    if (isSourceFile(path) && !isEntryFile(path)) {
                         matchedPath = path.string();
                         enclosing = true;
                         break;
