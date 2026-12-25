@@ -3041,6 +3041,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // (`type Value = Value.Value`) builds a `Value`.
                 const bool aliasFunctionCall =
                     structuralAlias && !kex::startsUppercase(node.method);
+                // The type's name as written: a module path where a module
+                // inside the module is named like its type
+                // (`Complex.Complex.fromNumber`, kexhq/kex#1492).
+                const auto* bareReceiver = std::get_if<ast::UpperIdentifier>(&node.receiver->kind);
+                const std::string writtenType =
+                    bareReceiver ? bareReceiver->name : writtenPath.value_or(std::string{});
                 if (structuralAlias) {
                     callName = node.method;
                     // A function of the type that takes nothing but its receiver
@@ -3048,8 +3054,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // with no value at all: `List.identity`, `Map.identity`. The
                     // receiver is then the type, as `Integer.identity`'s is; it
                     // was checked as a call of `identity` with no arguments.
-                    const auto named = typeNamed(
-                        std::get<ast::UpperIdentifier>(node.receiver->kind).name, expr.location);
+                    const auto named = typeNamed(writtenType, expr.location);
                     const auto shape = named ? expandTypeAliases(resolve(named)) : nullptr;
                     aliasShape = shape;
                     const auto freshOfShape = [&](const TypePtr& type) -> TypePtr {
@@ -3088,6 +3093,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         }
                         for (const auto* function : importedCandidates(node.method)) {
                             consider(function->signature);
+                        }
+                        // The type's own, named through its module, which no
+                        // `using` brings in: `Complex.Complex.fromNumber(3)`
+                        // (kexhq/kex#1492).
+                        if (typeOwnFunction) {
+                            if (const auto imported =
+                                    m_importedInterfaces->receiverFunctions.find(node.method);
+                                imported != m_importedInterfaces->receiverFunctions.end()) {
+                                for (const auto& function : imported->second) {
+                                    consider(function.signature);
+                                }
+                            }
                         }
                     }
                     if (typeReceiver && !takesArguments) {
@@ -3136,9 +3153,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // alone they found no `swap`, nor did the walker any function.
                 if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
                     !std::holds_alternative<UnknownType>(aliasShape->kind)) {
-                    if (auto answered = aliasNameCall(
-                            expr, node, std::get<ast::UpperIdentifier>(node.receiver->kind).name,
-                            aliasShape)) {
+                    if (auto answered = aliasNameCall(expr, node, writtenType, aliasShape)) {
                         return answered;
                     }
                 }
@@ -3203,7 +3218,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // Integer, which it ran as, finding `Complex.of`.
                 if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
                     !std::holds_alternative<UnknownType>(aliasShape->kind)) {
-                    const auto& written = std::get<ast::UpperIdentifier>(node.receiver->kind).name;
+                    const auto& written = writtenType;
                     const auto shown = typeToString(aliasShape);
                     diag::Args args{
                         {"call", written + "." + node.method},
