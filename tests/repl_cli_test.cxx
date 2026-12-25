@@ -2057,6 +2057,71 @@ int main() {
             assertTrue(out.find("=> 10 : Integer") != std::string::npos, out);
         });
 
+        it("refuses in the tree walker what the checker refuses, as on BEAM", []() {
+            const std::string input = "let label(x: Integer) -> String = x\n"
+                                      "make Integer do\n  let abs -> Integer = 0\nend\n"
+                                      "(-3).abs\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("[KEXET-0127]") != std::string::npos, out);
+                assertTrue(out.find("[KEXET-0128]") != std::string::npos, out);
+                assertTrue(out.find("defined") == out.find("defined twice"), out);
+                assertTrue(out.find("=> 3 : Integer") != std::string::npos, out);
+            }
+        });
+
+        it("replaces a function, a record or a module entered again", []() {
+            const std::string input = "let f(n) = 1\nlet f(n) = 20\nf(5)\n"
+                                      "record Spot do\n  a : Integer\nend\n"
+                                      "record Spot do\n  b : Integer\nend\n"
+                                      "Spot { b: 31 }.b\n"
+                                      "module Mo do\n  let one = 1\nend\n"
+                                      "module Mo do\n  let one = 42\nend\n"
+                                      "Mo.one\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("=> 20 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> 31 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> 42 : Integer") != std::string::npos, out);
+                assertTrue(out.find("Error") == std::string::npos, out);
+            }
+        });
+
+        it("survives a `make` that defines a function twice", []() {
+            const auto out = runRepl(
+                "make Integer do\n  let plusOne -> Integer = this + 1\nend\n"
+                "make Integer do\n  let plusOne -> Integer = this + 2\nend\n"
+                "5.plusOne\n");
+            assertTrue(out.find("[KEXES-0004]") != std::string::npos, out);
+            assertTrue(out.find("=> 6 : Integer") != std::string::npos, out);
+        });
+
+        it("takes a function clause by clause, replacing one in place", []() {
+            const std::string input = "let fact(0) = 1\nlet fact(n) = n * fact(n - 1)\nfact(5)\n"
+                                      "let fact(0) = 2\nfact(5)\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("=> 120 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> 240 : Integer") != std::string::npos, out);
+                assertTrue(out.find("Error") == std::string::npos, out);
+            }
+        });
+
+        it("keeps a signature entered alone for the function that follows", []() {
+            const std::string input = "half : Integer -> Nope\n"
+                                      "half : Integer -> Integer\n"
+                                      "let half(n) = \"x\"\n"
+                                      "let half(n) = n / 2\n"
+                                      "half(8)\n"
+                                      "fact : Integer -> Integer\n"
+                                      "let fact(0) = 1\nlet fact(n) = n * fact(n - 1)\nfact(5)\n";
+            for (const auto& out : {runRepl(input), runBeamRepl(input)}) {
+                assertTrue(out.find("[KEXET-0145]") != std::string::npos, out);
+                assertTrue(out.find("=> declared half") != std::string::npos, out);
+                assertTrue(out.find("[KEXET-0127]") != std::string::npos, out);
+                assertTrue(out.find("=> 4 : Integer") != std::string::npos, out);
+                assertTrue(out.find("=> 120 : Integer") != std::string::npos, out);
+                assertTrue(out.find("KEXEP") == std::string::npos, out);
+            }
+        });
+
         it("rejects a definition the checker rejects and keeps going", []() {
             // A definition was only parsed, so a pure `let` that receives was
             // kept and every later input failed with its error.

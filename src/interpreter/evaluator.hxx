@@ -309,6 +309,9 @@ public:
     // shadows the native builtins. No-op if no configured or embedded prelude
     // source root is available. Idempotent per Evaluator instance.
     auto loadPrelude() -> void;
+    // Drops the functions `program`, a REPL input run earlier, defined, before
+    // the input that replaces it runs.
+    auto forgetFunctions(const ast::Program& program) -> void;
     auto setReplMode(bool enabled) -> void;
     auto output() const -> const std::string&;
     // Script arguments (everything after the script path on the command

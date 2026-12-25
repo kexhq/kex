@@ -592,6 +592,77 @@ auto replDefinitionName(const std::string& source) -> std::string {
     return source.substr(off, end - off);
 }
 
+// `name :` opens a signature: no expression starts that way (Parser's
+// top-level rule).
+auto replStartsWithSignature(const std::string& source) -> bool {
+    if (!kex::startsLowercase(source)) {
+        return false;
+    }
+    try {
+        kex::Lexer lexer(source, "<repl>");
+        const auto tokens = lexer.tokenizeAll();
+        return tokens.size() > 1 && tokens[0].type == kex::TokenType::LowerIdent &&
+               tokens[1].type == kex::TokenType::Colon;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+auto replSignatureName(const std::string& source) -> std::optional<std::string> {
+    if (!replStartsWithSignature(source)) {
+        return std::nullopt;
+    }
+    kex::Lexer lexer(source, "<repl>");
+    kex::Parser parser(lexer.tokenizeAll(), "<repl>");
+    const auto program = parser.parseProgram();
+    if (!parser.diagnostics().empty() || program.items.size() != 1) {
+        return std::nullopt;
+    }
+    const auto* signature =
+        std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&program.items.front());
+    return signature && *signature ? std::optional((*signature)->name) : std::nullopt;
+}
+
+auto replHasSignature(const ReplSignatures& signatures, const std::string& source) -> bool {
+    return (source.rfind("let ", 0) == 0 || source.rfind("foul ", 0) == 0) &&
+           signatures.contains(replDefinitionName(source));
+}
+
+auto replWithSignature(const ReplSignatures& signatures, const std::string& source) -> std::string {
+    return replHasSignature(signatures, source)
+               ? signatures.at(replDefinitionName(source)) + "\n" + source
+               : source;
+}
+
+auto replAddClause(const std::string& stored, const std::string& source) -> ReplClauses {
+    const auto head = replClauseHead(source);
+    if (!head) {
+        return {source, true};
+    }
+    // Substituted IN PLACE, never moved to the end: clause order is
+    // match order, so hoisting a catch-all above a base case turns
+    // `fact` into an infinite recursion.
+    ReplClauses result;
+    for (const auto& clause : splitReplClauses(stored, replBlockDepth)) {
+        if (!result.source.empty()) {
+            result.source += "\n";
+        }
+        if (replClauseHead(clause) == head) {
+            result.source += source;
+            result.replaced = true;
+        } else {
+            result.source += clause;
+        }
+    }
+    if (!result.replaced) {
+        if (!result.source.empty()) {
+            result.source += "\n";
+        }
+        result.source += source;
+    }
+    return result;
+}
+
 // `let UPPER = expr` is a zero-arg CONSTANT definition, the same rule the
 // parser applies (parser.cxx, "UpperIdent after `let`"): an uppercase name is
 // a constant unless `(` or `{` follows it, which makes it a constructor or
@@ -1448,7 +1519,7 @@ auto classifyReplInput(const std::string& source) -> ReplInput {
     if (source.rfind("module ", 0) == 0 || source.rfind("type ", 0) == 0 ||
         source.rfind("record ", 0) == 0 || source.rfind("make ", 0) == 0 ||
         source.rfind("serving ", 0) == 0 || source.rfind("using ", 0) == 0 ||
-        isReplCompiledBlock(source)) {
+        isReplCompiledBlock(source) || replStartsWithSignature(source)) {
         isFuncDef = true;
     }
 

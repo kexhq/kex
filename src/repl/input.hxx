@@ -74,6 +74,24 @@ auto replHasOpenDelimiter(const std::string& source) -> bool;
 auto replBlockDepth(const std::string& source) -> int;
 auto replClauseHead(const std::string& source) -> std::optional<std::string>;
 auto replDefinitionName(const std::string& source) -> std::string;
+// Whether `source` opens with one, whatever follows it.
+auto replStartsWithSignature(const std::string& source) -> bool;
+// The name `source` declares when it is a signature alone (`f : Integer ->
+// Integer`): its function comes with a later input.
+auto replSignatureName(const std::string& source) -> std::optional<std::string>;
+// Signatures entered ahead of their functions, by name.
+using ReplSignatures = std::map<std::string, std::string>;
+// Whether `source` defines the function a kept signature declares.
+auto replHasSignature(const ReplSignatures& signatures, const std::string& source) -> bool;
+// `source` under the signature kept for the function it defines, if any.
+auto replWithSignature(const ReplSignatures& signatures, const std::string& source) -> std::string;
+// What a function's stored clauses become when `source` is entered: the clause
+// matching the same inputs replaced in place, or `source` added after them.
+struct ReplClauses {
+    std::string source;
+    bool replaced = false;
+};
+auto replAddClause(const std::string& stored, const std::string& source) -> ReplClauses;
 auto replTrimLeadingIndent(std::string source) -> std::string;
 auto replInputIsBlank(const std::string& source) -> bool;
 auto replWithoutTrailingComment(const std::string& source) -> std::string;
