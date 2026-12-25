@@ -1,0 +1,38 @@
+# kex: check-only
+# A parameter written as a pattern has no type to check an argument against.
+# A call no clause could match was accepted, and failed when it ran.
+let first((a, _)) = a
+
+let head([a, _]) = a
+
+let orZero(Just(a)) = a
+let orZero(None) = 0
+
+let nameOf({ name }) = name
+
+let labelled(:ok, (text, _)) = text
+let labelled(:no, [text]) = text
+
+type Shape = Circle(Integer) | Square(Integer)
+
+record Person do
+  name : String
+end
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+main do
+  IO.printLine(first((1, 2, 3)))
+  IO.printLine(first(5))
+  IO.printLine((1, 2, 3).first)
+  IO.printLine(head((1, 2)))
+  IO.printLine(orZero(5))
+  IO.printLine(orZero(Circle(1)))
+  IO.printLine(nameOf(5))
+  IO.printLine(nameOf(Point { x: 1, y: 2 }))
+  IO.printLine(labelled(:ok, 5))
+  IO.printLine([(1, 2, 3)].map(~first))
+end

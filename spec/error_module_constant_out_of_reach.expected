@@ -1,0 +1,24 @@
+spec/error_module_constant_out_of_reach.kex:13:17: [KEXET-0154]: Error, undefined constructor or type: `Big`. `Sizes.Big` is not imported here
+   |
+13 |   let twice() = Big * 2
+   |                 ^^^
+spec/error_module_constant_out_of_reach.kex:17:16: [KEXET-0154]: Error, undefined constructor or type: `Big`. `Sizes.Big` is not imported here
+   |
+17 |   IO.printLine(Big)
+   |                ^^^
+spec/error_module_constant_out_of_reach.kex:18:16: [KEXET-0154]: Error, undefined constructor or type: `Small`. `Sizes.Small` is not imported here
+   |
+18 |   IO.printLine(Small + 1)
+   |                ^^^^^
+spec/error_module_constant_out_of_reach.kex:19:16: [KEXET-0152]: Error, undefined constructor or type: `PI`
+   |
+19 |   IO.printLine(PI * 2.0)
+   |                ^^
+spec/error_module_constant_out_of_reach.kex:20:65: [KEXET-0152]: Error, undefined constructor or type: `Hour`
+   |
+20 |   IO.printLine((3.kilowatt * 2.hour).to(String, in: kilo(Watt * Hour)))
+   |                                                                 ^^^^
+spec/error_module_constant_out_of_reach.kex:22:5: [KEXET-0152]: Error, undefined constructor or type: `Hour`
+   |
+22 |     Hour => IO.printLine("an hour")
+   |     ^^^^

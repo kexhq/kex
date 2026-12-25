@@ -1,0 +1,70 @@
+spec/error_call_no_clause_matches.kex:28:16: [KEXET-0607]: Error, no clause of `first` matches ((Integer, Integer, Integer)): this call always fails
+   |
+ 4 | let first((a, _)) = a
+   | --------------------- `first` is declared here
+  ...
+28 |   IO.printLine(first((1, 2, 3)))
+   |                ^^^^^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:29:16: [KEXET-0607]: Error, no clause of `first` matches (Integer): this call always fails
+   |
+ 4 | let first((a, _)) = a
+   | --------------------- `first` is declared here
+  ...
+29 |   IO.printLine(first(5))
+   |                ^^^^^^^^
+spec/error_call_no_clause_matches.kex:30:31: [KEXET-0607]: Error, no clause of `first` matches ((Integer, Integer, Integer)): this call always fails
+   |
+ 4 | let first((a, _)) = a
+   | --------------------- `first` is declared here
+  ...
+30 |   IO.printLine((1, 2, 3).first)
+   |                ^^^^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:31:16: [KEXET-0607]: Error, no clause of `head` matches ((Integer, Integer)): this call always fails
+   |
+ 6 | let head([a, _]) = a
+   | -------------------- `head` is declared here
+  ...
+31 |   IO.printLine(head((1, 2)))
+   |                ^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:32:16: [KEXET-0607]: Error, no clause of `orZero` matches (Integer): this call always fails
+   |
+ 8 | let orZero(Just(a)) = a
+   | ----------------------- `orZero` is declared here
+  ...
+32 |   IO.printLine(orZero(5))
+   |                ^^^^^^^^^
+spec/error_call_no_clause_matches.kex:33:16: [KEXET-0607]: Error, no clause of `orZero` matches (Shape): this call always fails
+   |
+ 8 | let orZero(Just(a)) = a
+   | ----------------------- `orZero` is declared here
+  ...
+33 |   IO.printLine(orZero(Circle(1)))
+   |                ^^^^^^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:34:16: [KEXET-0607]: Error, no clause of `nameOf` matches (Integer): this call always fails
+   |
+11 | let nameOf({ name }) = name
+   | --------------------------- `nameOf` is declared here
+  ...
+34 |   IO.printLine(nameOf(5))
+   |                ^^^^^^^^^
+spec/error_call_no_clause_matches.kex:35:16: [KEXET-0607]: Error, no clause of `nameOf` matches (Point): this call always fails
+   |
+11 | let nameOf({ name }) = name
+   | --------------------------- `nameOf` is declared here
+  ...
+35 |   IO.printLine(nameOf(Point { x: 1, y: 2 }))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:36:16: [KEXET-0607]: Error, no clause of `labelled` matches (Atom, Integer): this call always fails
+   |
+13 | let labelled(:ok, (text, _)) = text
+   | ----------------------------------- `labelled` is declared here
+  ...
+36 |   IO.printLine(labelled(:ok, 5))
+   |                ^^^^^^^^^^^^^^^^
+spec/error_call_no_clause_matches.kex:37:32: [KEXET-0607]: Error, no clause of `first` matches ((Integer, Integer, Integer)): this call always fails
+   |
+ 4 | let first((a, _)) = a
+   | --------------------- `first` is declared here
+  ...
+37 |   IO.printLine([(1, 2, 3)].map(~first))
+   |                                ^^^^^^

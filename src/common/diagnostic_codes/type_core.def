@@ -99,6 +99,7 @@ KEX_DIAGNOSTIC(MakeContractFieldTyped, "KEXET-0184", "`{name}` is declared in th
 KEX_DIAGNOSTIC(NewIsReserved, "KEXET-0185", "`new` is reserved for the next-state binding; use a name such as `build` for constructor functions")
 KEX_DIAGNOSTIC(NonExhaustiveClauses, "KEXET-0186", "non-exhaustive clauses of `{name}`: missing case(s) {cases} of {type}")
 KEX_DIAGNOSTIC(UncoveredClauses, "KEXET-0582", "non-exhaustive clauses of `{name}`: no clause takes {cases}")
+KEX_DIAGNOSTIC(NoClauseMatchesCall, "KEXET-0607", "no clause of `{name}` matches ({arguments}): this call always fails")
 KEX_DIAGNOSTIC(RescueReadsBodyLocal, "KEXET-0583", "the `rescue` cannot read `{name}`, which its body binds: the failure can come before `{name}` is bound. Rescue the step that fails with `trying` after the binding, or take `{name}` as a parameter")
 KEX_DIAGNOSTIC(AnnotationArityMismatch, "KEXWT-0001", "type annotation for '{name}' declares {declared} parameter(s) but definition has {actual}")
 // A `/`, `%`, `div`, `modulo` or `divmod` whose divisor the checker knows is

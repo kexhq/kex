@@ -94,6 +94,8 @@ auto TypeChecker::check(
     m_unannotatedParamOwner.clear();
     m_parameterDemands.clear();
     m_demandedCalls.clear();
+    m_patternCalls.clear();
+    m_definitionOfClause.clear();
     m_nameUses.clear();
     m_scopeNames.clear();
     m_localDefinitions.clear();
@@ -1133,6 +1135,7 @@ auto TypeChecker::check(
     checkClauseCoverage();
     reportUnknownMethods();
     reportUnmetDemands();
+    reportUnmatchedCalls();
     checkUnannotatedCalls(program);
     recordTypeArguments(program);
 }
@@ -1208,6 +1211,178 @@ auto TypeChecker::reportUnmetDemands() -> void {
                 }
             }
         }
+    }
+}
+
+auto TypeChecker::neverMatches(const ast::Pattern& pattern, const TypePtr& given) const -> bool {
+    const auto type = given ? resolve(distinctBacking(resolve(given))) : nullptr;
+    if (!type) {
+        return false;
+    }
+    if (const auto* either = std::get_if<UnionType>(&type->kind)) {
+        return !either->members.empty() &&
+               std::all_of(
+                   either->members.begin(), either->members.end(),
+                   [&](const TypePtr& member) { return neverMatches(pattern, member); });
+    }
+    if (const auto* receiver = std::get_if<ast::ThisPattern>(&pattern.kind)) {
+        return receiver->inner && neverMatches(*receiver->inner, type);
+    }
+    const auto* primitive = std::get_if<PrimitiveType>(&type->kind);
+    if (primitive && primitive->kind == PrimitiveType::Void) {
+        return false;
+    }
+    const auto* named = std::get_if<NamedType>(&type->kind);
+    const auto fields = named ? findRecordFields(*named) : m_recordFields.end();
+    const bool record = fields != m_recordFields.end();
+    const bool number = isNumericType(type);
+    const bool tuple = std::holds_alternative<TupleType>(type->kind);
+    const bool list = std::holds_alternative<ListType>(type->kind);
+    const bool map = std::holds_alternative<MapType>(type->kind);
+    const bool function = std::holds_alternative<FuncType>(type->kind);
+    // A type with constructors of its own: `Integer?`, `Shape`.
+    const auto adt = adtNameOfType(type);
+
+    if (const auto* parts = std::get_if<ast::TuplePattern>(&pattern.kind)) {
+        if (!tuple) {
+            return number || isNeverTuple(type) || !adt.empty();
+        }
+        const auto& elements = std::get<TupleType>(type->kind).elements;
+        if (elements.size() != parts->elements.size()) {
+            return true;
+        }
+        for (std::size_t i = 0; i < elements.size(); ++i) {
+            if (parts->elements[i] && neverMatches(*parts->elements[i], elements[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (std::holds_alternative<ast::ListPattern>(pattern.kind)) {
+        const bool text = primitive && primitive->kind == PrimitiveType::String;
+        return number || (primitive && !text) || tuple || map || function || record || !adt.empty();
+    }
+    if (const auto* written = std::get_if<ast::RecordPattern>(&pattern.kind)) {
+        if (record) {
+            return std::any_of(
+                written->fields.begin(), written->fields.end(), [&](const ast::FieldPattern& f) {
+                    return !f.isStringKey && !fields->second.contains(f.name);
+                });
+        }
+        return number || primitive || tuple || list || function;
+    }
+    if (const auto* constructor = std::get_if<ast::ConstructorPattern>(&pattern.kind)) {
+        // A constant's name, or a type's, is no constructor.
+        if (m_constantPatterns.contains(&pattern) ||
+            !m_adtOfConstructor.contains(constructor->name)) {
+            return false;
+        }
+        if (const auto variants = m_adtVariants.find(adt); variants != m_adtVariants.end()) {
+            return std::find(variants->second.begin(), variants->second.end(), constructor->name) ==
+                   variants->second.end();
+        }
+        return number || primitive || tuple || list || map || function || record;
+    }
+    if (const auto* literal = std::get_if<ast::LiteralPattern>(&pattern.kind)) {
+        const auto kind = [&]() -> std::optional<PrimitiveType::Kind> {
+            switch (literal->literal.type) {
+                case TokenType::String: return PrimitiveType::String;
+                case TokenType::Char: return PrimitiveType::Char;
+                case TokenType::Atom: return PrimitiveType::Atom;
+                case TokenType::True:
+                case TokenType::False: return PrimitiveType::Bool;
+                case TokenType::Integer:
+                case TokenType::Float: return PrimitiveType::Integer;
+                default: return std::nullopt;
+            }
+        }();
+        if (!kind) {
+            return false;
+        }
+        if (tuple || map || function || record) {
+            return true;
+        }
+        if (number || *kind == PrimitiveType::Integer) {
+            return number != (*kind == PrimitiveType::Integer) && (number || primitive);
+        }
+        // A Char against a String, as `==` leaves it (checkNeverEqual).
+        const auto text = [](PrimitiveType::Kind k) {
+            return k == PrimitiveType::Char || k == PrimitiveType::String;
+        };
+        return primitive && primitive->kind != *kind && !(text(primitive->kind) && text(*kind));
+    }
+    return false;
+}
+
+auto TypeChecker::noClauseMatches(
+    const Signature& signature, const std::vector<TypePtr>& argTypes) const -> bool {
+    const auto found = m_definitionOfClause.find(signature.clause);
+    if (found == m_definitionOfClause.end()) {
+        return false;
+    }
+    const auto& clauses = found->second->clauses;
+    return std::all_of(clauses.begin(), clauses.end(), [&](const ast::FunctionClause& clause) {
+        // A receiver the clause leaves out is only in the signature.
+        if (signature.params.size() < clause.params.size()) {
+            return false;
+        }
+        const auto receiver = signature.params.size() - clause.params.size();
+        for (std::size_t i = receiver; i < argTypes.size() && i < signature.params.size(); ++i) {
+            const auto& pattern = clause.params[i - receiver].pattern;
+            if (pattern && *pattern && neverMatches(**pattern, argTypes[i])) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+// A parameter written as a pattern has no type to check an argument against:
+// `let first((a, _)) = a` took `first(5)` and `first((1, 2, 3))`, and BEAM
+// failed with `function_clause`. Refused where no clause could match, and no
+// other function of the name takes the call either.
+auto TypeChecker::reportUnmatchedCalls() -> void {
+    std::set<std::tuple<std::string, int, int>> reported;
+    for (const auto& call : m_patternCalls) {
+        if ((call.call && !m_selectedCallSignatures.contains(call.call)) ||
+            !noClauseMatches(call.selected, call.argTypes)) {
+            continue;
+        }
+        const auto takes = [&](const Signature& other) {
+            if (other.clause == call.selected.clause ||
+                other.params.size() < call.argTypes.size() ||
+                other.requiredParams.value_or(other.params.size()) > call.argTypes.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < call.argTypes.size(); ++i) {
+                if (call.argTypes[i] && !argMatchesParam(call.argTypes[i], other.params[i])) {
+                    return false;
+                }
+            }
+            return !noClauseMatches(other, call.argTypes);
+        };
+        const auto anyTakes = [&](const auto& table) {
+            const auto found = table.find(call.name);
+            return found != table.end() &&
+                   std::any_of(found->second.begin(), found->second.end(), takes);
+        };
+        if (anyTakes(m_userSignatures) || anyTakes(m_methodSignatures) ||
+            !reported
+                 .emplace(std::string(call.location.file), call.location.line, call.location.column)
+                 .second) {
+            continue;
+        }
+        std::string arguments;
+        for (const auto& argument : call.argTypes) {
+            arguments += (arguments.empty() ? "" : ", ") +
+                         (argument ? typeToString(resolvedThroughout(argument)) : "_");
+        }
+        error(
+            diag::Code::NoClauseMatchesCall, call.location,
+            {{"name", call.name}, {"arguments", arguments}});
+        labelLast(
+            "", m_definitionOfClause.at(call.selected.clause)->location,
+            "`" + call.name + "` is declared here");
     }
 }
 
@@ -7380,7 +7555,8 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             std::holds_alternative<FuncType>(kind) || std::holds_alternative<TupleType>(kind) ||
             std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
             std::holds_alternative<RecordType>(kind) ||
-            (named && named->typeArgs.empty() && m_recordFields.count(named->name)) ||
+            (named && (named->typeArgs.empty() || owner == m_adtOfConstructor.end()) &&
+             m_recordFields.count(named->name)) ||
             (named && declaredWithoutConstructors(named->name));
         if (!closed) {
             return;
@@ -8311,6 +8487,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         }
     }
     noteClauseCoverage(def);
+    for (const auto& clause : def.clauses) {
+        m_definitionOfClause.emplace(&clause, &def);
+    }
     // A method of a `make` for a trait takes its receiver's dictionary.
     if (m_currentMakeType) {
         if (auto trait = declaredTraitOf(m_currentMakeType); !trait.empty()) {
@@ -11333,11 +11512,18 @@ auto TypeChecker::typeMismatch(SourceLocation loc, const TypePtr& expected, cons
 namespace kex::semantic {
 
 auto TypeChecker::constantType(const std::string& name) const -> TypePtr {
+    // A constant of a module is a bare name inside it and under a `using` of
+    // it: `Hour` was typed as `TimeUnit.Hour` anywhere, and then was no name
+    // the walker knew and the atom `:Hour` on BEAM.
+    const auto inReach = [&](const std::string& module) {
+        return module.empty() || withinModule(module) || moduleMemberImported(module, name, true);
+    };
     for (auto scope = m_currentModulePath;;) {
         if (const auto found = m_userSignatures.find(kex::mangle::qualify(scope, name));
             found != m_userSignatures.end()) {
             for (const auto& signature : found->second) {
-                if (signature.params.empty()) {
+                if (signature.params.empty() &&
+                    (!scope.empty() || inReach(signature.declaringModule))) {
                     return signature.result;
                 }
             }
@@ -11354,7 +11540,7 @@ auto TypeChecker::constantType(const std::string& name) const -> TypePtr {
             if (const auto exports = module.exports.find(name); exports != module.exports.end()) {
                 for (const auto& function : exports->second) {
                     if (!function.isConstructor && function.signature.params.empty() &&
-                        importedFunctionVisible(function)) {
+                        inReach(function.sourceModule)) {
                         return function.signature.result;
                     }
                 }
@@ -12909,10 +13095,21 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
             return true;
         }
     }
+    // What the prelude brings in bare. A constant of one of its modules
+    // (`TimeUnit.Hour`, `Math.PI`) is not: it is written with its module, or
+    // under a `using` of it.
     return std::any_of(
         m_importedInterfaces->modules.begin(), m_importedInterfaces->modules.end(),
         [&](const auto& module) {
-            return module.second.automaticImport && module.second.exports.count(name);
+            const auto exports = module.second.exports.find(name);
+            return module.second.automaticImport && exports != module.second.exports.end() &&
+                   std::any_of(
+                       exports->second.begin(), exports->second.end(),
+                       [&](const ImportedFunction& function) {
+                           return function.isConstructor || function.sourceModule.empty() ||
+                                  withinModule(function.sourceModule) ||
+                                  moduleMemberImported(function.sourceModule, name, true);
+                       });
         });
 }
 
@@ -14329,6 +14526,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         m_pendingCaptureCalls.size(), m_patternBindings.size(), m_bindingSites.size(),
         m_scopeContexts.size(), m_typeReferences.size(), m_recordKeys.size(),
         m_clauseCoverageGaps.size());
+    const auto patternCalls = m_patternCalls.size();
 
     pushScope();
     std::unordered_map<std::string, TypePtr> genericVars;
@@ -14346,6 +14544,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());
     m_demandedCalls.resize(std::get<0>(marks));
+    m_patternCalls.resize(patternCalls);
     m_unresolvedMethods.resize(std::get<1>(marks));
     m_unresolvedMethodImports.resize(std::get<2>(marks));
     m_pendingCaptureCalls.resize(std::get<3>(marks));
