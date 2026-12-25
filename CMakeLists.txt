@@ -261,6 +261,7 @@ add_library(kex_lib
     src/semantic/exhaustiveness.cxx
     src/semantic/typechecker_expr.cxx
     src/semantic/typechecker_intrinsics.cxx
+    src/lsp/expanded_files.cxx
     src/lsp/workspace.cxx
     src/semantic/symbol_queries.cxx
     src/semantic/completion_at.cxx

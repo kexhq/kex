@@ -57,4 +57,8 @@ struct DeclaringFile {
 auto fileDeclaringModule(const std::string& name, const std::vector<std::string>& roots)
     -> std::optional<DeclaringFile>;
 
+// Every module a file under one of the program's own source roots declares as
+// its header, sorted.
+auto modulesDeclaredUnder(const std::vector<std::string>& roots) -> std::vector<std::string>;
+
 } // namespace kex::module

@@ -1,11 +1,13 @@
 #include "workspace.hxx"
+#include "expanded_files.hxx"
 #include "../common/diagnostics.hxx"
 #include "../semantic/collect_pass.hxx"
 #include "../semantic/module_rules.hxx"
 #include "../semantic/name_index.hxx"
-#include "../compiled/expand.hxx"
+#include "../hir/compile_time.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/resolver.hxx"
+#include "../module/shadowing.hxx"
 #include <fstream>
 #include <map>
 #include <iterator>
@@ -35,11 +37,15 @@ auto Workspace::updateFile(
     // Parse — errors are recovered from internally; the partial AST is still
     // analyzable for the well-formed portions of the file.
     bool fatalParseError = false;
-    {
-        Lexer lexer(source, state.path);
+    auto expanded =
+        m_readsAsWritten ? std::nullopt : recallExpanded(path, source, m_moduleRoots, m_imports);
+    if (expanded) {
+        state.ast = std::move(*expanded);
+    } else {
+        Lexer lexer(source, keptPath(path));
         auto tokens = lexer.tokenizeAll();
         bool noTokens = tokens.empty();
-        Parser parser(std::move(tokens), state.path);
+        Parser parser(std::move(tokens), keptPath(path));
         state.ast = parser.parseProgram();
         for (const auto& pd : parser.diagnostics()) {
             state.diagnostics.push_back(kex::diagnostics::fromParseDiagnostic(pd));
@@ -64,13 +70,14 @@ auto Workspace::updateFile(
     // This does mean a file with `compiled` blocks is expanded twice per
     // build. Acceptable while expansion is cheap; the alternative is threading
     // the already-expanded declarations in through updateFile's signature.
-    {
+    if (m_readsAsWritten) {
+        module::shadowStandardLibraryModules(state.ast, path, m_moduleRoots);
+        hir::readAsWritten(state.ast);
+    } else if (!expanded) {
         std::vector<Diagnostic> expansionDiagnostics;
-        compiled::ExpandOptions expandOptions;
-        expandOptions.sourcePath = state.path;
-        expandOptions.moduleRoots = m_moduleRoots;
-        expandOptions.interfaces = m_imports;
-        compiled::expand(state.ast, expansionDiagnostics, expandOptions);
+        expandAndKeep(
+            state.ast, path, source, state.diagnostics.empty(), m_moduleRoots, m_imports,
+            expansionDiagnostics);
         state.diagnostics.insert(
             state.diagnostics.end(), std::make_move_iterator(expansionDiagnostics.begin()),
             std::make_move_iterator(expansionDiagnostics.end()));
@@ -245,19 +252,48 @@ auto Workspace::symbolsFor(const std::string& file) const -> const std::vector<S
     return it != m_files.end() ? it->second.symbols : s_emptySymbols;
 }
 
+auto Workspace::moduleNames() const -> std::vector<std::string> {
+    std::vector<std::string> names;
+    for (const auto& [_, state] : m_files) {
+        for (const auto& symbol : state.symbols) {
+            if (symbol.kind == SymbolKind::Module) {
+                names.push_back(
+                    symbol.module.empty() ? symbol.name : symbol.module + "." + symbol.name);
+            }
+        }
+    }
+    return names;
+}
+
+auto Workspace::exportsOf(const std::string& moduleName) const -> std::vector<const SymbolInfo*> {
+    std::vector<const SymbolInfo*> exported;
+    for (const auto& [_, state] : m_files) {
+        for (const auto& symbol : state.symbols) {
+            if (symbol.module == moduleName && symbol.isExported && symbol.makeTarget.empty()) {
+                exported.push_back(&symbol);
+            }
+        }
+    }
+    return exported;
+}
+
 auto Workspace::hasModule(const std::string& moduleName) const -> bool {
+    return moduleSymbol(moduleName) != nullptr;
+}
+
+auto Workspace::moduleSymbol(const std::string& moduleName) const -> const SymbolInfo* {
     for (const auto& [_, state] : m_files) {
         for (const auto& symbol : state.symbols) {
             if (symbol.kind == SymbolKind::Module) {
                 const auto qualified =
                     symbol.module.empty() ? symbol.name : symbol.module + "." + symbol.name;
                 if (qualified == moduleName) {
-                    return true;
+                    return &symbol;
                 }
             }
         }
     }
-    return false;
+    return nullptr;
 }
 
 auto Workspace::indexed() const -> IndexedFiles {

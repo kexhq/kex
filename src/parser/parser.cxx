@@ -1299,6 +1299,7 @@ auto Parser::parseFunctionDef(bool isFoul) -> std::unique_ptr<ast::FunctionDef> 
 
     auto clause = parseFunctionClause();
     clause.location = def->location;
+    clause.nameLocation = def->nameLocation;
     def->clauses.push_back(std::move(clause));
     return complete(std::move(def));
 }
@@ -2905,6 +2906,7 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
          peekNext().type == TokenType::Type || peekNext().type == TokenType::Match ||
          peekNext().type == TokenType::Loop || peekNext().type == TokenType::End)) {
         advance(); // @
+        const auto nameLocation = peek().location;
         auto name = advance().value;
 
         auto thisExpr = std::make_unique<ast::Expr>();
@@ -2933,6 +2935,7 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
 
         expr->kind = ast::MethodCall{std::move(thisExpr),  name,         std::move(args),
                                      std::move(namedArgs), std::nullopt, false};
+        std::get<ast::MethodCall>(expr->kind).methodLocation = nameLocation;
         return expr;
     }
 

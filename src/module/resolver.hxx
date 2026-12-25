@@ -33,6 +33,19 @@ public:
     // them.
     static auto setCaching(bool on) -> void;
 
+    // The same for as long as it lives: one analysis in the language server,
+    // which must see a file that appeared since the last one.
+    class Remembering {
+    public:
+        Remembering();
+        ~Remembering();
+        Remembering(const Remembering&) = delete;
+        auto operator=(const Remembering&) -> Remembering& = delete;
+
+    private:
+        bool m_started;
+    };
+
 private:
     auto resolveUncached(const std::string& moduleName, const std::string& currentModule) const
         -> std::optional<Resolution>;

@@ -1,5 +1,7 @@
 #include "clone.hxx"
 
+#include "../common/signature_params.hxx"
+
 namespace kex::ast {
 
 namespace {
@@ -41,6 +43,8 @@ auto clone(const TypeExprPtr& type) -> TypeExprPtr {
     }
     auto out = std::make_unique<TypeExpr>();
     out->location = type->location;
+    out->namesType = type->namesType;
+    out->parenthesized = type->parenthesized;
     std::visit(
         [&](const auto& node) {
             using T = std::decay_t<decltype(node)>;
@@ -161,6 +165,11 @@ auto clone(const FunctionClause& clause) -> FunctionClause {
     out.returnAnnotation = cloneOpt(clause.returnAnnotation);
     out.rescue = cloneOpt(clause.rescue);
     out.hasParamList = clause.hasParamList;
+    out.typeParamBounds = clause.typeParamBounds;
+    out.typeParamBoundLocations = clause.typeParamBoundLocations;
+    out.missesReceiverAt = clause.missesReceiverAt;
+    out.location = clause.location;
+    out.nameLocation = clause.nameLocation;
     return out;
 }
 
@@ -228,6 +237,8 @@ auto clone(const MakeDef& make) -> std::unique_ptr<MakeDef> {
         }
     }
     out->implementLocations = make.implementLocations;
+    out->typeParamBounds = make.typeParamBounds;
+    out->typeParamBoundLocations = make.typeParamBoundLocations;
     for (const auto& item : make.body) {
         std::visit(
             [&](const auto& node) {
@@ -291,6 +302,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.parenthesized = node.parenthesized;
                 copy.targetType = clone(node.targetType);
                 copy.tagged = node.tagged;
+                copy.methodLocation = node.methodLocation;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, FunctionCall>) {
                 FunctionCall copy;
@@ -321,7 +333,8 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
             } else if constexpr (std::is_same_v<T, MapExpr>) {
                 MapExpr copy;
                 for (const auto& entry : node.entries) {
-                    copy.entries.push_back(MapEntry{clone(entry.key), clone(entry.value)});
+                    copy.entries.push_back(
+                        MapEntry{clone(entry.key), clone(entry.value), entry.spread});
                 }
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, RangeExpr>) {
@@ -445,6 +458,8 @@ auto clone(const TypeAnnotation& annotation) -> std::unique_ptr<TypeAnnotation> 
     out->location = annotation.location;
     out->name = annotation.name;
     out->type = clone(annotation.type);
+    out->typeParamBounds = annotation.typeParamBounds;
+    out->typeParamBoundLocations = annotation.typeParamBoundLocations;
     out->implicitThis = annotation.implicitThis;
     out->implicitFrom = annotation.implicitFrom;
     out->isFoul = annotation.isFoul;
@@ -573,6 +588,9 @@ auto clone(const Program& program) -> std::optional<Program> {
     if (!cloneItems(program.items, out.items)) {
         return std::nullopt;
     }
+    // What a parameter takes from the signature line above it is a pointer
+    // into the same program: the copy's own line, not the original's.
+    attachSignatureParamTypes(out.items);
     return out;
 }
 

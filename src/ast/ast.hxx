@@ -715,6 +715,8 @@ struct FunctionClause {
     // (kexhq/kex#262) need their own so a diagnostic about one clause points
     // at the `let` that wrote it, not always the first.
     SourceLocation location;
+    // Where this clause writes the function's name.
+    SourceLocation nameLocation;
 };
 
 // A `serving` block's lifecycle hooks: `starting` runs once before the first

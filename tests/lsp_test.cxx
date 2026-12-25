@@ -3685,5 +3685,140 @@ int main() {
                 !offers(reply, "let weight -> Integer"), "the defined `weight` offered: " + reply);
         });
     });
+    describe("a package's files in the editor", []() {
+        namespace fs = std::filesystem;
+        struct Files {
+            fs::path root;
+            Files() {
+                char name[] = "/tmp/kex_lsp_package_XXXXXX";
+                root = mkdtemp(name);
+                fs::create_directories(root / "src" / "pk");
+                write("package.kex", "package \"pk\" do\n  version(\"0.1.0\")\nend\n");
+            }
+            ~Files() {
+                std::error_code ignored;
+                fs::remove_all(root, ignored);
+            }
+            auto write(const std::string& name, const std::string& text) const -> void {
+                std::ofstream(root / name) << text;
+            }
+            auto uri(const std::string& name) const -> std::string {
+                return "file://" + (root / name).string();
+            }
+        };
+        // Whether the name `offset` into `at` leads to `line` of `file`.
+        const auto leads = [](const Files& files, const std::string& text, const std::string& at,
+                              std::size_t offset, const std::string& file, int line) {
+            const auto found = text.find(at) + offset;
+            const auto lineStart = text.rfind('\n', found - 1) + 1;
+            const auto answer = askAt(
+                files.uri("src/pk/main.kex"), text, "definition",
+                static_cast<int>(std::count(text.begin(), text.begin() + found, '\n')),
+                static_cast<int>(found - lineStart), "{}", "",
+                "\"file://" + files.root.string() + "\"");
+            assertTrue(
+                answer.find(file) != std::string::npos &&
+                    answer.find("\"line\":" + std::to_string(line - 1)) != std::string::npos,
+                at + " did not lead to " + file + ":" + std::to_string(line) + ": " + answer);
+        };
+        const std::string shapes = "module Pk.Shapes\n\n"
+                                   "type Shape = Dot | Box(Integer)\n\n"
+                                   "let box(side: Integer) -> Shape = Box(side)\n";
+
+        it("leads names in a `compiled do` block to their declarations", [=]() {
+            const Files files;
+            files.write("src/pk/shapes.kex", shapes);
+            const std::string text = "module Pk.Main\n\nusing Pk.Shapes\n\n"
+                                     "let twice(n: Integer) -> Integer = n * 2\n\n"
+                                     "compiled do\n"
+                                     "  let SIDES = [1, 2].map(~twice)\n"
+                                     "  let BOXES = SIDES.map { |side| box(side) }\n"
+                                     "end\n\n"
+                                     "let all -> [Shape] = BOXES\n";
+            files.write("src/pk/main.kex", text);
+            leads(files, text, "~twice", 1, "main.kex", 5);
+            leads(files, text, "box(side)", 0, "shapes.kex", 5);
+            leads(files, text, "= SIDES.map", 2, "main.kex", 8);
+            leads(files, text, "= BOXES", 2, "main.kex", 9);
+        });
+
+        it("leads modules, fields, captures, constructors and clauses", [=]() {
+            const Files files;
+            files.write("src/pk/shapes.kex", shapes);
+            const std::string text = "module Pk.Main\n\nusing Pk.Shapes\n\n"
+                                     "record Cell do\n  value : Integer\nend\n\n"
+                                     "make Cell do\n  let size = @value\nend\n\n"
+                                     "side : Shape -> Integer\n"
+                                     "let side(Dot) = 0\n"
+                                     "let side(Box(n)) = n\n\n"
+                                     "let sides(all: [Shape]) -> [Integer] = all.map(~side)\n";
+            files.write("src/pk/main.kex", text);
+            leads(files, text, "using Pk.Shapes", 9, "shapes.kex", 1);
+            leads(files, text, "@value", 1, "main.kex", 6);
+            leads(files, text, "~side", 1, "main.kex", 13);
+            leads(files, text, "Box(n)", 0, "shapes.kex", 3);
+            leads(files, text, "side(Box", 0, "main.kex", 13);
+        });
+
+        it("completes a `using` line", [=]() {
+            const Files files;
+            files.write("src/pk/shapes.kex", shapes);
+            const auto offered = [&](const std::string& line) {
+                const auto text = "module Pk.Main\n\n" + line + "\n\nlet one = 1\n";
+                files.write("src/pk/main.kex", text);
+                return askAt(
+                    files.uri("src/pk/main.kex"), text, "completion", 2,
+                    static_cast<int>(line.size()), "{}", "",
+                    "\"file://" + files.root.string() + "\"");
+            };
+            const auto has = [](const std::string& answer, const std::string& label) {
+                return answer.find("\"label\":\"" + label + "\"") != std::string::npos;
+            };
+            const auto all = offered("using ");
+            assertTrue(has(all, "Pk.Shapes") && has(all, "JSON"), "modules: " + all);
+            const auto within = offered("using Pk.");
+            assertTrue(has(within, "Shapes") && !has(within, "JSON"), "in Pk: " + within);
+            const auto names = offered("using Pk.Shapes, only: [Shape, b");
+            assertTrue(has(names, "box") && !has(names, "Shape"), "names: " + names);
+            const auto options = offered("using Pk.Shapes, ");
+            assertTrue(has(options, "only") && has(options, "as"), "options: " + options);
+        });
+
+        it("reads a file again when what it was expanded with has changed", [=]() {
+            const Files files;
+            files.write(
+                "src/pk/limits.kex", "module Pk.Limits\n\ncompiled do\n  let LIMIT = 10\nend\n");
+            const std::string text = "module Pk.Main\n\nusing Pk.Limits\n\n"
+                                     "compiled do\n  let DOUBLE = LIMIT * 2\nend\n\n"
+                                     "let shown -> Integer = DOUBLE\n";
+            files.write("src/pk/main.kex", text);
+            const auto uri = files.uri("src/pk/main.kex");
+            const auto open = frame(
+                R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":")" +
+                uri + R"(","languageId":"kex","version":1,"text":")" + jsonText(text) + R"("}}})");
+            const auto close = frame(
+                R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":")" +
+                uri + R"("}}})");
+            const auto start =
+                frame(
+                    R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})") +
+                frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+            const auto stop = frame(R"({"jsonrpc":"2.0","id":3,"method":"shutdown"})") +
+                              frame(R"({"jsonrpc":"2.0","method":"exit"})");
+            const auto run = [&](const std::string& messages) {
+                std::istringstream input(start + messages + stop);
+                std::ostringstream output;
+                kex::lsp::run(input, output, testRuntimeBeamDir());
+                return output.str();
+            };
+            const auto before = run(open + close + open);
+            assertTrue(
+                before.find("KEXE") == std::string::npos, "errors in a correct file: " + before);
+            files.write("src/pk/limits.kex", "module Pk.Limits\n\nlet other -> Integer = 3\n");
+            const auto after = run(open);
+            assertTrue(after.find("KEXE") != std::string::npos, "LIMIT is gone: " + after);
+        });
+    });
+
     return runAll();
 }

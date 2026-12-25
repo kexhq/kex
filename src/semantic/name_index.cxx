@@ -37,6 +37,19 @@ auto usedName(const ast::Expr& expr) -> const std::string* {
     return nullptr;
 }
 
+// Where that name is written: past the `~` of a capture.
+auto nameLocationOf(const ast::Expr& expr) -> SourceLocation {
+    auto location = expr.location;
+    if (const auto* capture = std::get_if<ast::CurryExpr>(&expr.kind)) {
+        if (capture->nameLocation) {
+            return *capture->nameLocation;
+        }
+        location.column +=
+            1 + static_cast<int>(capture->module.empty() ? 0 : capture->module.size() + 1);
+    }
+    return location;
+}
+
 // `Units.SI` of `Units.SI.kilo`.
 auto owningModule(const std::string& qualified) -> std::string {
     const auto dot = qualified.rfind('.');
@@ -131,7 +144,16 @@ auto indexNames(
             }
         }
         if (symbol) {
-            references.emplace_back(expr->location, symbol);
+            references.emplace_back(nameLocationOf(*expr), symbol);
+        }
+    }
+    // A constant that is a receiver (`SIDES.map`), which reads like a module
+    // until the checker decides it.
+    for (const auto& [expr, constant] : checker.referencedConstants()) {
+        const auto* name = usedName(*expr);
+        if (auto* symbol =
+                name ? modules.referenced(owningModule(constant), *name, path) : nullptr) {
+            references.emplace_back(nameLocationOf(*expr), symbol);
         }
     }
     // The types each make function is for, by where its name is written.
@@ -165,6 +187,15 @@ auto indexNames(
     // A method call is a reference to the function the checker decided it
     // runs: the receiver type's own `make` function, or its home module's.
     for (const auto& [expr, decided] : checker.decidedCalls()) {
+        // `~entry` where a function is expected.
+        if (const auto* capture = std::get_if<ast::CurryExpr>(&expr->kind);
+            capture && decided.kind == CallKind::FunctionReference) {
+            if (auto* symbol =
+                    modules.referenced(owningModule(decided.owner), capture->name, path)) {
+                references.emplace_back(nameLocationOf(*expr), symbol);
+            }
+            continue;
+        }
         const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
         if (!call || call->methodLocation.line == 0) {
             continue;
@@ -259,19 +290,33 @@ auto indexNames(
     }
     // A record named in a pattern (`Point { x }`), and a constructor
     // (`Tint(3)`, `Shades.Light`), which leads to the type declaring it.
-    const auto visitExpr = [&](const auto& self, const ast::Expr& expr) -> void {
-        ast::forEachOwnedPattern(expr, [&](const ast::Pattern& owned) {
-            ast::forEachSubPattern(owned, [&](const ast::Pattern& pattern) {
-                if (const auto* record = std::get_if<ast::RecordPattern>(&pattern.kind)) {
-                    if (const auto found = checker.recordPatterns().find(record);
-                        found != checker.recordPatterns().end()) {
-                        if (auto* symbol = recordNamed(found->second)) {
-                            references.emplace_back(pattern.location, symbol);
-                        }
+    const auto visitPattern = [&](const ast::Pattern& whole) {
+        ast::forEachSubPattern(whole, [&](const ast::Pattern& pattern) {
+            if (const auto* record = std::get_if<ast::RecordPattern>(&pattern.kind)) {
+                if (const auto found = checker.recordPatterns().find(record);
+                    found != checker.recordPatterns().end()) {
+                    if (auto* symbol = recordNamed(found->second)) {
+                        references.emplace_back(pattern.location, symbol);
                     }
                 }
-            });
+            } else if (const auto* made = std::get_if<ast::ConstructorPattern>(&pattern.kind)) {
+                const auto found = checker.patternConstructors().find(&pattern);
+                auto* symbol = found == checker.patternConstructors().end()
+                                   ? nullptr
+                                   : recordNamed(found->second);
+                if (symbol && symbol->kind == SymbolKind::Type) {
+                    auto location = pattern.location;
+                    if (!made->module.empty()) {
+                        location.column += static_cast<int>(made->module.size()) + 1;
+                    }
+                    constructorReferences.emplace_back(
+                        location, symbol, static_cast<uint32_t>(made->name.size()));
+                }
+            }
         });
+    };
+    const auto visitExpr = [&](const auto& self, const ast::Expr& expr) -> void {
+        ast::forEachOwnedPattern(expr, visitPattern);
         if (const auto decided = checker.decidedCalls().find(&expr);
             decided != checker.decidedCalls().end() &&
             decided->second.kind == CallKind::Constructor &&
@@ -293,6 +338,15 @@ auto indexNames(
         });
     };
     ast::forEachBodyExpr(program, [&](const ast::Expr& body) { visitExpr(visitExpr, body); });
+    ast::forEachFunction(program, [&](const ast::FunctionDef& function) {
+        for (const auto& clause : function.clauses) {
+            for (const auto& param : clause.params) {
+                if (param.pattern && *param.pattern) {
+                    visitPattern(**param.pattern);
+                }
+            }
+        }
+    });
     for (const auto& [expr, type] : checker.typeMap()) {
         const auto* construction = std::get_if<ast::RecordConstruction>(&expr->kind);
         const auto* named = construction && type ? std::get_if<NamedType>(&type->kind) : nullptr;

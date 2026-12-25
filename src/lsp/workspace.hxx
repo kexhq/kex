@@ -71,12 +71,22 @@ public:
     // path and the checker that checked its AST with its names recorded.
     auto resolveTogether(const std::vector<std::pair<std::string, const TypeChecker*>>& checked)
         -> void;
+    // Reads the code of `compiled do` blocks in place of what it makes
+    // (hir::readAsWritten), for the files indexed from here on.
+    auto setReadsAsWritten(bool readsAsWritten) -> void {
+        m_readsAsWritten = readsAsWritten;
+    }
     auto setModuleRoots(std::vector<std::string> roots) -> void;
     auto ensureModule(const std::string& moduleName, const std::string& currentModule = "")
         -> std::optional<std::string>;
 
     auto diagnosticsFor(const std::string& file) const -> const std::vector<Diagnostic>&;
     auto symbolsFor(const std::string& file) const -> const std::vector<SymbolInfo>&;
+    // The declaration of the module of this qualified name, or null.
+    auto moduleSymbol(const std::string& moduleName) const -> const SymbolInfo*;
+    // The indexed modules, by qualified name, and what one of them exports.
+    auto moduleNames() const -> std::vector<std::string>;
+    auto exportsOf(const std::string& moduleName) const -> std::vector<const SymbolInfo*>;
     auto hasModule(const std::string& moduleName) const -> bool;
     auto symbolInModule(const std::string& moduleName, const std::string& name) -> SymbolInfo*;
     auto receiverSymbol(const std::string& receiver, const std::string& name) const
@@ -110,6 +120,7 @@ private:
     std::vector<std::string> m_moduleRoots{"lib", "src"};
     std::unordered_set<std::string> m_loadingModules;
     const ImportedInterfaces* m_imports = nullptr;
+    bool m_readsAsWritten = false;
 
     static const std::vector<Diagnostic> s_emptyDiagnostics;
     static const std::vector<SymbolInfo> s_emptySymbols;
