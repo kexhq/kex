@@ -501,6 +501,11 @@ public:
         -> const std::unordered_map<const ast::RecordPattern*, std::string>& {
         return m_recordPatterns;
     }
+    // The type whose constructor each constructor pattern matches, by identity.
+    auto patternConstructors() const
+        -> const std::unordered_map<const ast::Pattern*, std::string>& {
+        return m_patternConstructors;
+    }
     // The record each construction builds: the one it is typed as, or the
     // record behind the distinct type it is typed as (`PublicKey { … }`).
     auto constructedRecords() const -> const std::unordered_map<const ast::Expr*, std::string>& {
@@ -745,6 +750,9 @@ private:
         const std::vector<std::string>& unreached,
         const SourceLocation& at) -> bool;
     auto reportPendingUnknownTypes() -> void;
+    // How many values `adt`'s own constructor `name` takes.
+    auto constructorArityOf(const std::string& adt, const std::string& name) const
+        -> std::optional<std::size_t>;
     auto spellingHasSeveralArities(const std::string& name) const -> bool;
     struct ModuleConstructor;
     auto enclosingModuleConstructor(const std::string& name) const -> const ModuleConstructor*;
@@ -1582,6 +1590,7 @@ private:
         std::vector<std::string>* ambiguous = nullptr) const -> std::string;
     std::unordered_map<const ast::FunctionDef*, std::vector<ImportSelection>> m_functionImports;
     std::unordered_map<const ast::MakeDef*, std::vector<ImportSelection>> m_makeImports;
+    std::unordered_map<const ast::TraitDef*, std::vector<ImportSelection>> m_traitImports;
     std::unordered_map<const ast::MainBlock*, std::vector<ImportSelection>> m_mainImports;
     std::unordered_map<const ast::RecordDef*, std::vector<ImportSelection>> m_recordImports;
     std::unordered_map<const ast::TypeDef*, std::vector<ImportSelection>> m_typeImports;
@@ -1758,6 +1767,8 @@ private:
     // Integer literals a Float takes (noteFloatLiteral).
     std::unordered_set<const ast::Expr*> m_floatLiterals;
     std::unordered_map<const ast::RecordPattern*, std::string> m_recordPatterns;
+    // The type whose constructor each constructor pattern matches.
+    std::unordered_map<const ast::Pattern*, std::string> m_patternConstructors;
     std::unordered_map<const ast::Expr*, std::string> m_constructedRecords;
     std::unordered_map<const ast::TypeExpr*, std::string> m_annotatedRecords;
     // Every declared type (record or not) a written type name means.

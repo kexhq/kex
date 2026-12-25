@@ -8871,7 +8871,15 @@ auto TypeChecker::checkCallCore(
         // Only where the resolver let the name through — because some other
         // function of that name exists (`put` on Process.Shared); a name
         // nothing in scope declares it has reported already.
-        if (!userSignatures && !hiddenModules.empty()) {
+        const auto hiddenAccepts = [&] {
+            const auto declared = m_userSignatures.find(name);
+            return declared != m_userSignatures.end() &&
+                   std::ranges::any_of(declared->second, [&](const Signature& signature) {
+                       return hiddenModules.contains(signature.declaringModule) &&
+                              accepts(signature);
+                   });
+        };
+        if (!userSignatures && !hiddenModules.empty() && hiddenAccepts()) {
             const auto others = importedCandidateSignatures(name);
             // On a receiver (`1.zed`) the resolver does not stand in: with
             // nothing else of the name, no method or field, it is the hidden
@@ -11249,7 +11257,10 @@ auto TypeChecker::checkCallCore(
                             return module.empty() ? inMake && inMake->name == owner->name
                                                   : withinModule(module);
                         };
+                        // The one this call runs may be another module's, which
+                        // hides nothing: `push` of two `make`s for one type.
                         if (hidden != m_privateMakeMethods.end() &&
+                            hidden->second.contains(matched.makeModule) &&
                             std::none_of(
                                 hidden->second.begin(), hidden->second.end(), permittedIn)) {
                             const auto& module = *hidden->second.rbegin();
