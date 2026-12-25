@@ -796,6 +796,11 @@ drop_until_m([]) -> [];
 drop_until_m([$m | Rest]) -> Rest;
 drop_until_m([_ | Rest]) -> drop_until_m(Rest).
 
+%% inspect_string/1 and the helpers below answer a deep char list, flattened
+%% once by whoever takes the text: flattening at every level copied a value's
+%% text once per level it is nested in, so turning a 40,000 deep list into
+%% text took 18 s (kexhq/kex#1390).
+%%
 %% A Char renders as 'c' wherever it appears — on its own, inside a list, or
 %% nested in a Just. Without this clause it reached the generic tuple
 %% formatter and a [Char] printed as [(:Char, 104), (:Char, 105)].
@@ -823,12 +828,12 @@ inspect_string(true) -> ?YELL ++ "true" ++ ?RESET;
 inspect_string(false) -> ?YELL ++ "false" ++ ?RESET;
 inspect_string('None') -> ?GRAY ++ "None" ++ ?RESET;
 inspect_string(X) when is_list(X) ->
-    "[" ++ lists:flatten(lists:join(", ", [inspect_string(E) || E <- X])) ++ "]";
+    "[" ++ lists:join(", ", [inspect_string(E) || E <- X]) ++ "]";
 inspect_string(X) when map_size(X) =:= 0 -> "{}";
 inspect_string(X) when is_map(X) ->
     Pairs = [map_key_string(K) ++ ": " ++ inspect_string(V)
              || {K, V} <- lists:sort(maps:to_list(X))],
-    "{ " ++ lists:flatten(lists:join(", ", Pairs)) ++ " }";
+    "{ " ++ lists:join(", ", Pairs) ++ " }";
 inspect_string(X) when is_atom(X) ->
     case variant_metadata(X, 0) of
         {0, _Owner} -> atom_to_list(X);
@@ -869,7 +874,7 @@ inspect_string(X) when is_tuple(X), tuple_size(X) >= 1,
                         element(1, X) =:= 'Error' orelse element(1, X) =:= 'Some') ->
     [Tag | Args] = tuple_to_list(X),
     atom_to_list(Tag) ++ "(" ++
-        lists:flatten(lists:join(", ", [inspect_string(A) || A <- Args])) ++ ")";
+        lists:join(", ", [inspect_string(A) || A <- Args]) ++ ")";
 %% A record renders as `Tag { field: value, … }`, the same shape to_string/1
 %% already produced — inspect_string/1 consulted only the VARIANT table, so
 %% every record (prelude ones included, e.g. ParseError) fell through to the
@@ -886,7 +891,7 @@ inspect_string(X) when is_tuple(X), tuple_size(X) >= 2,
                               lists:seq(2, tuple_size(X))),
             Body = [F ++ ": " ++ inspect_string(element(I, X)) || {F, I} <- Pairs],
             ?CYAN ++ atom_to_list(Tag) ++ ?RESET ++
-                " { " ++ lists:flatten(lists:join(", ", Body)) ++ " }";
+                " { " ++ lists:join(", ", Body) ++ " }";
         _ -> inspect_tuple_string(X)
     end;
 inspect_string(X) when is_tuple(X) -> inspect_tuple_string(X);
@@ -909,8 +914,8 @@ inspect_tuple_string(X) ->
     case variant_metadata(Tag, Arity) of
         {Arity, _Owner} -> inspect_variant_string(X);
         _ ->
-            "(" ++ lists:flatten(lists:join(", ",
-                [inspect_string(E) || E <- tuple_to_list(X)])) ++ ")"
+            "(" ++ lists:join(", ",
+                [inspect_string(E) || E <- tuple_to_list(X)]) ++ ")"
     end.
 
 nullary_type_name(X) ->
@@ -950,8 +955,8 @@ variant_metadata(_, _) -> undefined.
 
 inspect_variant_string(X) ->
     [Tag | Args] = tuple_to_list(X),
-    atom_to_list(Tag) ++ "(" ++ lists:flatten(lists:join(", ",
-        [inspect_string(A) || A <- Args])) ++ ")".
+    atom_to_list(Tag) ++ "(" ++ lists:join(", ",
+        [inspect_string(A) || A <- Args]) ++ ")".
 
 %% A list's element type as the checker writes a list literal's: the distinct
 %% element types in the order they first appear, joined into a union
