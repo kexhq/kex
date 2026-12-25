@@ -679,9 +679,9 @@ main do
   IO.printLine("x".as(ThingId).empty?)
   IO.printLine(either(Conditions.One(1), Conditions.One(2)))
   IO.printLine(both(Conditions.One(1), Conditions.One(2)))
-  # A block ending in a `.try` on an Optional is an `Outcome`'s `Reply?`,
+  # A block whose `.try` is on an Optional is an `Outcome`'s `Reply?`,
   # through the bare `get` the prelude's own overloads share a name with.
-  IO.printLine(get("/maybe", do |_| "${[1].first.try}" end))
+  IO.printLine(get("/maybe", do |_| Just("${[1].first.try}") end))
   IO.printLine(Wire.Tcp.open().readLine.or("no line"))
 end
 )KEX";

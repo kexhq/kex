@@ -236,7 +236,7 @@ describe("Tey program receipts integration") do
                        "spec", repo]).try
     write("two")
     System.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am two", "spec", repo]).try
-    "file://${repo}"
+    Ok("file://${repo}")
   end
 
   it("installs from a Git URL at HEAD, or at a tag") do
@@ -299,7 +299,7 @@ describe("Tey program receipts integration") do
     end
     let git = "git -c user.name=spec -c user.email=spec@example.com"
     System.run("sh", ["-c", "cd \"$1\" && ${git} commit -q -am \"$2\"", "spec", repo, text]).try
-    ()
+    Ok(())
   end
 
   let output(program: String) -> String do

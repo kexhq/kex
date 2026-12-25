@@ -6,14 +6,14 @@ spec/check_every_child.kex:97:31: [KEXET-0463]: Error, cannot add String and Int
    |
 97 | let deflt(a: Integer = ("a" + 1).length) -> Integer = a
    |                        ^^^^^^^^^
-spec/check_every_child.kex:101:18: [KEXET-0463]: Error, cannot add String and Integer
+spec/check_every_child.kex:101:23: [KEXET-0463]: Error, cannot add String and Integer
     |
-101 |   value + ("a" + 1).length
-    |           ^^^^^^^^^
-spec/check_every_child.kex:103:15: [KEXET-0463]: Error, cannot add String and Integer
+101 |   Just(value + ("a" + 1).length)
+    |                ^^^^^^^^^
+spec/check_every_child.kex:103:20: [KEXET-0463]: Error, cannot add String and Integer
     |
-103 |   _ => ("a" + 1).length
-    |        ^^^^^^^^^
+103 |   _ => Just(("a" + 1).length)
+    |             ^^^^^^^^^
 spec/check_every_child.kex:18:16: [KEXET-0463]: Error, cannot add String and Integer
    |
 18 |   takes(("a" + 1).length)

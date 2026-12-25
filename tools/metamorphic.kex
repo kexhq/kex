@@ -583,17 +583,18 @@ end
 # or neither (kexhq/kex#774).
 let returnAsLastExpression(seed: Integer) -> Relation do
   let shapes = [
-    ("Integer?", "let n = Integer.parse(text).to(Optional).try"),
-    ("Integer?", "let n = 7"),
-    ("Integer", "let n = text.count"),
-    ("[Integer]", "let n = [text.count]")
+    ("Integer?", "let n = Integer.parse(text).to(Optional).try", "Just(n)"),
+    ("Integer?", "let n = 7", "Just(n)"),
+    ("Integer", "let n = text.count", "n"),
+    ("[Integer]", "let n = [text.count]", "n")
   ]
-  let (declared, binding) = shapes.at(seed / relationCount % shapes.count).or(("Integer", "let n = 1"))
+  let (declared, binding, value) = shapes.at(seed / relationCount % shapes.count)
+    .or(("Integer", "let n = 1", "n"))
   let body = ["IO.printLine(pick(\"42\"))"]
   Relation {
     name: "return as the last expression of a function answering ${declared}",
-    original: program(body, declarations: pickEnding(declared, binding, "n")),
-    changed: program(body, declarations: pickEnding(declared, binding, "return n"))
+    original: program(body, declarations: pickEnding(declared, binding, value)),
+    changed: program(body, declarations: pickEnding(declared, binding, "return ${value}"))
   }
 end
 

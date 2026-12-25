@@ -17,6 +17,7 @@ foul tcpRoundTrip -> Result<String, NetError> do
     let peer = listener.accept.try
     peer.printLine("over ${peer.peerAddress.try.host}")
     peer.close
+    Ok(())
   end
   let client = TCP.connect("[::1]:${port}").try
   let line = client.readLine.try.or("")

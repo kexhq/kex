@@ -12,8 +12,9 @@ foul tcpLines -> Result<Void, NetError> do
   let port = listener.localAddress.try.port.string
   let server = Task.start do
     let peer = listener.accept.try
-    peer.put("a\r\nb".to(Binary).try)
+    peer.print("a\r\nb")
     peer.close
+    Ok(())
   end
   let client = TCP.connect("127.0.0.1:${port}").try
   server.await
@@ -31,8 +32,9 @@ foul tcpReceiveLine -> Result<Void, NetError> do
   let port = listener.localAddress.try.port.string
   let server = Task.start do
     let peer = listener.accept.try
-    peer.put("tail".to(Binary).try)
+    peer.print("tail")
     peer.close
+    Ok(())
   end
   let client = TCP.connect("127.0.0.1:${port}").try
   server.await
@@ -56,6 +58,7 @@ foul tcpLineLimit -> Result<Void, NetError> do
         peer.close
       end
     end
+    Just(())
   end
   let tight = TCP.connect("127.0.0.1:${port}").try
   IO.inspect(tight.readLine(4).mapError(&.kind))
@@ -74,8 +77,9 @@ foul unixLines -> Result<Void, NetError> do
   let listener = Unix.bind(path).try
   let server = Task.start do
     let peer = listener.accept.try
-    peer.put("one\ntwo".to(Binary).try)
+    peer.print("one\ntwo")
     peer.close
+    Ok(())
   end
   let client = Unix.connect(path).try
   server.await

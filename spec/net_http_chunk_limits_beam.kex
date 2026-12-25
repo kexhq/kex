@@ -11,10 +11,11 @@ foul chunked(body: String) -> Result<Response<Binary>, NetError> do
   let port = listener.localAddress.try.port.value
   let server = Task.start do
     let peer = listener.accept.try
-    peer.receiveUntil("\r\n\r\n".to(Binary).try, 8192).try
+    peer.receiveUntil(Binary.fromBytes([13, 10, 13, 10]), 8192).try
     let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
-    peer.sendAll("${head}${body}".to(Binary).try).try
+    peer.write("${head}${body}").try
     peer.close
+    Ok(())
   end
   let client = Client.open(ClientOptions {
     request: RequestOptions {

@@ -1,0 +1,5 @@
+a test body
+  ✓ ends in a plain value
+  ✓ takes an Optional's and a Result's failure alike
+
+2 passed, 0 failed

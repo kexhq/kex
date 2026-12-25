@@ -1,0 +1,54 @@
+# kex: check-only
+# Nothing is wrapped in `Ok` or `Just` for a program. A body whose `.try` can
+# fail answers a Result or an Optional, so its success is written as one; a
+# body ending in the plain value is refused, whether its result is declared,
+# inferred, or a block's.
+let parse(s: String) -> Integer or! String do
+  Integer.parse(s).mapError { |_| "not a number: ${s}" }
+end
+
+# Declared.
+let five -> Integer? = 5
+let following(s: String) -> Integer or! String = parse(s).try + 1
+
+foul show(s: String) -> Void or! String do
+  IO.printLine(parse(s).try)
+end
+
+# Inferred.
+let inferred(s: String) = parse(s).try + 1
+let same(s: String) = parse(s).try
+let initial(names: [String]) = names.first.try.upperCase
+let firstOf(items: [A]) = items.first.try
+let unannotated(items) = items.first.try
+
+# The other kind of failure: a `None` leaves a body that answers a Result.
+let firstOk(items: [Integer]) = Ok(items.first.try)
+
+foul showInferred(s: String) do
+  IO.printLine(parse(s).try)
+end
+
+# Written, it fails with what its `.try`s do.
+let kept(s: String) = Ok(parse(s).try + 1)
+
+main do
+  let otherError: Integer or! Bool = kept("1")
+  # Blocks, also one whose result nobody reads here.
+  let parsed = ["1", "x"].map { |s| parse(s).try + 1 }
+  let task = Task.start do
+    let n = parse("1").try
+    IO.printLine(n)
+  end
+  let mixed = ["1", "x"].map { |s| parse(s).try + [1].first.try }
+
+  # Written, or handled in the body.
+  let written = ["1", "x"].map { |s| Ok(parse(s).try + 1) }
+  let handled = Task.start do
+    IO.printLine(parse("1").try)
+  rescue
+    _ => IO.printLine("failed")
+  end
+  IO.printLine(written)
+  IO.printLine(unannotated([1]))
+end

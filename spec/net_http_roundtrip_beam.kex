@@ -97,8 +97,9 @@ main do
   let interimServer = Task.start do
     let peer = interimListener.accept.try
     drainHeaders(peer)
-    peer.sendAll("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nfinal".to(Binary).try).try
+    peer.write("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nfinal").try
     peer.close
+    Ok(())
   end
   let finalResponse = client.request("GET", "http://127.0.0.1:${interimPort.value}/", Headers.empty, Binary.empty).try
   assert(finalResponse.body.to(String).try == "final", "informational responses must precede the final response")

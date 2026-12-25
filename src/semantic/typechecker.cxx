@@ -114,7 +114,6 @@ auto TypeChecker::check(
     m_formOnlyTypePatterns.clear();
     m_constantPatterns.clear();
     m_patternConstructors.clear();
-    m_successWrappers.clear();
     m_justArguments.clear();
     m_calledTypeValues.clear();
     m_functionSignatures.clear();
@@ -9591,9 +9590,6 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             !std::holds_alternative<TypeVar>(bodyType->kind) &&
             !argMatchesParam(bodyType, effectiveReturnType) &&
             !(!clause.body.empty() && explainedExits.contains(clause.body.back().get())) &&
-            // Only a result the function writes: a requirement's is the trait's.
-            !(effectiveReturnType != requiredResult &&
-              wrapsDeclaredSuccess(clause.body, effectiveReturnType, bodyType)) &&
             // `foul first() -> BookId = 1`: a literal result enters the
             // distinct type it is declared to return.
             ![&] {
@@ -9707,8 +9703,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 : resolve(bodyType);
         if (!effectiveReturnType && !clause.rescue && !clauseTries.empty() &&
             !clause.body.empty()) {
-            resultType =
-                inferredFailingResult(def.name, clause.body, clauseTries, resultType, true);
+            const auto outer = std::exchange(m_rigidVars, clauseRigid);
+            resultType = inferredFailingResult(
+                def.name, clause.body, clauseTries, resultType, BodyKind::Function);
+            m_rigidVars = outer;
         }
         // Trailing parameters with a default are optional at the call site.
         std::size_t required = clause.params.size();
@@ -12938,23 +12936,58 @@ auto TypeChecker::reportOtherFilesTopLevel(
     return true;
 }
 
+// An inferred Result fails with whatever its body's `.try`s and its own
+// `Error(…)`s do: `Ok(parse(s).try)` alone does not say with what.
+auto TypeChecker::withTriedErrors(
+    const TypePtr& body, const std::vector<std::pair<SourceLocation, TypePtr>>& tries) const
+    -> TypePtr {
+    const auto errorOf = [&](const TypePtr& type) -> TypePtr {
+        const auto known = resolve(type);
+        const auto* named = std::get_if<NamedType>(&known->kind);
+        return named && named->name == names::kResultType && named->typeArgs.size() == 2
+                   ? resolve(named->typeArgs[1])
+                   : nullptr;
+    };
+    auto joined = errorOf(body);
+    if (!joined) {
+        return body;
+    }
+    for (const auto& [_, operand] : tries) {
+        const auto error = errorOf(operand);
+        if (!error || argMatchesParam(error, joined)) {
+            if (error && isUndetermined(joined)) {
+                joined = error;
+            }
+            continue;
+        }
+        joined = argMatchesParam(joined, error) ? error : unionOf(joined, error);
+    }
+    const auto known = resolve(body);
+    return Type::named(names::kResultType, {std::get<NamedType>(known->kind).typeArgs[0], joined});
+}
+
 // A function with no declared result whose own `.try` can fail leaves with
 // the failure: `None` for an Optional's, `Error(e)` for a Result's. Its result
-// says so: `T?` or `T or! E`, its successful value wrapped to match (the
-// backends read `successWrapperOf`). A body that already answers a Result or
-// an Optional is left as it is. Not inferred, and refused instead, where the
-// clause `return`s (each exit would need wrapping) or mixes an Optional's
-// `.try` with a Result's (no one result holds both failures).
+// says so, and so must its success: nothing is wrapped for it, and a body
+// ending in a plain value is refused. So is one that mixes an Optional's
+// `.try` with a Result's: no one result holds both failures.
 auto TypeChecker::inferredFailingResult(
     const std::string& who,
     const std::vector<ast::ExprPtr>& bodyExprs,
     const std::vector<std::pair<SourceLocation, TypePtr>>& tries,
     const TypePtr& body,
-    bool isFunction) -> TypePtr {
+    BodyKind kind) -> TypePtr {
+    const bool isFunction = kind == BodyKind::Function;
     // A body whose type is undetermined (a `match` whose arms all `return`)
     // says nothing yet; only one known to hold the failure stands as it is.
     if (!isUndetermined(body) && holdsFailure(body)) {
-        return body;
+        const auto holding = withTriedErrors(body, tries);
+        // It holds its own kind of failure, as a declared one does: a `None`
+        // cannot leave a body that answers a Result.
+        if (kind != BodyKind::Test) {
+            refuseUnheldTries(who, holding, tries);
+        }
+        return holding;
     }
     TypePtr errorType;
     bool optional = false;
@@ -12982,7 +13015,6 @@ auto TypeChecker::inferredFailingResult(
                        return std::holds_alternative<ast::ReturnExpr>(node.kind);
                    });
         });
-    // Only a function refuses: a block keeps its body's result.
     const auto refuse = [&](diag::Code code) {
         // A body whose every branch leaves with `return` is Never: it says no
         // more about the result than an undetermined one does.
@@ -12992,22 +13024,50 @@ auto TypeChecker::inferredFailingResult(
         error(code, first, {{"name", who}, {"type", shown}});
         return body;
     };
-    // No one result holds both failures. A function must say which it
-    // means; a block (an `it`, a `Task.start`, most often unread) keeps
-    // its body's result, as before.
+    // No one result holds both failures. A test's body has no reader but the
+    // test itself, which fails with either.
     if (optional && result) {
-        return isFunction ? refuse(diag::Code::TryMixedFailuresUndeclared) : body;
+        return kind == BodyKind::Test ? body
+                                      : refuse(
+                                            isFunction ? diag::Code::TryMixedFailuresUndeclared
+                                                       : diag::Code::TryMixedFailuresBlock);
     }
     if (returns) {
         return refuse(diag::Code::TryReturnsUndeclared);
     }
-    if (isUndetermined(body)) {
+    // A value of a letter the signature writes (`xs: [A]`) is plain, whatever
+    // the letter becomes.
+    const auto letter = typeVariableId(resolve(body));
+    const bool ofLetter = letter && m_rigidVars.contains(*letter);
+    if (isUndetermined(body) && !ofLetter) {
         return body;
     }
-    m_successWrappers[bodyExprs.back().get()] = optional ? "Just" : "Ok";
-    return optional
-               ? Type::optional(body)
-               : Type::named(names::kResultType, {body, errorType ? errorType : Type::unknown()});
+    const auto holder =
+        optional ? Type::optional(body)
+                 : Type::named(names::kResultType, {body, errorType ? errorType : Type::unknown()});
+    // A body that never ends has no success to write, and a test takes its
+    // block's outcome itself.
+    const auto produced = resolve(body);
+    if (kind == BodyKind::Test || std::holds_alternative<NeverType>(produced->kind)) {
+        return holder;
+    }
+    const auto& last = *bodyExprs.back();
+    const std::string wrapper = optional ? "Just" : "Ok";
+    const auto* primitive = std::get_if<PrimitiveType>(&produced->kind);
+    const bool isVoid = primitive && primitive->kind == PrimitiveType::Void;
+    const auto fix = std::holds_alternative<ast::TryExpr>(last.kind)
+                         ? std::string{"leave out this last `.try`"}
+                     : isVoid ? "end it with `" + wrapper + "(())`"
+                              : "write `" + wrapper + "(...)` around it";
+    diag::Args fields{
+        {"expected", typeToString(holder)}, {"actual", typeToString(produced)}, {"fix", fix}};
+    if (isFunction) {
+        fields.emplace_back("name", who);
+    }
+    error(
+        isFunction ? diag::Code::TrySuccessNotWrapped : diag::Code::TrySuccessNotWrappedBlock,
+        last.location, std::move(fields));
+    return holder;
 }
 
 // A failed `.try` leaves its body with the failure as the result. A declared
@@ -13105,7 +13165,7 @@ auto TypeChecker::refuseUnheldTries(
 // `Error` among the values). So the same rules hold. A declared result must
 // be able to hold the failure, and an undeclared one is inferred to. A
 // block's `return` leaves the function it is written in, not the block, so
-// it needs no wrapping and refuses nothing here.
+// it refuses nothing here.
 auto TypeChecker::blockFailingResult(
     const ast::Lambda& block,
     const std::vector<std::pair<SourceLocation, TypePtr>>& tries,
@@ -13123,7 +13183,8 @@ auto TypeChecker::blockFailingResult(
         refuseUnheldTries({}, type, tries);
         return type;
     }
-    return inferredFailingResult({}, block.body, tries, type, false);
+    return inferredFailingResult(
+        {}, block.body, tries, type, m_testBlock == &block ? BodyKind::Test : BodyKind::Block);
 }
 
 auto TypeChecker::bareFunctionReachable(const std::string& name) const -> bool {
@@ -13586,50 +13647,6 @@ auto TypeChecker::recordFieldType(
         named.push_back(Type::named(param));
     }
     return substituteInterfaceGenerics(recordFieldType(record, field), named);
-}
-
-} // namespace kex::semantic
-
-namespace kex::semantic {
-
-// A function declared to return a Result or an Optional answers its success
-// by the value its body ends in: `-> Integer or! String` ending in
-// `parsed + 1` is `Ok(parsed + 1)`, `-> String?` ending in a String is
-// `Just` of it, as a function whose result is inferred from its `.try`s is.
-// A failure leaves through a `.try`, so a body need not spell the success
-// it did not fail at.
-auto TypeChecker::wrapsDeclaredSuccess(
-    const std::vector<ast::ExprPtr>& exprs, const TypePtr& declared, const TypePtr& body) -> bool {
-    if (!declared || !body || exprs.empty() || !exprs.back()) {
-        return false;
-    }
-    const auto* last = exprs.back().get();
-    // A `return` says what it returns; it is not the value the body ends in.
-    if (std::holds_alternative<ast::ReturnExpr>(last->kind)) {
-        return false;
-    }
-    // What the declared result holds on success, and its constructor: a
-    // Result's `Ok`, an Optional's `Just`.
-    const auto promised = resolve(declared);
-    TypePtr success;
-    std::string wrapper;
-    if (const auto* result = std::get_if<NamedType>(&promised->kind);
-        result && result->name == names::kResultType && result->typeArgs.size() == 2) {
-        success = result->typeArgs[0];
-        wrapper = "Ok";
-    } else if (const auto* optional = std::get_if<OptionalType>(&promised->kind)) {
-        success = optional->inner;
-        wrapper = "Just";
-    } else {
-        return false;
-    }
-    // A body ending in the holder itself answers as it is.
-    const auto produced = resolve(body);
-    if (holdsFailure(produced) || !argMatchesParam(produced, resolve(success))) {
-        return false;
-    }
-    m_successWrappers[last] = wrapper;
-    return true;
 }
 
 } // namespace kex::semantic
@@ -14700,6 +14717,8 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     std::vector<std::pair<const ast::Expr*, TypePtr>> returns;
     auto* const savedTries = std::exchange(m_clauseTries, &tries);
     auto* const savedReturns = std::exchange(m_clauseReturns, &returns);
+    const int savedTriesDepth = std::exchange(m_clauseTriesDepth, m_blockDepth);
+    const int savedTryingDepth = std::exchange(m_tryingBlockDepth, -1);
     // The body is checked where it is written, not where the call is: none
     // of the caller's locals, module or `make` block.
     auto savedScopes = std::exchange(m_scopeStack, {});
@@ -14734,6 +14753,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         }
         pushScope();
         returns.clear();
+        tries.clear();
         std::unordered_map<std::string, TypePtr> genericVars;
         for (std::size_t index = 0; index < clause.params.size(); ++index) {
             const auto& param = clause.params[index];
@@ -14755,6 +14775,10 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         auto bodyType = inferBody(clause.body);
         auto answered =
             resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
+        if (!clause.rescue && !tries.empty() && !clause.body.empty()) {
+            answered =
+                inferredFailingResult(def.name, clause.body, tries, answered, BodyKind::Function);
+        }
         // One clause whose result is not known (a recursive call) leaves the
         // whole result unknown: the others do not speak for it.
         unknownClause = unknownClause || isUndetermined(answered);
@@ -14791,6 +14815,8 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     m_importScopeStack = std::move(savedImportScopes);
     m_scopeStack = std::move(savedScopes);
     m_clauseTries = savedTries;
+    m_clauseTriesDepth = savedTriesDepth;
+    m_tryingBlockDepth = savedTryingDepth;
     m_clauseReturns = savedReturns;
     m_clauseVarMark = savedClauseVarMark;
     m_openParameters = savedOpenParameters;
@@ -15037,7 +15063,6 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_defaultedCalls, nodes);
     forget(m_typeArguments, nodes);
     forget(m_importedTypeBindings, nodes);
-    forget(m_successWrappers, nodes);
     forget(m_justArguments, nodes);
     forget(m_calledTypeValues, nodes);
     forget(m_resolvedCalls, calls);

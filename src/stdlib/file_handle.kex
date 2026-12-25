@@ -339,8 +339,13 @@ make FileHandle<R, CanWrite>, implement: Writable do
   # @param content [Showable] the value to write
   # @return [Result<Void, WriteError>] +Ok+, or why the write failed
   #
-  # @example Stopping at the first failed write
-  #   rows.each { |row| handle.writeLine(row).try }
+  # @example Reporting each failed write
+  #   rows.each do |row|
+  #     match handle.writeLine(row) do
+  #       Ok(_)         => ()
+  #       Error(reason) => IO.printError(reason)
+  #     end
+  #   end
   writeLine :> Showable -> Result<Void, WriteError>
   foul writeLine(content) = Kex.Intrinsic.FileHandle.put(this, "${content.showValue}\n")
 

@@ -79,6 +79,10 @@ end
   a result's `Error(e)` a `T or! E` whose `E` takes `e`. Nothing converts on its
   own: `opt.to(Result) { error }` and `result.mapError { |e| ... }` do it on
   purpose.
+- Nothing is wrapped for you. A function or block with a `.try` that can leave
+  it writes its own success: `Ok(x)`, `Just(x)`, or `Ok(())` after a last line
+  that only does something. Only a test's block (`it`, `describe`, `before`,
+  `after`) may end in a plain value.
 - `result.map { |x| ... }` changes a success and passes a failure on;
   `result.into { |x| ... }` runs another step that can fail. Both exist on
   optionals too. `&.` shortens them: `stock.take("tea", 1).into(&.take("mug", 1))`.

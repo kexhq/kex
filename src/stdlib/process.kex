@@ -351,7 +351,11 @@ end
 #
 #   let listener = TCP.bind(endpoint).try
 #   listener.alive?                        # => true
-#   Supervisor.worker { TCP.bind(endpoint).try.process }
+#
+#   Supervisor.worker do
+#     let Ok(kept) = TCP.bind(endpoint)
+#     kept.process
+#   end
 trait Linkable do
   # The process behind this value.
   #

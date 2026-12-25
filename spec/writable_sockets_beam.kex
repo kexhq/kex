@@ -28,6 +28,7 @@ main do
     assert(peer.receiveExactly(5).try.to(String).or("") == "w1w2\n")
     assert(peer.receiveExactly(3).try.to(String).or("") == "raw")
     peer.close
+    Ok(())
   end
   let client = TCP.connect("127.0.0.1:${port}").try
   client.printLine("l1")
@@ -51,6 +52,7 @@ main do
     assert(peer.receiveExactly(5).try.to(String).or("") == "w1w2\n")
     assert(peer.receiveExactly(3).try.to(String).or("") == "raw")
     peer.close
+    Ok(())
   end
   let unixClient = Unix.connect(sockPath).try
   unixClient.printLine("l1")

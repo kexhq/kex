@@ -35,6 +35,7 @@ main do
     let peer = listener.accept.try
     Task.sleep(100.millisecond)
     peer.close
+    Ok(())
   end
   let client = Unix.connect(address, Unix.ConnectOptions {
     connectTimeout: 2.second,

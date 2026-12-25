@@ -17,9 +17,10 @@ main do
       Error(error) => assert(error.kind == Net.Parse, "invalid UTF-8 must be a Parse error")
       Ok(_) => assert(false, "invalid UTF-8 must not decode")
     end
-    peer.sendAll("back\n".to(Binary).try).try
+    peer.write("back\n").try
     assert(peer.readLine.try == None)
     peer.close
+    Ok(())
   end
   let client = Unix.connect(path).try
   client.sendAll("hello\n".to(Binary).try).try

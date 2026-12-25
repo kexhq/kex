@@ -28,13 +28,13 @@ end
 main do
   # A named function with no rescue returns Error(e). This always worked on
   # both backends and is the rule the rest must match.
-  let named(v) = mk(v).try
+  let named(v) = Ok(mk(v).try)
   IO.printLine("${named("ok")}")
   IO.printLine("${named("no")}")
 
   # A block is a function too, so `map` collects each block's outcome: `Ok`
   # for a success, the Error as it is — not a crash and not a bare error.
-  IO.printLine("${["ok", "no"].map do |v| mk(v).try end}")
+  IO.printLine("${["ok", "no"].map do |v| Ok(mk(v).try) end}")
 
   # `each` discards the block's result, so a failure must be handled in the
   # block (KEXET-0599), and iteration continues.
@@ -48,7 +48,7 @@ main do
   # A block inside `trying` is still a function boundary, so the block's own
   # `.try` never reaches the rescue — it becomes the block's result first.
   let held = trying do
-    ["no"].map do |v| mk(v).try end
+    ["no"].map do |v| Ok(mk(v).try) end
   rescue
     _ => "rescued"
   end
@@ -65,5 +65,5 @@ main do
 
   # Nesting: the inner lambda's failure is the inner lambda's result, so the
   # outer one sees a value and completes normally.
-  IO.printLine("${[["no"]].map do |xs| xs.map do |v| mk(v).try end end}")
+  IO.printLine("${[["no"]].map do |xs| xs.map do |v| Ok(mk(v).try) end end}")
 end

@@ -104,7 +104,7 @@ main do
     let client = WebSocket.connect("ws://${fresh.localAddress}/echo").try
     client.send(TextMessage("live${i}")).try
     let _ = client.receiveMessage(timeout: Just(2.second))
-    client
+    Ok(client)
   end
   let report = fresh.stop(300.millisecond).try
   IO.printLine("forced: ${report.forced}")

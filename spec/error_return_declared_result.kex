@@ -5,7 +5,7 @@
 
 let firstWords(lines: [String], early: Bool) -> [String] do
   if early
-    return lines.map { |line| line.first.try }
+    return lines.map { |line| line.first }
   end
   lines
 end

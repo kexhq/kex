@@ -46,7 +46,7 @@ main do
   let answered = Task.awaitAll(tasks).map { |result| result.or(0) }.sum
   IO.printLine("answered: ${answered}")
 
-  let sockets = (1..3).map { |_| WebSocket.connect("ws://${server.localAddress}/socket").try }
+  let sockets = (1..3).map { |_| WebSocket.connect("ws://${server.localAddress}/socket") }
   IO.printLine("open sockets: ${sockets.count}")
 
   let report = server.stop.try

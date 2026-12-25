@@ -98,7 +98,7 @@ let deflt(a: Integer = ("a" + 1).length) -> Integer = a
 
 let attempt(x: Integer?) -> Integer? = trying do
   let value = x.try
-  value + ("a" + 1).length
+  Just(value + ("a" + 1).length)
 rescue
-  _ => ("a" + 1).length
+  _ => Just(("a" + 1).length)
 end

@@ -13,8 +13,9 @@ main do
   let tcpPort = listener.localAddress.try.port
   let tcpServer = Task.start do
     let peer = listener.accept.try
-    peer.sendAll("abcdef--tail\nrest".to(Binary).try).try
+    peer.write("abcdef--tail\nrest").try
     peer.close
+    Ok(())
   end
   let connection = TCP.connect(
     TCP.Endpoint.loopback(tcpPort),
@@ -40,6 +41,7 @@ main do
     let idlePeer = idleListener.accept.try
     Task.sleep(100.millisecond)
     idlePeer.close
+    Ok(())
   end
   let idleClient = TCP.connect(TCP.Endpoint.loopback(idlePort)).try
   match idleClient.receiveChunk(1, 0.second) do
