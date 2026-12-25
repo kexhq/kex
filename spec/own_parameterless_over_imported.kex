@@ -1,0 +1,18 @@
+# A program's own parameterless function wins over one of the same name that
+# a `using` brings in, as one with parameters does. BEAM called the module's
+# (kexhq/kex#1541).
+module Shop do
+  let special -> String = "Shop's"
+  let price(n: Integer) -> Integer = n
+end
+
+using Shop
+
+let special -> String = "own"
+let price(n: Integer) -> Integer = n * 2
+
+main do
+  IO.printLine(special)
+  IO.printLine(price(2))
+  IO.printLine(Shop.special)
+end
