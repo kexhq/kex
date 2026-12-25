@@ -1,0 +1,27 @@
+# A block reads the `var`s it captures as they were when it was made, on the
+# walker as on BEAM: the walker saw later assignments (kexhq/kex#1376). A
+# block a statement passes straight to a call still carries what it assigns
+# back out.
+main do
+  var offset = 10
+  let shifted = { |n| n + offset }
+  offset = 20
+  IO.printLine(shifted(1))
+
+  var total = 0
+  [1, 2, 3].each do |n|
+    total += n + offset
+  end
+  IO.printLine(total)
+
+  var seen: [Integer] = []
+  [4, 5].each do |n|
+    seen.push!(n)
+  end
+  IO.printLine(seen)
+
+  var label = "before"
+  let shown = { "label: ${label}" }
+  label = "after"
+  IO.printLine([shown(), label])
+end
