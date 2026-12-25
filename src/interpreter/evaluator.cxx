@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <unordered_set>
 #include <iostream>
 #include <optional>
 #include <set>
@@ -42,6 +43,40 @@
 namespace kex::interpreter {
 
 namespace {
+
+// Holds a value in `slot` for one dispatch, and puts the earlier one back when
+// it ends: the type a parameter declared `This` stands for (m_dispatchThisType).
+struct ThisTypeScope {
+    std::string& slot;
+    std::string saved;
+    ~ThisTypeScope() {
+        slot = std::move(saved);
+    }
+};
+
+// The names `body` assigns or rewrites with a `!` call, its nested blocks
+// included: the `var`s a block shares with where it is written.
+auto assignedNames(const std::vector<ast::ExprPtr>& body) -> std::unordered_set<std::string> {
+    std::unordered_set<std::string> names;
+    std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& expr) {
+        if (const auto* assignment = std::get_if<ast::AssignExpr>(&expr.kind)) {
+            names.insert(assignment->name);
+        } else if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+                   call && call->mutating && call->receiver) {
+            if (const auto* receiver = std::get_if<ast::Identifier>(&call->receiver->kind)) {
+                names.insert(receiver->name);
+            }
+        }
+        ast::forEachChild(expr, [&](const ast::ExprPtr& child) { visit(*child); });
+    };
+    for (const auto& expr : body) {
+        if (expr) {
+            visit(*expr);
+        }
+    }
+
+    return names;
+}
 
 // The atom literals `program` writes, into the atom table: on BEAM the atoms
 // of loaded code exist before it runs, so `"ready".to(Atom)` finds `:ready`
@@ -2137,13 +2172,7 @@ auto Evaluator::execFunctionDef(
             const bool dispatchByParamType = typedSignatures.size() > 1;
             // A parameter declared `This` is the receiver's own type: read by
             // runtimeTypeMatches while these clauses are tried, for this call.
-            struct ThisTypeScope {
-                std::string& slot;
-                std::string saved;
-                ~ThisTypeScope() {
-                    slot = std::move(saved);
-                }
-            } thisTypeScope{
+            const ThisTypeScope thisTypeScope{
                 m_dispatchThisType,
                 std::exchange(
                     m_dispatchThisType,
@@ -5029,7 +5058,23 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 throw ReturnException(value, m_env->returnFrame());
             } else if constexpr (std::is_same_v<T, ast::Lambda>) {
                 auto lambda = std::make_shared<Value>();
+                // A block works on a copy of the `var`s it reads, as it does on
+                // BEAM: an assignment after it is made is not what it sees
+                // (kexhq/kex#1376). One it assigns stays shared, so a block a
+                // statement passes straight to a call carries it back out.
                 auto capturedEnv = m_env;
+                if (const auto visible = m_env->visibleMutableBindings(); !visible.empty()) {
+                    const auto assigned = assignedNames(node.body);
+                    for (const auto& [name, value] : visible) {
+                        if (assigned.contains(name)) {
+                            continue;
+                        }
+                        if (capturedEnv == m_env) {
+                            capturedEnv = std::make_shared<Environment>(m_env);
+                        }
+                        capturedEnv->define(name, value);
+                    }
+                }
                 const auto* bodyPtr = &node.body;
                 std::vector<std::string> paramNames;
                 for (const auto& p : node.params) {
@@ -5964,6 +6009,17 @@ auto Evaluator::evalBinaryOp(
         return false;
     };
     if (!opSymbol.empty() && !(numeric(left) && numeric(right)) && !sameTextual(left, right)) {
+        // A parameter declared `This` is the left operand's type, as it is a
+        // receiver's in a call: `let ==(o: This)` took no record, and `==`
+        // compared the fields instead (kexhq/kex#1375). Not for a record
+        // named like a built-in type: `Number`'s operators are the built-in
+        // Number's, as declaredCompare says.
+        const auto leftType = dispatchTypeName(left);
+        const ThisTypeScope thisTypeScope{
+            m_dispatchThisType,
+            std::exchange(
+                m_dispatchThisType,
+                semantic::isPrimitiveTypeName(declaredTypeName(left)) ? std::string{} : leftType)};
         std::vector<ValuePtr> operatorArgs{left, right};
         auto methodName = resolveMethodName(left, opSymbol, &operatorArgs);
         const bool equality = opSymbol == "==" || opSymbol == "!=";

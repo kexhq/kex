@@ -1,0 +1,18 @@
+# An `==` declared on `This` is what `==` and `!=` call, on the walker as
+# on BEAM: the walker took no record for `This` and compared the fields
+# (kexhq/kex#1375).
+record Reading do
+  value : Integer
+end
+
+make Reading do
+  let ==(other: This) -> Bool = @value % 10 == other.value % 10
+end
+
+main do
+  let one = Reading { value: 1 }
+  let eleven = Reading { value: 11 }
+  let two = Reading { value: 2 }
+  IO.printLine([one == eleven, one != eleven])
+  IO.printLine([one == two, one != two])
+end
