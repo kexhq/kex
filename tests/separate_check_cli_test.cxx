@@ -717,6 +717,41 @@ foul timed(server: Server<Counter>) = server.reset(within: 10)
                     "the check missed \"" + expected + "\": " + text);
             }
         });
+        // Accepted by the build and left to fail at run time, though the check
+        // of the whole program reported it (kexhq/kex#1556).
+        it("finds a call to a function another unit does not have", []() {
+            Package package;
+            package.write("lib/store/disk.kex", R"KEX(module Store.Disk
+
+let SECTOR = 512
+
+foul flush -> Integer = SECTOR
+)KEX");
+            const std::string head = R"KEX(module Store.Session
+
+using Store.Disk
+
+)KEX";
+            const std::string main = R"KEX(using Store.Session
+
+main do
+  IO.printLine(Session.close)
+end
+)KEX";
+            package.write("app/main.kex", main);
+            package.write("lib/store/session.kex", head + "foul close -> Integer = Disk.settle\n");
+            auto text = package.check();
+            assertTrue(
+                text.find("`Store.Disk` has no function `settle`") != std::string::npos,
+                "the check missed the call: " + text);
+            package.write(
+                "lib/store/session.kex",
+                head + "foul close -> Integer = Disk.flush + Disk.SECTOR\n");
+            text = package.check();
+            assertTrue(
+                text.find("Error") == std::string::npos,
+                "the check refused functions the module has: " + text);
+        });
     });
     describe("lowering unit by unit", []() {
         it("runs each unit's behaviour", []() {

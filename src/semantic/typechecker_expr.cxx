@@ -2535,6 +2535,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         !m_localModules.contains(written) && !namesImportedModule()) {
                         std::set<std::string> brought;
                         const auto consider = [&](const ImportSelection& import) {
+                            // The module itself by its last segment: `Disk`
+                            // under `using Pkg.Disk`. A function it has was
+                            // found above, so this one is missing, and the
+                            // module's interface says so (kexhq/kex#1556).
+                            if (const auto itself =
+                                    m_importedInterfaces->modules.find(import.module);
+                                !import.alias && kex::mangle::memberOf(import.module) == written &&
+                                itself != m_importedInterfaces->modules.end() &&
+                                itself->second.compiledApart && !node.method.empty() &&
+                                !kex::startsUppercase(node.method)) {
+                                brought.insert(import.module);
+                            }
                             const auto root = written.substr(0, written.find('.'));
                             if (!import.alias &&
                                 ((!import.onlyNames.empty() &&
