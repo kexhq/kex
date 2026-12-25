@@ -76,6 +76,33 @@ describe("Tey.Manifest.read") do
     assert(package.description == "")
   end
 
+  it("refuses git values that git would read as options, and a subdir outside the repository") do
+    # Each of these reaches `git` as an argument, from this manifest or from
+    # the manifest of a dependency of a dependency.
+    let refusal(text: String) -> String = match Tey.Manifest.read(text) do
+      Error(message) => message
+      Ok(_) => ""
+    end
+    let url = refusal(`
+      package "app" do
+        tey("evil", git: "--upload-pack=touch /tmp/x", tag: "~> 0.1")
+      end
+    `)
+    assert(url.contains?("URL that starts with `-`"), url)
+    let ref = refusal(`
+      package "app" do
+        tey("evil", git: "https://example.com/e", branch: "--output=x")
+      end
+    `)
+    assert(ref.contains?("branch: that starts with `-`"), ref)
+    let subdir = refusal(`
+      package "app" do
+        tey("evil", git: "https://example.com/e", tag: "~> 0.1", subdir: "../../x")
+      end
+    `)
+    assert(subdir.contains?("subdir: that leaves its repository"), subdir)
+  end
+
   it("refuses a declaration it does not recognize") do
     # The strictness that makes `description` need declaring here at all: a
     # typo must not be read as a comment and silently dropped.

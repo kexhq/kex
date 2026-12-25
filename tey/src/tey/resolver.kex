@@ -502,7 +502,7 @@ private do
                                               subdir: actualSubdir }
     let path = Tey.Cache.packagePath(candidate)
     let sha = match Tey.Git.execute(["-C", Tey.Cache.repositoryPath(candidate),
-                                     "archive", "--format=tar", commit]) do
+                                     "archive", "--format=tar", "--end-of-options", commit]) do
       Ok(result) => Digest.sha256(result.stdout)
       Error(error) => return Error(error)
     end

@@ -390,6 +390,20 @@ let parse(text: String) -> ManifestPackage or! String do
         "ref"
       end
       let requested = Tey.Manifest.named(named, selector).or("")
+      # These reach git as arguments; one that starts with `-` would be read
+      # as an option, so it is refused here, before anything runs.
+      if dependencyGit.startsWith?("-")
+        failures.push!("git dependency `${dependencyName}` has a URL that starts with `-`")
+        ()
+      end
+      if requested.startsWith?("-")
+        failures.push!("git dependency `${dependencyName}` has a ${selector}: that starts with `-`")
+        ()
+      end
+      if !Tey.Manifest.withinPackage?(dependencySubdir)
+        failures.push!("git dependency `${dependencyName}` has a subdir: that leaves its repository")
+        ()
+      end
       let groups = group == "" then [] else [group]
       let source = if dependencyWorkspace == Just(true)
         WorkspaceSource
@@ -580,6 +594,10 @@ let readLocal(text: String) -> [LocalOverride] or! String do
   return Ok(overrides)
 end
 
+# Whether +path+ names something inside the package it is written in: not
+# absolute, and with no `..` segment. An empty path is the package itself.
+let withinPackage?(path: String) -> Bool = !FS.Path.absolute?(path) && !FS.Path.segments(path).contains?("..")
+
 private do
   let packageDeclaration(program: Program) -> (String, [Expression])? do
     match program.items do
@@ -764,7 +782,7 @@ private do
     return Error("plugin ${kind} must be named") if name == ""
     return Error("plugin ${kind} `${name}` must be one command word") if name.contains?(" ") || name.contains?(":")
     return Error("plugin ${kind} `${name}` requires entrypoint:") if entrypoint == ""
-    if FS.Path.absolute?(entrypoint) || FS.Path.segments(entrypoint).contains?("..")
+    if !Tey.Manifest.withinPackage?(entrypoint)
       return Error("plugin ${kind} `${name}` entrypoint must remain inside its package")
     end
     let body = match block do

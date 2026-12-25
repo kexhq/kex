@@ -50,7 +50,7 @@ describe("Tey.Lockfile round trip") do
       kexRequirement: ">= 0.3.0", kexVersion: "0.3.4",
       lockedDependencies: [
         Dependency { name: "spec-helper", git: "https://example.com/h",
-                     resolved: "main", commit: "abc123", sha256: "deadbeef",
+                     resolved: "main", commit: "22c6db55eb807504d9a6d0eee9af44eb52230833", sha256: "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923",
                      groups: ["dev"] }
       ]
     }
@@ -104,7 +104,7 @@ describe("Tey.Lockfile round trip") do
   it("keeps provider plugin interface fingerprints on package entries") do
     let dependency = Dependency {
       name: "provider", git: "https://example.com/provider",
-      resolved: "v1.0.0", commit: "abc123", sha256: "deadbeef",
+      resolved: "v1.0.0", commit: "22c6db55eb807504d9a6d0eee9af44eb52230833", sha256: "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923",
       pluginFingerprints: { "github": "interface-hash" }
     }
     let state = LockState { kexRequirement: ">= 0.4.0", kexVersion: "0.4.1",
@@ -119,7 +119,7 @@ describe("Tey.Lockfile round trip") do
       kexRequirement: ">= 0.4.0", kexVersion: "0.4.1",
       lockedDependencies: [
         Dependency { name: "fixtures", source: "path", path: "../fixtures",
-                     sha256: "path-hash", dependencies: ["shared"] },
+                     sha256: "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923", dependencies: ["shared"] },
         Dependency { name: "shared", source: "workspace", workspace?: true,
                      version: "0.2.0" }
       ]
@@ -151,7 +151,7 @@ describe("Tey.Lockfile.encode") do
       kexRequirement: ">= 0.3.0", kexVersion: "0.3.4",
       lockedDependencies: [
         Dependency { name: "odd", git: "https://example.com/a\"b\\c",
-                     resolved: "main", commit: "abc123", sha256: "deadbeef" }
+                     resolved: "main", commit: "22c6db55eb807504d9a6d0eee9af44eb52230833", sha256: "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923" }
       ]
     }
     let back = Tey.Lockfile.decode(Tey.Lockfile.encode(awkward)).try
@@ -160,6 +160,40 @@ describe("Tey.Lockfile.encode") do
 end
 
 describe("Tey.Lockfile.decode") do
+  # A lockfile is checked in and anyone can edit it, so a value Tey hands to
+  # git or turns into a cache path is checked before it is used.
+  let lockWith(entry: String) -> LockState or! String do
+    return Tey.Lockfile.decode(`
+      {"version": 1, "workspace": {"members": {}, "manifest_fingerprint": "x"},
+       "toolchain": {"kex": "0.3.4", "kex_requirement": ">= 0.3.0"},
+       "packages": {"greet": ENTRY}}
+    `.replace("ENTRY", entry))
+  end
+
+  let refusal(state: LockState or! String) -> String = match state do
+    Error(message) => message
+    Ok(_) => ""
+  end
+
+  it("refuses a git URL that git would read as an option") do
+    let state = lockWith(`{"source": "git", "git": "--upload-pack=touch /tmp/x", "commit": "22c6db55eb807504d9a6d0eee9af44eb52230833", "sha256": "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923"}`)
+    assert(refusal(state).contains?("starts with `-`"), refusal(state))
+  end
+
+  it("refuses a commit that is not a full commit id") do
+    let state = lockWith(`{"source": "git", "git": "https://example.com/g", "commit": "--output=x", "sha256": "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923"}`)
+    assert(refusal(state).contains?("not a full commit id"), refusal(state))
+    let short = lockWith(`{"source": "git", "git": "https://example.com/g", "commit": "22c6db5", "sha256": "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923"}`)
+    assert(refusal(short).contains?("not a full commit id"), refusal(short))
+  end
+
+  it("refuses a hash or subdir that would leave the cache") do
+    let hash = lockWith(`{"source": "path", "path": "../p", "sha256": "../../../etc"}`)
+    assert(refusal(hash).contains?("not 64 hexadecimal digits"), refusal(hash))
+    let subdir = lockWith(`{"source": "git", "git": "https://example.com/g", "commit": "22c6db55eb807504d9a6d0eee9af44eb52230833", "subdir": "../../elsewhere", "sha256": "1d43746e5b4a31987e2776767860d7965d46783f08f8fcefc97859bda0554923"}`)
+    assert(refusal(subdir).contains?("leaves its checkout"), refusal(subdir))
+  end
+
   it("refuses a lockfile version it does not know") do
     # The guard that makes changing this format possible at all: a Tey that
     # cannot understand a newer lockfile must say so rather than misread it.
@@ -206,7 +240,7 @@ describe("Tey.Lockfile.decode") do
       {"version": 1, "workspace": {"members": {}, "manifest_fingerprint": "x"},
        "toolchain": {"kex": "0.3.4", "kex_requirement": ">= 0.3.0"},
        "packages": {"greet": {"source": "git", "git": "https://example.com/g",
-                    "resolved": "main", "commit": "abc123", "sha256": ""}}}
+                    "resolved": "main", "commit": "22c6db55eb807504d9a6d0eee9af44eb52230833", "sha256": ""}}}
     `)
     match noDigest do
       Error(message) => assert(message.contains?("incomplete"))
