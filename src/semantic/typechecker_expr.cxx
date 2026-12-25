@@ -13537,9 +13537,13 @@ auto TypeChecker::traitWrittenAs(const std::string& scope, const std::string& wr
 namespace kex::semantic {
 
 // The module constant (a parameterless member) a bare `name` means here, by
-// its qualified name: one an enclosing module declares, else one a `using`
-// in scope brings in, from this program or a unit compiled apart. "" when
-// the name is none.
+// its qualified name: one an enclosing module declares, else none when the
+// program declares its own at the top (kexhq/kex#1541), else one a `using`
+// in scope brings in, from this program or a unit compiled apart. Of two
+// imports, one that lists the name in `only:` wins, as it does for every
+// other bare name (resolve_core::mergeImportOrigin, kexhq/kex#1543); two
+// plain ones are an ambiguity reported where they are written. "" when the
+// name is none.
 auto TypeChecker::constantDeclaration(const std::string& name) const -> std::string {
     const auto parameterless = [&](const std::string& key) {
         const auto found = m_userSignatures.find(key);
@@ -13555,10 +13559,20 @@ auto TypeChecker::constantDeclaration(const std::string& name) const -> std::str
         const auto dot = scope.rfind('.');
         scope.resize(dot == std::string::npos ? 0 : dot);
     }
+    // The bare-name table holds every module's functions too: the program's
+    // own are the ones no module declares.
+    if (const auto own = m_userSignatures.find(name);
+        own != m_userSignatures.end() &&
+        std::ranges::any_of(own->second, [](const Signature& signature) {
+            return signature.params.empty() && signature.declaringModule.empty();
+        })) {
+        return {};
+    }
+    std::set<std::string> imported;
     for (const auto& module : m_localModules) {
         if (parameterless(kex::mangle::qualify(module, name)) &&
             moduleMemberImported(module, name, true)) {
-            return module + "." + name;
+            imported.insert(module);
         }
     }
     if (m_importedInterfaces) {
@@ -13568,13 +13582,28 @@ auto TypeChecker::constantDeclaration(const std::string& name) const -> std::str
                     if (!function.isConstructor && function.signature.params.empty() &&
                         !function.sourceModule.empty() &&
                         moduleMemberImported(function.sourceModule, name, true)) {
-                        return function.sourceModule + "." + name;
+                        imported.insert(function.sourceModule);
                     }
                 }
             }
         }
     }
-    return {};
+    if (imported.empty()) {
+        return {};
+    }
+    const auto listed = [&](const std::string& module) {
+        const auto lists = [&](const ImportSelection& import) {
+            return import.module == module &&
+                   std::ranges::find(import.onlyNames, name) != import.onlyNames.end();
+        };
+        return std::ranges::any_of(m_declarationImports, lists) ||
+               std::ranges::any_of(m_importScopeStack, [&](const auto& frame) {
+                   return std::ranges::any_of(frame, lists);
+               });
+    };
+    const auto chosen = std::ranges::find_if(imported, listed);
+
+    return (chosen == imported.end() ? *imported.begin() : *chosen) + "." + name;
 }
 
 } // namespace kex::semantic

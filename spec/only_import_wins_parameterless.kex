@@ -1,0 +1,19 @@
+# A name listed in `using M, only: [...]` wins over the same name a plain
+# `using` brings in, for a parameterless function too. The backends called
+# different ones (kexhq/kex#1543).
+module M do
+  let greeting -> String = "M"
+end
+
+module N do
+  let greeting -> String = "N"
+  let farewell -> String = "N's farewell"
+end
+
+using M, only: [greeting]
+using N
+
+main do
+  IO.printLine(greeting)
+  IO.printLine(farewell)
+end
