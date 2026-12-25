@@ -16,5 +16,5 @@ sum : Enumerable -> (A -> Number) -> Number
 
 sum : {A: B} -> ((A, B) -> Number) -> Number
    |
-17 |     let tally = this.sum()
+17 |     let total = this.sum()
    |                 ^^^^ this has type [Shelf.Book]

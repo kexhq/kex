@@ -13,7 +13,7 @@ let factorial(0) = 1
 let factorial(n: Int) = n * factorial(n - 1)
 
 # Local var
-let sum(list: [Int]) -> Int do
+let addUp(list: [Int]) -> Int do
   var total = 0
   list.each do |n|
     total = total + n
@@ -22,14 +22,14 @@ let sum(list: [Int]) -> Int do
 end
 
 # Tuples
-let divmod(a: Int, b: Int) -> (Int, Int) do
+let quotRem(a: Int, b: Int) -> (Int, Int) do
   return (a / b, a.modulo(b))
 end
 
 main do
   let name = "World"
   let result = greet(name)
-  let (q, r) = divmod(10, 3)
+  let (q, r) = quotRem(10, 3)
   let nums = [1, 2, 3, 4, 5]
   let total = nums.sum
   let doubled = nums.map { |x| x * 2 }

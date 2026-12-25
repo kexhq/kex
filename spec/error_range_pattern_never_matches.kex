@@ -12,7 +12,7 @@ let words(s: String) -> String = match s do
   _ => "string"
 end
 
-let items(xs: [Integer]) -> String = match xs do
+let listed(xs: [Integer]) -> String = match xs do
   1..5 => "range"
   _ => "list"
 end

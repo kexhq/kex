@@ -3,19 +3,18 @@
 let f(x: Integer) -> Integer = x + 1
 let first(x: Integer) -> Integer = x + 2
 
-# The standard library has a `second` on numbers, too.
-let second(x: Integer) -> Integer = x + 3
-let add(second: Integer, n: Integer) -> Integer = second + n
+let third(x: Integer) -> Integer = x + 3
+let add(third: Integer, n: Integer) -> Integer = third + n
 
-let each(items: [Integer], f: Integer -> Integer) -> [Integer] = items.map { |item| f(item) }
+let applyAll(items: [Integer], f: Integer -> Integer) -> [Integer] = items.map { |item| f(item) }
 
 main do
   IO.printLine([1, 2].map(~f))
-  IO.printLine(each([1, 2], ~f))
-  IO.printLine([1, 2].map(~second))
+  IO.printLine(applyAll([1, 2], ~f))
+  IO.printLine([1, 2].map(~third))
   IO.printLine([1, 2].map(~add(5)))
   IO.printLine(Overloads.Apply.apply(1, ~f))
   IO.printLine(Overloads.Apply.apply(1, ~first))
-  IO.printLine(Overloads.Apply.apply(1, ~second))
+  IO.printLine(Overloads.Apply.apply(1, ~third))
   IO.printLine(Overloads.Apply.apply(1, ~add(5)))
 end

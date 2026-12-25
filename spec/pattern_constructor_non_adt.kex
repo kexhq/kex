@@ -23,7 +23,7 @@ let number(n: Integer) -> String do
   end
 end
 
-let items(xs: [Integer]) -> String do
+let listed(xs: [Integer]) -> String do
   match xs do
     None => "none"
     _    => "list"

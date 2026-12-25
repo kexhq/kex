@@ -8238,6 +8238,10 @@ auto TypeChecker::checkTopLevel(const ast::TopLevelItem& item) -> void {
                 checkModule(*node);
             } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                 checkFunctionDef(*node);
+                if (const auto own = m_functionSignatures.find(node.get());
+                    own != m_functionSignatures.end()) {
+                    rejectRedefinedImports(*node, own->second);
+                }
             } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::MakeDef>>) {
                 checkMakeDef(*node);
             } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
@@ -10221,23 +10225,50 @@ auto TypeChecker::rejectUndeclaredMakeTarget(const ast::MakeDef& def) -> void {
     error(diag::Code::UnknownType, def.target->location, {{"name", dotted}});
 }
 
-// A `make` giving a type a function the prelude already gives it — same name,
+// What a receiver is, whatever it holds: `[Integer]` and the prelude's `[X]`
+// are both a List. Empty for one that names no type (a variable, a trait).
+static auto receiverHead(const TypePtr& type) -> std::string {
+    if (!type) {
+        return {};
+    }
+    if (std::holds_alternative<ListType>(type->kind)) {
+        return "List";
+    }
+    if (std::holds_alternative<MapType>(type->kind)) {
+        return "Map";
+    }
+    if (!std::holds_alternative<NamedType>(type->kind) && !isConcreteValue(type)) {
+        return {};
+    }
+    return typeToString(headShapeOf(type));
+}
+
+// A program giving a type a function the prelude already gives it — same name,
 // arguments the two cannot tell apart — defines it twice, which the prelude
 // itself may not do (receiver_conflicts). The backends disagreed on which
 // one runs: the walker ran the prelude's `abs` and BEAM the program's own
 // (kexhq/kex#637). An overload on another argument type (`<(other:
 // Integer)` beside the prelude's `<` on two Measures) is a different function.
-auto TypeChecker::rejectRedefinedImports(const ast::MakeDef& def) -> void {
-    if (!m_currentMakeType || !m_importedInterfaces) {
-        return;
-    }
-    const auto head = typeToString(headShapeOf(resolve(m_currentMakeType)));
-    // Whether some value could be passed to both.
+//
+// `own` is the function as the checker registered it, receiver first, when it
+// has; `arity` counts the receiver.
+auto TypeChecker::rejectRedefinedImport(
+    const ast::FunctionDef& function,
+    const TypePtr& receiver,
+    const Signature* own,
+    std::size_t arity,
+    bool checkOrphan) -> bool {
+    const auto head = receiverHead(resolve(receiver));
+    // Whether some value could be passed to both: `left` is this program's. A
+    // generic parameter takes any value that fits it: `[Book]` is no
+    // `X -> Number`, so a `sum` taking one is not the prelude's.
     const auto overlaps = [&](const TypePtr& left, const TypePtr& right) {
         const auto a = resolve(left);
         const auto b = resolve(right);
-        return !isConcreteValue(a) || !isConcreteValue(b) || argMatchesParam(a, b) ||
-               argMatchesParam(b, a);
+        if (!isConcreteValue(a)) {
+            return true;
+        }
+        return argMatchesParam(a, b) || (isConcreteValue(b) && argMatchesParam(b, a));
     };
     // Whether any of `types`, type arguments included, is one this program
     // declares: a record, a sum type or a distinct type of its own.
@@ -10265,6 +10296,81 @@ auto TypeChecker::rejectRedefinedImports(const ast::MakeDef& def) -> void {
         }
         return found;
     };
+    for (const auto* imported : importedCandidates(function.name)) {
+        const auto& signature = imported->signature;
+        if (signature.params.empty()) {
+            continue;
+        }
+        const auto least = signature.requiredParams.value_or(signature.params.size());
+        if (arity < least || arity > signature.params.size()) {
+            continue;
+        }
+        if (receiverHead(resolve(signature.params.front())) != head) {
+            continue;
+        }
+        // The receiver with its arguments, as every other parameter: a `/`
+        // on `Measure<Currency>` beside the prelude's on a Duration
+        // (`Measure<Quantity.Time>`) is a second overload, not the same
+        // function twice. Comparing only the head `Measure` stopped a
+        // program from declaring its own dimension's products
+        // (docs/typechecker-hm-plan.md §8.1, fix 1).
+        bool indistinct = overlaps(receiver, signature.params.front());
+        for (std::size_t i = 1; own && indistinct && i < arity; ++i) {
+            indistinct = overlaps(own->params[i], signature.params[i]);
+        }
+        if (!indistinct) {
+            // Coherence (§8.1, fix 2): an overload of another module's
+            // name belongs to a module that declares one of its operand
+            // types, so two libraries cannot give one product two
+            // answers. The orphan rule, for overloads.
+            if (checkOrphan && own && !mentionsProgramType(own->params)) {
+                error(
+                    diag::Code::OrphanOverload, function.location,
+                    {{"name", function.name}, {"receiver", typeToString(resolve(receiver))}});
+                return true;
+            }
+            continue;
+        }
+        if (imported->backendModule != names::kPreludeModule) {
+            continue;
+        }
+        error(
+            diag::Code::RedefinesPreludeMethod, function.location,
+            {{"name", function.name}, {"receiver", head}});
+        return true;
+    }
+    return false;
+}
+
+// The same for a function declared outside `make`: `let f(a: Integer, b)` and
+// `let f(b)` in `make Integer` are one function, and `f(a, b)` and `a.f(b)` one
+// call. Unrefused, `f(a, b)` ran the program's and `a.f(b)` the prelude's.
+auto TypeChecker::rejectRedefinedImports(
+    const ast::FunctionDef& def, const std::vector<Signature>& signatures) -> void {
+    if (!m_importedInterfaces || kex::isStandardLibrarySource(def.location.file)) {
+        return;
+    }
+    // A program's own `assert` is its own (spec/own_assert_shadows_builtin).
+    if (names::testBuiltinNamed(def.name)) {
+        return;
+    }
+    for (const auto& signature : signatures) {
+        // A bare variable or trait says nothing about which type it is on.
+        if (signature.params.empty() || receiverHead(resolve(signature.params.front())).empty()) {
+            continue;
+        }
+        if (rejectRedefinedImport(
+                def, signature.params.front(), &signature, signature.params.size(), false)) {
+            return;
+        }
+    }
+}
+
+auto TypeChecker::rejectRedefinedImports(const ast::MakeDef& def) -> void {
+    if (!m_currentMakeType || !m_importedInterfaces) {
+        return;
+    }
+    const auto head = typeToString(headShapeOf(resolve(m_currentMakeType)));
     const auto check = [&](const ast::FunctionDef& function) {
         if (function.clauses.empty()) {
             return;
@@ -10291,50 +10397,7 @@ auto TypeChecker::rejectRedefinedImports(const ast::MakeDef& def) -> void {
                 }
             }
         }
-        for (const auto* imported : importedCandidates(function.name)) {
-            const auto& signature = imported->signature;
-            if (signature.params.empty()) {
-                continue;
-            }
-            const auto least = signature.requiredParams.value_or(signature.params.size());
-            if (arity < least || arity > signature.params.size()) {
-                continue;
-            }
-            if (typeToString(headShapeOf(resolve(signature.params.front()))) != head) {
-                continue;
-            }
-            // The receiver with its arguments, as every other parameter: a `/`
-            // on `Measure<Currency>` beside the prelude's on a Duration
-            // (`Measure<Quantity.Time>`) is a second overload, not the same
-            // function twice. Comparing only the head `Measure` stopped a
-            // program from declaring its own dimension's products
-            // (docs/typechecker-hm-plan.md §8.1, fix 1).
-            bool indistinct = overlaps(m_currentMakeType, signature.params.front());
-            for (std::size_t i = 1; own && indistinct && i < arity; ++i) {
-                indistinct = overlaps(own->params[i], signature.params[i]);
-            }
-            if (!indistinct) {
-                // Coherence (§8.1, fix 2): an overload of another module's
-                // name belongs to a module that declares one of its operand
-                // types, so two libraries cannot give one product two
-                // answers. The orphan rule, for overloads.
-                if (own && !mentionsProgramType(own->params)) {
-                    error(
-                        diag::Code::OrphanOverload, function.location,
-                        {{"name", function.name},
-                         {"receiver", typeToString(resolve(m_currentMakeType))}});
-                    return;
-                }
-                continue;
-            }
-            if (imported->backendModule != names::kPreludeModule) {
-                continue;
-            }
-            error(
-                diag::Code::RedefinesPreludeMethod, function.location,
-                {{"name", function.name}, {"receiver", head}});
-            return;
-        }
+        rejectRedefinedImport(function, m_currentMakeType, own, arity, true);
     };
     for (const auto& item : def.body) {
         if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fn && *fn) {

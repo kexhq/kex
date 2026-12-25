@@ -3,4 +3,4 @@ module Overloads.Apply
 # Names a program's own functions may have too.
 let first(x: Integer) -> Integer = 100
 
-let apply(x: Integer, second: Integer -> Integer) -> Integer = second(x)
+let apply(x: Integer, third: Integer -> Integer) -> Integer = third(x)

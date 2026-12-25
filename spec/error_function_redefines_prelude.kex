@@ -1,0 +1,23 @@
+# kex: check-only
+# `let f(a: Integer, b)` and `let f(b)` in `make Integer` are one function, so a
+# program may no more redefine the prelude's outside a `make` than inside one
+# (error_make_redefines_prelude). Let through, `dividesBy?(42, 7)` ran the
+# program's and `42.dividesBy?(7)` the prelude's: one call, two answers.
+dividesBy? : Integer -> Integer -> Bool
+let dividesBy?(a, b) = a % b == 0
+
+let even?(n: Integer) -> Bool = n % 2 == 0
+
+# A list is a list whatever it holds, so `[Integer]` is the prelude's `[X]`.
+let sum(list: [Integer]) -> Integer = 99
+
+# Another receiver, or arguments the two can be told apart by, is a different
+# function.
+let dividesBy?(a: String, b: String) -> Bool = a == b
+let sum(list: [Integer], more: [Integer]) -> Integer = (list + more).sum
+let multipleOf?(a: Integer, b: Integer) -> Bool = a % b == 0
+
+main do
+  IO.printLine(dividesBy?(42, 7))
+  IO.printLine(42.dividesBy?(7))
+end

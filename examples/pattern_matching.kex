@@ -75,7 +75,7 @@ let classify(n: Int) -> String do
 end
 
 # List pattern matching
-let describe(list: [Int]) -> String do
+let summarize(list: [Int]) -> String do
   match list do
     [] => "empty"
     [x] => "single: ${x}"

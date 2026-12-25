@@ -18,14 +18,14 @@ let count(0) = "none"
 let count(1) = "one"
 let count(n) = "many ${n}"
 
-join : String -> String
-let join(a) = a
+glue : String -> String
+let glue(a) = a
 
-join : String -> String -> String
-let join(a, b) = "${a}+${b}"
+glue : String -> String -> String
+let glue(a, b) = "${a}+${b}"
 
-join : String -> String -> String -> String
-let join(a, b, c) = "${a}+${b}+${c}"
+glue : String -> String -> String -> String
+let glue(a, b, c) = "${a}+${b}+${c}"
 
 open : Slug -> Mode -> String
 open : Slug -> Integer -> String
@@ -35,9 +35,9 @@ main do
   IO.printLine(count(0))
   IO.printLine(count(1))
   IO.printLine(count(4))
-  IO.printLine(join("a"))
-  IO.printLine(join("a", "b"))
-  IO.printLine(join("a", "b", "c"))
+  IO.printLine(glue("a"))
+  IO.printLine(glue("a", "b"))
+  IO.printLine(glue("a", "b", "c"))
   IO.printLine(open("f", Read))
   IO.printLine(open("f", 2))
 end

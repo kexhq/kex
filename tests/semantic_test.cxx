@@ -131,11 +131,11 @@ int main() {
             const std::string source =
                 "record Box do\n  n : Integer\nend\n"
                 "make Box do\n  let twice -> Integer = @n * 2\nend\n"
-                "let sum(xs: [Integer]) -> Integer = xs.reduce(0) { |a, b| a + b }\n"
+                "let addUp(xs: [Integer]) -> Integer = xs.reduce(0) { |a, b| a + b }\n"
                 "main do\n"
                 "  let b = Box { n: 3 }\n"
                 "  IO.printLine(b.twice)\n"
-                "  IO.printLine(sum([1, 2]))\n"
+                "  IO.printLine(addUp([1, 2]))\n"
                 "  IO.printLine(Type.of(b).name)\n"
                 "end\n";
             const auto parse = [&] {
@@ -716,7 +716,7 @@ int main() {
         it("allows Kex.Intrinsic calls from pure context", []() {
             assertTrue(noErrors(
                 "make Map<K, V> do\n"
-                "  let delete(key) = Kex.Intrinsic.Map.delete(this, key)\n"
+                "  let forget(key) = Kex.Intrinsic.Map.delete(this, key)\n"
                 "end\n"));
         });
     });
@@ -1015,14 +1015,14 @@ int main() {
         it("does not resolve private intrinsic calls as public overloads", []() {
             assertTrue(noErrors(
                 "module Routes do\n"
-                "  let delete(server: Any, path: String, handler: Any) -> Any = server\n"
+                "  let forget(server: Any, path: String, handler: Any) -> Any = server\n"
                 "end\n"
                 "make Map<K, V> do\n"
-                "  let delete(key) = Kex.Intrinsic.Map.delete(this, key)\n"
-                "  let count = Kex.Intrinsic.Map.count(this)\n"
+                "  let forget(key) = Kex.Intrinsic.Map.delete(this, key)\n"
+                "  let entryCount = Kex.Intrinsic.Map.count(this)\n"
                 "end\n"
                 "make List<A> do\n"
-                "  let join(sep) = Kex.Intrinsic.List.join(this, sep)\n"
+                "  let glue(sep) = Kex.Intrinsic.List.join(this, sep)\n"
                 "end\n"));
         });
 
@@ -2546,13 +2546,22 @@ int main() {
                    "end\n"));
            });
 
+        it("refuses redefining a prelude function outside a make as inside one", []() {
+            assertFalse(noErrors("let even?(n: Integer) -> Bool = true\nmain do\nend\n"));
+            assertFalse(
+                noErrors("make Integer do\n  let even? -> Bool = true\nend\nmain do\nend\n"));
+            assertFalse(noErrors("let reverse(xs: [Integer]) -> [Integer] = xs\nmain do\nend\n"));
+            assertFalse(noErrors("make [X] do\n  let reverse -> [X] = this\nend\nmain do\nend\n"));
+            assertTrue(noErrors("let even?(s: String) -> Bool = true\nmain do\nend\n"));
+            assertTrue(noErrors("let assert(ok: Bool) -> Bool = ok\nmain do\nend\n"));
+        });
         it("counts a trailing do...end block as an argument toward arity", []() {
             assertTrue(noErrors(
-                "let times(n: Int, block: Block<[()]>) do\n"
+                "let repeat(n: Int, block: Block<[()]>) do\n"
                 "  (1..n).each { |_| block() }\n"
                 "end\n"
                 "main do\n"
-                "  times(3) do\n"
+                "  repeat(3) do\n"
                 "    IO.printLine(\"hello\")\n"
                 "  end\n"
                 "end\n"));
@@ -2652,10 +2661,10 @@ int main() {
 
         it("propagates annotated list element types into clause patterns", []() {
             assertTrue(noErrors(
-                "sort : [Integer] -> [Integer]\n"
-                "let sort([]) = []\n"
-                "let sort([pivot | rest]) = "
-                "sort(rest.filter { |value| value < pivot })\n"));
+                "order : [Integer] -> [Integer]\n"
+                "let order([]) = []\n"
+                "let order([pivot | rest]) = "
+                "order(rest.filter { |value| value < pivot })\n"));
         });
 
         it("prefers a known record field over an imported method collision", []() {

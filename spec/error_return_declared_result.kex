@@ -10,7 +10,7 @@ let firstWords(lines: [String], early: Bool) -> [String] do
   lines
 end
 
-let count(items: [Integer]) -> Integer do
+let firstOf(items: [Integer]) -> Integer do
   if items.empty?
     return "none"
   end
@@ -27,6 +27,6 @@ end
 
 main do
   IO.inspect(firstWords(["a b"], false))
-  IO.inspect(count([1]))
+  IO.inspect(firstOf([1]))
   IO.inspect(label(1))
 end
