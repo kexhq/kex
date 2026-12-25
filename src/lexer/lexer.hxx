@@ -81,6 +81,8 @@ private:
     auto makeToken(TokenType type) -> Token;
     auto makeToken(TokenType type, std::string value) -> Token;
     auto errorToken(diag::Code code, diag::Args args = {}) -> Token;
+    // The error for the first byte of the source that is not UTF-8, at it.
+    auto invalidUtf8Token(std::size_t offset) const -> Token;
 
     static auto isLowerAlpha(char c) -> bool;
     static auto isUpperAlpha(char c) -> bool;
@@ -106,6 +108,9 @@ private:
     // Previous significant token, used to tell `%` (modulo) from `%name`
     // (splice). Starts as Newline so a `%name` opening a file is a splice.
     TokenType m_prevType = TokenType::Newline;
+    // Where the source stops being UTF-8, if it does: the token that reaches
+    // it, or the trivia before one, is refused (kexhq/kex#1399).
+    std::optional<std::size_t> m_invalidUtf8;
 };
 
 } // namespace kex
