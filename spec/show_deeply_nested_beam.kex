@@ -1,0 +1,20 @@
+# kex: run-beam
+# A deeply nested value turns into text in time that grows with its size:
+# each level used to copy the text of everything inside it, and the lists
+# below took half a minute (kexhq/kex#1390). The walker's JSON reader cannot
+# take this depth, so the spec runs on BEAM.
+using JSON
+
+let DEPTH = 20000
+
+main do
+  let lists = JSON.parse("[".repeat(DEPTH) + "]".repeat(DEPTH)).or(JSON.Null)
+  let listText = "${lists}"
+  IO.printLine(listText.count)
+  IO.printLine(listText.take(6))
+
+  let maps = JSON.parse(`{"a": `.repeat(DEPTH) + "1" + "}".repeat(DEPTH)).or(JSON.Null)
+  let mapText = "${maps}"
+  IO.printLine(mapText.count)
+  IO.printLine(mapText.take(20))
+end
