@@ -179,6 +179,17 @@ auto Resolver::setCaching(bool on) -> void {
     }
 }
 
+Resolver::Remembering::Remembering() {
+    std::lock_guard lock(g_cacheMutex);
+    m_started = !std::exchange(g_caching, true);
+}
+
+Resolver::Remembering::~Remembering() {
+    if (m_started) {
+        setCaching(false);
+    }
+}
+
 auto Resolver::resolve(const std::string& moduleName, const std::string& currentModule) const
     -> std::optional<Resolution> {
     {

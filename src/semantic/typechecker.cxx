@@ -113,6 +113,7 @@ auto TypeChecker::check(
     m_stringPatterns.clear();
     m_formOnlyTypePatterns.clear();
     m_constantPatterns.clear();
+    m_patternConstructors.clear();
     m_successWrappers.clear();
     m_justArguments.clear();
     m_calledTypeValues.clear();
@@ -180,6 +181,7 @@ auto TypeChecker::check(
     m_recordImports.clear();
     m_typeImports.clear();
     m_annotationImports.clear();
+    m_traitImports.clear();
     pushScope();
 
     m_importedModulePaths.clear();
@@ -311,6 +313,10 @@ auto TypeChecker::check(
                         if (node) {
                             m_annotationImports[node.get()] = active;
                         }
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
+                        if (node) {
+                            m_traitImports[node.get()] = active;
+                        }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                         if (node) {
                             collectVisibilityImports(*node, active);
@@ -367,6 +373,10 @@ auto TypeChecker::check(
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
                     if (node) {
                         m_annotationImports[node.get()] = topLevelImports;
+                    }
+                } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
+                    if (node) {
+                        m_traitImports[node.get()] = topLevelImports;
                     }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                     if (node) {
@@ -3823,6 +3833,12 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
         program.items, [this](const ast::TraitDef& node, const std::string& modulePath) {
             TraitDef td;
             td.name = kex::traitIdentity(modulePath, node.name);
+            // Its types are what its own module calls by their names.
+            const auto outer = std::exchange(m_currentModulePath, modulePath);
+            auto outerImports = m_declarationImports;
+            if (const auto imports = m_traitImports.find(&node); imports != m_traitImports.end()) {
+                m_declarationImports = imports->second;
+            }
             td.paramKinds = node.typeParamArities;
             td.paramNames = node.typeParams;
             for (const auto& bodyItem : node.body) {
@@ -3891,6 +3907,8 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
                 }
             }
             m_traits.define(std::move(td));
+            m_currentModulePath = outer;
+            m_declarationImports = std::move(outerImports);
         });
 }
 
@@ -7586,22 +7604,19 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         variants != m_adtVariants.end() &&
         std::find(variants->second.begin(), variants->second.end(), ctorName) !=
             variants->second.end()) {
+        m_patternConstructors[&pattern] = adt;
         // A spelling constructors of several arities share is destructured
         // as the matched ADT's (checkPatternArity leaves it to here).
-        if (const auto* ctor = std::get_if<ast::ConstructorPattern>(&pattern.kind);
-            ctor && spellingHasSeveralArities(ctorName)) {
-            if (const auto owners = m_constructorOwners.find(ctorName);
-                owners != m_constructorOwners.end()) {
-                for (const auto& owner : owners->second) {
-                    if (owner.adt == adt && owner.arity != ctor->args.size()) {
-                        error(
-                            diag::Code::ConstructorPatternArity, pattern.location,
-                            {{"name", ctorName},
-                             {"count", std::to_string(owner.arity)},
-                             {"given", std::to_string(ctor->args.size())}});
-                    }
-                }
-            }
+        const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
+        if (const auto arity = spellingHasSeveralArities(ctorName)
+                                   ? constructorArityOf(adt, ctorName)
+                                   : std::nullopt;
+            arity && *arity != written.args.size()) {
+            error(
+                diag::Code::ConstructorPatternArity, pattern.location,
+                {{"name", ctorName},
+                 {"count", std::to_string(*arity)},
+                 {"given", std::to_string(written.args.size())}});
         }
         return;
     }
@@ -10019,18 +10034,22 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             }
         } else {
             publishable = signatures;
-            if (m_checkedFunctions.count(def.name)) {
-                // Additional `let f(...)` with the same name: append to the
-                // overload set rather than replacing (typed overloads).
-                for (auto& sig : signatures) {
-                    m_userSignatures[def.name].push_back(std::move(sig));
-                }
-            } else {
-                // First real check for this name: replace the provisional
-                // pre-registered signatures with the inferred ones.
-                m_userSignatures[def.name] = std::move(signatures);
-                m_checkedFunctions.insert(def.name);
+            // The first check of this module's function of the name replaces
+            // what stood in for it until now; a further one (a typed overload)
+            // joins it. Another module's functions of the name stay: replaced
+            // too, a `using`'s private `post` hid the `post` of the next.
+            auto& known = m_userSignatures[def.name];
+            const auto own = m_currentModulePath.empty()
+                                 ? def.name
+                                 : kex::mangle::qualify(m_currentModulePath, def.name);
+            if (m_checkedFunctions.insert(own).second) {
+                std::erase_if(known, [&](const Signature& signature) {
+                    return signature.declaringModule == m_currentModulePath;
+                });
             }
+            known.insert(
+                known.end(), std::make_move_iterator(signatures.begin()),
+                std::make_move_iterator(signatures.end()));
         }
         publishQualifiedSignatures(def.name, publishable);
     }
@@ -13434,14 +13453,50 @@ auto TypeChecker::enclosingModuleConstructor(const std::string& name) const
 // Whether constructors of different arities share the spelling `name`
 // (`ReadFailed` of ReadError, nullary, and of FS.FileError, with a path).
 
-auto TypeChecker::spellingHasSeveralArities(const std::string& name) const -> bool {
-    const auto owners = m_constructorOwners.find(name);
-    if (owners == m_constructorOwners.end()) {
-        return false;
+auto TypeChecker::constructorArityOf(const std::string& adt, const std::string& name) const
+    -> std::optional<std::size_t> {
+    if (const auto owners = m_constructorOwners.find(name); owners != m_constructorOwners.end()) {
+        for (const auto& owner : owners->second) {
+            if (owner.adt == adt) {
+                return owner.arity;
+            }
+        }
     }
-    return std::any_of(owners->second.begin(), owners->second.end(), [&](const auto& owner) {
-        return owner.arity != owners->second.front().arity;
-    });
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (const auto constructor = constructors.find(name);
+            constructor != constructors.end() && constructor->second.typeName == adt) {
+            return constructor->second.arity;
+        }
+    }
+    // One declared at file level, or the prelude's.
+    const auto owner = m_adtOfConstructor.find(name);
+    const auto bare = m_constructorArity.find(name);
+    return owner != m_adtOfConstructor.end() && owner->second == adt &&
+                   bare != m_constructorArity.end()
+               ? std::optional{bare->second}
+               : std::nullopt;
+}
+
+auto TypeChecker::spellingHasSeveralArities(const std::string& name) const -> bool {
+    std::set<std::size_t> arities;
+    if (const auto owners = m_constructorOwners.find(name); owners != m_constructorOwners.end()) {
+        for (const auto& owner : owners->second) {
+            arities.insert(owner.arity);
+        }
+    }
+    // The program's own: at file level, and in the modules in scope here
+    // (`Crashed` of a used module beside the prelude's `Crashed(Crash)`).
+    if (const auto bare = m_constructorArity.find(name); bare != m_constructorArity.end()) {
+        arities.insert(bare->second);
+    }
+    for (const auto& [module, constructors] : m_moduleConstructors) {
+        if (const auto constructor = constructors.find(name);
+            constructor != constructors.end() &&
+            (withinModule(module) || moduleMemberImported(module, name))) {
+            arities.insert(constructor->second.arity);
+        }
+    }
+    return arities.size() > 1;
 }
 
 } // namespace kex::semantic

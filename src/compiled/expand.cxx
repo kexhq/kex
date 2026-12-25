@@ -3230,16 +3230,64 @@ auto useModuleRoots(interpreter::Evaluator& evaluator, const ExpandOptions& opti
     evaluator.setModuleRoots(std::move(roots));
 }
 
+// What was read of files, each kept while the file is as it was and so are
+// the files the reading depended on. A build reads each once; a language
+// server lives on while they are edited.
+template <typename Value>
+class ReadFiles {
+public:
+    auto find(const std::string& path) const -> const Value* {
+        const auto found = m_kept.find(path);
+        if (found == m_kept.end() ||
+            !std::ranges::all_of(found->second->stamps, [](const auto& stamp) {
+                return fileStamp(stamp.first) == stamp.second;
+            })) {
+            return nullptr;
+        }
+        return &found->second->value;
+    }
+
+    // `stamp` is the file's from before it was read.
+    auto keep(
+        const std::string& path,
+        std::string stamp,
+        Value value,
+        const std::set<std::string>& dependencies = {}) -> const Value& {
+        auto entry = std::make_unique<Entry>();
+        entry->value = std::move(value);
+        for (const auto& file : dependencies) {
+            entry->stamps.emplace(file, fileStamp(file));
+        }
+        entry->stamps.insert_or_assign(path, std::move(stamp));
+        auto& kept = m_kept[path];
+        if (kept) {
+            // Someone further up may still be reading the old one.
+            m_replaced.push_back(std::move(kept));
+        }
+        kept = std::move(entry);
+        return kept->value;
+    }
+
+private:
+    struct Entry {
+        Value value;
+        std::map<std::string, std::string> stamps;
+    };
+    std::unordered_map<std::string, std::unique_ptr<Entry>> m_kept;
+    std::vector<std::unique_ptr<Entry>> m_replaced;
+};
+
 // ADT constructors are pure value builders. Reified constants use their
 // module-qualified spelling even when the current source file does not import
 // that module directly. Recognize those calls so a query chain containing a
 // reified schema record can still be folded through to its SQL statement.
 auto constructorsInFile(const std::string& path) -> const std::unordered_set<std::string>& {
     noteDependency(path);
-    static std::unordered_map<std::string, std::unordered_set<std::string>> seen;
-    if (auto found = seen.find(path); found != seen.end()) {
-        return found->second;
+    static ReadFiles<std::unordered_set<std::string>> seen;
+    if (const auto* found = seen.find(path)) {
+        return *found;
     }
+    auto stamp = fileStamp(path);
     std::unordered_set<std::string> names;
     try {
         std::ifstream input(path);
@@ -3282,7 +3330,7 @@ auto constructorsInFile(const std::string& path) -> const std::unordered_set<std
             }
         }
     } catch (const std::exception&) {}
-    return seen.emplace(path, std::move(names)).first->second;
+    return seen.keep(path, std::move(stamp), std::move(names));
 }
 
 // The `compiled do` names declared in one module's file, read once per path:
@@ -3290,10 +3338,11 @@ auto constructorsInFile(const std::string& path) -> const std::unordered_set<std
 // A file that does not parse declares nothing here — compiling it reports why.
 auto compiledNamesInFile(const std::string& path) -> const CompiledNames& {
     noteDependency(path);
-    static std::unordered_map<std::string, CompiledNames> seen;
-    if (const auto found = seen.find(path); found != seen.end()) {
-        return found->second;
+    static ReadFiles<CompiledNames> seen;
+    if (const auto* found = seen.find(path)) {
+        return *found;
     }
+    auto stamp = fileStamp(path);
     CompiledNames names;
     try {
         std::ifstream input(path);
@@ -3303,7 +3352,7 @@ auto compiledNamesInFile(const std::string& path) -> const CompiledNames& {
         Parser parser(lexer.tokenizeAll(), path);
         names = compiledNames(parser.parseProgram());
     } catch (const std::exception&) {}
-    return seen.emplace(path, std::move(names)).first->second;
+    return seen.keep(path, std::move(stamp), std::move(names));
 }
 
 // Adds the compiled names of the modules `program` uses, as `program` calls
@@ -4658,15 +4707,16 @@ auto moduleNames(const ast::Program& program) -> std::unordered_map<std::string,
 // Whether a file could declare a `compiled` block at all: most modules a
 // program uses do not, and need no parse to say so.
 auto mentionsCompiled(const std::string& path) -> bool {
-    static std::unordered_map<std::string, bool> seen;
+    static ReadFiles<bool> seen;
     noteDependency(path);
-    if (const auto found = seen.find(path); found != seen.end()) {
-        return found->second;
+    if (const auto* found = seen.find(path)) {
+        return *found;
     }
+    auto stamp = fileStamp(path);
     std::ifstream input(path);
     std::stringstream source;
     source << input.rdbuf();
-    return seen.emplace(path, source.str().find("compiled") != std::string::npos).first->second;
+    return seen.keep(path, std::move(stamp), source.str().find("compiled") != std::string::npos);
 }
 
 // The names the items of one scope declare, which come before any a `using`
@@ -4746,16 +4796,17 @@ struct UsingReach {
 // constants further up — modules that refer to each other's constants in a
 // cycle cannot both be first, and the one asked second sees none.
 auto exportsOf(const std::string& path, const ExpandOptions& options) -> const ModuleExports* {
-    static std::unordered_map<std::string, ModuleExports> seen;
+    static ReadFiles<ModuleExports> seen;
     static std::unordered_set<std::string> underway;
     noteDependency(path);
-    if (const auto found = seen.find(path); found != seen.end()) {
-        noteDependencies(found->second.dependencies);
-        return &found->second;
+    if (const auto* found = seen.find(path)) {
+        noteDependencies(found->dependencies);
+        return found;
     }
     if (!underway.insert(path).second) {
         return nullptr;
     }
+    auto stamp = fileStamp(path);
     ModuleExports exports;
     std::optional<DependencyRecorder> recorder;
     if (recordingDependencies()) {
@@ -4792,7 +4843,8 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
     if (recorder) {
         exports.dependencies = recorder->files();
     }
-    return &seen.emplace(path, std::move(exports)).first->second;
+    const auto dependencies = exports.dependencies;
+    return &seen.keep(path, std::move(stamp), std::move(exports), dependencies);
 }
 
 // Substitutes, in `program`, every reference to another module's compile-time

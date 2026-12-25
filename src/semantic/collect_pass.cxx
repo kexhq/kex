@@ -197,13 +197,20 @@ auto CollectPass::collectFunction(
     // "already in symbols" merge below is still needed for those.
     const auto clauseCount = static_cast<int>(def.clauses.empty() ? 1 : def.clauses.size());
     const auto written = def.nameLocation.line > 0 ? def.nameLocation : def.location;
+    std::vector<SourceLocation> names{written};
+    for (std::size_t i = 1; i < def.clauses.size(); ++i) {
+        if (def.clauses[i].nameLocation.line > 0) {
+            names.push_back(def.clauses[i].nameLocation);
+        }
+    }
     for (auto& sym : *m_symbols) {
         // The same type's function only: merged by name alone, `Box`'s `render`
         // became `Tag`'s, and navigation to it fell back to the text.
         if (sym.name == def.name && sym.module == module && sym.kind == SymbolKind::Function &&
             sym.makeTarget == makeTarget) {
             sym.clauseCount += clauseCount;
-            sym.functionDefinitions.push_back(written);
+            sym.functionDefinitions.insert(
+                sym.functionDefinitions.end(), names.begin(), names.end());
             return;
         }
     }
@@ -215,7 +222,7 @@ auto CollectPass::collectFunction(
     // `let`, a function declared in a module was found at neither its
     // declaration nor its call sites, and references fell back to text.
     info.definition = written;
-    info.functionDefinitions.push_back(written);
+    info.functionDefinitions = std::move(names);
     info.module = module;
     info.makeTarget = makeTarget;
     info.isFoul = def.isFoul;

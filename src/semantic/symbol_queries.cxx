@@ -65,6 +65,12 @@ auto symbolAt(const IndexedFiles& files, const std::string& file, uint32_t line,
             if (declared.file == file && contains(declared, sym.name.size())) {
                 return &sym;
             }
+            // A `let` below the declaration (`f : A -> B`), or a later one.
+            for (const auto& written : sym.functionDefinitions) {
+                if (written.file == file && contains(written, sym.name.size())) {
+                    return &sym;
+                }
+            }
             // Check reference sites
             for (size_t i = 0; i < sym.references.size(); ++i) {
                 const auto& ref = sym.references[i];

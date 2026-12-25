@@ -6,6 +6,7 @@
 #include "../common/prelude_loader.hxx"
 #include "../common/version.hxx"
 #include "../help/api_help.hxx"
+#include "../hir/compile_time.hxx"
 #include "../ast/walk.hxx"
 #include "../lexer/lexer.hxx"
 #include "../parser/parser.hxx"
@@ -17,7 +18,9 @@
 #include "../module/discovery.hxx"
 #include "../semantic/module_rules.hxx"
 #include "../module/resolver.hxx"
+#include "../module/shadowing.hxx"
 #include "../validation/tag_validator.hxx"
+#include "expanded_files.hxx"
 #include "ket_template.hxx"
 #include "snippets.hxx"
 #include "tey_roots.hxx"
@@ -38,6 +41,7 @@
 #include <iterator>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -216,12 +220,9 @@ void appendRoot(std::vector<std::string>& roots, std::string root) {
     }
 }
 
-// A document's sibling modules, parsed and kept alive. AST locations hold a
-// `string_view` into the path, so these strings must outlive the merged items
-// — which is the whole reason this is a type and not a function-local.
+// A document's sibling modules, parsed and kept alive.
 struct ProjectModules {
-    std::vector<std::unique_ptr<std::string>> paths;
-    std::vector<std::unique_ptr<std::string>> sources;
+    std::vector<std::string> paths;
     std::vector<std::unique_ptr<ast::Program>> programs;
     // A used module's `main` or bare top-level statement, reported in the
     // document at the `using` that reached it: a program has one `main`.
@@ -251,12 +252,16 @@ auto usingLocationOf(const ast::Program& program, const std::string& module)
 // SKIPPED rather than fatal. A language server sees half-typed files
 // constantly, including in the modules next door, and the right response is
 // to check what it can.
+//
+// With `asWritten`, a module's `compiled do` blocks are read as the code in
+// them (hir::readAsWritten) and not run.
 auto mergeProjectModules(
     ast::Program& program,
     const std::string& documentPath,
     const std::vector<std::string>& moduleRoots,
     const semantic::ImportedInterfaces* interfaces,
-    ProjectModules& retained) -> void {
+    ProjectModules& retained,
+    bool asWritten = false) -> void {
     module::Resolver resolver(moduleRoots);
     // Keyed by canonical path, so two spellings of one file are one file.
     auto identity = [](const std::string& path) {
@@ -301,31 +306,39 @@ auto mergeProjectModules(
             if (!loaded.insert(identity(resolved->path)).second) {
                 continue;
             }
-            auto path = std::make_unique<std::string>(resolved->path);
-            std::ifstream file(*path, std::ios::binary);
+            std::ifstream file(resolved->path, std::ios::binary);
             if (!file) {
                 continue;
             }
-            auto source = std::make_unique<std::string>(
-                std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-            Lexer lexer(std::string(*source), *path);
-            Parser parser(lexer.tokenizeAll(), *path);
-            auto parsed = std::make_unique<ast::Program>(parser.parseProgram());
-            if (!parser.diagnostics().empty()) {
-                continue;
-            }
-            // Expanded against its own path before it is merged, as the
-            // compiler does (kexhq/kex#385): a sibling's `compiled do`
-            // declarations are otherwise missing here, and every call to one
-            // was "has no function" while the same file built. One that does
-            // not expand is skipped, like one that does not parse.
-            std::vector<semantic::Diagnostic> expansionDiagnostics;
-            compiled::ExpandOptions expandOptions;
-            expandOptions.sourcePath = *path;
-            expandOptions.moduleRoots = moduleRoots;
-            expandOptions.interfaces = interfaces;
-            if (!compiled::expand(*parsed, expansionDiagnostics, expandOptions)) {
-                continue;
+            const std::string source(
+                (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            auto parsed = std::make_unique<ast::Program>();
+            if (auto kept = asWritten
+                                ? std::nullopt
+                                : recallExpanded(resolved->path, source, moduleRoots, interfaces)) {
+                *parsed = std::move(*kept);
+            } else {
+                const auto& path = keptPath(resolved->path);
+                Lexer lexer(std::string(source), path);
+                Parser parser(lexer.tokenizeAll(), path);
+                *parsed = parser.parseProgram();
+                if (!parser.diagnostics().empty()) {
+                    continue;
+                }
+                // Expanded against its own path before it is merged, as the
+                // compiler does (kexhq/kex#385): a sibling's `compiled do`
+                // declarations are otherwise missing here, and every call to one
+                // was "has no function" while the same file built. One that does
+                // not expand is skipped, like one that does not parse.
+                std::vector<semantic::Diagnostic> expansionDiagnostics;
+                if (asWritten) {
+                    module::shadowStandardLibraryModules(*parsed, path, moduleRoots);
+                    hir::readAsWritten(*parsed);
+                } else if (!expandAndKeep(
+                               *parsed, path, source, true, moduleRoots, interfaces,
+                               expansionDiagnostics)) {
+                    continue;
+                }
             }
             if (&from == &program) {
                 via = usingLocationOf(program, name);
@@ -343,8 +356,7 @@ auto mergeProjectModules(
             reachedAs.push_back(name);
             reachedFrom.push_back(via);
             pending.push_back(parsed.get());
-            retained.paths.push_back(std::move(path));
-            retained.sources.push_back(std::move(source));
+            retained.paths.push_back(resolved->path);
             retained.programs.push_back(std::move(parsed));
         }
     };
@@ -368,7 +380,7 @@ auto mergeProjectModules(
     std::vector<ast::TopLevelItem> merged;
     for (size_t i = 0; i < retained.programs.size(); ++i) {
         auto& dependency = retained.programs[i];
-        const bool companion = companions.contains(identity(*retained.paths[i]));
+        const bool companion = companions.contains(identity(retained.paths[i]));
         bool reported = false;
         for (auto& item : dependency->items) {
             if (companion) {
@@ -921,6 +933,74 @@ auto withTargetPrefix(const std::string& source, unsigned int line, unsigned int
         return std::nullopt;
     }
     return std::string(target);
+}
+
+// A `using` line up to the cursor: what is being written there.
+struct WrittenUsingLine {
+    enum class Part {
+        Module, // `using KV86.Sc`
+        Names,  // `using KV86.Screen, only: [te`
+        Option, // `using KV86.Screen, on`
+        Alias,  // `using KV86.Screen, as: S`: a name of the writer's own
+    };
+    Part part;
+    std::string module;
+    std::string typed;
+    // The names already in the list.
+    std::vector<std::string> written;
+};
+
+// Read from the text: a `using` being typed does not parse.
+auto usingLineAt(const std::string& source, unsigned int line, unsigned int utf16Column)
+    -> std::optional<WrittenUsingLine> {
+    size_t lineStart = 0;
+    for (unsigned int current = 0; current < line; ++current) {
+        const auto newline = source.find('\n', lineStart);
+        if (newline == std::string::npos) {
+            return std::nullopt;
+        }
+        lineStart = newline + 1;
+    }
+    const auto lineEnd = std::min(source.find('\n', lineStart), source.size());
+    const auto cursor = byteOffsetForUtf16Column(source, lineStart, lineEnd, utf16Column);
+    const auto trimmed = [](std::string_view text) {
+        const auto first = text.find_first_not_of(" \t");
+        return first == std::string_view::npos ? std::string_view{} : text.substr(first);
+    };
+    auto rest = trimmed(std::string_view(source).substr(lineStart, cursor - lineStart));
+    if (!rest.starts_with("using ") || rest.find('#') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    rest = trimmed(rest.substr(6));
+    const auto pathEnd = rest.find_first_of(" \t,");
+    WrittenUsingLine result{
+        WrittenUsingLine::Part::Module, std::string(rest.substr(0, pathEnd)), {}, {}};
+    if (pathEnd == std::string_view::npos) {
+        return result;
+    }
+    const auto comma = rest.find(',', pathEnd);
+    if (comma == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto options = rest.substr(comma + 1);
+    const auto open = options.rfind('[');
+    if (open != std::string_view::npos && options.find(']', open) == std::string_view::npos) {
+        result.part = WrittenUsingLine::Part::Names;
+        auto names = options.substr(open + 1);
+        for (auto next = names.find(','); next != std::string_view::npos; next = names.find(',')) {
+            result.written.emplace_back(trimmed(names.substr(0, next)));
+            names.remove_prefix(next + 1);
+        }
+        result.typed = trimmed(names);
+        return result;
+    }
+    const auto last = options.rfind(',');
+    const auto option =
+        trimmed(last == std::string_view::npos ? options : options.substr(last + 1));
+    result.part = option.find(':') == std::string_view::npos ? WrittenUsingLine::Part::Option
+                                                             : WrittenUsingLine::Part::Alias;
+    result.typed = option;
+    return result;
 }
 
 auto capabilityCompletions(
@@ -2946,12 +3026,20 @@ void recordNavigation(
         const auto at = Document::receiverKey(
             static_cast<unsigned int>(call->methodLocation.line),
             static_cast<unsigned int>(call->methodLocation.column));
-        if (decided.kind == semantic::CallKind::FieldRead) {
+        if (decided.kind == semantic::CallKind::ModuleReference) {
+            // `HTTP` of `Net.HTTP.get(url)`.
+            document.moduleReferences.insert_or_assign(at, decided.owner);
+        } else if (decided.kind == semantic::CallKind::FieldRead) {
             document.fieldReads.insert_or_assign(at, decided.owner);
             if (const auto read = analyzer.typeMap().find(expression);
                 read != analyzer.typeMap().end() && read->second) {
+                // `@name`, shown as it is written.
+                const bool isAtField =
+                    call->receiver && std::holds_alternative<ast::ThisExpr>(call->receiver->kind) &&
+                    call->methodLocation.column == expression->location.column + 1;
                 document.fieldReadTypes.insert_or_assign(
-                    at, call->method + " : " + semantic::typeToString(read->second));
+                    at, (isAtField ? "@" : "") + call->method + " : " +
+                            semantic::typeToString(read->second));
             }
         } else if (decided.kind == semantic::CallKind::OwnMethod) {
             document.ownMethodCalls.insert_or_assign(at, decided.owner);
@@ -3137,7 +3225,7 @@ private:
                         },
                     .completionProvider =
                         ::lsp::CompletionOptions{
-                            .triggerCharacters = ::lsp::Array<::lsp::String>{".", "@"},
+                            .triggerCharacters = ::lsp::Array<::lsp::String>{".", "@", " "},
                         },
                     .hoverProvider = true,
                     .signatureHelpProvider =
@@ -3189,6 +3277,7 @@ private:
     // editor holds mid-edit, so that its answer is the build's.
     auto checkAsDocument(const Document& document, const std::string& file, const std::string& text)
         -> std::optional<semantic::CheckedSource> {
+        const module::Resolver::Remembering resolutions;
         m_recoveryDb.setImportedInterfaces(&m_interfaces);
         m_recoveryDb.setModuleRoots(documentModuleRoots(document.path));
         m_recoveryDb.updateFile(file, text, document.companions);
@@ -3791,6 +3880,7 @@ private:
                     }),
                 sources.end());
         }
+        const module::Resolver::Remembering resolutions;
         // Indexed and checked, then their references recorded together once
         // the modules they name are loaded too (resolveTogether, below).
         for (auto& [path, source] : sources) {
@@ -3846,6 +3936,7 @@ private:
     }
 
     void update(const ::lsp::DocumentUri& uri, std::string text, int version) {
+        const module::Resolver::Remembering resolutions;
         verifyInitialized();
         const auto key = uri.toString();
         auto path = uriPath(uri);
@@ -3907,6 +3998,7 @@ private:
         }
         m_referenceIndexReady = false;
         m_referenceIndexWord.clear();
+        m_writtenViews.clear();
         publishDiagnostics(uri, document);
     }
 
@@ -4375,6 +4467,82 @@ private:
         });
     }
 
+    auto usingCompletions(const Document& document, const WrittenUsingLine& written)
+        -> ::lsp::Array<::lsp::CompletionItem> {
+        ::lsp::Array<::lsp::CompletionItem> items;
+        std::set<std::string> offered;
+        const auto offer = [&](const std::string& name, const std::string& typed,
+                               ::lsp::CompletionItemKind kind, std::string detail,
+                               std::string inserted) {
+            if (!name.starts_with(typed) || !offered.insert(name).second) {
+                return;
+            }
+            items.push_back({
+                .label = name,
+                .kind = kind,
+                .detail = std::move(detail),
+                .filterText = name,
+                .insertText = std::move(inserted),
+            });
+        };
+        switch (written.part) {
+            case WrittenUsingLine::Part::Module: {
+                // The editor replaces the word after the last dot: a module
+                // is offered as the rest of its name.
+                const auto dot = written.module.rfind('.');
+                const auto within =
+                    dot == std::string::npos ? std::string{} : written.module.substr(0, dot + 1);
+                const auto typed = written.module.substr(within.size());
+                auto names = m_db.moduleNames();
+                const auto declared =
+                    module::modulesDeclaredUnder(projectModuleRoots(document.path));
+                names.insert(names.end(), declared.begin(), declared.end());
+                for (const auto& [name, _] : m_interfaces.modules) {
+                    names.push_back(name);
+                }
+                std::ranges::sort(names);
+                for (const auto& name : names) {
+                    if (name != semantic::kFileLevelPreludeModule && name.starts_with(within) &&
+                        name.size() > within.size()) {
+                        const auto rest = name.substr(within.size());
+                        offer(
+                            rest, typed, ::lsp::CompletionItemKind::Module, "module " + name, rest);
+                    }
+                }
+                break;
+            }
+            case WrittenUsingLine::Part::Names: {
+                const auto module = m_db.ensureModule(written.module).value_or(written.module);
+                for (const auto& name : written.written) {
+                    offered.insert(name);
+                }
+                for (const auto* symbol : m_db.exportsOf(module)) {
+                    const bool isFunction = symbol->kind == semantic::SymbolKind::Function;
+                    offer(
+                        symbol->name, written.typed,
+                        isFunction ? ::lsp::CompletionItemKind::Function
+                                   : ::lsp::CompletionItemKind::Struct,
+                        symbol->detail.empty() ? module + "." + symbol->name : symbol->detail,
+                        symbol->name);
+                }
+                break;
+            }
+            case WrittenUsingLine::Part::Option:
+                offer(
+                    "only", written.typed, ::lsp::CompletionItemKind::Keyword,
+                    "only: [names] brings in just these", "only: [");
+                offer(
+                    "except", written.typed, ::lsp::CompletionItemKind::Keyword,
+                    "except: [names] leaves these out", "except: [");
+                offer(
+                    "as", written.typed, ::lsp::CompletionItemKind::Keyword,
+                    "as: Name calls the module by it", "as: ");
+                break;
+            case WrittenUsingLine::Part::Alias: break;
+        }
+        return items;
+    }
+
     auto completions(::lsp::CompletionParams&& params)
         -> ::lsp::requests::TextDocument_Completion::Result {
         verifyInitialized();
@@ -4406,6 +4574,15 @@ private:
         // name into a popup.
         if (insideAtomLiteral(
                 found->second.text, params.position.line, params.position.character)) {
+            return ::lsp::Array<::lsp::CompletionItem>{};
+        }
+
+        if (auto written =
+                usingLineAt(found->second.text, params.position.line, params.position.character)) {
+            return usingCompletions(found->second, *written);
+        }
+        // Only a `using` is completed after a space.
+        if (params.context && params.context->triggerCharacter == " ") {
             return ::lsp::Array<::lsp::CompletionItem>{};
         }
 
@@ -6159,32 +6336,139 @@ private:
             }
             params.position = *synthetic;
         }
-        const auto word = wordAt(document.text, params.position.line, params.position.character);
+        if (auto location = definitionIn(document, m_db, params.position)) {
+            return ::lsp::Definition{std::move(*location)};
+        }
+        // What a `compiled do` block says is gone once it has run, and so is
+        // the name of a constant one made, wherever it is used.
+        auto& written = writtenView(document);
+        if (auto location = definitionIn(written.document, written.db, params.position)) {
+            return ::lsp::Definition{std::move(*location)};
+        }
+        return {};
+    }
+
+    // A document and the modules it uses with their `compiled do` blocks read
+    // as ordinary code, checked when a name in one is first asked about.
+    struct WrittenView {
+        Workspace db;
+        ProjectModules modules;
+        Document document;
+    };
+
+    auto writtenView(const Document& document) -> WrittenView& {
+        const auto [found, added] = m_writtenViews.try_emplace(document.path);
+        auto& view = found->second;
+        if (!added) {
+            return view;
+        }
+        const module::Resolver::Remembering resolutions;
+        view.document.path = document.path;
+        view.document.text = document.text;
+        view.document.companions = document.companions;
+        view.db.setImportedInterfaces(&m_interfaces);
+        view.db.setModuleRoots(documentModuleRoots(document.path));
+        view.db.setReadsAsWritten(true);
+        view.db.updateFile(document.path, document.text, document.companions);
+        auto* state = view.db.fileState(document.path);
+        if (!state) {
+            return view;
+        }
+        mergeProjectModules(
+            state->ast, document.path, projectModuleRoots(document.path), &m_interfaces,
+            view.modules, /*asWritten=*/true);
+        semantic::Analyzer analyzer(&m_interfaces);
+        std::vector<std::string> entryFiles{document.path};
+        entryFiles.insert(entryFiles.end(), document.companions.begin(), document.companions.end());
+        analyzer.setEntryFiles(std::move(entryFiles));
+        analyzer.setMissingModuleIsError(false);
+        analyzer.setIndexesNames(true);
+        const bool analyzed = analyzer.analyze(state->ast);
+        view.db.setResolved(
+            document.path, analyzer.nameIndex().symbols, analyzer.nameIndex().completionScopes);
+        for (const auto& module : analyzer.referencedModules()) {
+            view.db.ensureModule(module);
+        }
+        enrichRecordSymbols(*state, analyzer);
+        recordNavigation(view.document, analyzer, state->ast, analyzed);
+        return view;
+    }
+
+    // The module a name is: on a `using` line the one it brings in, and in
+    // code the one the checker resolved the name to.
+    auto moduleDefinition(
+        const Document& document,
+        Workspace& db,
+        const ::lsp::Position& position,
+        const WordAtPosition& word) -> std::optional<::lsp::Location> {
+        std::string named;
+        const auto reference = document.moduleReferences.find(
+            Document::receiverKey(position.line + 1, word.byteColumn));
+        if (reference != document.moduleReferences.end()) {
+            named = reference->second;
+        } else if (const auto* state = db.fileState(document.path)) {
+            semantic::forEachUsing(state->ast, [&](const semantic::WrittenUsing& written) {
+                if (written.location.file != document.path ||
+                    written.location.line != static_cast<int>(position.line + 1)) {
+                    return;
+                }
+                const auto& names = written.module.parts;
+                if (std::ranges::find(names, word.text) != names.end() ||
+                    written.alias == word.text) {
+                    named = db.ensureModule(written.module.dotted(), written.within).value_or("");
+                }
+            });
+            // The header of a module is where it is declared.
+            ast::forEachDeclared<ast::ModuleDef>(state->ast, [&](const ast::ModuleDef& module) {
+                if (module.location.file == document.path &&
+                    module.location.line == static_cast<int>(position.line + 1)) {
+                    named = module.name;
+                }
+            });
+        }
+        if (named.empty()) {
+            return std::nullopt;
+        }
+        const auto* symbol = db.moduleSymbol(db.ensureModule(named).value_or(named));
+        if (!symbol || symbol->definition.file.empty()) {
+            return std::nullopt;
+        }
+        const auto* state = db.fileState(std::string(symbol->definition.file));
+        return definitionLocation(
+            document, symbol->definition, symbol->name.size(), state ? &state->source : nullptr);
+    }
+
+    auto definitionIn(const Document& document, Workspace& db, const ::lsp::Position& position)
+        -> std::optional<::lsp::Location> {
+        const auto word = wordAt(document.text, position.line, position.character);
         if (word.text.empty()) {
-            return {};
+            return std::nullopt;
+        }
+        if (auto module = moduleDefinition(document, db, position, word)) {
+            return module;
         }
         const auto qualifier =
-            moduleQualifierBeforeWord(document.text, params.position.line, word.byteColumn);
+            moduleQualifierBeforeWord(document.text, position.line, word.byteColumn);
         // A local, as the checker bound it: a use leads to its binding, and a
         // binding is its own definition. By name a `let offset` led to some
         // stdlib record's `offset` field.
         if (qualifier.empty()) {
-            const auto at = Document::receiverKey(params.position.line + 1, word.byteColumn);
+            const auto at = Document::receiverKey(position.line + 1, word.byteColumn);
             std::optional<std::pair<int, int>> bound;
             if (const auto use = document.localDefinitions.find(at);
                 use != document.localDefinitions.end()) {
                 bound = use->second;
             } else if (document.bindingSites.contains(at)) {
                 bound = std::pair{
-                    static_cast<int>(params.position.line + 1), static_cast<int>(word.byteColumn)};
+                    static_cast<int>(position.line + 1), static_cast<int>(word.byteColumn)};
             }
             if (bound) {
                 SourceLocation binding{document.path, bound->first, bound->second};
                 if (auto location =
                         definitionLocation(document, binding, word.text.size(), &document.text)) {
-                    return ::lsp::Definition{std::move(*location)};
+                    return location;
                 }
-                return {};
+                return std::nullopt;
             }
             // A field read: the field's line in the record the checker read
             // it of.
@@ -6192,18 +6476,18 @@ private:
                 const auto dot = read->second.rfind('.');
                 const auto* record =
                     dot == std::string::npos
-                        ? m_db.findSymbol(read->second, document.path)
-                        : m_db.symbolInModule(
+                        ? db.findSymbol(read->second, document.path)
+                        : db.symbolInModule(
                               read->second.substr(0, dot), read->second.substr(dot + 1));
                 if (record && record->kind == semantic::SymbolKind::Record &&
                     !record->definition.file.empty()) {
-                    const auto* state = m_db.fileState(std::string(record->definition.file));
+                    const auto* state = db.fileState(std::string(record->definition.file));
                     if (state) {
                         if (auto field =
                                 fieldDeclaration(state->source, record->definition, word.text)) {
                             if (auto location = definitionLocation(
                                     document, *field, word.text.size(), &state->source)) {
-                                return ::lsp::Definition{std::move(*location)};
+                                return location;
                             }
                         }
                     }
@@ -6211,7 +6495,7 @@ private:
             }
         }
         const semantic::SymbolInfo* symbol =
-            m_db.symbolAt(document.path, params.position.line + 1, word.byteColumn);
+            db.symbolAt(document.path, position.line + 1, word.byteColumn);
         // The checker's answer for this name, when the index has one; the
         // lookups below by name only stand in where it has none.
         // A call the checker decided is a type's own `make` function: that type's.
@@ -6219,28 +6503,28 @@ private:
         // which is some other type's whenever theirs is declared later.
         if (!symbol && qualifier.empty()) {
             if (const auto own = document.ownMethodCalls.find(
-                    Document::receiverKey(params.position.line + 1, word.byteColumn));
+                    Document::receiverKey(position.line + 1, word.byteColumn));
                 own != document.ownMethodCalls.end()) {
-                symbol = m_db.receiverSymbol(own->second, word.text);
+                symbol = db.receiverSymbol(own->second, word.text);
                 if (const auto dot = own->second.rfind('.'); !symbol && dot != std::string::npos) {
-                    symbol = m_db.receiverSymbol(own->second.substr(dot + 1), word.text);
+                    symbol = db.receiverSymbol(own->second.substr(dot + 1), word.text);
                 }
             }
         }
         if (!symbol && !qualifier.empty()) {
-            symbol = m_db.symbolInModule(qualifier, word.text);
+            symbol = db.symbolInModule(qualifier, word.text);
             // Source collection currently stores a nested module under its
             // local name (`File`) while imported interfaces expose its fully
             // qualified identity (`FS.File`). Keep navigation useful until
             // those indexes share one canonical module key.
             if (!symbol) {
                 if (const auto dot = qualifier.rfind('.'); dot != std::string::npos) {
-                    symbol = m_db.symbolInModule(qualifier.substr(dot + 1), word.text);
+                    symbol = db.symbolInModule(qualifier.substr(dot + 1), word.text);
                 }
             }
         }
         size_t lineStart = 0;
-        for (unsigned int current = 0; current < params.position.line; ++current) {
+        for (unsigned int current = 0; current < position.line; ++current) {
             const auto newline = document.text.find('\n', lineStart);
             if (newline == std::string::npos) {
                 break;
@@ -6262,9 +6546,9 @@ private:
                     type.resize(angle);
                 }
                 if (!type.empty()) {
-                    symbol = m_db.receiverSymbol(type, word.text);
+                    symbol = db.receiverSymbol(type, word.text);
                     if (const auto dot = type.rfind('.'); !symbol && dot != std::string::npos) {
-                        symbol = m_db.receiverSymbol(type.substr(dot + 1), word.text);
+                        symbol = db.receiverSymbol(type.substr(dot + 1), word.text);
                     }
                 }
             }
@@ -6272,7 +6556,7 @@ private:
         // A buffer the checker could not check, or that does not parse (an
         // unfinished `lines.`), has no answer for a name it binds anew: found
         // in the text until it parses and checks again.
-        const auto* parsed = m_db.fileState(document.path);
+        const auto* parsed = db.fileState(document.path);
         const bool unfinished = !document.checked || (parsed && !parsed->sourceDiagnostics.empty());
         if (!symbol && qualifier.empty() && unfinished) {
             const auto referenceOffset = lineStart + word.byteColumn - 1;
@@ -6281,15 +6565,15 @@ private:
                     referenceOffset ? referenceOffset - 1 : 0)) {
                 if (auto location =
                         definitionLocation(document, *local, word.text.size(), &document.text)) {
-                    return ::lsp::Definition{std::move(*location)};
+                    return location;
                 }
-                return {};
+                return std::nullopt;
             }
         }
         if (!symbol || symbol->definition.file.empty()) {
-            return {};
+            return std::nullopt;
         }
-        const auto* state = m_db.fileState(std::string(symbol->definition.file));
+        const auto* state = db.fileState(std::string(symbol->definition.file));
         const std::string* source = state ? &state->source : nullptr;
         // A record answers for its fields: the field's own line, in that
         // record's declaration.
@@ -6300,16 +6584,16 @@ private:
             if (auto field = fieldDeclaration(*source, symbol->definition, word.text)) {
                 if (auto location =
                         definitionLocation(document, *field, word.text.size(), source)) {
-                    return ::lsp::Definition{std::move(*location)};
+                    return location;
                 }
             }
         }
         const auto declared =
             source ? atDeclaredName(*source, symbol->definition, symbol->name) : symbol->definition;
         if (auto location = definitionLocation(document, declared, symbol->name.size(), source)) {
-            return ::lsp::Definition{std::move(*location)};
+            return location;
         }
-        return {};
+        return std::nullopt;
     }
 
     // What a name at `position` refers to, and every place that refers to the
@@ -6938,6 +7222,8 @@ private:
     // because the merged items borrow their `location.file` from these
     // strings, so they must live exactly as long as that AST does.
     std::unordered_map<std::string, ProjectModules> m_projectModules;
+    // Made on demand from what the documents say now (writtenView).
+    std::unordered_map<std::string, WrittenView> m_writtenViews;
     std::vector<std::string> m_workspaceRoots;
     std::vector<std::string> m_configuredSourceRoots;
     std::vector<IndexedCallReference> m_indexedCallReferences;

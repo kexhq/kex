@@ -28,6 +28,11 @@ struct CheckedProgram {
 auto checkCompileTime(ast::Program& program, const semantic::ImportedInterfaces* interfaces)
     -> std::unique_ptr<CheckedProgram>;
 
+// Reads the `compiled do` blocks of `program` as the items they are written as,
+// the way checkCompileTime lends them, for good: what tooling asks about the
+// names in a block, which expansion replaces by what the block made.
+auto readAsWritten(ast::Program& program) -> void;
+
 // Checks `program` silently as it stands, for a walker given a program no one
 // checked (a module it loads, a test harness, an embedder): every program the
 // walker runs is checked first, in every process anew. A check takes

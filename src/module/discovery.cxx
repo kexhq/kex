@@ -7,6 +7,7 @@
 #include "../semantic/module_rules.hxx"
 
 #include <cctype>
+#include <set>
 #include <fstream>
 #include <system_error>
 
@@ -105,8 +106,12 @@ auto shownPath(const std::filesystem::path& path) -> std::string {
     return ec || relative.empty() ? path.string() : relative.string();
 }
 
-auto fileDeclaringModule(const std::string& name, const std::vector<std::string>& roots)
-    -> std::optional<DeclaringFile> {
+namespace {
+
+// Visits each file under the program's own `roots` that has a module header,
+// until `visit` answers true.
+template <typename Visit>
+auto findModuleFile(const std::vector<std::string>& roots, const Visit& visit) -> void {
     namespace fs = std::filesystem;
     const auto standard = standardModuleRoots();
     for (const auto& root : roots) {
@@ -128,12 +133,37 @@ auto fileDeclaringModule(const std::string& name, const std::vector<std::string>
             if (entry.path().extension() != ".kex") {
                 continue;
             }
-            if (const auto header = moduleHeaderOf(entry.path()); header && header->name == name) {
-                return DeclaringFile{fs::path(root), entry.path(), header->line};
+            if (const auto header = moduleHeaderOf(entry.path());
+                header && visit(fs::path(root), entry.path(), *header)) {
+                return;
             }
         }
     }
-    return std::nullopt;
+}
+
+} // namespace
+
+auto fileDeclaringModule(const std::string& name, const std::vector<std::string>& roots)
+    -> std::optional<DeclaringFile> {
+    std::optional<DeclaringFile> found;
+    findModuleFile(roots, [&](const auto& root, const auto& file, const ModuleHeader& header) {
+        if (header.name == name) {
+            found = DeclaringFile{root, file, header.line};
+        }
+        return found.has_value();
+    });
+    return found;
+}
+
+auto modulesDeclaredUnder(const std::vector<std::string>& roots) -> std::vector<std::string> {
+    std::set<std::string> names;
+    findModuleFile(roots, [&](const auto&, const auto&, const ModuleHeader& header) {
+        if (!header.name.empty()) {
+            names.insert(header.name);
+        }
+        return false;
+    });
+    return {names.begin(), names.end()};
 }
 
 } // namespace kex::module

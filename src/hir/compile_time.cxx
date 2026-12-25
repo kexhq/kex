@@ -65,6 +65,12 @@ public:
         lendFrom(items, m_topLevel);
     }
 
+    // Leaves the items where they were lent to.
+    auto keep() -> void {
+        m_topLevel.clear();
+        m_modules.clear();
+    }
+
 private:
     template <typename Item>
     auto lendFrom(std::vector<Item>& items, std::vector<Loan<Item>>& loans) -> void {
@@ -168,6 +174,12 @@ auto checkCompileTime(ast::Program& program, const semantic::ImportedInterfaces*
     Lender lender;
     lender.lend(program.items);
     return checkSilently(program, interfaces);
+}
+
+auto readAsWritten(ast::Program& program) -> void {
+    Lender lender;
+    lender.lend(program.items);
+    lender.keep();
 }
 
 auto checkSilently(const ast::Program& program, const semantic::ImportedInterfaces* interfaces)

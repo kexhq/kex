@@ -520,6 +520,189 @@ end
             assertTrue(result.output.find("`Web.Size`") != std::string::npos, result.output);
             assertTrue(result.exitCode != 0, "exit code");
         });
+
+        it("reads a field two modules' private function is named like", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+record Drive do
+  number : Integer
+end
+
+let sector(drive: Drive) -> Integer = drive.number
+)KEX",
+                R"KEX(using Screen
+using Web
+
+let shown(drive: Drive) -> Integer = show(sector(drive)) + drive.number
+
+main do
+  IO.printLine(shown(Drive { number: 1 }))
+end
+)KEX");
+            writeFile(package->lib / "screen.kex", R"KEX(module Screen
+
+let show(n: Integer) -> Integer = number(n)
+
+private do
+  let number(n: Integer) -> Integer = n + 1
+end
+)KEX");
+            assertClean(package);
+        });
+
+        it("calls a type's public function beside another module's private one", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+record Cell do
+  value : Integer
+end
+)KEX",
+                R"KEX(using Web
+using One
+using Two
+
+main do
+  let cell = Cell { value: 1 }
+  IO.printLine(cell.push(1, 2) + cell.first(3))
+end
+)KEX");
+            writeFile(package->lib / "one.kex", R"KEX(module One
+
+using Web
+
+make Cell do
+  let first(n: Integer) -> Integer = this.push(n)
+
+  private do
+    let push(n: Integer) -> Integer = @value + n
+  end
+end
+)KEX");
+            writeFile(package->lib / "two.kex", R"KEX(module Two
+
+using Web
+
+make Cell do
+  let push(a: Integer, b: Integer) -> Integer = @value + a + b
+end
+)KEX");
+            assertClean(package);
+        });
+
+        it("reads a trait's types in the trait's own module", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+type Operand = Reg(Integer) | Val(Integer)
+
+trait Arg do
+  operand :> Operand
+end
+
+make Integer, implement: Arg do
+  let operand -> Operand = Val(this)
+end
+
+let code(a: Integer, b: [Operand]) -> Integer = a + b.count
+let code(a: Integer, b: Integer) -> Integer = a + b
+let add(x: Arg) -> Integer = code(1, [x.operand])
+)KEX",
+                R"KEX(using Web, only: [add]
+using Ops
+
+main do
+  IO.printLine(add(3) + one.index)
+end
+)KEX");
+            writeFile(package->lib / "ops.kex", R"KEX(module Ops
+
+record Operand do
+  index : Integer
+end
+
+let one -> Operand = Operand { index: 1 }
+)KEX");
+            assertClean(package);
+        });
+
+        it("keeps a module's declared function beside another's private one", [=]() {
+            auto package = makePackage(
+                R"KEX(module Web
+
+condition : Integer -> (Integer -> Bool)
+let condition(0) = { |f| f > 0 }
+let condition(_) = { |f| f < 0 }
+)KEX",
+                R"KEX(using Web
+using Table
+
+let go(n: Integer) -> Bool do
+  let met = condition(n)
+  met(size)
+end
+)KEX");
+            writeFile(package->lib / "table.kex", R"KEX(module Table
+
+let size -> Integer = condition
+
+private do
+  let condition -> Integer = 4
+end
+)KEX");
+            assertClean(package);
+        });
+
+        // The prelude's `StopCause` has a `Crashed` too, which takes a value.
+        const std::string refusal = R"KEX(module Web
+
+type Refusal = Invalid(String) | Crashed
+
+let refuse(n: Integer) -> Integer or! Refusal = n > 0 then Ok(n) else Error(Crashed)
+)KEX";
+        it("matches a used module's constructor spelled like the prelude's", [=]() {
+            assertClean(makePackage(refusal, R"KEX(using Web
+
+main do
+  match refuse(1) do
+    Ok(_)               => IO.printLine("ok")
+    Error(Invalid(why)) => IO.printLine(why)
+    Error(Crashed)      => IO.printLine("crashed")
+  end
+end
+)KEX"));
+        });
+
+        it("still counts the values of each such constructor", [=]() {
+            auto package = makePackage(refusal, R"KEX(using Web
+
+let told(cause: StopCause) -> String do
+  match cause do
+    Crashed(a, b) => "two"
+    _             => "other"
+  end
+end
+
+main do
+  match refuse(1) do
+    Error(Crashed(x)) => IO.printLine("one")
+    _                 => IO.printLine("other")
+  end
+end
+)KEX");
+            const auto result = runCheck(*package);
+            assertTrue(
+                result.output.find(
+                    "`Crashed` constructor takes 1 value(s), but the pattern "
+                    "destructures 2") != std::string::npos,
+                result.output);
+            assertTrue(
+                result.output.find(
+                    "`Crashed` constructor takes 0 value(s), but the pattern "
+                    "destructures 1") != std::string::npos,
+                result.output);
+        });
     });
     return runAll();
 }
