@@ -8092,7 +8092,9 @@ auto TypeChecker::checkCall(
     // So is one whose type keeps a letter no argument decided: `first((1, 2))`
     // under `first((a, _)) = a`.
     const auto* gapped = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
-    if (result && (gapped ? !gapped->written : containsTypeVariable(resolvedThroughout(result)))) {
+    if (result &&
+        (gapped ? !gapped->written
+                : !m_openParameters && containsTypeVariable(resolvedThroughout(result)))) {
         if (auto atCall = callResultAt(name, argTypes)) {
             return atCall;
         }

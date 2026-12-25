@@ -9008,6 +9008,13 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 slot = previous;
             }
         } clauseVarMark{m_clauseVarMark, m_clauseVarMark};
+        struct RestoreOpenParameters {
+            bool& slot;
+            bool saved;
+            ~RestoreOpenParameters() {
+                slot = saved;
+            }
+        } openParameters{m_openParameters, std::exchange(m_openParameters, false)};
         m_clauseVarMark = typeVarMark;
         pushScope();
         if (m_inMakeBlock && m_currentMakeType) {
@@ -9149,6 +9156,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 paramType = std::move(selector);
             } else {
                 paramType = freshTypeVar();
+                m_openParameters = true;
                 if (auto* var = std::get_if<TypeVar>(&paramType->kind)) {
                     m_unannotatedParamVars.insert(var->id);
                     // A free function of one clause: what its body calls on this
@@ -14527,6 +14535,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     auto* savedJournal = std::exchange(m_substJournal, &journal);
     const bool savedRecordsNames = std::exchange(m_recordsNames, false);
     const auto savedClauseVarMark = std::exchange(m_clauseVarMark, m_nextTypeVar);
+    const bool savedOpenParameters = std::exchange(m_openParameters, false);
     std::vector<std::pair<SourceLocation, TypePtr>> tries;
     std::vector<std::pair<const ast::Expr*, TypePtr>> returns;
     auto* const savedTries = std::exchange(m_clauseTries, &tries);
@@ -14624,6 +14633,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     m_clauseTries = savedTries;
     m_clauseReturns = savedReturns;
     m_clauseVarMark = savedClauseVarMark;
+    m_openParameters = savedOpenParameters;
     m_recordsNames = savedRecordsNames;
     m_substJournal = savedJournal;
     m_diagnostics = savedDiagnostics;
@@ -14712,11 +14722,12 @@ auto TypeChecker::callResultAt(const std::string& name, const std::vector<TypePt
     // `n: N`, `n - 1` is any number, and `fact(0) = 1` alone does not make
     // `fact(n - 1)` an Integer.
     if (def->clauses.size() > 1 &&
-        std::any_of(arguments->begin(), arguments->end(), [&](const TypePtr& argument) {
-            return anyType(resolvedThroughout(argument), [](const TypePtr& type) {
-                return std::holds_alternative<ConstrainedType>(type->kind);
-            });
-        })) {
+        (m_openParameters ||
+         std::any_of(arguments->begin(), arguments->end(), [&](const TypePtr& argument) {
+             return anyType(resolvedThroughout(argument), [](const TypePtr& type) {
+                 return std::holds_alternative<ConstrainedType>(type->kind);
+             });
+         }))) {
         return nullptr;
     }
     std::string key = name;

@@ -1609,6 +1609,10 @@ private:
     // outside any clause nothing qualifies, which is what the initial value
     // says.
     int m_clauseVarMark = std::numeric_limits<int>::max();
+    // Whether the clause being checked has a parameter no type is written for.
+    // What its body passes on is not settled yet: `n - 1` reads as an Integer
+    // before `n` is known to be any number.
+    bool m_openParameters = false;
     TraitRegistry m_traits = TraitRegistry::withBuiltins();
     std::unordered_map<const ast::MakeDef*, std::vector<OwedFunction>> m_owedFunctions;
     // The parameter types each block was expected to take (inferBlock's hints).
