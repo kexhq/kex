@@ -1,0 +1,12 @@
+spec/error_block_result_not_wrapped.kex:16:16: [KEXET-0491]: Error, `handled` expects argument 1 to be Block<Result<Void, Any>>, but got () -> Bool
+
+handled : (Block<Result<Void, Any>>) -> String
+   |
+16 |   IO.printLine(handled { true })
+   |                ^^^^^^^^^^^^^^^^
+spec/error_block_result_not_wrapped.kex:17:16: [KEXET-0491]: Error, `counted` expects argument 1 to be Block<Result<Integer, String>>, but got () -> Integer
+
+counted : (Block<Result<Integer, String>>) -> String
+   |
+17 |   IO.printLine(counted { 5 })
+   |                ^^^^^^^^^^^^^

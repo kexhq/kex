@@ -1,0 +1,36 @@
+spec/error_types_lost_through_blocks.kex:15:22: [KEXET-0001]: Error, type mismatch: expected Integer, got String
+   |
+15 |   let ran: Integer = run { "a" }
+   |            -------   ^^^^^^^^^^^ this has type String
+   |            |
+   |            expected because of this annotation
+spec/error_types_lost_through_blocks.kex:16:54: [KEXET-0001]: Error, type mismatch: expected Integer, got String
+   |
+16 |   let awaited: Integer = Task.start { "a" }.await.try
+   |                -------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type String
+   |                |
+   |                expected because of this annotation
+spec/error_types_lost_through_blocks.kex:20:22: [KEXET-0001]: Error, type mismatch: expected String, got Integer
+   |
+20 |   let held: String = same(1)
+   |             ------   ^^^^^^^ this has type Integer
+   |             |
+   |             expected because of this annotation
+spec/error_types_lost_through_blocks.kex:23:55: [KEXET-0465]: Error, cannot use arithmetic operator on String
+   |
+23 |   notified(value: "a", notify: { |s| IO.printLine(s * 2) })
+   |                                                   ^^^^^
+spec/error_types_lost_through_blocks.kex:27:22: [KEXET-0001]: Error, type mismatch: expected String, got Integer
+   |
+27 |   let part: String = first((1, 2))
+   |             ------   ^^^^^^^^^^^^^ this has type Integer
+   |             |
+   |             expected because of this annotation
+spec/error_types_lost_through_blocks.kex:8:48: [KEXET-0465]: Error, cannot use arithmetic operator on String
+  |
+8 | let texts(Just(values)) = values.map { |v| v * 2 }
+  |                                            ^^^^^
+spec/error_types_lost_through_blocks.kex:26:16: note: in this call of `texts`, with [String]?
+   |
+26 |   IO.printLine(texts(Just(["a"])))
+   |                ------------------

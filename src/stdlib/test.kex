@@ -44,7 +44,7 @@
 #       end
 #     end
 #   end
-describe : String -> Block<Result<Void, Any>> -> Void
+describe : String -> Block<A> -> Void
 
 # Defines a single test case and runs it.
 #
@@ -70,7 +70,7 @@ describe : String -> Block<Result<Void, Any>> -> Void
 #   it "trims trailing whitespace" do
 #     Assert.equal("hi  ".trim, "hi")
 #   end
-it : String -> Block<Result<Void, Any>> -> Void
+it : String -> Block<A> -> Void
 
 # Registers setup to run before the current group's tests.
 #
@@ -91,7 +91,7 @@ it : String -> Block<Result<Void, Any>> -> Void
 #       Assert.equal(FS.File.readLines("input.txt").or([]).count, 2)
 #     end
 #   end
-before : Block<Result<Void, Any>> -> Void
+before : Block<A> -> Void
 
 # Registers setup with an explicit scope: +:each+ before every test in the
 # group, +:all+ once before the first.
@@ -111,7 +111,7 @@ before : Block<Result<Void, Any>> -> Void
 #   before(:each) do
 #     Mock.ENV.clear()
 #   end
-before : Atom -> Block<Result<Void, Any>> -> Void
+before : Atom -> Block<A> -> Void
 
 # Registers cleanup to run after the current group's tests.
 #
@@ -125,7 +125,7 @@ before : Atom -> Block<Result<Void, Any>> -> Void
 #   after do
 #     FS.File.delete("tmp/out.txt")
 #   end
-after : Block<Result<Void, Any>> -> Void
+after : Block<A> -> Void
 
 # Registers cleanup with an explicit scope: +:each+ after every test in the
 # group, +:all+ once when the group finishes.
@@ -138,7 +138,7 @@ after : Block<Result<Void, Any>> -> Void
 #   after(:all) do
 #     FS.Directory.deleteAll("tmp")
 #   end
-after : Atom -> Block<Result<Void, Any>> -> Void
+after : Atom -> Block<A> -> Void
 
 # Fails the enclosing +it+ when +value+ is +false+.
 #
