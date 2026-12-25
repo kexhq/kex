@@ -13,9 +13,10 @@ foul answer(response: String) -> Result<Response<Binary>, NetError> do
   let port = listener.localAddress.try.port.value
   let server = Task.start do
     let peer = listener.accept.try
-    peer.receiveUntil("\r\n\r\n".to(Binary).try, 8192).try
-    peer.sendAll(response.to(Binary).try).try
+    peer.receiveUntil(Binary.fromBytes([13, 10, 13, 10]), 8192).try
+    peer.write(response).try
     peer.close
+    Ok(())
   end
   let client = Client.open().try
   let result = client.request("GET", "http://127.0.0.1:${port}/", Headers.empty, Binary.empty)

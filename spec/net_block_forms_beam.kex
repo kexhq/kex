@@ -13,6 +13,7 @@ main do
     assert(peer.readLine.try == Just("hi"))
     assert(peer.readLine.try == None)
     peer.close
+    Ok(())
   end
   let result = TCP.connect("127.0.0.1:${port}") do |conn|
     conn.printLine("hi")

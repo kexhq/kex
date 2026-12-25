@@ -2,17 +2,17 @@ spec/error_block_spread_result.kex:11:3: [KEXET-0127]: Error, `halves` declared 
    |
 10 | let halves(pairs: [(String, Integer)]) -> [Integer] or! String do
    |                                           -------------------- expected because of this return type
-11 |   Ok(pairs.map { |_, n| half(n).try })
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type Result<[Result<Integer, String>], T5>
-spec/error_block_spread_result.kex:16:66: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Result<Integer, String>
+11 |   Ok(pairs.map { |_, n| Ok(half(n).try) })
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type Result<[Result<Integer, String>], T7>
+spec/error_block_spread_result.kex:16:70: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Result<Integer, String>
 
 shout : String -> String
    |
  7 | let shout(text: String) -> String = text.upperCase
    |                 ------ expected because of this parameter
   ...
-16 |   pairs.map { |_, n| half(n).try }.each { |n| IO.printLine(shout(n)) }
-   |                                                                  ^ this has type Result<Integer, String>
+16 |   pairs.map { |_, n| Ok(half(n).try) }.each { |n| IO.printLine(shout(n)) }
+   |                                                                      ^ this has type Result<Integer, String>
 spec/error_block_spread_result.kex:17:60: [KEXET-0491]: Error, `shout` expects argument 1 to be String, but got Integer
 
 shout : String -> String

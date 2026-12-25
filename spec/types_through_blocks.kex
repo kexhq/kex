@@ -43,10 +43,11 @@ main do
   IO.printLine(total([1, 2, 3]))
   IO.printLine([shown(:none), shown((1, "z")), shown(5)])
 
-  # The task keeps the failure, though the block ends in Void.
+  # The task keeps the failure of its block.
   let task = Task.start do
     let n = find(0).try
-    IO.printLine(maybe(n).try)
+    IO.printLine(maybe(n).or(0))
+    Ok(())
   end
   IO.printLine(task.await)
 end

@@ -541,9 +541,6 @@ auto Lowering::lowerFunctionGroup(
                 body = lowerSlotClause(*fn, clause);
             } else {
                 body = lowerBody(clause.body);
-                if (!clause.body.empty()) {
-                    body = wrapSuccess(std::move(body), clause.body.back().get());
-                }
             }
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 body = makeLet(it->first, std::move(it->second), std::move(body));
@@ -593,13 +590,10 @@ auto Lowering::lowerSlotClause(const ast::FunctionDef& slot, const ast::Function
         case ast::SlotKind::Async: slotExitTag = "kex_async"; break;
         case ast::SlotKind::AsyncStop: slotExitTag = "kex_async_stop"; break;
     }
-    const ast::Expr* lastExpr = clause.body.empty() ? nullptr : clause.body.back().get();
     if (slot.hook != ast::ServingHook::None) {
         slotExitTag = "kex_hook";
     }
-    slotTail = [this, lastExpr](ExprPtr value) {
-        return slotExit(wrapSuccess(std::move(value), lastExpr));
-    };
+    slotTail = [this](ExprPtr value) { return slotExit(std::move(value)); };
     slotTailBody = &clause.body;
     auto body = lowerSlotTailBody(clause.body);
     slotExitTag = savedTag;

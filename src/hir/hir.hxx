@@ -76,9 +76,6 @@ struct Answers {
         inheritedDefaults;
     // The types each `make` block is for, by identity (makeTargetsOf).
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> makeTargets;
-    // What a clause's successful value is wrapped in, by its last body
-    // expression (successWrapperOf).
-    std::unordered_map<const ast::Expr*, std::string> successWrappers;
     // The list patterns that take a String apart (destructuresString).
     std::unordered_set<const ast::Pattern*> stringPatterns;
     // The type patterns tested by their form alone (testsFormOnly).
@@ -251,12 +248,6 @@ public:
     // resolved the target (`Units.SI.SIPrefix`; one per union member); null
     // when it has none.
     auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
-    // For a clause with no declared result whose `.try` can fail: the
-    // constructor its successful value is wrapped in, `Just` or `Ok`; "" for
-    // every other clause (TypeChecker::inferredFailingResult).
-    auto successWrapperOf(const ast::FunctionClause& clause) const -> std::string;
-    // The same, by the clause's last body expression (how it is persisted).
-    auto successWrapperAfter(const ast::Expr& last) const -> std::string;
     // Whether `pattern`, a list pattern, takes a String apart into its
     // characters (TypeChecker::stringPatterns).
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
@@ -293,7 +284,6 @@ private:
     // Only for a loaded program: an analysed one asks the checker.
     const decltype(Answers::typeSelectors)* m_typeSelectors = nullptr;
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
-    const decltype(Answers::successWrappers)* m_successWrappers = nullptr;
     const decltype(Answers::parameterTypes)* m_parameterTypes = nullptr;
     const decltype(Answers::boundPatternTypes)* m_boundPatternTypes = nullptr;
     std::unique_ptr<Answers> m_owned;
@@ -371,11 +361,6 @@ public:
         -> const std::vector<semantic::InheritedDefault>*;
     auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
     auto takesTrait(const ast::Param& param) const -> bool;
-    // `Just` or `Ok` for a clause whose failing `.try` made its result
-    // `T?` or `T or! E`; "" for any other.
-    auto successWrapperOf(const ast::FunctionClause& clause) const -> std::string;
-    // The same, by the last expression of a clause's or a block's body.
-    auto successWrapperAfter(const ast::Expr& last) const -> std::string;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
     auto matchesConstant(const ast::Pattern& pattern) const -> bool;
     auto testsFormOnly(const ast::Pattern& pattern) const -> bool;

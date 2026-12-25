@@ -585,7 +585,10 @@ let start -> Query = Query {}
 make Query do
   foul all -> [String] = ["u1", "u2"]
 
-  foul all(as: Type<T>, renamed: {String: String} = {}) -> [T] = this.all.map { |id| as.construct({"id": id}).try }
+  foul all(as: Type<T>, renamed: {String: String} = {}) -> [T] = this.all.map do |id|
+    let Ok(made) = as.construct({"id": id})
+    made
+  end
 end
 )KEX"},
                  {"main.kex", R"KEX(record User do

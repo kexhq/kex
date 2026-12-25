@@ -124,8 +124,9 @@ private do
     let absolute = Tey.Local.absolute(entry.localPath, root)
     let manifest = Tey.Local.validatePackage(entry.localName, absolute).try
     let rest = Tey.Local.overridesOf(entries.drop(1), root, file).try
-    [Override { overrideName: entry.localName, overridePath: absolute,
-                overrideFile: file, overrideManifest: manifest }, ...rest]
+    let first = Override { overrideName: entry.localName, overridePath: absolute,
+                           overrideFile: file, overrideManifest: manifest }
+    Ok([first, ...rest])
   end
 
   foul loadRoots(roots: [String], workspaceRoot: String,

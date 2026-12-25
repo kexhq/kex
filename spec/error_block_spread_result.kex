@@ -8,12 +8,12 @@ let shout(text: String) -> String = text.upperCase
 
 # `.try` leaves only the block, so the list holds results.
 let halves(pairs: [(String, Integer)]) -> [Integer] or! String do
-  Ok(pairs.map { |_, n| half(n).try })
+  Ok(pairs.map { |_, n| Ok(half(n).try) })
 end
 
 main do
   let pairs = [("a", 2), ("b", 3)]
-  pairs.map { |_, n| half(n).try }.each { |n| IO.printLine(shout(n)) }
+  pairs.map { |_, n| Ok(half(n).try) }.each { |n| IO.printLine(shout(n)) }
   pairs.map { |_, n| n + 1 }.each { |n| IO.printLine(shout(n)) }
   IO.inspect(halves(pairs))
 end

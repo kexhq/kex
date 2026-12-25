@@ -1,0 +1,21 @@
+# A test function takes its block's outcome itself: a failing `.try` fails the
+# test, and a body needs no `Ok(...)` at its end.
+let parse(s: String) -> Integer or! String do
+  Integer.parse(s).mapError { |_| "not a number: ${s}" }
+end
+
+describe "a test body" do
+  before do
+    parse("1").try
+  end
+
+  it "ends in a plain value" do
+    let n = parse("41").try
+    assert(n + 1 == 42)
+  end
+
+  it "takes an Optional's and a Result's failure alike" do
+    let first = ["7"].first.try
+    assert(parse(first).try == 7)
+  end
+end

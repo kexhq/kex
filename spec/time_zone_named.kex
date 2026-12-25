@@ -13,11 +13,13 @@ foul show(name: String, at: String) -> Void or! TimeError do
   let offset = zone.offsetAt(instant).wholeSeconds
   let dst = zone.daylightSaving?(instant) then "dst" else "std"
   IO.printLine("${name} ${at}: ${offset} ${zone.abbreviationAt(instant)} ${dst} -> ${instant.at(zone).iso}")
+  Ok(())
 end
 
 foul local(name: String, date: Date, time: Time) -> Void or! TimeError do
   let zone = TimeZone.named(name).try
   IO.printLine("${name} ${date.iso} ${time.iso} local -> ${zone.dateTime(date, time).iso}")
+  Ok(())
 end
 
 main do

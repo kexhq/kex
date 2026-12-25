@@ -21,7 +21,7 @@ main do
       let peer = listener.accept.try
       let line = peer.readLine.try.or("")
       peer.close
-      line
+      Ok(line)
     end
     Unix.connect(sockPath) do |conn|
       conn.printLine("hi over unix")

@@ -753,8 +753,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
             auto declared = resolveTypeExpr(**lam->returnAnnotation, genericVars);
             if (!std::holds_alternative<UnknownType>(resultType->kind) &&
                 !std::holds_alternative<TypeVar>(resultType->kind) &&
-                !argMatchesParam(resultType, declared) &&
-                !wrapsDeclaredSuccess(lam->body, declared, resultType)) {
+                !argMatchesParam(resultType, declared)) {
                 typeMismatch(blockExpr.location, declared, resultType);
             }
             resultType = declared;
@@ -2097,7 +2096,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             lambda->collection = true;
                         }
                     }
+                    const auto* outerTestBlock = std::exchange(
+                        m_testBlock, written && reachesTestBuiltin(node.name) ? written : nullptr);
                     auto blockType = inferBlock(**node.block, hints);
+                    m_testBlock = outerTestBlock;
                     // Whether the block is collected depends on the overload,
                     // so what it answers is not known before that is.
                     if (undecided && written && written->params.empty()) {
@@ -4060,8 +4062,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     auto declared = resolveTypeExpr(**node.returnAnnotation, genericVars);
                     if (!std::holds_alternative<UnknownType>(resultType->kind) &&
                         !std::holds_alternative<TypeVar>(resultType->kind) &&
-                        !argMatchesParam(resultType, declared) &&
-                        !wrapsDeclaredSuccess(node.body, declared, resultType)) {
+                        !argMatchesParam(resultType, declared)) {
                         typeMismatch(expr.location, declared, resultType);
                     }
                     resultType = declared;
@@ -7729,6 +7730,15 @@ auto TypeChecker::refuseDiscardedTries(const ast::Expr& value, const TypePtr& ex
     if (!primitive || primitive->kind != PrimitiveType::Void) {
         return;
     }
+    // Wrapping its plain value would not help: the failure has nowhere to go.
+    if (m_diagnostics && !block->body.empty() && block->body.back()) {
+        const auto& last = block->body.back()->location;
+        std::erase_if(*m_diagnostics, [&](const Diagnostic& said) {
+            return said.code == diag::Code::TrySuccessNotWrappedBlock &&
+                   said.location.file == last.file && said.location.line == last.line &&
+                   said.location.column == last.column;
+        });
+    }
     for (const auto& at : failures->second) {
         const auto key = std::string(at.file) + ":" + std::to_string(at.line) + ":" +
                          std::to_string(at.column) + ":try-in-discarded-block";
@@ -8043,6 +8053,30 @@ auto TypeChecker::decideCapture(const ast::Expr& expr, const ast::CurryExpr& cap
 // the `table` this module imported (#494). The modules left out go to
 // `hidden`; `visible` is the storage a filtered answer points into. Null
 // when nothing is reached.
+auto TypeChecker::isTestBuiltin(const std::string& name, const Signature& signature) -> bool {
+    return !signature.clause && signature.declaringModule.empty() && signature.makeModule.empty() &&
+           names::testBuiltinNamed(name);
+}
+
+auto TypeChecker::reachesTestBuiltin(const std::string& name) const -> bool {
+    if (!names::testBuiltinNamed(name)) {
+        return false;
+    }
+    std::vector<Signature> visible;
+    std::set<std::string> hidden;
+    const auto isBuiltin = [&](const Signature& signature) {
+        return isTestBuiltin(name, signature);
+    };
+    // One of the program's own takes the name from the prelude's.
+    if (const auto* reached = reachableFreeFunctions(name, false, visible, hidden);
+        reached && !reached->empty()) {
+        return std::all_of(reached->begin(), reached->end(), isBuiltin);
+    }
+    const auto imported = importedHintSignatures(name, nullptr);
+    return usingImportedMethods(name, /*asMethod=*/false).empty() && !imported.empty() &&
+           std::all_of(imported.begin(), imported.end(), isBuiltin);
+}
+
 auto TypeChecker::reachableFreeFunctions(
     const std::string& name,
     bool isMethodCall,
@@ -11858,12 +11892,9 @@ auto TypeChecker::checkCallCore(
             }
             // A bare call the prelude's testing DSL answers (its declaration,
             // not one of the program's own): a runtime builtin.
-            if (!methodCall && !matched.clause && matched.declaringModule.empty() &&
-                matched.makeModule.empty()) {
-                if (const auto builtin = names::testBuiltinNamed(name)) {
-                    m_decidedCalls[callExpr] = {
-                        CallKind::Builtin, names::testIntrinsicPath(*builtin)};
-                }
+            if (!methodCall && isTestBuiltin(name, matched)) {
+                m_decidedCalls[callExpr] = {
+                    CallKind::Builtin, names::testIntrinsicPath(*names::testBuiltinNamed(name))};
             }
             m_selectedCallSignatures[callExpr] = std::move(selected);
             // A higher-kinded trait's requirement (`map` on an `F<Integer>`,

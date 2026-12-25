@@ -1,0 +1,68 @@
+spec/error_try_success_not_wrapped.kex:11:24: [KEXET-0127]: Error, `five` declared to return Integer? but body returns Integer
+   |
+11 | let five -> Integer? = 5
+   |             --------   ^ this has type Integer
+   |             |
+   |             expected because of this return type
+spec/error_try_success_not_wrapped.kex:12:65: [KEXET-0127]: Error, `following` declared to return Result<Integer, String> but body returns Integer
+   |
+12 | let following(s: String) -> Integer or! String = parse(s).try + 1
+   |                             ------------------   ^^^^^^^^^^^^^^^^ this has type Integer
+   |                             |
+   |                             expected because of this return type
+spec/error_try_success_not_wrapped.kex:15:15: [KEXET-0127]: Error, `show` declared to return Result<Void, String> but body returns Void
+   |
+14 | foul show(s: String) -> Void or! String do
+   |                         --------------- expected because of this return type
+15 |   IO.printLine(parse(s).try)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ this has type Void
+spec/error_try_success_not_wrapped.kex:19:42: [KEXET-0611]: Error, `.try` can fail, so `inferred` returns Result<Integer, String>, but its body ends in Integer: write `Ok(...)` around it, or handle the failure with `trying` or a `rescue`
+   |
+19 | let inferred(s: String) = parse(s).try + 1
+   |                           ^^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:20:35: [KEXET-0611]: Error, `.try` can fail, so `same` returns Result<Integer, String>, but its body ends in Integer: leave out this last `.try`, or handle the failure with `trying` or a `rescue`
+   |
+20 | let same(s: String) = parse(s).try
+   |                       ^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:21:57: [KEXET-0611]: Error, `.try` can fail, so `initial` returns String?, but its body ends in String: write `Just(...)` around it, or handle the failure with `trying` or a `rescue`
+   |
+21 | let initial(names: [String]) = names.first.try.upperCase
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:22:42: [KEXET-0611]: Error, `.try` can fail, so `firstOf` returns A?, but its body ends in A: leave out this last `.try`, or handle the failure with `trying` or a `rescue`
+   |
+22 | let firstOf(items: [A]) = items.first.try
+   |                           ^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:26:51: [KEXET-0561]: Error, `.try` on Integer? fails with `None`, and `firstOk` returns Result<Integer, A>, which cannot hold it: convert it first, or handle it with `trying` or a `rescue`
+   |
+26 | let firstOk(items: [Integer]) = Ok(items.first.try)
+   |                                    ^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:29:15: [KEXET-0611]: Error, `.try` can fail, so `showInferred` returns Result<Void, String>, but its body ends in Void: end it with `Ok(())`, or handle the failure with `trying` or a `rescue`
+   |
+29 |   IO.printLine(parse(s).try)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:36:38: [KEXET-0001]: Error, type mismatch: expected Result<Integer, Bool>, got Result<Integer, String>
+   |
+36 |   let otherError: Integer or! Bool = kept("1")
+   |                   ----------------   ^^^^^^^^^ this has type Result<Integer, String>
+   |                   |
+   |                   expected because of this annotation
+spec/error_try_success_not_wrapped.kex:38:52: [KEXET-0612]: Error, `.try` can fail, so this block returns Result<Integer, String>, but it ends in Integer: write `Ok(...)` around it, or handle the failure with `trying` or a `rescue`
+   |
+38 |   let parsed = ["1", "x"].map { |s| parse(s).try + 1 }
+   |                                     ^^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:41:17: [KEXET-0612]: Error, `.try` can fail, so this block returns Result<Void, String>, but it ends in Void: end it with `Ok(())`, or handle the failure with `trying` or a `rescue`
+   |
+41 |     IO.printLine(n)
+   |     ^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:43:49: [KEXET-0610]: Error, `.try` can fail, and this block mixes an Optional's `.try` with a Result's, so no one result holds both failures: convert one, as `opt.to(Result, error)`, or handle the failure with `trying` or a `rescue`
+   |
+43 |   let mixed = ["1", "x"].map { |s| parse(s).try + [1].first.try }
+   |                                    ^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:23:41: [KEXET-0611]: Error, `.try` can fail, so `unannotated` returns Integer?, but its body ends in Integer: leave out this last `.try`, or handle the failure with `trying` or a `rescue`
+   |
+23 | let unannotated(items) = items.first.try
+   |                          ^^^^^^^^^^^^^^^
+spec/error_try_success_not_wrapped.kex:53:16: note: in this call of `unannotated`, with [Integer]
+   |
+53 |   IO.printLine(unannotated([1]))
+   |                ----------------

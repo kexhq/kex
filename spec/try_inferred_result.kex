@@ -1,17 +1,17 @@
 # A function that declares no result takes a failing `.try` into the result
 # it infers: `.try` on an Optional makes it `T?`, on a `Result<T, E>` it makes
-# it `T or! E`. The failure is that result as it is, and the success comes back
-# wrapped as `Just(v)` or `Ok(v)`. A body that already answers an Optional or a
-# Result is left as it is. Both backends agree on every shape.
+# it `T or! E`. The failure is that result as it is, and the success is written
+# `Just(v)` or `Ok(v)`: nothing is wrapped for the function
+# (spec/error_try_success_not_wrapped.kex). Both backends agree on every shape.
 
-let initial(names: [String]) = names.first.try.upperCase
+let initial(names: [String]) = Just(names.first.try.upperCase)
 
-let nextOf(text: String) = Integer.parse(text).try + 1
+let nextOf(text: String) = Ok(Integer.parse(text).try + 1)
 
 let twice(text: String) do
   let first = Integer.parse(text).try
   let second = Integer.parse(text).try
-  first + second
+  Ok(first + second)
 end
 
 let already(names: [String]) = Just(names.first.try)

@@ -1674,7 +1674,11 @@ every combination, an `Optional` stops at `None`, a `Result` at its first
 Just(8).into { |n| n.even? then Just(n / 2) else None }   # Just(4)
 ```
 
-`.try` is the early exit for what can fail, usable anywhere.
+`.try` is the early exit for what can fail, usable anywhere. The function or
+block it leaves then answers a `Result` or an `Optional`, and writes its own
+success as one: `Ok(n + 1)`, `Just(name)`, or `Ok(())` where there is no value.
+Nothing is wrapped automatically. Only a test's block (`it`, `describe`,
+`before`, `after`) may end in a plain value.
 
 The holes may be left out: a parameter's kind follows from how the trait's
 signatures apply it, so `trait Functor<F>` with `fmap : F<A> -> ...` is the
@@ -2180,7 +2184,14 @@ rules, and its type says so:
   process, `link`, `unlink`, `monitor` and `alive?`, and `handle.process` is
   the process itself.
   To keep one running, supervise the process that owns it, or start it in a
-  worker: `Supervisor.worker { TCP.bind(endpoint).try.process }`.
+  worker, which answers the process:
+
+  ```kex
+  Supervisor.worker do
+    let Ok(listener) = TCP.bind(endpoint)
+    listener.process
+  end
+  ```
 - A `Feed`'s cursor belongs to the process that made the feed and ends with
   it. A feed is a value, not a service, and is not `Linkable`.
 

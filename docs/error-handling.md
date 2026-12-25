@@ -137,26 +137,45 @@ end
 
 A function that declares no result takes the failure into the result it
 infers. `.try` on an `Optional` makes the result `T?`; `.try` on a
-`Result<T, E>` makes it `T or! E`. The success comes back wrapped as `Just(v)`
-or `Ok(v)`:
+`Result<T, E>` makes it `T or! E`. The body writes its success as `Just(v)` or
+`Ok(v)`:
 
 ```kex
-let initial(names: [String]) = names.first.try.upperCase   # String?
+let initial(names: [String]) = Just(names.first.try.upperCase)   # String?
 ```
 
-When the body already produces an `Optional` or a `Result`, that is the
-result as it is. The checker refuses the inference in two cases: when one
-function mixes `.try` on an `Optional` with `.try` on a `Result`, and when the
-function also leaves early with `return`. Declare the result there instead.
+Nothing is wrapped for you, whether the result is declared or inferred. A body
+that ends in the plain value is refused, and so is one that ends without a
+value, where the success is `Ok(())`:
+
+```kex
+# Refused: `.try` can fail, so the result is `Integer or! ...`, not Integer.
+let next(text: String) = Integer.parse(text).try + 1
+
+let next(text: String) = Ok(Integer.parse(text).try + 1)
+
+foul show(path: String) -> Void or! FS.FileError do
+  IO.printLine(FS.File.read(path).try)
+  Ok(())
+end
+```
+
+The checker also refuses a function that mixes `.try` on an `Optional` with
+`.try` on a `Result`, as no one result holds both failures, and one that
+declares no result, leaves early with `return` and ends in a plain value.
 
 A block is a function too, so the same holds for it. A block whose `.try`
 can fail gives `T?` or `T or! E`, and `map` hands back each element's
 outcome:
 
 ```kex
-let parsed = ["1", "x"].map { |text| Integer.parse(text).try }
-# [Ok(1), Error(NoDigits(0))]
+let doubled = ["1", "x"].map { |text| Ok(Integer.parse(text).try * 2) }
+# [Ok(2), Error(NoDigits(0))]
 ```
+
+Only the block of a test function (`it`, `describe`, `before`, `after`) may end
+in a plain value: the test takes the block's outcome itself, and fails when a
+`.try` in it does.
 
 `each`, `times` and any other function that takes a block returning `Void`
 throw the block's result away, and the failure would go with it. A `.try` that
@@ -182,9 +201,7 @@ end
 ```
 
 Where the block is passed as a function that must give a plain value, the
-call is refused like any other block of the wrong type. A block that mixes an
-Optional's `.try` with a Result's keeps its own result type, because most
-such blocks (`it`, `Task.start`) are not read.
+call is refused like any other block of the wrong type.
 
 Where a value cannot be missing, bind it by its pattern instead; a mismatch is
 a fault, not a result:

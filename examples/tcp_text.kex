@@ -13,6 +13,7 @@ main do
     let peer = listener.accept.try
     IO.printLine("server heard: ${peer.readLine.try.or("")}")
     peer.close
+    Ok(())
   end
 
   # The block's value comes back; the connection is closed for us.

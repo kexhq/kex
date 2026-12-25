@@ -17,8 +17,9 @@ main do
     let peer = listener.accept.try
     let chunk = peer.receiveChunk(1024).try
     assert(chunk.to(String).or("") == "hello")
-    peer.sendAll("back".to(Binary).try).try
+    peer.write("back").try
     peer.close
+    Ok(())
   end
   let client = Unix.connect(path).try
   client.sendAll("hello".to(Binary).try).try

@@ -269,7 +269,7 @@ end
 
 foul bodyOf(file: String, source: String) -> String? do
   let model = modelOf([parsePage(file, source)])
-  pageBodyHtml(model.pages.first.try, model, true)
+  Just(pageBodyHtml(model.pages.first.try, model, true))
 end
 
 describe("Tey.Docgen.Html member index") do

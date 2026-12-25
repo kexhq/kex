@@ -1,8 +1,8 @@
 # The result of a block that takes a tuple apart has the type its body gives it
-# (kexhq/kex#1454): a `.try` in it makes a list of results, on both backends.
+# (kexhq/kex#1454): one with a `.try` makes a list of results, on both backends.
 let half(n: Integer) -> Integer or! String = n.even? then Ok(n / 2) else Error("odd")
 
-let halves(pairs: [(String, Integer)]) -> [Integer or! String] = pairs.map { |_, n| half(n).try }
+let halves(pairs: [(String, Integer)]) -> [Integer or! String] = pairs.map { |_, n| Ok(half(n).try) }
 
 main do
   let pairs = [("a", 2), ("b", 3)]

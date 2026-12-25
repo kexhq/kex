@@ -257,11 +257,6 @@ public:
     // The list patterns that take a String apart into its characters
     // (`[c | rest]` against a String): the elements bind Chars, the tail the
     // rest of the String. Pattern sugar, decided here; a String is no list.
-    // The clauses with no declared result whose `.try` can fail, by their last
-    // body expression: the constructor their successful value is wrapped in.
-    auto successWrappers() const -> const std::unordered_map<const ast::Expr*, std::string>& {
-        return m_successWrappers;
-    }
     // The arguments passed wrapped in `Just`: a plain `T` given for a
     // defaulted `T?` parameter (kexhq/kex#446).
     auto justArguments() const -> const std::unordered_set<const ast::Expr*>& {
@@ -709,14 +704,19 @@ private:
         int firstOwnVar) const -> TypePtr;
     // The result a body with no declared result gets from its failing
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
-    // a refusal. A function's (`isFunction`) refuses its `return`s and a mix
-    // of the two kinds of `.try`; a block keeps its own type for a mix.
+    // a refusal. Nothing is wrapped: a body ending in a plain value is refused,
+    // unless a test function takes the block (`BodyKind::Test`).
+    enum class BodyKind { Function, Block, Test };
     auto inferredFailingResult(
         const std::string& who,
         const std::vector<ast::ExprPtr>& body,
         const std::vector<std::pair<SourceLocation, TypePtr>>& tries,
         const TypePtr& type,
-        bool isFunction) -> TypePtr;
+        BodyKind kind) -> TypePtr;
+    // `body`, a Result, with the errors of `tries` joined into its own.
+    auto withTriedErrors(
+        const TypePtr& body, const std::vector<std::pair<SourceLocation, TypePtr>>& tries) const
+        -> TypePtr;
     // Each of `tries` refused where `declared` cannot hold its failure.
     auto refuseUnheldTries(
         const std::string& who,
@@ -729,6 +729,14 @@ private:
     // (noteCaptureFlow, kexhq/kex#1407).
     std::unordered_map<const ast::Lambda*, std::vector<SourceLocation>> m_blockFailures;
     auto refuseDiscardedTries(const ast::Expr& value, const TypePtr& expected) -> void;
+    // The block a test function (`it`, `describe`, a hook) is given, while its
+    // call is checked: the test takes its outcome, so it needs no `Ok`.
+    const ast::Lambda* m_testBlock = nullptr;
+    // Whether `signature`, reached by the bare `name`, is one of the prelude's
+    // test functions.
+    static auto isTestBuiltin(const std::string& name, const Signature& signature) -> bool;
+    // Whether a bare call of `name` here can only be one of them.
+    auto reachesTestBuiltin(const std::string& name) const -> bool;
     auto blockFailingResult(
         const ast::Lambda& block,
         const std::vector<std::pair<SourceLocation, TypePtr>>& tries,
@@ -970,11 +978,6 @@ private:
     // `make` itself declares (`make Usr` for `record User`), reported as
     // KEXET-0145 at the target (kexhq/kex#772).
     auto rejectUndeclaredMakeTarget(const ast::MakeDef& def) -> void;
-    // Whether a clause declared to return a Result ends in its success value,
-    // which is then wrapped in `Ok` (recorded as the clause's success wrapper).
-    auto wrapsDeclaredSuccess(
-        const std::vector<ast::ExprPtr>& exprs, const TypePtr& declared, const TypePtr& body)
-        -> bool;
     auto checkTraitDef(const ast::TraitDef& def) -> void;
     auto checkTraitImplementation(const ast::MakeDef& def) -> void;
     auto checkMainBlock(const ast::MainBlock& block) -> void;
@@ -2654,9 +2657,6 @@ private:
     // The `return`s of the clause being checked (not a block's), each with its
     // value's type, for the check against the declared result.
     std::vector<std::pair<const ast::Expr*, TypePtr>>* m_clauseReturns = nullptr;
-    // The functions with no declared result whose `.try` can fail: each
-    // answers its successful value wrapped, `Just` or `Ok` (successWrappers).
-    std::unordered_map<const ast::Expr*, std::string> m_successWrappers;
     // Arguments a defaulted `T?` parameter takes as `Just(value)` (justArguments).
     std::unordered_set<const ast::Expr*> m_justArguments;
     // The receivers of calls through a type's name that go to the type value

@@ -26,7 +26,7 @@ main do
   twice { |n| IO.printLine(parse("${n}").try) }
 
   # Kept, or handled in the block.
-  let kept = ["1", "z"].map { |s| parse(s).try + 1 }
+  let kept = ["1", "z"].map { |s| Ok(parse(s).try + 1) }
   ["1", "z"].each do |s|
     IO.printLine(parse(s).try)
   rescue

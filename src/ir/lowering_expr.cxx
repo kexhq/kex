@@ -1096,9 +1096,6 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     }
                 } else {
                     lam.body = lowerBody(n.body);
-                    if (!n.body.empty()) {
-                        lam.body = wrapSuccess(std::move(lam.body), n.body.back().get());
-                    }
                 }
                 // Same rule a named function gets: an unrescued `.try` failure
                 // makes THIS body's result `Error(e)` rather than unwinding

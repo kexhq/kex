@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 14;
+constexpr int kVersion = 15;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -266,15 +266,6 @@ auto save(
         targets.push_back(
             Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::list(std::move(names))}));
     }
-    // What each inferred failing clause wraps its successful value in, by
-    // its last body expression's position.
-    std::vector<TermPtr> wrappers;
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        if (const auto wrapper = program.successWrapperAfter(*order[i]); !wrapper.empty()) {
-            wrappers.push_back(
-                Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::binary(wrapper)}));
-        }
-    }
     // The list patterns that take a String apart, by their positions.
     const auto patterns = patternsOf(ast, order);
     std::vector<TermPtr> stringPatterns;
@@ -335,7 +326,6 @@ auto save(
             Term::list(std::move(inherited)),
             Term::list(std::move(stringPatterns)),
             Term::list(std::move(targets)),
-            Term::list(std::move(wrappers)),
             Term::list(std::move(typeSelectors)),
             Term::list(std::move(formOnly)),
             Term::list(std::move(constants)),
@@ -350,7 +340,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 14 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != 13 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
@@ -442,16 +432,6 @@ auto load(
                 owners.push_back(sax.readBinary());
             }
             sax.endList();
-        }
-        sax.endList();
-        const auto wrapped = sax.beginList();
-        for (size_t i = 0; i < wrapped; ++i) {
-            sax.beginTuple();
-            const auto index = static_cast<std::size_t>(sax.readInt());
-            if (index >= order.size()) {
-                return nullptr;
-            }
-            answers->successWrappers.emplace(order[index], sax.readBinary());
         }
         sax.endList();
         const auto selectors = sax.beginList();

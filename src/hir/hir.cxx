@@ -66,7 +66,6 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
       m_constantPatterns(&analysis.checker().constantPatterns()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
-      m_successWrappers(&analysis.checker().successWrappers()),
       m_parameterTypes(&analysis.checker().parameterTypes()),
       m_boundPatternTypes(&analysis.checker().boundPatternTypes()) {
     // An imported target names the function; what else the checker decided
@@ -146,7 +145,6 @@ Program::Program(
     m_constantPatterns = &m_owned->constantPatterns;
     m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
-    m_successWrappers = &m_owned->successWrappers;
     m_parameterTypes = &m_owned->parameterTypes;
     m_boundPatternTypes = &m_owned->boundPatternTypes;
     for (const auto& [expr, target] : targets) {
@@ -421,19 +419,6 @@ auto Program::inheritedDefaultsOf(const ast::MakeDef& make) const
     return found == m_inheritedDefaults->end() ? nullptr : &found->second;
 }
 
-auto Program::successWrapperOf(const ast::FunctionClause& clause) const -> std::string {
-    return clause.body.empty() || !clause.body.back() ? std::string{}
-                                                      : successWrapperAfter(*clause.body.back());
-}
-
-auto Program::successWrapperAfter(const ast::Expr& last) const -> std::string {
-    if (!m_successWrappers) {
-        return {};
-    }
-    const auto found = m_successWrappers->find(&last);
-    return found == m_successWrappers->end() ? std::string{} : found->second;
-}
-
 auto Program::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {
     const auto found = m_makeTargets->find(&make);
     return found == m_makeTargets->end() ? nullptr : &found->second;
@@ -648,18 +633,6 @@ auto ProgramSet::receiverTypeOf(const ast::Expr& call) const -> std::string {
         [](const std::string& t) { return !t.empty(); });
 }
 
-auto ProgramSet::successWrapperOf(const ast::FunctionClause& clause) const -> std::string {
-    return clause.body.empty() || !clause.body.back() ? std::string{}
-                                                      : successWrapperAfter(*clause.body.back());
-}
-
-auto ProgramSet::successWrapperAfter(const ast::Expr& last) const -> std::string {
-    return newestAnswer<std::string>(
-        m_owners, &last, m_base, std::string{},
-        [&](const Program& p) { return p.successWrapperAfter(last); },
-        [](const std::string& tag) { return !tag.empty(); });
-}
-
 auto ProgramSet::typeOfAnswer(const ast::MethodCall& call) const
     -> const semantic::StaticTypeAnswer* {
     return newestAnswer<const semantic::StaticTypeAnswer*>(
@@ -755,11 +728,6 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     } else if (m_typeSelectors) {
         for (const auto& [pattern, _] : *m_typeSelectors) {
             visit(pattern);
-        }
-    }
-    if (m_successWrappers) {
-        for (const auto& [expr, _] : *m_successWrappers) {
-            visit(expr);
         }
     }
     for (const auto& [param, _] : *m_parameterTypes) {

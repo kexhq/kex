@@ -2788,12 +2788,6 @@ auto Evaluator::execFunctionDef(
                         };
                         try {
                             auto result = evalBody(clause.body);
-                            // A failing `.try` made this clause's result `T?` or
-                            // `T or! E`: its success is `Just(v)` or `Ok(v)`.
-                            if (const auto wrapper = m_programs.successWrapperOf(clause);
-                                !wrapper.empty()) {
-                                result = wrappedSuccess(wrapper, std::move(result));
-                            }
                             result = slotExit(std::move(result));
                             popEnv();
                             return result;
@@ -5085,11 +5079,6 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 const bool collection = node.collection;
                 const bool namedFunction = node.namedFunction;
                 auto capturedCapabilities = m_capabilityBindings;
-                // A failing `.try` made this block's result `T?` or `T or! E`:
-                // its success is `Just(v)` or `Ok(v)`. Looked up once, here.
-                const auto successWrapper = node.body.empty() || !node.body.back()
-                                                ? std::string{}
-                                                : m_programs.successWrapperAfter(*node.body.back());
                 auto collectionDepth = std::make_shared<int>(0);
                 // The module the block is written in. A module's function that
                 // calls it must not lend it its own names: `Box.call { |s|
@@ -5098,7 +5087,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 lambda->data = FunctionValue{
                     "<lambda>",
                     [this, bodyPtr, paramNames, capturedEnv, rescuePtr, collection, namedFunction,
-                     successWrapper, collectionDepth, capturedCapabilities,
+                     collectionDepth, capturedCapabilities,
                      capturedModule](std::vector<ValuePtr> args) -> ValuePtr {
                         CapabilityScope capabilityScope{m_capabilityBindings, capturedCapabilities};
                         struct ModuleScopeGuard {
@@ -5181,9 +5170,6 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                 result = Value::list(std::move(values));
                             } else {
                                 result = evalBody(*bodyPtr);
-                                if (!successWrapper.empty()) {
-                                    result = wrappedSuccess(successWrapper, std::move(result));
-                                }
                             }
                         } catch (const ProgramError& fault) {
                             if (!rescuePtr || !rescuableFault(fault)) {
