@@ -8092,16 +8092,7 @@ auto TypeChecker::checkCall(
     // So is one whose type keeps a letter no argument decided: `first((1, 2))`
     // under `first((a, _)) = a`.
     const auto* gapped = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
-    // Only for arguments known in full: under `n: N`, `n - 1` is any number,
-    // and `fact(0) = 1` alone does not make `fact(n - 1)` an Integer.
-    const bool open =
-        result && !gapped && containsTypeVariable(resolvedThroughout(result)) &&
-        std::none_of(argTypes.begin(), argTypes.end(), [&](const TypePtr& argument) {
-            return !argument || anyType(resolvedThroughout(argument), [](const TypePtr& t) {
-                return std::holds_alternative<ConstrainedType>(t->kind);
-            });
-        });
-    if ((gapped && !gapped->written) || open) {
+    if (result && (gapped ? !gapped->written : containsTypeVariable(resolvedThroughout(result)))) {
         if (auto atCall = callResultAt(name, argTypes)) {
             return atCall;
         }

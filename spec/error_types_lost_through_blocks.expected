@@ -34,4 +34,3 @@ spec/error_types_lost_through_blocks.kex:26:16: note: in this call of `texts`, w
    |
 26 |   IO.printLine(texts(Just(["a"])))
    |                ------------------
-Aborted: 6 type errors. Fix them before running, or skip the check with --no-check.

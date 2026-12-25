@@ -14708,6 +14708,17 @@ auto TypeChecker::callResultAt(const std::string& name, const std::vector<TypePt
     if (!arguments) {
         return nullptr;
     }
+    // Several clauses are joined only for arguments known in full: under
+    // `n: N`, `n - 1` is any number, and `fact(0) = 1` alone does not make
+    // `fact(n - 1)` an Integer.
+    if (def->clauses.size() > 1 &&
+        std::any_of(arguments->begin(), arguments->end(), [&](const TypePtr& argument) {
+            return anyType(resolvedThroughout(argument), [](const TypePtr& type) {
+                return std::holds_alternative<ConstrainedType>(type->kind);
+            });
+        })) {
+        return nullptr;
+    }
     std::string key = name;
     for (const auto& argument : *arguments) {
         key += "\n" + typeToString(argument);
