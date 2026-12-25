@@ -389,6 +389,7 @@ auto exportToTerm(const KexiExport& exp) -> TermPtr {
     fields.push_back(stringsToTerm(exp.typeParameters));
     fields.push_back(stringsToTerm(exp.reachedIntrinsics));
     fields.push_back(declarationToTerm(exp.declaration));
+    fields.push_back(Term::binary(exp.overloadFunction));
     return Term::tuple(std::move(fields));
 }
 
@@ -425,6 +426,9 @@ auto termToExport(const TermPtr& term) -> KexiExport {
     }
     if (t.size() > 12) {
         e.declaration = termToDeclaration(t[12]);
+    }
+    if (t.size() > 13) {
+        e.overloadFunction = t[13]->asBinaryStr();
     }
     return e;
 }
@@ -507,6 +511,7 @@ auto receiverFunctionToTerm(const KexiReceiverFunction& m) -> TermPtr {
     fields.push_back(Term::boolean(m.privateSlot));
     fields.push_back(stringsToTerm(m.defaultImplementations));
     fields.push_back(declarationToTerm(m.declaration));
+    fields.push_back(Term::binary(m.overloadFunction));
     return Term::tuple(std::move(fields));
 }
 
@@ -569,6 +574,9 @@ auto termToReceiverFunction(const TermPtr& term) -> KexiReceiverFunction {
     }
     if (t.size() > 22) {
         m.declaration = termToDeclaration(t[22]);
+    }
+    if (t.size() > 23) {
+        m.overloadFunction = t[23]->asBinaryStr();
     }
     return m;
 }

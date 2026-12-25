@@ -106,6 +106,10 @@ struct KexiExport {
     // The intrinsics calling it reaches (Signature::reachedIntrinsics).
     std::vector<std::string> reachedIntrinsics;
     KexiDeclaration declaration;
+    // This overload's own emitted function, when no value tells it from its
+    // siblings (Signature::overloadFunction). Absent in chunks written
+    // before it existed.
+    std::string overloadFunction;
 };
 
 struct KexiConstant {
@@ -175,6 +179,8 @@ struct KexiReceiverFunction {
     // `using` of that module. "" when the chunk's own module declared it.
     std::string declaringModule;
     KexiDeclaration declaration;
+    // As KexiExport::overloadFunction, for a module function reached by UFCS.
+    std::string overloadFunction;
 };
 
 struct KexiTypeInterface {

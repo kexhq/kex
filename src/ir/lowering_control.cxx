@@ -1129,15 +1129,17 @@ auto Lowering::lowerExternalImportCall(const ast::FunctionCall& n, const std::st
     -> ExprPtr {
     const auto owner = qualKey.substr(0, qualKey.rfind('.'));
     const auto atom = externalModules->nameToAtom.at(owner);
+    // The overload the checker selected says which parameters there are, and,
+    // when no value tells it from its siblings, which function runs: through
+    // the whole function the first answered every call (kexhq/kex#1495).
+    const auto* selected = hir ? hir->selectedSignatureOf(n) : nullptr;
     const auto beamFn = externalModules->exportToBeamFn.at(qualKey);
     std::vector<Binding> binds;
     std::vector<ExprPtr> args;
-    // The overload the checker selected says which parameters there are.
     // The interface's table is keyed by name alone and holds one overload's,
     // so a labelled `send(env, path, from: dir)` beside a longer `send` with
     // a `headers:` ran the longer one, `headers` filled with None
     // (kexhq/kex#740, a return of #433 across units).
-    const auto* selected = hir ? hir->selectedSignatureOf(n) : nullptr;
     const auto* exportedNames = [&]() -> const std::vector<std::string>* {
         const auto found = externalModules->exportParamNames.find(qualKey);
         return found == externalModules->exportParamNames.end() ? nullptr : &found->second;
@@ -1206,6 +1208,9 @@ auto Lowering::lowerExternalImportCall(const ast::FunctionCall& n, const std::st
         }
     }
     const int ar = static_cast<int>(args.size());
+    if (auto overload = overloadCallExpr(selected, atom, args)) {
+        return wrapLets(binds, std::move(overload));
+    }
     return wrapLets(binds, externalCallExpr(qualKey, atom, beamFn, ar, std::move(args)));
 }
 

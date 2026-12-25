@@ -7,6 +7,7 @@
 #include "../common/well_known.hxx"
 #include "../common/type_def_utils.hxx"
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <set>
@@ -2564,6 +2565,23 @@ auto lowerModules(
         }
     }
 
+    // An overload no value tells from its siblings (`Shapes.size@2`) goes
+    // where its function goes, under its own name there, so a call another
+    // unit's checker bound to it reaches it (kexhq/kex#1495).
+    for (const auto& fn : flat.functions) {
+        const auto at = fn.name.rfind('@');
+        if (!fn.isFreeFunction || at == std::string::npos || at + 1 == fn.name.size() ||
+            !std::ranges::all_of(
+                fn.name.substr(at + 1), [](unsigned char c) { return std::isdigit(c); })) {
+            continue;
+        }
+        if (const auto function = definitions.find(fn.name.substr(0, at));
+            function != definitions.end() && !definitions.contains(fn.name)) {
+            auto overload = function->second;
+            overload.sourceName += fn.name.substr(at);
+            definitions[fn.name] = std::move(overload);
+        }
+    }
     ModuleTargets targets;
     for (const auto& [emitted, def] : definitions) {
         auto& candidates = targets[emitted];
