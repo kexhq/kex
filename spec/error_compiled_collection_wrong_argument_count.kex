@@ -1,0 +1,17 @@
+# kex: check-only
+# In a collection block the `None` ended up in the list, so a `[Integer]`
+# held something that is not an Integer (kexhq/kex#1570).
+let twice(n: Integer) -> Integer = n * 2
+let collect(items: Block<[Integer]>) -> [Integer] = items()
+
+compiled do
+  let NUMBERS = collect do
+    twice(1)
+    twice(2, "x", 3)
+    twice(3)
+  end
+end
+
+main do
+  IO.inspect(NUMBERS)
+end
