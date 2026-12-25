@@ -13,8 +13,8 @@ module Shelf do
   end
 
   make [Book] do
-    tally :> Integer
-    let tally = this.sum()
+    total :> Integer
+    let total = this.sum()
 
     private do
       let sum(books: [Book]) = books.reduce(0) { |acc, book| acc + book.id }
@@ -23,5 +23,5 @@ module Shelf do
 end
 
 main do
-  IO.printLine("${[Shelf.Book { id: 1 }].tally}")
+  IO.printLine("${[Shelf.Book { id: 1 }].total}")
 end

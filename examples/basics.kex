@@ -13,7 +13,7 @@ let factorial(0) = 1
 let factorial(n: Int) = n * factorial(n - 1)
 
 # Local var
-let sum(list: [Int]) -> Int do
+let addUp(list: [Int]) -> Int do
   var total = 0
   list.each do |n|
     total = total + n

@@ -3,7 +3,7 @@ record Item do
   name : String
 end
 
-let items(groups: [[String]]) -> [Item] do
+let toItems(groups: [[String]]) -> [Item] do
   let nested = groups.map do |group|
     group.map { |name| Item { name } }
   end
@@ -11,6 +11,6 @@ let items(groups: [[String]]) -> [Item] do
 end
 
 main do
-  IO.printLine("${items([["a"], ["b", "c"]]).count}")
+  IO.printLine("${toItems([["a"], ["b", "c"]]).count}")
   IO.printLine("${[[1, 2], [3]].flatten.sum}")
 end

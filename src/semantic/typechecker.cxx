@@ -10225,6 +10225,24 @@ auto TypeChecker::rejectUndeclaredMakeTarget(const ast::MakeDef& def) -> void {
     error(diag::Code::UnknownType, def.target->location, {{"name", dotted}});
 }
 
+// What a receiver is, whatever it holds: `[Integer]` and the prelude's `[X]`
+// are both a List. Empty for one that names no type (a variable, a trait).
+static auto receiverHead(const TypePtr& type) -> std::string {
+    if (!type) {
+        return {};
+    }
+    if (std::holds_alternative<ListType>(type->kind)) {
+        return "List";
+    }
+    if (std::holds_alternative<MapType>(type->kind)) {
+        return "Map";
+    }
+    if (!std::holds_alternative<NamedType>(type->kind) && !isConcreteValue(type)) {
+        return {};
+    }
+    return typeToString(headShapeOf(type));
+}
+
 // A program giving a type a function the prelude already gives it — same name,
 // arguments the two cannot tell apart — defines it twice, which the prelude
 // itself may not do (receiver_conflicts). The backends disagreed on which
@@ -10240,13 +10258,17 @@ auto TypeChecker::rejectRedefinedImport(
     const Signature* own,
     std::size_t arity,
     bool checkOrphan) -> bool {
-    const auto head = typeToString(headShapeOf(resolve(receiver)));
-    // Whether some value could be passed to both.
+    const auto head = receiverHead(resolve(receiver));
+    // Whether some value could be passed to both: `left` is this program's. A
+    // generic parameter takes any value that fits it: `[Book]` is no
+    // `X -> Number`, so a `sum` taking one is not the prelude's.
     const auto overlaps = [&](const TypePtr& left, const TypePtr& right) {
         const auto a = resolve(left);
         const auto b = resolve(right);
-        return !isConcreteValue(a) || !isConcreteValue(b) || argMatchesParam(a, b) ||
-               argMatchesParam(b, a);
+        if (!isConcreteValue(a)) {
+            return true;
+        }
+        return argMatchesParam(a, b) || (isConcreteValue(b) && argMatchesParam(b, a));
     };
     // Whether any of `types`, type arguments included, is one this program
     // declares: a record, a sum type or a distinct type of its own.
@@ -10283,7 +10305,7 @@ auto TypeChecker::rejectRedefinedImport(
         if (arity < least || arity > signature.params.size()) {
             continue;
         }
-        if (typeToString(headShapeOf(resolve(signature.params.front()))) != head) {
+        if (receiverHead(resolve(signature.params.front())) != head) {
             continue;
         }
         // The receiver with its arguments, as every other parameter: a `/`
@@ -10333,7 +10355,8 @@ auto TypeChecker::rejectRedefinedImports(
         return;
     }
     for (const auto& signature : signatures) {
-        if (signature.params.empty() || !isConcreteValue(resolve(signature.params.front()))) {
+        // A bare variable or trait says nothing about which type it is on.
+        if (signature.params.empty() || receiverHead(resolve(signature.params.front())).empty()) {
             continue;
         }
         if (rejectRedefinedImport(

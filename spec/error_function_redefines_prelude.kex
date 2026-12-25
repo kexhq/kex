@@ -8,9 +8,13 @@ let dividesBy?(a, b) = a % b == 0
 
 let even?(n: Integer) -> Bool = n % 2 == 0
 
+# A list is a list whatever it holds, so `[Integer]` is the prelude's `[X]`.
+let sum(list: [Integer]) -> Integer = 99
+
 # Another receiver, or arguments the two can be told apart by, is a different
 # function.
 let dividesBy?(a: String, b: String) -> Bool = a == b
+let sum(list: [Integer], more: [Integer]) -> Integer = (list + more).sum
 let multipleOf?(a: Integer, b: Integer) -> Bool = a % b == 0
 
 main do

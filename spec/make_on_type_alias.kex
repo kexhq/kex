@@ -19,7 +19,7 @@ make Pair do
 end
 
 make Row<X> do
-  let second -> X? = this.at(1)
+  let another -> X? = this.at(1)
 end
 
 make Counts do
@@ -31,6 +31,6 @@ main do
   IO.printLine(name.shout)
   IO.printLine("abc".shout)
   IO.printLine((1, 2).total)
-  IO.printLine([4, 5].second)
+  IO.printLine([4, 5].another)
   IO.printLine({ "a": 1, "b": 2 }.sum)
 end

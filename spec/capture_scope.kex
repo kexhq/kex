@@ -6,11 +6,11 @@ let first(x: Integer) -> Integer = x + 2
 let third(x: Integer) -> Integer = x + 3
 let add(third: Integer, n: Integer) -> Integer = third + n
 
-let each(items: [Integer], f: Integer -> Integer) -> [Integer] = items.map { |item| f(item) }
+let applyAll(items: [Integer], f: Integer -> Integer) -> [Integer] = items.map { |item| f(item) }
 
 main do
   IO.printLine([1, 2].map(~f))
-  IO.printLine(each([1, 2], ~f))
+  IO.printLine(applyAll([1, 2], ~f))
   IO.printLine([1, 2].map(~third))
   IO.printLine([1, 2].map(~add(5)))
   IO.printLine(Overloads.Apply.apply(1, ~f))

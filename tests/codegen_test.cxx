@@ -2704,14 +2704,14 @@ int main() {
         it("leaves a block that returns early a closure call", []() {
             // A `return` in the block leaves the function the block is
             // written in, which the emitter catches per function: written in
-            // place, it would leave `first` instead.
+            // place, it would leave `firstOver` instead.
             const auto core = simplifiedWithPrelude(
-                "let first(xs: [Integer]) -> Integer do\n"
+                "let firstOver(xs: [Integer]) -> Integer do\n"
                 "  let f = { |x| return x if x > 1; 0 }\n"
                 "  f(1) + xs.count\n"
                 "end\n",
                 "simplify_block_returns");
-            const auto body = bodyOf(core, "first", 1);
+            const auto body = bodyOf(core, "firstOver", 1);
             assertTrue(contains(body, "apply "), body);
         });
 
