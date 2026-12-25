@@ -2003,6 +2003,23 @@ int main() {
         const auto deep = [&](const std::string& open, const std::string& close, int depth) {
             return "let x = " + repeated(open, depth) + "1" + repeated(close, depth) + "\n";
         };
+        // As a BEAM module and its file, a module's name has a length
+        // (kexhq/kex#1382).
+        it("refuses a module name no BEAM file can hold", [&]() {
+            const auto refusedAsTooLong = [](const std::string& source) {
+                Lexer lexer(source);
+                Parser parser(lexer.tokenizeAll());
+                parser.parseProgram();
+                return std::ranges::any_of(parser.diagnostics(), [](const auto& diagnostic) {
+                    return diagnostic.code == diag::Code::ModuleNameTooLong;
+                });
+            };
+            assertFalse(refusedAsTooLong("module A" + std::string(245, 'a') + " do\nend\n"));
+            assertTrue(refusedAsTooLong("module A" + std::string(246, 'a') + " do\nend\n"));
+            assertTrue(refusedAsTooLong(
+                "module A" + std::string(200, 'a') + " do\nmodule B" + std::string(50, 'b') +
+                " do\nend\nend\n"));
+        });
         it("takes nesting up to the limit", [&]() {
             assertFalse(parseFails(deep("(", ")", 250)));
             assertFalse(parseFails(deep("[", "]", 250)));
@@ -2017,6 +2034,13 @@ int main() {
                 "end\n"));
             assertTrue(refusedAsTooDeep(
                 "let x: " + repeated("[", 5000) + "Integer" + repeated("]", 5000) + " = 1\n"));
+        });
+        // A module in a module counts as a level: 100,000 of them overflowed
+        // the parser's stack (kexhq/kex#1382). Their full name reaches its
+        // limit first, near 120 one-letter levels.
+        it("counts modules nested in modules", [&]() {
+            assertFalse(parseFails(repeated("module A do\n", 120) + repeated("end\n", 120)));
+            assertTrue(parseFails(repeated("module A do\n", 100000) + repeated("end\n", 100000)));
         });
         // The stack check refusing an item at its first token (a `let`, where
         // recovery stops): it was parsed again, forever, adding a diagnostic

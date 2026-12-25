@@ -294,6 +294,9 @@ private:
     auto checkDepth(int depth) -> void;
     // The most arguments a BEAM function takes.
     static constexpr std::size_t kMaxParams = 255;
+    // The longest atom a module's BEAM name (`Kex.` and its path) may be:
+    // it is a file name too, `<atom>.beam`, and one is at most 255 bytes.
+    static constexpr std::size_t kMaxModuleAtom = 250;
     struct NestingGuard {
         Parser& parser;
         explicit NestingGuard(Parser& owner);

@@ -5,6 +5,7 @@
 #include "../ast/walk.hxx"
 #include "../common/signature_params.hxx"
 #include "../common/utf8.hxx"
+#include "../common/well_known.hxx"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -521,6 +522,9 @@ auto Parser::parseTopLevelItem() -> ast::TopLevelItem {
 
 auto Parser::parseModuleDef(bool allowStandalone, const std::string& parentModule)
     -> std::unique_ptr<ast::ModuleDef> {
+    // A module in a module is one level deeper, as a block in a block is:
+    // the passes after the parser recurse into it (kexhq/kex#1382).
+    const NestingGuard nested(*this);
     auto mod = std::make_unique<ast::ModuleDef>();
     mod->location = currentLocation();
 
@@ -548,6 +552,14 @@ auto Parser::parseModuleDef(bool allowStandalone, const std::string& parentModul
     mod->name += moduleName.dotted();
     if (!parentModule.empty() && mod->name.find('.') == std::string::npos) {
         mod->name = parentModule + "." + mod->name;
+    }
+    // No BEAM file could hold a module named longer: it ended in a raw
+    // `File name too long` (kexhq/kex#1382).
+    if (const auto atom = names::moduleAtom(mod->name); atom.size() > kMaxModuleAtom) {
+        error(
+            diag::Code::ModuleNameTooLong,
+            {{"length", std::to_string(mod->name.size())},
+             {"limit", std::to_string(kMaxModuleAtom - names::moduleAtom("").size())}});
     }
     // A file-level `module Name` without `do` is desugared into the same
     // ModuleDef used for `module Name do ... end`; it simply runs to EOF.

@@ -167,3 +167,4 @@ KEX_DIAGNOSTIC(StatementBesideMain, "KEXEP-0164", "this file has a `main` at lin
 KEX_DIAGNOSTIC(UsingBodyInModule, "KEXEP-0165", "a module holds declarations, so its `using` cannot have a body that runs: write `using {module}` alone, or move the body into a function")
 KEX_DIAGNOSTIC(CallArgumentsNeedParentheses, "KEXEP-0166", "a call's arguments go in parentheses, `{name}(...)`: without them `{name}` takes none, and this starts an expression of its own")
 KEX_DIAGNOSTIC(TooManyParameters, "KEXEP-0167", "a function takes at most {limit} parameters: pass a record instead")
+KEX_DIAGNOSTIC(ModuleNameTooLong, "KEXEP-0168", "this module's full name is {length} characters long, and one is at most {limit}: give it a shorter name")
