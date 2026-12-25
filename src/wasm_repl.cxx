@@ -33,6 +33,7 @@
 #endif
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <new> // IWYU pragma: keep (the standard declares placement new here)
 #include <sstream>
@@ -180,6 +181,63 @@ auto looksLikeTopLevelDef(const std::string& source) -> bool {
            (doPos == std::string::npos || parenPos < doPos);
 }
 
+// C++ helpers inside this file's `extern "C"` block.
+extern "C++" {
+
+// Whether a chunk is a whole program, to parse as it stands, rather than an
+// input to run as the body of a `main`. A playground sends a program as one
+// chunk, and what comes first need not be a definition: a comment, a blank
+// line, a `using` or a constant (kexhq/kex#1571). So a `main` at the start of
+// a line makes it a program, and otherwise the first word decides, after the
+// comments and blank lines the lexer has already dropped.
+auto isWholeProgram(const std::vector<kex::Token>& tokens, const std::string& source) -> bool {
+    using kex::TokenType;
+    const bool topLevelMain = std::ranges::any_of(tokens, [](const kex::Token& token) {
+        return token.type == TokenType::Main && token.location.column == 1;
+    });
+    if (topLevelMain) {
+        return true;
+    }
+    const auto first = std::ranges::find_if(
+        tokens, [](const kex::Token& token) { return token.type != TokenType::Newline; });
+    if (first == tokens.end() || first->type == TokenType::Eof || first->startOffset < 0) {
+        return false;
+    }
+
+    return looksLikeTopLevelDef(source.substr(static_cast<std::size_t>(first->startOffset)));
+}
+
+// `tokens` as the body of a `main do ... end`. The wrapper is added as
+// tokens, not as text in front of the input, so every token keeps the line
+// and column it has in what was typed: a text wrapper put each error one
+// line too low.
+auto wrappedInMain(std::vector<kex::Token> tokens) -> std::vector<kex::Token> {
+    using kex::TokenType;
+    const auto at = [](TokenType type, const char* text, const kex::SourceLocation& location) {
+        kex::Token token{type, text, location};
+        return token;
+    };
+    const kex::SourceLocation start =
+        tokens.empty() ? kex::SourceLocation{} : tokens.front().location;
+    const kex::Token eof = tokens.empty() ? at(TokenType::Eof, "", start) : tokens.back();
+    if (!tokens.empty() && tokens.back().type == TokenType::Eof) {
+        tokens.pop_back();
+    }
+    std::vector<kex::Token> wrapped;
+    wrapped.reserve(tokens.size() + 6);
+    wrapped.push_back(at(TokenType::Main, "main", start));
+    wrapped.push_back(at(TokenType::Do, "do", start));
+    wrapped.push_back(at(TokenType::Newline, "\n", start));
+    std::ranges::move(tokens, std::back_inserter(wrapped));
+    wrapped.push_back(at(TokenType::Newline, "\n", eof.location));
+    wrapped.push_back(at(TokenType::End, "end", eof.location));
+    wrapped.push_back(eof);
+
+    return wrapped;
+}
+
+} // extern "C++"
+
 } // namespace
 
 // Evaluates one chunk of Kex source against this session's persistent
@@ -279,14 +337,13 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
         return;
     }
 
-    bool isDef = looksLikeTopLevelDef(source);
-    std::string toParse = isDef ? source : ("main do\n" + source + "\nend\n");
     std::string result;
 
     try {
-        Lexer lexer(toParse);
+        Lexer lexer(source);
         auto tokens = lexer.tokenizeAll();
-        Parser parser(std::move(tokens));
+        const bool isDef = isWholeProgram(tokens, source);
+        Parser parser(isDef ? std::move(tokens) : wrappedInMain(std::move(tokens)));
         g_programs.push_back(std::make_unique<ast::Program>(parser.parseProgram()));
         ast::Program* program = g_programs.back().get();
 
