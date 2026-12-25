@@ -723,9 +723,12 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
                 qualified += segment + ".";
             }
             qualified += n.method;
+            // A record's token is its qualified tag, as for the bare name
+            // (`Complex.Complex.fromNumber(3)` passes 'Complex.Complex',
+            // kexhq/kex#1492).
             if (records.count(qualified) || adtLayouts.count(n.method)) {
                 auto ex = std::make_unique<Expr>();
-                ex->node = Construct{n.method, {}};
+                ex->node = Construct{records.count(qualified) ? qualified : n.method, {}};
                 return ex;
             }
         }

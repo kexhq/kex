@@ -1,0 +1,10 @@
+# A type's `make` function named through its full name, where the module
+# inside the module is named like the type (`Complex.Complex`, beside
+# `record Complex`), is the type's function, as `kex -s` names it. The
+# checker crashed with bad_variant_access, and BEAM passed the bare
+# 'Complex' (kexhq/kex#1492).
+main do
+  IO.printLine(Complex.Complex.fromNumber(3))
+  IO.printLine(Complex.Complex.of(1, 2))
+  IO.printLine(Complex.Complex.conjugate(Complex.Complex.I))
+end
