@@ -710,6 +710,9 @@ struct FunctionClause {
     // evaluates bindings at compile time and leaves functions alone. Same
     // distinction MethodCall::parenthesized draws on the call side.
     bool hasParamList = false;
+    // It was written with a `when` guard, which the parser refused and skipped
+    // (GuardOnFunctionClause): it is not known to take every value.
+    bool refusedGuard = false;
     // Where THIS clause's own `let`/`foul` starts. `FunctionDef::location` is
     // only the FIRST clause's — a multi-clause function's later clauses
     // (kexhq/kex#262) need their own so a diagnostic about one clause points

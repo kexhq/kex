@@ -1,0 +1,16 @@
+# kex: check-only
+# Two numbers meet in a built-in operator, which both backends run without
+# looking at a `make` (kexhq/kex#1378). One for another operand is fine.
+record Meters do
+  value : Integer
+end
+
+make Integer do
+  let +(other: Integer) -> Integer = 42
+  let <(other: Float) -> Bool = false
+  let *(other: Meters) -> Meters = Meters { value: this * other.value }
+end
+
+main do
+  IO.printLine((2 * Meters { value: 3 }).value)
+end

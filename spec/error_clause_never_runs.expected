@@ -1,0 +1,12 @@
+spec/error_clause_never_runs.kex:7:1: [KEXET-0608]: Error, this `same` never runs: the one on line 6 takes the same parameters, and whatever is passed for them
+  |
+7 | let same(x: Integer) -> Integer = 2
+  | ^^^
+spec/error_clause_never_runs.kex:10:1: [KEXET-0608]: Error, this `untyped` never runs: the one on line 9 takes the same parameters, and whatever is passed for them
+   |
+10 | let untyped(_, b) = b
+   | ^^^
+spec/error_clause_never_runs.kex:23:3: [KEXET-0608]: Error, this `add` never runs: the one on line 22 takes the same parameters, and whatever is passed for them
+   |
+23 |   let add(m: Integer) -> Integer = @held - m
+   |   ^^^
