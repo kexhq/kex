@@ -223,9 +223,9 @@ let explicitDefault(value: String) -> Relation do
 end
 
 let reorderedDeclarations(value: String) -> Relation do
-  let first = "let first(value: Integer) = value + 1"
-  let second = "let second(value: Integer) = value * 2"
-  let body = ["IO.printLine(first(second(${value})))"]
+  let first = "let addOne(value: Integer) = value + 1"
+  let second = "let timesTwo(value: Integer) = value * 2"
+  let body = ["IO.printLine(addOne(timesTwo(${value})))"]
   Relation {
     name: "reorder independent declarations",
     original: program(body, declarations: [first, second]),
