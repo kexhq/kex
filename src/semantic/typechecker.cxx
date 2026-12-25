@@ -14434,10 +14434,21 @@ auto TypeChecker::unannotatedFunction(const std::string& name) -> const ast::Fun
         return nullptr;
     }
     if (!m_unannotatedFunctionsReady) {
-        // A program's own top-level function of one clause, with no written
-        // result and a plain parameter left unannotated, the only function of
-        // its name: what decision 1 checks at each call.
+        // A program's own top-level function with no written result and a
+        // parameter left unannotated, the only function of its name: what
+        // decision 1 checks at each call.
         m_unannotatedFunctionsReady = true;
+        // One signature stands for the function, or one for each clause.
+        const auto isOnlyFunction = [](const ast::FunctionDef& def,
+                                       const std::vector<Signature>& signatures) {
+            return signatures.size() == 1 ||
+                   std::all_of(
+                       signatures.begin(), signatures.end(), [&](const Signature& signature) {
+                           return std::any_of(
+                               def.clauses.begin(), def.clauses.end(),
+                               [&](const auto& clause) { return &clause == signature.clause; });
+                       });
+        };
         for (const auto& item : m_checkedProgram->items) {
             const auto* owned = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);
             if (!owned || !*owned) {
@@ -14445,17 +14456,25 @@ auto TypeChecker::unannotatedFunction(const std::string& name) -> const ast::Fun
             }
             const auto& def = **owned;
             const auto signatures = m_userSignatures.find(def.name);
-            if (def.clauses.size() != 1 || def.clauses[0].returnAnnotation || def.isSlot ||
-                signatures == m_userSignatures.end() || signatures->second.size() != 1 ||
+            if (def.clauses.empty() || def.isSlot || signatures == m_userSignatures.end() ||
+                !isOnlyFunction(def, signatures->second) ||
                 m_scopedDeclaredSignatures.contains("\n" + def.name)) {
                 continue;
             }
-            const auto& params = def.clauses[0].params;
-            const bool plain = std::all_of(params.begin(), params.end(), [](const ast::Param& p) {
-                return p.name && !p.pattern && !p.defaultValue;
-            });
-            const bool open = std::any_of(
-                params.begin(), params.end(), [](const ast::Param& p) { return !p.type; });
+            const auto arity = def.clauses[0].params.size();
+            const bool plain =
+                std::all_of(def.clauses.begin(), def.clauses.end(), [&](const auto& clause) {
+                    return !clause.returnAnnotation && clause.params.size() == arity &&
+                           std::none_of(
+                               clause.params.begin(), clause.params.end(),
+                               [](const ast::Param& p) { return p.defaultValue.has_value(); });
+                });
+            const bool open =
+                std::any_of(def.clauses.begin(), def.clauses.end(), [](const auto& clause) {
+                    return std::any_of(
+                        clause.params.begin(), clause.params.end(),
+                        [](const ast::Param& p) { return !p.type; });
+                });
             if (plain && open) {
                 m_unannotatedFunctions.emplace(def.name, &def);
             }
@@ -14475,7 +14494,7 @@ auto TypeChecker::settledArguments(
     // A parameter the first check settled (`x + "s"` makes `x` a String) is
     // checked at the call like a written one; an argument that does not fit
     // it is that check's error, not the body's.
-    const auto& checkedParams = m_userSignatures.at(def.name).front().params;
+    const auto& signatures = m_userSignatures.at(def.name);
     std::vector<TypePtr> arguments;
     for (std::size_t index = 0; index < argTypes.size(); ++index) {
         auto type = argTypes[index] ? resolve(argTypes[index]) : nullptr;
@@ -14483,11 +14502,16 @@ auto TypeChecker::settledArguments(
             std::holds_alternative<UnionType>(type->kind)) {
             return std::nullopt;
         }
-        if (index < checkedParams.size()) {
-            const auto param = resolve(checkedParams[index]);
-            if (!containsOpenType(param) && !argMatchesParam(type, param)) {
-                return std::nullopt;
-            }
+        const bool fits =
+            std::any_of(signatures.begin(), signatures.end(), [&](const Signature& signature) {
+                if (index >= signature.params.size()) {
+                    return true;
+                }
+                const auto param = resolve(signature.params[index]);
+                return containsOpenType(param) || argMatchesParam(type, param);
+            });
+        if (!fits) {
+            return std::nullopt;
         }
         arguments.push_back(std::move(type));
     }
@@ -14498,7 +14522,6 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     -> BodyCheck {
     BodyCheck checked;
     auto copy = ast::clone(def);
-    const auto& clause = copy->clauses[0];
     auto* savedDiagnostics = std::exchange(m_diagnostics, &checked.diagnostics);
     std::vector<int> journal;
     auto* savedJournal = std::exchange(m_substJournal, &journal);
@@ -14528,19 +14551,43 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         m_clauseCoverageGaps.size());
     const auto patternCalls = m_patternCalls.size();
 
-    pushScope();
-    std::unordered_map<std::string, TypePtr> genericVars;
-    for (std::size_t index = 0; index < clause.params.size(); ++index) {
-        const auto& param = clause.params[index];
-        defineVar(
-            *param.name, !param.type || traitParameter(param)
-                             ? arguments[index]
-                             : resolveTypeExpr(**param.type, genericVars));
+    for (const auto& clause : copy->clauses) {
+        // A clause these arguments never reach says nothing of the call.
+        bool reached = true;
+        for (std::size_t index = 0; index < clause.params.size(); ++index) {
+            const auto& pattern = clause.params[index].pattern;
+            reached =
+                reached && !(pattern && *pattern && neverMatches(**pattern, arguments[index]));
+        }
+        if (!reached) {
+            continue;
+        }
+        pushScope();
+        returns.clear();
+        std::unordered_map<std::string, TypePtr> genericVars;
+        for (std::size_t index = 0; index < clause.params.size(); ++index) {
+            const auto& param = clause.params[index];
+            const auto type = !param.type || traitParameter(param)
+                                  ? arguments[index]
+                                  : resolveTypeExpr(**param.type, genericVars);
+            if (param.name && *param.name != "_") {
+                defineVar(*param.name, type);
+            }
+            if (param.pattern && *param.pattern) {
+                // What is wrong with the pattern itself, the first check said.
+                std::vector<Diagnostic> ofPattern;
+                auto* const ofBody = std::exchange(m_diagnostics, &ofPattern);
+                bindPatternVars(**param.pattern, type);
+                m_diagnostics = ofBody;
+            }
+        }
+        const int bodyVarMark = m_nextTypeVar;
+        auto bodyType = inferBody(clause.body);
+        auto answered =
+            resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
+        checked.type = checked.type ? joinBranchType(checked.type, answered) : answered;
+        popScope();
     }
-    const int bodyVarMark = m_nextTypeVar;
-    auto bodyType = inferBody(clause.body);
-    checked.type = resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
-    popScope();
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());
     m_demandedCalls.resize(std::get<0>(marks));

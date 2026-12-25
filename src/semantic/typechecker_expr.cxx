@@ -77,7 +77,8 @@ auto TypeChecker::resolveBlockHints(
     bool isMethodCall,
     bool* collection,
     std::string* skippedTo,
-    std::optional<std::size_t> writtenParams) -> std::vector<TypePtr> {
+    std::optional<std::size_t> writtenParams,
+    bool* undecided) -> std::vector<TypePtr> {
     if (skippedTo) {
         skippedTo->clear();
     }
@@ -297,6 +298,9 @@ auto TypeChecker::resolveBlockHints(
             if (collection) {
                 *collection = false;
             }
+            if (undecided) {
+                *undecided = true;
+            }
             return {};
         }
     }
@@ -349,29 +353,85 @@ auto TypeChecker::agreedHints(const std::vector<std::vector<TypePtr>>& hintSets)
     return hints;
 }
 
-auto TypeChecker::namedArgHints(const std::string& name, const std::string& label)
-    -> std::vector<TypePtr> {
-    auto candidates = importedCandidateSignatures(name);
+auto TypeChecker::namedArgHints(
+    const std::string& name,
+    const std::string& label,
+    const std::vector<TypePtr>& positional,
+    const std::vector<std::pair<std::string, TypePtr>>& labelled,
+    bool isMethodCall) -> std::vector<TypePtr> {
+    auto candidates = importedHintSignatures(
+        name, isMethodCall && !positional.empty() ? positional.front() : nullptr);
     if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
         candidates.insert(candidates.begin(), user->second.begin(), user->second.end());
     }
-    for (const auto& signature : candidates) {
-        const auto named =
-            std::find(signature.paramNames.begin(), signature.paramNames.end(), label);
-        if (named == signature.paramNames.end()) {
-            continue;
-        }
-        // A receiver prepended to `params` has no name of its own.
-        const auto index = static_cast<size_t>(named - signature.paramNames.begin()) +
-                           (signature.params.size() - signature.paramNames.size());
-        if (index >= signature.params.size()) {
-            continue;
-        }
-        if (const auto* function = std::get_if<FuncType>(&resolve(signature.params[index])->kind)) {
-            return function->params;
+    if (isMethodCall) {
+        if (auto own = m_methodSignatures.find(name); own != m_methodSignatures.end()) {
+            candidates.insert(candidates.begin(), own->second.begin(), own->second.end());
         }
     }
-    return {};
+    std::vector<std::vector<TypePtr>> hintSets;
+    for (const auto& signature : candidates) {
+        // A receiver prepended to `params` has no name of its own.
+        if (signature.paramNames.size() > signature.params.size()) {
+            continue;
+        }
+        const auto unnamed = signature.params.size() - signature.paramNames.size();
+        const auto placeOf = [&](const std::string& written) -> std::optional<std::size_t> {
+            const auto named =
+                std::find(signature.paramNames.begin(), signature.paramNames.end(), written);
+            if (named == signature.paramNames.end()) {
+                return std::nullopt;
+            }
+            return static_cast<std::size_t>(named - signature.paramNames.begin()) + unnamed;
+        };
+        const auto place = placeOf(label);
+        const auto* function =
+            place ? std::get_if<FuncType>(&resolve(signature.params[*place])->kind) : nullptr;
+        if (!function || positional.size() > signature.params.size()) {
+            continue;
+        }
+        // What the other arguments make of the letters it shares with them:
+        // `notify: A -> Void` beside `value: A` takes what `value` is.
+        std::unordered_map<int, TypePtr> passed;
+        bool fits = true;
+        const auto pass = [&](std::size_t at, const TypePtr& type) {
+            fits = fits && argMatchesParam(type, signature.params[at]);
+            bindHintVars(signature.params[at], type, passed, [&](const TypePtr& t) {
+                return mergedApplications(t);
+            });
+        };
+        for (std::size_t i = 0; i < positional.size(); ++i) {
+            pass(i, positional[i]);
+        }
+        for (const auto& [written, type] : labelled) {
+            if (const auto at = placeOf(written)) {
+                pass(*at, type);
+            } else {
+                fits = false;
+            }
+        }
+        if (!fits) {
+            continue;
+        }
+        const std::function<TypePtr(const TypePtr&)> atCall = [&](const TypePtr& type) -> TypePtr {
+            if (const auto id = typeVariableId(type)) {
+                const auto found = passed.find(*id);
+                return found == passed.end() ? type : found->second;
+            }
+            return mapTypeChildren(type, atCall);
+        };
+        std::vector<TypePtr> hints;
+        for (const auto& param : function->params) {
+            hints.push_back(atCall(param));
+        }
+        hintSets.push_back(std::move(hints));
+    }
+    for (const auto& set : hintSets) {
+        if (set.size() != hintSets.front().size()) {
+            return {};
+        }
+    }
+    return agreedHints(hintSets);
 }
 
 auto TypeChecker::resolveArgHints(
@@ -557,21 +617,11 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
     }
     if (auto* lam = std::get_if<ast::Lambda>(&blockExpr.kind)) {
         if (lam->params.empty() && !lam->collection) {
-            // Zero-param lambda `{ }` / `do end`. Non-empty hintParams means
-            // the call site's expected type is a known, concrete FuncType of
-            // nonzero arity (see resolveBlockHints/resolveArgHints — they
-            // only produce hints from an actual FuncType param), so a
-            // paramless block there is a genuine arity mismatch: return the
-            // block's real (zero-arg) FuncType and let the caller's normal
-            // FuncType comparison report it, the same way an explicit-params
-            // block with the wrong arity already is. Otherwise the expected
-            // type isn't a known function shape (a generic/inferred param,
-            // e.g. `retry do ... end`), so stay permissive and match anything.
-            auto bodyType = inferExpr(blockExpr);
-            if (!hintParams.empty()) {
-                return bodyType;
-            }
-            return Type::unknown();
+            // A function of none, whatever is expected: the call compares it
+            // with its parameter, and what it answers is what the call's
+            // letters take. Left unknown, `Task.start { "text" }` was a
+            // `Task<A>`, and its result passed for an Integer.
+            return inferExpr(blockExpr);
         }
         // `pairs.map { |glyph, words| … }` over `[(String, String)]` spreads
         // each element across the parameters on both backends, so the
@@ -2019,24 +2069,41 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     auto hints = resolveArgHints(node.name, argTypes, argIdx);
                     argTypes[argIdx] = inferBlock(*node.args[rawIdx], hints);
                 }
-                for (const auto index : labelledLambdas) {
-                    const auto& [label, arg] = node.namedArgs[index];
-                    argTypes[node.args.size() + index] =
-                        inferBlock(*arg, namedArgHints(node.name, label));
+                if (!labelledLambdas.empty()) {
+                    const std::vector<TypePtr> positional(
+                        argTypes.begin(),
+                        argTypes.begin() + static_cast<std::ptrdiff_t>(node.args.size()));
+                    std::vector<std::pair<std::string, TypePtr>> labelled;
+                    for (std::size_t i = 0; i < node.namedArgs.size(); ++i) {
+                        labelled.emplace_back(
+                            node.namedArgs[i].first, argTypes[node.args.size() + i]);
+                    }
+                    for (const auto index : labelledLambdas) {
+                        const auto& [label, arg] = node.namedArgs[index];
+                        argTypes[node.args.size() + index] = inferBlock(
+                            *arg, namedArgHints(node.name, label, positional, labelled, false));
+                    }
                 }
                 if (node.block) {
                     bool collection = false;
+                    bool undecided = false;
                     std::string skippedTo;
                     const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
                     auto hints = resolveBlockHints(
                         node.name, argTypes, false, &collection, &skippedTo,
-                        written ? std::optional(written->params.size()) : std::nullopt);
+                        written ? std::optional(written->params.size()) : std::nullopt, &undecided);
                     if (collection) {
                         if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {
                             lambda->collection = true;
                         }
                     }
-                    argTypes.push_back(inferBlock(**node.block, hints));
+                    auto blockType = inferBlock(**node.block, hints);
+                    // Whether the block is collected depends on the overload,
+                    // so what it answers is not known before that is.
+                    if (undecided && written && written->params.empty()) {
+                        blockType = Type::unknown();
+                    }
+                    argTypes.push_back(std::move(blockType));
                     passBlockByLabel(node, skippedTo);
                 }
                 // Declared by a merged dependency's file outside its module:
@@ -3245,12 +3312,26 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     return named && named->name == kex::names::kServerType &&
                            named->typeArgs.size() == 1;
                 }();
+                // A block passed by label waits for the other arguments, which
+                // say what it is given.
+                struct LabelledBlock {
+                    std::size_t at;
+                    std::string label;
+                    const ast::Expr* block;
+                };
+                std::vector<LabelledBlock> labelledBlocks;
+                std::vector<std::pair<std::string, TypePtr>> labelled;
+                const auto positional = argTypes;
                 for (const auto& [name, arg] : node.namedArgs) {
-                    const auto* collecting = arg ? std::get_if<ast::Lambda>(&arg->kind) : nullptr;
-                    auto type = !arg ? Type::unknown()
-                                : collecting && collecting->collection
-                                    ? inferBlock(*arg, namedArgHints(callName, name))
-                                    : inferExpr(*arg);
+                    const auto* lambda = arg ? std::get_if<ast::Lambda>(&arg->kind) : nullptr;
+                    if (lambda && (!lambda->params.empty() || lambda->collection)) {
+                        labelledBlocks.push_back({argTypes.size(), name, arg.get()});
+                        labelled.emplace_back(name, Type::unknown());
+                        argTypes.push_back(Type::unknown()); // placeholder
+                        continue;
+                    }
+                    auto type = arg ? inferExpr(*arg) : Type::unknown();
+                    labelled.emplace_back(name, type);
                     if (serverSlotCall && name == "within") {
                         auto resolved = resolve(type);
                         // `:infinity` is written as a literal; its type is a plain
@@ -3275,6 +3356,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     argTypes.push_back(std::move(type));
                 }
+                for (const auto& waiting : labelledBlocks) {
+                    argTypes[waiting.at] = inferBlock(
+                        *waiting.block,
+                        namedArgHints(
+                            callName, waiting.label, positional, labelled, !isNamespaceCall));
+                }
                 // Second pass: infer lambdas with parameter hints from the signature.
                 for (const auto& [argIdx, rawIdx] : contextualLambdas) {
                     auto hints = resolveArgHints(
@@ -3284,17 +3371,25 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 if (node.block) {
                     bool collection = false;
+                    bool undecided = false;
                     std::string skippedTo;
                     const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
                     auto hints = resolveBlockHints(
                         callName, argTypes, /*isMethodCall=*/!isNamespaceCall, &collection,
-                        &skippedTo, written ? std::optional(written->params.size()) : std::nullopt);
+                        &skippedTo, written ? std::optional(written->params.size()) : std::nullopt,
+                        &undecided);
                     if (collection) {
                         if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {
                             lambda->collection = true;
                         }
                     }
-                    argTypes.push_back(inferBlock(**node.block, hints));
+                    auto blockType = inferBlock(**node.block, hints);
+                    // Whether the block is collected depends on the overload,
+                    // so what it answers is not known before that is.
+                    if (undecided && written && written->params.empty()) {
+                        blockType = Type::unknown();
+                    }
+                    argTypes.push_back(std::move(blockType));
                     passBlockByLabel(node, skippedTo);
                 }
                 if (intrinsic && intrinsic->fold) {
@@ -7063,6 +7158,15 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         if (isVoidLike(paramResult)) {
             return true;
         }
+        // `Result<Void, E>` (a test's body) discards the success and keeps the
+        // failure: only a Result's error has to fit.
+        if (const auto* wanted = std::get_if<NamedType>(&paramResult->kind);
+            wanted && wanted->name == names::kResultType && wanted->typeArgs.size() == 2 &&
+            isVoidLike(resolve(wanted->typeArgs[0]))) {
+            const auto* given = std::get_if<NamedType>(&argResult->kind);
+            return !given || given->name != names::kResultType || given->typeArgs.size() != 2 ||
+                   argMatchesParam(given->typeArgs[1], wanted->typeArgs[1]);
+        }
         return argMatchesParam(argResult, paramResult);
     }
     // NamedType with type args — e.g. `Range<Number>` param vs `Range<Integer>` arg.
@@ -7619,12 +7723,15 @@ auto TypeChecker::refuseDiscardedTries(const ast::Expr& value, const TypePtr& ex
 // A capture of a function, decided: the function named, not called
 // (`FunctionReference`, owner its qualified name). A local binding captured
 // is the value it holds, nothing to decide.
-auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expected) -> void {
+auto TypeChecker::noteCaptureFlow(
+    const ast::Expr* value, const TypePtr& expected, const TypePtr& declared) -> void {
     if (!value || !expected) {
         return;
     }
     const auto type = expandTypeAliases(resolve(expected));
-    refuseDiscardedTries(*value, type);
+    // As the parameter is declared: `Block<X>` keeps what the block returns,
+    // also in a call where `X` is Void.
+    refuseDiscardedTries(*value, declared ? declared : type);
     if (const auto* curry = std::get_if<ast::CurryExpr>(&value->kind)) {
         if (const auto* function = std::get_if<FuncType>(&type->kind); function && function->foul) {
             m_capturesIntoFoul.insert(value);
@@ -7991,8 +8098,10 @@ auto TypeChecker::checkCall(
     }
     // Decision 1: an unannotated function's call is its body at these
     // arguments (`shout("a")` is a String when `shout(s) = s.upperCase`).
-    if (const auto* open = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
-        open && !open->written) {
+    // So is one whose type keeps a letter no argument decided: `first((1, 2))`
+    // under `first((a, _)) = a`.
+    const auto* gapped = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
+    if (result && (gapped ? !gapped->written : containsTypeVariable(resolvedThroughout(result)))) {
         if (auto atCall = callResultAt(name, argTypes)) {
             return atCall;
         }
@@ -8590,7 +8699,33 @@ auto TypeChecker::checkCallCore(
                         typeMismatch(loc, function->params[i], (*effective)[i]);
                     }
                 }
-                return function->result;
+                // `let f = { |x| x }`: what `f(1)` answers is an Integer, not
+                // the block's own open type, which passed for a String.
+                std::unordered_map<int, TypePtr> passed;
+                for (size_t i = 0; i < effective->size(); ++i) {
+                    const auto argument =
+                        (*effective)[i] ? resolvedThroughout((*effective)[i]) : nullptr;
+                    if (argument && isConcreteValue(argument) && !containsOpenType(argument)) {
+                        bindHintVars(
+                            resolvedThroughout(function->params[i]), argument, passed,
+                            [&](const TypePtr& t) { return mergedApplications(t); });
+                    }
+                }
+                std::erase_if(passed, [&](const auto& entry) {
+                    return m_rigidVars.contains(entry.first) || entry.first < 0;
+                });
+                if (passed.empty()) {
+                    return function->result;
+                }
+                const std::function<TypePtr(const TypePtr&)> atCall =
+                    [&](const TypePtr& type) -> TypePtr {
+                    if (const auto id = typeVariableId(type)) {
+                        const auto found = passed.find(*id);
+                        return found == passed.end() ? type : found->second;
+                    }
+                    return mapTypeChildren(type, atCall);
+                };
+                return atCall(resolvedThroughout(function->result));
             }
         }
         // The binding's type is still an inference variable — an unannotated
@@ -11576,12 +11711,14 @@ auto TypeChecker::checkCallCore(
                                        : call && call->block           ? call->block->get()
                                                                        : nullptr;
                 if (!argExprs[i] && trailing) {
-                    refuseDiscardedTries(*trailing, applyGenerics(resolve(matched.params[i])));
+                    refuseDiscardedTries(*trailing, resolve(matched.params[i]));
                 }
                 if (!isNamed(argExprs[i])) {
                     // Instantiated: a generic parameter (`A -> Bool`) is what
                     // this call made it (`Integer -> Bool`).
-                    noteCaptureFlow(argExprs[i], applyGenerics(resolve(matched.params[i])));
+                    noteCaptureFlow(
+                        argExprs[i], applyGenerics(resolve(matched.params[i])),
+                        resolve(matched.params[i]));
                 }
             }
             if (namedArgs) {
@@ -11595,7 +11732,8 @@ auto TypeChecker::checkCallCore(
                             (matched.params.size() - matched.paramNames.size());
                         if (index < matched.params.size()) {
                             noteCaptureFlow(
-                                arg.get(), applyGenerics(resolve(matched.params[index])));
+                                arg.get(), applyGenerics(resolve(matched.params[index])),
+                                resolve(matched.params[index]));
                         }
                     }
                 }

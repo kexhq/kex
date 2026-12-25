@@ -1,0 +1,28 @@
+# kex: check-only
+# The type of a block, and of what a call passes, reaches the call's result.
+# Each of these was accepted, and failed or answered another type when it ran.
+let run(f: Block<A>) -> A = f()
+
+let notified(notify: A -> Void, value: A) -> Void = notify(value)
+
+let texts(Just(values)) = values.map { |v| v * 2 }
+let texts(None) = []
+
+let first((a, _)) = a
+
+main do
+  # A trailing block of no parameters.
+  let ran: Integer = run { "a" }
+  let awaited: Integer = Task.start { "a" }.await.try
+
+  # A block held by a name.
+  let same = { |x| x }
+  let held: String = same(1)
+
+  # A labelled block, typed by the arguments beside it.
+  notified(value: "a", notify: { |s| IO.printLine(s * 2) })
+
+  # A function of patterns, checked with what each call passes.
+  IO.printLine(texts(Just(["a"])))
+  let part: String = first((1, 2))
+end

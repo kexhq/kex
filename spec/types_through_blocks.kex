@@ -1,0 +1,52 @@
+# What the checks of error_types_lost_through_blocks.kex still accept.
+let run(f: Block<A>) -> A = f()
+
+let notified(notify: A -> Void, value: A) -> Void = notify(value)
+
+let doubled(Just(values)) = values.map { |v| v * 2 }
+let doubled(None) = []
+
+let first((a, _)) = a
+
+let total([]) = 0
+let total([x | rest]) = x + total(rest)
+
+let shown(:none) = "nothing"
+let shown((a, b)) = "${a} and ${b}"
+let shown(n) = "${n}"
+
+let find(n: Integer) -> Result<Integer, String> do
+  return Error("none at ${n}") if n < 1
+  Ok(n)
+end
+let maybe(n: Integer) -> Integer? = Just(n)
+
+main do
+  let text: String = run { "a" }
+  let sum: Integer = Task.start { 1 + 2 }.await.or(0)
+  IO.printLine([text, "${sum}"])
+
+  # One block, called with two types.
+  let same = { |x| x }
+  let number: Integer = same(1)
+  let name: String = same("b")
+  IO.printLine("${number} ${name}")
+
+  notified(value: 4, notify: { |n| IO.printLine(n * 2) })
+  notified({ |s| IO.printLine(s.upperCase) }, value: "c")
+
+  IO.printLine(doubled(Just([1, 2])))
+  IO.printLine(doubled(None))
+  let part: Integer = first((1, "x"))
+  let other: String = first(("y", 2))
+  IO.printLine("${part} ${other}")
+  IO.printLine(total([1, 2, 3]))
+  IO.printLine([shown(:none), shown((1, "z")), shown(5)])
+
+  # The task keeps the failure, though the block ends in Void.
+  let task = Task.start do
+    let n = find(0).try
+    IO.printLine(maybe(n).try)
+  end
+  IO.printLine(task.await)
+end

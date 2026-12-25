@@ -778,7 +778,8 @@ private:
     auto decideCapture(const ast::Expr& expr, const ast::CurryExpr& capture) -> void;
     // A `~name` capture in `value` (or a list literal's element) flowing where
     // `expected` is: noted when that is a foul function type (#640).
-    auto noteCaptureFlow(const ast::Expr* value, const TypePtr& expected) -> void;
+    auto noteCaptureFlow(
+        const ast::Expr* value, const TypePtr& expected, const TypePtr& declared = nullptr) -> void;
     auto reachableFreeFunctions(
         const std::string& name,
         bool isMethodCall,
@@ -1109,10 +1110,16 @@ private:
         bool isMethodCall = false,
         bool* collection = nullptr,
         std::string* skippedTo = nullptr,
-        std::optional<std::size_t> writtenParams = std::nullopt) -> std::vector<TypePtr>;
+        std::optional<std::size_t> writtenParams = std::nullopt,
+        bool* undecided = nullptr) -> std::vector<TypePtr>;
     // The parameter types a block passed by label (`named(from: { |t| … })`)
     // should take: those of the labelled parameter's function type.
-    auto namedArgHints(const std::string& name, const std::string& label) -> std::vector<TypePtr>;
+    auto namedArgHints(
+        const std::string& name,
+        const std::string& label,
+        const std::vector<TypePtr>& positional,
+        const std::vector<std::pair<std::string, TypePtr>>& labelled,
+        bool isMethodCall) -> std::vector<TypePtr>;
     // Like resolveBlockHints but for an inline lambda at a specific arg index.
     // Returns the FuncType param hints for that position, applying generic substitution
     // from the other (already-known) arg types.
