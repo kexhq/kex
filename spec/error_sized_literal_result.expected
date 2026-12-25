@@ -1,0 +1,20 @@
+spec/error_sized_literal_result.kex:5:19: [KEXET-0493]: Error, Byte literal must be in 0..255
+  |
+5 | let ONE -> Byte = 300
+  |                   ^^^
+spec/error_sized_literal_result.kex:6:31: [KEXET-0493]: Error, Byte literal must be in 0..255
+  |
+6 | let two(n: Integer) -> Byte = 300
+  |                               ^^^
+spec/error_sized_literal_result.kex:7:26: [KEXET-0493]: Error, Byte literal must be in 0..255
+  |
+7 | let many -> [Byte] = [1, 300]
+  |                          ^^^
+spec/error_sized_literal_result.kex:9:10: [KEXET-0493]: Error, Byte literal must be in 0..255
+  |
+9 |   return 256 if n > 1
+  |          ^^^
+spec/error_sized_literal_result.kex:12:21: [KEXET-0493]: Error, Int8 literal must be in -128..127
+   |
+12 | let small -> Int8 = -129
+   |                     ^^^^

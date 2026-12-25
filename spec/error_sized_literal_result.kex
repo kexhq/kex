@@ -1,0 +1,17 @@
+# kex: check-only
+# A literal that does not fit a sized integer is refused where a function or
+# constant answers it, and at each `return`, as in a typed `let`: these were
+# accepted, and the value was out of range (kexhq/kex#1451).
+let ONE -> Byte = 300
+let two(n: Integer) -> Byte = 300
+let many -> [Byte] = [1, 300]
+let early(n: Integer) -> Byte do
+  return 256 if n > 1
+  3
+end
+let small -> Int8 = -129
+let fine -> Byte = 255
+
+main do
+  IO.printLine(ONE)
+end
