@@ -12,8 +12,8 @@ let fib(0) = 0
 let fib(1) = 1
 let fib(n: Int) = fib(n - 1) + fib(n - 2)
 
-let even?(n: Int) = n.dividesBy?(2)
-let odd?(n: Int) = !even?(n)
+let isEven?(n: Int) = n.dividesBy?(2)
+let isOdd?(n: Int) = !isEven?(n)
 
 main do
   IO.printLine("=== List Operations ===")
@@ -35,10 +35,10 @@ main do
   let doubled = nums.map { |x| x * 2 }
   IO.printLine("doubled: ${doubled}")
 
-  let evens = nums.filter(~even?)
+  let evens = nums.filter(~isEven?)
   IO.printLine("evens: ${evens}")
 
-  let odds = nums.reject(~even?)
+  let odds = nums.reject(~isEven?)
   IO.printLine("odds: ${odds}")
 
   let sum = nums.reduce(0) { |acc, x| acc + x }
@@ -53,8 +53,8 @@ main do
   IO.printLine("any > 8? ${nums.any? { |x| x > 8 }}")
   IO.printLine("all > 0? ${nums.all? { |x| x > 0 }}")
   IO.printLine("all > 5? ${nums.all? { |x| x > 5 }}")
-  IO.printLine("count evens: ${nums.count(~even?)}")
-  IO.printLine("count odds: ${nums.count(~odd?)}")
+  IO.printLine("count evens: ${nums.count(~isEven?)}")
+  IO.printLine("count odds: ${nums.count(~isOdd?)}")
 
   IO.printLine("")
   IO.printLine("=== String Operations ===")

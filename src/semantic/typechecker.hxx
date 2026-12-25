@@ -945,8 +945,18 @@ private:
     // that fits the kind of slot (kexhq/kex#1023, Decision 2).
     auto checkServingDeclarations(const ast::MakeDef& serving) -> void;
     auto checkMakeDef(const ast::MakeDef& def) -> void;
-    // A make function redefining what an import already gives its target
-    // type at that arity (kexhq/kex#637).
+    // A function redefining what an import already gives its receiver type at
+    // that arity (kexhq/kex#637), in a `make` or outside one. The first answers
+    // whether it reported one.
+    auto rejectRedefinedImport(
+        const ast::FunctionDef& function,
+        const TypePtr& receiver,
+        const Signature* own,
+        std::size_t arity,
+        bool checkOrphan) -> bool;
+    auto
+    rejectRedefinedImports(const ast::FunctionDef& def, const std::vector<Signature>& signatures)
+        -> void;
     auto rejectRedefinedImports(const ast::MakeDef& def) -> void;
     // A `make` whose target names no type, module or capability anything but
     // `make` itself declares (`make Usr` for `record User`), reported as

@@ -2546,13 +2546,20 @@ int main() {
                    "end\n"));
            });
 
+        it("refuses redefining a prelude function outside a make as inside one", []() {
+            assertFalse(noErrors("let even?(n: Integer) -> Bool = true\nmain do\nend\n"));
+            assertFalse(
+                noErrors("make Integer do\n  let even? -> Bool = true\nend\nmain do\nend\n"));
+            assertTrue(noErrors("let even?(s: String) -> Bool = true\nmain do\nend\n"));
+            assertTrue(noErrors("let assert(ok: Bool) -> Bool = ok\nmain do\nend\n"));
+        });
         it("counts a trailing do...end block as an argument toward arity", []() {
             assertTrue(noErrors(
-                "let times(n: Int, block: Block<[()]>) do\n"
+                "let repeat(n: Int, block: Block<[()]>) do\n"
                 "  (1..n).each { |_| block() }\n"
                 "end\n"
                 "main do\n"
-                "  times(3) do\n"
+                "  repeat(3) do\n"
                 "    IO.printLine(\"hello\")\n"
                 "  end\n"
                 "end\n"));

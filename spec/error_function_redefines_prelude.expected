@@ -1,0 +1,8 @@
+spec/error_function_redefines_prelude.kex:7:1: [KEXET-0128]: Error, `dividesBy?` is defined twice for receiver `Integer`: here and in the prelude
+  |
+7 | let dividesBy?(a, b) = a % b == 0
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_function_redefines_prelude.kex:9:1: [KEXET-0128]: Error, `even?` is defined twice for receiver `Integer`: here and in the prelude
+  |
+9 | let even?(n: Integer) -> Bool = n % 2 == 0
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
