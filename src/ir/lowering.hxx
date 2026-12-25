@@ -180,9 +180,20 @@ struct Lowering {
     const std::vector<const ast::FunctionClause*>* clauseFilter = nullptr;
     auto noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
         -> void;
+    // A free function. One whose overloads only their traits tell apart is a
+    // dispatcher: the concrete types are tried first, then the traits.
+    auto lowerFreeFunction(const ast::FunctionDef& function, const std::string& symbol) -> FunDef;
+    // The test a declared type makes of the value in `subject`, or null when
+    // it cannot tell values apart.
+    auto declaredTypeTest(const ast::TypeExpr& type, const std::string& subject) -> ExprPtr;
     // The functions of `function`'s overloads, one each; none when its
     // overloads can be told apart by their values.
     auto lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef>;
+    // A function takes a dictionary for each of its trait parameters after the
+    // others, so `f(a: Sized)` had the name and arity of an `f(a, b)` and the
+    // two were merged. Such a one moves to a name of its own, and a wrapper at
+    // its source arity keeps the name every call uses.
+    auto separateDictionaryArities(std::vector<FunDef>& functions) -> void;
     // The function of the overload the checker selected for `call`, or "".
     auto selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string;
     auto selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string;
@@ -200,6 +211,9 @@ struct Lowering {
     // named calls select the exact symbol directly from semantic analysis.
     std::unordered_map<std::string, std::vector<std::pair<std::string, std::vector<std::string>>>>
         argumentOverloadSignatures;
+    // Exact symbol -> its parameters with a default, counted receiver first. A
+    // dispatcher lets an argument left out through where one is.
+    std::unordered_map<std::string, std::set<std::size_t>> defaultedParameters;
     // Operator symbols overloaded by a make block (`make T do let +(o) ...`).
     // The corresponding binary-op Intrinsic then dispatches at runtime: a
     // tuple (record) receiver → the user's `'+'/2`, otherwise the builtin.
@@ -275,7 +289,11 @@ struct Lowering {
     // Top-level trailing defaults, used to expand omitted arguments at local
     // call sites.
     std::unordered_map<std::string, std::vector<const ast::ExprPtr*>> fnDefaults;
-    std::unordered_map<std::string, std::vector<std::pair<std::size_t, std::string>>> fnTraitParams;
+    // The parameters of a top-level function that are declared as traits, by
+    // each of its clauses: a call the checker bound to one passes a dictionary
+    // for each.
+    std::unordered_map<const ast::FunctionClause*, std::vector<std::pair<std::size_t, std::string>>>
+        fnTraitParams;
     // Names that are real functions in this module (top-level + make methods).
     // A call to a name NOT in here is an indirect apply through a variable
     // holding a fun (e.g. a `block` parameter).
@@ -531,11 +549,17 @@ struct Lowering {
     auto fillOmittedArguments(const std::vector<std::string>& defaults, std::vector<ExprPtr>& slots)
         -> void;
 
+    // The arguments a call leaves out, which the callee fills in from its own
+    // defaults: those of `clause`, or without one of the function `name`.
     auto fillDefaultSlots(
         const std::string& name,
         std::vector<ExprPtr>& slots,
-        std::vector<Binding>& binds,
         const ast::FunctionClause* clause = nullptr) -> void;
+
+    // The same for a call of the function the checker selected, by position.
+    // False when it selected none.
+    auto passOmittedArguments(std::vector<ExprPtr>& args, const semantic::Signature* selected)
+        -> bool;
 
     auto
     nextExtendingModule(const std::string& method, const std::string& typeName, int arity) const

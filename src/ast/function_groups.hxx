@@ -2,6 +2,7 @@
 
 #include "ast.hxx"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -61,7 +62,11 @@ auto signatureClauses(const FunctionDef& function) -> std::vector<const Function
 // backend calls the one the checker selected (kexhq/kex#1409). Each entry is
 // one signature's clauses in source order, with the untyped cases of its
 // arity; empty when every signature's values can tell it from the others.
-auto inseparableOverloads(const FunctionDef& function)
+//
+// A parameter that `takesTrait` says is declared as a trait tells nothing
+// either: any type can implement it. So one makes every overload inseparable.
+auto inseparableOverloads(
+    const FunctionDef& function, const std::function<bool(const Param&)>& takesTrait)
     -> std::vector<std::vector<const FunctionClause*>>;
 
 // A function's parameter names by position, for placing named arguments:

@@ -202,7 +202,7 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
                 slots[placed.positionalSlots[k]] = std::move(positional[k]);
             }
         }
-        fillDefaultSlots(it->first, slots, binds, selected);
+        fillDefaultSlots(it->first, slots, selected);
         auto ex = std::make_unique<Expr>();
         ex->node = localCall(emittedName, std::move(slots));
         return wrapLets(binds, std::move(ex));
@@ -245,40 +245,40 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     for (const auto& a : n.args) {
         args.push_back(atomize(a, binds));
     }
+    const auto* selected = hir->selectedSignatureOf(n);
     // A trailing do-block is passed as the function's last argument.
     if (n.block) {
         args.push_back(atomize(*n.block, binds));
+    } else if (passOmittedArguments(args, selected)) {
+        // By name, the defaults are those of the first overload that has any.
     } else if (auto defaults = fnDefaults.find(n.name);
                defaults != fnDefaults.end() && args.size() < defaults->second.size() &&
                std::all_of(
                    defaults->second.begin() + static_cast<std::ptrdiff_t>(args.size()),
                    defaults->second.end(), [](const auto* value) { return value != nullptr; })) {
-        // Each default reads the parameters before it (kexhq/kex#1403).
         args.resize(defaults->second.size());
-        fillDefaultSlots(n.name, args, binds);
+        fillDefaultSlots(n.name, args);
     }
     // A `using` import files its defaults under the qualified name, and
     // they are written against the owning module's scope.
-    if (const auto& key = calledKey; !n.block && !key.empty()) {
+    if (const auto& key = calledKey; !n.block && !key.empty() && !(selected && selected->clause)) {
         if (auto defaults = fnDefaults.find(key);
             defaults != fnDefaults.end() && args.size() < defaults->second.size()) {
             args.resize(defaults->second.size());
-            fillDefaultSlots(key, args, binds);
+            fillDefaultSlots(key, args);
         }
     }
-    if (auto requirements = fnTraitParams.find(n.name); requirements != fnTraitParams.end()) {
+    if (const auto requirements = fnTraitParams.find(selected ? selected->clause : nullptr);
+        requirements != fnTraitParams.end()) {
         for (const auto& [index, trait] : requirements->second) {
             const ast::Expr* source = index < n.args.size() ? n.args[index].get() : nullptr;
             // A trait-typed parameter with a default may be omitted at the
             // call site, and then the dictionary comes from the default
             // value — the same expression the loop above passes as the
             // argument itself (kexhq/kex#175).
-            if (!source) {
-                if (auto defaults = fnDefaults.find(n.name); defaults != fnDefaults.end() &&
-                                                             index < defaults->second.size() &&
-                                                             defaults->second[index]) {
-                    source = defaults->second[index]->get();
-                }
+            if (const auto& param = selected->clause->params[index];
+                !source && param.defaultValue && *param.defaultValue) {
+                source = param.defaultValue->get();
             }
             if (!source) {
                 throw LowerError(diag::Code::MissingDictionarySource, {{"trait", trait}});

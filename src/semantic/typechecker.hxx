@@ -424,6 +424,9 @@ public:
     }
     // The trait each parameter declared as one names, which the parameter
     // takes a dictionary for.
+    auto traitTypedParameters() const -> const std::unordered_set<const ast::Param*>& {
+        return m_traitTypedParameters;
+    }
     auto parameterTraits() const -> const std::unordered_map<const ast::Param*, std::string>& {
         return m_parameterTraits;
     }
@@ -1620,6 +1623,10 @@ private:
         const ast::Expr* value;
         const ast::CurryExpr* capture;
         TypePtr receiver;
+        // The program's own functions the name reaches where it is written: one
+        // taking the receiver is what it names, as `name(x)` is, before a
+        // method `x.name`.
+        std::vector<Signature> functions;
     };
     std::vector<PendingCaptureCall> m_pendingCaptureCalls;
     // `~(+)` types as `(T, T) -> T`, its `T` decided by the function it is
@@ -1724,6 +1731,7 @@ private:
     std::unordered_map<const ast::Param*, TypePtr> m_parameterTypes;
     std::unordered_map<const ast::Pattern*, TypePtr> m_boundPatternTypes;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
+    std::unordered_set<const ast::Param*> m_traitTypedParameters;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;
     // The function each bare call names, as resolved in its scope.

@@ -1812,54 +1812,32 @@ auto Lowering::fillOmittedArguments(
 }
 
 auto Lowering::fillDefaultSlots(
-    const std::string& name,
-    std::vector<ExprPtr>& slots,
-    std::vector<Binding>& binds,
-    const ast::FunctionClause* clause) -> void {
-    auto defaults = fnDefaults.find(name);
-    auto names = fnParamNames.find(name);
-    std::vector<const ast::ExprPtr*> selectedDefaults;
-    std::vector<std::string> selectedNames;
-    if (clause) {
-        for (const auto& param : clause->params) {
-            selectedDefaults.push_back(param.defaultValue ? &*param.defaultValue : nullptr);
-            selectedNames.push_back(param.name.value_or(""));
+    const std::string& name, std::vector<ExprPtr>& slots, const ast::FunctionClause* clause)
+    -> void {
+    const auto known = fnDefaults.find(name);
+    const auto hasDefault = [&](std::size_t index) {
+        if (clause) {
+            return index < clause->params.size() && clause->params[index].defaultValue.has_value();
         }
-    } else {
-        if (defaults == fnDefaults.end() || names == fnParamNames.end()) {
-            for (auto& slot : slots) {
-                if (!slot) {
-                    slot = lit(LitKind::None, "none");
-                }
-            }
-            return;
-        }
-        selectedDefaults = defaults->second;
-        selectedNames = names->second;
-    }
-    const auto savedSubst = subst;
-    const auto savedModule = currentModulePath;
-    if (auto dot = name.rfind('.'); dot != std::string::npos) {
-        currentModulePath = name.substr(0, dot);
-    }
-    for (size_t i = 0; i < slots.size(); ++i) {
+        return known != fnDefaults.end() && index < known->second.size() && known->second[index];
+    };
+    for (std::size_t i = 0; i < slots.size(); ++i) {
         if (!slots[i]) {
-            if (i < selectedDefaults.size() && selectedDefaults[i]) {
-                slots[i] = atomize(*selectedDefaults[i], binds);
-            } else {
-                slots[i] = lit(LitKind::None, "none");
-            }
-        }
-        // Bind once even when a later default references the argument.
-        const auto bound = fresh("DefaultArg");
-        binds.push_back({bound, std::move(slots[i])});
-        slots[i] = var(bound);
-        if (i < selectedNames.size() && !selectedNames[i].empty()) {
-            subst[selectedNames[i]] = bound;
+            slots[i] = hasDefault(i) ? defaultArgument() : lit(LitKind::None, "none");
         }
     }
-    subst = savedSubst;
-    currentModulePath = savedModule;
+}
+
+auto Lowering::passOmittedArguments(std::vector<ExprPtr>& args, const semantic::Signature* selected)
+    -> bool {
+    if (!selected || !selected->clause) {
+        return false;
+    }
+    if (args.size() < selected->clause->params.size()) {
+        args.resize(selected->clause->params.size());
+        fillDefaultSlots("", args, selected->clause);
+    }
+    return true;
 }
 
 // Several modules of one unit may extend the same type with a function of
@@ -2166,8 +2144,7 @@ auto Lowering::placeMethodArguments(
         }
     }
     fillDefaultSlots(
-        method.modulePath.empty() ? n.method : method.modulePath + "." + n.method, slots, binds,
-        &clause);
+        method.modulePath.empty() ? n.method : method.modulePath + "." + n.method, slots, &clause);
     return slots;
 }
 

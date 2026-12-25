@@ -132,15 +132,23 @@ auto Lowering::lowerFunctionGroup(
     const std::string& nameOverride) -> FunDef {
     FunDef def;
     def.name = nameOverride.empty() ? group[0]->name : nameOverride;
-    int explicitArity =
-        group[0]->clauses.empty() ? 0 : static_cast<int>(group[0]->clauses[0].params.size());
+    // The clause that says what the function takes: of one overload, a typed one.
+    const auto* lead = group[0]->clauses.empty() ? nullptr : &group[0]->clauses[0];
+    if (clauseFilter && !clauseFilter->empty()) {
+        const auto typed = std::ranges::find_if(*clauseFilter, [&](const auto* clause) {
+            return std::ranges::any_of(
+                clause->params, [&](const ast::Param& param) { return hir->takesTrait(param); });
+        });
+        lead = typed == clauseFilter->end() ? clauseFilter->front() : *typed;
+    }
+    int explicitArity = lead ? static_cast<int>(lead->params.size()) : 0;
     auto traitNameOf = [&](const ast::Param& param) { return hir->parameterTraitOf(param); };
     // Every hidden parameter after the explicit ones, in the one order a
     // definition and a call share (§12 step 7): trait dictionaries, the
     // types, then the capability context.
     std::vector<ImplicitParameter> implicits;
-    if (!group[0]->clauses.empty()) {
-        const auto& params = group[0]->clauses[0].params;
+    if (lead) {
+        const auto& params = lead->params;
         for (std::size_t index = 0; index < params.size(); ++index) {
             if (auto trait = traitNameOf(params[index]); !trait.empty()) {
                 implicits.push_back({ImplicitParameter::Kind::Dictionary, trait, index});
@@ -461,34 +469,12 @@ auto Lowering::lowerFunctionGroup(
                     guard = guard ? intrin(Op::And, two(std::move(guard), std::move(test)))
                                   : std::move(test);
                 };
-                // The test a declared type makes of a parameter, or null when
-                // it cannot tell values apart. A union passes a value one of
-                // its members takes: spelled whole, `Integer | String` named
-                // no type, so its clause went unguarded and took every call,
-                // the `Bool` overload's included (kexhq/kex#831). A union
-                // with a member no guard can test is left unguarded.
-                std::function<ExprPtr(const ast::TypeExpr&, const std::string&)> testOf =
-                    [&](const ast::TypeExpr& type, const std::string& subject) -> ExprPtr {
-                    if (const auto* either = std::get_if<ast::UnionType>(&type.kind)) {
-                        if (!either->left || !either->right) {
-                            return nullptr;
-                        }
-                        auto left = testOf(*either->left, subject);
-                        auto right = left ? testOf(*either->right, subject) : nullptr;
-                        if (!right) {
-                            return nullptr;
-                        }
-                        return intrin(Op::Or, two(std::move(left), std::move(right)));
-                    }
-                    const auto written = guardTypeOf(type);
-                    return discriminatingType(written) ? typeGuard(written, var(subject)) : nullptr;
-                };
                 for (const auto& p : clause.params) {
                     const auto* declared = dispatchParamType(p);
                     if (!p.name || !declared) {
                         continue;
                     }
-                    auto test = testOf(*declared, *p.name);
+                    auto test = declaredTypeTest(*declared, *p.name);
                     if (!test) {
                         continue;
                     }
@@ -639,9 +625,14 @@ namespace kex::ir {
 
 auto Lowering::noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
     -> void {
-    auto overloads = ast::inseparableOverloads(function);
+    auto overloads = ast::inseparableOverloads(
+        function, [&](const ast::Param& param) { return hir->takesTrait(param); });
     if (overloads.empty()) {
         return;
+    }
+    // Called at their source arity.
+    for (const auto& clause : function.clauses) {
+        fnTraitParams.erase(&clause);
     }
     for (std::size_t k = 0; k < overloads.size(); ++k) {
         const auto own = symbol + "@" + std::to_string(k + 1);
@@ -673,6 +664,135 @@ auto Lowering::lowerInseparableOverloads(const ast::FunctionDef& function) -> st
     }
 
     return out;
+}
+
+auto Lowering::declaredTypeTest(const ast::TypeExpr& type, const std::string& subject) -> ExprPtr {
+    // A union passes a value one of its members takes: spelled whole,
+    // `Integer | String` named no type, so its clause went unguarded and took
+    // every call, the `Bool` overload's included (kexhq/kex#831). A union with
+    // a member no guard can test is left unguarded.
+    if (const auto* either = std::get_if<ast::UnionType>(&type.kind)) {
+        if (!either->left || !either->right) {
+            return nullptr;
+        }
+        auto left = declaredTypeTest(*either->left, subject);
+        auto right = left ? declaredTypeTest(*either->right, subject) : nullptr;
+        if (!right) {
+            return nullptr;
+        }
+        return intrin(Op::Or, two(std::move(left), std::move(right)));
+    }
+    const auto written = guardTypeOf(type);
+
+    return discriminatingType(written) ? typeGuard(written, var(subject)) : nullptr;
+}
+
+auto Lowering::lowerFreeFunction(const ast::FunctionDef& function, const std::string& symbol)
+    -> FunDef {
+    const auto found = inseparableFunctions.find(&function);
+    const auto traitsOf = [&](const ast::FunctionClause* clause) {
+        return std::ranges::count_if(
+            clause->params, [&](const ast::Param& param) { return hir->takesTrait(param); });
+    };
+    const bool byTrait =
+        found != inseparableFunctions.end() &&
+        std::ranges::any_of(function.clauses, [&](const ast::FunctionClause& clause) {
+            return traitsOf(&clause) > 0;
+        });
+    if (!byTrait) {
+        return lowerFunctionGroup({&function}, "", symbol);
+    }
+    // Each overload's own function, those with the fewest traits first.
+    struct Choice {
+        std::string own;
+        const ast::FunctionClause* clause;
+    };
+    std::vector<Choice> choices;
+    const auto& overloads = found->second.overloads;
+    for (std::size_t k = 0; k < overloads.size(); ++k) {
+        const auto typed = std::ranges::find_if(
+            overloads[k], [&](const auto* clause) { return overloadSymbols.contains(clause); });
+        if (typed != overloads[k].end()) {
+            choices.push_back({overloadSymbols.at(*typed), *typed});
+        }
+    }
+    std::ranges::stable_sort(choices, [&](const Choice& a, const Choice& b) {
+        return traitsOf(a.clause) < traitsOf(b.clause);
+    });
+    FunDef def;
+    def.name = symbol;
+    def.hasCapabilityContext = threadsCapabilities() && function.isFoul;
+    def.arity =
+        static_cast<int>(function.clauses[0].params.size()) + (def.hasCapabilityContext ? 1 : 0);
+    for (const auto& choice : choices) {
+        FunClause clause;
+        std::vector<ExprPtr> args;
+        const auto take = [&](const std::string& name) {
+            auto pattern = std::make_unique<Pattern>();
+            pattern->kind = PatKind::Var;
+            pattern->name = name;
+            clause.params.push_back(std::move(pattern));
+            args.push_back(var(name));
+        };
+        for (const auto& param : choice.clause->params) {
+            const auto name = fresh("Choice");
+            take(name);
+            const auto* declared = dispatchParamType(param);
+            auto test =
+                declared && !hir->takesTrait(param) ? declaredTypeTest(*declared, name) : ExprPtr{};
+            if (!test) {
+                continue;
+            }
+            if (param.defaultValue) {
+                test = intrin(
+                    Op::Or,
+                    two(intrin(Op::Eq, two(var(name), defaultArgument())), std::move(test)));
+            }
+            clause.guard = clause.guard
+                               ? intrin(Op::And, two(std::move(*clause.guard), std::move(test)))
+                               : std::move(test);
+        }
+        if (def.hasCapabilityContext) {
+            take(fresh("ChoiceCtx"));
+        }
+        clause.body = callE("", choice.own, def.arity, std::move(args));
+        def.clauses.push_back(std::move(clause));
+    }
+
+    return def;
+}
+
+auto Lowering::separateDictionaryArities(std::vector<FunDef>& functions) -> void {
+    const auto sourceArity = [](const FunDef& fn) {
+        return fn.arity - static_cast<int>(fn.dictionaryTraits.size());
+    };
+    // The source arities found at each name and arity, a wrapper's own too.
+    std::map<std::pair<std::string, int>, std::set<int>> meeting;
+    for (const auto& fn : functions) {
+        meeting[{fn.name, fn.arity}].insert(sourceArity(fn));
+        meeting[{fn.name, sourceArity(fn)}].insert(sourceArity(fn));
+    }
+    std::vector<FunDef> wrappers;
+    for (auto& fn : functions) {
+        if (fn.dictionaryTraits.empty() || meeting.at({fn.name, fn.arity}).size() < 2) {
+            continue;
+        }
+        const auto name = fn.name;
+        const auto own = "with$" + std::to_string(sourceArity(fn)) + "$" + name;
+        fn.name = own;
+        auto wrapper = makeDictionaryWrapper(fn);
+        if (!wrapper) {
+            fn.name = name;
+            continue;
+        }
+        wrapper->name = name;
+        wrapper->isFreeFunction = fn.isFreeFunction;
+        wrapper->declaringModule = fn.declaringModule;
+        wrappers.push_back(std::move(*wrapper));
+    }
+    for (auto& wrapper : wrappers) {
+        functions.push_back(std::move(wrapper));
+    }
 }
 
 auto Lowering::selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string {

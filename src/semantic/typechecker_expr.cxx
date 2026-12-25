@@ -7645,7 +7645,14 @@ auto TypeChecker::noteCaptureFlow(const ast::Expr* value, const TypePtr& expecte
         if (const auto* function = std::get_if<FuncType>(&type->kind);
             function && function->params.size() == 1 && !curry->isOperator &&
             curry->argGroups.empty() && !(curry->mayNameLocal() && lookupVar(curry->name))) {
-            m_pendingCaptureCalls.push_back({value, curry, function->params.front()});
+            std::vector<Signature> visible;
+            std::set<std::string> hidden;
+            const auto* reached = curry->module.empty()
+                                      ? reachableFreeFunctions(curry->name, false, visible, hidden)
+                                      : nullptr;
+            m_pendingCaptureCalls.push_back(
+                {value, curry, function->params.front(),
+                 reached ? *reached : std::vector<Signature>{}});
         }
         return;
     }
@@ -10856,6 +10863,15 @@ auto TypeChecker::checkCallCore(
                     resolved->paramNames,
                 };
                 target.defaultSources = resolved->defaultSources;
+                // A function that is no method lists the parameter its receiver
+                // is passed as; the target names only those after it.
+                if (isReceiver && !target.paramNames.empty() &&
+                    target.paramNames.size() == matched.params.size()) {
+                    target.paramNames.erase(target.paramNames.begin());
+                    if (!target.defaultSources.empty()) {
+                        target.defaultSources.erase(target.defaultSources.begin());
+                    }
+                }
                 // A slot of another unit's serving type, called on its
                 // running server: lowered as a slot of this unit's is.
                 if (resolved->remoteSlot) {

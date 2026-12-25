@@ -1,0 +1,19 @@
+module Overloads.Pads
+
+let padded(a: String, by: Integer = 3) -> Integer = by
+let padded(a: Bool, by: Integer = 5) -> Integer = by
+
+let once(a: Bool, by: Integer = 5) -> Integer = by
+
+record Pad do
+  width : Integer
+end
+
+make Pad do
+  let put(a: String, by: Integer = 3) -> Integer = by + @width
+  let put(a: Bool, by: Integer = 5) -> Integer = by + @width
+  let put(a: Integer, by: String) -> Integer = 9
+  let all -> [Integer] = [put("a"), put(true), this.put(true), put(1, "x")]
+end
+
+let inside -> [Integer] = [padded("a"), padded(true), Overloads.Pads.padded(true), true.padded]

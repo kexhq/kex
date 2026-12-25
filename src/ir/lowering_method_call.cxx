@@ -399,6 +399,8 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
             }
             if (n.block) {
                 args.push_back(atomize_ir(lower(*n.block), rb));
+            } else {
+                passOmittedArguments(args, selected);
             }
             return ret(localCallExpr(emitted->second, std::move(args)));
         }
@@ -411,9 +413,18 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
     // A call that labels arguments or leaves defaulted ones out is written
     // shorter than the method it binds, whose arity is the one that counts.
     const MakeMethod* declared = makeMethodFor(n);
-    const int ufcsArity =
-        declared ? static_cast<int>(declared->def->clauses[0].params.size()) + 1
-                 : static_cast<int>(n.args.size() + n.namedArgs.size()) + 1 + (n.block ? 1 : 0);
+    const auto* freeFunction = [&]() -> const semantic::Signature* {
+        const auto* selected =
+            declared || !n.namedArgs.empty() || n.block ? nullptr : hir->selectedSignatureOf(n);
+        return selected && selected->clause && selected->declaringModule.empty() &&
+                       selected->clause->params.size() > n.args.size() + 1
+                   ? selected
+                   : nullptr;
+    }();
+    const int ufcsArity = declared ? static_cast<int>(declared->def->clauses[0].params.size()) + 1
+                          : freeFunction ? static_cast<int>(freeFunction->clause->params.size())
+                                         : static_cast<int>(n.args.size() + n.namedArgs.size()) +
+                                               1 + (n.block ? 1 : 0);
     const bool localArityExists = localMethodArities.empty() ||
                                   localMethodArities.count(m + "/" + std::to_string(ufcsArity)) > 0;
 
@@ -534,6 +545,7 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
             if (n.block) {
                 args.push_back(atomize(*n.block, binds));
             }
+            passOmittedArguments(args, freeFunction);
         }
         auto ex = std::make_unique<Expr>();
         // The make function the checker selected says whether it takes the
@@ -872,7 +884,7 @@ auto Lowering::lowerModuleFunctionCall(
                     slots[placed.positionalSlots[k]] = std::move(positional[k]);
                 }
             }
-            fillDefaultSlots(qualKey, slots, binds, selected);
+            fillDefaultSlots(qualKey, slots, selected);
             return wrapLets(binds, localCallExpr(it->second, std::move(slots)));
         }
         std::vector<ExprPtr> args;
@@ -882,11 +894,13 @@ auto Lowering::lowerModuleFunctionCall(
         if (n.block) {
             args.push_back(atomize(*n.block, binds));
         }
-        if (auto defaults = fnDefaults.find(qualKey);
-            defaults != fnDefaults.end() && args.size() < defaults->second.size() &&
-            !(n.block && blockFitsExactOverload(qualKey, args.size()))) {
+        if (!n.block && passOmittedArguments(args, hir->selectedSignatureOf(n))) {
+            // By name, the defaults are those of the first overload that has any.
+        } else if (auto defaults = fnDefaults.find(qualKey);
+                   defaults != fnDefaults.end() && args.size() < defaults->second.size() &&
+                   !(n.block && blockFitsExactOverload(qualKey, args.size()))) {
             args.resize(defaults->second.size());
-            fillDefaultSlots(qualKey, args, binds);
+            fillDefaultSlots(qualKey, args);
         }
         // `Module.name` may be a zero-param VALUE binding
         // rather than a real function — `let render =

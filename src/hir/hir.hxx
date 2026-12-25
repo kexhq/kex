@@ -172,6 +172,8 @@ public:
     // The trait a parameter is declared as, which it takes a dictionary for;
     // "" for any other parameter, and for a loaded program.
     auto parameterTraitOf(const ast::Param& param) const -> std::string;
+    // Whether the parameter's type is a trait (Analyzer::takesTrait).
+    auto takesTrait(const ast::Param& param) const -> bool;
     // The trait a type spelling written in module `scope` names, as the
     // checker resolved it there; "" for any other spelling, and for a loaded
     // program.
@@ -368,6 +370,7 @@ public:
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
         -> const std::vector<semantic::InheritedDefault>*;
     auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
+    auto takesTrait(const ast::Param& param) const -> bool;
     // `Just` or `Ok` for a clause whose failing `.try` made its result
     // `T?` or `T or! E`; "" for any other.
     auto successWrapperOf(const ast::FunctionClause& clause) const -> std::string;

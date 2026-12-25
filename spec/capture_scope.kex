@@ -1,0 +1,21 @@
+# `~name` is the function `name` means where it is written, whatever the
+# function it is passed to calls its own parameters and siblings.
+let f(x: Integer) -> Integer = x + 1
+let first(x: Integer) -> Integer = x + 2
+
+# The standard library has a `second` on numbers, too.
+let second(x: Integer) -> Integer = x + 3
+let add(second: Integer, n: Integer) -> Integer = second + n
+
+let each(items: [Integer], f: Integer -> Integer) -> [Integer] = items.map { |item| f(item) }
+
+main do
+  IO.printLine([1, 2].map(~f))
+  IO.printLine(each([1, 2], ~f))
+  IO.printLine([1, 2].map(~second))
+  IO.printLine([1, 2].map(~add(5)))
+  IO.printLine(Overloads.Apply.apply(1, ~f))
+  IO.printLine(Overloads.Apply.apply(1, ~first))
+  IO.printLine(Overloads.Apply.apply(1, ~second))
+  IO.printLine(Overloads.Apply.apply(1, ~add(5)))
+end

@@ -543,6 +543,7 @@ auto Lowering::makeArgumentDispatcher(
         if (static_cast<int>(types.size()) != arity) {
             continue;
         }
+        const auto defaulted = defaultedParameters.find(target);
         FunClause clause;
         std::vector<ExprPtr> forwarded;
         ExprPtr guard;
@@ -559,6 +560,13 @@ auto Lowering::makeArgumentDispatcher(
                 continue;
             }
             auto next = typeGuard(written, var("_a" + std::to_string(i)));
+            if (defaulted != defaultedParameters.end() &&
+                defaulted->second.contains(static_cast<std::size_t>(i))) {
+                next = intrin(
+                    Op::Or,
+                    two(intrin(Op::Eq, two(var("_a" + std::to_string(i)), defaultArgument())),
+                        std::move(next)));
+            }
             guard = guard ? callE("erlang", "and", 2, two(std::move(guard), std::move(next)))
                           : std::move(next);
         }

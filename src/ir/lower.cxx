@@ -292,6 +292,12 @@ auto lowerProgram(
             }
         }
     }
+    std::unordered_map<std::string, int> freeFunctionCounts;
+    for (const auto& item : prog.items) {
+        if (const auto* fd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fd && *fd) {
+            freeFunctionCounts[(*fd)->name]++;
+        }
+    }
     auto preFn = [&](const ast::FunctionDef& fd) {
         for (const auto& clause : fd.clauses) {
             L.fnNamedClauses[fd.name].push_back(&clause);
@@ -331,9 +337,17 @@ auto lowerProgram(
                 })) {
                 L.fnDefaults[fd.name] = std::move(defaults);
             }
+            std::vector<std::pair<std::size_t, std::string>> traits;
             for (std::size_t i = 0; i < fd.clauses[0].params.size(); ++i) {
                 if (auto trait = L.hir->parameterTraitOf(fd.clauses[0].params[i]); !trait.empty()) {
-                    L.fnTraitParams[fd.name].push_back({i, std::move(trait)});
+                    traits.emplace_back(i, std::move(trait));
+                }
+            }
+            // One of several functions of its name is called at its source
+            // arity: `f(a: Sized)` with its dictionary has the arity of `f(a, b)`.
+            if (!traits.empty() && freeFunctionCounts[fd.name] == 1) {
+                for (const auto& clause : fd.clauses) {
+                    L.fnTraitParams.emplace(&clause, traits);
                 }
             }
         }
@@ -460,6 +474,13 @@ auto lowerProgram(
                     L.localMethodArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
                     auto dispatchTypes = methodSignatureTypes(*L.hir, *fd, typeName);
                     const auto signature = mangleReceiverSignature(fd->name, dispatchTypes);
+                    const auto& params = fd->clauses[0].params;
+                    const auto receiver = dispatchTypes.size() - params.size();
+                    for (std::size_t i = 0; i < params.size(); ++i) {
+                        if (params[i].defaultValue) {
+                            L.defaultedParameters[signature].insert(receiver + i);
+                        }
+                    }
                     signaturesByNameAndArity[fd->name + "/" + std::to_string(beamArity(fd))]
                         .emplace(signature, std::move(dispatchTypes));
                 }
@@ -883,8 +904,7 @@ auto lowerProgram(
     // The parser already folded each function's clauses into one FunctionDef
     // (kexhq/kex#262), so every one lowers to its own FunDef.
     auto lowerFreeFunction = [&](const ast::FunctionDef& fn) {
-        auto def = L.lowerFunctionGroup({&fn});
-        def.name = L.prefixSymbol(def.name);
+        auto def = L.lowerFreeFunction(fn, L.prefixSymbol(fn.name));
         def.isFreeFunction = true;
         mod.functions.push_back(std::move(def));
         for (auto& overload : L.lowerInseparableOverloads(fn)) {
@@ -1092,8 +1112,8 @@ auto lowerProgram(
                                 return;
                             }
                             auto it = L.moduleFunctions.find(L.currentModulePath + "." + fd->name);
-                            auto def = L.lowerFunctionGroup(
-                                {fd}, "", it == L.moduleFunctions.end() ? fd->name : it->second);
+                            auto def = L.lowerFreeFunction(
+                                *fd, it == L.moduleFunctions.end() ? fd->name : it->second);
                             def.isFreeFunction = true;
                             def.declaringModule = L.currentModulePath;
                             mod.functions.push_back(std::move(def));
@@ -1349,6 +1369,7 @@ auto lowerProgram(
         mod.mainArity = 0;
     }
 
+    L.separateDictionaryArities(mod.functions);
     // Operators do not have a MethodCall node from which lowering can consume
     // the semantic winner. Keep the readable exact implementations, and make
     // the bare operator a small receiver/RHS-type dispatcher.

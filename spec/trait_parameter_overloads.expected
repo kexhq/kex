@@ -1,0 +1,17 @@
+[11, 15, 12]
+["sized 11", "sized 3", "bool true"]
+[11, 15, 12]
+[11, 12]
+["sized 11", "sized 3", "bool true"]
+["2 and 1", "1 and ab"]
+["all 2", "all false"]
+[5, 3, 5]
+[11, 15, 12, 5, 5]
+announce 2
+announce 2 11
+announce false
+[3, 7]
+[2, 3, 0]
+[2, 4, 2]
+[2, 1]
+["bool true", "bool false"]

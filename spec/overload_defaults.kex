@@ -1,0 +1,40 @@
+# An argument left out takes the default of the overload that is called, not
+# one of its siblings'.
+using Overloads.Pads
+
+let own(a: String, by: Integer = 3) -> Integer = by
+let own(a: Bool, by: Integer = 5) -> Integer = by
+
+# A pattern of its own, a default of its own.
+let grown(0, by: Integer = 7) -> Integer = by
+let grown(n: Integer, by: Integer = 8) -> Integer = n + by
+
+# A default reads the parameters before it.
+let far(a: String) -> Integer = 1
+let far(a: Bool, b: Integer = 2, c: Integer = b + 1) -> Integer = b * 10 + c
+
+let single(a: Bool, by: Integer = 5) -> Integer = by
+
+compiled do
+  let KNOWN = [own("a"), own(true), far(true), padded(true)]
+end
+
+main do
+  IO.printLine(KNOWN)
+  IO.printLine([own("a"), own(true), own(true, 1)])
+  IO.printLine([own(true, by: 2), own(by: 2, "a")])
+  IO.printLine([grown(0), grown(1)])
+  IO.printLine([far("a"), far(true), far(true, 4), far(true, c: 9)])
+
+  IO.printLine([padded("a"), padded(true)])
+  IO.printLine([Overloads.Pads.padded("a"), Overloads.Pads.padded(true)])
+  IO.printLine(inside)
+
+  # Called with a dot, the receiver is the first argument.
+  IO.printLine(["a".own, true.own, true.far, true.single, true.single(1)])
+  IO.printLine(["a".padded, true.padded, true.once, once(true)])
+
+  let pad = Pad { width: 10 }
+  IO.printLine([pad.put("a"), pad.put(true), pad.put(true, 1), pad.put(1, "x")])
+  IO.printLine(pad.all)
+end

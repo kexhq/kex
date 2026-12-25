@@ -159,7 +159,8 @@ auto writtenSignature(const FunctionClause& clause) -> std::string {
 
 } // namespace
 
-auto inseparableOverloads(const FunctionDef& function)
+auto inseparableOverloads(
+    const FunctionDef& function, const std::function<bool(const Param&)>& takesTrait)
     -> std::vector<std::vector<const FunctionClause*>> {
     const auto signatures = signatureClauses(function);
     const auto inseparable = [](const FunctionClause& left, const FunctionClause& right) {
@@ -180,7 +181,9 @@ auto inseparableOverloads(const FunctionDef& function)
         }
         return true;
     };
-    bool any = false;
+    bool any = signatures.size() > 1 && std::ranges::any_of(signatures, [&](const auto* clause) {
+                   return std::ranges::any_of(clause->params, takesTrait);
+               });
     for (std::size_t i = 0; i < signatures.size() && !any; ++i) {
         for (std::size_t j = i + 1; j < signatures.size() && !any; ++j) {
             any = inseparable(*signatures[i], *signatures[j]);

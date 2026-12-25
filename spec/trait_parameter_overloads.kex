@@ -1,0 +1,44 @@
+# Overloads with a parameter declared as a trait: no value tells whether a
+# trait takes it, so a call reaches the one the checker chose.
+using Overloads.Sizes
+
+record Box do
+  held : Integer
+end
+
+make Box do
+  let put(a: Sized) -> Integer = a.size + @held
+  let put(a: Sized, b: Integer) -> Integer = a.size + b
+end
+
+let own(a: Sized) -> Integer = a.size
+let own(a: Sized, b: Integer) -> Integer = a.size + b
+let own(a: Bool) -> Integer = 0
+
+compiled do
+  let TOTALS = [total(1), total("ab", 1, 2), total(3, 4)]
+  let SHOWN = [show(1), show("abc"), show(true)]
+end
+
+main do
+  IO.printLine(TOTALS)
+  IO.printLine(SHOWN)
+  IO.printLine([total(1), total("ab", 1, 2), total(3, 4)])
+  IO.printLine([Overloads.Sizes.total(1), Overloads.Sizes.total(3, 4)])
+  IO.printLine([show(1), show("abc"), show(true)])
+  IO.printLine([pair("ab", 1), pair(1, "ab")])
+  IO.printLine([describeAll("ab"), describeAll(false)])
+  IO.printLine([padded("ab"), padded("ab", 1), padded(true)])
+  IO.printLine(inside)
+
+  announce("ab")
+  announce("ab", 1)
+  announce(false)
+
+  let box = Box { held: 1 }
+  IO.printLine([box.put("ab"), box.put("ab", 5)])
+  IO.printLine([own("ab"), own("ab", 1), own(true)])
+  IO.printLine(["ab".own, "ab".own(2), "ab".total])
+  IO.printLine(["ab", "c"].map(~own))
+  IO.printLine([true, false].map(~show))
+end
