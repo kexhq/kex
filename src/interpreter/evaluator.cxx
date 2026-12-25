@@ -29,6 +29,7 @@
 #include "../ast/walk.hxx"
 #include "../common/well_known.hxx"
 #include <algorithm>
+#include <unordered_set>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -2282,6 +2283,41 @@ auto Evaluator::execFunctionDef(
                        own->second.module == signature->makeModule &&
                        typed->second.module != signature->makeModule;
             };
+            // Of a program's function and the standard library's under one
+            // name, the one the checker selected answers first. No value says
+            // which when they differ in what a list holds: `sum` of `make
+            // [Book]` beside the prelude's of `[Number]`, on an empty list
+            // above all. The prelude's loads first, so it took every call.
+            const auto isSelected = [&](const ast::FunctionDef* candidate) {
+                const auto* signature = m_selectedCall.signature;
+                if (!signature || !m_selectedCall.name || *m_selectedCall.name != candidate->name) {
+                    return false;
+                }
+                if (signature->clause) {
+                    return std::any_of(
+                        candidate->clauses.begin(), candidate->clauses.end(),
+                        [&](const auto& clause) { return &clause == signature->clause; });
+                }
+                // Its signature is a line of its own, in the same file.
+                return signature->declaredAt.line > 0 &&
+                       signature->declaredAt.file == candidate->location.file &&
+                       !kex::isStandardLibrarySource(candidate->location.file);
+            };
+            const ast::FunctionDef* selectedDef = nullptr;
+            if (m_functionDefs.at(regName).size() > 1) {
+                for (const auto& [candidate, _] : orderedClauses) {
+                    if (isSelected(candidate)) {
+                        selectedDef = candidate;
+                        break;
+                    }
+                }
+            }
+            if (selectedDef) {
+                std::stable_partition(
+                    orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
+                        return entry.first->location.file == selectedDef->location.file;
+                    });
+            }
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
@@ -2405,7 +2441,8 @@ auto Evaluator::execFunctionDef(
                     // discriminates by pattern and keeps its place, or the typed
                     // sibling shadows it and `repeat(0)` runs the general
                     // clause's negative-count guard.
-                    if (preferTypeMatched && !selectedOverTyped(funcDef)) {
+                    if (preferTypeMatched && funcDef != selectedDef &&
+                        !selectedOverTyped(funcDef)) {
                         // One taking only the receiver, written beside the typed
                         // one, says so by its arity: `let -()` next to `let
                         // -(other: Vec)` is what `-v` calls, and stepping aside
@@ -3167,6 +3204,35 @@ auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCa
 // declares it), unless that module is a capability a `with` replaced here:
 // the replacement answers, on the run-time path, as lowering's
 // capabilityDispatchLowered asks the context first. "" when the value decides.
+auto Evaluator::forgetFunctions(const ast::Program& program) -> void {
+    std::unordered_set<const ast::FunctionDef*> forgotten;
+    const auto collect = [&](const auto& self, const auto& items) -> void {
+        for (const auto& item : items) {
+            std::visit(
+                [&](const auto& node) {
+                    using T = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
+                        forgotten.insert(node.get());
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
+                        self(self, node->body);
+                    } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
+                        self(self, node->items);
+                    }
+                },
+                item);
+        }
+    };
+    collect(collect, program.items);
+    for (auto& [name, defs] : m_functionDefs) {
+        const auto dropped = std::erase_if(
+            defs, [&](const ast::FunctionDef* def) { return forgotten.contains(def); });
+        if (dropped > 0 && defs.empty()) {
+            m_functionValues.erase(name);
+            m_env->erase(name);
+        }
+    }
+}
+
 auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     const auto* selected = m_programs.empty() ? nullptr : m_programs.selectedSignatureOf(call);
     SelectedCall made;

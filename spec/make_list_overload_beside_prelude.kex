@@ -1,0 +1,27 @@
+# A function `make [Book]` defines beside the prelude's of that name on another
+# element type is an overload, and the checker's choice decides: no value says
+# which when the list is empty. The walker ran the prelude's `sum`, loaded
+# first, and printed 0 where BEAM ran the program's.
+record Book do
+  pages : Integer
+end
+
+make [Book] do
+  let sum -> Integer = this.map(&.pages).sum
+  let doubled -> Integer = this.sum * 2
+
+  product :> Integer
+  let product = 7
+end
+
+main do
+  let books = [Book { pages: 40 }, Book { pages: 2 }]
+  let none: [Book] = []
+  IO.printLine(books.sum)
+  IO.printLine(sum(books))
+  IO.printLine(books.doubled)
+  IO.printLine([books, books].map(&.sum))
+  IO.printLine(none.product)
+  IO.printLine([1, 2, 3].sum)
+  IO.printLine([2, 3].product)
+end

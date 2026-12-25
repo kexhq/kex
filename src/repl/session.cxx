@@ -245,6 +245,39 @@ static auto checkReplProbe(
 // `/type <expr>` and `/help <name>`, for either REPL: `probe` checks an input
 // in the session, and `definitions` is the session's own declarations (what
 // `/help` documents besides the standard library).
+static auto showReplDeclared(const std::string& name) -> void {
+    std::cout << kex::color::apply(kex::color::gray) << "=> "
+              << kex::color::apply(kex::color::reset) << "declared " << name << "\n";
+}
+
+// Throws the error a signature entered alone has, after the session's
+// `definitions`. That its function is missing is none: it comes with a later
+// input. Nor is what an earlier function of that name makes of it.
+static auto checkReplSignature(
+    const std::string& definitions,
+    const std::string& signature,
+    const std::function<ReplCheckContext(kex::ast::Program&)>& prepare) -> void {
+    kex::Lexer lexer(definitions + signature + "\n", "<repl>");
+    kex::Parser parser(lexer.tokenizeAll(), "<repl>");
+    auto program = parser.parseProgram();
+    throwOnParseErrors(parser);
+    const auto context = prepare(program);
+    kex::semantic::Analyzer analyzer(context.interfaces);
+    if (context.providers) {
+        analyzer.setLinkedModules(*context.providers);
+    }
+    analyzer.analyze(program);
+    const auto above = std::count(definitions.begin(), definitions.end(), '\n');
+    for (auto diagnostic : analyzer.diagnostics()) {
+        if (diagnostic.level == kex::semantic::Diagnostic::Level::Error &&
+            diagnostic.location.file == "<repl>" && diagnostic.location.line > above &&
+            diagnostic.code != kex::diag::Code::SignatureUndefined) {
+            diagnostic.location.line -= static_cast<int>(above);
+            throw kex::semantic::DiagnosticError(diagnostic);
+        }
+    }
+}
+
 static auto runReplInfoCommand(
     kex::ReplCommandKind kind,
     const std::string& argument,
@@ -315,6 +348,7 @@ private:
     // "this clause cannot match" BEAM warning). Insertion order kept so
     // independent defs stay in source order.
     std::vector<std::pair<std::string, std::string>> m_topDefs;
+    ReplSignatures m_signatures;
     std::string m_localBinds; // let x = ... — re-emitted inside main do each eval
     // Names bound with `var`. They are replayed as `var` (not `let`) so a
     // later line may reassign or `!`-mutate them, and every evaluation stores
@@ -602,31 +636,8 @@ auto BeamReplSession::define(const std::string& source) -> void {
     // and BEAM would warn that it cannot match.
     auto existing = std::find_if(
         m_topDefs.begin(), m_topDefs.end(), [&](const auto& p) { return p.first == fname; });
-    const auto head = replClauseHead(source);
-    if (existing != m_topDefs.end() && head) {
-        // Substituted IN PLACE, never moved to the end: clause order is
-        // match order, so hoisting a catch-all above a base case turns
-        // `fact` into an infinite recursion.
-        std::string rebuilt;
-        bool substituted = false;
-        for (const auto& clause : splitReplClauses(existing->second, replBlockDepth)) {
-            if (!rebuilt.empty()) {
-                rebuilt += "\n";
-            }
-            if (replClauseHead(clause) == head) {
-                rebuilt += source;
-                substituted = true;
-            } else {
-                rebuilt += clause;
-            }
-        }
-        if (!substituted) {
-            if (!rebuilt.empty()) {
-                rebuilt += "\n";
-            }
-            rebuilt += source;
-        }
-        existing->second = rebuilt;
+    if (existing != m_topDefs.end() && replClauseHead(source)) {
+        existing->second = replAddClause(existing->second, source).source;
     } else {
         m_topDefs.erase(
             std::remove_if(
@@ -651,12 +662,23 @@ auto BeamReplSession::define(const std::string& source) -> void {
         kex::semantic::Analyzer checkAnalyzer(sessionInterfaces());
         linkSession(checkAnalyzer);
         if (!checkAnalyzer.analyze(checkProgram)) {
+            bool waiting = false;
             for (const auto& diagnostic : checkAnalyzer.diagnostics()) {
-                if (diagnostic.level == kex::semantic::Diagnostic::Level::Error) {
-                    throw kex::semantic::DiagnosticError(diagnostic);
+                if (diagnostic.level != kex::semantic::Diagnostic::Level::Error) {
+                    continue;
                 }
+                // `let fact(0) = 1` waits for its other clauses, entered next.
+                // Refused, it left `let fact(n) = n * fact(n - 1)` without its
+                // base case, and `fact(5)` never returned.
+                if (diagnostic.code == kex::diag::Code::UncoveredClauses) {
+                    waiting = true;
+                    continue;
+                }
+                throw kex::semantic::DiagnosticError(diagnostic);
             }
-            throw std::runtime_error("semantic analysis failed");
+            if (!waiting) {
+                throw std::runtime_error("semantic analysis failed");
+            }
         }
         // A `using` of a module no source root holds and no interface
         // describes is refused, as a file's is (KEXEM-0009). The analyzer
@@ -1010,8 +1032,21 @@ auto BeamReplSession::evaluate(
     const std::string& letVarName = shape.bindingName;
     const auto& patternLetNames = shape.patternNames;
     const std::vector<std::string> lineBoundNames = shape.boundNames();
+    if (const auto declared = replSignatureName(source)) {
+        checkReplSignature(topDefsStr(), source, [this](auto& program) {
+            expandReplProgram(program);
+            mergeLoadedForCheck(program);
+            return ReplCheckContext{sessionInterfaces(), m_sessionProviders};
+        });
+        m_signatures[*declared] = source;
+        if (m_inspect) {
+            showReplDeclared(*declared);
+        }
+        return ReplStep::Next;
+    }
     if (isFuncDef) {
-        define(source);
+        define(replWithSignature(m_signatures, source));
+        m_signatures.erase(replDefinitionName(source));
         return ReplStep::Next;
     }
     // Expression or local let — compile and run on BEAM.
@@ -1538,6 +1573,7 @@ auto BeamReplSession::run() -> int {
         }
         if (command.kind == Command::Reset) {
             m_topDefs.clear();
+            m_signatures.clear();
             m_localBinds.clear();
             m_mutableBinds.clear();
             m_beamSemanticBinds.clear();
@@ -1705,9 +1741,18 @@ private:
     ReplCompletionBase m_completionBase;
     // Made in `run`, after the banner: making one loads the prelude.
     std::optional<kex::interpreter::Evaluator> m_evaluator;
-    // Accumulated source of all top-level definitions typed in the REPL so
-    // far, so a later input is checked and completed against all of them.
-    std::string m_replAccumSource;
+    // The top-level definitions entered so far, which a later input is checked
+    // and completed against. One of the same key replaces an earlier one, and
+    // `programs` are what ran for it, whose functions the evaluator then forgets.
+    struct Definition {
+        std::string key;
+        std::string source;
+        std::vector<const kex::ast::Program*> programs;
+    };
+    std::vector<Definition> m_definitions;
+    ReplSignatures m_signatures;
+    // Definitions no later one replaces (a `make`, a paste of several).
+    int m_keptApart = 0;
     // Local bindings are evaluated one input at a time, but their source is
     // retained here so semantic analysis can infer the type of later inputs.
     std::vector<std::pair<std::string, std::string>> m_replBindings;
@@ -1721,10 +1766,45 @@ private:
     // calls an earlier one's definitions, and the evaluator reads them all.
     std::vector<kex::hir::CheckedInput> m_checkedInputs;
 
+    auto definitionsSource(const Definition* without = nullptr) const -> std::string {
+        std::string source;
+        for (const auto& definition : m_definitions) {
+            if (&definition != without) {
+                source += definition.source + "\n";
+            }
+        }
+        return source;
+    }
+    // The key a definition is kept under, by its kind and name: `record Pt`
+    // and `module Pt` are two.
+    auto definitionKey(const std::string& source, const kex::ast::Program& program) -> std::string {
+        std::set<std::string> functions;
+        std::size_t others = 0;
+        for (const auto& item : program.items) {
+            if (const auto* function = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&item)) {
+                functions.insert((*function)->name);
+            } else if (
+                const auto* signature =
+                    std::get_if<std::unique_ptr<kex::ast::TypeAnnotation>>(&item)) {
+                functions.insert((*signature)->name);
+            } else {
+                ++others;
+            }
+        }
+        if (functions.size() + others != 1 || source.rfind("make ", 0) == 0) {
+            return "apart " + std::to_string(++m_keptApart);
+        }
+        const auto name = replDefinitionName(source);
+        return (others == 0 ? "function" : source.substr(0, source.find(' '))) + " " + name;
+    }
+    auto define(std::string source, bool implicitDo) -> void;
     // The program an input is checked in: the session's definitions, then a
     // `main` replaying `bindingSource` (the earlier bindings).
-    auto sessionProgram(const std::string& bindingSource) -> std::unique_ptr<kex::ast::Program> {
-        kex::Lexer lexer(m_replAccumSource + "main do\n" + bindingSource + "end\n", "<repl>");
+    // `without` leaves out the definition the input replaces.
+    auto sessionProgram(const std::string& bindingSource, const Definition* without = nullptr)
+        -> std::unique_ptr<kex::ast::Program> {
+        kex::Lexer lexer(
+            definitionsSource(without) + "main do\n" + bindingSource + "end\n", "<repl>");
         kex::Parser parser(lexer.tokenizeAll(), "<repl>");
         auto session = std::make_unique<kex::ast::Program>(parser.parseProgram());
         expandReplProgram(*session);
@@ -1869,7 +1949,7 @@ auto WalkerReplSession::load(const std::string& filePath) -> ReplStep {
             }
             m_replLoadedDeps.push_back(std::move(dep));
         }
-        m_replAccumSource += readFile(filePath) + "\n";
+        m_definitions.push_back({"loaded " + filePath, readFile(filePath), {}});
         std::cout << "  loaded " << filePath << "\n";
     } catch (const std::exception& e) {
         std::cerr << "  /load: " << filePath << " was not loaded: " << replLoadFailure(e) << "\n";
@@ -1877,57 +1957,131 @@ auto WalkerReplSession::load(const std::string& filePath) -> ReplStep {
     return ReplStep::Next;
 }
 
+// A definition: checked against the session's, run, then kept, replacing an
+// earlier one of that name.
+auto WalkerReplSession::define(std::string source, bool implicitDo) -> void {
+    // If the user wrote `make TypeName` without `do`, insert it
+    // before parsing so the grammar's `expect(Do)` is satisfied.
+    if (implicitDo) {
+        auto nl = source.find('\n');
+        if (nl != std::string::npos) {
+            source.insert(nl, " do");
+        } else {
+            source += " do";
+        }
+    }
+    const auto name = replDefinitionName(source);
+    source = replWithSignature(m_signatures, source);
+    const auto& file = m_definitionFiles.emplace_back("<repl:" + name + ">");
+    const auto parse = [&](const std::string& text) {
+        kex::Lexer lexer(text, file);
+        kex::Parser parser(lexer.tokenizeAll(), file);
+        // Kept for the session: what it defines points into it.
+        auto* program = new kex::ast::Program(parser.parseProgram());
+        m_replPrograms.push_back(program);
+        throwOnParseErrors(parser);
+        return program;
+    };
+    auto* program = parse(source);
+    const auto key = definitionKey(source, *program);
+    const auto earlier =
+        std::find_if(m_definitions.begin(), m_definitions.end(), [&](const Definition& definition) {
+            return definition.key == key;
+        });
+    // The stored clauses with this one. Added after them it runs alone; put in
+    // the place of one, the function is defined anew from all of them.
+    std::string stored = source;
+    bool replaces = false;
+    if (earlier != m_definitions.end()) {
+        auto clauses = replAddClause(earlier->source, source);
+        stored = std::move(clauses.source);
+        // One signature types every clause under it, so they are one function.
+        replaces = clauses.replaced || replStartsWithSignature(earlier->source);
+        if (replaces && stored != source) {
+            program = parse(stored);
+        }
+    }
+    expandReplProgram(*program);
+    // Checked as the definitions that run, so a later call into them reads the
+    // checker's decisions, and refused when the check does, as a file's are.
+    std::optional<kex::hir::CheckedInput> checked;
+    try {
+        std::string bindingSource;
+        for (const auto& [_, binding] : m_replBindings) {
+            bindingSource += binding + "\n";
+        }
+        checked = kex::hir::checkReplInput(
+            sessionProgram(bindingSource, replaces ? &*earlier : nullptr), *program, {},
+            [this](kex::ast::Program& semantic) { prepareSession(semantic); },
+            &preludeSemanticInterfaces());
+    } catch (...) {
+        // A session history that does not re-parse: run on the values.
+    }
+    if (checked && checked->analysis) {
+        for (const auto& diagnostic : checked->analysis->diagnostics()) {
+            // `let fact(0) = 1` waits for its other clauses, entered next.
+            if (diagnostic.level == kex::semantic::Diagnostic::Level::Error &&
+                diagnostic.code != kex::diag::Code::UncoveredClauses) {
+                throw kex::semantic::DiagnosticError(diagnostic);
+            }
+        }
+        keepChecked(std::move(*checked));
+    }
+    // Two `make`s giving a type one function conflict only within a file, which
+    // is how later inputs read the session.
+    if (source.rfind("make ", 0) == 0) {
+        kex::Lexer lexer(definitionsSource() + source + "\n", "<repl>");
+        kex::Parser parser(lexer.tokenizeAll(), "<repl>");
+        auto session = parser.parseProgram();
+        expandReplProgram(session);
+        prepareSession(session);
+        kex::semantic::Analyzer analyzer(&preludeSemanticInterfaces());
+        analyzer.analyze(session);
+        for (const auto& diagnostic : analyzer.diagnostics()) {
+            if (diagnostic.code == kex::diag::Code::AmbiguousReceiverDefinition) {
+                throw kex::semantic::DiagnosticError(diagnostic);
+            }
+        }
+    }
+    if (replaces) {
+        for (const auto* defined : earlier->programs) {
+            m_evaluator->forgetFunctions(*defined);
+        }
+        earlier->programs.clear();
+    }
+    execProgram(program, true);
+    if (earlier == m_definitions.end()) {
+        m_definitions.push_back({key, stored, {program}});
+    } else {
+        earlier->source = stored;
+        earlier->programs.push_back(program);
+    }
+    const bool isImport = source.rfind("using ", 0) == 0;
+    if (m_inspect) {
+        std::cout << kex::color::apply(kex::color::gray) << "=> "
+                  << kex::color::apply(kex::color::reset) << (isImport ? "using " : "defined ")
+                  << name << "\n";
+    }
+}
+
 auto WalkerReplSession::evaluate(
     std::string source, bool implicitDo, const std::optional<ReplSessionWith>& pendingWith)
     -> void {
-    const bool isFuncDef = classifyReplInput(source).definition;
-    if (isFuncDef) {
-        // If the user wrote `make TypeName` without `do`, insert it
-        // before parsing so the grammar's `expect(Do)` is satisfied.
-        if (implicitDo) {
-            auto nl = source.find('\n');
-            if (nl != std::string::npos) {
-                source.insert(nl, " do");
-            } else {
-                source += " do";
-            }
-        }
-        // Parse as top-level definition
-        const auto& file =
-            m_definitionFiles.emplace_back("<repl:" + replDefinitionName(source) + ">");
-        kex::Lexer lexer(source, file);
-        auto tokens = lexer.tokenizeAll();
-        kex::Parser parser(std::move(tokens), file);
-        auto* program = new kex::ast::Program(parser.parseProgram());
-        throwOnParseErrors(parser);
-        m_replPrograms.push_back(program);
-        // Checked as the definitions that run, so a later call into them reads
-        // the checker's decisions. Definitions were never refused here, so one
-        // the check rejects still runs, on the values alone.
-        expandReplProgram(*program);
-        try {
-            std::string bindingSource;
-            for (const auto& [_, binding] : m_replBindings) {
-                bindingSource += binding + "\n";
-            }
-            keepChecked(
-                kex::hir::checkReplInput(
-                    sessionProgram(bindingSource), *program, {},
-                    [this](kex::ast::Program& semantic) { prepareSession(semantic); },
-                    &preludeSemanticInterfaces()));
-        } catch (...) {
-            // A session history that does not re-parse: run on the values.
-        }
-        execProgram(program, true);
-        // Accumulated, so every prior definition reaches tab completion's
-        // check, not just the latest one.
-        m_replAccumSource += source + "\n";
-        const bool isImport = source.rfind("using ", 0) == 0;
+    if (const auto declared = replSignatureName(source)) {
+        checkReplSignature(definitionsSource(), source, [this](kex::ast::Program& program) {
+            expandReplProgram(program);
+            prepareSession(program);
+            return ReplCheckContext{&preludeSemanticInterfaces(), std::nullopt};
+        });
+        m_signatures[*declared] = source;
         if (m_inspect) {
-            std::cout << kex::color::apply(kex::color::gray) << "=> "
-                      << kex::color::apply(kex::color::reset) << (isImport ? "using " : "defined ")
-                      << replDefinitionName(source) << "\n";
+            showReplDeclared(*declared);
         }
+        return;
+    }
+    if (classifyReplInput(source).definition) {
+        define(source, implicitDo);
+        m_signatures.erase(replDefinitionName(source));
     } else {
         // Wrap in main for expression evaluation
         const auto withExcept = pendingWith ? pendingWith->capability : std::string();
@@ -2110,7 +2264,7 @@ auto WalkerReplSession::run() -> int {
         moduleRootsFor((std::filesystem::current_path() / "<repl>").string()));
     std::string line;
     g_replCompletionContext = [&]() {
-        ReplCompletionContext context{m_replAccumSource, {}};
+        ReplCompletionContext context{definitionsSource(), {}};
         for (const auto& [name, binding] : m_replBindings) {
             context.bindings += binding + "\n";
         }
@@ -2160,15 +2314,16 @@ auto WalkerReplSession::run() -> int {
                     }
                     return checkReplProbe(
                         code,
-                        m_replAccumSource + "main do\n" + binds + replWithOpen(m_sessionWiths, "") +
-                            code + "\n" + replWithClose(m_sessionWiths, "") + "end\n",
+                        definitionsSource() + "main do\n" + binds +
+                            replWithOpen(m_sessionWiths, "") + code + "\n" +
+                            replWithClose(m_sessionWiths, "") + "end\n",
                         [this](kex::ast::Program& program) {
                             expandReplProgram(program);
                             prepareSession(program);
                             return ReplCheckContext{&preludeSemanticInterfaces(), std::nullopt};
                         });
                 },
-                {{"<repl>", m_replAccumSource}});
+                {{"<repl>", definitionsSource()}});
             continue;
         }
         if (command.kind == Command::Help) {
