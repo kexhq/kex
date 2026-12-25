@@ -177,16 +177,34 @@ private do
     Tey.Broker.announce("fetch", "${method} ${name}")
     # No `-L`: a redirect is answered to the plugin, not followed to a host
     # nobody approved.
-    let payload = FS.Path.join(ENV.get("TMPDIR").or("/tmp"), "tey-fetch-${DateTime.now().iso.replace(":", "-")}.body")
-    let sending = if body == ""
-      []
+    #
+    # A body goes to curl as a file in a fresh directory only this user can
+    # enter: under a guessable name in a shared one, someone else could read
+    # or replace what is sent to the approved host.
+    let staging: String? = if body == ""
+      None
     else
-      return Error("could not stage the request body") if FS.File.write(payload, body).error?
-      ["--data-binary", "@${payload}"]
+      match FS.Directory.createTemporary("tey-fetch") do
+        Error(_) => return Error("could not stage the request body")
+        Ok(directory) => Just(directory)
+      end
+    end
+    let sending = match staging do
+      None => []
+      Just(directory) => do
+        let payload = FS.Path.join(directory, "request.body")
+        if FS.File.write(payload, body).error?
+          FS.Directory.deleteAll(directory)
+          return Error("could not stage the request body")
+        end
+        ["--data-binary", "@${payload}"]
+      end
     end
     let outcome = System.run("curl", ["-sS", "--max-time", "30", "-X", method, ...sending,
                                        "-w", "\n%{http_code}", "--", url])
-    FS.File.delete(payload) if body != ""
+    if let Just(directory) = staging
+      FS.Directory.deleteAll(directory)
+    end
     match outcome do
       Error(reason) => return Error("could not fetch: ${reason}")
       Ok(result) => do
