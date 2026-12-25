@@ -2084,9 +2084,9 @@ private do
     let limits = Tey.Sandbox.Limits {}
     let child = Tey.Commands.pluginChild(context, state, "generator", namespace, operation,
                                          supplied, limits, flags.contains?("unconfined")).try
-    let (command, leftovers) = child
+    let (command, _, scratch) = child
     let outcome = System.run(command.first.or("sh"), command.drop(1))
-    leftovers.each { |file| FS.File.delete(file) }
+    FS.Directory.deleteAll(scratch)
     let result = outcome.try
     if result.exitCode != 0
       let reason = result.stderr.trim == "" then result.stdout.trim else result.stderr.trim
@@ -2120,13 +2120,12 @@ private do
     let grants = Tey.Broker.grants(binding.declaration, context.workspaceRoot)
     let child = Tey.Commands.pluginChild(context, state, "command", namespace, operation,
                                          supplied, Tey.Sandbox.Limits {}, flags.contains?("unconfined")).try
-    let (command, leftovers) = child
-    let invocation = FS.File.read(leftovers.first.or("")).or("").trim
+    let (command, invocation, scratch) = child
     let outcome = BEAM.kex_intrinsic_process.converse(
-      command.first.or("sh"), command.drop(1), invocation,
+      command.first.or("sh"), command.drop(1), invocation.trim,
       do |line| Tey.Broker.answered(grants, line) end
     )
-    leftovers.each { |file| FS.File.delete(file) }
+    FS.Directory.deleteAll(scratch)
     match outcome do
       Ok(status) => return Ok(status)
       Error(reason) => return Error("could not run plugin `${namespace}:${name}`: ${reason}")
@@ -2170,10 +2169,15 @@ private do
 
   # The command line that runs a plugin operation as a child — in the
   # plugin's package directory, with the invocation on stdin, under `limits`
-  # — and the temporary files to delete when it has exited.
+  # — the invocation itself, and the directory to delete when it has exited.
+  #
+  # The invocation and the sandbox profile are written into a fresh
+  # directory only this user can enter, never under a guessable name in a
+  # shared one: whoever could replace them would choose what the plugin is
+  # asked to do, or what its sandbox allows.
   foul pluginChild(context: Context, state: LockState, kind: String, namespace: String,
                    operation: PluginOperation, supplied: {String: String},
-                   limits: Tey.Sandbox.Limits, unconfined?: Bool) -> ([String], [String]) or! String do
+                   limits: Tey.Sandbox.Limits, unconfined?: Bool) -> ([String], String, String) or! String do
     let options = Tey.PluginHost.typedOptions(operation, supplied).try
     let pluginRoot = Tey.Commands.pluginRoot(context, state, namespace).try
     let toolchain = Tey.Toolchain.activeInfo.try
@@ -2190,19 +2194,25 @@ private do
       currentMember: current, lock: state, toolchain: toolchain,
       arguments: [], options: options
     })
-    let input = FS.Path.join(ENV.get("TMPDIR").or("/tmp"),
-                             "tey-invocation-${DateTime.now().iso.replace(":", "-")}.json")
-    return Error("could not write the plugin invocation to `${input}`") if FS.File.write(input, invocation).error?
-    let (guard, profile) = if unconfined?
+    let scratch = match FS.Directory.createTemporary("tey-plugin") do
+      Ok(path) => path
+      Error(_) => return Error("could not create a private directory for plugin `${namespace}`")
+    end
+    let input = FS.Path.join(scratch, "invocation.json")
+    if FS.File.write(input, invocation).error?
+      FS.Directory.deleteAll(scratch)
+      return Error("could not write the plugin invocation to `${input}`")
+    end
+    let guard = if unconfined?
       IO.printError("${Console.YELLOW}warning:${Console.RESET} running plugin `${namespace}` unconfined, with your full access")
-      ([], [])
+      []
     else
-      match Tey.Sandbox.prefix(limits) do
+      match Tey.Sandbox.prefix(limits, scratch) do
         Error(reason) => do
-          FS.File.delete(input)
+          FS.Directory.deleteAll(scratch)
           return Error(reason)
         end
-        Ok((words, file)) => (words, [file])
+        Ok(words) => words
       end
     end
     # The module roots are those of the workspace that depends on the
@@ -2216,7 +2226,7 @@ private do
       ...Tey.Commands.sourceRootsAt(context.workspaceRoot),
       ...Tey.Commands.sdkRoot,
       operation.operationEntrypoint]
-    return Ok((command, [input, ...profile]))
+    return Ok((command, invocation, scratch))
   end
 
   # `--name chat --force` as ({"name": "chat"}, ["force"]). Every option

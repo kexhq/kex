@@ -68,19 +68,22 @@ let profile(limits: Limits, home: String) -> String do
 end
 
 # Returns the words to put in front of a command line to run it under
-# +limits+, +sandbox-exec -f <profile>+, and the profile's path. The caller
-# deletes the profile once the child has exited. Fails when no sandbox is
-# available or the profile cannot be written.
-foul prefix(limits: Limits) -> ([String], String) or! String do
+# +limits+: +sandbox-exec -f <profile>+, with the profile written into
+# +directory+. That must be a directory only this user can enter (see
+# +FS.Directory.createTemporary+), so nobody else can replace the profile
+# before +sandbox-exec+ reads it; the caller removes it once the child has
+# exited. Fails when no sandbox is available or the profile cannot be written.
+foul prefix(limits: Limits, directory: String) -> [String] or! String do
   if !Tey.Sandbox.available?
     return Error("this system has no sandbox Tey can use (macOS `sandbox-exec`), so the plugin cannot be confined; pass --unconfined to run it with your full access")
   end
   let confined = Limits { writable: [...Tey.Sandbox.scratch, ...limits.writable.map { |path| Tey.Sandbox.real(path) }],
                           network?: limits.network? }
-  let file = FS.Path.join(ENV.get("TMPDIR").or("/tmp"), "tey-sandbox-${DateTime.now().iso.replace(":", "-")}.sb")
+  let file = FS.Path.join(directory, "sandbox.sb")
   let text = Tey.Sandbox.profile(confined, ENV.get("HOME").or(""))
   return Error("could not write the sandbox profile to `${file}`") if FS.File.write(file, text).error?
-  return Ok(([Tey.Sandbox.TOOL, "-f", file], file))
+
+  return Ok([Tey.Sandbox.TOOL, "-f", file])
 end
 
 private do
