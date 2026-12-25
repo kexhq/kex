@@ -483,6 +483,11 @@ foul use(version: String) -> Void or! String do
   return Ok(())
 end
 
+# How many times +download+ tries a URL again. A dropped connection, a timeout,
+# a 429 or a 5xx is retried, so one blip on the network does not fail an
+# install or +tey upgrade+.
+let DOWNLOAD_RETRIES = 3
+
 # Downloads +url+ to +path+ with curl, or with wget when curl is missing.
 #
 # The file appears at +path+ only once the download is complete. This and the
@@ -491,16 +496,19 @@ end
 foul download(url: String, path: String) -> Void or! String do
   let partial = "${path}.partial"
   FS.File.delete(partial)
-  let fetched = match System.run("curl", ["-fsSL", "-o", partial, url]) do
-    Ok(result) => result.exitCode == 0
-    Error(_) => match System.run("wget", ["-q", "-O", partial, url]) do
-      Ok(result) => result.exitCode == 0
+  let retries = Tey.Toolchain.DOWNLOAD_RETRIES
+  let fetched = match System.run("curl", ["-fsSL", "--retry", "${retries}", "--retry-connrefused", "-o", partial, url]) do
+    Ok(result) => result
+    Error(_) => match System.run("wget", ["-nv", "--tries=${retries + 1}", "-O", partial, url]) do
+      Ok(result) => result
       Error(_) => return Error("neither curl nor wget is available to download ${url}")
     end
   end
-  if !fetched
+  if fetched.exitCode != 0
     FS.File.delete(partial)
-    return Error("could not download ${url}")
+    let reason = fetched.stderr.trim
+
+    return Error(reason.empty? then "could not download ${url}" else "could not download ${url}: ${reason}")
   end
   return FS.File.rename(partial, path).ok? then Ok(()) else Error("could not move the download into ${path}")
 end
