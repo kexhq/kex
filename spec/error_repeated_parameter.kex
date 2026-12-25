@@ -1,0 +1,19 @@
+# kex: check-only
+# A name bound by two parameters of one function or block is refused: a use
+# of it could mean either. The check passed it; BEAM's compiler then stopped
+# with "duplicate variable" and the walker took the last one (found by
+# `make fuzz-metamorphic`, duplicating `b` in `{ |a, b| ... }`). `_` may repeat.
+pair : (Integer, Integer) -> Integer -> Integer
+let pair((a, b), a) = a + b
+
+let twice(n: Integer, n: Integer) -> Integer = n
+
+let ignored(_: Integer, _: Integer) -> Integer = 0
+
+main do
+  let add = { |a, b, b| a + b }
+  IO.printLine(add(1, 2, 3))
+  IO.printLine([(1, 2)].map { |k, k| k })
+  IO.printLine([1, 2].reduce(0) { |sum, sum| sum })
+  IO.printLine([1, 2].reduce(0) { |_, _| 1 })
+end

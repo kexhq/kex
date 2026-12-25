@@ -1,3 +1,4 @@
+#include "ast/pattern_names.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/signature_params.hxx"
 #include "../ast/type_text.hxx"
@@ -8287,7 +8288,32 @@ auto TypeChecker::checkUsingBlock(const ast::UsingBlock& block) -> void {
     popScope();
 }
 
+auto TypeChecker::refuseRepeatedParameters(
+    const std::vector<std::pair<std::string, SourceLocation>>& names) -> void {
+    std::unordered_set<std::string> seen;
+    for (const auto& [name, where] : names) {
+        if (name != "_" && !seen.insert(name).second) {
+            error(diag::Code::RepeatedParameter, where, {{"name", name}});
+        }
+    }
+}
+
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
+    for (const auto& clause : def.clauses) {
+        std::vector<std::pair<std::string, SourceLocation>> names;
+        for (const auto& param : clause.params) {
+            if (param.pattern && *param.pattern) {
+                std::vector<std::string> bound;
+                ast::collectPatternNames(**param.pattern, bound);
+                for (auto& name : bound) {
+                    names.emplace_back(std::move(name), (*param.pattern)->location);
+                }
+            } else if (param.name) {
+                names.emplace_back(*param.name, param.location);
+            }
+        }
+        refuseRepeatedParameters(names);
+    }
     // A server's `starting` and `stopping` hooks: not messages, so they have no
     // result; `starting` takes nothing, `stopping` nothing or the StopCause.
     if (def.hook != ast::ServingHook::None) {
@@ -10948,6 +10974,11 @@ auto TypeChecker::bindingScope(const std::string& name) const -> std::optional<s
 // Called right after the block's own scope is pushed: its parameters, and
 // what it binds, live there and above.
 auto TypeChecker::enterBlock(const ast::Lambda& block) -> BlockFrameGuard {
+    std::vector<std::pair<std::string, SourceLocation>> names;
+    for (const auto& param : block.params) {
+        names.emplace_back(param.name, param.location);
+    }
+    refuseRepeatedParameters(names);
     m_blockFrames.push_back({m_scopeStack.size() - 1, m_threadedBlocks.contains(&block)});
     return BlockFrameGuard{m_blockFrames};
 }

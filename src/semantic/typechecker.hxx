@@ -933,6 +933,12 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
+    // Refuses a name bound by two parameters of one clause or block
+    // (`{ |a, b, b| ... }`, `let g(a: Integer, a: Integer)`): BEAM's compiler
+    // rejects the repeated variable and the walker would take the last one.
+    // `names` holds each parameter's bound names and where it is written.
+    auto refuseRepeatedParameters(const std::vector<std::pair<std::string, SourceLocation>>& names)
+        -> void;
     // A `serving` block's declarations and slots fit together: `::>` over slot
     // clauses only, clauses that agree, a declaration for several, and a result
     // that fits the kind of slot (kexhq/kex#1023, Decision 2).
