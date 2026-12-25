@@ -7158,15 +7158,6 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         if (isVoidLike(paramResult)) {
             return true;
         }
-        // `Result<Void, E>` (a test's body) discards the success and keeps the
-        // failure: only a Result's error has to fit.
-        if (const auto* wanted = std::get_if<NamedType>(&paramResult->kind);
-            wanted && wanted->name == names::kResultType && wanted->typeArgs.size() == 2 &&
-            isVoidLike(resolve(wanted->typeArgs[0]))) {
-            const auto* given = std::get_if<NamedType>(&argResult->kind);
-            return !given || given->name != names::kResultType || given->typeArgs.size() != 2 ||
-                   argMatchesParam(given->typeArgs[1], wanted->typeArgs[1]);
-        }
         return argMatchesParam(argResult, paramResult);
     }
     // NamedType with type args — e.g. `Range<Number>` param vs `Range<Integer>` arg.
@@ -8101,7 +8092,16 @@ auto TypeChecker::checkCall(
     // So is one whose type keeps a letter no argument decided: `first((1, 2))`
     // under `first((a, _)) = a`.
     const auto* gapped = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
-    if (result && (gapped ? !gapped->written : containsTypeVariable(resolvedThroughout(result)))) {
+    // Only for arguments known in full: under `n: N`, `n - 1` is any number,
+    // and `fact(0) = 1` alone does not make `fact(n - 1)` an Integer.
+    const bool open =
+        result && !gapped && containsTypeVariable(resolvedThroughout(result)) &&
+        std::none_of(argTypes.begin(), argTypes.end(), [&](const TypePtr& argument) {
+            return !argument || anyType(resolvedThroughout(argument), [](const TypePtr& t) {
+                return std::holds_alternative<ConstrainedType>(t->kind);
+            });
+        });
+    if ((gapped && !gapped->written) || open) {
         if (auto atCall = callResultAt(name, argTypes)) {
             return atCall;
         }

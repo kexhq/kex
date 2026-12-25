@@ -14551,6 +14551,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         m_clauseCoverageGaps.size());
     const auto patternCalls = m_patternCalls.size();
 
+    bool unknownClause = false;
     for (const auto& clause : copy->clauses) {
         // A clause these arguments never reach says nothing of the call.
         bool reached = true;
@@ -14585,8 +14586,15 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         auto bodyType = inferBody(clause.body);
         auto answered =
             resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
+        // One clause whose result is not known (a recursive call) leaves the
+        // whole result unknown: the others do not speak for it.
+        unknownClause = unknownClause || isUndetermined(answered);
         checked.type = checked.type ? joinBranchType(checked.type, answered) : answered;
         popScope();
+    }
+
+    if (unknownClause) {
+        checked.type = Type::unknown();
     }
 
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());

@@ -1,0 +1,19 @@
+# kex: check-only
+# A block that has to answer a Result says `Ok` or `Error` itself: a plain
+# value is not wrapped for it. The first call was accepted, and failed when it
+# ran with "no matching clause for true".
+let handled(f: Block<Result<Void, Any>>) = match f() do
+  Ok(_) => "ok"
+  Error(e) => "error ${e}"
+end
+
+let counted(f: Block<Result<Integer, String>>) = match f() do
+  Ok(n) => "ok ${n}"
+  Error(e) => "error ${e}"
+end
+
+main do
+  IO.printLine(handled { true })
+  IO.printLine(counted { 5 })
+  IO.printLine(counted { Ok(5) })
+end
