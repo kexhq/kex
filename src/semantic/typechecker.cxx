@@ -9285,6 +9285,11 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                         value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
                     value = guarded->expr.get();
                 }
+                // A literal returned into a sized integer is checked as one
+                // a typed `let` takes (kexhq/kex#1451).
+                if (value) {
+                    checkSizedLiterals(*value, effectiveReturnType);
+                }
                 const auto actual = resolve(type);
                 // An open type can still be judged when no choice for its open
                 // parts could make it the declared one: `return Error("bad")` is a
@@ -9336,6 +9341,12 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                          {"actual", typeToString(actual)}});
                 }
             }
+        }
+        // So is the result, `let ONE -> Byte = 300`; a `return` there is one of
+        // the returns above.
+        if (effectiveReturnType && !clause.body.empty() && clause.body.back() &&
+            !std::holds_alternative<ast::ReturnExpr>(clause.body.back()->kind)) {
+            checkSizedLiterals(*clause.body.back(), effectiveReturnType);
         }
         // The clause's own letters are still one fixed type while its result is
         // checked: `-> [X]` takes no `["s"]` (kexhq/kex#1235). Restored above,
