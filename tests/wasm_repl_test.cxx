@@ -49,6 +49,42 @@ int main() {
         });
     });
 
+    // kexhq/kex#1571: a playground sends a whole program as one chunk.
+    describe("Wasm REPL with a whole program", []() {
+        const auto run = [](const std::string& source) {
+            auto* session = kex_repl_create();
+            kex_repl_set_inspect(session, 0);
+            auto printed = eval(session, source);
+            kex_repl_destroy(session);
+            return printed;
+        };
+        const std::string program = "let twice(n: Integer) -> Integer = n * 2\n"
+                                    "\n"
+                                    "main do\n"
+                                    "  IO.printLine(twice(21))\n"
+                                    "end\n";
+
+        it("keeps its functions when a comment comes first", [run, program]() {
+            const auto printed = run("# twice\n" + program);
+            assertTrue(printed.find("42") != std::string::npos, printed);
+        });
+
+        it("keeps its functions after a blank line, a using or a constant", [run, program]() {
+            for (const std::string& lead :
+                 {std::string("\n"), std::string("using JSON\n"), std::string("let ONE = [1]\n")}) {
+                const auto printed = run(lead + program);
+                assertTrue(printed.find("42") != std::string::npos, lead + printed);
+            }
+        });
+
+        it("reports an error on the line it was typed on", [run]() {
+            const auto wrapped = run("main do\n  nope(1)\nend\n");
+            assertTrue(wrapped.find(":2:3") != std::string::npos, wrapped);
+            const auto bare = run("\nnope(1)");
+            assertTrue(bare.find(":2:1") != std::string::npos, bare);
+        });
+    });
+
     describe("Wasm REPL session", []() {
         it("resolves embedded standard-library modules", []() {
             auto* session = kex_repl_create();
