@@ -1,0 +1,11 @@
+# kex: check-only
+# A free function called on a receiver needs the `using` a bare call needs:
+# `1.zed` passed the checker without one and was undefined when it ran
+# (kexhq/kex#1542).
+module Zoo do
+  let zed(n: Integer) -> Integer = n + 1
+end
+
+main do
+  IO.printLine(1.zed)
+end

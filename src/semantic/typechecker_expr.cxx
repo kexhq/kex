@@ -7940,11 +7940,24 @@ auto TypeChecker::reachableFreeFunctions(
     } else if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
         userSignatures = &user->second;
     }
-    if (!userSignatures || isMethodCall || kex::mangle::hasScope(name)) {
+    // A free function called on a receiver (`1.zed`) is reached by the same
+    // `using` a bare call needs: one of a module never imported passed the
+    // checker and was undefined when it ran (kexhq/kex#1542).
+    if (!userSignatures || kex::mangle::hasScope(name)) {
         return userSignatures;
     }
+    // On a receiver, a module's function over one of its own types is that
+    // type's, reached without a `using`: `conn.close` is `TCP.close(Conn)`
+    // (spec/nested_module_receiver_function.kex).
+    const auto ownTypeReceiver = [&](const Signature& signature) {
+        if (!isMethodCall || signature.params.empty() || signature.declaringModule.empty()) {
+            return false;
+        }
+        const auto* named = std::get_if<NamedType>(&resolve(signature.params.front())->kind);
+        return named && resolveRecordName(named->name).starts_with(signature.declaringModule + ".");
+    };
     for (const auto& signature : *userSignatures) {
-        if (freeFunctionVisible(signature.declaringModule, name)) {
+        if (freeFunctionVisible(signature.declaringModule, name) || ownTypeReceiver(signature)) {
             visible.push_back(signature);
         } else {
             hidden.insert(signature.declaringModule);
@@ -8705,7 +8718,16 @@ auto TypeChecker::checkCallCore(
         // nothing in scope declares it has reported already.
         if (!userSignatures && !hiddenModules.empty()) {
             const auto others = importedCandidateSignatures(name);
-            if (!others.empty() && std::none_of(others.begin(), others.end(), accepts)) {
+            // On a receiver (`1.zed`) the resolver does not stand in: with
+            // nothing else of the name, no method or field, it is the hidden
+            // function or none (kexhq/kex#1542).
+            const bool onlyHidden = isMethodCall && others.empty() &&
+                                    !m_methodSignatures.contains(name) &&
+                                    std::ranges::none_of(m_recordFields, [&](const auto& record) {
+                                        return record.second.contains(name);
+                                    });
+            if ((!others.empty() && std::none_of(others.begin(), others.end(), accepts)) ||
+                onlyHidden) {
                 // One owner says which way it is out of reach; several are
                 // listed by that.
                 std::string hidden;

@@ -1,0 +1,4 @@
+spec/error_receiver_call_not_imported.kex:10:21: [KEXET-0165]: Error, undefined function: `zed`. `Zoo.zed` is not imported here
+   |
+10 |   IO.printLine(1.zed)
+   |                ^^^^^
