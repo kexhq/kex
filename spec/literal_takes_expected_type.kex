@@ -1,0 +1,53 @@
+# A number literal takes the type expected of it inside a tuple, a map, a
+# constructor and a conditional too, as it does in a list (kexhq/kex#1609).
+record Spot do
+  at: (Float, Float)
+  extra: Float?
+end
+
+type Shape = Circle(Float) | Label(String, [Float])
+
+let rows(table: [(UInt8, String)]) = table.count
+
+let half() -> (Float, String) = (1, "half")
+
+let plus(n: Integer, x: Float? = None) = x.or(0.5) + n
+
+let pick(c: Bool) do
+  let x: Float = c then 1 else 2
+  let y: Float = if c then 1 else 2 end
+  let z: Float = match c do
+    true => 1
+    _ => do
+      let two = "two"
+      2
+    end
+  end
+  [x, y, z]
+end
+
+main do
+  let pair: (UInt8, String) = (1, "a")
+  let floats: (Float, String) = (-1, "a")
+  let pairs: [(Float, Integer)] = [(1, 2), (0.5, 3)]
+  IO.printLine("${pair} ${rows([(0, "a"), (255, "b")])}")
+  IO.printLine(floats)
+  IO.printLine(pairs)
+  let optional: Float? = Just(1)
+  let result: Result<Float, String> = Ok(1)
+  IO.printLine("${optional.or(0.0)} ${result.or(0.0)}")
+  let scores: Map<String, Float> = { "a": 1, "b": 2.5 }
+  let more: Map<String, Float> = { ...scores, "c": 3 }
+  IO.printLine(more)
+  let nested: {String: (Float, [Float])} = { "a": (1, [2]), "b": (0.5, []) }
+  IO.printLine(nested)
+  IO.printLine(half())
+  IO.printLine(Spot { at: (1, 2), extra: Just(3) })
+  match Circle(1) do
+    Circle(r) => IO.printLine(r)
+    Label(text, _) => IO.printLine(text)
+  end
+  IO.printLine([plus(1), plus(1, 2), plus(1, x: 2), plus(1, Just(2))])
+  IO.printLine(pick(true))
+  IO.printLine(pick(false))
+end

@@ -1,0 +1,48 @@
+spec/error_literal_expected_type.kex:8:29: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+  |
+8 |   let a: (UInt8, String) = (300, "a")
+  |                             ^^^
+spec/error_literal_expected_type.kex:9:24: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+  |
+9 |   let b: UInt8? = Just(300)
+  |                        ^^^
+spec/error_literal_expected_type.kex:10:38: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+10 |   let c: Map<String, UInt8> = { "a": 256 }
+   |                                      ^^^
+spec/error_literal_expected_type.kex:11:37: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+11 |   let d: Result<UInt8, String> = Ok(-1)
+   |                                     ^^
+spec/error_literal_expected_type.kex:12:27: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+12 |   let e: [[UInt8]] = [[1, 300]]
+   |                           ^^^
+spec/error_literal_expected_type.kex:13:19: [KEXET-0001]: Error, type mismatch: expected Float?, got Integer
+   |
+13 |   let f: Float? = 1
+   |          ------   ^ this has type Integer
+   |          |
+   |          expected because of this annotation
+spec/error_literal_expected_type.kex:14:19: [KEXET-0001]: Error, type mismatch: expected UInt8?, got Integer
+   |
+14 |   let g: UInt8? = 300
+   |          ------   ^^^ this has type Integer
+   |          |
+   |          expected because of this annotation
+spec/error_literal_expected_type.kex:16:28: [KEXET-0001]: Error, type mismatch: expected (Float, String), got (Integer, String)
+   |
+16 |   let h: (Float, String) = (n, "a")
+   |          ---------------   ^^^^^^^^ this has type (Integer, String)
+   |          |
+   |          expected because of this annotation
+spec/error_literal_expected_type.kex:17:28: [KEXET-0001]: Error, type mismatch: expected (Float, String), got (Integer, Integer)
+   |
+17 |   let i: (Float, String) = (1, 2)
+   |          ---------------   ^^^^^^ this has type (Integer, Integer)
+   |          |
+   |          expected because of this annotation
+spec/error_literal_expected_type.kex:18:19: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+18 |   IO.inspect(hint(300))
+   |                   ^^^
