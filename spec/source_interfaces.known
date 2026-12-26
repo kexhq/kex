@@ -19,7 +19,6 @@ capability_stdlib_fs	[KEXET-0126]: Error, `write` is required to return Result<V
 capability_time_clock.spec	[KEXET-0452]: Error, record `Time.Time` has no field `iso`. It has hour, minute, nanosecond, second
 capture_owner_requirement	[KEXET-0472]: Error, `Optional.wrap` expects 2 argument(s), got 1
 check_every_child	[KEXET-0101]: Error, undefined function `max` for `Integer`
-closeable_traits_beam	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
 comparable_max_min_beam	[KEXET-0163]: Error, undefined function: `max`
 comparable_max_min	[KEXET-0163]: Error, undefined function: `max`
 comparable_time	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It has day, month, year
@@ -108,25 +107,16 @@ error_type_variable_rigid	[KEXET-0462]: Error, `showValue` is not defined for ev
 error_unit_dimensions	[KEXET-0491]: Error, `*` expects argument 2 to be Unit<Current>, but got Unit<Time>
 error_unknown_label_dotted_call	output differs
 errorable_stdlib_errors	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got TimeError
-file_feed_ends	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-file_open_block.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
-filehandle_seek_reset_beam.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-filehandle_seek_reset.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 finite_floats	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got NumberParseError<Float>
 foul_capture_into_handler	[KEXEF-0003]: Error, cannot capture foul function 'home' from pure context
-fs_error_reasons	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 fs_permission_qualified	[KEXET-0491]: Error, `permissionMode` expects argument 1 to be [FS.Permission], but got [FS.Permission.Permission]
 function_followed_by	[KEXET-0472]: Error, `followedBy` expects 3 argument(s), got 2
 indexed_iteration	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be (A, B) -> (Integer -> Void), but got (Atom, Integer) -> C -> D -> Void
-io_process_parity.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Append
 json_null_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got JSON.JSONError
 make_defaults_foreign_receiver_beam	[KEXET-0452]: Error, record `URI.URI` has no field `string`. It has source
-make_list_overload_beside_prelude	[KEXET-0127]: Error, `sum` declared to return Integer but body returns Number
 map_spread_block_results	[KEXET-0519]: Error, the block given to `filterMap` must return Integer?, but it returns String?
 method_default_arguments	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
-mock_file_handle_identity.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 mock_gate_standin	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It has day, month, year
-module_constructor_spelled_out	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
 module_member_over_program_binding	[KEXET-0101]: Error, undefined function `min` for `Integer`
 module_shadows_stdlib_module	[KEXET-0560]: Error, undefined function `enqueue` for `Data.Queue.Queue<A>`. `Data.Queue.Queue` adds it: add `using Data.Queue.Queue` to call it
 nested_stdlib_modules	[KEXET-0491]: Error, `count` expects argument 1 to be [A], but got String
@@ -135,8 +125,7 @@ net_socket_bounds_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Meas
 net_socket_text_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
 net_unix_getline_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
 net_unix_policy_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
-number_format	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got NumberFormat
-number_letter_promotes	[KEXET-0001]: Error, type mismatch: expected Float, got Number
+number_format	[KEXET-0491]: Error, `to` expects argument 1 to be Measure<A>, but got Float
 number_literals	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got NumberParseError<Integer>
 numeric_lifts_plain_number	[KEXET-0424]: Error, `Complex` has no function `I`, did you mean `*`?
 numeric_rational	[KEXET-0424]: Error, `Complex` has no function `I`, did you mean `*`?
@@ -145,15 +134,10 @@ opt_in_module_names	[KEXET-0491]: Error, `message` expects argument 1 to be Cras
 optin_module_autoload	[KEXET-0560]: Error, undefined function `peek` for `Parsing.Input`. `Parsing.Input` adds it: add `using Parsing.Input` to call it
 option_parser_inline_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got OptionParser.OptionParseError
 optional_result_symmetry	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got String
-overload_by_type_argument	[KEXET-0127]: Error, `conv` declared to return Integer but body returns Number
 prelude_adt_overload_dispatch	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got NumberParseError<Integer>
 prelude_type_shadowing	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got PatternError
 qualified_tag_module	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 qualified_type_make_function	[KEXET-0472]: Error, `Complex.Complex.fromNumber` expects 2 argument(s), got 1
-readable_read_char	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-readable_read_errors	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-readable_writable_traits.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-receiver_pattern_binds_this	[KEXET-0127]: Error, `total` declared to return Integer but body returns Number
 regex_basics	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_global_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_replace_after_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
@@ -168,8 +152,6 @@ time_edge_cases	[KEXET-0452]: Error, record `DateTime.DateTime` has no field `ye
 time_zone_named	[KEXET-0491]: Error, `at` expects argument 2 to be Duration, but got TimeZone.TimeZone
 timeout_duration_or_integer	[KEXET-0447]: Error, `after timeout:` takes a Duration or Integer milliseconds, but got Measure<Time> | Integer
 to_value_after_type	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got Problem
-trait_dispatch_generic_receiver	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-trait_requires	[KEXET-0127]: Error, `totalSize` declared to return Integer but body returns Number
 traverse_sequence	[KEXET-0491]: Error, `inspected` expects argument 1 to be Inspectable, but got F<[A]>
 tuple_block_spread	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got (String, Integer, Bool) -> C -> D -> E -> Void
 type_construct_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
@@ -179,8 +161,6 @@ type_name_monoid_identity	[KEXET-0570]: Error, `Integer.identity` takes 1 parame
 type_of_static	[KEXET-0570]: Error, `Date.parse` takes 1 parameter, and a bare name is a call: write `~Date.parse` for the function itself, or `Date.parse(...)` to call it
 type_parse_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 type_parse	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
-typestate_survives_standin	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 unary_operator	[KEXET-0420]: Error, unary '-' requires a number, got Complex.Complex
 uri_normalize_resolve_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
 uri_rejected_input_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
-writable_sockets_beam	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write

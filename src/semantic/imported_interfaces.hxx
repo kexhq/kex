@@ -362,7 +362,9 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
         if (const auto* named = std::get_if<NamedType>(&rebuilt->kind);
             named && named->name.find('.') == std::string::npos) {
             if (auto owned = adtIn(scope, named->name); !owned.empty()) {
-                return Type::named(owned, named->typeArgs);
+                // A variant (`FileMode.Read`) keeps its refinement.
+                return named->variant.empty() ? Type::named(owned, named->typeArgs)
+                                              : Type::variantOf(owned, named->variant);
             }
         }
         if (const auto* named = std::get_if<NamedType>(&rebuilt->kind);
