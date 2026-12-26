@@ -991,20 +991,29 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     return lit(LitKind::EmptyMap, "");
                 }
                 std::vector<Binding> binds;
-                // Runs of literal pairs become one `maps:from_list`; each
-                // `...other` is a map in its own right. Folding the segments
-                // with `maps:merge` gives later-wins, since merge/2 lets its
-                // SECOND argument take precedence.
+                // Runs of literal pairs become one map; each `...other` is a
+                // map in its own right. Folding the segments with `merge`
+                // gives later-wins, since it lets its SECOND argument take
+                // precedence.
                 std::vector<ExprPtr> segments;
                 std::vector<ExprPtr> pairs;
                 auto flushPairs = [&]() {
                     if (pairs.empty()) {
                         return;
                     }
+                    // Only a String or an Atom is `==` to no other key: the
+                    // runtime builds the rest (kex_intrinsic_map).
+                    const bool exact = std::ranges::all_of(pairs, [](const ExprPtr& pair) {
+                        const auto* key =
+                            std::get_if<Lit>(&std::get<MakeTuple>(pair->node).elements[0]->node);
+                        return key && (key->kind == LitKind::String || key->kind == LitKind::Atom);
+                    });
                     auto lst = std::make_unique<Expr>();
                     lst->node = MakeList{std::move(pairs), std::nullopt};
                     pairs.clear();
-                    segments.push_back(callE("maps", "from_list", 1, one(std::move(lst))));
+                    segments.push_back(
+                        exact ? callE("maps", "from_list", 1, one(std::move(lst)))
+                              : callE("kex_intrinsic_map", "fromEntries", 1, one(std::move(lst))));
                 };
                 for (const auto& ent : n.entries) {
                     if (ent.spread) {
@@ -1019,8 +1028,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 flushPairs();
                 auto merged = std::move(segments.front());
                 for (size_t i = 1; i < segments.size(); i++) {
-                    merged =
-                        callE("maps", "merge", 2, two(std::move(merged), std::move(segments[i])));
+                    merged = callE(
+                        "kex_intrinsic_map", "merge", 2,
+                        two(std::move(merged), std::move(segments[i])));
                 }
                 return wrapLets(binds, std::move(merged));
             } else if constexpr (std::is_same_v<T, ast::Lambda>) {

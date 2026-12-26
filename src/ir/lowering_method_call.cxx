@@ -1135,6 +1135,10 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
             arg = atomize_ir(
                 callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), std::move(arg))), binds);
         }
+        // And a map with the keys as they are written.
+        if (foreign && a && semantic::storesKeysByValue(hir->typeOf(*a))) {
+            arg = atomize_ir(callE("kex_intrinsic_map", "toErlang", 1, one(std::move(arg))), binds);
+        }
         args.push_back(std::move(arg));
     }
     if (n.block) {
@@ -1158,10 +1162,13 @@ auto Lowering::wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr
     if (semantic::isVoidType(hir->typeOf(site))) {
         return makeLet(fresh("Unused"), std::move(call), litUnit());
     }
-    // Only Erlang's own functions answer a bare binary or code point.
-    const auto tag = hir->targetOf(site).kind == hir::TargetKind::Foreign
-                         ? semantic::foreignWrapperTag(hir->typeOf(site))
-                         : std::nullopt;
+    // Only Erlang's own functions answer a bare binary or code point, or a map
+    // of their own making.
+    const bool foreign = hir->targetOf(site).kind == hir::TargetKind::Foreign;
+    if (foreign && semantic::storesKeysByValue(hir->typeOf(site))) {
+        return callE("kex_intrinsic_map", "fromErlang", 1, one(std::move(call)));
+    }
+    const auto tag = foreign ? semantic::foreignWrapperTag(hir->typeOf(site)) : std::nullopt;
     if (!tag) {
         return call;
     }

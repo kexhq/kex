@@ -419,6 +419,10 @@ auto containsOpenType(const TypePtr& type) -> bool;
 // nullopt for a type Erlang sees as it is. A `BEAM.*` call takes such a value
 // unwrapped and gives one back to be wrapped.
 auto foreignWrapperTag(const TypePtr& type) -> std::optional<std::string>;
+// Whether `type` is a map whose keys may equal others written differently (`1`
+// and `1.0`), which the BEAM runtime stores in another form than Erlang's: any
+// map but one keyed by String or Atom. False for null.
+auto storesKeysByValue(const TypePtr& type) -> bool;
 // A type variable or an unknown somewhere inside: a hole inference has not
 // filled. Unlike containsOpenType, a trait constraint does not count, since a
 // bound is a type a value has, not a missing one.

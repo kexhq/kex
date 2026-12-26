@@ -1,0 +1,21 @@
+# A map shows its keys in one order on both backends: numbers by value,
+# whatever their type, then the other kinds. The interpreter printed them
+# sorted as text (`{ 10: "b", 9: "a" }`) and listed mixed numbers as added.
+
+type Level = Low | High | At(Integer)
+
+main do
+  let numbers = Map.from([(10, "a"), (9, "b"), (9.5, "c"), (100000000000000000000, "d"), (-1, "e")])
+  IO.printLine(numbers)
+  IO.printLine("${numbers}")
+  IO.printLine(numbers.keys)
+  IO.printLine(numbers.values)
+
+  IO.printLine(Map.from([((2, 1), "a"), ((1, 10), "b"), ((1, 9), "c")]).keys)
+  IO.printLine(Map.from([([2], "a"), ([1, 5], "b"), ([1], "c"), ([], "d")]))
+  IO.printLine([Just(10), None, Just(9)].tally)
+  IO.printLine([At(10), Low, At(9), High].tally)
+  IO.printLine([true, false].tally)
+  IO.printLine(["b", "B", "a", "ab"].tally)
+  IO.printLine(['b', 'a'].tally)
+end

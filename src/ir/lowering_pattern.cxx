@@ -753,8 +753,8 @@ auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) 
                 return each(node.element, var(v));
             } else if constexpr (std::is_same_v<T, ast::MapType>) {
                 return both(
-                    each(node.key, callE("maps", "keys", 1, one(var(v)))),
-                    each(node.value, callE("maps", "values", 1, one(var(v)))));
+                    each(node.key, callE("kex_intrinsic_map", "keys", 1, one(var(v)))),
+                    each(node.value, callE("kex_intrinsic_map", "values", 1, one(var(v)))));
             } else if constexpr (std::is_same_v<T, ast::TupleType>) {
                 ExprPtr test = callE(
                     "erlang", "=:=", 2,

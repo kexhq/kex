@@ -1,0 +1,55 @@
+# Two map keys are one when `==` holds between them, whatever map operation
+# asks. On BEAM `1` and `1.0` were two keys, and so were `0.0` and `-0.0`. The
+# key stays as it was first written, and the last value wins.
+
+record Point do
+  x: Float
+  y: Float
+end
+
+let key(n: Integer) -> Integer | Float do
+  if n > 1
+    1
+  else
+    1.0
+  end
+end
+
+main do
+  let mixed = Map.from([(1, "i"), (1.0, "f"), (2.5, "h")])
+  IO.printLine(mixed)
+  IO.printLine([mixed.get(1), mixed.get(1.0), mixed.get(2), mixed.get(2.5)])
+  IO.printLine([mixed.has?(1.0), mixed.has?(2)])
+  IO.printLine(mixed.get(1.0, "none"))
+  IO.printLine(mixed.count)
+
+  let float = Map.from([(1.0, "f"), (3.0, "t")])
+  IO.printLine(float)
+  IO.printLine(float.put(1, "i"))
+  IO.printLine(float.delete(1))
+  IO.printLine([float.keys, float.keys.map { |k| k / 2 }])
+  IO.printLine(float.values)
+  IO.printLine(float.entries)
+  IO.printLine(float.merge(Map.from([(1, "one"), (4, "four")])))
+  IO.printLine(Map.from([(1, "one"), (4, "four")]).merge(float))
+  IO.printLine(float.map { |k, v| "${k}${v}" })
+  IO.printLine(float.filter { |k, _| k > 1.0 })
+  IO.printLine(float.mapValues { |v| v + "!" })
+  IO.printLine(float == Map.from([(3.0, "t"), (1.0, "f")]))
+  IO.printLine({ ...float, 5.0: "five" })
+  float.each { |k, v| IO.printLine("${k} is ${v}") }
+
+  IO.printLine([1.0, 1, 2].tally)
+  IO.printLine([1, 2, 3].groupBy { |n| key(n) })
+  IO.printLine(Map.from([(0.0, "a"), (-0.0, "b"), (0, "c")]))
+
+  # Inside a list, a tuple and a record too.
+  IO.printLine(Map.from([([1], "a"), ([1.0], "b")]))
+  IO.printLine(Map.from([((1.0, 2), "a"), ((1, 2.0), "b"), ((1, 3), "c")]))
+  let at = Map.from([(Point { x: 1.0, y: 0.0 }, "p")])
+  IO.printLine(at.get(Point { x: 1.0, y: -0.0 }))
+  IO.printLine(at.keys.map { |p| p.x })
+  IO.printLine([[1], [1.0], [2]].uniq)
+  IO.printLine([(1, 2), (1.0, 2)].uniq.count)
+  IO.printLine([[2], [1.0]].indexOf([1]))
+end

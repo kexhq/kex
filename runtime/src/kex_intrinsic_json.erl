@@ -332,7 +332,7 @@ value(V) when is_float(V) -> kex_io:to_string_bin(V);
 value(V) when is_binary(V) -> string(V);
 value(V) when is_list(V) -> [$[, lists:join($,, [value(E) || E <- V]), $]];
 value(V) when is_map(V) ->
-    Fields = [[string(key(K)), $:, value(Item)] || {K, Item} <- lists:sort(maps:to_list(V))],
+    Fields = [[string(key(K)), $:, value(Item)] || {K, Item} <- kex_intrinsic_map:entries(V)],
     [${, lists:join($,, Fields), $}];
 %% A `Type` value is a record too, but `Type.of` answers the type it
 %% describes rather than `Type`, so json.kex finds other fields (or none) for

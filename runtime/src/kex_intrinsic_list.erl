@@ -59,10 +59,9 @@ sort(L, Fun) ->
 %% Order-preserving, keeping the FIRST occurrence — `uniq` is a filter, not a
 %% sort, so lists:usort/1 is the wrong primitive here.
 %% A number or measure is a duplicate by Kex `==`, as on the walker and in
-%% `contains?`: `[-0.0, 0.0].uniq` and `[1, 1.0].uniq` keep one element. Any
-%% other element is compared exactly, a number inside it included, so a list
-%% of tuples costs what it always did. Each element is looked up by its key,
-%% so the scan stays linear.
+%% `contains?`: `[-0.0, 0.0].uniq` and `[1, 1.0].uniq` keep one element, and so
+%% does `[[1], [1.0]].uniq`. Each element is looked up by the key a map would
+%% store it under, so the scan stays linear.
 %% A plain number in a list that also holds a value of a `Numeric` type is
 %% keyed as one of that type (`[Rational.of(2, 2), 1].uniq` keeps one), the
 %% first such value's: Kex `==` lifts it so (kexhq/kex#1490).
@@ -82,7 +81,7 @@ uniq_seen([H | T], Seen, Declared, Acc, Like) ->
                 false -> uniq_seen(T, Seen, [Value | Declared], [H | Acc], Like)
             end;
         false ->
-            Key = eq_key(Value),
+            Key = kex_intrinsic_map:canonical(Value),
             case maps:is_key(Key, Seen) of
                 true -> uniq_seen(T, Seen, Declared, Acc, Like);
                 false -> uniq_seen(T, Seen#{Key => true}, Declared, [H | Acc], Like)
@@ -107,16 +106,6 @@ first_numeric([H | T]) when is_tuple(H) ->
     end;
 first_numeric([_ | T]) -> first_numeric(T).
 
-%% The key Kex `==` gives a number or measure: a whole Float is its Integer
-%% (so -0.0 is 0), a measure its dimension and canonical quantity.
-eq_key(X) when is_float(X) ->
-    case trunc(X) of
-        I when I == X -> I;
-        _ -> X
-    end;
-eq_key({'Measure', Canonical, _, {'Unit', _, Dimension, _}}) ->
-    {'Measure', Dimension, eq_key(Canonical)};
-eq_key(X) -> X.
 %% Exactly one level, as documented: lists:flatten/1 would flatten every level.
 flatten(L) -> lists:append(as_list(L)).
 %% A negative count takes nothing and drops nothing, as the interpreter does.
@@ -228,11 +217,13 @@ get_walk([Element | _], 0, _Default) -> Element;
 get_walk([_ | Rest], N, Default) -> get_walk(Rest, N - 1, Default);
 get_walk(_, _, Default) -> Default.
 
-%% list.indexOf(value) -> Just(index) | None (0-based). A number or measure is
-%% found by Kex `==`, as `uniq` keys it; anything else exactly. No
-%% lists:indexOf/2 BIF.
+%% list.indexOf(value) -> Just(index) | None (0-based). A value that is or may
+%% hold a number or a measure is found by Kex `==`, as `uniq` keys it; anything
+%% else exactly. No lists:indexOf/2 BIF.
 index_of(Value, List) when is_number(Value) -> index_of_number(Value, List, 0);
-index_of({'Measure', _, _, {'Unit', _, _, _}} = Value, List) -> index_of(Value, List, 0);
+index_of({'Char', _} = Value, List) -> index_of_exact(Value, List, 0);
+index_of(Value, List) when is_tuple(Value); is_list(Value); is_map(Value) ->
+    index_of(Value, List, 0);
 index_of(Value, List) ->
     case kex_compare:declares_compare(Value) of
         true -> index_of(Value, List, 0);

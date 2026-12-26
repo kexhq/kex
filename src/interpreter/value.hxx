@@ -444,6 +444,9 @@ struct Value {
 };
 
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool;
+// The order a map shows its keys in, which is the BEAM's: numbers by value, then
+// atoms, tuples, maps, lists and strings. A map itself keeps none.
+auto keyBefore(const ValuePtr& a, const ValuePtr& b) -> bool;
 
 // What Kex `==` needs a program's own functions for, wherever two values
 // meet: in a list, in `uniq` and `contains?`. Only an evaluator can run them,
