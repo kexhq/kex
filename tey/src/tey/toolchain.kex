@@ -746,7 +746,7 @@ private do
     let staging = "${checkout}.partial"
     FS.Directory.deleteAll(staging) if FS.Directory.directory?(staging)
     let tag = Tey.Toolchain.releaseTag(version).try
-    match Tey.Git.execute(["clone", "--depth", "1", "--branch", tag,
+    match Tey.Git.execute(["clone", "--depth", "1", "--branch", tag, "--end-of-options",
                            Tey.Toolchain.repository, staging]) do
       Error(error) => do
         FS.Directory.deleteAll(staging)

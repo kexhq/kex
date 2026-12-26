@@ -127,6 +127,9 @@ let decode(text: String) -> LockState or! String do
   if dependencies.any? { |dep| !Tey.Lockfile.complete?(dep) }
     return Error("tey.lock contains an incomplete dependency")
   end
+  if let Just(problem) = dependencies.filterMap(~Tey.Lockfile.problem).first
+    return Error(problem)
+  end
   let plugins = root["plugins"]
   Ok(LockState {
     kexRequirement: Tey.Lockfile.lockText(toolchain["kex_requirement"]),
@@ -139,6 +142,9 @@ let decode(text: String) -> LockState or! String do
     pluginApprovals: Tey.Lockfile.lockMap(Tey.Lockfile.lockSub(plugins, "approvals"))
   })
 end
+
+# The length of a SHA-256 written in hexadecimal.
+let SHA256_DIGITS = 64
 
 private do
   let escape(text: String) = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -174,6 +180,34 @@ private do
       let (key, value) = entry
       decoded.put("${key}", "${value}")
     end
+  end
+
+  # What is wrong with a locked +dep+ whose values Tey hands to git or turns
+  # into a path under the cache, or +None+. A lockfile is checked in and can
+  # be edited by anyone, so nothing in it is trusted: a value that starts with
+  # `-` would reach git as an option, and a commit or hash holding `/` or
+  # `..` would point outside the cache.
+  let problem(dep: Dependency) -> String? do
+    let package = "tey.lock package `${dep.name}`"
+    let git? = dep.source == "git"
+
+    if git? && dep.git.startsWith?("-")
+      Just("${package} has a git URL that starts with `-`: `${dep.git}`")
+    elif git? && !Tey.Git.commitId?(dep.commit)
+      Just("${package} has `${dep.commit}` as its commit, not a full commit id")
+    elif git? && !Tey.Manifest.withinPackage?(dep.subdir)
+      Just("${package} has a subdir that leaves its checkout: `${dep.subdir}`")
+    elif dep.source != "workspace" && !Tey.Lockfile.sha256?(dep.sha256)
+      Just("${package} has `${dep.sha256}` as its sha256, not 64 hexadecimal digits")
+    else
+      None
+    end
+  end
+
+  # Whether +text+ is a SHA-256 as Tey writes it: 64 lowercase hexadecimal
+  # digits.
+  let sha256?(text: String) -> Bool do
+    return text.count == Tey.Lockfile.SHA256_DIGITS && text.chars.all? { |c| "0123456789abcdef".contains?("${c}") }
   end
 
   let complete?(dep: Dependency) -> Bool do

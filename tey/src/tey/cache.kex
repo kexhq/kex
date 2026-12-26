@@ -65,12 +65,12 @@ foul fetch(dep: Tey.Lockfile.Dependency) -> String or! String do
   let source = Tey.Lockfile.dependencyGit(dep)
   let local = source.startsWith?("file://") || FS.Directory.directory?(source)
   let filter = if local then [] else ["--filter=blob:none"] end
-  match Tey.Git.execute(["clone", ...filter, "--no-checkout", source, staging]) do
+  match Tey.Git.execute(["clone", ...filter, "--no-checkout", "--end-of-options", source, staging]) do
     Error(error) => do
       FS.Directory.deleteAll(staging)
       return Error(error)
     end
-    Ok(_) => match Tey.Git.execute(["-C", staging, "checkout", "--detach", Tey.Lockfile.dependencyCommit(dep)]) do
+    Ok(_) => match Tey.Git.execute(["-C", staging, "checkout", "--detach", "--end-of-options", Tey.Lockfile.dependencyCommit(dep)]) do
       Error(error) => do
         FS.Directory.deleteAll(staging)
         return Error(error)
@@ -104,7 +104,7 @@ foul verify(dep: Tey.Lockfile.Dependency) -> String or! String do
     return Error("${Tey.Lockfile.dependencyName(dep)} is not present in the Tey cache")
   end
 
-  match Tey.Git.execute(["-C", Tey.Cache.repositoryPath(dep), "archive", "--format=tar", Tey.Lockfile.dependencyCommit(dep)]) do
+  match Tey.Git.execute(["-C", Tey.Cache.repositoryPath(dep), "archive", "--format=tar", "--end-of-options", Tey.Lockfile.dependencyCommit(dep)]) do
     Error(error) => Error(error)
     Ok(archive) => do
       let actual = Digest.sha256(archive.stdout)

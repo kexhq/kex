@@ -2,6 +2,10 @@ module Tey.Git
 
 using Tey.Host, only: [gitHint]
 
+# Runs git with +args+. A value Tey did not write itself (a URL, ref or commit
+# from a manifest or the lockfile) goes after +--end-of-options+, so one that
+# starts with `-` is never read as an option. Plain `--` would not do: after
+# it, +checkout+ and +archive+ take a revision as a path.
 foul execute(args: [String]) -> RunResult or! String do
   match System.run("git", args) do
     # Not starting at all is almost always git not being installed. The
@@ -21,7 +25,7 @@ foul pinRef(url: String, selector: String, requested: String) -> (String, String
     "branch" => "refs/heads/${requested}"
     _ => requested
   end
-  match Tey.Git.execute(["ls-remote", url, refName]) do
+  match Tey.Git.execute(["ls-remote", "--end-of-options", url, refName]) do
     Error(error) => Error(error)
     Ok(result) => do
       let line = result.stdout.lines.first.or("")
@@ -38,7 +42,7 @@ end
 # are not versions sort last. Used to resolve a range requirement and to list
 # the Kex toolchains that can be installed.
 foul tags(url: String) -> [String] or! String do
-  match Tey.Git.execute(["ls-remote", "--tags", "--refs", url]) do
+  match Tey.Git.execute(["ls-remote", "--tags", "--refs", "--end-of-options", url]) do
     Error(error) => return Error(error)
     Ok(result) => do
       let names = result.stdout.lines.filterMap do |line|
