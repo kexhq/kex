@@ -10850,11 +10850,35 @@ auto TypeChecker::checkCallCore(
                 break;
             }
         }
+        // A receiver written as a type (`make Number do let to(...)`, read
+        // from source with its shape only) is more than a candidate that
+        // takes ANY receiver says: such a candidate is not the receiver's
+        // own, and its concrete parameters must not clear the full match.
+        // The prelude's `Number.to(String, format)` lost to the generic
+        // `to(A, Type<B>, Integer)` this way wherever interfaces come from
+        // source (the browser REPL), so `x.to(String, Number.format...)` was
+        // refused and `using Complex` never checked.
+        const auto anyReceiver = [&](const Signature* sig) {
+            if (sig->params.empty()) {
+                return false;
+            }
+            const auto receiver = resolve(sig->params.front());
+            return std::holds_alternative<TypeVar>(receiver->kind) ||
+                   std::holds_alternative<UnknownType>(receiver->kind);
+        };
+        const bool fullMatchNamesReceiver =
+            isMethodCall &&
+            std::any_of(fullMatches.begin(), fullMatches.end(), [&](const Signature* sig) {
+                return !sig->params.empty() && !anyReceiver(sig);
+            });
         if (allVacuous) {
             bool hasConcrete = false;
             for (const auto* am : arityMatches) {
                 if (isVacuous(am) ||
                     std::find(fullMatches.begin(), fullMatches.end(), am) != fullMatches.end()) {
+                    continue;
+                }
+                if (fullMatchNamesReceiver && anyReceiver(am)) {
                     continue;
                 }
                 // Only a concrete sig that accepts the FIRST argument speaks

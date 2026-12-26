@@ -22,6 +22,7 @@
 #include "lexer/lexer.hxx"
 #include "parser/parser.hxx"
 #include "compiled/expand.hxx"
+#include "driver/dependencies.hxx"
 #include "interpreter/evaluator.hxx"
 #include "semantic/analyzer.hxx"
 #include "semantic/symbol_info.hxx"
@@ -203,6 +204,11 @@ auto isWholeProgram(const std::vector<kex::Token>& tokens, const std::string& so
     if (first == tokens.end() || first->type == TokenType::Eof || first->startOffset < 0) {
         return false;
     }
+    // A `using` is kept with the session's definitions, as the native REPL
+    // keeps it: run inside a `main`, it never reached a later input's check.
+    if (first->type == TokenType::Using) {
+        return true;
+    }
 
     return looksLikeTopLevelDef(source.substr(static_cast<std::size_t>(first->startOffset)));
 }
@@ -359,9 +365,22 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
                     session->replAccumSource + "main do\n" + session->replBindings + "end\n",
                     "<repl>");
                 Parser sessionParser(sessionLexer.tokenizeAll(), "<repl>");
+                // A module the session names (`using Complex`, `Complex.I`)
+                // is checked from its source, as the native REPL's
+                // prepareSession does. Without it the checker knew no
+                // `Complex.I`, gave up on the input, and the walker ran
+                // `3 * Complex.I` as the built-in `*`: "cannot multiply
+                // Integer and Complex.Complex".
+                const auto mergeNamedModules = [](ast::Program& semantic) {
+                    const auto roots = standardLibraryModuleRoots();
+                    const auto* interfaces = &preludeSemanticInterfaces("");
+                    auto dependencies = driver::loadDependencies(
+                        semantic, roots, interfaces, driver::sourceModulesNamedBy(semantic));
+                    driver::mergeDependencies(semantic, dependencies, roots, interfaces);
+                };
                 checked = hir::checkReplInput(
                     std::make_unique<ast::Program>(sessionParser.parseProgram()), *program, {},
-                    nullptr, &preludeSemanticInterfaces(""));
+                    mergeNamedModules, &preludeSemanticInterfaces(""));
             } catch (...) {
                 checked.reset(); // a session history that does not re-parse
             }

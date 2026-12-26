@@ -86,6 +86,22 @@ int main() {
     });
 
     describe("Wasm REPL session", []() {
+        // A `using` stays with the session, so a later input is checked with
+        // the operators it brings: `Integer * Complex` is one of Complex's.
+        it("keeps a using for the inputs after it", []() {
+            auto* session = kex_repl_create();
+            eval(session, "using Complex");
+            const auto bound = eval(session, "let z = 4 + 3 * Complex.I");
+            const auto shown = eval(session, "z");
+            const auto product = eval(session, "3 * Complex.I");
+            const auto formatted = eval(session, "1234.5.to(String, Number.format`#.00`)");
+            kex_repl_destroy(session);
+            assertTrue(formatted.find("1234.50") != std::string::npos, formatted);
+            assertTrue(bound.find("error") == std::string::npos, bound);
+            assertTrue(shown.find("(4+3i)") != std::string::npos, shown);
+            assertTrue(product.find("(0+3i)") != std::string::npos, product);
+        });
+
         it("resolves embedded standard-library modules", []() {
             auto* session = kex_repl_create();
             importsUnitsSi(session);
