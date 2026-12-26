@@ -32,12 +32,14 @@ export interface KexTestCase {
   durationMs: number;
   location?: KexTestLocation;
   failure?: { message: string; location?: KexTestLocation };
+  reason?: string;  // why a `skip` case was skipped
 }
 
 export interface KexTestSummary {
   kexTest: 'summary';
   passed: number;
   failed: number;
+  skipped: number;
 }
 
 export type KexTestRecord = KexTestItem | KexTestCase | KexTestSummary;
@@ -110,13 +112,19 @@ export function parseTestRecord(line: string): KexTestRecord | undefined {
               location: locationOf(failure as Record<string, unknown>),
             }
           : undefined,
+        reason: typeof record.reason === 'string' ? record.reason : undefined,
       };
     }
     case 'summary': {
       if (typeof record.passed !== 'number' || typeof record.failed !== 'number') {
         return undefined;
       }
-      return { kexTest: 'summary', passed: record.passed, failed: record.failed };
+      return {
+        kexTest: 'summary',
+        passed: record.passed,
+        failed: record.failed,
+        skipped: typeof record.skipped === 'number' ? record.skipped : 0,
+      };
     }
     default:
       return undefined;
