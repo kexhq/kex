@@ -5,7 +5,7 @@ runs:
   steps:
     # The same OTP the native build compiled the runtime beams with (see
     # ci.yml): Ubuntu's erlang-base is OTP 25, older than Kex supports.
-    - uses: erlef/setup-beam@v1
+    - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
       if: runner.os == 'Linux'
       with:
         otp-version: "27"
