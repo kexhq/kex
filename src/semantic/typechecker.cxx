@@ -2921,6 +2921,9 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
             }
         }
         result.modulePath = modulePath;
+        if (const auto imports = m_typeImports.find(&def); imports != m_typeImports.end()) {
+            result.imports = imports->second;
+        }
         result.declaredHere = true;
         const auto key = modulePath.empty() ? *name : kex::mangle::qualify(modulePath, *name);
         m_constructorResult[key] = std::move(result);
@@ -3164,14 +3167,19 @@ auto TypeChecker::declaredPayload(const ConstructorResult& info, std::size_t i) 
     if (i >= info.payloadExprs.size() || !info.payloadExprs[i]) {
         return payload;
     }
-    const auto previousModule = m_currentModulePath;
-    m_currentModulePath = info.modulePath;
+    // Written where the type is declared, whoever asks: not with the `using`s
+    // of the function being checked.
+    const auto previousModule = std::exchange(m_currentModulePath, info.modulePath);
+    auto previousImports = std::exchange(m_declarationImports, info.imports);
+    auto previousScopes = std::exchange(m_importScopeStack, {});
     std::unordered_map<std::string, TypePtr> generics;
     for (std::size_t p = 0; p < info.typeParams.size(); ++p) {
         generics.emplace(info.typeParams[p], Type::genericLetter(-static_cast<int>(p + 1)));
     }
     auto resolved = resolveTypeExpr(*info.payloadExprs[i], generics);
     m_currentModulePath = previousModule;
+    m_declarationImports = std::move(previousImports);
+    m_importScopeStack = std::move(previousScopes);
     if (resolved && !std::holds_alternative<UnknownType>(resolved->kind)) {
         return resolved;
     }
@@ -10932,7 +10940,7 @@ auto TypeChecker::inferValue(const ast::Expr& expr, const TypePtr& expected) -> 
                           std::holds_alternative<ast::IfExpr>(expr.kind) ||
                           std::holds_alternative<ast::ThenElseExpr>(expr.kind) ||
                           std::holds_alternative<ast::BlockExpr>(expr.kind) ||
-                          std::holds_alternative<ast::ListExpr>(expr.kind) || writtenFunction(expr);
+                          std::holds_alternative<ast::ListExpr>(expr.kind) || holdsFunction(expr);
     if (!expected || !passesOn) {
         return inferExpr(expr);
     }

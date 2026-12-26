@@ -1512,11 +1512,36 @@ void collectFromTraitDef(
     }
 }
 
+// A declaration's type as the checker resolved it, its parameter slots
+// (`A` for -1, `B` for -2, ... as convertSemanticType writes them) renamed to
+// the declaration's own parameter names, so a reader numbering by those
+// names gets each slot back (`record Pair<K, V>`: `V` stays the second).
+auto withParameterNames(const KexiTypePtr& type, const std::vector<std::string>& names)
+    -> KexiTypePtr {
+    if (!type) {
+        return type;
+    }
+    auto renamed = std::make_shared<KexiType>(*type);
+    if (renamed->kind == KexiType::Named && renamed->typeArgs.empty() &&
+        renamed->name.size() == 1) {
+        const auto slot = static_cast<std::size_t>(renamed->name[0] - 'A');
+        if (slot < names.size()) {
+            renamed->name = names[slot];
+        }
+    }
+    for (auto& arg : renamed->typeArgs) {
+        arg = withParameterNames(arg, names);
+    }
+    renamed->result = withParameterNames(renamed->result, names);
+    return renamed;
+}
+
 void collectFromTypeDef(
     const kex::ast::TypeDef& td,
     KexiTypeInterface& iface,
     KexiStructuralMetadata& meta,
-    const std::string& owner = std::string{}) {
+    const std::string& owner = std::string{},
+    const kex::semantic::Analyzer* analysis = nullptr) {
     KexiTypeExport te;
     te.name = td.name;
     te.module = owner;
@@ -1614,6 +1639,9 @@ void collectFromTypeDef(
                     ctor.name = gt->name.parts.back();
                     ctor.tagAtom = ctor.name;
                     ctor.arity = static_cast<int>(gt->args.size());
+                    const auto resolved =
+                        analysis ? analysis->checker().constructorPayloads(adt.name, ctor.name)
+                                 : std::vector<kex::semantic::TypePtr>{};
                     for (const auto& arg : gt->args) {
                         int slot = -1;
                         const auto* named =
@@ -1634,7 +1662,15 @@ void collectFromTypeDef(
                             }
                         }
                         ctor.typeParamSlots.push_back(slot);
-                        ctor.payloadTypes.push_back(arg ? convertTypeExpr(arg) : kexiUnknown());
+                        // As the checker resolved it, as a record's field is:
+                        // `Action` of a module this one uses means nothing to
+                        // an importer by that name.
+                        const auto at = ctor.payloadTypes.size();
+                        ctor.payloadTypes.push_back(
+                            at < resolved.size() && resolved[at]
+                                ? withParameterNames(
+                                      convertSemanticType(resolved[at], true), td.typeParams)
+                                : convertTypeExpr(arg));
                     }
                     adt.constructors.push_back(std::move(ctor));
                     te.constructors.push_back(gt->name.parts.back());
@@ -1652,30 +1688,6 @@ void collectFromTypeDef(
 // file's top level. It decides the tuple tag: lowering qualifies a record
 // declared inside a `module` block and leaves a top-level one bare, and the
 // metadata has to agree or nothing can match the runtime value.
-// A declaration's type as the checker resolved it, its parameter slots
-// (`A` for -1, `B` for -2, ... as convertSemanticType writes them) renamed to
-// the declaration's own parameter names, so a reader numbering by those
-// names gets each slot back (`record Pair<K, V>`: `V` stays the second).
-auto withParameterNames(const KexiTypePtr& type, const std::vector<std::string>& names)
-    -> KexiTypePtr {
-    if (!type) {
-        return type;
-    }
-    auto renamed = std::make_shared<KexiType>(*type);
-    if (renamed->kind == KexiType::Named && renamed->typeArgs.empty() &&
-        renamed->name.size() == 1) {
-        const auto slot = static_cast<std::size_t>(renamed->name[0] - 'A');
-        if (slot < names.size()) {
-            renamed->name = names[slot];
-        }
-    }
-    for (auto& arg : renamed->typeArgs) {
-        arg = withParameterNames(arg, names);
-    }
-    renamed->result = withParameterNames(renamed->result, names);
-    return renamed;
-}
-
 void collectFromRecordDef(
     const kex::ast::RecordDef& rd,
     KexiTypeInterface& iface,
@@ -1856,7 +1868,7 @@ void collectFromModuleBody(
                 } else if constexpr (std::is_same_v<T, kex::ast::TraitDef>) {
                     collectFromTraitDef(*ptr, iface, meta, analysis, modulePath);
                 } else if constexpr (std::is_same_v<T, kex::ast::TypeDef>) {
-                    collectFromTypeDef(*ptr, iface, meta, modulePath);
+                    collectFromTypeDef(*ptr, iface, meta, modulePath, analysis);
                 } else if constexpr (std::is_same_v<T, kex::ast::RecordDef>) {
                     collectFromRecordDef(*ptr, iface, meta, modulePath, analysis);
                 }
@@ -1969,7 +1981,7 @@ void collectFromTopLevel(
                 } else if constexpr (std::is_same_v<T, kex::ast::TraitDef>) {
                     collectFromTraitDef(*ptr, iface, meta, analysis);
                 } else if constexpr (std::is_same_v<T, kex::ast::TypeDef>) {
-                    collectFromTypeDef(*ptr, iface, meta);
+                    collectFromTypeDef(*ptr, iface, meta, {}, analysis);
                 } else if constexpr (std::is_same_v<T, kex::ast::RecordDef>) {
                     collectFromRecordDef(*ptr, iface, meta, {}, analysis);
                 }
@@ -2053,7 +2065,7 @@ void collectFlattenedModuleBody(
                 } else if constexpr (std::is_same_v<T, kex::ast::TraitDef>) {
                     collectFromTraitDef(*ptr, iface, meta, analysis, modulePath);
                 } else if constexpr (std::is_same_v<T, kex::ast::TypeDef>) {
-                    collectFromTypeDef(*ptr, iface, meta, modulePath);
+                    collectFromTypeDef(*ptr, iface, meta, modulePath, analysis);
                 } else if constexpr (std::is_same_v<T, kex::ast::RecordDef>) {
                     collectFromRecordDef(*ptr, iface, meta, modulePath, analysis);
                 } else if constexpr (std::is_same_v<T, kex::ast::ModuleDef>) {

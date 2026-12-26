@@ -6,6 +6,7 @@
 // across several .cxx files does not copy them.
 
 #include "../ast/ast.hxx"
+#include "../common/name_case.hxx"
 #include "../common/well_known.hxx"
 #include "imported_interfaces.hxx"
 #include "types.hxx"
@@ -49,6 +50,30 @@ inline auto writtenFunction(const ast::Expr& e) -> bool {
         return capture->argGroups.empty() && !capture->isOperator;
     }
     return std::holds_alternative<ast::ShorthandLambda>(e.kind);
+}
+
+// A function as above, or a value written with one in it: a list, a tuple, a
+// map or a constructor call. Each part of it is typed from the type expected of
+// that part.
+inline auto holdsFunction(const ast::Expr& e) -> bool {
+    const auto holds = [](const ast::ExprPtr& part) { return part && holdsFunction(*part); };
+    if (const auto* list = std::get_if<ast::ListExpr>(&e.kind)) {
+        return std::ranges::any_of(list->elements, holds);
+    }
+    if (const auto* tuple = std::get_if<ast::TupleExpr>(&e.kind)) {
+        return std::ranges::any_of(tuple->elements, holds);
+    }
+    if (const auto* map = std::get_if<ast::MapExpr>(&e.kind)) {
+        return std::ranges::any_of(
+            map->entries, [&](const auto& entry) { return !entry.spread && holds(entry.value); });
+    }
+    if (const auto* call = std::get_if<ast::FunctionCall>(&e.kind)) {
+        return kex::startsUppercase(call->name) && std::ranges::any_of(call->args, holds);
+    }
+    if (const auto* call = std::get_if<ast::MethodCall>(&e.kind)) {
+        return kex::startsUppercase(call->method) && std::ranges::any_of(call->args, holds);
+    }
+    return writtenFunction(e);
 }
 
 // `Void`, however it is written (`()`, the name): a result nothing reads.

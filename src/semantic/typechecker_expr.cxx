@@ -358,7 +358,8 @@ auto TypeChecker::namedArgHints(
     const std::string& label,
     const std::vector<TypePtr>& positional,
     const std::vector<std::pair<std::string, TypePtr>>& labelled,
-    bool isMethodCall) -> std::vector<TypePtr> {
+    bool isMethodCall,
+    HintFor hintFor) -> std::vector<TypePtr> {
     auto candidates = importedHintSignatures(
         name, isMethodCall && !positional.empty() ? positional.front() : nullptr);
     if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
@@ -387,7 +388,8 @@ auto TypeChecker::namedArgHints(
         const auto place = placeOf(label);
         const auto* function =
             place ? std::get_if<FuncType>(&resolve(signature.params[*place])->kind) : nullptr;
-        if (!function || positional.size() > signature.params.size()) {
+        if (!place || (!function && hintFor == HintFor::Block) ||
+            positional.size() > signature.params.size()) {
             continue;
         }
         // What the other arguments make of the letters it shares with them:
@@ -421,8 +423,12 @@ auto TypeChecker::namedArgHints(
             return mapTypeChildren(type, atCall);
         };
         std::vector<TypePtr> hints;
-        for (const auto& param : function->params) {
-            hints.push_back(atCall(param));
+        if (hintFor == HintFor::Value) {
+            hints.push_back(atCall(signature.params[*place]));
+        } else {
+            for (const auto& param : function->params) {
+                hints.push_back(atCall(param));
+            }
         }
         hintSets.push_back(std::move(hints));
     }
@@ -457,7 +463,8 @@ auto TypeChecker::resolveArgHints(
     const std::string& name,
     const std::vector<TypePtr>& argTypes,
     size_t slArgIdx,
-    bool isMethodCall) -> std::vector<TypePtr> {
+    bool isMethodCall,
+    HintFor hintFor) -> std::vector<TypePtr> {
     auto imported = importedHintSignatures(
         name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
     const std::vector<Signature>* sigs = nullptr;
@@ -482,7 +489,7 @@ auto TypeChecker::resolveArgHints(
             return {};
         }
         auto* funcParam = std::get_if<FuncType>(&sig.params[slArgIdx]->kind);
-        if (!funcParam) {
+        if (!funcParam && hintFor == HintFor::Block) {
             return {};
         }
 
@@ -520,6 +527,9 @@ auto TypeChecker::resolveArgHints(
             return mapTypeChildren(t, applySubst);
         };
 
+        if (hintFor == HintFor::Value) {
+            return {applySubst(sig.params[slArgIdx])};
+        }
         std::vector<TypePtr> hints;
         for (const auto& p : funcParam->params) {
             hints.push_back(applySubst(p));
@@ -1036,6 +1046,44 @@ auto TypeChecker::expectedBlockHints(const ast::Expr& expr) -> std::vector<TypeP
     return hints;
 }
 
+auto TypeChecker::inferHolding(const ast::Expr& expr, const TypePtr& expected) -> TypePtr {
+    if (!expected || !holdsFunction(expr) || isUndetermined(resolve(expected))) {
+        return inferExpr(expr);
+    }
+    const auto outer = std::exchange(m_branchExpectation, expandTypeAliases(resolve(expected)));
+    auto type = inferExpr(expr);
+    m_branchExpectation = outer;
+    return type;
+}
+
+auto TypeChecker::expectedPayload(
+    const std::string& name,
+    const std::string& scope,
+    std::size_t i,
+    std::size_t count,
+    const TypePtr& expected) -> TypePtr {
+    const auto* info = kex::startsUppercase(name) ? constructorInfo(name, scope) : nullptr;
+    if (!info || info->payloadTypes.size() != count || i >= count) {
+        return nullptr;
+    }
+    const int slot = i < info->slots.size() ? info->slots[i] : -1;
+    const auto payload = slot >= 0 ? Type::genericLetter(-(slot + 1)) : declaredPayload(*info, i);
+    if (!payload || !expected) {
+        return payload;
+    }
+    // `Just(…)` where an `Integer?` is wanted holds an Integer.
+    const auto whole = resolve(expected);
+    if (const auto* optional = std::get_if<OptionalType>(&whole->kind);
+        optional && info->adtName == kex::names::kOptionalType) {
+        return substituteInterfaceGenerics(payload, {optional->inner});
+    }
+    if (const auto* named = std::get_if<NamedType>(&whole->kind);
+        named && named->name == info->adtName) {
+        return substituteInterfaceGenerics(payload, named->typeArgs);
+    }
+    return payload;
+}
+
 auto TypeChecker::refuseConditionalAssignments(const ast::Expr& expr) -> void {
     std::string where;
     std::vector<const ast::ExprPtr*> parts;
@@ -1493,7 +1541,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                      std::holds_alternative<ast::MatchExpr>(node.value->kind) ||
                      std::holds_alternative<ast::ThenElseExpr>(node.value->kind) ||
                      std::holds_alternative<ast::ListExpr>(node.value->kind) ||
-                     writtenFunction(*node.value))) {
+                     holdsFunction(*node.value))) {
                     // Muted: declaredBindingType below reports a bad annotation.
                     std::vector<Diagnostic> muted;
                     auto* const reported = std::exchange(m_diagnostics, &muted);
@@ -2024,6 +2072,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::FunctionCall>) {
+                // Its own, for a constructor's values: no argument is written there.
+                const auto expectedValue = std::exchange(m_branchExpectation, nullptr);
                 // A call of a local function the rescued body bound.
                 if (const auto local = lookupVar(node.name);
                     local && std::holds_alternative<FuncType>(resolve(local)->kind)) {
@@ -2051,12 +2101,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // until the selected signature can provide contextual types.
                 std::vector<std::pair<size_t, size_t>> contextualLambdas;
                 for (size_t i = 0; i < node.args.size(); i++) {
-                    const auto* lambda =
-                        node.args[i] ? std::get_if<ast::Lambda>(&node.args[i]->kind) : nullptr;
-                    if (node.args[i] &&
-                        (std::holds_alternative<ast::ShorthandLambda>(node.args[i]->kind) ||
-                         isBareCapture(node.args[i].get()) ||
-                         (lambda && !lambda->params.empty()))) {
+                    if (node.args[i] && holdsFunction(*node.args[i])) {
                         argTypes.push_back(Type::unknown()); // placeholder
                         contextualLambdas.emplace_back(i, i);
                     } else {
@@ -2075,7 +2120,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // A collecting block moved here from the trailing position
                     // (passBlockByLabel) is typed as a block, or its body would
                     // read as one value rather than a list on the next check.
-                    if (lambda && (!lambda->params.empty() || lambda->collection)) {
+                    if ((lambda && (!lambda->params.empty() || lambda->collection)) ||
+                        (arg && !writtenFunction(*arg) && holdsFunction(*arg))) {
                         argTypes.push_back(Type::unknown()); // placeholder
                         labelledLambdas.push_back(i);
                     } else {
@@ -2084,9 +2130,20 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 // Second pass: infer lambdas with parameter hints from the signature.
                 for (const auto& [argIdx, rawIdx] : contextualLambdas) {
-                    auto hints = resolveArgHints(
-                        node.name, argTypes, argIdx, argIdx > 0 && onlyOnReceiver(node.name));
-                    argTypes[argIdx] = inferBlock(*node.args[rawIdx], hints);
+                    const auto& arg = *node.args[rawIdx];
+                    const bool onReceiver = argIdx > 0 && onlyOnReceiver(node.name);
+                    if (const auto payload = expectedPayload(
+                            node.name, {}, rawIdx, node.args.size(), expectedValue)) {
+                        argTypes[argIdx] = inferHolding(arg, payload);
+                    } else if (writtenFunction(arg)) {
+                        argTypes[argIdx] = inferBlock(
+                            arg, resolveArgHints(node.name, argTypes, argIdx, onReceiver));
+                    } else {
+                        const auto whole = resolveArgHints(
+                            node.name, argTypes, argIdx, onReceiver, HintFor::Value);
+                        argTypes[argIdx] =
+                            inferHolding(arg, whole.empty() ? nullptr : whole.front());
+                    }
                 }
                 if (!labelledLambdas.empty()) {
                     const std::vector<TypePtr> positional(
@@ -2099,8 +2156,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     for (const auto index : labelledLambdas) {
                         const auto& [label, arg] = node.namedArgs[index];
-                        argTypes[node.args.size() + index] = inferBlock(
-                            *arg, namedArgHints(node.name, label, positional, labelled, false));
+                        auto& type = argTypes[node.args.size() + index];
+                        if (std::holds_alternative<ast::Lambda>(arg->kind)) {
+                            type = inferBlock(
+                                *arg, namedArgHints(node.name, label, positional, labelled, false));
+                        } else {
+                            const auto whole = namedArgHints(
+                                node.name, label, positional, labelled, false, HintFor::Value);
+                            type = inferHolding(*arg, whole.empty() ? nullptr : whole.front());
+                        }
                     }
                 }
                 if (node.block) {
@@ -2202,6 +2266,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     node.tag, {Type::list(Type::string()), Type::list(Type::unknown())},
                     expr.location, false, nullptr, &expr);
             } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                const auto expectedValue = std::exchange(m_branchExpectation, nullptr);
                 // `X.module` and `info.supports?(:f)`: the compiler's own
                 // (#857, #856), never a function a module declares.
                 if (node.method == names::kModuleMember) {
@@ -3301,12 +3366,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // until the selected receiver signature can provide context.
                 std::vector<std::pair<size_t, size_t>> contextualLambdas;
                 for (size_t i = 0; i < node.args.size(); i++) {
-                    const auto* lambda =
-                        node.args[i] ? std::get_if<ast::Lambda>(&node.args[i]->kind) : nullptr;
-                    if (node.args[i] &&
-                        (std::holds_alternative<ast::ShorthandLambda>(node.args[i]->kind) ||
-                         isBareCapture(node.args[i].get()) ||
-                         (lambda && !lambda->params.empty()))) {
+                    if (node.args[i] && holdsFunction(*node.args[i])) {
                         argTypes.push_back(Type::unknown()); // placeholder
                         contextualLambdas.emplace_back(isNamespaceCall ? i : 1 + i, i);
                     } else {
@@ -3374,7 +3434,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 const auto positional = argTypes;
                 for (const auto& [name, arg] : node.namedArgs) {
                     const auto* lambda = arg ? std::get_if<ast::Lambda>(&arg->kind) : nullptr;
-                    if (lambda && (!lambda->params.empty() || lambda->collection)) {
+                    if ((lambda && (!lambda->params.empty() || lambda->collection)) ||
+                        (arg && !writtenFunction(*arg) && holdsFunction(*arg))) {
                         labelledBlocks.push_back({argTypes.size(), name, arg.get()});
                         labelled.emplace_back(name, Type::unknown());
                         argTypes.push_back(Type::unknown()); // placeholder
@@ -3407,17 +3468,41 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     argTypes.push_back(std::move(type));
                 }
                 for (const auto& waiting : labelledBlocks) {
-                    argTypes[waiting.at] = inferBlock(
-                        *waiting.block,
-                        namedArgHints(
-                            callName, waiting.label, positional, labelled, !isNamespaceCall));
+                    if (std::holds_alternative<ast::Lambda>(waiting.block->kind)) {
+                        argTypes[waiting.at] = inferBlock(
+                            *waiting.block,
+                            namedArgHints(
+                                callName, waiting.label, positional, labelled, !isNamespaceCall));
+                    } else {
+                        const auto whole = namedArgHints(
+                            callName, waiting.label, positional, labelled, !isNamespaceCall,
+                            HintFor::Value);
+                        argTypes[waiting.at] =
+                            inferHolding(*waiting.block, whole.empty() ? nullptr : whole.front());
+                    }
                 }
                 // Second pass: infer lambdas with parameter hints from the signature.
                 for (const auto& [argIdx, rawIdx] : contextualLambdas) {
-                    auto hints = resolveArgHints(
-                        callName, argTypes, argIdx,
-                        /*isMethodCall=*/!isNamespaceCall);
-                    argTypes[argIdx] = inferBlock(*node.args[rawIdx], hints);
+                    const auto& arg = *node.args[rawIdx];
+                    const auto payload = isNamespaceCall && importedPath
+                                             ? expectedPayload(
+                                                   node.method, *importedPath, rawIdx,
+                                                   node.args.size(), expectedValue)
+                                             : nullptr;
+                    if (payload) {
+                        argTypes[argIdx] = inferHolding(arg, payload);
+                    } else if (writtenFunction(arg)) {
+                        argTypes[argIdx] = inferBlock(
+                            arg, resolveArgHints(
+                                     callName, argTypes, argIdx,
+                                     /*isMethodCall=*/!isNamespaceCall));
+                    } else {
+                        const auto whole = resolveArgHints(
+                            callName, argTypes, argIdx,
+                            /*isMethodCall=*/!isNamespaceCall, HintFor::Value);
+                        argTypes[argIdx] =
+                            inferHolding(arg, whole.empty() ? nullptr : whole.front());
+                    }
                 }
                 if (node.block) {
                     bool collection = false;
@@ -3669,9 +3754,12 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 TypePtr elemType = Type::unknown();
                 const int firstOwnVar = m_nextTypeVar;
                 std::vector<std::pair<const ast::Expr*, TypePtr>> written;
+                const auto* expectedList =
+                    expected ? std::get_if<ListType>(&resolve(expected)->kind) : nullptr;
+                const auto wantedElement = expectedList ? expectedList->element : nullptr;
                 for (const auto& elem : node.elements) {
                     if (elem) {
-                        auto type = inferExpr(*elem);
+                        auto type = inferHolding(*elem, wantedElement);
                         written.emplace_back(elem.get(), type);
                         elemType = joinElementType(elemType, type, firstOwnVar);
                     }
@@ -3759,6 +3847,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // or putting an Integer there, was rejected. A serving slot's
                 // `{ new, reply: new.count }` is recognised by its keys, not its
                 // type. A spread brings the spread map's keys and values.
+                const auto expected = std::exchange(m_branchExpectation, nullptr);
+                const auto* expectedMap =
+                    expected ? std::get_if<MapType>(&resolve(expected)->kind) : nullptr;
+                const auto wantedValue = expectedMap ? expectedMap->value : nullptr;
                 TypePtr keyType = Type::unknown();
                 TypePtr valueType = Type::unknown();
                 const int firstOwnVar = m_nextTypeVar;
@@ -3769,7 +3861,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (!entry.value) {
                         continue;
                     }
-                    auto value = inferExpr(*entry.value);
+                    auto value = inferHolding(*entry.value, entry.spread ? nullptr : wantedValue);
                     if (entry.spread) {
                         if (const auto* spread = std::get_if<MapType>(&resolve(value)->kind)) {
                             keyType = joinElementType(keyType, spread->key, firstOwnVar);
@@ -3781,9 +3873,15 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 return Type::map(keyType, valueType);
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
+                const auto expected = std::exchange(m_branchExpectation, nullptr);
+                const auto* expectedTuple =
+                    expected ? std::get_if<TupleType>(&resolve(expected)->kind) : nullptr;
+                const bool sameSize =
+                    expectedTuple && expectedTuple->elements.size() == node.elements.size();
                 std::vector<TypePtr> types;
                 for (const auto& elem : node.elements) {
-                    types.push_back(elem ? inferExpr(*elem) : Type::unknown());
+                    const auto wanted = sameSize ? expectedTuple->elements[types.size()] : nullptr;
+                    types.push_back(elem ? inferHolding(*elem, wanted) : Type::unknown());
                 }
                 return Type::tuple(std::move(types));
             } else if constexpr (std::is_same_v<T, ast::RangeExpr>) {
@@ -4229,7 +4327,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // fetch: { |u| 7 + u } }` for `fetch : String -> String` adds
                     // a String to 7).
                     TypePtr fieldExpectation;
-                    if (!entry.spread && record != m_recordFields.end() && writtenFunction(*val)) {
+                    if (!entry.spread && record != m_recordFields.end() && holdsFunction(*val)) {
                         if (const auto field = record->second.find(fieldName);
                             field != record->second.end()) {
                             fieldExpectation =
