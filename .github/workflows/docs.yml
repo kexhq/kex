@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 60
     steps:
       # Full history and tags: build-docs.sh adds a worktree per release tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -70,7 +70,7 @@ jobs:
       # that version's pages instead of dropping them (build-docs.sh only
       # warns for old tags). An empty branch on the first run is fine.
       - name: Check out the current reference
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: kexhq/docs
           ref: reference

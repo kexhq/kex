@@ -66,10 +66,10 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check out the site
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: kexhq/site
           path: site
@@ -119,10 +119,10 @@ jobs:
       contents: read
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check out the site (read-only)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: kexhq/site
           path: site

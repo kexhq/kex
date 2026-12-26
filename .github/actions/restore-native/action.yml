@@ -19,7 +19,7 @@ runs:
       if: runner.os == 'macOS'
       shell: bash
       run: brew install gmp pcre2 erlang readline
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
         name: kex-native-${{ runner.os }}-${{ runner.arch }}
         path: ${{ runner.temp }}/kex-native
