@@ -1,0 +1,13 @@
+["yes", "no", "zero", "other", "yes", "no"]
+["small", "big", "big"] 5
+["n1", "n2"] 3
+["ok", "bad"]
+["one", "many", "none"]
+["late", "early", "none"]
+yes 1
+["zero", "one", "more 0"]
+[22, 1]
+200
+none 7
+-1 1
+[["s", "l"], ["s", "l"]] [0, 20, 40]

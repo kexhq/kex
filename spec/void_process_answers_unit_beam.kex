@@ -1,0 +1,17 @@
+# kex: run-beam
+# The process primitives answered Erlang's `true` (kexhq/kex#1411).
+
+main do
+  let worker : Process<Atom> = spawn do
+    receive do
+      _ => ()
+    end
+  end
+  IO.printLine([worker.link, worker.unlink])
+  IO.printLine(Process.register(worker, :worker))
+  IO.printLine(worker.send(:stop))
+  IO.printLine(worker.monitor.demonitor)
+  IO.printLine(worker.kill(:normal))
+  let shared : Process.Shared<Integer> = Process.Shared.named("void")
+  IO.printLine(shared.put(1))
+end

@@ -4896,6 +4896,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 }
                 return Value::list(std::move(elements));
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
+                if (node.elements.empty()) {
+                    return Value::unit();
+                }
                 std::vector<ValuePtr> elements;
                 for (const auto& elem : node.elements) {
                     elements.push_back(elem ? eval(*elem) : Value::none());
@@ -4957,6 +4960,10 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 range->data = RangeValue{0, 0, false, start, end};
                 return range;
             } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
+                // Without an `else` it has no value, whichever branch runs.
+                const auto valued = [&](ValuePtr value) {
+                    return node.elseBody ? value : Value::unit();
+                };
                 if (node.letPattern) {
                     // `if let Pattern = expr` — match the scrutinee against the
                     // pattern; run thenBody with bindings in scope if it matches.
@@ -4980,25 +4987,25 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     popEnv();
                     if (matched) {
-                        return result;
+                        return valued(std::move(result));
                     }
                     // A miss goes on to the `elif`s and the `else` below.
                 } else {
                     auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
                     if (cond->isTrue()) {
-                        return evalScopedBody(node.thenBody);
+                        return valued(evalScopedBody(node.thenBody));
                     }
                 }
                 for (const auto& [elifCond, elifBody] : node.elifs) {
                     auto ec = elifCond ? eval(*elifCond) : Value::boolean(false);
                     if (ec->isTrue()) {
-                        return evalScopedBody(elifBody);
+                        return valued(evalScopedBody(elifBody));
                     }
                 }
                 if (node.elseBody) {
                     return evalScopedBody(*node.elseBody);
                 }
-                return Value::none();
+                return Value::unit();
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 auto subject = node.subject ? eval(*node.subject) : Value::none();
                 for (const auto& clause : node.clauses) {
@@ -5251,10 +5258,10 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 return lambda;
             } else if constexpr (std::is_same_v<T, ast::TrailingIf>) {
                 auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
-                if (cond->isTrue()) {
-                    return node.expr ? eval(*node.expr) : Value::none();
+                if (cond->isTrue() && node.expr) {
+                    eval(*node.expr);
                 }
-                return Value::none();
+                return Value::unit();
             } else if constexpr (std::is_same_v<T, ast::ThenElseExpr>) {
                 auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
                 if (cond->isTrue()) {
@@ -5710,7 +5717,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     popEnv();
                 }
-                return Value::none();
+                return Value::unit();
             } else if constexpr (std::is_same_v<T, ast::WhileExpr>) {
                 while (true) {
                     auto cond = node.condition ? eval(*node.condition) : Value::boolean(false);
@@ -5732,7 +5739,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     }
                     popEnv();
                 }
-                return Value::none();
+                return Value::unit();
             } else if constexpr (std::is_same_v<T, ast::BreakExpr>) {
                 throw BreakException{};
             } else if constexpr (std::is_same_v<T, ast::NextExpr>) {
@@ -7731,6 +7738,9 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 }
                 return false;
             } else if constexpr (std::is_same_v<T, ast::TuplePattern>) {
+                if (pat.elements.empty()) {
+                    return std::holds_alternative<UnitValue>(value->data);
+                }
                 auto* tv = std::get_if<TupleValue>(&value->data);
                 if (!tv || tv->elements.size() != pat.elements.size()) {
                     return false;

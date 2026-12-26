@@ -1144,8 +1144,24 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
 }
 
-auto Lowering::wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr {
-    const auto tag = semantic::foreignWrapperTag(hir->typeOf(site));
+// Whether a call goes to an Erlang function or a runtime primitive, which
+// answer what Erlang does.
+auto Lowering::isRuntimeCall(const hir::Target& target) -> bool {
+    return target.kind == hir::TargetKind::Foreign ||
+           (target.kind == hir::TargetKind::Builtin && names::isIntrinsicPath(target.owner));
+}
+
+auto Lowering::wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr {
+    // The result of a function declared Void (settleVoidResult): what Erlang
+    // answers, `ok` or `true`, is not one. A Kex function's is `()` already,
+    // and its call stays a tail call.
+    if (semantic::isVoidType(hir->typeOf(site))) {
+        return makeLet(fresh("Unused"), std::move(call), litUnit());
+    }
+    // Only Erlang's own functions answer a bare binary or code point.
+    const auto tag = hir->targetOf(site).kind == hir::TargetKind::Foreign
+                         ? semantic::foreignWrapperTag(hir->typeOf(site))
+                         : std::nullopt;
     if (!tag) {
         return call;
     }
