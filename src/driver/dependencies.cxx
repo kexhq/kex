@@ -767,8 +767,7 @@ auto prepareForWalker(
     options.interfaces = interfaces;
     setScanCache(options);
     if (!kex::compiled::expand(program, diagnostics, options)) {
-        throw std::runtime_error(
-            diagnostics.empty() ? "compile-time expansion failed" : diagnostics.front().message);
+        throw ExpansionFailed(std::move(diagnostics));
     }
     return hir::checkSilently(program, interfaces);
 }

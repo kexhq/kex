@@ -2809,10 +2809,26 @@ Run Kex source in an isolated evaluator. The options record has fields:
 
 | Function | Returns |
 |---|---|
-| `Evaluator.run(source)` | `Result<Any, String>` |
-| `Evaluator.run(source, opts)` | `Result<Any, String>` |
-| `Evaluator.runExpression(source)` | `Result<Any, String>` |
-| `Evaluator.runExpression(source, opts)` | `Result<Any, String>` |
+| `Evaluator.run(source)` | `Result<Any, EvaluationError>` |
+| `Evaluator.run(source, opts)` | `Result<Any, EvaluationError>` |
+| `Evaluator.runExpression(source)` | `Result<Any, EvaluationError>` |
+| `Evaluator.runExpression(source, opts)` | `Result<Any, EvaluationError>` |
+
+An `Error` says why there is no result, so a caller can tell wrong source from
+a spent budget without reading text. `error.message` says it in words.
+
+```kex
+module Evaluator do
+  type EvaluationError = ParseFailed(String, Integer, Integer)   # message, line, column
+                       | CheckFailed([String])                 # each `line:column: message`
+                       | StepLimitReached(Integer)             # maxSteps
+                       | DepthLimitReached(Integer)            # maxDepth
+                       | NotAllowed(String)                    # a call `allow` leaves out
+                       | Failed(String)                        # a failure while it ran, `die` included
+end
+```
+
+A `die` in the evaluated code ends that evaluation, not the program running it.
 
 ### 23.20 Kex (Backend Introspection)
 

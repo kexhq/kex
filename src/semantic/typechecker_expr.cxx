@@ -829,6 +829,34 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
             reportUndefined("function", ce->name, blockExpr.location);
             return Type::func(std::move(paramTypes), Type::unknown());
         }
+        std::vector<Signature> visible;
+        std::set<std::string> hidden;
+        const auto* reached = reachableFreeFunctions(ce->name, false, visible, hidden);
+        const auto candidates = reached ? *reached : importedCandidateSignatures(ce->name);
+        // Only a record field of the name, taken from a value that has no
+        // fields at all (a sum type, a number, a list...): the read fails
+        // whatever record declares the field. `.mapError(~reason)` on a
+        // Result whose error is a sum type checked clean, BEAM read the
+        // variant's payload in the field's place, and the walker found no
+        // function `reason` (kexhq/kex#1598). Anything that may be a record,
+        // one compiled apart included, is left to the read itself.
+        if (candidates.empty() && !m_methodSignatures.contains(ce->name) &&
+            paramTypes.size() == 1 && someRecordHasField(ce->name)) {
+            const auto receiver = expandTypeAliases(resolve(paramTypes.front()));
+            const auto& kind = receiver->kind;
+            const bool fieldless =
+                !adtNameOfType(receiver).empty() || std::holds_alternative<PrimitiveType>(kind) ||
+                std::holds_alternative<SizedIntType>(kind) ||
+                std::holds_alternative<SizedFloatType>(kind) ||
+                std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
+                std::holds_alternative<TupleType>(kind) || std::holds_alternative<FuncType>(kind);
+            if (fieldless) {
+                error(
+                    diag::Code::UndefinedMethodFor, blockExpr.location,
+                    {{"name", ce->name}, {"receiver", typeToString(receiver)}});
+                return Type::func(std::move(paramTypes), Type::unknown());
+            }
+        }
         auto resultType = checkCall(
             ce->name, paramTypes, blockExpr.location,
             /*isMethodCall=*/false);
@@ -836,10 +864,6 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         // The function it names, as the capture case below records it: the
         // one reached with this many parameters (#640).
         {
-            std::vector<Signature> visible;
-            std::set<std::string> hidden;
-            const auto* reached = reachableFreeFunctions(ce->name, false, visible, hidden);
-            const auto candidates = reached ? *reached : importedCandidateSignatures(ce->name);
             for (const auto& signature : candidates) {
                 if (signature.params.size() == paramTypes.size()) {
                     m_captureSignatures[&blockExpr] = signature;
@@ -10711,6 +10735,62 @@ auto TypeChecker::checkCallCore(
         }
     }
 
+    // A lambda passed for a function parameter says how many parameters it
+    // takes. Between overloads that differ there (`f: Integer -> Bool`,
+    // `f: (Integer, Integer) -> Bool`), the one taking as many as the lambda
+    // names is meant: a `{ |x, y| ... }` also fits the one-parameter overload
+    // as a destructuring block, and was given it, both backends then running
+    // the wrong function (kexhq/kex#1594). A destructuring block still fits
+    // where no overload takes its count.
+    if (fullMatches.size() > 1 && argExprs.size() == argTypes.size()) {
+        const ast::Expr* trailing = nullptr;
+        if (methodCall && methodCall->block) {
+            trailing = methodCall->block->get();
+        } else if (const auto* call =
+                       callExpr ? std::get_if<ast::FunctionCall>(&callExpr->kind) : nullptr;
+                   call && call->block) {
+            trailing = call->block->get();
+        }
+        std::vector<std::pair<std::size_t, std::size_t>> lambdas;
+        for (std::size_t i = 0; i < argExprs.size(); ++i) {
+            const auto* written = argExprs[i]                ? argExprs[i]
+                                  : i + 1 == argExprs.size() ? trailing
+                                                             : nullptr;
+            if (const auto* lambda = written ? std::get_if<ast::Lambda>(&written->kind) : nullptr) {
+                lambdas.emplace_back(i, lambda->params.size());
+            }
+        }
+        // How many parameters a function parameter takes, as a block written
+        // for it names them: `(A, B) -> C` two, as blockParameterTypes spreads it.
+        const auto takes = [&](const TypePtr& param) -> std::optional<std::size_t> {
+            const auto* function = std::get_if<FuncType>(&resolve(param)->kind);
+            if (!function) {
+                return std::nullopt;
+            }
+            if (function->params.size() == 1) {
+                if (const auto* tuple = std::get_if<TupleType>(&resolve(function->params[0])->kind);
+                    tuple && tuple->elements.size() > 1) {
+                    return tuple->elements.size();
+                }
+            }
+            return function->params.size();
+        };
+        if (!lambdas.empty()) {
+            std::vector<const Signature*> counted;
+            for (const auto* signature : fullMatches) {
+                if (std::all_of(lambdas.begin(), lambdas.end(), [&](const auto& lambda) {
+                        return lambda.first < signature->params.size() &&
+                               takes(signature->params[lambda.first]) == lambda.second;
+                    })) {
+                    counted.push_back(signature);
+                }
+            }
+            if (!counted.empty() && counted.size() < fullMatches.size()) {
+                fullMatches = std::move(counted);
+            }
+        }
+    }
+
     // 5c: Pick the most-specific full match when there are several.
     // Specificity per param: concrete named/list/func type (2) > trait-constrained (1) > TypeVar/Unknown (0).
     // A signature A dominates B if A >= B at every position and > at least one.
@@ -14050,6 +14130,49 @@ auto TypeChecker::annotationSpelling(const ast::TypeExpr& type) const -> std::st
 
 namespace {
 
+// The top-level elements of a parenthesized list that a `->` follows, each
+// trimmed: `(A, [B, C]) -> D` is `A` and `[B, C]`, `() -> D` none. Nothing
+// when `written` does not start with such a list.
+auto parameterList(const std::string& written) -> std::optional<std::vector<std::string>> {
+    if (written.empty() || written.front() != '(') {
+        return std::nullopt;
+    }
+    std::vector<std::string> elements;
+    std::string current;
+    int nested = 0;
+    const auto trimmed = [](const std::string& text) {
+        const auto first = text.find_first_not_of(' ');
+        return first == std::string::npos
+                   ? std::string{}
+                   : text.substr(first, text.find_last_not_of(' ') - first + 1);
+    };
+    for (size_t i = 1; i < written.size(); ++i) {
+        const char c = written[i];
+        if (c == ')' && nested == 0) {
+            const auto rest = written.find_first_not_of(' ', i + 1);
+            if (rest == std::string::npos || written.compare(rest, 2, "->") != 0) {
+                return std::nullopt;
+            }
+            if (!trimmed(current).empty() || !elements.empty()) {
+                elements.push_back(trimmed(current));
+            }
+            return elements;
+        }
+        if (c == ',' && nested == 0) {
+            elements.push_back(trimmed(current));
+            current.clear();
+            continue;
+        }
+        if (c == '(' || c == '[' || c == '{' || (c == '<')) {
+            ++nested;
+        } else if (c == ')' || c == ']' || c == '}' || (c == '>' && written[i - 1] != '-')) {
+            --nested;
+        }
+        current += c;
+    }
+    return std::nullopt;
+}
+
 // How many parameters a function type's spelling takes: its TOP-LEVEL
 // arrows, so `(Env) -> String` is 1 and `(A) -> (B) -> C` is 2.
 auto functionTypeArity(const std::string& written) -> int64_t {
@@ -14066,6 +14189,24 @@ auto functionTypeArity(const std::string& written) -> int64_t {
         } else if (depth == 0 && c == '-' && i + 1 < written.size() && written[i + 1] == '>') {
             ++arrows;
             ++i;
+        }
+    }
+    // A function of one parameter: as many as its parameter list has, and a
+    // sole tuple parameter, `((A, B)) -> C` (how `(A, B) -> C` is printed),
+    // is that many, as the checker spreads it for a block
+    // (blockParameterTypes) and a lambda `{ |a, b| ... }` takes them. `() ->
+    // C` takes none. Counted as one, the clause guard `is_function(F, 1)`
+    // refused every such lambda, and the call died `function_clause`
+    // (kexhq/kex#1594).
+    if (arrows == 1) {
+        if (const auto list = parameterList(written)) {
+            if (list->size() == 1) {
+                if (const auto inner = parameterList(list->front() + " ->");
+                    inner && inner->size() > 1) {
+                    return static_cast<int64_t>(inner->size());
+                }
+            }
+            return static_cast<int64_t>(list->size());
         }
     }
     return arrows;

@@ -27,6 +27,7 @@ describe("Tey workspace command scope integration") do
         kex(">= 0.3.0")
         target("child-tool")
         command("where", run: "pwd")
+        command("roots", run: "echo $TEY_SOURCE_ROOTS")
       end
     `)
     FS.File.write("${root}/packages/child/src/main.kex", `
@@ -213,6 +214,23 @@ describe("Tey workspace command scope integration") do
       FS.Path.join(checkout, "tey/src"), "${root}/run-tey.kex"]).try
     assert(command.exitCode == 0, command.stderr)
     assert(command.stdout.trim == "${root}/packages/child", command.stdout)
+  end
+
+  # A package command is told the source roots its compiles are given
+  # (kexhq/kex#1597).
+  it("gives a package command its source roots") do
+    # Compared with what `where` prints, the package root as the command sees
+    # it: on macOS `/tmp` is reached as `/private/tmp`.
+    let where = System.run("sh", ["-c",
+      "cd \"$1\" && exec \"$2\" --no-colors --source-root \"$3\" \"$4\" -- where",
+      "tey-workspace-spec", "${root}/packages/child", compiler,
+      FS.Path.join(checkout, "tey/src"), "${root}/run-tey.kex"]).try
+    let result = System.run("sh", ["-c",
+      "cd \"$1\" && exec \"$2\" --no-colors --source-root \"$3\" \"$4\" -- roots",
+      "tey-workspace-spec", "${root}/packages/child", compiler,
+      FS.Path.join(checkout, "tey/src"), "${root}/run-tey.kex"]).try
+    assert(result.exitCode == 0, result.stderr)
+    assert(result.stdout.trim == "${where.stdout.trim}/src", result.stdout)
   end
 
   it("runs an explicitly selected member from the workspace root") do

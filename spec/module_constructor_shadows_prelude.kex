@@ -1,0 +1,20 @@
+# A module's own constructor shadows the prelude's of the same name in a
+# pattern too: `Crashed(why)` is Probe.Failure's, not the prelude's
+# StopCause.Crashed, and the match covers Probe.Failure (kexhq/kex#1602).
+module Probe do
+  type Failure = TimedOut | Crashed(String)
+
+  let sample -> Failure = Crashed("boom")
+
+  let explain(failure: Failure) -> String do
+    match failure do
+      TimedOut     => "timed out"
+      Crashed(why) => why
+    end
+  end
+end
+
+main do
+  IO.printLine(Probe.explain(Probe.sample))
+  IO.printLine(Probe.explain(Probe.TimedOut))
+end

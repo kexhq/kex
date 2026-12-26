@@ -514,12 +514,15 @@ lambda
 
 (* A block parameter is a name, `_`, or a tuple pattern that destructures its
    argument: `{ |(a, b)| a + b }`, `xs.reduce((0, 0)) { |(s, n), x| ... }`.
-   Several names, `|a, b|`, still auto-spread one tuple argument. *)
+   Several names, `|a, b|`, still auto-spread one tuple argument. A name or
+   `_` may carry the type the block is written for, `{ |n: Integer| ... }`,
+   checked against the one it is called at; the type is not a union, whose
+   `|` would close the parameters. *)
 block_params = block_param ( COMMA block_param )* ;
 
 block_param
-  = LOWER_IDENT
-  | UNDERSCORE
+  = LOWER_IDENT ( COLON type_expr )?            (* type_expr not a union *)
+  | UNDERSCORE ( COLON type_expr )?
   | LPAREN pattern ( COMMA pattern )* RPAREN      (* tuple pattern *)
   ;
 

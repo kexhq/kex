@@ -1,0 +1,43 @@
+# `Kex.AST.parseLocated` wraps every expression in where it was written, so a
+# tool can report on a construct inside a function body (kexhq/kex#1592).
+# `parse` gives the same tree without the wrappers.
+using Kex.AST
+
+let source = "let f(n: Integer) -> [Integer] do\n  let doubled = n * 2\n  [doubled, n]\nend\n"
+
+let lists(expression: Expression) -> [String] do
+  match expression do
+    Located(at, ListLit(items, _)) => ["list at ${at.line}:${at.column}", ...items.into(~lists)]
+    Located(_, inner) => lists(inner)
+    Let(_, _, value) => lists(value)
+    BinaryOp(left, _, right) => [...lists(left), ...lists(right)]
+    _ => []
+  end
+end
+
+let bodies(program: Program) -> [Expression] do
+  program.items.into do |item|
+    match item do
+      FunctionDef(info) => info.clauses.into(~body)
+      _ => []
+    end
+  end
+end
+
+main do
+  match Kex.AST.parseLocated(source, "f.kex") do
+    Ok(program) => do
+      IO.printLine(program.schemaVersion)
+      bodies(program).each { |expression| lists(expression).each(~IO.printLine) }
+      match bodies(program).first do
+        Just(Located(at, Let(_, _, _))) => IO.printLine("let at ${at.file}:${at.line}:${at.column}")
+        _ => IO.printLine("no located let")
+      end
+    end
+    Error(why) => IO.printLine(why.message)
+  end
+  match Kex.AST.parse(source) do
+    Ok(program) => IO.printLine(bodies(program).all? { |expression| lists(expression).empty? })
+    Error(why) => IO.printLine(why.message)
+  end
+end

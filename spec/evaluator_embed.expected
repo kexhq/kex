@@ -1,7 +1,7 @@
-Runtime error: Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)
-Runtime error: Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)
-Runtime error: Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)
-Runtime error: Evaluator sandbox: File.read is not allowed (add :File to EvaluatorOptions.allow)
+NotAllowed("Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)")
+NotAllowed("Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)")
+NotAllowed("Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)")
+NotAllowed("Evaluator sandbox: File.read is not allowed (add :File to EvaluatorOptions.allow)")
 read a file
 read a file
-Runtime error: Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)
+NotAllowed("Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)")

@@ -6,7 +6,7 @@ using Evaluator
 let tried(source: String, options: EvaluatorOptions) -> String do
   match Evaluator.run(source, options) do
     Ok(_)      => "read a file"
-    Error(why) => why
+    Error(why) => "${why}"
   end
 end
 

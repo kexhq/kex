@@ -1,0 +1,18 @@
+# A block parameter may carry the type the block is written for, checked
+# against the one it is called at (kexhq/kex#1591), with `{ ... }` and
+# `do ... end` alike. The type is not a union: its `|` would close the
+# parameters.
+let apply(f: (Integer, String) -> String) -> String = f((2, "x"))
+
+main do
+  IO.printLine([1, 2, 3].map { |n: Integer| n * 2 })
+  [1, 2].each do |n: Integer|
+    IO.printLine(n + 1)
+  end
+  IO.printLine([[1], [2, 3]].map { |items: [Integer]| items.sum })
+  IO.printLine([1, 2].reduce(0) { |sum: Integer, _: Integer| sum + 1 })
+  # A two-parameter block given one tuple written in the call: the walker read
+  # the tuple after it had freed it.
+  IO.printLine(apply { |count: Integer, text: String| "${text}${count}" })
+  IO.printLine(apply { |count, text| "${count}${text}" })
+end

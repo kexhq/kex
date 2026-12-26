@@ -1,0 +1,17 @@
+# A lambda's parameter count picks between overloads whose function parameter
+# takes different counts, on both backends (kexhq/kex#1594). `(Integer,
+# Integer) -> Bool` takes two parameters, as `{ |x, y| ... }` names them.
+let same(name: String, f: Integer -> Bool) -> String = "one ${name}"
+let same(name: String, f: (Integer, Integer) -> Bool) -> String = "two ${name}"
+
+let counted(name: String, f: Integer -> Bool) -> String = "counted one ${name}"
+let counted(name: String, x: Integer, f: (Integer, Integer) -> Bool) -> String = "counted two ${name}"
+
+main do
+  IO.printLine(same("a") { |n| n >= 0 })
+  IO.printLine(same("b") { |x, y| x >= y })
+  IO.printLine(counted("c") { |n| n >= 0 })
+  IO.printLine(counted("d", 1) { |x, y| x >= y })
+  # With no overload to choose, a two-parameter block still destructures a pair.
+  IO.printLine([(1, 2), (3, 4)].map { |a, b| a + b })
+end

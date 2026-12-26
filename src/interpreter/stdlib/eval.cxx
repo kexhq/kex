@@ -4,6 +4,7 @@
 #include "../../common/runtime_dir.hxx"
 #include "../../driver/dependencies.hxx"
 #include "../../beam/etf.hxx"
+#include "../../common/diagnostic_codes.hxx"
 #include "../../common/file_io.hxx"
 #include <algorithm>
 #include <functional>
@@ -60,6 +61,66 @@ static auto limitsFrom(const std::vector<ValuePtr>& args) -> SandboxLimits {
     return limits;
 }
 
+// Why an evaluation produced no result, as both backends answer it: the kind
+// and what that kind carries, which evaluator.kex makes an EvaluationError
+// (kexhq/kex#1600). One plain tuple, so the BEAM side receives it as it is.
+namespace {
+
+enum class Failure { Parse, Check, StepLimit, DepthLimit, NotAllowed, Failed };
+
+auto failureKind(Failure failure) -> const char* {
+    switch (failure) {
+        case Failure::Parse: return "parse";
+        case Failure::Check: return "check";
+        case Failure::StepLimit: return "steps";
+        case Failure::DepthLimit: return "depth";
+        case Failure::NotAllowed: return "notAllowed";
+        case Failure::Failed: return "failed";
+    }
+    return "failed";
+}
+
+auto evaluationError(
+    Failure failure,
+    const std::string& message,
+    int64_t line = 0,
+    int64_t column = 0,
+    std::vector<ValuePtr> errors = {}) -> ValuePtr {
+    return Value::error(
+        Value::tuple(
+            {Value::atom(failureKind(failure)), Value::string(message), Value::integer(line),
+             Value::integer(column), Value::list(std::move(errors))}));
+}
+
+// The errors among `diagnostics`, each `line:column: message` in the source as
+// given: `runExpression` wraps it in one leading line.
+auto sourceErrors(const std::vector<semantic::Diagnostic>& diagnostics, bool exprOnly)
+    -> std::vector<ValuePtr> {
+    std::vector<ValuePtr> errors;
+    for (const auto& diagnostic : diagnostics) {
+        if (diagnostic.level == semantic::Diagnostic::Level::Error) {
+            const int line = std::max(diagnostic.location.line - (exprOnly ? 1 : 0), 1);
+            errors.push_back(
+                Value::string(
+                    std::to_string(line) + ":" + std::to_string(diagnostic.location.column) + ": " +
+                    diagnostic.message));
+        }
+    }
+    return errors;
+}
+
+auto violationFailure(SandboxViolation::Kind kind) -> Failure {
+    switch (kind) {
+        case SandboxViolation::Kind::StepLimit: return Failure::StepLimit;
+        case SandboxViolation::Kind::DepthLimit: return Failure::DepthLimit;
+        case SandboxViolation::Kind::NotAllowed: return Failure::NotAllowed;
+        case SandboxViolation::Kind::Died: return Failure::Failed;
+    }
+    return Failure::Failed;
+}
+
+} // namespace
+
 // Sandboxed eval: a fresh Evaluator, put under `limits` once its prelude is
 // loaded, runs `source` — a whole program, or with `exprOnly` one expression.
 // `finish`, when given, sees the result while the evaluator that made it is
@@ -81,15 +142,19 @@ static auto sandboxedEval(
             const auto& diagnostic = parser.diagnostics().front();
             // `runExpression` wraps the source in one leading line.
             const int line = std::max(diagnostic.location.line - (exprOnly ? 1 : 0), 1);
-            return Value::error(
-                Value::string(
-                    "Parse error at " + std::to_string(line) + ":" +
-                    std::to_string(diagnostic.location.column) + ": " + diagnostic.message));
+            return evaluationError(
+                Failure::Parse, diagnostic.message, line, diagnostic.location.column);
         }
         // Checked first, as the walker runs every program. Expansion runs
         // before the sandbox does, so what it may read is decided here.
         const auto checked = driver::prepareForWalker(
             program, {}, &defaultPreludeInterfaces(), filename, limits.allows("File"));
+        // Source that does not check is not run, as a program that does not
+        // is not: it ran, and `let y: Integer = "s"` answered Ok("s").
+        if (auto errors = sourceErrors(checked->analyzer->diagnostics(), exprOnly);
+            !errors.empty()) {
+            return evaluationError(Failure::Check, "", 0, 0, std::move(errors));
+        }
 
         Evaluator eval;
         eval.setSandbox(std::move(limits));
@@ -100,8 +165,21 @@ static auto sandboxedEval(
             finish(eval, answer);
         }
         return answer;
+    } catch (const driver::ExpansionFailed& failed) {
+        // A `Kex.embed` the options do not allow is refused as a call is; the
+        // rest is source that does not compile.
+        const auto& diagnostics = failed.diagnostics();
+        if (std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& diagnostic) {
+                return diagnostic.code == diag::Code::EmbedInSandbox;
+            })) {
+            return evaluationError(Failure::NotAllowed, failed.what());
+        }
+        return evaluationError(Failure::Check, "", 0, 0, sourceErrors(diagnostics, exprOnly));
+    } catch (const SandboxViolation& violation) {
+        return evaluationError(
+            violationFailure(violation.kind()), violation.what(), violation.limit());
     } catch (const std::exception& e) {
-        return Value::error(Value::string(std::string("Runtime error: ") + e.what()));
+        return evaluationError(Failure::Failed, e.what());
     }
 }
 
@@ -110,7 +188,7 @@ static auto evaluatorEntry(const std::string& function, bool exprOnly) -> Native
     return [function, exprOnly](std::vector<ValuePtr> args) -> ValuePtr {
         auto* source = args.empty() ? nullptr : std::get_if<StringValue>(&args[0]->data);
         if (!source) {
-            return Value::error(Value::string(function + " requires a source string"));
+            return evaluationError(Failure::Failed, function + " requires a source string");
         }
         return sandboxedEval(source->value, exprOnly, limitsFrom(args));
     };
@@ -128,7 +206,7 @@ namespace {
 // when it carries nothing), a Char `{'Char', C}`, a Binary `{'Binary', B}`, a
 // range `{'Range', A, B[, Step]}`, Void `'Kex.Unit'`. Functions, processes and
 // streams belong to the evaluator that made them and do not cross.
-auto valueToTerm(const ValuePtr& value, const Evaluator& owner) -> beam::TermPtr {
+auto valueToTerm(const ValuePtr& value, const Evaluator* owner) -> beam::TermPtr {
     using beam::Term;
     if (!value) {
         return Term::atom("None");
@@ -197,8 +275,11 @@ auto valueToTerm(const ValuePtr& value, const Evaluator& owner) -> beam::TermPtr
                 }
                 return Term::tuple(std::move(elements));
             } else if constexpr (std::is_same_v<T, RecordValue>) {
+                if (!owner) {
+                    throw std::runtime_error("a record needs the evaluator that made it");
+                }
                 std::vector<beam::TermPtr> elements{Term::atom(node.typeName)};
-                for (const auto& name : owner.recordFieldNames(node.typeName)) {
+                for (const auto& name : owner->recordFieldNames(node.typeName)) {
                     const auto field = node.fields.find(name);
                     elements.push_back(
                         field != node.fields.end() ? valueToTerm(field->second, owner)
@@ -254,23 +335,18 @@ auto runEvaluatorRequest() -> int {
     beam::TermPtr answer;
     const auto encode = [&](const Evaluator& owner, const ValuePtr& result) {
         try {
-            answer = valueToTerm(result, owner);
+            answer = valueToTerm(result, &owner);
         } catch (const std::exception& e) {
-            answer = Term::tuple(
-                {Term::atom("Error"), Term::binary(std::string("Runtime error: ") + e.what())});
+            answer = valueToTerm(evaluationError(Failure::Failed, e.what()), nullptr);
         }
     };
     const auto result = sandboxedEval(
         source->asBinaryStr(), expression && expression->isAtom("true"), std::move(limits), encode);
     std::cout.flush();
     if (!answer) {
-        // An Error made without an evaluator to encode it: a String inside.
-        const auto* variant = std::get_if<VariantValue>(&result->data);
-        const auto* message = variant && !variant->args.empty()
-                                  ? std::get_if<StringValue>(&variant->args.front()->data)
-                                  : nullptr;
-        answer = Term::tuple(
-            {Term::atom("Error"), Term::binary(message ? message->value : result->toString())});
+        // An Error made without an evaluator to encode it: the failure's tuple
+        // holds no record.
+        answer = valueToTerm(result, nullptr);
     }
     // The answer follows everything the program printed: the marker only this
     // request carries, then the answer as one frame. The parent takes the last

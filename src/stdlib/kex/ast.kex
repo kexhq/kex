@@ -81,7 +81,7 @@ module Kex.AST do
   #
   # @example
   #   Kex.AST.parse("let double(n: Integer) -> Integer = n * 2\n")
-  #   # => Ok(Program { schemaVersion: 2, items: [...] })
+  #   # => Ok(Program { schemaVersion: 3, items: [...] })
   #   Kex.AST.parse("let x =").error?   # => true
   #
   # @example Counting a file's top-level items
@@ -90,6 +90,27 @@ module Kex.AST do
   parse : String -> String -> Result<Program, ParseError>
   let parse(source) = Kex.Intrinsic.AST.parse(source)
   let parse(source, filename) = Kex.Intrinsic.AST.parse(source, filename)
+
+  # Parses source as +parse+ does, with every expression wrapped in
+  # +Located(location, expression)+: where it was written, for a tool that
+  # reports on a construct inside a function body.
+  #
+  # The tree is otherwise +parse+'s, so a tool that does not need locations
+  # keeps using +parse+ and never sees +Located+.
+  #
+  # @param source [String] the Kex source text
+  # @param filename [String] the name to report locations against; optional
+  # @return [Result<Program, ParseError>] the parsed program, or why it failed
+  #
+  # @example Reporting the line of every list literal
+  #   match expression do
+  #     Located(at, ListLit(_, _)) => IO.printLine("list on line ${at.line}")
+  #     _ => ()
+  #   end
+  parseLocated : String -> Result<Program, ParseError>
+  parseLocated : String -> String -> Result<Program, ParseError>
+  let parseLocated(source) = Kex.Intrinsic.AST.parseLocated(source)
+  let parseLocated(source, filename) = Kex.Intrinsic.AST.parseLocated(source, filename)
 
   # Reads a file and parses it, reporting locations against its path.
   #
@@ -433,6 +454,9 @@ module Kex.AST do
   # receiver is its own node, +var+ is distinct from +let+, and a trailing +if+
   # can be told apart from a block +if+. To run an expression, use
   # +Evaluator+.
+  #
+  # +Located+ wraps every expression in what +parseLocated+ gives, with where
+  # it was written; +parse+ never gives one.
   type Expression
     = LitInt(Int)
     | LitFloat(Float)
@@ -479,6 +503,7 @@ module Kex.AST do
     | While(Expression, [Expression])
     | Loop([String], [Expression])
     | RangeLit(Expression, Expression)
+    | Located(Location, Expression)
 
   # One +name: value+ argument at a call site.
   record NamedArgument do

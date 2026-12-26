@@ -28,10 +28,12 @@ static auto convertProgram(
     const ast::Program& program,
     const std::vector<Token>& tokens,
     const std::string& source,
-    const std::string& filename) -> ValuePtr {
+    const std::string& filename,
+    bool located = false) -> ValuePtr {
     auto docs = ast::extractDocComments(tokens, source);
     ValueBuilder builder;
     ast::Converter converter(builder);
+    converter.setLocated(located);
     return converter.program(program, filename, docs);
 }
 
@@ -74,44 +76,51 @@ auto Evaluator::registerParserBuiltins() -> void {
                             "If",      "Match",    "ListLit",       "TupleLit",
                             "Block",   "Lambda",   "Let",           "Var",
                             "Assign",  "Return",   "Spread",        "TrailingIf",
-                            "While",   "Loop",     "RangeLit"}) {
+                            "While",   "Loop",     "RangeLit",      "Located"}) {
         m_variantParent[tag] = "Kex.AST.Expression";
     }
 
-    // Kex.AST.parse(source) or Kex.AST.parse(source, filename)
-    defineIntrinsic("AST.parse", [](std::vector<ValuePtr> args) -> ValuePtr {
-        if (args.empty()) {
-            return Value::error(makeParseError("parse requires a source string", std::nullopt, ""));
-        }
-        auto* srcVal = std::get_if<StringValue>(&args[0]->data);
-        if (!srcVal) {
-            return Value::error(makeParseError("parse requires a source string", std::nullopt, ""));
-        }
-
-        std::string source = srcVal->value;
-        std::string filename = "<string>";
-        if (args.size() > 1) {
-            if (auto* fn = std::get_if<StringValue>(&args[1]->data)) {
-                filename = fn->value;
-            }
-        }
-
-        try {
-            auto filenamePtr = std::make_shared<std::string>(filename);
-            Lexer lexer(source, *filenamePtr);
-            auto tokens = lexer.tokenizeAll();
-            Parser parser(tokens, *filenamePtr);
-            auto program = parser.parseProgram();
-            if (!parser.diagnostics().empty()) {
-                const auto& diagnostic = parser.diagnostics().front();
+    // Kex.AST.parse(source) or Kex.AST.parse(source, filename); with `located`,
+    // parseLocated, every expression wrapped in its location (kexhq/kex#1592).
+    const auto parseSource = [](bool located) {
+        return [located](std::vector<ValuePtr> args) -> ValuePtr {
+            if (args.empty()) {
                 return Value::error(
-                    makeParseError(diagnostic.message, diagnostic.location, filename));
+                    makeParseError("parse requires a source string", std::nullopt, ""));
             }
-            return Value::ok(convertProgram(program, tokens, source, filename));
-        } catch (const std::exception& e) {
-            return Value::error(makeParseError(e.what(), std::nullopt, filename));
-        }
-    });
+            auto* srcVal = std::get_if<StringValue>(&args[0]->data);
+            if (!srcVal) {
+                return Value::error(
+                    makeParseError("parse requires a source string", std::nullopt, ""));
+            }
+
+            std::string source = srcVal->value;
+            std::string filename = "<string>";
+            if (args.size() > 1) {
+                if (auto* fn = std::get_if<StringValue>(&args[1]->data)) {
+                    filename = fn->value;
+                }
+            }
+
+            try {
+                auto filenamePtr = std::make_shared<std::string>(filename);
+                Lexer lexer(source, *filenamePtr);
+                auto tokens = lexer.tokenizeAll();
+                Parser parser(tokens, *filenamePtr);
+                auto program = parser.parseProgram();
+                if (!parser.diagnostics().empty()) {
+                    const auto& diagnostic = parser.diagnostics().front();
+                    return Value::error(
+                        makeParseError(diagnostic.message, diagnostic.location, filename));
+                }
+                return Value::ok(convertProgram(program, tokens, source, filename, located));
+            } catch (const std::exception& e) {
+                return Value::error(makeParseError(e.what(), std::nullopt, filename));
+            }
+        };
+    };
+    defineIntrinsic("AST.parse", parseSource(false));
+    defineIntrinsic("AST.parseLocated", parseSource(true));
 
     // Kex.AST.parseFile(path)
     defineIntrinsic("AST.parseFile", [](std::vector<ValuePtr> args) -> ValuePtr {

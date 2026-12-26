@@ -5140,6 +5140,16 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
 
 namespace {
 
+// Where a function is declared, as its signatures record it: the first
+// clause at the written name, each other at the clause. The provisional
+// signatures a caller checked before the definition binds to carry it too,
+// so tooling shows every call's declaration (kexhq/kex#1596).
+auto declarationSite(const ast::FunctionDef& def, const ast::FunctionClause& clause)
+    -> SourceLocation {
+    return &clause == &def.clauses.front() && def.nameLocation.line > 0 ? def.nameLocation
+                                                                        : clause.location;
+}
+
 // Every `make` block of `items` with the module path it is written in,
 // nested modules and `private do` blocks included.
 template <typename Items, typename Visit>
@@ -5345,6 +5355,7 @@ auto TypeChecker::preRegisterFunctionDef(const ast::FunctionDef& def) -> void {
                 Signature signature{
                     def.name, std::move(paramTypes), freshTypeVar(), false, required};
                 signature.clause = &clause;
+                signature.declaredAt = declarationSite(def, clause);
                 for (const auto& param : clause.params) {
                     signature.paramNames.push_back(param.name.value_or(""));
                 }
@@ -5396,6 +5407,7 @@ auto TypeChecker::preRegisterFunctionDef(const ast::FunctionDef& def) -> void {
         Signature signature{def.name, std::move(paramTypes), std::move(result), false, required};
         signature.declaringModule = m_currentModulePath;
         signature.clause = &clause;
+        signature.declaredAt = declarationSite(def, clause);
         // A caller checked before the definition places named arguments by
         // these (#640: `register("/", hook: ~shout)`).
         for (const auto& param : clause.params) {
@@ -6280,9 +6292,22 @@ auto TypeChecker::uncoveredCases(
                     }
                     return Space{literal + token.value, {}};
                 } else if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
-                    const auto owner = ownerOf(
-                        kind.module.empty() ? kind.name : kind.module + "." + kind.name,
-                        kind.args.size());
+                    // The checker's answer first: the pattern's own check
+                    // resolved it against the matched type. Inside a module, a
+                    // bare `Crashed(why)` on the module's own `Failure` is that
+                    // type's, not the prelude's StopCause.Crashed the bare-name
+                    // table holds (kexhq/kex#1602).
+                    std::optional<std::pair<std::string, std::size_t>> owner;
+                    if (const auto matched = m_patternConstructors.find(&pattern);
+                        matched != m_patternConstructors.end()) {
+                        owner = std::pair{
+                            matched->second,
+                            constructorArityOf(matched->second, kind.name).value_or(unknownArity)};
+                    } else {
+                        owner = ownerOf(
+                            kind.module.empty() ? kind.name : kind.module + "." + kind.name,
+                            kind.args.size());
+                    }
                     if (!owner ||
                         (owner->second != unknownArity && owner->second != kind.args.size())) {
                         return std::nullopt;
@@ -9780,8 +9805,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             checkedSignature.paramNames.push_back(param.name ? *param.name : "");
         }
         checkedSignature.clause = &clause;
-        checkedSignature.declaredAt =
-            ci == 0 && def.nameLocation.line > 0 ? def.nameLocation : clause.location;
+        checkedSignature.declaredAt = declarationSite(def, clause);
         // The pre-pass's result variable for this clause gets the body's
         // answer, before generalizing renames the clause's own variables.
         if (auto pending = m_pendingResults.find(&clause); pending != m_pendingResults.end()) {

@@ -34,4 +34,20 @@ describe("Tey run: whether ebin/ is out of date") do
     FS.File.write(path, FS.File.read(path).or("") + "\n")
     assert(Tey.Commands.buildStale?(member))
   end
+
+  # The built entry module is named after the entry file: `kex_main.beam` was
+  # assumed for every one, so with any other entry `tey run` rebuilt each time
+  # and then found nothing to run (kexhq/kex#1603).
+  it("looks for the module the entry file compiles to") do
+    let member = Tey.Workspace.Member {
+      memberRoot: packageRoot,
+      memberManifest: Tey.Manifest.ManifestPackage { name: "app", entrypoint: "bin/tool.kex" }
+    }
+    Task.sleep(1100.millisecond)
+    FS.Directory.create("${packageRoot}/ebin")
+    FS.File.write("${packageRoot}/ebin/kex_main.beam", "built")
+    assert(Tey.Commands.buildStale?(member))
+    FS.File.write("${packageRoot}/ebin/kex_tool.beam", "built")
+    assert(!Tey.Commands.buildStale?(member))
+  end
 end

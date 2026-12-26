@@ -52,6 +52,24 @@ auto callNodeOf(const ast::Expr& expr) -> const void* {
 
 const Target kUndecided{};
 
+// The declaration a call was bound to, as `--dump-hir` shows it: what declares
+// it (`make Integer`, `module Shop` or `(top level)`) and where, so a tool
+// can tell the program's own `clamp` from the standard library's
+// (kexhq/kex#1596).
+auto declarationOf(const semantic::Signature& signature) -> std::string {
+    const bool receiver =
+        !signature.params.empty() && signature.paramNames.size() < signature.params.size();
+    std::string owner = receiver ? "make " + semantic::typeToString(signature.params.front())
+                        : !signature.declaringModule.empty() ? "module " + signature.declaringModule
+                                                             : std::string("(top level)");
+    if (signature.declaredAt.line > 0) {
+        owner += " at " + std::string(signature.declaredAt.file) + ":" +
+                 std::to_string(signature.declaredAt.line) + ":" +
+                 std::to_string(signature.declaredAt.column);
+    }
+    return owner;
+}
+
 } // namespace
 
 Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
@@ -177,6 +195,9 @@ auto Program::collectSites() -> void {
             if (!target.function.empty()) {
                 shown = (target.module.empty() ? std::string("(local)") : target.module) + ":" +
                         target.function + "/" + std::to_string(target.arity);
+            } else if (const auto* selected = selectedSignatureOf(expr);
+                       selected && shown.empty()) {
+                shown = declarationOf(*selected);
             }
             m_sites.push_back({&expr, std::move(callee), target.kind, std::move(shown)});
         }

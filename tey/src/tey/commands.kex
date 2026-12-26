@@ -843,6 +843,11 @@ foul sourceRootsAt(packageRoot: String) -> [String] do
   return [...own, ...Tey.Commands.dependencyRootsAt(packageRoot)]
 end
 
+# The directories +sourceRootsAt+ passes, without the flags.
+foul sourceDirectoriesAt(packageRoot: String) -> [String] do
+  return Tey.Commands.sourceRootsAt(packageRoot).slices(2).map { |pair| pair.last.or("") }
+end
+
 # Returns a library's compilable units: every +.kex+ file directly under its
 # source directory. Subdirectories are not searched, since a nested module
 # is reached through the file that uses it, and naming it as well would
@@ -980,7 +985,7 @@ foul runPackage(extra: [String], interpret?: Bool,
     end
     return Tey.Commands.report(Tey.Commands.streamAt(
       member.memberRoot, Tey.Toolchain.kex,
-      [Tey.Commands.builtProgram, "--", ...extra]
+      [Tey.Commands.builtProgram(package.entrypoint), "--", ...extra]
     ))
   end
   # The literal `--` stops kex's own option parsing: without it, program
@@ -1051,6 +1056,12 @@ foul runCommand(command: Command, extra: [String], interpret?: Bool) -> Integer 
     Error(error) => return Tey.Commands.fail(error)
     Ok(value) => value
   end
+  # The package's source roots, its own and its dependencies', as the
+  # compiler is given them: a command that runs `kex` on the package's files
+  # again needs them too, and cannot work out where a git dependency's
+  # snapshot is (kexhq/kex#1597). Separated by `:`, as PATH is.
+  ENV.set(Tey.Commands.sourceRootsVariable,
+          Tey.Commands.sourceDirectoriesAt(member.memberRoot).join(":"))
   let words = command.commandRun.split(" ").filter { |word| word != "" }
   let entry = words.first.or("")
   if entry.endsWith?(".kex")
@@ -1390,7 +1401,7 @@ end
 # build made with other settings (+define+, +-D+) is stale too.
 foul buildStale?(member: Member) -> Bool do
   let root = member.memberRoot
-  let built = match FS.File.info(FS.Path.join(root, Tey.Commands.builtProgram)) do
+  let built = match FS.File.info(FS.Path.join(root, Tey.Commands.builtProgram(member.memberManifest.entrypoint))) do
     Error(_) => return true
     Ok(info) => info.modified.epochSeconds
   end
@@ -1401,9 +1412,7 @@ foul buildStale?(member: Member) -> Bool do
     Error(_) => return true
   end
   return true if recorded != Tey.Commands.settingsText(resolved)
-  # The roots come as `--source-root <dir>` pairs.
-  let sourceDirectories = Tey.Commands.sourceRootsAt(root).slices(2).map { |pair| pair.last.or("") }
-  let sources = sourceDirectories.into do |directory|
+  let sources = Tey.Commands.sourceDirectoriesAt(root).into do |directory|
     Tey.Snapshot.sourceFiles(directory).map { |file| FS.Path.join(directory, file) }
   end
   let inputs = [FS.Path.join(root, "package.kex"), FS.Path.join(root, "tey.lock"),
@@ -1745,17 +1754,26 @@ private do
     return Ok([...manifest.plugins, ...rest])
   end
 
+  # The environment variable a package command reads its source roots from.
+  let sourceRootsVariable -> String = "TEY_SOURCE_ROOTS"
+
   # Where `tey build` puts compiled artifacts, and what `tey init` tells Git
   # to ignore.
   let outputDirectory -> String do
     return "ebin"
   end
 
-  # The entry module `tey build` compiles, relative to the package root: the
-  # compiler names every entry module `kex_main`.
-  let builtProgram -> String do
-    return "${Tey.Commands.outputDirectory}/kex_main.beam"
-  end
+  # The module the compiler makes of an entry file: `kex_` and the file's
+  # name, so `src/main.kex` is `kex_main` and `bin/neumann.kex` is
+  # `kex_neumann`.
+  let entryModule(entrypoint: String) -> String = "kex_${FS.Path.stem(entrypoint)}"
+
+  # The entry module `tey build` compiles from `entrypoint`, relative to the
+  # package root. Always `kex_main.beam`, it named no file for any other
+  # entry, so `tey run` rebuilt every time and then died `{badmatch,{error,
+  # enoent}}` (kexhq/kex#1603).
+  let builtProgram(entrypoint: String) -> String
+    = "${Tey.Commands.outputDirectory}/${Tey.Commands.entryModule(entrypoint)}.beam"
 
   # An executable per `target(...)`, written next to the beams.
   #
@@ -1763,10 +1781,9 @@ private do
   # nothing at all. It now names a real file you can run, hand to someone, or
   # put on PATH with `tey install`.
   #
-  # Each target is compiled into its OWN directory before being archived,
-  # because the compiler names every entry module `kex_main`: archiving one
-  # shared `ebin/` would give every target the same program under a different
-  # name.
+  # Each target is compiled into its OWN directory before being archived:
+  # archiving one shared `ebin/` would put every target's entry module in every
+  # program, and two entries of the same file name would collide.
   foul buildTargets(declared: ManifestPackage) -> Integer do
     return 0 if declared.targets.empty?
     let package = match Tey.Commands.resolvedSettings(declared) do
@@ -1859,7 +1876,7 @@ private do
   # `kex_<stem>` for the entrypoint's file — `kex_main` only when that file
   # is `main.kex`.
   foul writeEscript(from: String, output: String, entrypoint: String) -> Void or! String do
-    let entry = "kex_${FS.Path.stem(entrypoint)}"
+    let entry = Tey.Commands.entryModule(entrypoint)
     let script = "{ok,Fs}=file:list_dir(\"${from}\"), B=[{F, element(2, file:read_file(\"${from}/\"++F))} || F <- Fs, lists:suffix(\".beam\",F)], ok=escript:create(\"${output}\", [shebang, {emu_args,\"-escript main kex_escript -kex_entry ${entry}\"}, {archive,B,[]}]), halt()."
     match System.run(Tey.Toolchain.erl, ["-noshell", "-eval", script]) do
       Error(_) => return Error("could not run erl to write ${output}")

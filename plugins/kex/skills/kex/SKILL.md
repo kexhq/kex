@@ -70,7 +70,7 @@ end
 ```
 
 Your own names can collide with functions every program already has:
-`describe`, `it`, `before`, `after`, `assert`, `inspect`, `to`, `die`.
+`describe`, `it`, `skip`, `before`, `after`, `assert`, `inspect`, `to`, `die`.
 `kex -s "(top level)"` lists them. Keywords cannot be names either: `return`,
 `next`, `break`, `then`, `loop`, `match`, `when`.
 

@@ -8,7 +8,7 @@ describe("Kex.AST") do
       end
     `, "package.kex").try
 
-    assert(program.schemaVersion == 2)
+    assert(program.schemaVersion == 3)
     match program.items do
       [MainDef(info)] => do
         assert(info.location.file == "package.kex", "filename was not preserved")
@@ -42,11 +42,11 @@ describe("Kex.AST") do
 
   it("parses source and files through the convenience entry points") do
     let sourceProgram = Kex.AST.parse("let answer = 42").try
-    assert(sourceProgram.schemaVersion == 2)
+    assert(sourceProgram.schemaVersion == 3)
     assert(sourceProgram.items.length == 1)
 
     let fileProgram = Kex.AST.parseFile("examples/maps.kex").try
-    assert(fileProgram.schemaVersion == 2)
+    assert(fileProgram.schemaVersion == 3)
     assert(!fileProgram.items.empty?)
   end
 

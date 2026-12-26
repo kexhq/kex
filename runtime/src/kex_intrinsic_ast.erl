@@ -2,7 +2,7 @@
 %% as the tree-walk interpreter. The compiler emits Kex's native BEAM value
 %% representation as ETF; no second schema decoder lives here.
 -module(kex_intrinsic_ast).
--export([parse/1, parse/2, 'parseFile'/1, 'parseType'/1,
+-export([parse/1, parse/2, 'parseLocated'/1, 'parseLocated'/2, 'parseFile'/1, 'parseType'/1,
          'parseExpression'/1, 'parseSyntax'/1]).
 
 %% parseType/parseExpression reach INTO the tree these functions return, so
@@ -17,6 +17,14 @@ parse(Source) -> parse(Source, <<"<string>">>).
 parse(Source, Filename) when is_binary(Source), is_binary(Filename) ->
     run_kex({source, Source}, Filename);
 parse(_, _) -> parse_error(<<"parse requires a source string">>).
+
+%% parseLocated: parse's tree with every expression in its location, as
+%% `--ast-locations` emits it (kexhq/kex#1592).
+'parseLocated'(Source) -> 'parseLocated'(Source, <<"<string>">>).
+
+'parseLocated'(Source, Filename) when is_binary(Source), is_binary(Filename) ->
+    run_kex({source, Source}, Filename, ["--emit-ast", "--ast-locations"]);
+'parseLocated'(_, _) -> parse_error(<<"parseLocated requires a source string">>).
 
 'parseFile'(Path) when is_binary(Path) -> 'parseFile'(binary_to_list(Path));
 'parseFile'(Path) when is_list(Path) ->
@@ -71,16 +79,16 @@ parse(_, _) -> parse_error(<<"parse requires a source string">>).
 %% through `--emit-syntax` exactly as parse/1 goes through `--emit-ast`
 %% (kexhq/kex#136).
 'parseSyntax'(Source) when is_binary(Source) ->
-    run_kex({source, Source}, <<"<string>">>, "--emit-syntax");
+    run_kex({source, Source}, <<"<string>">>, ["--emit-syntax"]);
 'parseSyntax'(_) -> parse_error(<<"parseSyntax requires a source string">>).
 
-run_kex(Input, Filename) -> run_kex(Input, Filename, "--emit-ast").
+run_kex(Input, Filename) -> run_kex(Input, Filename, ["--emit-ast"]).
 
 %% Source text goes to kex as one frame on its standard input
 %% (`--source-stdin`), never through a temporary file another user could
 %% replace before kex read it (kexhq/kex#1247); `source.kex` then only gives
 %% the input a name kex accepts. A file to parse is passed as itself.
-run_kex(Input, Filename, Mode) ->
+run_kex(Input, Filename, Modes) ->
     case executable() of
         {error, Message} -> parse_error(Message);
         {ok, Executable} ->
@@ -92,7 +100,7 @@ run_kex(Input, Filename, Mode) ->
                         none -> [];
                         _ -> ["--ast-filename", binary_to_list(Filename)]
                     end,
-            Args = [Mode, "--no-colors"] ++ Reading ++ Named ++ [Target],
+            Args = Modes ++ ["--no-colors"] ++ Reading ++ Named ++ [Target],
             Port = open_port({spawn_executable, Executable},
                              [binary, exit_status, use_stdio, stderr_to_stdout,
                               hide,

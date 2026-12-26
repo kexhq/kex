@@ -136,6 +136,13 @@ public:
 
     explicit Converter(Builder& builder) : m_builder(builder) {}
 
+    // Wrap every expression in `Located(location, expression)`, for
+    // `Kex.AST.parseLocated` (kexhq/kex#1592). Off, the tree is the one
+    // `parse` has always given.
+    auto setLocated(bool located) -> void {
+        m_located = located;
+    }
+
     auto location(SourceLocation loc, const std::string& filename) -> Value {
         return m_builder.record(
             "Location", {
@@ -537,6 +544,7 @@ public:
     }
 
     auto program(const Program& program, const std::string& filename, const Docs& docs) -> Value {
+        m_filename = filename;
         std::vector<Value> items;
         for (const auto& item : program.items) {
             auto converted = topLevelItem(item, filename, docs);
@@ -546,7 +554,7 @@ public:
         }
         return m_builder.record(
             "Program", {
-                           {"schemaVersion", m_builder.integer(int64_t{2})},
+                           {"schemaVersion", m_builder.integer(int64_t{3})},
                            {"items", m_builder.list(std::move(items))},
                        });
     }
@@ -668,6 +676,14 @@ public:
     }
 
     auto expression(const Expr& expr) -> Value {
+        auto node = expressionNode(expr);
+        if (!m_located) {
+            return node;
+        }
+        return expressionVariant("Located", {location(expr.location, m_filename), std::move(node)});
+    }
+
+    auto expressionNode(const Expr& expr) -> Value {
         return std::visit(
             [&](const auto& node) -> Value {
                 using T = std::decay_t<decltype(node)>;
@@ -1287,6 +1303,9 @@ private:
     }
 
     Builder& m_builder;
+    bool m_located = false;
+    // The file of the program being converted, for an expression's location.
+    std::string m_filename;
 };
 
 } // namespace kex::ast

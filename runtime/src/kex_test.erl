@@ -1,5 +1,5 @@
 -module(kex_test).
--export([describe/2, describe/3, it/2, it/3, before/1, before/2,
+-export([describe/2, describe/3, it/2, it/3, skip/2, skip/3, before/1, before/2,
           'after'/1, 'after'/2,
           maybe_print_summary/0, configure/2,
           assert/1, assert/2, assert_at/2, assert_at/3, is_truthy/1,
@@ -124,6 +124,9 @@ emit_case(Path, Status, DurationMs, Failure, Where) ->
             json_location(Where)],
     Tail = case Failure of
         none -> [];
+        %% A skipped case says why it was not run (kexhq/kex#1593).
+        {reason, Reason} ->
+            [<<",\"reason\":">>, json_string(kex_io:to_string_bin(Reason))];
         {Message, FailWhere} ->
             [<<",\"failure\":{\"message\":">>,
              json_string(kex_io:to_string_bin(Message)),
@@ -221,6 +224,28 @@ it(Name, Fun, Where) ->
             case selected(Path) of
                 false -> 'None';
                 true -> run_it(Name, Fun, Where, Path, Mode)
+            end
+    end.
+
+%% skip(Label, Reason): a case that is not run, reported as skipped with its
+%% reason, as the walker reports it (kexhq/kex#1593).
+skip(Name, Reason) -> skip(Name, Reason, none).
+
+skip(Name, Reason, Where) ->
+    Path = name_path() ++ [kex_io:to_string_bin(Name)],
+    case mode() of
+        list -> emit_item(<<"it">>, Path, Where), 'None';
+        Mode ->
+            case selected(Path) of
+                false -> 'None';
+                true ->
+                    inc(kex_test_skipped),
+                    case Mode of
+                        json -> emit_case(Path, <<"skipped">>, 0.0, {reason, Reason}, Where);
+                        _ -> io:format("~s? ~ts (~ts)~n", [indent(get_depth()),
+                                       kex_io:to_string(Name), kex_io:to_string(Reason)])
+                    end,
+                    'None'
             end
     end.
 
@@ -396,6 +421,7 @@ raise_on_error(_, _) -> ok.
 maybe_print_summary() ->
     Passed = counter(kex_test_passed),
     Failed = counter(kex_test_failed),
+    Skipped = counter(kex_test_skipped),
     case mode() of
         %% Discovery ran no cases, so there is nothing to tally.
         list -> ok;
@@ -403,12 +429,15 @@ maybe_print_summary() ->
         %% it is how a consumer tells "this file has no tests" from "the
         %% process died before finishing".
         json ->
-            io:format("{\"kexTest\":\"summary\",\"passed\":~b,\"failed\":~b}~n",
-                      [Passed, Failed]),
+            io:format("{\"kexTest\":\"summary\",\"passed\":~b,\"failed\":~b,\"skipped\":~b}~n",
+                      [Passed, Failed, Skipped]),
             halt_if_failed(Failed);
         pretty ->
-            case Passed + Failed of
+            case Passed + Failed + Skipped of
                 0 -> ok;
+                _ when Skipped > 0 ->
+                    io:format("~n~b passed, ~b failed, ~b skipped~n", [Passed, Failed, Skipped]),
+                    halt_if_failed(Failed);
                 _ ->
                     io:format("~n~b passed, ~b failed~n", [Passed, Failed]),
                     halt_if_failed(Failed)

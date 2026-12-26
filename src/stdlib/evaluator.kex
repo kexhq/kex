@@ -16,16 +16,56 @@
 # answer holding an atom, a type or a constructor that the calling program does
 # not have comes back as an +Error+ there: BEAM never frees an atom.
 module Evaluator do
+  using Errorable
+
+  # Why evaluated code produced no result.
+  #
+  # Each kind asks something different of the caller: wrong source
+  # (+ParseFailed+, +CheckFailed+), source that may be right but ran out of
+  # budget (+StepLimitReached+, +DepthLimitReached+), a call the options do
+  # not allow (+NotAllowed+), and a failure while it ran, a +die+ included
+  # (+Failed+). +message+ says it in words.
+  #
+  # @example
+  #   match Evaluator.run(source) do
+  #     Ok(value)                         => value
+  #     Error(StepLimitReached(steps)) => "gave up after ${steps} steps"
+  #     Error(error)                      => error.message
+  #   end
+  type EvaluationError = ParseFailed(String, Integer, Integer)
+                       | CheckFailed([String])
+                       | StepLimitReached(Integer)
+                       | DepthLimitReached(Integer)
+                       | NotAllowed(String)
+                       | Failed(String)
+
+  make EvaluationError, implement: Errorable do
+    # The error in words, with its line and column for a parse error.
+    #
+    # @return [String] what went wrong
+    #
+    # @example
+    #   Evaluator.ParseFailed("unexpected token: Eof", 1, 7).message
+    #   # => "parse error at 1:7: unexpected token: Eof"
+    let message(@ParseFailed(text, line, column)) -> String = "parse error at ${line}:${column}: ${text}"
+    let message(@CheckFailed(errors)) -> String = errors.join("\n")
+    let message(@StepLimitReached(steps)) -> String = "step limit reached (maxSteps: ${steps})"
+    let message(@DepthLimitReached(depth)) -> String = "call depth limit reached (maxDepth: ${depth})"
+    let message(@NotAllowed(text)) -> String = text
+    let message(@Failed(text)) -> String = text
+  end
+
   # Evaluates a whole Kex program and returns its result.
   #
   # The source may declare functions, records and a +main+, as a file would,
-  # and the result is what +main+ returns. A runtime error, a call the sandbox
-  # does not allow, or running past a limit comes back as an +Error+ with a
-  # message. Source that does not parse currently returns +Ok(None)+.
+  # and the result is what +main+ returns. Source that does not parse or
+  # check, a call the sandbox does not allow, running past a limit, and a
+  # failure while it runs, +die+ included, come back as an +Error+ saying
+  # which (+EvaluationError+).
   #
   # @param source [String] the Kex program to run
   # @param opts [EvaluatorOptions] what the sandbox allows; omitted for the defaults
-  # @return [Result<Any, String>] the program's result, or why it failed
+  # @return [Result<Any, EvaluationError>] the program's result, or why it failed
   #
   # @example
   #   Evaluator.run("main do 1 + 1 end")   # => Ok(2)
@@ -35,32 +75,32 @@ module Evaluator do
   #     allow: [:Math, :List],
   #     maxSteps: 10_000
   #   })
-  run : String -> Result<Any, String>
-  run : String -> EvaluatorOptions -> Result<Any, String>
-  let run(source) = Kex.Intrinsic.Evaluator.run(source)
-  let run(source, opts) = Kex.Intrinsic.Evaluator.run(source, opts)
+  run : String -> Result<Any, EvaluationError>
+  run : String -> EvaluatorOptions -> Result<Any, EvaluationError>
+  let run(source) = answer(Kex.Intrinsic.Evaluator.run(source))
+  let run(source, opts) = answer(Kex.Intrinsic.Evaluator.run(source, opts))
 
   # Evaluates a single Kex expression and returns its value.
   #
-  # Use it when the input is a formula: there is no +main+ to write. Source
-  # that does not parse currently returns +Ok(None)+.
+  # Use it when the input is a formula: there is no +main+ to write. It fails
+  # as +run+ does.
   #
   # @param source [String] the Kex expression to evaluate
   # @param opts [EvaluatorOptions] what the sandbox allows; omitted for the defaults
-  # @return [Result<Any, String>] the value, or why it failed
+  # @return [Result<Any, EvaluationError>] the value, or why it failed
   #
   # @example
   #   Evaluator.runExpression("1 + 2")          # => Ok(3)
   #   Evaluator.runExpression("[3,1,2].sort")   # => Ok([1, 2, 3])
   #   Evaluator.runExpression("nope()")
-  #   # => Error("Runtime error: <eval>:2:1: runtime error: undefined function: nope")
+  #   # => Error(CheckFailed(["1:1: undefined function: `nope`"]))
   #
   # @example Evaluating a formula from a config file
   #   Evaluator.runExpression(formula).or(0)
-  runExpression : String -> Result<Any, String>
-  runExpression : String -> EvaluatorOptions -> Result<Any, String>
-  let runExpression(source) = Kex.Intrinsic.Evaluator.runExpression(source)
-  let runExpression(source, opts) = Kex.Intrinsic.Evaluator.runExpression(source, opts)
+  runExpression : String -> Result<Any, EvaluationError>
+  runExpression : String -> EvaluatorOptions -> Result<Any, EvaluationError>
+  let runExpression(source) = answer(Kex.Intrinsic.Evaluator.runExpression(source))
+  let runExpression(source, opts) = answer(Kex.Intrinsic.Evaluator.runExpression(source, opts))
 
   # What evaluated code may call, and how long it may run.
   #
@@ -77,10 +117,31 @@ module Evaluator do
     modules : {String: {String: (Any -> Any)}} = {}
 
     # How many evaluation steps the code may take. Past it, the call returns
-    # an +Error+.
+    # +Error(StepLimitReached(maxSteps))+.
     maxSteps : Int = 1_000_000
 
-    # How deep calls may nest. Past it, the call returns an +Error+.
+    # How deep calls may nest. Past it, the call returns
+    # +Error(DepthLimitReached(maxDepth))+.
     maxDepth : Int = 256
+  end
+
+  private do
+    # Both backends answer a failure as one tuple, the kind and what each kind
+    # needs (eval.cxx's evaluationError, kex_intrinsic_evaluator.erl), made
+    # an EvaluationError here, once for both.
+    let answer(raw: Result<Any, (Atom, String, Integer, Integer, [String])>) -> Result<Any, EvaluationError> do
+      match raw do
+        Ok(value) => Ok(value)
+        Error((kind, text, line, column, errors)) => Error(evaluationError(kind, text, line, column, errors))
+      end
+    end
+
+    evaluationError : Atom -> String -> Integer -> Integer -> [String] -> EvaluationError
+    let evaluationError(:parse, text, line, column, _) = ParseFailed(text, line, column)
+    let evaluationError(:check, _, _, _, errors) = CheckFailed(errors)
+    let evaluationError(:steps, _, limit, _, _) = StepLimitReached(limit)
+    let evaluationError(:depth, _, limit, _, _) = DepthLimitReached(limit)
+    let evaluationError(:notAllowed, text, _, _, _) = NotAllowed(text)
+    let evaluationError(_, text, _, _, _) = Failed(text)
   end
 end
