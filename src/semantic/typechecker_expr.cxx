@@ -14413,28 +14413,41 @@ auto TypeChecker::checkNeverEqual(const TypePtr& lhs, const TypePtr& rhs, Source
                !std::holds_alternative<UnionType>(t->kind);
     };
     const auto left = wrapper(lhs), right = wrapper(rhs);
-    if (left.empty() != right.empty() && settled(left.empty() ? lhs : rhs)) {
-        // One side wraps a value the other is not: a hint to wrap or unwrap,
-        // unless what it wraps could not equal the other side either.
-        const auto& wrappedType = left.empty() ? rhs : lhs;
-        const auto& plain = left.empty() ? lhs : rhs;
-        const auto* optional = std::get_if<OptionalType>(&wrappedType->kind);
-        const auto* named = std::get_if<NamedType>(&wrappedType->kind);
-        const TypePtr inner = optional                            ? optional->inner
-                              : named && !named->typeArgs.empty() ? named->typeArgs.front()
-                                                                  : nullptr;
-        if (!inner || mayEqual(resolve(inner), plain)) {
-            const auto& wrapped = left.empty() ? right : left;
-            error(
-                diag::Code::WrappedNeverEqual, loc,
-                {{"left", typeToString(lhs)},
-                 {"right", typeToString(rhs)},
-                 {"constructor", wrapped == kex::names::kOptionalType ? "Just" : "Ok"}});
-            return;
+    // What `t` holds when it is the Optional or the Result, null when that
+    // is not known.
+    const auto held = [](const TypePtr& t) -> TypePtr {
+        if (const auto* optional = std::get_if<OptionalType>(&t->kind)) {
+            return optional->inner;
+        }
+        const auto* named = std::get_if<NamedType>(&t->kind);
+        return named && !named->typeArgs.empty() ? named->typeArgs.front() : nullptr;
+    };
+    // One side wraps a value the other is not: a hint to wrap or unwrap,
+    // unless what it wraps could not equal the other side either. Of an
+    // Optional and a Result, either may be the one inside the other:
+    // `[Ok(1)].first == Ok(1)`.
+    const auto wraps = [&](const std::string& kind, const TypePtr& wrapped, const TypePtr& other) {
+        if (kind.empty()) {
+            return false;
+        }
+        const auto inner = held(wrapped);
+        if (inner && !mayEqual(resolve(inner), other)) {
+            return false;
         }
         error(
-            diag::Code::UnrelatedNeverEqual, loc,
-            {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+            diag::Code::WrappedNeverEqual, loc,
+            {{"left", typeToString(lhs)},
+             {"right", typeToString(rhs)},
+             {"constructor", kind == kex::names::kOptionalType ? "Just" : "Ok"}});
+        return true;
+    };
+    const bool bothWrap = !left.empty() && !right.empty();
+    if (left != right && (bothWrap || settled(left.empty() ? lhs : rhs))) {
+        if (!wraps(left, lhs, rhs) && !wraps(right, rhs, lhs)) {
+            error(
+                diag::Code::UnrelatedNeverEqual, loc,
+                {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+        }
         return;
     }
     if (!mayEqual(lhs, rhs)) {
@@ -14470,7 +14483,7 @@ auto TypeChecker::mayEqual(const TypePtr& lhs, const TypePtr& rhs) const -> bool
     if (open(lhs) || open(rhs)) {
         return true;
     }
-    // An Optional against any other shape is the wrapper rule's to judge.
+    // An Optional is never a value of another shape: `[Just(1)] == [1]`.
     const auto optionalInner = [](const TypePtr& t) -> TypePtr {
         if (const auto* optional = std::get_if<OptionalType>(&t->kind)) {
             return optional->inner;
@@ -14482,7 +14495,7 @@ auto TypeChecker::mayEqual(const TypePtr& lhs, const TypePtr& rhs) const -> bool
     };
     const auto leftInner = optionalInner(lhs), rightInner = optionalInner(rhs);
     if (leftInner || rightInner) {
-        return !leftInner || !rightInner || mayEqual(resolve(leftInner), resolve(rightInner));
+        return leftInner && rightInner && mayEqual(resolve(leftInner), resolve(rightInner));
     }
     const auto number = [](const TypePtr& t) {
         return isNumericType(t) || std::holds_alternative<ConstrainedType>(t->kind);

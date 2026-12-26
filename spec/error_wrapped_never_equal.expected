@@ -1,0 +1,36 @@
+spec/error_wrapped_never_equal.kex:12:32: [KEXET-0494]: Error, `Result<Integer, String>?` and `Result<Integer, A>` are never equal: compare with `Just(value)`, or unwrap first (`.or(default)`, a `match`)
+   |
+12 |   IO.printLine(halves.first == Ok(1))
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:13:25: [KEXET-0494]: Error, `Result<Integer, A>` and `Result<Integer, String>?` are never equal: compare with `Just(value)`, or unwrap first (`.or(default)`, a `match`)
+   |
+13 |   IO.printLine(Ok(1) != halves.first)
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:14:26: [KEXET-0494]: Error, `Result<Integer?, String>` and `Integer?` are never equal: compare with `Ok(value)`, or unwrap first (`.or(default)`, a `match`)
+   |
+14 |   IO.printLine(nested == Just(1))
+   |                ^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:15:29: [KEXET-0498]: Error, `String?` and `Result<Integer, String>` are never equal: values of unrelated types
+   |
+15 |   IO.printLine(Just("a") == half(2))
+   |                ^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:16:29: [KEXET-0498]: Error, `[Integer?]` and `[Integer]` are never equal: values of unrelated types
+   |
+16 |   IO.printLine([Just(1)] == [1])
+   |                ^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:17:26: [KEXET-0498]: Error, `[Integer]` and `[Integer?]` are never equal: values of unrelated types
+   |
+17 |   IO.printLine([1, 2] == [1, 2].map { |n| Just(n) })
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:18:34: [KEXET-0498]: Error, `(Integer, String?)` and `(Integer, String)` are never equal: values of unrelated types
+   |
+18 |   IO.printLine((1, Just("a")) == (1, "a"))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:19:34: [KEXET-0498]: Error, `{String: Integer?}` and `{String: Integer}` are never equal: values of unrelated types
+   |
+19 |   IO.printLine({"a": Just(1)} == {"a": 1})
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_wrapped_never_equal.kex:20:34: [KEXET-0498]: Error, `[Result<Integer, String>?]` and `[Result<Integer, String>]` are never equal: values of unrelated types
+   |
+20 |   IO.printLine([halves.first] == [half(2)])
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
