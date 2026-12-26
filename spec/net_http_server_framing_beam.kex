@@ -1,0 +1,34 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# The server frames a response itself: a handler's `Content-Length`,
+# `Connection` and `Transfer-Encoding` are not sent beside its own
+# (kexhq/kex#1401).
+
+using Net
+using Net.Socket
+using Net.HTTP
+
+foul framed(_request: Request<Binary>, _context: Context) -> Response<Binary> do
+  let headers = Headers.empty
+    .add("Transfer-Encoding", "chunked").try
+    .add("Content-Length", "50").try
+    .add("Connection", "upgrade").try
+    .add("X-Kept", "yes").try
+  Response.binary(200, Binary.fromBytes("0123456789".bytes), headers)
+rescue return Response.text(500, "bad header")
+end
+
+foul head(port: Integer) -> Result<String, NetError> do
+  let socket = TCP.connect(TCP.Endpoint.loopback(Net.Port.from(port).try)).try
+  let request = "GET /framed HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+  socket.sendAll(request.to(Binary).or(Binary.empty)).try
+  let answer = socket.receiveUntil("\r\n\r\n".to(Binary).or(Binary.empty), 8192).try
+  socket.close
+  return Ok(answer.to(String).or("?"))
+end
+
+main do
+  let server = HTTP.start("http://127.0.0.1:0", Router.build.get("/framed", ~framed)).try
+  IO.printLine(head(server.url.port.or(0)).try)
+  server.stop.try
+end

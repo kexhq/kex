@@ -3814,6 +3814,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (const auto* list = std::get_if<ListType>(&spread->kind)) {
                     return list->element;
                 }
+                // Any other value went in as one element, or failed on BEAM
+                // (kexhq/kex#1617).
+                if (!isUndetermined(spread) && !maySpread(spread)) {
+                    const auto* named = std::get_if<NamedType>(&spread->kind);
+                    errorOnce(
+                        named && named->name == kex::names::kRangeType
+                            ? diag::Code::ListSpreadOfRange
+                            : diag::Code::ListSpreadNotList,
+                        node.inner->location, {{"type", typeToString(spread)}});
+                }
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::ListExpr>) {
                 const auto expected = std::exchange(m_branchExpectation, nullptr);
@@ -6805,6 +6815,20 @@ auto isFloatTarget(const TypePtr& type) -> bool {
 }
 
 } // namespace
+
+auto TypeChecker::maySpread(const TypePtr& type) const -> bool {
+    const auto resolved = resolve(type);
+    if (const auto* either = std::get_if<UnionType>(&resolved->kind)) {
+        return std::all_of(
+            either->members.begin(), either->members.end(),
+            [&](const TypePtr& member) { return maySpread(member); });
+    }
+    if (const auto backing = distinctBacking(resolved); backing && backing != resolved) {
+        return std::holds_alternative<ListType>(resolve(backing)->kind);
+    }
+    return isUndetermined(resolved) || std::holds_alternative<NeverType>(resolved->kind) ||
+           std::holds_alternative<ListType>(resolved->kind);
+}
 
 auto TypeChecker::noteFloatLiteral(const ast::Expr& value, const TypePtr& target) -> void {
     if (!target) {

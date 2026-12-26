@@ -1,0 +1,18 @@
+# kex: check-only
+# `...` in a list takes a list. Anything else went in as one element, or failed
+# on BEAM with an internal error (kexhq/kex#1617).
+let joined(xs: [A], ys: [A]) = [...xs, ...ys]
+
+let anything(xs) = [0, ...xs]
+
+main do
+  let fine = [...joined([1], [2]), ...(1..3).items, ...anything([3])]
+  let either = fine.empty? then ["a"] else [1]
+  let both = [...either, 2]
+  let range = [...(1..3)]
+  let number = [0, ...5]
+  let text = [..."abc"]
+  let map = [...{ "a": 1 }]
+  let optional = [...Just([1])]
+  let pair = [...(1, 2)]
+end

@@ -1,6 +1,8 @@
 // Type diagnostics from checking expressions (typechecker_expr.cxx).
 // KEXET-0400 to KEXET-0799. See all.def.
 KEX_DIAGNOSTIC(CollectionSpreadNotList, "KEXET-0400", "collection-block spread expects a list, got {type}")
+KEX_DIAGNOSTIC(ListSpreadNotList, "KEXET-0614", "`...` in a list takes a list, got {type}")
+KEX_DIAGNOSTIC(ListSpreadOfRange, "KEXET-0615", "`...` in a list takes a list, got {type}. Write `.items` after the range for the list of its values, as in `[...(1..3).items]`")
 KEX_DIAGNOSTIC(CollectionGuardNotBool, "KEXET-0401", "collection-block guard requires Bool, got {type}")
 KEX_DIAGNOSTIC(SlotFrom, "KEXET-0402", "`from` is gone: a slot declared `-> Reply<T>` has `sender`, the sender waiting for its answer")
 KEX_DIAGNOSTIC(NewRequiresRecordReceiver, "KEXET-0403", "`new` requires a record receiver")
