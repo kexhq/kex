@@ -1,0 +1,29 @@
+# `()` is a value of its own, not an atom: BEAM holds it as one, and
+# `JSON.stringify` wrote that atom's name, `Type.of` named it "Unit" and an
+# `Atom` pattern matched it (kexhq/kex#1414). A Bool matched there too.
+using JSON
+
+let typeName(value: Any) = Type.of(value).name
+
+let sort(value: Any) = match value do
+  a: Atom => "atom"
+  b: Bool => "bool"
+  _ => "other"
+end
+
+let atomOnly(value: Any) = match value do
+  a: Atom => "atom"
+  _ => "other"
+end
+
+main do
+  IO.printLine(JSON.stringify(()))
+  IO.printLine(JSON.stringify([(), ()]))
+  IO.printLine(JSON.stringify({ a: (), b: Just(()), c: :unit }))
+  IO.printLine(JSON.stringify(Map.from([((), 1)])))
+  IO.printLine(typeName(()))
+  IO.printLine("${Type.of(())} ${Type.of([()])} ${Type.of(Just(()))}")
+  IO.printLine(Map.from([((), 1)]))
+  IO.printLine([sort(()), sort(:a), sort(true), sort(None)])
+  IO.printLine([atomOnly(()), atomOnly(:a), atomOnly(false), atomOnly(None)])
+end

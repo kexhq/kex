@@ -532,6 +532,10 @@ auto structuredTypeOf(const TypePtr& type) -> std::optional<StructuredType> {
             } else if constexpr (std::is_same_v<T, MapType>) {
                 return compound("Map", {t.key, t.value});
             } else if constexpr (std::is_same_v<T, TupleType>) {
+                // `()` is written as the empty tuple, and its value is Void's.
+                if (t.elements.empty()) {
+                    return StructuredType{typeToString(Type::voidType()), {}};
+                }
                 return compound("Tuple", t.elements);
             } else if constexpr (std::is_same_v<T, SizedIntType>) {
                 // Width is not observable at runtime (IntValue is one int64_t,

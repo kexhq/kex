@@ -347,9 +347,10 @@ auto Lowering::primGuardBifs() -> const std::unordered_map<std::string, const ch
         {"Process", "is_pid"},
         {"Task", "is_pid"},
         {"Reference", "is_reference"},
-        // Wider than the Kex type as well: a Bool, `None` and every
-        // nullary variant are atoms too. The dispatcher emits it after
-        // all of those (see `deferBroader`'s neighbour below).
+        // Wider than the Kex type as well: a Bool, `None`, `()` and every
+        // nullary variant are atoms too. typeGuard leaves out all but the
+        // variants, and the dispatcher emits it after those (see
+        // `deferBroader`'s neighbour below).
         {"Atom", "is_atom"},
     };
     return m;
@@ -359,11 +360,11 @@ auto Lowering::runtimeShapes(const std::string& owner) -> std::optional<std::set
     // As primGuardBifs tells them apart, wider guards spelled as the shapes
     // they admit.
     static const std::unordered_map<std::string, std::set<std::string>> primitive = {
-        {"Integer", {"integer"}},   {"Float", {"float"}},         {"Number", {"integer", "float"}},
-        {"String", {"binary"}},     {"Bool", {"bool"}},           {"Map", {"map"}},
-        {"List", {"list"}},         {"Tuple", {"tuple"}},         {"Process", {"pid"}},
-        {"Task", {"pid"}},          {"Reference", {"reference"}}, {"Char", {"tuple:Char"}},
-        {"Atom", {"bool", "atom"}},
+        {"Integer", {"integer"}}, {"Float", {"float"}},         {"Number", {"integer", "float"}},
+        {"String", {"binary"}},   {"Bool", {"bool"}},           {"Map", {"map"}},
+        {"List", {"list"}},       {"Tuple", {"tuple"}},         {"Process", {"pid"}},
+        {"Task", {"pid"}},        {"Reference", {"reference"}}, {"Char", {"tuple:Char"}},
+        {"Atom", {"atom"}},
     };
     if (auto found = primitive.find(owner); found != primitive.end()) {
         return found->second;
@@ -478,14 +479,19 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
     // `None` is an atom on BEAM, but it is the Optional value, not an
     // Atom: `Atom`'s clause in a dispatcher caught it, so `None.to(String)`
     // reached Atom's conversion and answered "None" where the walker, and
-    // Optional's own `showValue`, answer "".
+    // Optional's own `showValue`, answer "". A Bool and `()` are atoms there
+    // too, and `a: Atom` matched both.
     if (name == "Atom") {
         if (const auto* atom = std::get_if<Var>(&v->node)) {
             const auto copy = atom->name;
-            return callE(
-                "erlang", "and", 2,
-                two(callE("erlang", "is_atom", 1, one(std::move(v))),
-                    callE("erlang", "=/=", 2, two(var(copy), lit(LitKind::Atom, "None")))));
+            auto guard = callE("erlang", "is_atom", 1, one(std::move(v)));
+            for (const auto* other : {"None", "true", "false", litUnitName}) {
+                guard = callE(
+                    "erlang", "and", 2,
+                    two(std::move(guard),
+                        callE("erlang", "=/=", 2, two(var(copy), lit(LitKind::Atom, other)))));
+            }
+            return guard;
         }
     }
     if (auto it = primGuardBifs().find(name); it != primGuardBifs().end()) {

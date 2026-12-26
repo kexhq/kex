@@ -919,7 +919,8 @@ inspect_string(X) -> unicode:characters_to_list(to_string(X)).
 %% must not be doubled onto the `key: value` separator. `{ :a: 1 }` is not
 %% syntax the parser accepts, which defeats the point of inspect ("the type as
 %% it is written in source"). Non-atom keys render as themselves.
-map_key_string(K) when is_atom(K), K =/= true, K =/= false, K =/= 'None' ->
+map_key_string(K) when is_atom(K), K =/= true, K =/= false, K =/= 'None',
+                       K =/= 'Kex.Unit' ->
     ?GREEN ++ atom_to_list(K) ++ ?RESET;
 map_key_string(K) -> inspect_string(K).
 
