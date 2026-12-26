@@ -397,6 +397,9 @@ auto Value::sharedList(ListElements elems) -> ValuePtr {
 }
 
 auto Value::tuple(std::vector<ValuePtr> elems) -> ValuePtr {
+    if (elems.empty()) {
+        return unit();
+    }
     return std::make_shared<Value>(Value{TupleValue{std::move(elems)}});
 }
 
@@ -1086,6 +1089,10 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
         if (const auto* ph = std::get_if<PlaceholderValue>(&(*side)->data)) {
             throw PlaceholderMisuse(ph->name, "comparing it");
         }
+    }
+
+    if (std::holds_alternative<UnitValue>(a->data) || std::holds_alternative<UnitValue>(b->data)) {
+        return a->data.index() == b->data.index();
     }
 
     // Two values of one type with its own `compare`: equal when it answers

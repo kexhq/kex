@@ -13,7 +13,7 @@ namespace kex::ir {
 auto Lowering::lowerBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr {
     if (body.empty()) {
         // Nothing to answer: the unit value, as the walker gives it.
-        return lit(LitKind::Atom, "Kex.Unit");
+        return litUnit();
     }
     return lowerBodyFrom(body, 0);
 }
@@ -109,49 +109,243 @@ auto Lowering::lowerStatefulBlock(const ast::Lambda& block, const std::vector<st
         }
     }
     const auto& body = block.body;
-    // The block's value is its last statement's: lowered as a value when it
-    // reassigns nothing, else after it runs (an assignment's value is the
-    // one assigned).
-    const ast::Expr* last = body.empty() ? nullptr : body.back().get();
-    bool lastIsValue = false;
-    if (last) {
-        std::unordered_set<std::string> mutated;
-        collectMutated(body.back(), mutated);
-        lastIsValue = mutated.empty() && !std::holds_alternative<ast::LetExpr>(last->kind) &&
-                      !std::holds_alternative<ast::VarExpr>(last->kind) &&
-                      !std::holds_alternative<ast::ReturnExpr>(last->kind) &&
-                      !std::holds_alternative<ast::BreakExpr>(last->kind) &&
-                      !std::holds_alternative<ast::NextExpr>(last->kind);
-    }
-    const auto answer = [&](ExprPtr value) {
-        const auto t = fresh("BlockValue");
-        std::vector<ExprPtr> pair;
-        pair.push_back(var(t));
-        pair.push_back(stateExpr(vars));
-        auto tuple = std::make_unique<Expr>();
-        tuple->node = MakeTuple{std::move(pair)};
-        return makeLet(t, std::move(value), std::move(tuple));
-    };
-    auto lowered = lowerLoopBodyFrom(
-        body, 0, "", vars,
-        [&]() -> ExprPtr {
-            if (lastIsValue) {
-                return answer(lower(body.back()));
-            }
-            if (const auto* assign = last ? std::get_if<ast::AssignExpr>(&last->kind) : nullptr) {
-                return answer(var(currentName(assign->name)));
-            }
-            auto unit = std::make_unique<Expr>();
-            unit->node = MakeTuple{};
-            return answer(std::move(unit));
-        },
-        lastIsValue ? body.size() - 1 : body.size());
+    auto lowered = lowerValueBody(body, vars, pairedWithState(vars));
     lam.body = statePattern ? makeMatch1(var(state), std::move(statePattern), std::move(lowered))
                             : std::move(lowered);
     subst = snap;
     auto e = std::make_unique<Expr>();
     e->node = std::move(lam);
     return e;
+}
+
+auto Lowering::isConditional(const ast::Expr& e) -> bool {
+    return std::holds_alternative<ast::IfExpr>(e.kind) ||
+           std::holds_alternative<ast::MatchExpr>(e.kind) ||
+           std::holds_alternative<ast::TryingExpr>(e.kind) ||
+           std::holds_alternative<ast::WithExpr>(e.kind) ||
+           std::holds_alternative<ast::BlockExpr>(e.kind);
+}
+
+// The variables in scope that `e` reassigns, sorted.
+auto Lowering::reassignedAround(const ast::ExprPtr& e) -> std::vector<std::string> {
+    std::unordered_set<std::string> mutated;
+    collectMutated(e, mutated);
+    std::vector<std::string> vars;
+    for (const auto& name : mutated) {
+        if (subst.count(name)) {
+            vars.push_back(name);
+        }
+    }
+    std::sort(vars.begin(), vars.end());
+    return vars;
+}
+
+// Answers a value as {Value, State}, the state being `vars` as they are where
+// the value is reached. bindPaired takes it apart.
+auto Lowering::pairedWithState(const std::vector<std::string>& vars) -> ValueAnswer {
+    return [this, vars](ExprPtr value) -> ExprPtr {
+        const auto name = fresh("BlockValue");
+        std::vector<ExprPtr> pair;
+        pair.push_back(var(name));
+        pair.push_back(stateExpr(vars));
+        auto tuple = std::make_unique<Expr>();
+        tuple->node = MakeTuple{std::move(pair)};
+        return makeLet(name, std::move(value), std::move(tuple));
+    };
+}
+
+// `rest` with the value of a {Value, State} `paired`, `vars` rebound to the
+// state.
+auto Lowering::bindPaired(
+    ExprPtr paired, const std::vector<std::string>& vars, const ValueAnswer& rest) -> ExprPtr {
+    const auto result = fresh("Threaded");
+    auto pattern = std::make_unique<Pattern>();
+    pattern->kind = PatKind::Tuple;
+    auto resultPattern = std::make_unique<Pattern>();
+    resultPattern->kind = PatKind::Var;
+    resultPattern->name = result;
+    pattern->args.push_back(std::move(resultPattern));
+    auto statePattern = std::make_unique<Pattern>();
+    if (vars.size() == 1) {
+        statePattern->kind = PatKind::Var;
+        statePattern->name = fresh(vars[0]);
+        subst[vars[0]] = statePattern->name;
+    } else {
+        statePattern->kind = PatKind::Tuple;
+        for (const auto& v : vars) {
+            auto p = std::make_unique<Pattern>();
+            p->kind = PatKind::Var;
+            p->name = fresh(v);
+            subst[v] = p->name;
+            statePattern->args.push_back(std::move(p));
+        }
+    }
+    pattern->args.push_back(std::move(statePattern));
+    auto following = rest(var(result));
+    return makeMatch1(std::move(paired), std::move(pattern), std::move(following));
+}
+
+// A body lowered for its value, which `answer` is given: the last
+// statement's, with the assignments before it made. `vars` are the variables
+// of the code around it that it reassigns.
+auto Lowering::lowerValueBody(
+    const std::vector<ast::ExprPtr>& body,
+    const std::vector<std::string>& vars,
+    const ValueAnswer& answer) -> ExprPtr {
+    if (body.empty()) {
+        return answer(litUnit());
+    }
+    return lowerLoopBodyFrom(
+        body, 0, "", vars, [&] { return lowerValue(body.back(), vars, answer); }, body.size() - 1);
+}
+
+// One statement lowered for its value. A conditional gives `answer` the value
+// of the branch taken, in that branch, where the variables have what the
+// branch assigned.
+auto Lowering::lowerValue(
+    const ast::ExprPtr& e, const std::vector<std::string>& vars, const ValueAnswer& answer)
+    -> ExprPtr {
+    const auto scoped = [&](const auto& lowerIt) {
+        const auto before = subst;
+        auto lowered = lowerIt();
+        subst = before;
+        return lowered;
+    };
+    const auto lowerArm = [&](const ast::ExprPtr& arm) {
+        return scoped([&] { return arm ? lowerValue(arm, vars, answer) : answer(litUnit()); });
+    };
+    std::unordered_set<std::string> mutated;
+    collectMutated(e, mutated);
+    if (!mutated.empty()) {
+        if (const auto* ie = std::get_if<ast::IfExpr>(&e->kind)) {
+            const auto branch = [&](const std::vector<ast::ExprPtr>& body) {
+                return scoped([&] {
+                    if (ie->elseBody || body.empty()) {
+                        return lowerValueBody(body, vars, answer);
+                    }
+                    // Taken now: lowering the statement may move it aside.
+                    const ast::Expr& ending = *body.back();
+                    return lowerValueBody(body, vars, [&](ExprPtr value) {
+                        return answer(withoutValue(ending, std::move(value)));
+                    });
+                });
+            };
+            return lowerIf(*ie, branch, [&] { return answer(litUnit()); });
+        }
+        if (const auto* me = std::get_if<ast::MatchExpr>(&e->kind)) {
+            return lowerMatch(*me, lowerArm);
+        }
+        if (const auto* be = std::get_if<ast::BlockExpr>(&e->kind)) {
+            return scoped([&] { return lowerValueBody(be->body, vars, answer); });
+        }
+        if (const auto* te = std::get_if<ast::TryingExpr>(&e->kind)) {
+            return lowerTryingAround(
+                *te,
+                [&](const std::vector<ast::ExprPtr>& body) {
+                    return lowerValueBody(body, vars, answer);
+                },
+                lowerArm);
+        }
+        if (const auto* we = std::get_if<ast::WithExpr>(&e->kind)) {
+            return lowerWithAround(*we, [&] { return lowerValueBody(we->body, vars, answer); });
+        }
+        if (const auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {
+            return bindAssignment(e, *ae, [&] { return answer(var(currentName(ae->name))); });
+        }
+        if (auto threaded = lowerThreadedStatement(e, answer)) {
+            return threaded;
+        }
+    } else if (
+        !std::holds_alternative<ast::LetExpr>(e->kind) &&
+        !std::holds_alternative<ast::VarExpr>(e->kind) &&
+        !std::holds_alternative<ast::ReturnExpr>(e->kind) &&
+        !std::holds_alternative<ast::BreakExpr>(e->kind) &&
+        !std::holds_alternative<ast::NextExpr>(e->kind)) {
+        return answer(lower(e));
+    }
+    // A statement without a value, lowered as one of a list of its own. The
+    // statement is the AST's: it is moved into the list and back, so it keeps
+    // the identity the checker's answers are keyed by.
+    auto& owned = const_cast<ast::ExprPtr&>(e);
+    std::vector<ast::ExprPtr> one;
+    one.push_back(std::move(owned));
+    struct Restore {
+        ast::ExprPtr& into;
+        std::vector<ast::ExprPtr>& from;
+        ~Restore() {
+            into = std::move(from.front());
+        }
+    } restore{owned, one};
+    return lowerLoopBodyFrom(one, 0, "", vars, [&] { return answer(litUnit()); });
+}
+
+// `with Capability = value do ... end` around what `lowerInner` lowers.
+auto Lowering::lowerWithAround(const ast::WithExpr& e, const std::function<ExprPtr()>& lowerInner)
+    -> ExprPtr {
+    std::vector<Binding> binds;
+    auto replacement = atomize(e.value, binds);
+    std::vector<ExprPtr> putArgs;
+    putArgs.push_back(lit(LitKind::String, e.capability.dotted()));
+    putArgs.push_back(std::move(replacement));
+    putArgs.push_back(currentContext());
+    auto extended = fresh("Ctx");
+    const auto savedContext = currentContextVar;
+    currentContextVar = extended;
+    const auto before = subst;
+    auto inner = lowerInner();
+    subst = before;
+    currentContextVar = savedContext;
+    return wrapLets(
+        binds, makeLet(extended, callE("maps", "put", 3, std::move(putArgs)), std::move(inner)));
+}
+
+// A `trying`, its body and its rescue arms lowered as given. The arms see the
+// names from before it: the body may have thrown before any of its rebinds.
+auto Lowering::lowerTryingAround(
+    const ast::TryingExpr& e, const BranchLowering& lowerBranch, const ArmLowering& lowerArm)
+    -> ExprPtr {
+    const auto before = subst;
+    TryCatch tc;
+    tc.body = lowerBranch(e.body);
+    subst = before;
+    const auto& rescue = e.rescue;
+    if (rescue.isInlineReturn) {
+        MatchClause c;
+        c.patterns.push_back(wildPat());
+        auto returned = std::make_unique<Expr>();
+        returned->node = Return{slotReturn(lower(rescue.inlineReturnExpr))};
+        c.body = std::move(returned);
+        tc.clauses.push_back(std::move(c));
+    } else if (rescue.isCatchAll) {
+        MatchClause c;
+        if (rescue.catchAllParam.empty()) {
+            c.patterns.push_back(wildPat());
+        } else {
+            auto p = std::make_unique<Pattern>();
+            p->kind = PatKind::Var;
+            p->name = rescue.catchAllParam;
+            subst[rescue.catchAllParam] = rescue.catchAllParam;
+            c.patterns.push_back(std::move(p));
+        }
+        c.body = lowerBranch(rescue.catchAllBody);
+        tc.clauses.push_back(std::move(c));
+    } else {
+        std::vector<MatchClause> clauses;
+        for (const auto& clause : rescue.clauses) {
+            MatchClause mc;
+            mc.patterns.push_back(
+                clause.patterns.empty() ? wildPat() : lowerPattern(clause.patterns[0]));
+            mc.guard = withTypeGuards(clause.guard ? lower(*clause.guard) : nullptr);
+            mc.body = lowerArm(clause.body);
+            subst = before;
+            clauses.push_back(std::move(mc));
+        }
+        tc.clauses = expandRescueGuards(std::move(clauses));
+    }
+    subst = before;
+    auto lowered = std::make_unique<Expr>();
+    lowered->node = std::move(tc);
+    return lowered;
 }
 
 // A statement passing a block that reassigns variables of the code around
@@ -190,6 +384,16 @@ auto Lowering::lowerThreadedStatement(
     if (!*source) {
         return nullptr;
     }
+    // A conditional giving a value and reassigning variables around it: `let v
+    // = if c z = 1 "yes" else "no" end`. What it assigned was lost.
+    if (source != &e && isConditional(**source)) {
+        const auto vars = reassignedAround(*source);
+        if (vars.empty()) {
+            return nullptr;
+        }
+        auto paired = lowerValue(*source, vars, pairedWithState(vars));
+        return bindPaired(std::move(paired), vars, rest);
+    }
     std::vector<std::string> vars;
     const auto blocks = reassigningBlocks(**source, vars);
     if (blocks.empty()) {
@@ -226,31 +430,7 @@ auto Lowering::lowerThreadedStatement(
         "kex_intrinsic_fun", blocks.size() == 1 ? "threadState" : "threadStates", 3,
         three(std::move(blocksArg), std::move(initial), std::move(statementFn)));
 
-    const auto result = fresh("Threaded");
-    auto pattern = std::make_unique<Pattern>();
-    pattern->kind = PatKind::Tuple;
-    auto resultPattern = std::make_unique<Pattern>();
-    resultPattern->kind = PatKind::Var;
-    resultPattern->name = result;
-    pattern->args.push_back(std::move(resultPattern));
-    auto statePattern = std::make_unique<Pattern>();
-    if (vars.size() == 1) {
-        statePattern->kind = PatKind::Var;
-        statePattern->name = fresh(vars[0]);
-        subst[vars[0]] = statePattern->name;
-    } else {
-        statePattern->kind = PatKind::Tuple;
-        for (const auto& v : vars) {
-            auto p = std::make_unique<Pattern>();
-            p->kind = PatKind::Var;
-            p->name = fresh(v);
-            subst[v] = p->name;
-            statePattern->args.push_back(std::move(p));
-        }
-    }
-    pattern->args.push_back(std::move(statePattern));
-    auto following = rest(var(result));
-    return wrapLets(binds, makeMatch1(std::move(call), std::move(pattern), std::move(following)));
+    return wrapLets(binds, bindPaired(std::move(call), vars, rest));
 }
 
 auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) -> ExprPtr {
@@ -345,7 +525,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 for (const auto& name : names) {
                     subst[name] = name;
                 }
-                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
                 // Lowering the rest moved the location on; a missing key
                 // is reported at this `let`, as the walker does.
                 currentLoc = &e->location;
@@ -358,7 +538,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
             for (auto& [nm, _] : prefix) {
                 subst[nm] = nm;
             }
-            auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 rest = makeLet(it->first, std::move(it->second), std::move(rest));
             }
@@ -367,7 +547,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         auto val = lower(le->value);
         auto pat = lowerPattern(le->pattern);
         auto test = withTypeGuards(nullptr);
-        auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+        auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
         // A mismatch is reported at this `let`, as the walker does, not where
         // lowering the rest left the location.
         currentLoc = &e->location;
@@ -400,7 +580,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                     subst[name] = name;
                     immutableBindings.erase(name);
                 }
-                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
                 currentLoc = &e->location;
                 return makeLet(
                     rv, lower(ve->value), wrapAnonymousRecordPattern(rv, *rp, std::move(rest)));
@@ -412,7 +592,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 subst[nm] = nm;
                 immutableBindings.erase(nm);
             }
-            auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+            auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
             for (auto it = prefix.rbegin(); it != prefix.rend(); ++it) {
                 rest = makeLet(it->first, std::move(it->second), std::move(rest));
             }
@@ -434,7 +614,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 immutableBindings.erase(name);
             }
         }
-        auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+        auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
         currentLoc = &e->location;
         return wrapLets(
             hoisted, makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test)));
@@ -500,36 +680,22 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 }
             }
             std::sort(mutVars.begin(), mutVars.end());
+            // The last statement's value is the body's. Nothing after it reads
+            // what it reassigns, so its branches answer their values alone, and
+            // a call that ends one stays a tail call. It answered the state:
+            // `if c x = 1 "yes" else "no" end` gave 1 from a `-> String`.
+            if (!mutVars.empty() && isLast) {
+                return lowerValue(e, mutVars, last);
+            }
             if (!mutVars.empty()) {
                 std::function<ExprPtr()> yieldState = [&]() -> ExprPtr {
                     return stateExpr(mutVars);
                 };
                 ExprPtr caseE;
                 if (we) {
-                    std::string capability;
-                    for (size_t k = 0; k < we->capability.parts.size(); ++k) {
-                        if (k) {
-                            capability += ".";
-                        }
-                        capability += we->capability.parts[k];
-                    }
-                    std::vector<Binding> withBinds;
-                    auto replacement = atomize(we->value, withBinds);
-                    std::vector<ExprPtr> putArgs;
-                    putArgs.push_back(lit(LitKind::String, capability));
-                    putArgs.push_back(std::move(replacement));
-                    putArgs.push_back(currentContext());
-                    auto extended = fresh("Ctx");
-                    const auto savedContext = currentContextVar;
-                    currentContextVar = extended;
-                    auto snap = subst;
-                    auto inner = lowerLoopBodyFrom(we->body, 0, "", mutVars, yieldState);
-                    subst = snap;
-                    currentContextVar = savedContext;
-                    caseE = wrapLets(
-                        withBinds, makeLet(
-                                       extended, callE("maps", "put", 3, std::move(putArgs)),
-                                       std::move(inner)));
+                    caseE = lowerWithAround(*we, [&] {
+                        return lowerLoopBodyFrom(we->body, 0, "", mutVars, yieldState);
+                    });
                 } else if (ie) {
                     auto branch = [&](const std::vector<ast::ExprPtr>& bb) {
                         auto snap = subst;
@@ -547,53 +713,14 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                     auto cb = branch(ie->thenBody);
                     caseE = matchBool(std::move(cc), std::move(cb), std::move(elseP));
                 } else if (te) {
-                    // The rescue arms see the pre-`trying` names: the
-                    // body may have thrown before any of its rebinds.
-                    const auto beforeTry = subst;
-                    TryCatch tc;
-                    tc.body = lowerLoopBodyFrom(te->body, 0, "", mutVars, yieldState);
-                    subst = beforeTry;
-                    const auto& rescue = te->rescue;
-                    if (rescue.isInlineReturn) {
-                        MatchClause c;
-                        c.patterns.push_back(wildPat());
-                        auto retExpr = std::make_unique<Expr>();
-                        retExpr->node = Return{slotReturn(lower(rescue.inlineReturnExpr))};
-                        c.body = std::move(retExpr);
-                        tc.clauses.push_back(std::move(c));
-                    } else if (rescue.isCatchAll) {
-                        MatchClause c;
-                        if (rescue.catchAllParam.empty()) {
-                            c.patterns.push_back(wildPat());
-                        } else {
-                            auto p = std::make_unique<Pattern>();
-                            p->kind = PatKind::Var;
-                            p->name = rescue.catchAllParam;
-                            subst[rescue.catchAllParam] = rescue.catchAllParam;
-                            c.patterns.push_back(std::move(p));
-                        }
-                        c.body = lowerLoopBodyFrom(rescue.catchAllBody, 0, "", mutVars, yieldState);
-                        subst = beforeTry;
-                        tc.clauses.push_back(std::move(c));
-                    } else {
-                        std::vector<MatchClause> rclauses;
-                        for (const auto& clause : rescue.clauses) {
-                            MatchClause mc;
-                            mc.patterns.push_back(
-                                clause.patterns.empty() ? wildPat()
-                                                        : lowerPattern(clause.patterns[0]));
-                            mc.guard =
-                                withTypeGuards(clause.guard ? lower(*clause.guard) : nullptr);
-                            mc.body = clause.body
-                                          ? lowerLoopArmU(clause.body, "", mutVars, yieldState)
-                                          : yieldState();
-                            subst = beforeTry;
-                            rclauses.push_back(std::move(mc));
-                        }
-                        tc.clauses = expandRescueGuards(std::move(rclauses));
-                    }
-                    caseE = std::make_unique<Expr>();
-                    caseE->node = std::move(tc);
+                    caseE = lowerTryingAround(
+                        *te,
+                        [&](const std::vector<ast::ExprPtr>& statements) {
+                            return lowerLoopBodyFrom(statements, 0, "", mutVars, yieldState);
+                        },
+                        [&](const ast::ExprPtr& arm) {
+                            return arm ? lowerLoopArmU(arm, "", mutVars, yieldState) : yieldState();
+                        });
                 } else {
                     std::vector<ExprPtr> subjects;
                     subjects.push_back(lower(me->subject));
@@ -628,7 +755,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                     vp->name = nv;
                     pat->args.push_back(std::move(vp));
                 }
-                auto rest = isLast ? last(lit(LitKind::Atom, "ok")) : lowerBodyFrom(body, i + 1);
+                auto rest = isLast ? last(litUnit()) : lowerBodyFrom(body, i + 1);
                 return makeMatch1(std::move(caseE), std::move(pat), std::move(rest));
             }
         }
@@ -716,7 +843,7 @@ auto Lowering::lowerRescueClauses(const ast::RescueBlock& rescue, bool blockValu
                 mc.patterns.push_back(wildPat());
             }
             mc.guard = withTypeGuards(clause.guard ? lower(*clause.guard) : nullptr);
-            mc.body = clause.body ? lower(clause.body) : lit(LitKind::Atom, "ok");
+            mc.body = clause.body ? lower(clause.body) : litUnit();
             out.push_back(std::move(mc));
         }
     }
@@ -813,7 +940,7 @@ auto Lowering::slotReturn(ExprPtr value) -> ExprPtr {
 
 auto Lowering::lowerSlotTailBody(const std::vector<ast::ExprPtr>& body) -> ExprPtr {
     if (body.empty()) {
-        return slotTail(lit(LitKind::Atom, "ok"));
+        return slotTail(litUnit());
     }
     const auto* saved = slotTailBody;
     slotTailBody = &body;
@@ -851,7 +978,7 @@ auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr 
             subst = snap;
             return lowered;
         };
-        return lowerIf(*ie, branch, [&] { return slotTail(lit(LitKind::Atom, "ok")); });
+        return lowerIf(*ie, branch, [&] { return slotTail(litUnit()); });
     }
     if (const auto* me = std::get_if<ast::MatchExpr>(&statement->kind)) {
         return lowerMatch(*me, [&](const ast::ExprPtr& arm) { return lowerSlotTailArm(arm); });
@@ -859,12 +986,10 @@ auto Lowering::lowerSlotTailBranching(const ast::ExprPtr& statement) -> ExprPtr 
     // A loop leaves the slot when it ends.
     if (const auto* le = std::get_if<ast::LoopExpr>(&statement->kind)) {
         return lowerLoopCore(
-            le->body, nullptr, false, [&] { return slotTail(lit(LitKind::Atom, "ok")); },
-            &le->counter);
+            le->body, nullptr, false, [&] { return slotTail(litUnit()); }, &le->counter);
     }
     if (const auto* we = std::get_if<ast::WhileExpr>(&statement->kind)) {
-        return lowerLoopCore(
-            we->body, &we->condition, false, [&] { return slotTail(lit(LitKind::Atom, "ok")); });
+        return lowerLoopCore(we->body, &we->condition, false, [&] { return slotTail(litUnit()); });
     }
     return nullptr;
 }

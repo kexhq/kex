@@ -1,0 +1,67 @@
+# Whatever a Void function's body ends in, the call answers `()`, on both
+# backends. A loop over a range and an `if` without `else` answered `:ok` on
+# BEAM, `times` its receiver in the interpreter (kexhq/kex#1411).
+
+foul shout(n: Integer) -> Void do
+  if n > 1
+    IO.printLine("big")
+  end
+end
+
+foul mutter(n: Integer) -> Void do
+  IO.printLine("small") if n < 2
+end
+
+# The branch has a value, the function has none.
+let counted(n: Integer) -> Void do
+  if n > 1
+    n * 2
+  elif n > 0
+    n
+  end
+end
+
+let guarded(n: Integer) -> Void do
+  n * 2 if n > 1
+end
+
+let looped(n: Integer) -> Void do
+  var i = 0
+  while i < n do
+    i = i + 1
+  end
+end
+
+let assigned(n: Integer) -> Void do
+  var last = 0
+  if n > 1
+    last = n
+  end
+end
+
+# The call that ends the branch stays a tail call.
+let down(n: Integer) -> Void do
+  if n > 0
+    down(n - 1)
+  end
+end
+
+main do
+  let times = 3.times { |i| i }
+  let each = [1].each { |n| n }
+  IO.printLine(times == ())
+  IO.printLine(times == each)
+  IO.printLine([times, each])
+  IO.printLine("${2.times do 5 end}")
+  IO.printLine("${1.step(5, 2) { |i| i }} ${(1.0).step(2, 0.5) { |x| x }}")
+  IO.printLine("${(1..2).each { |i| i }} ${(1..9).by(3).each { |i| i }} ${('a'..'c').each { |c| c }}")
+  IO.printLine("${{ "a": 1 }.each { |k, v| v }} ${"ab".each { |c| c }}")
+
+  IO.printLine("${shout(2)} ${shout(0)}")
+  IO.printLine("${mutter(2)} ${mutter(0)}")
+  IO.printLine([counted(2), counted(1), counted(0)])
+  IO.printLine([guarded(2), guarded(0)])
+  IO.printLine([looped(3), looped(0)])
+  IO.printLine([assigned(3), assigned(0)])
+  IO.printLine(down(300))
+end
