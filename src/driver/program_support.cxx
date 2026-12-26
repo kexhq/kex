@@ -22,8 +22,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#ifndef __EMSCRIPTEN__
 #include <cerrno>
+#include <cstring>
+#include <sys/stat.h>
+#ifndef __EMSCRIPTEN__
 #include <csignal>
 #endif
 
@@ -61,10 +63,37 @@ std::vector<std::string> cliSourceRoots;
 // `--quiet` and `--progress`: whether a build shows its steps (BuildProgress).
 bool quietBuild = false;
 
-// `--sname` / `--name` / `--cookie`: start the BEAM VM as a distributed node,
-// so the program can connect to others (`Node.connect`) and they to it. They
-// become erl's own `-sname`/`-name`/`-setcookie` on every VM kex launches.
+// `--sname` / `--name`: start the BEAM VM as a distributed node, so the
+// program can connect to others (`Node.connect`) and they to it. They become
+// erl's own `-sname`/`-name` on every VM kex launches.
 std::vector<std::string> cliDistributionArgs;
+
+auto cookieFromFile(const std::string& path, std::string& problem) -> std::string {
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) {
+        problem = std::string("cannot read it: ") + std::strerror(errno);
+        return {};
+    }
+    constexpr mode_t kOthersMayAccess = S_IRWXG | S_IRWXO;
+    if ((info.st_mode & kOthersMayAccess) != 0) {
+        problem = "other users may read it; make it yours alone with `chmod 600`";
+        return {};
+    }
+    std::ifstream in(path);
+    std::string cookie;
+    if (!in || !std::getline(in, cookie)) {
+        problem = "it is empty or cannot be read";
+        return {};
+    }
+    while (!cookie.empty() && std::isspace(static_cast<unsigned char>(cookie.back()))) {
+        cookie.pop_back();
+    }
+    if (cookie.empty()) {
+        problem = "it is empty";
+    }
+
+    return cookie;
+}
 
 // What erl would reject as a node name, said before the VM is launched: left
 // to erl, a bad name kills the kernel during boot and the user gets a crash

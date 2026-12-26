@@ -81,6 +81,8 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"net.host_text", "runtime helper: a host without the brackets of an IPv6 literal"},
     {"nethttpclient.request_limits", "runtime helper shared with kex_intrinsic_nethttp"},
     {"netwebsocket.accept", "the WebSocket server's handshake, run by the HTTP server"},
+    {"node.apply_environment_cookie",
+     "the VM's start: the cookie from KEX_COOKIE, set once the node is up"},
     {"number.add", "compiled arithmetic on a Number of unknown kind"},
     {"number.arith_failed", "compiled numeric arithmetic's failure, reported as the walker does"},
     {"number.divide", "compiled arithmetic on a Number of unknown kind"},

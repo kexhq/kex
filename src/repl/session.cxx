@@ -1472,7 +1472,9 @@ auto BeamReplSession::run() -> int {
         // evaluates input in — the BEAM half of "a REPL may mock" (issue #144).
         // The flag lives in the process dictionary, so this grants it for the
         // session and for nothing else.
-        erlArgs.push_back(beamOtpFloorGuard() + "kex_test:allow_mocks(), kex_repl_driver:loop()");
+        erlArgs.push_back(
+            beamOtpFloorGuard() + environmentCookieCall() +
+            "kex_test:allow_mocks(), kex_repl_driver:loop()");
         if (!m_vm.start(erlArgs)) {
             std::cerr << "error: could not start erl VM for BEAM REPL\n";
             std::filesystem::remove_all(m_beamDir);

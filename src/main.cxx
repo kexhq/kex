@@ -28,6 +28,7 @@
 #include "driver/build_ir.hxx"
 #include "pass/options.hxx"
 #include "driver/options.hxx"
+#include <cstdlib>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -204,8 +205,12 @@ auto usageText(const char* progName) -> std::string {
          << "      --sname <name>, --name <name@host>\n"
          << "                    Run the BEAM VM as a distributed node (short or\n"
          << "                    fully-qualified host name), reachable by `Node.connect`\n"
+         << "      --cookie-file <path>\n"
+         << "                    Read the shared secret nodes need to connect from\n"
+         << "                    a file only you may read; or set KEX_COOKIE\n"
          << "      --cookie <cookie>\n"
-         << "                    The shared secret nodes need to connect\n"
+         << "                    The same secret on the command line, where other\n"
+         << "                    users on this machine can read it\n"
          << "      --credits\n"
          << "                    Roll credits\n"
          << "      --allow-mocks Permit Mock.* outside a spec — it makes one part "
@@ -379,6 +384,7 @@ enum Value {
     Sname,
     Name,
     Cookie,
+    CookieFile,
     Colors,
     NoSnippets,
     Credits,
@@ -536,6 +542,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"sname", required_argument, nullptr, Option::Sname},
         {"name", required_argument, nullptr, Option::Name},
         {"cookie", required_argument, nullptr, Option::Cookie},
+        {"cookie-file", required_argument, nullptr, Option::CookieFile},
         {"credits", no_argument, nullptr, Option::Credits},
         // Mock.* is test-only (issue #144): a mock lets one part of a program
         // lie to another about the filesystem, environment, platform, network
@@ -653,10 +660,23 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
                 cliDistributionArgs.emplace_back(optarg);
                 break;
             }
-            case Option::Cookie:
-                cliDistributionArgs.push_back("-setcookie");
-                cliDistributionArgs.emplace_back(optarg);
+            // Never `-setcookie` on erl's command line, where every local user
+            // can read it: the VM takes it from KEX_COOKIE once it is up
+            // (kexhq/kex#1394). `--cookie` itself still shows in kex's own
+            // arguments, which is why --help puts the other two first.
+            case Option::Cookie: ::setenv("KEX_COOKIE", optarg, 1); break;
+            case Option::CookieFile: {
+                std::string problem;
+                const auto cookie = cookieFromFile(optarg, problem);
+                if (!problem.empty()) {
+                    std::cerr << "error: cannot use the cookie file '" << optarg << "': " << problem
+                              << "\n";
+                    options.exitNow = 1;
+                    return options;
+                }
+                ::setenv("KEX_COOKIE", cookie.c_str(), 1);
                 break;
+            }
             case Option::Credits: // --credits
                 std::cout << "Copyright (c) 2026 Akos Kovacs." << std::endl;
                 {

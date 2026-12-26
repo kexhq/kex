@@ -180,7 +180,7 @@ auto runCompiledBeam(
     const std::string beamPathLiteral = erlangQuoted(absBeamPath, '"');
     const std::string moduleAtom = erlangQuoted(moduleName, '\'');
     std::string mainCall =
-        beamOtpFloorGuard() +
+        beamOtpFloorGuard() + environmentCookieCall() +
         "io:setopts(standard_io, [{encoding, unicode}]), "
         "io:setopts(standard_error, [{encoding, unicode}]), " +
         (options.allowMocks ? "kex_test:allow_mocks(), " : "") +
@@ -462,12 +462,14 @@ auto runBuiltProgram(
     const std::string entryAtom = erlangQuoted(result.moduleName, '\'');
     std::string mainCall =
         result.mainArity == 1
-            ? beamOtpFloorGuard() + utf8Io + mockGate + "try " + loadExpr + entryAtom +
+            ? beamOtpFloorGuard() + environmentCookieCall() + utf8Io + mockGate + "try " +
+                  loadExpr + entryAtom +
                   ":main([unicode:characters_to_binary(A) || A <- "
                   "init:get_plain_arguments()]) of Result -> halt() catch "
                   "_:Fault:Trace -> Reason = kex_intrinsic_fun:placed(Fault, Trace), " +
                   reasonFmt + ", halt(1) end"
-            : beamOtpFloorGuard() + utf8Io + mockGate + "try " + loadExpr + entryAtom +
+            : beamOtpFloorGuard() + environmentCookieCall() + utf8Io + mockGate + "try " +
+                  loadExpr + entryAtom +
                   ":main() of Result -> halt() catch _:Fault:Trace -> "
                   "Reason = kex_intrinsic_fun:placed(Fault, Trace), " +
                   reasonFmt + ", halt(1) end";
