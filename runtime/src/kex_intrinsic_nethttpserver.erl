@@ -662,9 +662,14 @@ send_response(Socket, {'Net.HTTP.Response', {'Net.HTTP.Status', Status},
         % not a dropped connection.
         false -> send_response(Socket, response(500, <<"Internal Server Error\n">>), Method, KeepAlive);
         true ->
+            % The server frames the response. A handler forwarding an upstream
+            % response's `Transfer-Encoding` had it sent beside the
+            % `Content-Length` below, for a body that is not chunked
+            % (kexhq/kex#1401).
             Headers = [{K, V} || {K, V} <- Headers0,
-                                 string:lowercase(K) =/= <<"content-length">>,
-                                 string:lowercase(K) =/= <<"connection">>],
+                                 not lists:member(string:lowercase(K),
+                                                  [<<"content-length">>, <<"connection">>,
+                                                   <<"transfer-encoding">>])],
             Head = [<<"HTTP/1.1 ">>, integer_to_binary(Status), <<" ">>, reason(Status), <<"\r\n">>,
                     [[K, <<": ">>, V, <<"\r\n">>] || {K, V} <- Headers],
                     <<"Content-Length: ">>, integer_to_binary(byte_size(Body)),
