@@ -102,6 +102,17 @@ int main() {
             assertTrue(product.find("(0+3i)") != std::string::npos, product);
         });
 
+        // The standard library as the native compiler describes it
+        // (replInterfaces). Read from its source, `~Optional.wrap` stopped
+        // with "resolved file does not define module Optional".
+        it("checks against the standard library the native compiler describes", []() {
+            auto* session = kex_repl_create();
+            kex_repl_set_inspect(session, 0);
+            const auto wrapped = eval(session, "IO.printLine([1, 2].map(~Optional.wrap))");
+            kex_repl_destroy(session);
+            assertTrue(wrapped.find("[Just(1), Just(2)]") != std::string::npos, wrapped);
+        });
+
         it("resolves embedded standard-library modules", []() {
             auto* session = kex_repl_create();
             importsUnitsSi(session);
