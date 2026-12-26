@@ -216,6 +216,15 @@ describe("metamorphic") do
     end
   end
 
+  it("rewrites a call written x.f(a) as f(x, a), not a field's or a module's") do
+    let source = "record Box do\n  open : String -> String\nend\n"
+    assert(callAsFunction(source, "clock.to(String)") == ["to(clock, String)"])
+    assert(callAsFunction(source, "xs.sort()") == ["sort(xs)"])
+    assert(callAsFunction(source, "box.open(\"a\")").empty?)
+    assert(callAsFunction(source, "IO.printLine(x)").empty?)
+    assert(callAsFunction(source, "xs.map { |n| n }").empty?)
+  end
+
   it("counts a program's own failure, not a crash, as the checker's miss") do
     let failed = { |text| Ok(RunResult { exitCode: 1, stdout: "", stderr: text }) }
     assert(!typeCrash?(failed("Error: .try failed with no rescue handler: InvalidDate(-5, 1, 0)")))

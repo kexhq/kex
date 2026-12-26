@@ -56,7 +56,7 @@ record Run do
   files  : [String] = []
 end
 
-let modes -> [String] = ["search", "gate", "relations"]
+let modes -> [String] = ["search", "gate", "relations", "call-form"]
 
 # The relations the gate runs, by seed: the first few, and every variant of
 # the scope relations, one per construct (kexhq/kex#999).
@@ -107,6 +107,7 @@ foul caseHolds?(run: Run, caseSeed: Integer, index: Integer, mode: String) -> Bo
   return relationHolds?(run, gateSeeds.at(index).or(1)) if mode == "gate"
   # Every relation seed in turn, without the mutations between.
   return relationHolds?(run, caseSeed) if mode == "relations"
+  return callFormHolds?(run, caseSeed) if mode == "call-form"
   return mutationHandled?(run, caseSeed / 2) if caseSeed % 2 == 1
   relationHolds?(run, caseSeed / 2)
 end
@@ -986,6 +987,87 @@ let runsAgree?(runs: [(String, Outcome)]) -> Bool do
   let results = runs.map { |_, result| result }
   let outputs = results.map(~output).uniq
   results.all?(~succeeded?) && outputs.count <= 1
+end
+
+# --- Call forms ----------------------------------------------------------------
+
+# Kex has no methods: `x.f(a)` is `f(x, a)` written another way, so the two
+# must mean the same function (kexhq/kex#1588). A case rewrites one call of a
+# spec written through a plain lowercase name, `x.f(a)`, as `f(x, a)`, and
+# the spec must check and run on both backends as it did. Not where `f` is a
+# record field in the file: `x.f(a)` then calls the function the field holds.
+foul callFormHolds?(run: Run, seed: Integer) -> Bool do
+  if let Just(item) = callFormCase(seed, run.files)
+    return callFormVerdict(run, seed, item)
+  end
+  IO.printLine("SKIP call form ${seed}: no site in the corpus")
+  true
+end
+
+foul callFormCase(seed: Integer, files: [String]) -> MutationCase? do
+  let start = seed * 7919
+  var attempt = 0
+  while attempt < files.count do
+    let path = files.at((start + attempt) % files.count).or("")
+    let source = FS.File.read(path).or("")
+    let sites = callFormSites(source)
+    if !sites.empty?
+      let (site, rewritten) = sites.at(seed * 104729 % sites.count).try
+      return Just(MutationCase {
+        name: "call written as f(x, a)",
+        path: path,
+        site: "${site}  ->  ${rewritten}",
+        changed: source.replace(site, rewritten)
+      })
+    end
+    attempt += 1
+  end
+  None
+end
+
+let callFormSites(source: String) -> [(String, String)] do
+  let texts = syntaxTexts(source, ["MethodCall"]).filter { |text| unique?(source, text) }
+  texts.into do |text|
+    callAsFunction(source, text).map { |rewritten| (text, rewritten) }
+  end
+end
+
+let callAsFunction(source: String, text: String) -> [String] do
+  return [] if !plainCall?(text)
+  let parts = calleeOf(text).split(".")
+  let receiver = parts.at(0).or("")
+  let name = parts.at(1).or("")
+  let lowercase = receiver.chars.first.map { |c| c.alpha? && !c.upper? }.or(false)
+  return [] if parts.count != 2 || name.empty? || !lowercase || fieldNamed?(source, name)
+  let rest = argumentsOf(text).trim
+
+  [rest.empty? then "${name}(${receiver})" else "${name}(${receiver}, ${rest})"]
+end
+
+let fieldNamed?(source: String, name: String) -> Bool do
+  source.lines.any? { |line| line.trim.startsWith?("${name} :") || line.trim.startsWith?("${name}:") }
+end
+
+# The spec as written and rewritten: when the spec checks, the rewritten one
+# checks too, and all four runs print the same.
+foul callFormVerdict(run: Run, seed: Integer, item: MutationCase) -> Bool do
+  let root = "${run.outDir}/call_form_${seed}"
+  let before = "${root}/before.kex"
+  let after = "${root}/after.kex"
+  prepare(root).try
+  FS.File.write(before, FS.File.read(item.path).try).try
+  FS.File.write(after, item.changed).try
+  let label = "call form ${seed}: ${item.path}"
+  let checks = [invoke(run, before, "-C", "spec"), invoke(run, after, "-C", "spec")]
+  return passes(label, "the spec does not check") if !succeeded?(checks.at(0).try)
+  let runs = succeeded?(checks.at(1).try) then bothBackends(run, [before, after], "spec") else []
+  return passes(label, "same result") if succeeded?(checks.at(1).try) && runsAgree?(runs)
+  let verdict = succeeded?(checks.at(1).try) then "runs differently" else "refused when written f(x, a)"
+  let steps = [("before check", checks.at(0).try), ("after check", checks.at(1).try), ...runs]
+  fails("${label}: ${verdict}", root, [...findingHeader(seed, item, verdict), ...detailsOf(steps)])
+rescue |error|
+  IO.printError("metamorphic: cannot write call form ${seed}: ${error}")
+  return false
 end
 
 # --- Mutations ---------------------------------------------------------------
