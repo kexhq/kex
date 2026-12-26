@@ -195,13 +195,21 @@ working, but does not move to new code.
 ## Clustering
 
 A node is one running BEAM VM with a name. Start one with `--sname` (or
-`--name` for a fully-qualified host name) and a shared `--cookie`, or from
+`--name` for a fully-qualified host name) and a shared cookie, or from
 inside the program with `Node.start`:
 
 ```sh
-kex --sname a --cookie secret server.kex
-kex --sname b --cookie secret client.kex
+kex --sname a --cookie-file ~/.config/app.cookie server.kex
+KEX_COOKIE="$(cat ~/.config/app.cookie)" kex --sname b client.kex
 ```
+
+Anyone who holds the cookie can connect to the node and run code in it, so
+keep it out of command lines: every user on the machine can read those in
+the process list. `--cookie-file` reads it from a file that only you may
+read (kex refuses one that others can), and `KEX_COOKIE` takes it from the
+environment. `--cookie secret` still works for a quick try. Whichever you
+use, kex never passes the cookie to `erl` as `-setcookie`; the node sets it
+as it starts.
 
 Once connected, a `Process` from one node works on the other. `send`, `link` and
 `monitor` cross the network unchanged, and so do `Server` handles: a slot called on another node's server runs there, against

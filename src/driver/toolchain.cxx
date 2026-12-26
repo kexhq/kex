@@ -8,6 +8,7 @@
 #include "../compiled/expand.hxx"
 #include "dependencies.hxx"
 #include "build_support.hxx"
+#include <cstdlib>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -560,6 +561,15 @@ auto storeRunManifest(
 // runtime beams; 0 means unknown and disables the check. Prepended to every
 // eval kex hands to `erl`, so it costs one comparison per VM boot and fires
 // before any module load can fail opaquely.
+auto environmentCookieCall() -> std::string {
+    const char* cookie = std::getenv("KEX_COOKIE");
+    if (cookie == nullptr || *cookie == '\0') {
+        return {};
+    }
+
+    return "kex_intrinsic_node:apply_environment_cookie(), ";
+}
+
 auto beamOtpFloorGuard() -> std::string {
     if (KEX_RUNTIME_OTP_FLOOR == 0) {
         return {};

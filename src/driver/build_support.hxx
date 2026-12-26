@@ -100,9 +100,18 @@ auto printAst(const kex::ast::Program& program) -> void;
 auto erlExecutable() -> std::string;
 auto erlcExecutable() -> std::string;
 auto beamOtpFloorGuard() -> std::string;
+// The call that gives a node its cookie from KEX_COOKIE once it is up, to put
+// at the start of every eval kex hands to `erl`; empty when there is none.
+auto environmentCookieCall() -> std::string;
 
-// `--sname` / `--name` / `--cookie`, as erl's own flags, for every VM kex starts.
+// `--sname` / `--name`, as erl's own flags, for every VM kex starts. The
+// cookie is never among them: it goes in KEX_COOKIE (see cookieFromFile).
 extern std::vector<std::string> cliDistributionArgs;
+
+// The cookie in the file at `path`, without its trailing newline, or empty
+// with `problem` saying why not: the file cannot be read, is empty, or other
+// users may read it, which Erlang also refuses for ~/.erlang.cookie.
+auto cookieFromFile(const std::string& path, std::string& problem) -> std::string;
 
 // An emitted module's routed implementations, as recordImplementations asks.
 auto routedIn(const std::set<std::pair<std::string, int>>& routed)
