@@ -3189,6 +3189,7 @@ auto TypeChecker::declaredPayload(const ConstructorResult& info, std::size_t i) 
 auto TypeChecker::checkConstructorPayloads(
     const std::string& name,
     const std::vector<TypePtr>& argTypes,
+    const WrittenArgs& written,
     SourceLocation loc,
     const std::string& scope) -> void {
     const auto* info = constructorInfo(name, scope);
@@ -3263,8 +3264,13 @@ auto TypeChecker::checkConstructorPayloads(
         }
         const auto expected = resolve(declared);
         const auto actual = resolve(argTypes[i]);
+        const auto* value = written.size() == argTypes.size() ? written[i] : nullptr;
+        if (value) {
+            checkSizedLiterals(*value, expected);
+            noteFloatLiteral(*value, expected);
+        }
         if (isUndetermined(expected) || isUndetermined(actual) ||
-            argMatchesParam(actual, expected)) {
+            argMatchesParam(actual, expected) || (value && literalCoercesTo(*value, expected))) {
             continue;
         }
         // Once, however often the call is inferred.

@@ -2272,7 +2272,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     return Type::unknown();
                 }
                 if (auto constructed = constructorResultType(node.name, argTypes)) {
-                    checkConstructorPayloads(node.name, argTypes, expr.location);
+                    checkConstructorPayloads(node.name, argTypes, writtenArgs(node), expr.location);
                     const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
                     m_decidedCalls[&expr] = {CallKind::Constructor, adt ? adt->name : node.name};
                     // A module's constructor is its function, `FS.ReadFailed`.
@@ -3740,7 +3740,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (auto constructed =
                             constructorResultType(node.method, argTypes, *importedPath)) {
                         checkConstructorPayloads(
-                            node.method, argTypes, expr.location, *importedPath);
+                            node.method, argTypes, writtenArgs(node), expr.location, *importedPath);
                         const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
                         m_decidedCalls[&expr] = {
                             CallKind::Constructor, adt ? adt->name : node.method};
@@ -4012,14 +4012,16 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         scoped ? inferScopedBody(body, target) : inferBody(body, target);
                     return alwaysReturns(body) ? Type::never() : inferred;
                 };
-                const auto valueOf = [&](const std::vector<ast::ExprPtr>& body) {
-                    return !body.empty() && body.back() ? body.back()->location : expr.location;
+                const auto branchOf = [&](const std::vector<ast::ExprPtr>& body, bool scoped) {
+                    const auto* value = body.empty() ? nullptr : body.back().get();
+                    return Branch{
+                        branchBodyType(body, scoped), value ? value->location : expr.location,
+                        value};
                 };
                 // Variables made from here on are the branches' own (fillBranchHoles).
                 const int firstOwnVar = m_nextTypeVar;
                 std::vector<Branch> branches;
-                branches.push_back(
-                    {branchBodyType(node.thenBody, !node.letPattern), valueOf(node.thenBody)});
+                branches.push_back(branchOf(node.thenBody, !node.letPattern));
                 if (node.letPattern) {
                     popScope();
                 }
@@ -4027,11 +4029,10 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (cond) {
                         checkCondition(*cond, diag::Code::ElifConditionNotBool);
                     }
-                    branches.push_back({branchBodyType(body, true), valueOf(body)});
+                    branches.push_back(branchOf(body, true));
                 }
                 if (node.elseBody) {
-                    branches.push_back(
-                        {branchBodyType(*node.elseBody, true), valueOf(*node.elseBody)});
+                    branches.push_back(branchOf(*node.elseBody, true));
                 }
                 // With no `else` the conditional has no value (#809): it may
                 // produce nothing at all, so it cannot hand its then-branch's type
@@ -4113,7 +4114,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         auto armType = inferValue(*clause.body, branchCheckTarget(expected));
                         arms.push_back(
                             {alwaysReturns(*clause.body) ? Type::never() : armType,
-                             clause.body->location});
+                             clause.body->location, clause.body.get()});
                     }
                     popScope();
                 }
@@ -5365,6 +5366,7 @@ auto TypeChecker::wrapDefaultedOptionals(
         // that this value is a `T` of, and does not take the value itself.
         bool any = false;
         bool every = true;
+        TypePtr wrapped = argTypes[i];
         for (const auto& candidate : candidates) {
             const auto required = candidate.requiredParams.value_or(candidate.params.size());
             if (argTypes.size() < required || argTypes.size() > candidate.params.size()) {
@@ -5372,15 +5374,21 @@ auto TypeChecker::wrapDefaultedOptionals(
             }
             const auto param = resolve(candidate.params[i]);
             const auto held = heldBy(param);
+            // A literal is one as what it is written for: `1` for a `Float?`.
+            const bool literal =
+                held && !argMatchesParam(argTypes[i], held) && literalCoercesTo(*slots[i], held);
             if (i < required || !held || argMatchesParam(argTypes[i], param) ||
-                !argMatchesParam(argTypes[i], held)) {
+                (!literal && !argMatchesParam(argTypes[i], held))) {
                 every = false;
                 break;
+            }
+            if (literal) {
+                wrapped = held;
             }
             any = true;
         }
         if (any && every) {
-            argTypes[i] = Type::optional(argTypes[i]);
+            argTypes[i] = Type::optional(wrapped);
             m_justArguments.insert(slots[i]);
         }
     }
@@ -6796,6 +6804,18 @@ auto integerLiteralOf(const ast::Expr& value) -> const ast::Expr* {
     return nullptr;
 }
 
+// `[]`, `{}` or a constructor without values (`None`): its type is open, and
+// it goes where any of that shape does.
+auto holdsNothing(const ast::Expr& value) -> bool {
+    if (const auto* list = std::get_if<ast::ListExpr>(&value.kind)) {
+        return list->elements.empty() && !list->rest;
+    }
+    if (const auto* map = std::get_if<ast::MapExpr>(&value.kind)) {
+        return map->entries.empty();
+    }
+    return std::holds_alternative<ast::UpperIdentifier>(value.kind);
+}
+
 // A float type: a sized float, or the `Float` bound.
 auto isFloatTarget(const TypePtr& type) -> bool {
     if (const auto* bound = std::get_if<ConstrainedType>(&type->kind)) {
@@ -6811,17 +6831,9 @@ auto TypeChecker::noteFloatLiteral(const ast::Expr& value, const TypePtr& target
         return;
     }
     const auto resolved = resolve(target);
-    if (const auto* optional = std::get_if<OptionalType>(&resolved->kind)) {
-        noteFloatLiteral(value, optional->inner);
-        return;
-    }
-    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
-        if (const auto* written = std::get_if<ast::ListExpr>(&value.kind)) {
-            for (const auto& element : written->elements) {
-                if (element) {
-                    noteFloatLiteral(*element, list->element);
-                }
-            }
+    if (const auto parts = literalParts(value, resolved)) {
+        for (const auto& [part, wanted] : *parts) {
+            noteFloatLiteral(*part, wanted);
         }
         return;
     }
@@ -6835,9 +6847,6 @@ auto TypeChecker::literalCoercesTo(const ast::Expr& value, const TypePtr& target
         return false;
     }
     const auto resolved = resolve(target);
-    if (const auto* optional = std::get_if<OptionalType>(&resolved->kind)) {
-        return literalCoercesTo(value, optional->inner);
-    }
     // An integer literal is a Float where a Float is wanted: `let x: Float =
     // 1` (decision 2 of docs/typechecker-hm-plan.md). Recorded, for the
     // backends to emit a float, by noteFloatLiteral where the target is final.
@@ -6862,52 +6871,146 @@ auto TypeChecker::literalCoercesTo(const ast::Expr& value, const TypePtr& target
             return true;
         }
     }
-    // A choice between values goes where each of them would: `owner: admin?
-    // then id else ""` puts a UserId or the literal "" into a UserId field.
-    if (const auto* choice = std::get_if<ast::ThenElseExpr>(&value.kind)) {
-        const auto fits = [&](const ast::ExprPtr& branch) {
-            if (!branch) {
-                return false;
-            }
-            const auto already = typeOf(branch.get());
-            return literalCoercesTo(*branch, target) ||
-                   (already && isConcreteValue(resolve(already)) &&
-                    argMatchesParam(resolve(already), target));
-        };
-        return fits(choice->thenExpr) && fits(choice->elseExpr);
+    // A value made of others goes where each of them would: `[1, 2.5]` as a
+    // `[Float]`, `(1, "a")` as a `(UInt8, String)` (kexhq/kex#1609), `admin?
+    // then id else ""` into a UserId field.
+    //
+    // A literal never enters a distinct type on its own: `show(42)` for a
+    // `ParcelId` needs `42.as(ParcelId)`, or two ids backed by Integer could be
+    // passed swapped (kexhq/kex#874).
+    const auto parts = literalParts(value, resolved);
+    if (!parts || parts->empty()) {
+        return false;
     }
-    if (const auto* list = std::get_if<ListType>(&resolved->kind)) {
-        const auto* written = std::get_if<ast::ListExpr>(&value.kind);
-        if (!written || written->rest || written->elements.empty()) {
-            return false;
-        }
-        // Not one element at a time into a bound that needs one type: `[1,
-        // "a"]` as an `A is Monoid` list has an Integer and a String, each a
-        // Monoid, and no one `A` to combine them as.
-        if (const auto* bound = std::get_if<ConstrainedType>(&resolve(list->element)->kind)) {
+    return std::all_of(parts->begin(), parts->end(), [&](const auto& each) {
+        const auto& [part, wanted] = each;
+        // Not one part at a time into a bound that needs one type: `[1, "a"]`
+        // as an `A is Monoid` list has an Integer and a String, each a Monoid,
+        // and no one `A` to combine them as.
+        if (const auto* bound = std::get_if<ConstrainedType>(&resolve(wanted)->kind)) {
             if (const auto* trait = m_traits.get(bound->traitName); trait && needsOneType(*trait)) {
                 return false;
             }
         }
-        // Every element coerces, or already is the element type: `[1, 2.5]`
-        // as a `[Float]` has one of each.
+        if (literalCoercesTo(*part, wanted)) {
+            return true;
+        }
+        const auto already = typeOf(part);
+        return already && (isConcreteValue(resolve(already)) || holdsNothing(*part)) &&
+               argMatchesParam(resolve(already), wanted);
+    });
+}
+
+auto TypeChecker::literalParts(const ast::Expr& value, const TypePtr& target) const
+    -> std::optional<std::vector<LiteralPart>> {
+    std::vector<LiteralPart> parts;
+    const auto resolved = resolve(target);
+    if (const auto* choice = std::get_if<ast::ThenElseExpr>(&value.kind)) {
+        if (!choice->thenExpr || !choice->elseExpr) {
+            return std::nullopt;
+        }
+        parts.emplace_back(choice->thenExpr.get(), resolved);
+        parts.emplace_back(choice->elseExpr.get(), resolved);
+        return parts;
+    }
+    if (const auto* block = std::get_if<ast::BlockExpr>(&value.kind)) {
+        if (block->body.empty() || !block->body.back()) {
+            return std::nullopt;
+        }
+        parts.emplace_back(block->body.back().get(), resolved);
+        return parts;
+    }
+    if (const auto* written = std::get_if<ast::ListExpr>(&value.kind)) {
+        const auto* list = std::get_if<ListType>(&resolved->kind);
+        if (!list || written->rest) {
+            return std::nullopt;
+        }
         for (const auto& element : written->elements) {
             if (!element) {
-                return false;
+                return std::nullopt;
             }
-            const auto already = typeOf(element.get());
-            if (!literalCoercesTo(*element, list->element) &&
-                !(already && isConcreteValue(resolve(already)) &&
-                  argMatchesParam(resolve(already), list->element))) {
-                return false;
-            }
+            parts.emplace_back(element.get(), list->element);
         }
-        return true;
+        return parts;
     }
-    // A literal never enters a distinct type on its own: `show(42)` for a
-    // `ParcelId` needs `42.as(ParcelId)`, or two ids backed by Integer could be
-    // passed swapped (kexhq/kex#874).
-    return false;
+    // Past a list, whose one element type every element is held to, a letter
+    // may stand in several places (`(A, A)`), and each part taken alone would
+    // give it a type of its own.
+    const auto lettered = [](const TypePtr& type) {
+        return anyType(type, [](const TypePtr& each) {
+            return std::holds_alternative<TypeVar>(each->kind) ||
+                   (std::holds_alternative<ConstrainedType>(each->kind) && !isFloatTarget(each));
+        });
+    };
+    if (lettered(resolved)) {
+        return std::nullopt;
+    }
+    if (const auto* written = std::get_if<ast::TupleExpr>(&value.kind)) {
+        const auto* tuple = std::get_if<TupleType>(&resolved->kind);
+        if (!tuple || tuple->elements.size() != written->elements.size()) {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < written->elements.size(); ++i) {
+            if (!written->elements[i]) {
+                return std::nullopt;
+            }
+            parts.emplace_back(written->elements[i].get(), tuple->elements[i]);
+        }
+        return parts;
+    }
+    if (const auto* written = std::get_if<ast::MapExpr>(&value.kind)) {
+        const auto* map = std::get_if<MapType>(&resolved->kind);
+        if (!map) {
+            return std::nullopt;
+        }
+        for (const auto& entry : written->entries) {
+            if (!entry.value || (!entry.key && !entry.spread)) {
+                return std::nullopt;
+            }
+            if (entry.spread) {
+                parts.emplace_back(entry.value.get(), resolved);
+                continue;
+            }
+            parts.emplace_back(entry.key.get(), map->key);
+            parts.emplace_back(entry.value.get(), map->value);
+        }
+        return parts;
+    }
+    // `Just(1)` as a `Float?`, `Ok(1)` as a `Result<Float, String>`: the
+    // values the type's own arguments are the types of. One whose type the
+    // constructor declares is checked with the constructor.
+    if (const auto* call = std::get_if<ast::FunctionCall>(&value.kind);
+        call && call->namedArgs.empty() && !call->block && kex::startsUppercase(call->name)) {
+        const auto* info = constructorInfo(call->name);
+        if (!info || info->payloadTypes.size() != call->args.size()) {
+            return std::nullopt;
+        }
+        std::vector<TypePtr> arguments;
+        if (const auto* optional = std::get_if<OptionalType>(&resolved->kind);
+            optional && info->adtName == kex::names::kOptionalType) {
+            arguments = {optional->inner};
+        } else if (const auto* named = std::get_if<NamedType>(&resolved->kind);
+                   named && named->name == info->adtName) {
+            arguments = named->typeArgs;
+        } else {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < call->args.size(); ++i) {
+            const int slot = i < info->slots.size() ? info->slots[i] : -1;
+            if (slot < 0) {
+                if (!info->payloadTypes[i] || containsOpenType(info->payloadTypes[i])) {
+                    return std::nullopt;
+                }
+                continue;
+            }
+            if (!call->args[i] || static_cast<std::size_t>(slot) >= arguments.size()) {
+                return std::nullopt;
+            }
+            parts.emplace_back(call->args[i].get(), arguments[static_cast<std::size_t>(slot)]);
+        }
+        return parts;
+    }
+    return std::nullopt;
 }
 
 auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writtenParam) const
@@ -12077,10 +12180,16 @@ auto TypeChecker::checkCallCore(
         }
         for (std::size_t i = 0; i < argExprs.size() && i < matched.params.size(); ++i) {
             if (argExprs[i]) {
-                checkSizedLiterals(*argExprs[i], applyGenerics(resolve(matched.params[i])));
+                auto taken = applyGenerics(resolve(matched.params[i]));
+                // A plain value a defaulted `T?` parameter takes is a `T`.
+                if (const auto* optional = std::get_if<OptionalType>(&taken->kind);
+                    optional && m_justArguments.contains(argExprs[i])) {
+                    taken = resolve(optional->inner);
+                }
+                checkSizedLiterals(*argExprs[i], taken);
                 // The selected overload's parameter is final: a Float one takes
                 // an integer literal as a float.
-                noteFloatLiteral(*argExprs[i], applyGenerics(resolve(matched.params[i])));
+                noteFloatLiteral(*argExprs[i], taken);
                 // `rgbaPixels(BEAM.wxImage.getData(image), alpha)`.
                 adoptForeignResult(argExprs[i], applyGenerics(resolve(matched.params[i])));
             }
@@ -13472,29 +13581,21 @@ auto TypeChecker::checkSizedLiterals(const ast::Expr& value, const TypePtr& expe
     const auto report = [&](const ast::Expr& literal, const SizedIntType& sized) {
         const auto [negative, positive] = limits(sized);
         const auto low = negative == 0 ? std::string{"0"} : "-" + std::to_string(negative);
-        error(
+        errorOnce(
             diag::Code::SizedIntLiteralRange, literal.location,
             {{"type", typeToString(std::make_shared<Type>(Type{sized}))},
              {"low", low},
              {"high", std::to_string(positive)}});
     };
     const auto target = resolve(expected);
-    if (const auto* sized = sizedOf(target)) {
-        if (!fits(value, *sized)) {
-            report(value, *sized);
+    if (const auto parts = literalParts(value, target)) {
+        for (const auto& [part, wanted] : *parts) {
+            checkSizedLiterals(*part, wanted);
         }
         return;
     }
-    const auto* list = std::get_if<ListType>(&target->kind);
-    const auto* written = std::get_if<ast::ListExpr>(&value.kind);
-    const auto* element = list ? sizedOf(resolve(list->element)) : nullptr;
-    if (!element || !written) {
-        return;
-    }
-    for (const auto& each : written->elements) {
-        if (each && !fits(*each, *element)) {
-            report(*each, *element);
-        }
+    if (const auto* sized = sizedOf(target); sized && !fits(value, *sized)) {
+        report(value, *sized);
     }
 }
 
@@ -14560,6 +14661,10 @@ auto TypeChecker::joinBranches(
                 typeMismatch(branch.location, expected, type);
             } else {
                 fillBranchHoles(type, expected, firstOwnVar);
+                if (branch.value) {
+                    checkSizedLiterals(*branch.value, expected);
+                    noteFloatLiteral(*branch.value, expected);
+                }
             }
         }
         return expected;
