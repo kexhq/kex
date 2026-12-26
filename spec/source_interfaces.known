@@ -83,7 +83,6 @@ error_monad_trait	[KEXET-0101]: Error, undefined function `inspected` for `A<Int
 error_named_retry_option	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Float
 error_nested_stdlib_make_needs_using	[KEXET-0415]: Error, `<` is not defined for Integer and Measure<Length>
 error_never_equal	[KEXET-0494]: Error, `Result<Integer, NumberParseError<Integer>>` and `Integer` are never equal: compare with `Ok(value)`, or unwrap first (`.or(default)`, a `match`)
-error_number_format_pattern	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got NumberFormat
 error_operator_before_make	output differs
 error_operator_overload_argument	output differs
 error_optional_receiver	[KEXET-0491]: Error, `ok?` expects argument 1 to be Result<A, B>, but got Result<Integer, NumberParseError<Integer>>?
