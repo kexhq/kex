@@ -2899,6 +2899,25 @@ auto Evaluator::execFunctionDef(
             // answered instead, and `describe(2.5)` printed an empty line
             // (kexhq/kex#643). A `make` function keeps the `None`: a `to` that
             // no conversion answers is an empty Optional.
+            // A free function no clause of which takes this many arguments is
+            // a wrong call, not a missing value: the checker reports it as
+            // KEXET-0472, and a `compiled` block, which runs here before the
+            // checker sees it, turned it into `None` (kexhq/kex#1570).
+            if (!anyTakesReceiver) {
+                const auto takesCount = [&](const auto& entry) {
+                    const auto& params = entry.second->params;
+                    const auto required = static_cast<std::size_t>(std::ranges::count_if(
+                        params, [](const auto& param) { return !param.defaultValue; }));
+                    return args.size() >= required && args.size() <= params.size();
+                };
+                if (!orderedClauses.empty() && std::ranges::none_of(orderedClauses, takesCount)) {
+                    throw RuntimeError(
+                        "`" + regName + "` expects " +
+                            std::to_string(orderedClauses.front().second->params.size()) +
+                            " argument(s), got " + std::to_string(args.size()),
+                        m_lastCallLocation);
+                }
+            }
             if (dispatchByParamType && !isMethod) {
                 std::string shown;
                 for (const auto& arg : args) {

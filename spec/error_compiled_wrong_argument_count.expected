@@ -1,0 +1,5 @@
+spec/error_compiled_wrong_argument_count.kex:7:3: [KEXEC-0026]: Error, compile-time evaluation failed: spec/error_compiled_wrong_argument_count.kex:7:16: runtime error: `twice` expects 1 argument(s), got 3
+  |
+7 |   let NUMBER = twice(2, "x", 3)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.

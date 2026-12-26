@@ -1,0 +1,12 @@
+# kex: check-only
+# A call with the wrong number of arguments in a `compiled` block is an
+# error, as it is outside one; it evaluated to `None` (kexhq/kex#1570).
+let twice(n: Integer) -> Integer = n * 2
+
+compiled do
+  let NUMBER = twice(2, "x", 3)
+end
+
+main do
+  IO.inspect(NUMBER)
+end
