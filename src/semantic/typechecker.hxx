@@ -589,6 +589,9 @@ private:
     auto reportAliasCycles(const ast::Program& program) -> void;
     auto typeDefToType(const ast::TypeDef& def) -> TypePtr;
     auto distinctBacking(const TypePtr& type) const -> TypePtr;
+    // Whether a value of `type` can be spread into a list: it is a list, or
+    // nothing says yet that it is not.
+    auto maySpread(const TypePtr& type) const -> bool;
     // Two members of `type` (a union) the run time cannot tell apart: a
     // distinct type and what backs it, or two distinct types backed alike
     // (§14 item 4, decided: an error).
