@@ -4058,6 +4058,10 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (const auto builtin = testBuiltinCalled(node)) {
                     return evalTestBuiltin(*builtin, node, expr.location);
                 }
+                // `f(x, a)` the checker decided as `x.f(a)` (kexhq/kex#1588).
+                if (const auto* decided = m_programs.letterReceiverCallOf(expr)) {
+                    return evalLetterReceiverCall(*decided, node.args, node.block);
+                }
                 std::vector<ValuePtr> args;
                 for (const auto& arg : node.args) {
                     args.push_back(showErasedArgument(
@@ -4095,28 +4099,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // checker decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907),
                 // run with those names bound to the arguments, evaluated in order.
                 if (const auto* decided = m_programs.letterReceiverCallOf(expr)) {
-                    const auto& call = std::get<ast::MethodCall>(decided->kind);
-                    std::vector<ValuePtr> values;
-                    for (const auto& arg : node.args) {
-                        values.push_back(eval(*arg));
-                    }
-                    if (node.block) {
-                        values.push_back(eval(**node.block));
-                    }
-                    struct Restore {
-                        Evaluator& evaluator;
-                        std::shared_ptr<Environment> env;
-                        ~Restore() {
-                            evaluator.m_env = std::move(env);
-                        }
-                    } restore{*this, m_env};
-                    m_env = std::make_shared<Environment>(m_env);
-                    m_env->define(std::get<ast::Identifier>(call.receiver->kind).name, values[0]);
-                    for (std::size_t i = 0; i < call.args.size(); ++i) {
-                        m_env->define(
-                            std::get<ast::Identifier>(call.args[i]->kind).name, values[i + 1]);
-                    }
-                    return eval(*decided);
+                    return evalLetterReceiverCall(*decided, node.args, node.block);
                 }
                 // `X.module` and `info.supports?(:f)` (#857, #856): what the
                 // checker knows of the module, judged against this walker's
@@ -8426,6 +8409,34 @@ auto Evaluator::rescuableFault(const ProgramError& fault) -> bool {
            !dynamic_cast<const CompileTimeEffect*>(&fault) &&
            !dynamic_cast<const EvaluationTimeout*>(&fault) &&
            !dynamic_cast<const ProcessExit*>(&fault);
+}
+
+auto Evaluator::evalLetterReceiverCall(
+    const ast::Expr& decided,
+    const std::vector<ast::ExprPtr>& args,
+    const std::optional<ast::ExprPtr>& block) -> ValuePtr {
+    const auto& call = std::get<ast::MethodCall>(decided.kind);
+    std::vector<ValuePtr> values;
+    for (const auto& arg : args) {
+        values.push_back(eval(*arg));
+    }
+    if (block) {
+        values.push_back(eval(**block));
+    }
+    struct Restore {
+        Evaluator& evaluator;
+        std::shared_ptr<Environment> env;
+        ~Restore() {
+            evaluator.m_env = std::move(env);
+        }
+    } restore{*this, m_env};
+    m_env = std::make_shared<Environment>(m_env);
+    m_env->define(std::get<ast::Identifier>(call.receiver->kind).name, values[0]);
+    for (std::size_t i = 0; i < call.args.size(); ++i) {
+        m_env->define(std::get<ast::Identifier>(call.args[i]->kind).name, values[i + 1]);
+    }
+
+    return eval(decided);
 }
 
 auto Evaluator::writtenCall(const ast::Expr& expr) const -> bool {

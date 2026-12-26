@@ -2562,13 +2562,13 @@ private:
     auto
     letterReceiverCall(const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter)
         -> TypePtr;
-    // `call` as a call on its first value, the rest its arguments (`values`,
-    // typed `argTypes`): `__letterSelf.method(__letterArg1, ...)`, checked
-    // aside and recorded in m_letterReceiverCalls when clean, its errors then
-    // reported as the call's own.
+    // A call of `function` on its first value, the rest its arguments
+    // (`values`, typed `argTypes`): `__letterSelf.function(__letterArg1, ...)`,
+    // checked aside and recorded in m_letterReceiverCalls when clean, its
+    // errors then reported as the call's own.
     auto decideCallOnFirstValue(
         const ast::Expr& expr,
-        const ast::MethodCall& call,
+        const std::string& function,
         const std::vector<const ast::Expr*>& values,
         const std::vector<TypePtr>& argTypes) -> TypePtr;
     // `Komplex.of(10, 22)` through the alias `type Komplex = (Number,

@@ -7,6 +7,11 @@
 namespace kex::ir {
 
 auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n) -> ExprPtr {
+    // `f(x, a)` the checker decided as `x.f(a)`: the function it reaches
+    // through its first argument, as that form would (kexhq/kex#1588).
+    if (auto decided = lowerLetterReceiverCall(e, n.args, n.block)) {
+        return decided;
+    }
     // The types its callee needs passed (§12 step 7), after its arguments,
     // whichever way the call itself is lowered.
     if (const auto* types = hir->typeArgumentsOf(e); types && m_passingTypesFor != &e) {

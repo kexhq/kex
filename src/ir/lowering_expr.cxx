@@ -1727,8 +1727,16 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
 // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the checker
 // decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907). The arguments
 // are evaluated in order, then that call is lowered with its names standing
-// for them. Null when the checker decided no such call for `e`.
+// for them. Null when the checker decided no such call for `e`. A plain call
+// `f(x, a)` the checker decided as `x.f(a)` is lowered the same way.
 auto Lowering::lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall& n) -> ExprPtr {
+    return lowerLetterReceiverCall(e, n.args, n.block);
+}
+
+auto Lowering::lowerLetterReceiverCall(
+    const ast::Expr& e,
+    const std::vector<ast::ExprPtr>& args,
+    const std::optional<ast::ExprPtr>& block) -> ExprPtr {
     const auto* decidedCall = hir->letterReceiverCallOf(e);
     if (!decidedCall) {
         return nullptr;
@@ -1736,13 +1744,13 @@ auto Lowering::lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall
     const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
     std::vector<Binding> binds;
     std::vector<std::string> vars;
-    for (const auto& arg : n.args) {
+    for (const auto& arg : args) {
         vars.push_back(fresh("Letter"));
         binds.push_back({vars.back(), lower(arg)});
     }
-    if (n.block) {
+    if (block) {
         vars.push_back(fresh("Letter"));
-        binds.push_back({vars.back(), lower(*n.block)});
+        binds.push_back({vars.back(), lower(*block)});
     }
     auto saved = subst;
     subst[std::get<ast::Identifier>(decided.receiver->kind).name] = vars.front();

@@ -559,6 +559,15 @@ private:
     auto locatedCapture(ValuePtr capture, const ast::Expr& expr) -> ValuePtr;
     // Whether `expr` is a call the program wrote, in its own source rather
     // than the stdlib's: what a fault or a CompileTimeEffect is placed at.
+    // A call the checker decided as `__letterSelf.f(__letterArg1, ...)`
+    // (`decided`), run with those names bound to `args` and `block`,
+    // evaluated in order: `T.combine(a, b)` through `T is Monoid`
+    // (kexhq/kex#907), and a plain `f(x, a)` reached through `x`
+    // (kexhq/kex#1588).
+    auto evalLetterReceiverCall(
+        const ast::Expr& decided,
+        const std::vector<ast::ExprPtr>& args,
+        const std::optional<ast::ExprPtr>& block) -> ValuePtr;
     auto writtenCall(const ast::Expr& expr) const -> bool;
     // The rescued fault's reason, with the scopes the fault unwound past put
     // back as they were where it was rescued.
