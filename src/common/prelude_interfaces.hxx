@@ -15,6 +15,7 @@
 #include "../lexer/lexer.hxx"
 #include "../parser/parser.hxx"
 #include "../semantic/imported_interfaces.hxx"
+#include "../semantic/traits.hxx"
 #include "prelude_loader.hxx"
 #include "runtime_dir.hxx"
 #include "type_def_utils.hxx"
@@ -1889,6 +1890,29 @@ inline auto sourceSemanticInterfaces(
     resolveWrittenVariants(ifaces);
     kex::semantic::qualifyModuleTypeIdentities(ifaces);
     resolveSharedNullaryConstructors(ifaces);
+    // A result written `Number` is the type the one `Number` parameter got
+    // (`sum :> Number` on `make [Number]` answers the element's type), by
+    // the rule the checker and the compiled interfaces apply
+    // (tieImportedTraitResult). Read from source it stayed a bare `Number`,
+    // so `[1, 2].sum` was a Number where a file says Integer, and
+    // `-> Integer = xs.sum` was refused (kexhq/kex#1586).
+    const auto tie = [](kex::semantic::ImportedFunction& function) {
+        kex::semantic::tieTraitResult(
+            function.signature, [](const kex::semantic::TypePtr& type) { return type; },
+            [](const kex::semantic::Type*) { return true; });
+    };
+    for (auto& [_, module] : ifaces.modules) {
+        for (auto& [__, functions] : module.exports) {
+            for (auto& function : functions) {
+                tie(function);
+            }
+        }
+    }
+    for (auto& [_, functions] : ifaces.receiverFunctions) {
+        for (auto& function : functions) {
+            tie(function);
+        }
+    }
     return ifaces;
 }
 
