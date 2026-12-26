@@ -220,6 +220,7 @@ describe("metamorphic") do
     let failed = { |text| Ok(RunResult { exitCode: 1, stdout: "", stderr: text }) }
     assert(!typeCrash?(failed("Error: .try failed with no rescue handler: InvalidDate(-5, 1, 0)")))
     assert(!typeCrash?(failed("Error: assertion failed")))
+    assert(!typeCrash?(failed("Error: v.kex:11:26: runtime error: a range's step cannot be 0")))
     assert(typeCrash?(failed("Internal error: {badfun,2}")))
   end
 

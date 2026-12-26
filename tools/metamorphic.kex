@@ -1478,8 +1478,10 @@ let typeCrash?(Error(_))  = false
 # with no `rescue` (`number as 0` makes `Date.of(-5, 1, 1)` a day 0), the
 # program handing its own Error on as it was written to; a deadlock (a message
 # widened to `(:seen, tickets, 0)` that no `receive` takes), which the walker
-# reports and BEAM waits out until the timeout: a mailbox is not typed.
-let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed", "failed with no rescue handler", "deadlock"]
+# reports and BEAM waits out until the timeout: a mailbox is not typed; a
+# range stepped by 0 (`number as 0` in `(1..10).by(3)`), which both backends
+# refuse with the same message, as no type rules out a 0 step.
+let ownFailureMarkers -> [String] = ["assertion failed", "division by zero", "stack overflow", "undefined result", "result overflowed", "failed with no rescue handler", "deadlock", "a range's step cannot be 0"]
 
 let ownFailure?(text: String) -> Bool = ownFailureMarkers.any? { |marker| text.contains?(marker) }
 
