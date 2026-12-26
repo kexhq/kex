@@ -1337,6 +1337,14 @@ private:
     // literal as a Float, a number as a sized number, `[1, 2.5]` as `[Float]`.
     // A distinct type takes none: it needs `.as` (kexhq/kex#874).
     auto literalCoercesTo(const ast::Expr& value, const TypePtr& target) const -> bool;
+    // The values `value` is made of, each with the type `target` expects of it:
+    // a list's elements, a tuple's, a map's keys and values, what a constructor
+    // of the type holds, the two sides of a `then ... else`, the last value of
+    // a `do` block. None when `value` is no such expression, or not one of
+    // `target`'s shape.
+    using LiteralPart = std::pair<const ast::Expr*, TypePtr>;
+    auto literalParts(const ast::Expr& value, const TypePtr& target) const
+        -> std::optional<std::vector<LiteralPart>>;
     // Records the integer literals in `value` that `target` takes as floats
     // (decision 2: `let x: Float = 1`), for both backends to emit as floats.
     // Called only where the target is final: literalCoercesTo is also asked
@@ -2220,6 +2228,7 @@ private:
     auto checkConstructorPayloads(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
+        const WrittenArgs& written,
         SourceLocation loc,
         const std::string& scope = {}) -> void;
     // Errors when a constructor pattern names an arm of a DIFFERENT ADT than

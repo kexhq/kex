@@ -1,0 +1,19 @@
+# kex: check-only
+# What a literal inside another value does not take: a number out of range, a
+# value that is no literal, a plain number where an optional is expected
+# (kexhq/kex#1609).
+let hint(level: UInt8? = None) = level
+
+main do
+  let a: (UInt8, String) = (300, "a")
+  let b: UInt8? = Just(300)
+  let c: Map<String, UInt8> = { "a": 256 }
+  let d: Result<UInt8, String> = Ok(-1)
+  let e: [[UInt8]] = [[1, 300]]
+  let f: Float? = 1
+  let g: UInt8? = 300
+  let n = 1
+  let h: (Float, String) = (n, "a")
+  let i: (Float, String) = (1, 2)
+  IO.inspect(hint(300))
+end
