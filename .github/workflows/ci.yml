@@ -677,7 +677,26 @@ jobs:
           # download, so this resolves the release list and stops. Either
           # message proves discovery ran; a failure here means the release
           # contract `tey upgrade` reads (tags, manifest, archive names) broke.
-          stage/bin/tey upgrade | grep -Eq "already the newest version|newer than the newest release"
+          # GitHub being unreachable for a while (raw.githubusercontent.com
+          # answering 503 through all of Tey's own retries) is not that, so
+          # only a failed download is tried again, after a pause.
+          upgrade_ok=false
+          for attempt in 1 2 3; do
+            upgrade_output=$(stage/bin/tey upgrade 2>&1) || true
+            if printf '%s\n' "$upgrade_output" | grep -Eq "already the newest version|newer than the newest release"; then
+              upgrade_ok=true
+              break
+            fi
+            printf '%s\n' "$upgrade_output" | grep -q "could not download" || break
+            [ "$attempt" = 3 ] && break
+            echo "tey upgrade could not reach GitHub (attempt $attempt); trying again"
+            sleep 30
+          done
+          if [ "$upgrade_ok" != true ]; then
+            printf '%s\n' "$upgrade_output"
+            echo "::error::tey upgrade did not find the release list"
+            exit 1
+          fi
           # A keg-shaped install is Homebrew's to upgrade: Tey must refuse,
           # name `brew upgrade tey`, and touch nothing. Installed under a
           # Cellar path so the refusal reads the real layout, not an
