@@ -8615,6 +8615,45 @@ auto TypeChecker::checkClauseDefaults(
     }
 }
 
+// A primitive or an Erlang function has no type here, so the result of a
+// function declared Void that ends in one is Void only by that declaration.
+// It is typed so, and a backend answers `()` rather than the `ok` or `true`
+// the call gives (kexhq/kex#1411).
+auto TypeChecker::settleVoidResult(const ast::Expr& result) -> void {
+    const auto last = [&](const std::vector<ast::ExprPtr>& body) {
+        if (!body.empty() && body.back()) {
+            settleVoidResult(*body.back());
+        }
+    };
+    if (const auto* match = std::get_if<ast::MatchExpr>(&result.kind)) {
+        for (const auto& arm : match->clauses) {
+            if (arm.body) {
+                settleVoidResult(*arm.body);
+            }
+        }
+    } else if (const auto* conditional = std::get_if<ast::IfExpr>(&result.kind)) {
+        last(conditional->thenBody);
+        for (const auto& [condition, body] : conditional->elifs) {
+            last(body);
+        }
+        if (conditional->elseBody) {
+            last(*conditional->elseBody);
+        }
+    } else if (const auto* guarded = std::get_if<ast::TrailingIf>(&result.kind)) {
+        if (guarded->expr) {
+            settleVoidResult(*guarded->expr);
+        }
+    } else if (const auto* block = std::get_if<ast::BlockExpr>(&result.kind)) {
+        last(block->body);
+    } else if (std::holds_alternative<ast::MethodCall>(result.kind)) {
+        const auto typed = m_typeMap.find(&result);
+        if (typed == m_typeMap.end() ||
+            std::holds_alternative<UnknownType>(resolve(typed->second)->kind)) {
+            m_typeMap[&result] = Type::voidType();
+        }
+    }
+}
+
 auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     for (const auto& clause : def.clauses) {
         std::vector<std::pair<std::string, SourceLocation>> names;
@@ -9708,6 +9747,10 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // checked: `-> [X]` takes no `["s"]` (kexhq/kex#1235). Restored above,
         // they let any element fit a letter inside a list or an optional.
         const auto outsideRigid = std::exchange(m_rigidVars, clauseRigid);
+        if (effectiveReturnType && isVoidType(resolve(effectiveReturnType)) &&
+            !clause.body.empty() && clause.body.back()) {
+            settleVoidResult(*clause.body.back());
+        }
         if (effectiveReturnType && !std::holds_alternative<TypeVar>(effectiveReturnType->kind) &&
             !std::holds_alternative<UnknownType>(effectiveReturnType->kind) &&
             !deferIfPending(bodyType, effectiveReturnType, def.location) &&

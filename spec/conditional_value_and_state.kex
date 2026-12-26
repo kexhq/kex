@@ -1,0 +1,170 @@
+# A conditional that gives a value and reassigns variables around it gives
+# both. On BEAM it answered the reassigned variable: `pick(true)` was 1 from a
+# function declared `-> String`, a block passed to `map` answered `()`, and
+# under a `let` the assignment was lost.
+
+let pick(c: Bool) -> String do
+  var x = 0
+  if c
+    x = 1
+    "yes"
+  else
+    "no"
+  end
+end
+let arm(n: Integer) -> String do
+  var x = 0
+  match n do
+    0 => do
+      x = 5
+      "zero"
+    end
+    _ => "other"
+  end
+end
+let two(c: Bool) -> String do
+  var x = 0
+  var y = 0
+  if c
+    x = 1
+    y = 2
+    "yes"
+  else
+    "no"
+  end
+end
+foul tried(s: String) -> String do
+  var x = 0
+  trying do
+    x = Integer.parse(s).try
+    "ok"
+  rescue
+    _ => "bad"
+  end
+end
+let nested(n: Integer) -> String do
+  var x = 0
+  if n > 0
+    match n do
+      1 => do
+        x = 1
+        "one"
+      end
+      _ => "many"
+    end
+  else
+    x = 2
+    "none"
+  end
+end
+let early(n: Integer) -> String do
+  var x = 0
+  if n > 0
+    x = n
+    return "early" if x > 1
+    "late"
+  else
+    "none"
+  end
+end
+
+let chained(n: Integer) -> String do
+  var x = 0
+  if n == 0
+    x = 1
+    "zero"
+  elif n == 1
+    x = 2
+    "one"
+  else
+    "more ${x}"
+  end
+end
+
+# The value reads what its own branch assigned.
+let reads(c: Bool) -> Integer do
+  var x = 1
+  if c
+    x = x + 10
+    x * 2
+  else
+    x
+  end
+end
+
+# A call that ends a branch stays a tail call.
+let countdown(n: Integer, seen: Integer) -> Integer do
+  var following = seen
+  if n > 0
+    following = following + 1
+    countdown(n - 1, following)
+  else
+    following
+  end
+end
+
+main do
+  IO.printLine([pick(true), pick(false), arm(0), arm(1), two(true), two(false)])
+  var seen = 0
+  let names = [1, 2, 3].map do |n|
+    if n > 1
+      seen = seen + n
+      "big"
+    else
+      "small"
+    end
+  end
+  IO.printLine("${names} ${seen}")
+  var total = 0
+  let sums = [1, 2].map do |n|
+    total = total + n
+    "n${n}"
+  end
+  IO.printLine("${sums} ${total}")
+  IO.printLine([tried("1"), tried("x")])
+  IO.printLine([nested(1), nested(2), nested(0)])
+  IO.printLine([early(1), early(2), early(0)])
+  var z = 0
+  let v = if seen > 0
+    z = 1
+    "yes"
+  else
+    "no"
+  end
+  IO.printLine("${v} ${z}")
+  IO.printLine([chained(0), chained(1), chained(2)])
+  IO.printLine([reads(true), reads(false)])
+  IO.printLine(countdown(200, 0))
+
+  var hits = 0
+  let kind = match hits do
+    0 => do
+      hits = 7
+      "none"
+    end
+    _ => "some"
+  end
+  IO.printLine("${kind} ${hits}")
+  var bad = 0
+  let parsed = trying do
+    Integer.parse("x").try
+  rescue
+    _ => do
+      bad = bad + 1
+      -1
+    end
+  end
+  IO.printLine("${parsed} ${bad}")
+  var order = [0]
+  let nested = [1, 2].map do |n|
+    [10, 20].map do |m|
+      if m > 10
+        order = order + [n * m]
+        "l"
+      else
+        "s"
+      end
+    end
+  end
+  IO.printLine("${nested} ${order}")
+end

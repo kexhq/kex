@@ -1,5 +1,5 @@
 .PHONY: docs
-.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples run-examples run-examples-beam spec-wasm test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
+.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples run-examples run-examples-beam spec-wasm spec-source-interfaces test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
 
 BUILD_DIR = build
 KEX = $(BUILD_DIR)/kex
@@ -205,7 +205,7 @@ web-demo: build-wasm
 test-all: test spec-orphans check-examples spec spec-prelude spec-stdlib spec-examples \
           run-examples spec-beam spec-prelude-beam spec-stdlib-beam spec-examples-beam \
           run-examples-beam spec-test-json \
-          verify-hir-stdlib build-tey
+          verify-hir-stdlib build-tey spec-source-interfaces
 
 # The compiler built with AddressSanitizer and UBSan (KEX_SANITIZE), in its
 # own tree: the C++ tests and the spec suites on both backends, then a short
@@ -527,6 +527,47 @@ spec-beam: build
 # this is the SAME tree-walker as native, so it's expected to match very
 # closely; any mismatch here is more likely a genuine wasm-specific
 # regression worth investigating, not a documented feature gap.
+# Every spec checked twice: against the compiled standard-library interfaces
+# and, with KEX_SOURCE_INTERFACES=1, against the ones read from source, which
+# the browser REPL checks with (it has no runtime beams). The two must agree
+# (kexhq/kex#1586). spec/source_interfaces.known lists the specs that do not
+# yet, with the first error the source-only check gives; a new difference
+# fails, and so does a listed spec that agrees now: take it off the list.
+SOURCE_INTERFACES_KNOWN := spec/source_interfaces.known
+spec-source-interfaces: build
+	@echo "Checking specs against source-read interfaces..."
+	@out=$$(mktemp -d); \
+	for f in spec/*.kex; do \
+		grep -q "# kex: no-check" "$$f" 2>/dev/null || echo "$$f"; \
+	done | OUT="$$out" KEX_BIN="$(KEX)" xargs -n 1 -P $(JOBS) sh -c ' \
+		name=$$(basename "$$1" .kex); \
+		"$$KEX_BIN" -C --no-colors "$$1" > "$$OUT/$$name.compiled" 2>&1; \
+		KEX_SOURCE_INTERFACES=1 "$$KEX_BIN" -C --no-colors "$$1" > "$$OUT/$$name.source" 2>&1; \
+		true' check; \
+	agreed=0; new=0; fixed=0; known=0; \
+	for compiled in "$$out"/*.compiled; do \
+		name=$$(basename "$$compiled" .compiled); \
+		listed=$$(grep -c "^$$name[[:space:]]" $(SOURCE_INTERFACES_KNOWN)); \
+		if cmp -s "$$compiled" "$$out/$$name.source"; then \
+			if [ "$$listed" -gt 0 ]; then \
+				printf "  \033[31m✗\033[0m %s agrees now: remove it from %s\n" "$$name" "$(SOURCE_INTERFACES_KNOWN)"; \
+				fixed=$$((fixed + 1)); \
+			else \
+				agreed=$$((agreed + 1)); \
+			fi; \
+		elif [ "$$listed" -gt 0 ]; then \
+			known=$$((known + 1)); \
+		else \
+			printf "  \033[31m✗\033[0m %s\n" "$$name"; \
+			diff "$$compiled" "$$out/$$name.source" | head -10 | sed 's/^/    /'; \
+			new=$$((new + 1)); \
+		fi; \
+	done; \
+	rm -rf "$$out"; \
+	echo ""; \
+	echo "  $$agreed agreeing, $$known known differences, $$new new, $$fixed fixed"; \
+	[ $$new -eq 0 ] && [ $$fixed -eq 0 ]
+
 spec-wasm: build-wasm
 	@echo "Running spec suite through the wasm-built kex CLI (via Node)..."
 	@failed=0; passed=0; \

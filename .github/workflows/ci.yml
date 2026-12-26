@@ -343,6 +343,12 @@ jobs:
       - name: Test-reporting modes
         run: make -o build spec-test-json
 
+      # Every spec checked against the source-read stdlib interfaces as well,
+      # which the browser REPL checks with: they must agree with the compiled
+      # ones, apart from spec/source_interfaces.known (kexhq/kex#1586).
+      - name: Source-read interface parity
+        run: make -o build spec-source-interfaces
+
   test-macos:
     name: test (macos-latest)
     needs: [changes, native-build-macos]
