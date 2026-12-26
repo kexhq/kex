@@ -3496,8 +3496,11 @@ struct StoredRound {
     std::vector<std::pair<std::string, std::string>> dependencies; // path, stamp
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> modules;
+    RecordRetags retags;
     struct Outcome {
         interpreter::ValuePtr value; // null: stayed a runtime chain
+        // How the value itself takes its static type back (RecordRetags).
+        std::string retag;
         std::string why;
     };
     std::vector<Outcome> outcomes;
@@ -3534,6 +3537,7 @@ auto writeStoredValue(
     const interpreter::ValuePtr& value,
     const RecordLayouts& layouts,
     const std::unordered_map<std::string, std::string>& modules,
+    const RecordRetags& retags,
     StoredRound& into) -> bool {
     if (!value) {
         return false;
@@ -3541,7 +3545,7 @@ auto writeStoredValue(
     auto list = [&](char kind, const auto& elements) {
         out << kind << elements.size() << " ";
         for (const auto& element : elements) {
-            if (!writeStoredValue(out, element, layouts, modules, into)) {
+            if (!writeStoredValue(out, element, layouts, modules, retags, into)) {
                 return false;
             }
         }
@@ -3588,8 +3592,8 @@ auto writeStoredValue(
             } else if constexpr (std::is_same_v<T, interpreter::MapValue>) {
                 out << "M" << node.entries.size() << " ";
                 for (const auto& [key, mapped] : node.entries) {
-                    if (!writeStoredValue(out, key, layouts, modules, into) ||
-                        !writeStoredValue(out, mapped, layouts, modules, into)) {
+                    if (!writeStoredValue(out, key, layouts, modules, retags, into) ||
+                        !writeStoredValue(out, mapped, layouts, modules, retags, into)) {
                         return false;
                     }
                 }
@@ -3607,7 +3611,8 @@ auto writeStoredValue(
                 out << names.size() << " ";
                 for (const auto* field : names) {
                     writeCachedString(out, *field);
-                    if (!writeStoredValue(out, node.fields.at(*field), layouts, modules, into)) {
+                    if (!writeStoredValue(
+                            out, node.fields.at(*field), layouts, modules, retags, into)) {
                         return false;
                     }
                 }
@@ -3620,6 +3625,9 @@ auto writeStoredValue(
                     if (const auto found = layouts.find(name); found != layouts.end()) {
                         into.layouts[name] = found->second;
                     }
+                }
+                if (const auto found = retags.find(node.typeName); found != retags.end()) {
+                    into.retags[node.typeName] = found->second;
                 }
             } else if constexpr (std::is_same_v<T, interpreter::VariantValue>) {
                 out << "V";
@@ -3855,9 +3863,31 @@ auto readStoredRound(const std::filesystem::path& entry) -> std::optional<Stored
         return std::nullopt;
     }
     for (std::size_t i = 0; i < n; i++) {
+        std::string type;
+        std::size_t fields = 0;
+        if (!readCachedString(in, fileSize, type) || !(in >> fields) || in.get() != ' ' ||
+            fields > fileSize) {
+            return std::nullopt;
+        }
+        auto& retags = round.retags[type];
+        for (std::size_t f = 0; f < fields; f++) {
+            std::string field, retag;
+            if (!readCachedString(in, fileSize, field) || !readCachedString(in, fileSize, retag)) {
+                return std::nullopt;
+            }
+            retags.emplace(std::move(field), std::move(retag));
+        }
+    }
+    if (!(in >> n) || in.get() != ' ' || n > fileSize) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < n; i++) {
         StoredRound::Outcome outcome;
         const auto kind = in.get();
         if (kind == 'v') {
+            if (!readCachedString(in, fileSize, outcome.retag)) {
+                return std::nullopt;
+            }
             outcome.value = readStoredValue(in, fileSize);
             if (!outcome.value) {
                 return std::nullopt;
@@ -3915,7 +3945,9 @@ auto storedRoundText(
     const std::vector<interpreter::ValuePtr>& values,
     const std::vector<std::string>& failures,
     const RecordLayouts& layouts,
-    const std::unordered_map<std::string, std::string>& modules) -> std::optional<std::string> {
+    const std::unordered_map<std::string, std::string>& modules,
+    const RecordRetags& retags,
+    const std::vector<std::string>& valueRetags) -> std::optional<std::string> {
     for (const auto& path : dependencies) {
         std::error_code ec;
         const auto modified = std::filesystem::last_write_time(path, ec);
@@ -3929,7 +3961,8 @@ auto storedRoundText(
     for (std::size_t i = 0; i < values.size(); i++) {
         if (values[i]) {
             outcomes << "v";
-            if (!writeStoredValue(outcomes, values[i], layouts, modules, round)) {
+            writeCachedString(outcomes, i < valueRetags.size() ? valueRetags[i] : std::string{});
+            if (!writeStoredValue(outcomes, values[i], layouts, modules, retags, round)) {
                 return std::nullopt;
             }
         } else {
@@ -3955,6 +3988,15 @@ auto storedRoundText(
     for (const auto& [type, owner] : round.modules) {
         writeCachedString(out, type);
         writeCachedString(out, owner);
+    }
+    out << round.retags.size() << " ";
+    for (const auto& [type, fields] : round.retags) {
+        writeCachedString(out, type);
+        out << fields.size() << " ";
+        for (const auto& [field, retag] : fields) {
+            writeCachedString(out, field);
+            writeCachedString(out, retag);
+        }
     }
     out << outcomes.str();
     return out.str();
@@ -4233,6 +4275,39 @@ auto spreadMapBindings(std::vector<ast::ExprPtr>& body, const CompiledNames& com
     }
 }
 
+// A check of a program with the modules it uses lent to it (checkedWithModules).
+struct WholeCheck {
+    // False when a module it uses could not be had: what it declares is unknown.
+    bool complete = true;
+    // Null when it uses no module: the check without them is the whole check.
+    std::unique_ptr<hir::CheckedProgram> checked;
+};
+
+auto checkedWithModules(
+    ast::Program& program, const hir::CheckedProgram& checked, const ExpandOptions& options)
+    -> WholeCheck;
+
+// The retags (RecordRetags) that writing `values` back as literals needs, from
+// `checked`; from the whole check, made once into `whole`, when one of them
+// holds a record `checked` does not know.
+auto retagsFor(
+    ast::Program& program,
+    const hir::CheckedProgram& checked,
+    const std::vector<interpreter::ValuePtr>& values,
+    const ExpandOptions& options,
+    std::optional<WholeCheck>& whole) -> RecordRetags;
+
+// Whether `checked` reports no error inside `expr`.
+auto checksClean(const hir::CheckedProgram& checked, const ast::Expr& expr) -> bool {
+    const auto& at = expr.location;
+    return std::ranges::none_of(checked.analyzer->diagnostics(), [&](const auto& diagnostic) {
+        return diagnostic.level == semantic::Diagnostic::Level::Error &&
+               diagnostic.location.file == at.file &&
+               diagnostic.location.startOffset >= at.startOffset &&
+               diagnostic.location.startOffset < at.endOffset;
+    });
+}
+
 // Finds every collapsible expression in `program`, evaluates them in one
 // sandbox run, and replaces those that produced a reifiable value.
 //
@@ -4385,7 +4460,8 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
                 std::string why;
                 literals[i] = valueToLiteral(
                     kept->outcomes[i].value, (*candidate.slot)->location, why,
-                    {&kept->layouts, &candidate.exprs, &kept->modules});
+                    {&kept->layouts, &candidate.exprs, &kept->modules, &kept->retags},
+                    kept->outcomes[i].retag);
                 usable = literals[i] != nullptr;
             }
             if (usable) {
@@ -4430,6 +4506,10 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
         std::vector<std::string> reasons;
         RecordLayouts layouts;
         std::unordered_map<std::string, std::string> typeModules;
+        RecordRetags retags;
+        // The check that knows the modules the program uses, made once a round
+        // needs it.
+        std::optional<WholeCheck> whole;
         try {
             SandboxClock clock;
             if (!evaluator) {
@@ -4450,6 +4530,9 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             }
             layouts = evaluator->recordFieldOrder();
             typeModules = evaluator->typeModules();
+            if (checked) {
+                retags = retagsFor(program, *checked, values, options, whole);
+            }
         } catch (const std::exception&) {
             // Collapse is an optimization: if the sandbox itself cannot run,
             // the program still compiles and builds its values at runtime.
@@ -4461,19 +4544,43 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
         // literal, and why each other one did not.
         std::vector<interpreter::ValuePtr> keptValues;
         std::vector<std::string> keptWhy;
+        std::vector<std::string> keptRetags;
         bool grew = false;
         for (std::size_t i = 0; i < collapser.candidates.size() && i < values.size(); i++) {
             const auto& candidate = collapser.candidates[i];
             const auto* claimed = candidate.slot->get();
             std::string why;
+            // The candidate's own type, as the checker found it, says where
+            // the value holds a distinct type.
+            const auto retag = checked ? retagCode(
+                                             checked->program->typeOf(**candidate.slot),
+                                             checked->analyzer->checker())
+                                       : std::string{};
             // Reify into a separate expression first: a placeholder the
             // reifier cannot resolve fails partway, and overwriting the slot
             // before knowing that would leave a half-built literal.
             const SourceLocation where = (*candidate.slot)->location;
+            std::size_t retagsWritten = 0;
             auto literal =
                 values[i] ? valueToLiteral(
-                                values[i], where, why, {&layouts, &candidate.exprs, &typeModules})
+                                values[i], where, why,
+                                {&layouts, &candidate.exprs, &typeModules, &retags, &retagsWritten},
+                                retag)
                           : nullptr;
+            // A literal that says which distinct types it holds says what the
+            // value holds, not what was written: `profile: "u1"` reads back
+            // as `profile: "u1".as(UserId)` either way. Collapsed only when
+            // what was written checks, or the check would never see its error.
+            if (literal && retagsWritten > 0) {
+                if (!whole) {
+                    whole = checkedWithModules(program, *checked, options);
+                }
+                const auto* by = whole->checked ? whole->checked.get() : checked.get();
+                if (!whole->complete || !checksClean(*by, **candidate.slot)) {
+                    literal = nullptr;
+                    why = "what is written does not check";
+                }
+            }
             if (literal) {
                 replace(*candidate.slot, std::move(literal));
                 if (reuse) {
@@ -4482,6 +4589,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
                 if (reuse) {
                     keptValues.push_back(values[i]);
                     keptWhy.emplace_back();
+                    keptRetags.push_back(retag);
                 }
                 if (options.report) {
                     options.report->push_back({where, true, {}});
@@ -4502,6 +4610,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             if (reuse) {
                 keptValues.push_back(nullptr);
                 keptWhy.push_back(why);
+                keptRetags.emplace_back();
             }
             if (options.report) {
                 options.report->push_back({where, false, std::move(why)});
@@ -4526,7 +4635,8 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
             addShadows(remembered.dependencies, options);
             if (store) {
                 if (const auto text = storedRoundText(
-                        remembered.dependencies, keptValues, keptWhy, layouts, typeModules)) {
+                        remembered.dependencies, keptValues, keptWhy, layouts, typeModules, retags,
+                        keptRetags)) {
                     writeStoredRound(entry, *text);
                 }
             }
@@ -4561,6 +4671,7 @@ struct ModuleExports {
     ScopedConstants constants;
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> modules;
+    RecordRetags retags;
     // Every module the file declares, constants or not.
     std::unordered_set<std::string> declared;
     // What a `using` of each brings in.
@@ -4870,12 +4981,11 @@ auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> co
     return kept.program ? &kept : nullptr;
 }
 
-// The errors in the constants of `program` once the modules it uses are known,
-// and those they use. `checked` is the check without them. None when a module
-// cannot be had: what it declares would be reported as undefined.
-auto errorsWithModules(
+// `program` checked with the modules it uses lent to it, and those they use.
+// `checked` is the check without them.
+auto checkedWithModules(
     ast::Program& program, const hir::CheckedProgram& checked, const ExpandOptions& options)
-    -> std::vector<semantic::Diagnostic> {
+    -> WholeCheck {
     const module::Resolver resolver(effectiveModuleRoots(options.moduleRoots));
     const auto canonical = [](const std::string& path) {
         return std::filesystem::weakly_canonical(path).string();
@@ -4918,12 +5028,79 @@ auto errorsWithModules(
     };
     load(load, program, *checked.analyzer);
     if (!complete) {
-        return {};
+        return {false, nullptr};
     }
     if (modules.empty()) {
-        return checked.constantErrors;
+        return {};
     }
-    return hir::checkCompileTime(program, options.interfaces, std::move(modules))->constantErrors;
+    return {true, hir::checkCompileTime(program, options.interfaces, std::move(modules))};
+}
+
+// The errors in the constants of `program` once the modules it uses are known,
+// and those they use. `checked` is the check without them. None when a module
+// cannot be had: what it declares would be reported as undefined.
+auto errorsWithModules(
+    ast::Program& program, const hir::CheckedProgram& checked, const ExpandOptions& options)
+    -> std::vector<semantic::Diagnostic> {
+    const auto whole = checkedWithModules(program, checked, options);
+    if (!whole.complete) {
+        return {};
+    }
+    return whole.checked ? whole.checked->constantErrors : checked.constantErrors;
+}
+
+auto retagsFor(
+    ast::Program& program,
+    const hir::CheckedProgram& checked,
+    const std::vector<interpreter::ValuePtr>& values,
+    const ExpandOptions& options,
+    std::optional<WholeCheck>& whole) -> RecordRetags {
+    std::unordered_set<std::string> known;
+    checked.analyzer->checker().forEachRecordField(
+        [&](const std::string& record, const std::string&, const semantic::TypePtr&) {
+            known.insert(record);
+        });
+    const auto unknownRecord = [&](auto&& self, const interpreter::ValuePtr& value) -> bool {
+        if (!value) {
+            return false;
+        }
+        const auto any = [&](const auto& parts) {
+            return std::ranges::any_of(parts, [&](const auto& part) { return self(self, part); });
+        };
+        return std::visit(
+            [&](const auto& node) -> bool {
+                using T = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<T, interpreter::RecordValue>) {
+                    return !known.contains(node.typeName) ||
+                           std::ranges::any_of(node.fields, [&](const auto& field) {
+                               return self(self, field.second);
+                           });
+                } else if constexpr (
+                    std::is_same_v<T, interpreter::ListValue> ||
+                    std::is_same_v<T, interpreter::TupleValue>) {
+                    return any(node.elements);
+                } else if constexpr (std::is_same_v<T, interpreter::VariantValue>) {
+                    return any(node.args);
+                } else if constexpr (std::is_same_v<T, interpreter::MapValue>) {
+                    return std::ranges::any_of(node.entries, [&](const auto& entry) {
+                        return self(self, entry.first) || self(self, entry.second);
+                    });
+                } else {
+                    return false;
+                }
+            },
+            value->data);
+    };
+    if (std::ranges::any_of(
+            values, [&](const auto& value) { return unknownRecord(unknownRecord, value); })) {
+        if (!whole) {
+            whole = checkedWithModules(program, checked, options);
+        }
+        if (whole->checked) {
+            return recordRetags(whole->checked->analyzer->checker());
+        }
+    }
+    return recordRetags(checked.analyzer->checker());
 }
 
 // Substitutes, in `program`, every reference to another module's compile-time
@@ -5030,6 +5207,7 @@ auto importConstants(
     std::unordered_map<std::string, ScopedConstants> scopedImports;
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> modules;
+    RecordRetags retags;
     // What the file of the module `named` names from `scope` declares, with
     // that module's full name; null for this file itself.
     const auto moduleAt =
@@ -5076,6 +5254,9 @@ auto importConstants(
         }
         for (const auto& [type, owner] : exports.modules) {
             modules.emplace(type, owner);
+        }
+        for (const auto& [record, fields] : exports.retags) {
+            retags.emplace(record, fields);
         }
     };
     auto gather = [&](const std::string& written, const std::string& named,
@@ -5186,7 +5367,7 @@ auto importConstants(
         }
         Constants none;
         Substituter substituter{none, diagnostics, {}, {},
-                                {},   {},          {}, {&layouts, nullptr, &modules}};
+                                {},   {},          {}, {&layouts, nullptr, &modules, &retags}};
         substituter.scoped = &visible;
         substituter.opened.push_back(reach.names());
         std::vector<UsingReach> local{reach};
@@ -5229,14 +5410,15 @@ auto importConstants(
                     if (const auto value = found->second.find(kex::mangle::memberOf(reference));
                         value != found->second.end()) {
                         (void)valueToLiteral(
-                            value->second, SourceLocation{}, why, {&layouts, nullptr, &modules});
+                            value->second, SourceLocation{}, why,
+                            {&layouts, nullptr, &modules, &retags});
                     }
                 }
             } else if (const auto found = reach.imports.find(reference);
                        found != reach.imports.end() && found->second.constant.value) {
                 (void)valueToLiteral(
                     found->second.constant.value, SourceLocation{}, why,
-                    {&layouts, nullptr, &modules});
+                    {&layouts, nullptr, &modules, &retags});
             }
             addNotInlinable(diagnostics, reference, std::move(why));
             ok = false;
@@ -5407,6 +5589,8 @@ auto expand(
     // which on BEAM is its tuple layout.
     RecordLayouts layouts;
     std::unordered_map<std::string, std::string> typeModules;
+    // Where the fields of each record hold a distinct type (RecordRetags).
+    RecordRetags retags;
     // Evaluated already, by an earlier build from files as they still are? A
     // block that generates declarations is run each time: they are made from
     // its own nodes.
@@ -5432,6 +5616,7 @@ auto expand(
         }
         layouts = std::move(kept->layouts);
         typeModules = std::move(kept->modules);
+        retags = std::move(kept->retags);
         for (std::size_t i = 0; i < names.size(); i++) {
             if (kept->outcomes[i].value) {
                 define(i, kept->outcomes[i].value);
@@ -5464,6 +5649,10 @@ auto expand(
             generated = evaluator.generatedDeclarations();
             layouts = evaluator.recordFieldOrder();
             typeModules = evaluator.typeModules();
+            if (checked) {
+                std::optional<WholeCheck> whole;
+                retags = retagsFor(program, *checked, values, options, whole);
+            }
         } catch (const interpreter::EvaluationTimeout&) {
             addError(
                 diagnostics, blame, diag::Code::CompileTimeEvaluationTimedOut,
@@ -5501,7 +5690,7 @@ auto expand(
             addShadows(dependencies, options);
             if (const auto text = storedRoundText(
                     dependencies, values, std::vector<std::string>(values.size()), layouts,
-                    typeModules)) {
+                    typeModules, retags, {})) {
                 writeStoredRound(entry, *text);
             }
         }
@@ -5510,6 +5699,7 @@ auto expand(
         exportSink->into->constants = constants;
         exportSink->into->layouts = layouts;
         exportSink->into->modules = typeModules;
+        exportSink->into->retags = retags;
     }
 
     // --- 3. Substitute every use with the computed literal.
@@ -5532,8 +5722,8 @@ auto expand(
         for (const auto& [name, owner] : inReach) {
             visible[name] = constants[owner].at(name);
         }
-        Substituter substituter{visible, diagnostics, {}, {},
-                                {},      {},          {}, {&layouts, nullptr, &typeModules}};
+        Substituter substituter{
+            visible, diagnostics, {}, {}, {}, {}, {}, {&layouts, nullptr, &typeModules, &retags}};
         substituter.scoped = &constants;
         substituter.scope = scope;
         walkScopeBodies(items, [&](auto& target) { substituter.scopeBody(target); });

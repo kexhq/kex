@@ -1,0 +1,21 @@
+# A record literal that chain collapse evaluates while compiling is written
+# back as a literal, and a distinct type is erased at run time: its value reads
+# back as the String behind it. The literal says `.as(UserId)` where the
+# record's fields hold one, or it would not check (#874, kexhq/kex#1623).
+#
+# `Retag.Tab.Files`, written qualified, is what makes the literal collapse.
+
+using Retag.Tab, only: [Tab]
+
+main do
+  let defaults = Tab { view: Retag.Tab.Files }
+  IO.printLine(defaults.view == Retag.Tab.Files)
+  IO.printLine(defaults.profile.as(String).empty?)
+  IO.printLine(defaults.people.map(&.as(String)))
+  IO.printLine(defaults.team.set?)
+  let (first, count) = defaults.pair
+  IO.printLine("${first.as(String)} ${count}")
+
+  let given = Tab { profile: "eve".as(Retag.Ids.UserId), view: Retag.Tab.Files }
+  IO.printLine(given.profile.as(String))
+end

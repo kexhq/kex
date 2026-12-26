@@ -392,6 +392,15 @@ public:
     auto shownThroughDistinct() const -> const ShownThrough& {
         return m_shownThroughDistinct;
     }
+    // Calls `visit` with the declared type of each field of each record the
+    // program knows, its own and those of the units it uses, by the record's
+    // identity.
+    auto forEachRecordField(
+        const std::function<void(const std::string&, const std::string&, const TypePtr&)>& visit)
+        const -> void;
+    // The identity of the distinct type `type` is (`Ids.User.UserId`), or ""
+    // when it is not one.
+    auto distinctIdentity(const TypePtr& type) const -> std::string;
     // What a call-shaped expression turned out to be, when that is neither a
     // call with a selected signature nor an imported method (the two tables
     // above). Every such decision is recorded

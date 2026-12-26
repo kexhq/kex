@@ -1,0 +1,5 @@
+# Distinct types for spec/collapse_distinct_fields.kex.
+module Retag.Ids
+
+distinct type UserId = String
+distinct type TeamId = String

@@ -3,9 +3,15 @@
 #include "../ast/ast.hxx"
 #include "../common/diagnostic_codes.hxx"
 #include "../interpreter/value.hxx"
+#include "../semantic/types.hxx"
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+
+namespace kex::semantic {
+class TypeChecker;
+}
 
 namespace kex::compiled {
 
@@ -32,6 +38,27 @@ namespace kex::compiled {
 // alphabetical, which is at least reproducible across builds.
 using RecordLayouts = std::unordered_map<std::string, std::vector<std::string>>;
 
+// How a value written in a place takes back the distinct types its static type
+// holds there. A distinct type is erased at run time, so a value read back from
+// the sandbox is its backing value (`"u1"`, not a `UserId`), and a literal does
+// not enter a distinct type on its own (#874): the reified literal has to say
+// `.as(UserId)` where the declared type does.
+//
+// A retag is a code read from the front: `D<identity>;` a distinct type,
+// `L<code>` a list of, `O<code>` an optional of, `M<code><code>` a map of keys
+// and values, `T<count>;<code>...` a tuple, and `_` nothing to retag. "" means
+// nothing to retag anywhere inside.
+//
+// RecordRetags maps a record's identity to the retag of each field whose
+// declared type holds a distinct type; a field missing from it needs none.
+using RecordRetags = std::unordered_map<std::string, std::unordered_map<std::string, std::string>>;
+
+// The retag of a value of `type`, as `checker` resolved it.
+auto retagCode(const semantic::TypePtr& type, const semantic::TypeChecker& checker) -> std::string;
+
+// The retags of every record `checker` knows that has a field needing one.
+auto recordRetags(const semantic::TypeChecker& checker) -> RecordRetags;
+
 // Everything reification needs beyond the value itself. A struct rather than
 // more parameters because both members are optional and neither is meaningful
 // at most call sites.
@@ -50,6 +77,11 @@ struct ReifyContext {
     // literal going into a module that may not import it. Null writes every
     // constructor bare, as the module that evaluated it can read it.
     const std::unordered_map<std::string, std::string>* modules = nullptr;
+    // The retags of records' fields (RecordRetags). Null retags nothing inside
+    // a record.
+    const RecordRetags* retags = nullptr;
+    // Counts each `.as` written to put a distinct type back, when given.
+    std::size_t* retagsWritten = nullptr;
 };
 
 // Why a value has no literal form. `code` is the diagnostic that reports it
@@ -62,17 +94,20 @@ struct ReifyFailure {
     auto reason() const -> std::string;
 };
 
+// `retag` is how the value itself takes its static type back (RecordRetags).
 auto valueToLiteral(
     const interpreter::ValuePtr& value,
     const SourceLocation& location,
     ReifyFailure& failure,
-    const ReifyContext& context = {}) -> ast::ExprPtr;
+    const ReifyContext& context = {},
+    std::string_view retag = {}) -> ast::ExprPtr;
 
 // The same, with the reason in words (ReifyFailure::reason) in `error`.
 auto valueToLiteral(
     const interpreter::ValuePtr& value,
     const SourceLocation& location,
     std::string& error,
-    const ReifyContext& context = {}) -> ast::ExprPtr;
+    const ReifyContext& context = {},
+    std::string_view retag = {}) -> ast::ExprPtr;
 
 } // namespace kex::compiled
