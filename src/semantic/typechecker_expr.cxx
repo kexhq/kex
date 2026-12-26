@@ -8492,6 +8492,29 @@ auto TypeChecker::commonCandidateResult(
     return any && agree ? common : nullptr;
 }
 
+auto TypeChecker::parameterKind(const TypePtr& type) const -> ParameterKind {
+    const auto resolved = resolve(type);
+    if (std::holds_alternative<TypeVar>(resolved->kind) ||
+        std::holds_alternative<UnknownType>(resolved->kind)) {
+        return ParameterKind::Open;
+    }
+    if (std::holds_alternative<ConstrainedType>(resolved->kind)) {
+        return ParameterKind::Bound;
+    }
+    if (const auto* named = std::get_if<NamedType>(&resolved->kind);
+        named && isTrait(named->name)) {
+        return ParameterKind::Bound;
+    }
+    // `F<A>` over a constructor variable: a higher-kinded trait's
+    // requirement (§8.2), not any one type's function.
+    if (const auto* applied = std::get_if<TypeApp>(&resolved->kind);
+        applied && !std::holds_alternative<NamedType>(resolve(applied->head)->kind)) {
+        return ParameterKind::Bound;
+    }
+
+    return ParameterKind::Concrete;
+}
+
 auto TypeChecker::checkCallCore(
     const std::string& name,
     const std::vector<TypePtr>& suppliedArgTypes,
@@ -10760,21 +10783,20 @@ auto TypeChecker::checkCallCore(
     // its signature is more precise.  In particular, Measure.to(String) must
     // keep precedence over Showable.to(String).
     if (isMethodCall && fullMatches.size() > 1 && !argTypes.empty()) {
+        const auto firstKind = [&](const Signature* signature) {
+            return signature->params.empty() ? ParameterKind::Open
+                                             : parameterKind(signature->params.front());
+        };
         const bool hasConcreteReceiverMatch =
-            std::any_of(fullMatches.begin(), fullMatches.end(), [](const Signature* signature) {
+            std::any_of(fullMatches.begin(), fullMatches.end(), [&](const Signature* signature) {
                 return !signature->params.empty() &&
-                       !std::holds_alternative<ConstrainedType>(signature->params.front()->kind) &&
-                       !std::holds_alternative<TypeVar>(signature->params.front()->kind) &&
-                       !std::holds_alternative<UnknownType>(signature->params.front()->kind) &&
-                       !std::holds_alternative<TypeApp>(signature->params.front()->kind);
+                       firstKind(signature) == ParameterKind::Concrete;
             });
         // A higher-kinded trait's requirement (`map` on any `F<A>`, §8.2) is
         // such a universal one too: `[1].map` is the list's own.
         if (hasConcreteReceiverMatch) {
-            std::erase_if(fullMatches, [](const Signature* signature) {
-                return !signature->params.empty() &&
-                       (std::holds_alternative<ConstrainedType>(signature->params.front()->kind) ||
-                        std::holds_alternative<TypeApp>(signature->params.front()->kind));
+            std::erase_if(fullMatches, [&](const Signature* signature) {
+                return firstKind(signature) == ParameterKind::Bound;
             });
         }
     }
@@ -10842,16 +10864,7 @@ auto TypeChecker::checkCallCore(
     // are ambiguous. Unknown/generic clause sets retain deterministic fallback,
     // and identical signatures remain ordinary multi-clause functions.
     if (fullMatches.size() > 1) {
-        auto paramSpec = [](const TypePtr& p) -> int {
-            if (std::holds_alternative<TypeVar>(p->kind) ||
-                std::holds_alternative<UnknownType>(p->kind)) {
-                return 0;
-            }
-            if (std::holds_alternative<ConstrainedType>(p->kind)) {
-                return 1;
-            }
-            return 2;
-        };
+        auto paramSpec = [&](const TypePtr& p) { return static_cast<int>(parameterKind(p)); };
         auto dominates = [&](const Signature* a, const Signature* b) {
             bool aWins = false;
             // The positions passed: a defaulted parameter leaves one side longer.
@@ -11055,15 +11068,10 @@ auto TypeChecker::checkCallCore(
     // the receiver, prefer the concrete sigs for error reporting so real type
     // mismatches aren't masked by the generic overload.
     if (!fullMatches.empty()) {
-        auto isVacuous = [](const Signature* sig) {
-            for (const auto& p : sig->params) {
-                if (!std::holds_alternative<TypeVar>(p->kind) &&
-                    !std::holds_alternative<UnknownType>(p->kind) &&
-                    !std::holds_alternative<ConstrainedType>(p->kind)) {
-                    return false;
-                }
-            }
-            return true;
+        auto isVacuous = [&](const Signature* sig) {
+            return std::none_of(sig->params.begin(), sig->params.end(), [&](const TypePtr& p) {
+                return parameterKind(p) == ParameterKind::Concrete;
+            });
         };
         bool allVacuous = true;
         for (const auto* fm : fullMatches) {
@@ -11081,12 +11089,8 @@ auto TypeChecker::checkCallCore(
         // source (the browser REPL), so `x.to(String, Number.format...)` was
         // refused and `using Complex` never checked.
         const auto anyReceiver = [&](const Signature* sig) {
-            if (sig->params.empty()) {
-                return false;
-            }
-            const auto receiver = resolve(sig->params.front());
-            return std::holds_alternative<TypeVar>(receiver->kind) ||
-                   std::holds_alternative<UnknownType>(receiver->kind);
+            return !sig->params.empty() &&
+                   parameterKind(sig->params.front()) == ParameterKind::Open;
         };
         const bool fullMatchNamesReceiver =
             isMethodCall &&
@@ -11148,19 +11152,10 @@ auto TypeChecker::checkCallCore(
                 if (candidate->params.empty()) {
                     return 2;
                 }
-                const auto parameter = resolve(candidate->params[0]);
-                if (std::holds_alternative<ConstrainedType>(parameter->kind)) {
-                    return 0;
-                }
-                // A trait may reach here as a plain named type rather than a
-                // constrained one; `Showable` is a bound, not a concrete type.
-                if (const auto* named = std::get_if<NamedType>(&parameter->kind);
-                    named && isTrait(named->name)) {
-                    return 0;
-                }
-                if (std::holds_alternative<TypeVar>(parameter->kind) ||
-                    std::holds_alternative<UnknownType>(parameter->kind)) {
-                    return 1;
+                switch (parameterKind(candidate->params[0])) {
+                    case ParameterKind::Bound: return 0;
+                    case ParameterKind::Open: return 1;
+                    case ParameterKind::Concrete: return 2;
                 }
                 return 2;
             };
@@ -12457,14 +12452,9 @@ auto TypeChecker::checkCallCore(
                 }
             }
         }
-        for (const auto& p : sig->params) {
-            if (!std::holds_alternative<TypeVar>(p->kind) &&
-                !std::holds_alternative<UnknownType>(p->kind) &&
-                !std::holds_alternative<ConstrainedType>(p->kind)) {
-                return false;
-            }
-        }
-        return true;
+        return std::none_of(sig->params.begin(), sig->params.end(), [&](const TypePtr& p) {
+            return parameterKind(p) == ParameterKind::Concrete;
+        });
     };
     // When NO candidate agrees on the receiver — `Result<Date, _>.iso`, where
     // every `iso` belongs to some other type — the loop below never fires and
