@@ -1688,6 +1688,16 @@ inline auto sourceSemanticInterfaces(
             }
         };
 
+        // The top-level functions this file declares with an annotation of
+        // their own (`inspect : A -> A`): the annotation gives their
+        // signature. The rest carry it inline, or not at all.
+        std::unordered_set<std::string> annotatedTopLevel;
+        for (const auto& item : program.items) {
+            if (const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&item);
+                ann && *ann) {
+                annotatedTopLevel.insert((*ann)->name);
+            }
+        }
         for (const auto& item : program.items) {
             collectArities(item);
             if (const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&item)) {
@@ -1705,6 +1715,26 @@ inline auto sourceSemanticInterfaces(
             } else if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                 if (*fn) {
                     ifaces.receiverFunctions.try_emplace((*fn)->name);
+                    // `let inspected(value: Inspectable) = ...` is typed where
+                    // it is defined. Recording only its name made every call
+                    // "undefined function `inspected`" wherever interfaces
+                    // are read from source (the browser REPL, kexhq/kex#1586).
+                    // A top-level function has no type-valued parameters,
+                    // which keep `make` bodies shape-only (see above), so
+                    // its written types are its contract.
+                    if (!annotatedTopLevel.contains((*fn)->name)) {
+                        for (const auto* clause : ast::signatureClauses(**fn)) {
+                            auto sig = inlineSignature(**fn, *clause, nullptr);
+                            if (!sig) {
+                                continue;
+                            }
+                            std::vector<std::string> paramNames;
+                            for (const auto& param : clause->params) {
+                                paramNames.push_back(param.name ? *param.name : "");
+                            }
+                            addReceiverSig("", *sig, std::move(paramNames));
+                        }
+                    }
                 }
             } else if (const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&item)) {
                 if (*ann) {
