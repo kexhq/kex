@@ -7081,7 +7081,8 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                 // A sized integer type takes the integers in its range
                 // (kexhq/kex#1612).
                 if (const auto range = sizedIntegerRange(expected)) {
-                    const auto integer = actual == "Integer" ? asInteger(value) : std::nullopt;
+                    const auto integer =
+                        actual == names::kIntegerType ? asInteger(value) : std::nullopt;
                     return integer && *integer >= range->first && *integer <= range->second;
                 }
                 return expected == "Int" && actual == "Integer";
