@@ -1,0 +1,34 @@
+spec/error_block_inside_value.kex:6:11: [KEXET-0104]: Error, `One` expects a value of type Integer -> Integer -> Integer, but got Integer -> Integer -> String
+  |
+6 |   let c = One({ |a, b| "x" })
+  |           ^^^^^^^^^^^^^^^^^^^
+spec/error_block_inside_value.kex:7:24: [KEXET-0491]: Error, `upperCase` expects argument 1 to be Char, but got Integer
+
+upperCase : Char -> Char
+
+upperCase : String -> String
+  |
+7 |   let d = One({ |a, b| a.upperCase })
+  |                        ^ this has type Integer
+spec/error_block_inside_value.kex:8:26: [KEXET-0491]: Error, `upperCase` expects argument 1 to be Char, but got Integer
+
+upperCase : Char -> Char
+
+upperCase : String -> String
+  |
+8 |   let e = Many([{ |a, b| a.upperCase }])
+  |                          ^ this has type Integer
+spec/error_block_inside_value.kex:9:21: [KEXET-0001]: Error, type mismatch: expected Integer -> Integer -> Integer, got Integer -> Integer -> String
+  |
+9 |   IO.printLine(all([{ |a, b| "x" }]))
+  |                     ^^^^^^^^^^^^^^
+spec/error_block_inside_value.kex:10:20: [KEXET-0491]: Error, `all` expects argument 1 to be [Integer -> Integer -> Integer], but got [A -> A]
+
+all : [Integer -> Integer -> Integer] -> Integer
+   |
+ 4 | let all(actions: [Mul]) -> Integer = actions.map { |f| f(3, 4) }.sum
+   |                  ----- expected because of this parameter
+  ...
+10 |   IO.printLine(all([{ |a| a }]))
+   |                    ^^^^^^^^^^^ this has type [T0 -> T0]
+Aborted: 5 type errors. Fix them before running, or skip the check with --no-check.

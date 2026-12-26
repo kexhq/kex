@@ -1,0 +1,48 @@
+# A block inside a list, tuple, map or constructor takes its parameters from the
+# type expected there, as one that is the argument itself does.
+type Mul = Integer -> Integer -> Integer
+type Step = One(Mul) | Two(Integer, Mul) | Many([Mul]) | Table(Map<String, Mul>)
+type Held<K> = Holding(K, [K -> K]) | Empty
+record Job do
+  steps : [Mul]
+  extra : Mul? = None
+end
+let all(actions: [Mul]) -> Integer = actions.map { |f| f(3, 4) }.sum
+let maybe(action: Mul?) -> Integer = action.map { |f| f(3, 4) }.or(0)
+let pair(both: (Mul, Integer)) -> Integer do
+  let (f, n) = both
+  f(n, n)
+end
+let execute(step: Step) -> Integer do
+  match step do
+    One(f) => f(2, 3)
+    Two(n, f) => f(n, n)
+    Many(fs) => all(fs)
+    Table(t) => all(t.values)
+  end
+end
+let made -> [Mul] = [{ |a, b| a * b }, { |a, b| a - b }]
+let result(fine?: Bool) -> Mul or! String = fine? then Ok({ |a, b| a * b }) else Error("no")
+main do
+  IO.printLine(all([{ |a, b| a * b }]))
+  IO.printLine(maybe(Just({ |a, b| a * b })))
+  IO.printLine(pair(({ |a, b| a * b }, 2)))
+  IO.printLine(all(actions: [{ |a, b| a * b }]))
+  let typed: [Mul] = [{ |a, b| a * b }]
+  let just: Mul? = Just({ |a, b| a * b })
+  IO.printLine(typed.count + maybe(just))
+  IO.printLine(execute(One({ |a, b| a * b })))
+  IO.printLine(execute(Two(4, { |a, b| a * b })))
+  IO.printLine(execute(Many([{ |a, b| a * b }])))
+  IO.printLine(execute(Table({ "x": { |a, b| a * b } })))
+  IO.printLine(all(Job { steps: [{ |a, b| a * b }], extra: Just({ |a, b| a * b }) }.steps))
+  IO.printLine(all(made))
+  match Holding(2, [{ |n| n * n }]) do
+    Holding(n, fs) => IO.printLine(fs.map { |f| f(n) }.sum)
+    Empty => IO.printLine(0)
+  end
+  match result(true) do
+    Ok(f) => IO.printLine(f(5, 5))
+    Error(why) => IO.printLine(why)
+  end
+end

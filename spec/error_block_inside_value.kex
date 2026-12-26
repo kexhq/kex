@@ -1,0 +1,11 @@
+# A block inside a value is held to the type expected there.
+type Mul = Integer -> Integer -> Integer
+type Step = One(Mul) | Many([Mul])
+let all(actions: [Mul]) -> Integer = actions.map { |f| f(3, 4) }.sum
+main do
+  let c = One({ |a, b| "x" })
+  let d = One({ |a, b| a.upperCase })
+  let e = Many([{ |a, b| a.upperCase }])
+  IO.printLine(all([{ |a, b| "x" }]))
+  IO.printLine(all([{ |a| a }]))
+end

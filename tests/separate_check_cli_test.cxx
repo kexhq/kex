@@ -787,7 +787,7 @@ let shout(change: Action) -> String = change("a")
 
 let execute(step: Step) -> String do
   match step do
-    OnBoth(action)  => "${action(1, 2)}"
+    OnBoth(action)  => "${action(1, 3)}"
     OnWord(action)  => shout(action)
     Named(info)     => info.label.upperCase
     Counted(counts) => "${counts.map { |(_, n)| n }.sum}"
@@ -812,7 +812,7 @@ end
 end
 )KEX";
             };
-            package.write("app/main.kex", main("{ |a, b| a + b }"));
+            package.write("app/main.kex", main("{ |a, b| a * b }"));
             package.check();
             const auto printed = package.root / "printed";
             runShell(

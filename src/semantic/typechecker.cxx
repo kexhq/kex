@@ -10940,7 +10940,7 @@ auto TypeChecker::inferValue(const ast::Expr& expr, const TypePtr& expected) -> 
                           std::holds_alternative<ast::IfExpr>(expr.kind) ||
                           std::holds_alternative<ast::ThenElseExpr>(expr.kind) ||
                           std::holds_alternative<ast::BlockExpr>(expr.kind) ||
-                          std::holds_alternative<ast::ListExpr>(expr.kind) || writtenFunction(expr);
+                          std::holds_alternative<ast::ListExpr>(expr.kind) || holdsFunction(expr);
     if (!expected || !passesOn) {
         return inferExpr(expr);
     }

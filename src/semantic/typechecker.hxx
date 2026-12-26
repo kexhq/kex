@@ -1147,6 +1147,9 @@ private:
         std::string* skippedTo = nullptr,
         std::optional<std::size_t> writtenParams = std::nullopt,
         bool* undecided = nullptr) -> std::vector<TypePtr>;
+    // What a hint is for: a block, which takes what its function's parameters
+    // are, or a value holding blocks, which takes the whole type.
+    enum class HintFor { Block, Value };
     // The parameter types a block passed by label (`named(from: { |t| … })`)
     // should take: those of the labelled parameter's function type.
     auto namedArgHints(
@@ -1154,7 +1157,8 @@ private:
         const std::string& label,
         const std::vector<TypePtr>& positional,
         const std::vector<std::pair<std::string, TypePtr>>& labelled,
-        bool isMethodCall) -> std::vector<TypePtr>;
+        bool isMethodCall,
+        HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
     // Whether a plain call of `name` can only be the call on its first argument.
     auto onlyOnReceiver(const std::string& name) const -> bool;
     // Like resolveBlockHints but for an inline lambda at a specific arg index.
@@ -1164,7 +1168,8 @@ private:
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
         size_t slArgIdx,
-        bool isMethodCall = false) -> std::vector<TypePtr>;
+        bool isMethodCall = false,
+        HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
     // The hints every candidate signature agrees on, position by position;
     // Unknown where they differ (see its definition).
     auto agreedHints(const std::vector<std::vector<TypePtr>>& hintSets) -> std::vector<TypePtr>;
@@ -1262,6 +1267,18 @@ private:
     // is written in expects (m_branchExpectation), which it consumes. Empty
     // when none is expected there.
     auto expectedBlockHints(const ast::Expr& expr) -> std::vector<TypePtr>;
+    // The type of `expr`, a function or a value holding one, written where
+    // `expected` is wanted. Any other expression is inferred on its own.
+    auto inferHolding(const ast::Expr& expr, const TypePtr& expected) -> TypePtr;
+    // What value `i` of `count` is expected to be in a call of the constructor
+    // `name` (of the module `scope`, when written with it), itself written where
+    // `expected` is wanted. Null when nothing says.
+    auto expectedPayload(
+        const std::string& name,
+        const std::string& scope,
+        std::size_t i,
+        std::size_t count,
+        const TypePtr& expected) -> TypePtr;
     // The function a record field `name` holds, as the signature a call through
     // it is matched against (the record first), and the record's name. None
     // when the receiver has no such field holding a function.
