@@ -958,6 +958,9 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
+    auto
+    checkClauseDefaults(const ast::FunctionDef& def, const std::vector<const Signature*>& contracts)
+        -> void;
     // Refuses a name bound by two parameters of one clause or block
     // (`{ |a, b, b| ... }`, `let g(a: Integer, a: Integer)`): BEAM's compiler
     // rejects the repeated variable and the walker would take the last one.

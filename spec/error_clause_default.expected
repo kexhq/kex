@@ -1,0 +1,20 @@
+spec/error_clause_default.kex:6:37: [KEXET-0613]: Error, `by` cannot have a default here: `scale` has several clauses, and a call that leaves it out does not say which one it means. Write `scale` as one body with a `match` in it, or pass it in every call
+  |
+6 | let scale(n: Integer, by: Integer = 2) = "${n * by}"
+  |                                     ^
+spec/error_clause_default.kex:10:32: [KEXET-0613]: Error, `loud` cannot have a default here: `firstOr` has several clauses, and a call that leaves it out does not say which one it means. Write `firstOr` as one body with a `match` in it, or pass it in every call
+   |
+10 | let firstOr([x | rest], loud = false) = loud then x else rest.count
+   |                                ^^^^^
+spec/error_clause_default.kex:12:27: [KEXET-0613]: Error, `_` cannot have a default here: `pair` has several clauses, and a call that leaves it out does not say which one it means. Write `pair` as one body with a `match` in it, or pass it in every call
+   |
+12 | let pair([], _: Integer = 1) = 0
+   |                           ^
+spec/error_clause_default.kex:13:36: [KEXET-0613]: Error, `extra` cannot have a default here: `pair` has several clauses, and a call that leaves it out does not say which one it means. Write `pair` as one body with a `match` in it, or pass it in every call
+   |
+13 | let pair([x | _], extra: Integer = 1) = x + extra
+   |                                    ^
+spec/error_clause_default.kex:18:34: [KEXET-0613]: Error, `level` cannot have a default here: `glow` has several clauses, and a call that leaves it out does not say which one it means. Write `glow` as one body with a `match` in it, or pass it in every call
+   |
+18 |   let glow(@On, level: Integer = 3) = level
+   |                                  ^
