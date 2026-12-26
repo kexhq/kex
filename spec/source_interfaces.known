@@ -114,7 +114,6 @@ function_followed_by	[KEXET-0472]: Error, `followedBy` expects 3 argument(s), go
 indexed_iteration	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be (A, B) -> (Integer -> Void), but got (Atom, Integer) -> C -> D -> Void
 json_null_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got JSON.JSONError
 make_defaults_foreign_receiver_beam	[KEXET-0452]: Error, record `URI.URI` has no field `string`. It has source
-make_list_overload_beside_prelude	[KEXET-0127]: Error, `sum` declared to return Integer but body returns Number
 map_spread_block_results	[KEXET-0519]: Error, the block given to `filterMap` must return Integer?, but it returns String?
 method_default_arguments	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 mock_gate_standin	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It has day, month, year
@@ -127,7 +126,6 @@ net_socket_text_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measur
 net_unix_getline_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
 net_unix_policy_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
 number_format	[KEXET-0491]: Error, `to` expects argument 1 to be Measure<A>, but got Float
-number_letter_promotes	[KEXET-0001]: Error, type mismatch: expected Float, got Number
 number_literals	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got NumberParseError<Integer>
 numeric_lifts_plain_number	[KEXET-0424]: Error, `Complex` has no function `I`, did you mean `*`?
 numeric_rational	[KEXET-0424]: Error, `Complex` has no function `I`, did you mean `*`?
@@ -136,12 +134,10 @@ opt_in_module_names	[KEXET-0491]: Error, `message` expects argument 1 to be Cras
 optin_module_autoload	[KEXET-0560]: Error, undefined function `peek` for `Parsing.Input`. `Parsing.Input` adds it: add `using Parsing.Input` to call it
 option_parser_inline_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got OptionParser.OptionParseError
 optional_result_symmetry	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got String
-overload_by_type_argument	[KEXET-0127]: Error, `conv` declared to return Integer but body returns Number
 prelude_adt_overload_dispatch	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got NumberParseError<Integer>
 prelude_type_shadowing	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got PatternError
 qualified_tag_module	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 qualified_type_make_function	[KEXET-0472]: Error, `Complex.Complex.fromNumber` expects 2 argument(s), got 1
-receiver_pattern_binds_this	[KEXET-0127]: Error, `total` declared to return Integer but body returns Number
 regex_basics	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_global_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_replace_after_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
@@ -156,7 +152,6 @@ time_edge_cases	[KEXET-0452]: Error, record `DateTime.DateTime` has no field `ye
 time_zone_named	[KEXET-0491]: Error, `at` expects argument 2 to be Duration, but got TimeZone.TimeZone
 timeout_duration_or_integer	[KEXET-0447]: Error, `after timeout:` takes a Duration or Integer milliseconds, but got Measure<Time> | Integer
 to_value_after_type	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got Problem
-trait_requires	[KEXET-0127]: Error, `totalSize` declared to return Integer but body returns Number
 traverse_sequence	[KEXET-0491]: Error, `inspected` expects argument 1 to be Inspectable, but got F<[A]>
 tuple_block_spread	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got (String, Integer, Bool) -> C -> D -> E -> Void
 type_construct_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
