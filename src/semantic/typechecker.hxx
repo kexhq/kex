@@ -281,6 +281,19 @@ public:
     auto isTrait(const std::string& name) const -> bool {
         return m_traits.get(name) != nullptr;
     }
+    // How much a parameter's type says about what it takes: the one scale
+    // every overload rule ranks candidates by (kexhq/kex#1588). Resolved
+    // first, so a variable already bound is what it is bound to.
+    enum class ParameterKind {
+        // A type variable or an unknown: takes anything.
+        Open,
+        // A trait bound however written (`Number`, `x: Showable`) or a
+        // higher-kinded trait's `F<A>`: takes what satisfies it.
+        Bound,
+        // A type (`Integer`, `[A]`, `Clock`, `A?`): takes that type.
+        Concrete,
+    };
+    auto parameterKind(const TypePtr& type) const -> ParameterKind;
     // The traits `name` builds on, directly (`require:`), by identity.
     auto requiredTraitsOf(const std::string& name) const -> std::vector<std::string> {
         const auto* definition = m_traits.get(name);
