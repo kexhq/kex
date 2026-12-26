@@ -1021,6 +1021,11 @@ auto mentionsUnknown(const TypePtr& type, NullType nullType) -> bool {
 
 namespace kex::semantic {
 
+auto isVoidType(const TypePtr& type) -> bool {
+    const auto* primitive = type ? std::get_if<PrimitiveType>(&type->kind) : nullptr;
+    return primitive && primitive->kind == PrimitiveType::Void;
+}
+
 auto isUndetermined(const TypePtr& type) -> bool {
     return std::holds_alternative<UnknownType>(type->kind) ||
            std::holds_alternative<TypeVar>(type->kind);

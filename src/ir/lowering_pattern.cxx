@@ -579,9 +579,15 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                     out->args.push_back(lowerPattern(a));
                 }
             } else if constexpr (std::is_same_v<T, ast::TuplePattern>) {
-                out->kind = PatKind::Tuple;
-                for (const auto& a : pn.elements) {
-                    out->args.push_back(lowerPattern(a));
+                if (pn.elements.empty()) {
+                    out->kind = PatKind::Lit;
+                    out->litKind = LitKind::Atom;
+                    out->litText = litUnitName;
+                } else {
+                    out->kind = PatKind::Tuple;
+                    for (const auto& a : pn.elements) {
+                        out->args.push_back(lowerPattern(a));
+                    }
                 }
             } else if constexpr (std::is_same_v<T, ast::ListPattern>) {
                 out->kind = PatKind::List;

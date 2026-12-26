@@ -15,6 +15,7 @@
 #include "../lexer/lexer.hxx"
 #include "../parser/parser.hxx"
 #include "../semantic/imported_interfaces.hxx"
+#include "../semantic/traits.hxx"
 #include "prelude_loader.hxx"
 #include "runtime_dir.hxx"
 #include "type_def_utils.hxx"
@@ -117,6 +118,15 @@ inline auto resolveSourceType(
             if constexpr (std::is_same_v<T, ast::TypeName>) {
                 if (node.parts.empty()) {
                     return Type::unknown();
+                }
+                // `FileMode.Read` may be one variant of an ADT, the type of
+                // that constructor's value (NamedType::variant). Whether
+                // `FileMode` is an ADT is known only once the whole file is
+                // read: resolveWrittenVariants settles it, and turns a path
+                // such as `Net.Port` back into its last part.
+                if (node.parts.size() == 2 && kex::startsUppercase(node.parts[0]) &&
+                    kex::startsUppercase(node.parts[1])) {
+                    return Type::variantOf(node.parts[0], node.parts[1]);
                 }
                 const auto& name = node.parts.back();
                 // The checker's own table: a signature spelled `Atom` (or a sized
@@ -550,6 +560,71 @@ inline auto resolveSharedNullaryConstructors(kex::semantic::ImportedInterfaces& 
                 }
             }
         }
+    }
+}
+
+// The two-part names resolveSourceType read as variants (`FileMode.Read`):
+// one whose first part names an ADT stays the variant, a refinement of that
+// ADT, which qualifyModuleTypeIdentities then places in its module
+// (`FS.FileMode`). Any other (`Net.Port`, a module and a record) is its last
+// part, as every longer path is. Without the variant, `FileMode.Read` read
+// as a bare `Read` and `FS.File.open(path, Read)` matched none of its four
+// overloads wherever interfaces come from source (kexhq/kex#1586).
+inline auto resolveWrittenVariants(kex::semantic::ImportedInterfaces& ifaces) -> void {
+    using kex::semantic::NamedType;
+    using kex::semantic::Type;
+    using kex::semantic::TypePtr;
+    std::unordered_set<std::string> adtNames;
+    for (const auto& adt : ifaces.adts) {
+        adtNames.insert(adt.name);
+        if (const auto dot = adt.name.rfind('.'); dot != std::string::npos) {
+            adtNames.insert(adt.name.substr(dot + 1));
+        }
+    }
+    std::function<TypePtr(const TypePtr&)> resolved = [&](const TypePtr& type) -> TypePtr {
+        if (!type) {
+            return type;
+        }
+        auto rebuilt = kex::semantic::mapTypeChildren(type, resolved);
+        if (const auto* named = std::get_if<NamedType>(&rebuilt->kind);
+            named && !named->variant.empty() && named->name.find('.') == std::string::npos &&
+            !adtNames.contains(named->name)) {
+            return Type::named(named->variant, named->typeArgs);
+        }
+        return rebuilt;
+    };
+    auto resolveSignature = [&](kex::semantic::ImportedFunction& function) {
+        for (auto& param : function.signature.params) {
+            param = resolved(param);
+        }
+        function.signature.result = resolved(function.signature.result);
+    };
+    for (auto& [_, module] : ifaces.modules) {
+        for (auto& [__, functions] : module.exports) {
+            for (auto& function : functions) {
+                resolveSignature(function);
+            }
+        }
+    }
+    for (auto& [_, functions] : ifaces.receiverFunctions) {
+        for (auto& function : functions) {
+            resolveSignature(function);
+        }
+    }
+    for (auto& [_, fields] : ifaces.recordFields) {
+        for (auto& [__, fieldType] : fields) {
+            fieldType = resolved(fieldType);
+        }
+    }
+    for (auto& adt : ifaces.adts) {
+        for (auto& [_, payloads] : adt.constructorParamTypes) {
+            for (auto& payload : payloads) {
+                payload = resolved(payload);
+            }
+        }
+    }
+    for (auto& [_, alias] : ifaces.typeAliases) {
+        alias.body = resolved(alias.body);
     }
 }
 
@@ -1812,8 +1887,32 @@ inline auto sourceSemanticInterfaces(
     for (auto& [identity, alias] : exportedAliases) {
         ifaces.typeAliases.try_emplace(identity, std::move(alias));
     }
+    resolveWrittenVariants(ifaces);
     kex::semantic::qualifyModuleTypeIdentities(ifaces);
     resolveSharedNullaryConstructors(ifaces);
+    // A result written `Number` is the type the one `Number` parameter got
+    // (`sum :> Number` on `make [Number]` answers the element's type), by
+    // the rule the checker and the compiled interfaces apply
+    // (tieImportedTraitResult). Read from source it stayed a bare `Number`,
+    // so `[1, 2].sum` was a Number where a file says Integer, and
+    // `-> Integer = xs.sum` was refused (kexhq/kex#1586).
+    const auto tie = [](kex::semantic::ImportedFunction& function) {
+        kex::semantic::tieTraitResult(
+            function.signature, [](const kex::semantic::TypePtr& type) { return type; },
+            [](const kex::semantic::Type*) { return true; });
+    };
+    for (auto& [_, module] : ifaces.modules) {
+        for (auto& [__, functions] : module.exports) {
+            for (auto& function : functions) {
+                tie(function);
+            }
+        }
+    }
+    for (auto& [_, functions] : ifaces.receiverFunctions) {
+        for (auto& function : functions) {
+            tie(function);
+        }
+    }
     return ifaces;
 }
 

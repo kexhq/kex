@@ -1,0 +1,28 @@
+# A parameter or a binding may have the name of a function that takes nothing.
+# The interpreter called the block it held as if it were that function, without
+# an argument: with a function `f` in the program, `[1].each { |n| n }` stopped
+# with `undefined variable: n`, as the standard library names its block `f`.
+
+foul f -> Integer = 1
+let g -> Integer = 7
+let double(n: Integer) -> Integer = n * 2
+
+let apply(h: Integer -> Integer) -> Integer = h(2)
+let through(g: Integer -> Integer) -> Integer = apply(g)
+let mapped(f: Integer -> Integer) -> [Integer] = [1, 2].map(f)
+
+module Inner do
+  let g -> Integer = 8
+  let own -> Integer = g + 1
+  let through(g: Integer -> Integer) -> [Integer] = [1].map(g)
+end
+
+main do
+  [1, 2].each { |n| IO.printLine(n) }
+  IO.printLine([1, 2].map { |n| n * 10 })
+  IO.printLine((1..3).reduce(0) { |sum, n| sum + n })
+  IO.printLine([through { |n| n + 1 }, through(~double)])
+  IO.printLine([mapped { |n| n + 1 }, mapped(~double)])
+  IO.printLine([f, g, Inner.own])
+  IO.printLine(Inner.through { |n| n + 5 })
+end

@@ -1349,7 +1349,7 @@ auto lowerProgram(
             let->node = Let{L.fresh("S"), std::move(val), std::move(rest)};
             return let;
         };
-        fc.body = L.withTestSummary(total == 0 ? lit(LitKind::Atom, "ok") : chain(0));
+        fc.body = L.withTestSummary(total == 0 ? litUnit() : chain(0));
         def.clauses.push_back(std::move(fc));
         mod.functions.push_back(std::move(def));
         mod.hasMain = true;
@@ -1363,7 +1363,7 @@ auto lowerProgram(
         def.name = "main";
         def.arity = 0;
         FunClause fc;
-        fc.body = lit(LitKind::Atom, "ok");
+        fc.body = litUnit();
         def.clauses.push_back(std::move(fc));
         mod.functions.push_back(std::move(def));
         mod.hasMain = true;

@@ -593,7 +593,8 @@ struct Lowering {
     auto lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr;
     // A foreign call's result (`call`, the lowered `n`) in the Kex
     // representation of the type the checker gave `site`.
-    auto wrapForeignResult(const ast::Expr& site, ExprPtr call) -> ExprPtr;
+    static auto isRuntimeCall(const hir::Target& target) -> bool;
+    auto wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr;
     auto lowerConversion(const ast::MethodCall& n, const std::string& target) -> ExprPtr;
     // `x.is?(T)`: x against each of `tested` (comma-separated), as a type
     // pattern tests it.
@@ -896,6 +897,29 @@ struct Lowering {
     auto requireNoOuterMutation(const std::vector<ast::ExprPtr>& body, const char* what) -> void;
 
     auto stateExpr(const std::vector<std::string>& mutVars) -> ExprPtr;
+    auto loopExit(const std::string& loopFn, const std::vector<std::string>& mutVars) -> ExprPtr;
+    // The loops that are the last statement of their body.
+    std::set<std::string> lastLoops;
+    auto withoutValue(const ast::Expr& last, ExprPtr lowered) -> ExprPtr;
+    // What is made of a value lowered in tail position.
+    using ValueAnswer = std::function<ExprPtr(ExprPtr)>;
+    static auto isConditional(const ast::Expr& e) -> bool;
+    auto reassignedAround(const ast::ExprPtr& e) -> std::vector<std::string>;
+    auto pairedWithState(const std::vector<std::string>& vars) -> ValueAnswer;
+    auto bindPaired(ExprPtr paired, const std::vector<std::string>& vars, const ValueAnswer& rest)
+        -> ExprPtr;
+    auto lowerValueBody(
+        const std::vector<ast::ExprPtr>& body,
+        const std::vector<std::string>& vars,
+        const ValueAnswer& answer) -> ExprPtr;
+    auto lowerValue(
+        const ast::ExprPtr& e, const std::vector<std::string>& vars, const ValueAnswer& answer)
+        -> ExprPtr;
+    auto lowerWithAround(const ast::WithExpr& e, const std::function<ExprPtr()>& lowerInner)
+        -> ExprPtr;
+    auto lowerTryingAround(
+        const ast::TryingExpr& e, const BranchLowering& lowerBranch, const ArmLowering& lowerArm)
+        -> ExprPtr;
     auto tailCall(const std::string& loopFn, const std::vector<std::string>& mutVars) -> ExprPtr;
 
     auto lowerBindingValue(const ast::LetExpr& le) -> ExprPtr;
