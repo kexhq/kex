@@ -159,7 +159,11 @@ main do
   end
 
   let me = Process.self
-  Node.spawn(a) do me.send((:ran_on, Node.self)) end
+  # It prints too: its group leader is b's, on another node (kexhq/kex#1544).
+  Node.spawn(a) do
+    IO.printLine("printed by a block spawned on a")
+    me.send((:ran_on, Node.self))
+  end
   receive do
     (:ran_on, where) => IO.printLine("spawned on a: ${where == a}")
   after timeout: 5000
@@ -222,6 +226,7 @@ int main() {
                     "pong from a: true hihihi\n"
                     "remote bump: 1\n"
                     "remote bump: 2\n"
+                    "printed by a block spawned on a\n"
                     "spawned on a: true\n"),
                 "node b's view of the cluster");
             assertEqual(outputA, std::string("a stopped\n"), "node a's own output");

@@ -543,8 +543,13 @@ mock_server() ->
             end
     end.
 
+%% A leader on another node is never a mock: a process `Node.spawn` started
+%% keeps the leader of the node that spawned it, so its output goes back
+%% there, and `process_info` raises `badarg` for a pid that is not local
+%% (kexhq/kex#1544). A mock server is always local to its test, so the cached
+%% branch above, which calls `is_process_alive`, only ever sees local pids.
 mock_server_probe(GL) ->
-    IsMock = is_pid(GL) andalso
+    IsMock = is_pid(GL) andalso node(GL) =:= node() andalso
         case erlang:process_info(GL, dictionary) of
             {dictionary, D} -> proplists:get_value(kex_mock_io_server, D) =:= true;
             _ -> false
