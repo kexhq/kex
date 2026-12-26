@@ -1,0 +1,12 @@
+spec/error_optional_result_never_equal.kex:11:23: [KEXET-0498]: Error, `Integer?` and `Result<Integer, A>` are never equal: values of unrelated types
+   |
+11 |   IO.inspect(count == Ok(2))
+   |              ^^^^^^^^^^^^^^
+spec/error_optional_result_never_equal.kex:12:24: [KEXET-0498]: Error, `Result<Integer, String>` and `Integer?` are never equal: values of unrelated types
+   |
+12 |   IO.inspect(parsed == Just(2))
+   |              ^^^^^^^^^^^^^^^^^
+spec/error_optional_result_never_equal.kex:13:23: [KEXET-0494]: Error, `Result<Integer, String>?` and `Result<Integer, A>` are never equal: compare with `Just(value)`, or unwrap first (`.or(default)`, a `match`)
+   |
+13 |   IO.inspect(first == Ok(2))
+   |              ^^^^^^^^^^^^^^

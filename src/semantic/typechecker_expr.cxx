@@ -14437,6 +14437,42 @@ auto TypeChecker::checkNeverEqual(const TypePtr& lhs, const TypePtr& rhs, Source
             {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
         return;
     }
+    // An Optional against a Result: `Just(x)` is never `Ok(x)`. The rules
+    // above each wanted the other side plain, and mayEqual leaves an Optional
+    // to them, so `parsed.first == Ok(2)` (a `Result?` against a Result)
+    // passed the check, printed `false` on the walker and died on BEAM
+    // dispatching `==` for the Result (found by `make fuzz-metamorphic`).
+    // When one wraps a value of the other's kind, the hint says how to
+    // compare them.
+    if (!left.empty() && !right.empty() && left != right) {
+        const auto innerOf = [&](const TypePtr& t) -> TypePtr {
+            if (const auto* optional = std::get_if<OptionalType>(&t->kind)) {
+                return optional->inner;
+            }
+            const auto* named = std::get_if<NamedType>(&t->kind);
+            return named && !named->typeArgs.empty() ? named->typeArgs.front() : nullptr;
+        };
+        for (const auto& [wrappedType, wrapped, plain] :
+             {std::tuple{lhs, left, rhs}, std::tuple{rhs, right, lhs}}) {
+            // Only a wrapper of the other side's kind can be the other side:
+            // a `Result?` holds what a Result is, an `Integer?` holds nothing
+            // an `Ok(2)` could be.
+            if (const auto inner = innerOf(wrappedType);
+                inner && wrapper(resolve(inner)) == wrapper(plain) &&
+                mayEqual(resolve(inner), plain)) {
+                error(
+                    diag::Code::WrappedNeverEqual, loc,
+                    {{"left", typeToString(lhs)},
+                     {"right", typeToString(rhs)},
+                     {"constructor", wrapped == kex::names::kOptionalType ? "Just" : "Ok"}});
+                return;
+            }
+        }
+        error(
+            diag::Code::UnrelatedNeverEqual, loc,
+            {{"left", typeToString(lhs)}, {"right", typeToString(rhs)}});
+        return;
+    }
     if (!mayEqual(lhs, rhs)) {
         error(
             diag::Code::UnrelatedNeverEqual, loc,

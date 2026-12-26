@@ -1,0 +1,16 @@
+# kex: check-only
+# An Optional is never equal to a Result: `Just(x)` is not `Ok(x)`. Each
+# wrapper's own rule wanted the other side plain, so the two together passed
+# the check; `parsed.first == Ok(2)` printed false on the walker and died on
+# BEAM. An Optional of a Result is compared through `Just`, as the hint says.
+
+main do
+  let count: Integer? = Just(2)
+  let parsed: Integer or! String = Ok(2)
+  let first: (Integer or! String)? = Just(Ok(2))
+  IO.inspect(count == Ok(2))
+  IO.inspect(parsed == Just(2))
+  IO.inspect(first == Ok(2))
+  IO.inspect(first == Just(Ok(2)))
+  IO.inspect(count == Just(2))
+end
