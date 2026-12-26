@@ -7581,7 +7581,22 @@ auto Evaluator::autoCallZeroArgConstant(
         return val;
     }
 
-    auto defIt = m_functionDefs.find(name);
+    // A block is none of the program's functions, whatever the name that holds
+    // it: with a `foul f -> Integer` declared anywhere, the block that `each(f)`
+    // passes on was called without an argument (`undefined variable: n`).
+    if (func->definition.empty() && func->arity >= 0) {
+        return val;
+    }
+    // A declared function's value says which definition it is of. Its name may be
+    // another's: `~double` passed to a parameter `f` beside a declared `f`.
+    // Nor is one a `using` in a module brought in found by name once the module
+    // is set up: `one` in `twice(one)` was passed as a function in a module's
+    // `compiled` block, where no check had decided the call (kexhq/kex#1458).
+    auto defIt =
+        func->definition.empty() ? m_functionDefs.end() : m_functionDefs.find(func->definition);
+    if (defIt == m_functionDefs.end()) {
+        defIt = m_functionDefs.find(name);
+    }
     for (auto scope = m_currentModule; defIt == m_functionDefs.end() && !scope.empty();) {
         defIt = m_functionDefs.find(kex::mangle::qualify(scope, name));
         const auto dot = scope.rfind('.');
@@ -7602,13 +7617,6 @@ auto Evaluator::autoCallZeroArgConstant(
                 defIt = m_functionDefs.find(kex::mangle::qualify(found->second.module, name));
             }
         }
-    }
-    // One a `using` in a module brought in is in neither once the module is
-    // set up: its value says which definition it is. `one` in `twice(one)` was
-    // passed as a function in a module's `compiled` block, where no check had
-    // decided the call (kexhq/kex#1458).
-    if (defIt == m_functionDefs.end() && !func->definition.empty()) {
-        defIt = m_functionDefs.find(func->definition);
     }
     // A function the walker implements natively has no definition here
     // (`IO.printLine` under `using IO`). The checker decided whether the bare
