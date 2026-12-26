@@ -98,6 +98,7 @@ fill_entry(Table, Key, Value) ->
 %% persistent term, which replacing would cost every process a scan.
 ask_loaded() ->
     Seen = asked_count(),
+    prelude_loaded(Seen),
     Loaded = erlang:loaded(),
     Count = length(Loaded),
     case atomics:get(Seen, ?LOADED) of
@@ -106,6 +107,18 @@ ask_loaded() ->
             [register_module(M) || M <- Loaded,
                                    not persistent_term:get({kex_registry_asked, M}, false)],
             atomics:put(Seen, ?LOADED, Count)
+    end.
+
+%% The prelude declares the types the runtime itself builds values of
+%% (`Kex.Module` and `Kex.FunctionInfo` from `X.module`, `Kex.LoadedModule`).
+%% A VM loads it when a program first calls into it, which a REPL may not
+%% have done when such a value is shown: the miss was kept as ?ABSENT, and
+%% `Supervisor.module` showed raw tuples until something else asked again.
+%% Loaded before the first ask, once per VM; a 0 in ?LOADED means no ask yet.
+prelude_loaded(Seen) ->
+    case atomics:get(Seen, ?LOADED) of
+        0 -> _ = code:ensure_loaded(kex_prelude), ok;
+        _ -> ok
     end.
 
 %% generation/0 — how many times entries were stored. An answer worked out

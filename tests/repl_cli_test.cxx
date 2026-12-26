@@ -310,6 +310,17 @@ int main() {
         // Applicable's `mapWith`, Validation, traverse, Monad's `wrap` and `into`,
         // `is?`, and a trait parameter's typed default: the same answers
         // entered statement by statement as run as a file, on both backends.
+        // `Kex.FunctionInfo` is built by the runtime (`X.module`), so no
+        // input's module declares it; only the prelude does. Shown before
+        // anything had loaded the prelude, its record was kept as undeclared
+        // and printed as a raw tuple, `(:"Kex.FunctionInfo", "register", ...)`.
+        it("shows a record the runtime builds as a record first", []() {
+            const auto out = runBeamRepl("Supervisor.module.functions.first\n");
+            assertTrue(
+                out.find("Just(Kex.FunctionInfo { name: \"register\"") != std::string::npos, out);
+            assertTrue(out.find("(:\"Kex.FunctionInfo\"") == std::string::npos, out);
+        });
+
         it("answers as a file does", []() {
             const std::array<std::string, 6> bodies = {
                 "IO.printLine([1, 2].mapWith([10, 20]) { |a, b| a + b }.inspected)\n",
