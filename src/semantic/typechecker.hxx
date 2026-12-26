@@ -446,6 +446,14 @@ public:
         const auto type = found->second.find(field);
         return type == found->second.end() ? nullptr : type->second;
     }
+    // What the constructor `name` of the type `adt` holds, as resolved where
+    // the type is declared, its parameters as slots; null for a payload that
+    // names nothing known, empty when there is no such constructor.
+    auto constructorPayloads(const std::string& adt, const std::string& name) const
+        -> std::vector<TypePtr> {
+        const auto* declared = constructorOf(adt, name);
+        return declared ? declared->payloadTypes : std::vector<TypePtr>{};
+    }
     // The same with the record's parameters by their declared names
     // (`value : V`), as an editor shows it.
     auto recordFieldType(
@@ -1989,6 +1997,9 @@ private:
         // letter -(i + 1) in what declaredPayload answers.
         std::vector<std::string> typeParams;
         std::string modulePath;
+        // The `using`s in force where it is declared, which the payloads as
+        // written are read with.
+        std::vector<ImportSelection> imports;
         // Declared in this program, so `payloadExprs` holds every payload.
         bool declaredHere = false;
     };

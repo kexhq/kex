@@ -754,6 +754,82 @@ end
         });
     });
     describe("lowering unit by unit", []() {
+        it("names what a constructor holds as its own unit does", []() {
+            Package package;
+            package.write("lib/kinds.kex", R"KEX(module Kinds
+
+type Action = Integer -> Integer -> Integer
+type Counts<K> = [(K, Integer)]
+
+record Info do
+  label : String
+end
+)KEX");
+            package.write("lib/words.kex", R"KEX(module Words
+
+type Action = String -> String
+)KEX");
+            package.write("lib/steps.kex", R"KEX(module Steps
+
+using Kinds, only: [Action, Counts, Info]
+using Words, as: Words
+
+type Step = OnBoth(Action) | OnWord(Words.Action) | Named(Info) | Counted(Counts<String>)
+type Held<K> = Holding(K, Counts<K>) | Empty
+)KEX");
+            // `Action` here is Words', not the one `OnBoth` holds.
+            package.write("lib/work.kex", R"KEX(module Work
+
+using Words
+using Steps
+
+let shout(change: Action) -> String = change("a")
+
+let execute(step: Step) -> String do
+  match step do
+    OnBoth(action)  => "${action(1, 2)}"
+    OnWord(action)  => shout(action)
+    Named(info)     => info.label.upperCase
+    Counted(counts) => "${counts.map { |(_, n)| n }.sum}"
+  end
+end
+
+let total(held: Held<String>) -> Integer do
+  match held do
+    Holding(key, counts) => key.count + counts.count
+    Empty                => 0
+  end
+end
+)KEX");
+            const auto main = [](const std::string& action) {
+                return "using Kinds, only: [Info]\nusing Steps\nusing Work\n\nmain do\n"
+                       "  IO.printLine(execute(OnBoth(" +
+                       action + R"KEX()))
+  IO.printLine(execute(OnWord({ |s| s.upperCase })))
+  IO.printLine(execute(Named(Info { label: "info" })))
+  IO.printLine(execute(Counted([("a", 2), ("b", 3)])))
+  IO.printLine(total(Holding("key", [("a", 1)])))
+end
+)KEX";
+            };
+            package.write("app/main.kex", main("{ |a, b| a + b }"));
+            package.check();
+            const auto printed = package.root / "printed";
+            runShell(
+                std::string(KEX_BINARY_PATH) + " --no-colors --run " +
+                (package.root / "checked" / "kex_main.beam").string() + " > " + printed.string() +
+                " 2>&1");
+            assertEqual(package.read(printed), std::string("3\nA\nINFO\n5\n4\n"));
+
+            package.write("app/main.kex", main("\"no\""));
+            const auto text = package.check();
+            assertTrue(
+                text.find(
+                    "`OnBoth` expects a value of type Integer -> Integer -> Integer, "
+                    "but got String") != std::string::npos,
+                text);
+        });
+
         it("runs each unit's behaviour", []() {
             Package package;
             package.write("app/main.kex", program);
