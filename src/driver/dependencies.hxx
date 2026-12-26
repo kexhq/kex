@@ -86,10 +86,6 @@ auto unitsOf(const std::map<std::string, std::set<std::string>>& uses)
 // the definition.
 extern bool g_memoizeDependencyExpansion;
 
-// Whether the prelude imports `module` into every program: its interface is
-// already known, so its source is never merged in.
-auto isAutomaticImport(const semantic::ImportedInterfaces* interfaces, const std::string& module)
-    -> bool;
 // The modules `program` names, through `using` or a qualified reference,
 // whose source has to be merged in: all but the automatic imports.
 auto sourceModulesNamedBy(const ast::Program& program) -> std::unordered_set<std::string>;

@@ -18,6 +18,27 @@
 // a function as one node instead of re-deriving the grouping on its own.
 namespace kex::ast {
 
+// Is this `let` a VALUE BINDING rather than a function definition?
+//
+// Not named "isConstant": Kex is immutable by default, so every `let` value
+// binding is already constant — and arguably a function definition is too.
+// Constancy is not the distinction. What matters here is whether the source
+// wrote a PARAMETER LIST: a binding denotes a value we can compute now, whereas
+// a `let` with a parameter list is a function the program calls at runtime,
+// with arguments we cannot know, so it is left alone.
+//
+// It is a binding, not a function; the parser merely encodes a parameterless
+// binding as a FunctionDef with one clause and no parameters (grammar.ebnf
+// calls that clause form a "parameterless binding"), so that is the shape we
+// match on. Being evaluated at compile time comes from the enclosing
+// `compiled do` block, not from anything about the binding itself.
+//
+// `hasParamList` is what separates `let x = 3` from `let x() = 3` — both have
+// empty `params`, and treating the second as a binding evaluated it at compile
+// time, failed to substitute its (method-call) uses, and then pruned the
+// definition. That is what `Undefined function: Css.stylesheet` was.
+auto isValueBinding(const FunctionDef& function) -> bool;
+
 // The dispatch types of a make-block method's clause: the receiver type,
 // then one per parameter.
 auto methodDispatchTypes(const FunctionClause& clause, const std::string& receiverType)

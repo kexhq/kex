@@ -2804,6 +2804,10 @@ auto Evaluator::execFunctionDef(
                                 return rescueWith(e.error());
                             }
                             popEnv();
+                            if (clause.isCompileTime) {
+                                throw ConstantFailure(
+                                    regName, e.error()->toString(), clause.body.front()->location);
+                            }
                             // No rescue — this call's result IS Error(e). Return
                             // it; throwing a ReturnException here would escape
                             // THIS frame (a throw inside a catch handler skips
@@ -7073,6 +7077,12 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                     alias != m_typeAliases.end() && alias->second &&
                     !selfAliased(expected, *alias->second)) {
                     return runtimeTypeMatches(value, *alias->second);
+                }
+                // A sized integer type takes the integers in its range
+                // (kexhq/kex#1612).
+                if (const auto range = sizedIntegerRange(expected)) {
+                    const auto integer = actual == "Integer" ? asInteger(value) : std::nullopt;
+                    return integer && *integer >= range->first && *integer <= range->second;
                 }
                 return expected == "Int" && actual == "Integer";
             } else if constexpr (std::is_same_v<T, ast::GenericType>) {

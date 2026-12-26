@@ -71,9 +71,21 @@ auto structuralField(const TypePtr& type, const std::string& name) -> TypePtr {
 
 } // namespace
 
+auto TypeChecker::argFit(
+    const TypePtr& type, const TypePtr& param, const WrittenArgs& written, std::size_t index) const
+    -> ArgFit {
+    if (argMatchesParam(type, param)) {
+        return ArgFit::Type;
+    }
+    return index < written.size() && written[index] && literalCoercesTo(*written[index], param)
+               ? ArgFit::Literal
+               : ArgFit::None;
+}
+
 auto TypeChecker::resolveBlockHints(
     const std::string& name,
     const std::vector<TypePtr>& nonBlockArgTypes,
+    const WrittenArgs& written,
     bool isMethodCall,
     bool* collection,
     std::string* skippedTo,
@@ -120,6 +132,8 @@ auto TypeChecker::resolveBlockHints(
         // The block parameter's name when defaulted parameters lie between
         // the call's arguments and it; empty when the block is next.
         std::string skippedTo;
+        // A literal argument is written for its parameter's type.
+        bool byLiteral;
     };
     std::vector<Candidate> candidates;
     auto hintsFrom = [&](const Signature& sig) -> void {
@@ -156,10 +170,13 @@ auto TypeChecker::resolveBlockHints(
             return;
         }
 
+        bool byLiteral = false;
         for (size_t i = 0; i < nonBlockArgTypes.size(); i++) {
-            if (!argMatchesParam(nonBlockArgTypes[i], sig.params[i])) {
+            const auto fit = argFit(nonBlockArgTypes[i], sig.params[i], written, i);
+            if (fit == ArgFit::None) {
                 return;
             }
+            byLiteral = byLiteral || fit == ArgFit::Literal;
         }
 
         // Map the signature's type variables to concrete types from the actual
@@ -206,7 +223,7 @@ auto TypeChecker::resolveBlockHints(
         candidates.push_back(
             {std::move(hints), isCollection,
              isMethodCall && !sig.params.empty() && !isOpenType(sig.params.front()),
-             std::move(skipped)});
+             std::move(skipped), byLiteral});
     };
 
     if (methodIt != m_methodSignatures.end()) {
@@ -265,6 +282,11 @@ auto TypeChecker::resolveBlockHints(
 
     if (candidates.empty()) {
         return {};
+    }
+    // An overload for what the arguments are comes before one a literal among
+    // them could be written for.
+    if (std::ranges::any_of(candidates, [](const Candidate& c) { return !c.byLiteral; })) {
+        std::erase_if(candidates, [](const Candidate& c) { return c.byLiteral; });
     }
     // A receiver of known type is matched exactly by the overloads written for
     // it; one that accepts anything (an untyped or trait-bounded receiver)
@@ -358,6 +380,7 @@ auto TypeChecker::namedArgHints(
     const std::string& label,
     const std::vector<TypePtr>& positional,
     const std::vector<std::pair<std::string, TypePtr>>& labelled,
+    const WrittenArgs& written,
     bool isMethodCall,
     HintFor hintFor) -> std::vector<TypePtr> {
     auto candidates = importedHintSignatures(
@@ -371,15 +394,16 @@ auto TypeChecker::namedArgHints(
         }
     }
     std::vector<std::vector<TypePtr>> hintSets;
+    std::vector<std::vector<TypePtr>> byLiteralSets;
     for (const auto& signature : candidates) {
         // A receiver prepended to `params` has no name of its own.
         if (signature.paramNames.size() > signature.params.size()) {
             continue;
         }
         const auto unnamed = signature.params.size() - signature.paramNames.size();
-        const auto placeOf = [&](const std::string& written) -> std::optional<std::size_t> {
+        const auto placeOf = [&](const std::string& wanted) -> std::optional<std::size_t> {
             const auto named =
-                std::find(signature.paramNames.begin(), signature.paramNames.end(), written);
+                std::find(signature.paramNames.begin(), signature.paramNames.end(), wanted);
             if (named == signature.paramNames.end()) {
                 return std::nullopt;
             }
@@ -396,18 +420,21 @@ auto TypeChecker::namedArgHints(
         // `notify: A -> Void` beside `value: A` takes what `value` is.
         std::unordered_map<int, TypePtr> passed;
         bool fits = true;
-        const auto pass = [&](std::size_t at, const TypePtr& type) {
-            fits = fits && argMatchesParam(type, signature.params[at]);
+        bool byLiteral = false;
+        const auto pass = [&](std::size_t at, const TypePtr& type, std::size_t index) {
+            const auto fit = argFit(type, signature.params[at], written, index);
+            fits = fits && fit != ArgFit::None;
+            byLiteral = byLiteral || fit == ArgFit::Literal;
             bindHintVars(signature.params[at], type, passed, [&](const TypePtr& t) {
                 return mergedApplications(t);
             });
         };
         for (std::size_t i = 0; i < positional.size(); ++i) {
-            pass(i, positional[i]);
+            pass(i, positional[i], i);
         }
-        for (const auto& [written, type] : labelled) {
-            if (const auto at = placeOf(written)) {
-                pass(*at, type);
+        for (std::size_t i = 0; i < labelled.size(); ++i) {
+            if (const auto at = placeOf(labelled[i].first)) {
+                pass(*at, labelled[i].second, positional.size() + i);
             } else {
                 fits = false;
             }
@@ -430,7 +457,10 @@ auto TypeChecker::namedArgHints(
                 hints.push_back(atCall(param));
             }
         }
-        hintSets.push_back(std::move(hints));
+        (byLiteral ? byLiteralSets : hintSets).push_back(std::move(hints));
+    }
+    if (hintSets.empty()) {
+        hintSets = std::move(byLiteralSets);
     }
     for (const auto& set : hintSets) {
         if (set.size() != hintSets.front().size()) {
@@ -462,6 +492,7 @@ auto TypeChecker::onlyOnReceiver(const std::string& name) const -> bool {
 auto TypeChecker::resolveArgHints(
     const std::string& name,
     const std::vector<TypePtr>& argTypes,
+    const WrittenArgs& written,
     size_t slArgIdx,
     bool isMethodCall,
     HintFor hintFor) -> std::vector<TypePtr> {
@@ -481,7 +512,9 @@ auto TypeChecker::resolveArgHints(
         return {};
     }
 
+    bool byLiteral = false;
     auto hintsFrom = [&](const Signature& sig) -> std::vector<TypePtr> {
+        byLiteral = false;
         if (sig.params.size() != argTypes.size()) {
             return {};
         }
@@ -498,9 +531,11 @@ auto TypeChecker::resolveArgHints(
             if (i == slArgIdx) {
                 continue;
             }
-            if (!argMatchesParam(argTypes[i], sig.params[i])) {
+            const auto fit = argFit(argTypes[i], sig.params[i], written, i);
+            if (fit == ArgFit::None) {
                 return {};
             }
+            byLiteral = byLiteral || fit == ArgFit::Literal;
         }
 
         // Build generic substitution from the concrete args.
@@ -542,10 +577,15 @@ auto TypeChecker::resolveArgHints(
     // accept any receiver.
     std::vector<std::vector<TypePtr>> hintSets;
     std::vector<std::vector<TypePtr>> concreteSets;
+    std::vector<std::vector<TypePtr>> byLiteralSets;
     const bool knownReceiver = isMethodCall && !argTypes.empty() && !isOpenType(argTypes.front());
     const auto consider = [&](const Signature& sig) {
         auto hints = hintsFrom(sig);
         if (hints.empty()) {
+            return;
+        }
+        if (byLiteral) {
+            byLiteralSets.push_back(std::move(hints));
             return;
         }
         if (knownReceiver && !sig.params.empty() && !isOpenType(sig.params.front())) {
@@ -581,6 +621,7 @@ auto TypeChecker::resolveArgHints(
                 requirements != m_higherKindedRequirements.end()) {
                 hintSets.clear();
                 concreteSets.clear();
+                byLiteralSets.clear();
                 for (const auto& sig : requirements->second) {
                     consider(sig);
                 }
@@ -589,6 +630,8 @@ auto TypeChecker::resolveArgHints(
     }
     if (!concreteSets.empty()) {
         hintSets = std::move(concreteSets);
+    } else if (hintSets.empty()) {
+        hintSets = std::move(byLiteralSets);
     }
     for (const auto& set : hintSets) {
         if (set.size() != hintSets.front().size()) {
@@ -2128,6 +2171,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         argTypes.push_back(arg ? inferExpr(*arg) : Type::unknown());
                     }
                 }
+                const auto asWritten = writtenArgs(node);
                 // Second pass: infer lambdas with parameter hints from the signature.
                 for (const auto& [argIdx, rawIdx] : contextualLambdas) {
                     const auto& arg = *node.args[rawIdx];
@@ -2137,10 +2181,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         argTypes[argIdx] = inferHolding(arg, payload);
                     } else if (writtenFunction(arg)) {
                         argTypes[argIdx] = inferBlock(
-                            arg, resolveArgHints(node.name, argTypes, argIdx, onReceiver));
+                            arg,
+                            resolveArgHints(node.name, argTypes, asWritten, argIdx, onReceiver));
                     } else {
                         const auto whole = resolveArgHints(
-                            node.name, argTypes, argIdx, onReceiver, HintFor::Value);
+                            node.name, argTypes, asWritten, argIdx, onReceiver, HintFor::Value);
                         argTypes[argIdx] =
                             inferHolding(arg, whole.empty() ? nullptr : whole.front());
                     }
@@ -2159,10 +2204,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         auto& type = argTypes[node.args.size() + index];
                         if (std::holds_alternative<ast::Lambda>(arg->kind)) {
                             type = inferBlock(
-                                *arg, namedArgHints(node.name, label, positional, labelled, false));
+                                *arg,
+                                namedArgHints(
+                                    node.name, label, positional, labelled, asWritten, false));
                         } else {
                             const auto whole = namedArgHints(
-                                node.name, label, positional, labelled, false, HintFor::Value);
+                                node.name, label, positional, labelled, asWritten, false,
+                                HintFor::Value);
                             type = inferHolding(*arg, whole.empty() ? nullptr : whole.front());
                         }
                     }
@@ -2173,8 +2221,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     std::string skippedTo;
                     const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
                     auto hints = resolveBlockHints(
-                        node.name, argTypes, !argTypes.empty() && onlyOnReceiver(node.name),
-                        &collection, &skippedTo,
+                        node.name, argTypes, asWritten,
+                        !argTypes.empty() && onlyOnReceiver(node.name), &collection, &skippedTo,
                         written ? std::optional(written->params.size()) : std::nullopt, &undecided);
                     if (collection) {
                         if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {
@@ -3432,6 +3480,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 std::vector<LabelledBlock> labelledBlocks;
                 std::vector<std::pair<std::string, TypePtr>> labelled;
                 const auto positional = argTypes;
+                const auto asWritten = writtenArgs(
+                    node, positional.size() > node.args.size() ? node.receiver.get() : nullptr);
                 for (const auto& [name, arg] : node.namedArgs) {
                     const auto* lambda = arg ? std::get_if<ast::Lambda>(&arg->kind) : nullptr;
                     if ((lambda && (!lambda->params.empty() || lambda->collection)) ||
@@ -3470,13 +3520,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 for (const auto& waiting : labelledBlocks) {
                     if (std::holds_alternative<ast::Lambda>(waiting.block->kind)) {
                         argTypes[waiting.at] = inferBlock(
-                            *waiting.block,
-                            namedArgHints(
-                                callName, waiting.label, positional, labelled, !isNamespaceCall));
+                            *waiting.block, namedArgHints(
+                                                callName, waiting.label, positional, labelled,
+                                                asWritten, !isNamespaceCall));
                     } else {
                         const auto whole = namedArgHints(
-                            callName, waiting.label, positional, labelled, !isNamespaceCall,
-                            HintFor::Value);
+                            callName, waiting.label, positional, labelled, asWritten,
+                            !isNamespaceCall, HintFor::Value);
                         argTypes[waiting.at] =
                             inferHolding(*waiting.block, whole.empty() ? nullptr : whole.front());
                     }
@@ -3494,11 +3544,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     } else if (writtenFunction(arg)) {
                         argTypes[argIdx] = inferBlock(
                             arg, resolveArgHints(
-                                     callName, argTypes, argIdx,
+                                     callName, argTypes, asWritten, argIdx,
                                      /*isMethodCall=*/!isNamespaceCall));
                     } else {
                         const auto whole = resolveArgHints(
-                            callName, argTypes, argIdx,
+                            callName, argTypes, asWritten, argIdx,
                             /*isMethodCall=*/!isNamespaceCall, HintFor::Value);
                         argTypes[argIdx] =
                             inferHolding(arg, whole.empty() ? nullptr : whole.front());
@@ -3510,9 +3560,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     std::string skippedTo;
                     const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
                     auto hints = resolveBlockHints(
-                        callName, argTypes, /*isMethodCall=*/!isNamespaceCall, &collection,
-                        &skippedTo, written ? std::optional(written->params.size()) : std::nullopt,
-                        &undecided);
+                        callName, argTypes, asWritten, /*isMethodCall=*/!isNamespaceCall,
+                        &collection, &skippedTo,
+                        written ? std::optional(written->params.size()) : std::nullopt, &undecided);
                     if (collection) {
                         if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {
                             lambda->collection = true;
@@ -8518,27 +8568,21 @@ auto TypeChecker::checkCallCore(
     // when they do not line up with argTypes one for one.
     // Laid out as the callers lay out argTypes: positional arguments, then
     // named ones as written, then the block, which is never a literal.
-    std::vector<const ast::Expr*> argExprs;
-    const auto layOut = [&](const auto& call) {
-        for (const auto& arg : call.args) {
-            argExprs.push_back(arg.get());
-        }
-        for (const auto& [_, arg] : call.namedArgs) {
-            argExprs.push_back(arg.get());
-        }
+    WrittenArgs argExprs;
+    const auto layOut = [&](const auto& call, const ast::Expr* receiver) {
+        argExprs = writtenArgs(call, receiver);
         if (call.block) {
             argExprs.push_back(nullptr);
         }
     };
     if (methodCall) {
-        argExprs.push_back(methodCall->receiver.get());
-        layOut(*methodCall);
+        layOut(*methodCall, methodCall->receiver.get());
         if (argExprs.size() == argTypes.size() + 1) {
             argExprs.erase(argExprs.begin());
         }
     } else if (callExpr) {
         if (const auto* call = std::get_if<ast::FunctionCall>(&callExpr->kind)) {
-            layOut(*call);
+            layOut(*call, nullptr);
         }
     } else if (argumentExprs) {
         argExprs = *argumentExprs;

@@ -1,5 +1,5 @@
-spec/error_compiled_collection_wrong_argument_count.kex:8:3: [KEXEC-0026]: Error, compile-time evaluation failed: spec/error_compiled_collection_wrong_argument_count.kex:10:5: runtime error: `twice` expects 1 argument(s), got 3
-  |
-8 |   let NUMBERS = collect do
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_compiled_collection_wrong_argument_count.kex:10:5: [KEXET-0472]: Error, `twice` expects 1 argument(s), got 3
+   |
+10 |     twice(2, "x", 3)
+   |     ^^^^^^^^^^^^^^^^
 Aborted: compile-time expansion failed.

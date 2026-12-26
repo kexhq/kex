@@ -13,6 +13,11 @@
 
 namespace kex::ast {
 
+auto isValueBinding(const FunctionDef& fn) -> bool {
+    return fn.clauses.size() == 1 && !fn.clauses[0].hasParamList && fn.clauses[0].params.empty() &&
+           fn.clauses[0].body.size() == 1 && fn.clauses[0].body[0] != nullptr;
+}
+
 auto methodDispatchTypes(const FunctionClause& clause, const std::string& receiverType)
     -> std::vector<std::string> {
     std::vector<std::string> types{receiverType};

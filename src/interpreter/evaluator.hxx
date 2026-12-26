@@ -64,6 +64,31 @@ private:
     ValuePtr m_error;
 };
 
+// A `.try` that failed in a constant of a `compiled do` block, which has nobody
+// to hand the failure to.
+class ConstantFailure : public std::runtime_error {
+public:
+    ConstantFailure(const std::string& name, const std::string& error, SourceLocation where)
+        : std::runtime_error("the `.try` in `" + name + "` failed: " + error),
+          m_name(name),
+          m_error(error),
+          m_where(where) {}
+    auto name() const -> const std::string& {
+        return m_name;
+    }
+    auto error() const -> const std::string& {
+        return m_error;
+    }
+    auto where() const -> const SourceLocation& {
+        return m_where;
+    }
+
+private:
+    std::string m_name;
+    std::string m_error;
+    SourceLocation m_where;
+};
+
 // A fault the program ran into, saying where: `file:line:col: runtime error:
 // <message>`. One raised inside the stdlib names no place (`runtime error:
 // <message>`): a stdlib path tells the program nothing. Like a library

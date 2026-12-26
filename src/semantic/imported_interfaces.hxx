@@ -436,4 +436,26 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
     withPaths = false;
 }
 
+// Whether the prelude imports `module` into every program: its interface is
+// already known, so its source is never merged in. So is a declaration of
+// one (`NumberFormat.Layout`), which is no module of its own: the
+// resolver would otherwise fall back to its first segment and merge in
+// whatever `number_format.kex` a source root holds.
+inline auto isAutomaticImport(const ImportedInterfaces* interfaces, const std::string& module)
+    -> bool {
+    if (!interfaces) {
+        return false;
+    }
+    const auto imported = interfaces->modules.find(module);
+    if (imported != interfaces->modules.end()) {
+        return imported->second.automaticImport;
+    }
+    const auto dot = module.rfind('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    const auto owner = interfaces->modules.find(module.substr(0, dot));
+    return owner != interfaces->modules.end() && owner->second.automaticImport;
+}
+
 } // namespace kex::semantic

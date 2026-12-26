@@ -1,0 +1,35 @@
+spec/error_compiled_type.kex:9:20: [KEXET-0491]: Error, `half` expects argument 1 to be UInt8, but got String
+
+half : UInt8 -> Integer
+  |
+5 | let half(number: UInt8) -> Integer = number / 2
+  |                  ----- expected because of this parameter
+ ...
+9 |   let WRONG = half("text")
+  |                    ^^^^^^ this has type String
+spec/error_compiled_type.kex:10:27: [KEXET-0127]: Error, `DECLARED` declared to return Integer but body returns String
+   |
+10 |   let DECLARED: Integer = "text"
+   |                 -------   ^^^^^^ this has type String
+   |                 |
+   |                 expected because of this return type
+spec/error_compiled_type.kex:11:22: [KEXET-0493]: Error, UInt8 literal must be in 0..255
+   |
+11 |   let LARGE = opcode(0x1AF) { "x" }
+   |                      ^^^^^
+spec/error_compiled_type.kex:12:24: [KEXET-0491]: Error, `twice` expects argument 1 to be Integer, but got String
+
+twice : Integer -> Integer
+   |
+12 |   let IMPORTED = twice("two")
+   |                        ^^^^^ this has type String
+spec/error_compiled_type.kex:13:30: [KEXET-0491]: Error, `half` expects argument 1 to be UInt8, but got Bool
+
+half : UInt8 -> Integer
+   |
+ 5 | let half(number: UInt8) -> Integer = number / 2
+   |                  ----- expected because of this parameter
+  ...
+13 |   [1, 2].each { |n| half(n > 1) }
+   |                          ^^^^^ this has type Bool
+Aborted: compile-time expansion failed.

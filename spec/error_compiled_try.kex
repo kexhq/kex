@@ -1,0 +1,13 @@
+# A constant has nobody to hand a failure to: a `.try` that fails in it fails
+# the build, and says with what (kexhq/kex#1460).
+let checked(n: Integer) -> Integer or! String
+  = n > 5 then Error("too big: ${n}") else Ok(n)
+
+compiled do
+  let SMALL = checked(1).try
+  let LIMIT = checked(9).try
+end
+
+main do
+  IO.printLine(SMALL + LIMIT)
+end

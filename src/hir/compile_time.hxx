@@ -7,6 +7,7 @@
 #include "../semantic/analyzer.hxx"
 
 #include <memory>
+#include <vector>
 
 namespace kex::hir {
 
@@ -15,18 +16,31 @@ namespace kex::hir {
 struct CheckedProgram {
     std::unique_ptr<semantic::Analyzer> analyzer;
     std::unique_ptr<Program> program;
+    // checkCompileTime: the errors in what makes the blocks' constants.
+    std::vector<semantic::Diagnostic> constantErrors;
 };
 
 // Checks `program` silently, its `compiled do` blocks lent to it for the
 // check as the items they read as and given back afterwards: a top-level
 // block's declarations as top-level declarations and each statement as a
 // top-level statement; a module's block's declarations as the module's, and
-// its statements, in order, as one function body of the module. The
-// diagnostics are dropped: before generation, code outside the blocks may
-// call what they have yet to generate. Expansion checks before running a
-// block and before collapsing, which runs what generation produced.
-auto checkCompileTime(ast::Program& program, const semantic::ImportedInterfaces* interfaces)
-    -> std::unique_ptr<CheckedProgram>;
+// its statements, in order, as one function body of the module.
+//
+// The errors in the constants and statements are kept: the expansion leaves
+// only the values they made, so no later check sees them (kexhq/kex#1611). Other
+// errors are dropped. Before generation, code outside the blocks may call what
+// they have yet to generate, and the functions and types in them are checked
+// with the expanded program.
+//
+// `modules` are the declarations of the other files `program` uses, lent to it
+// for the check too. Without them, what those files declare is unknown.
+//
+// Expansion checks before running a block and before collapsing, which runs
+// what generation produced.
+auto checkCompileTime(
+    ast::Program& program,
+    const semantic::ImportedInterfaces* interfaces,
+    std::vector<ast::TopLevelItem> modules = {}) -> std::unique_ptr<CheckedProgram>;
 
 // Reads the `compiled do` blocks of `program` as the items they are written as,
 // the way checkCompileTime lends them, for good: what tooling asks about the

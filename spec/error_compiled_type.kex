@@ -1,0 +1,19 @@
+# A type error in what makes a constant is reported, though only the
+# constant's value is left of it (kexhq/kex#1611).
+using Crates.Units
+
+let half(number: UInt8) -> Integer = number / 2
+let opcode(number: UInt8, text: Block<String>) -> [String] = [text()]
+
+compiled do
+  let WRONG = half("text")
+  let DECLARED: Integer = "text"
+  let LARGE = opcode(0x1AF) { "x" }
+  let IMPORTED = twice("two")
+  [1, 2].each { |n| half(n > 1) }
+  let FINE = twice(half(255))
+end
+
+main do
+  IO.printLine(FINE)
+end

@@ -1,0 +1,5 @@
+spec/error_compiled_try.kex:8:29: [KEXEC-0063]: Error, the `.try` in `LIMIT` failed while compiling: too big: 9
+  |
+8 |   let LIMIT = checked(9).try
+  |               ^^^^^^^^^^^^^^
+Aborted: compile-time expansion failed.
