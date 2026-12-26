@@ -3,6 +3,7 @@
 #include "prelude_interfaces.hxx"
 #include "prelude_loader.hxx"
 
+#include <cstdlib>
 #include <algorithm>
 #include <filesystem>
 #include <mutex>
@@ -39,7 +40,16 @@ auto prebuiltRuntimeBeamDir() -> std::string {
 }
 
 auto defaultPreludeInterfaces() -> const semantic::ImportedInterfaces& {
-    return preludeSemanticInterfaces(prebuiltRuntimeBeamDir());
+    // KEX_SOURCE_INTERFACES=1 checks against the interfaces read from the
+    // standard library's source, as the browser REPL does (it has no runtime
+    // beams), instead of the compiled ones. For the parity run that compares
+    // the two (kexhq/kex#1586); not for everyday use.
+    static const bool fromSource = [] {
+        const char* value = std::getenv("KEX_SOURCE_INTERFACES");
+        return value != nullptr && std::string_view(value) == "1";
+    }();
+
+    return preludeSemanticInterfaces(fromSource ? std::string() : prebuiltRuntimeBeamDir());
 }
 
 auto isStandardLibrarySource(std::string_view file) -> bool {
