@@ -141,7 +141,7 @@ runs:
     - name: Restore the toolchain
       id: toolchain-cache
       if: inputs.cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.local/share/tey
         key: tey-${{ runner.os }}-${{ runner.arch }}-kex-${{ steps.resolve.outputs.kex-version }}-tey-${{ steps.resolve.outputs.tey-version }}
@@ -193,7 +193,7 @@ runs:
     # previous cache and re-fetch only what actually moved.
     - name: Restore the package cache
       if: inputs.cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.cache/tey
         key: tey-packages-${{ runner.os }}-${{ hashFiles('**/tey.lock') }}

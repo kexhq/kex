@@ -43,7 +43,7 @@ jobs:
       extension-only: ${{ steps.filter.outputs.extension-only }}
       native: ${{ steps.filter.outputs.native }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -100,7 +100,7 @@ jobs:
     if: needs.changes.outputs.vscode == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned to the packageManager field's version so CI compiles with the
       # bun the lockfile was written for.
@@ -154,7 +154,7 @@ jobs:
     if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install clang-format 20
         run: |
@@ -180,7 +180,7 @@ jobs:
     if: needs.changes.outputs.vim == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Vim and Neovim
         run: |
@@ -218,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps: &native-build-steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Ubuntu 24.04's erlang-base is OTP 25, and Kex needs OTP 27+
       # (CMakeLists refuses older), so Erlang comes from setup-beam. 27 is
@@ -259,7 +259,7 @@ jobs:
       # Compiled objects carry over between runs, so a change recompiles only
       # what it touched. The commit and the build date reach one source file
       # alone (see CMakeLists.txt), so they do not make every object miss.
-      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: native-${{ runner.os }}
           max-size: 500MB
@@ -276,7 +276,7 @@ jobs:
       - name: Package native compiler and runtime
         run: tar -czf kex-native.tar.gz build/kex build/runtime/beam
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kex-native-${{ runner.os }}-${{ runner.arch }}
           path: kex-native.tar.gz
@@ -298,7 +298,7 @@ jobs:
     if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     steps: &test-steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/restore-native
 
       - name: Spec suite
@@ -369,7 +369,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/restore-native
 
@@ -417,7 +417,7 @@ jobs:
 
       - name: Upload findings
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kex-fuzz-findings
           path: |
@@ -461,7 +461,7 @@ jobs:
         # On main only the part that builds everything, for its cache.
         part: ${{ fromJSON(github.event_name == 'pull_request' && '["units", "specs"]' || '["units"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
@@ -475,7 +475,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libssl-dev libboost-context-dev
 
-      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: sanitize-${{ runner.os }}
           # Both parts start from the cache of the one that builds everything.
@@ -502,7 +502,7 @@ jobs:
 
       - name: Upload findings
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kex-sanitize-findings-${{ matrix.part }}
           path: |
@@ -526,7 +526,7 @@ jobs:
     env:
       BASE_IMAGE: kex-alpine-base:3.22
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pull the Alpine base image
         shell: bash
@@ -551,7 +551,7 @@ jobs:
       # cache and are put back into the next run's mount. The slim image
       # shares the mount and reuses this build's objects.
       - name: Cache the image builds' compiled objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           # Outside the checkout, which is the image's build context.
           path: ${{ runner.temp }}/docker-ccache
@@ -619,7 +619,7 @@ jobs:
     if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/restore-native
 
@@ -746,7 +746,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned to 5.0.7 specifically — newer Emscripten (6.0.2 at the time
       # this was found) has a real regression where -sASYNCIFY combined with
@@ -755,7 +755,7 @@ jobs:
       # "Emscripten version" section for the full writeup.
       - name: Cache emsdk
         id: cache-emsdk
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: emsdk
           key: emsdk-5.0.7
@@ -786,7 +786,7 @@ jobs:
       # version pin above changes.
       - name: Cache GMP-for-wasm
         id: cache-gmp-wasm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             third_party/gmp-wasm/include
@@ -824,7 +824,7 @@ jobs:
       # pin does.
       - name: Cache PCRE2-for-wasm
         id: cache-pcre2-wasm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             third_party/pcre2-wasm/include
@@ -861,7 +861,7 @@ jobs:
       # The same object cache as native-build. CMake reads the launcher from
       # the environment when it configures, and em++ is wrapped like any other
       # compiler. Emscripten is pinned, so its compiler check is by content.
-      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: wasm
           max-size: 500MB
