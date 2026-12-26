@@ -22,10 +22,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#ifndef __EMSCRIPTEN__
 #include <cerrno>
 #include <cstring>
 #include <sys/stat.h>
+#ifndef __EMSCRIPTEN__
 #include <csignal>
 #endif
 
