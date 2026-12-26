@@ -4277,6 +4277,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                             scope.resize(dot);
                         }
+                        // A constructor with values is a function here (`Bits`
+                        // of `Bits(Integer)`), one without is its value: as a
+                        // receiver either gives way to a module of the name
+                        // (kexhq/kex#1459).
+                        const bool isConstructor =
+                            existing && (std::holds_alternative<VariantValue>(existing->data) ||
+                                         (isKnownVariant &&
+                                          std::holds_alternative<FunctionValue>(existing->data)));
                         module::Resolver resolver(m_moduleRoots);
                         const bool sourceModuleExists =
                             resolver.resolve(upperIdent->name, m_currentModule).has_value();
@@ -4297,15 +4305,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             isNamespaceCall = true;
                         } else if (
                             (m_moduleRegistry.contains(upperIdent->name) || sourceModuleExists) &&
-                            (!existing || std::holds_alternative<VariantValue>(existing->data))) {
+                            (!existing || isConstructor)) {
                             namespaceName =
                                 m_moduleRegistry.contains(upperIdent->name)
                                     ? upperIdent->name
                                     : ensureModuleLoaded(
                                           upperIdent->name, expr.location, m_currentModule);
                             isNamespaceCall = true;
-                        } else if (
-                            existing && std::holds_alternative<VariantValue>(existing->data)) {
+                        } else if (isConstructor) {
                             // A constructor and a module the `using`s bring under
                             // one name (`TCP` from `using Net` and from `using
                             // Net.Socket`): as a receiver the name is the module.
@@ -4527,7 +4534,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         isNamespaceCall = true;
                         namespaceName = mod->name;
                     } else if (auto* rec = std::get_if<RecordValue>(&receiver->data)) {
-                        if (rec->fields.empty()) {
+                        // Only where the type's name is written: `m.label` on a
+                        // variable holding a fieldless record is a call on it.
+                        if (rec->fields.empty() && ast::writtenModulePath(*node.receiver)) {
                             isNamespaceCall = true;
                             namespaceName = rec->typeName;
                         }
@@ -4538,8 +4547,12 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         // `Http.get(...)` must dispatch to the module, not UFCS
                         // on the variant value. Bare-value uses (pattern match,
                         // passing `Http` to a function) are unaffected: they never
-                        // reach this method-call path.
-                        if (var->args.empty() && m_moduleRegistry.count(var->tag)) {
+                        // reach this method-call path. Only where the name is
+                        // written: `kept.show` on a variable holding `Math` is
+                        // a call on the value.
+                        if (!receiverIsValue && var->args.empty() &&
+                            std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) &&
+                            m_moduleRegistry.count(var->tag)) {
                             isNamespaceCall = true;
                             namespaceName = var->tag;
                         }

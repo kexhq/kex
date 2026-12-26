@@ -1,0 +1,20 @@
+# A call on a variable holding a record with no fields is a call on that value.
+# The interpreter took it for one through the type's name, without the value:
+# `m.show` answered nothing.
+record Marker do
+end
+
+let show(m: Marker) -> String = "a marker"
+
+make Marker do
+  let label -> String = "label"
+  let plus(n: Integer) -> Integer = n + 1
+end
+
+main do
+  let m = Marker { }
+  IO.printLine(m.show)
+  IO.printLine(m.label)
+  IO.printLine(m.plus(2))
+  IO.printLine([m].map(&.label))
+end
