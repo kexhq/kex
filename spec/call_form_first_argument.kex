@@ -1,0 +1,24 @@
+# `f(x, a)` is `x.f(a)` written another way, and means the same function
+# (kexhq/kex#1588). Showable's `to` uses the type's own `showValue` either
+# way: written `to(clock, String)`, BEAM went to the generic `to` and printed
+# the record's fields.
+
+record Clock do
+  text : String
+end
+
+make Clock, implement: Showable do
+  let showValue -> String = this.text
+end
+
+main do
+  let clock = Clock { text: "11:33:56" }
+  IO.printLine(clock.to(String).or("missing"))
+  IO.printLine(to(clock, String).or("missing"))
+  IO.printLine([1, 2].map { |n| n + 1 })
+  IO.printLine(map([1, 2]) { |n| n + 1 })
+  IO.printLine("kex".upperCase)
+  IO.printLine(upperCase("kex"))
+  IO.printLine([3, 1, 2].sort.reverse)
+  IO.printLine(reverse(sort([3, 1, 2])))
+end

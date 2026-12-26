@@ -673,6 +673,10 @@ struct Lowering {
 
     auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
     auto lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall& n) -> ExprPtr;
+    auto lowerLetterReceiverCall(
+        const ast::Expr& e,
+        const std::vector<ast::ExprPtr>& args,
+        const std::optional<ast::ExprPtr>& block) -> ExprPtr;
 
     auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
     auto lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr;

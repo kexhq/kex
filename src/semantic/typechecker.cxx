@@ -14464,12 +14464,12 @@ auto TypeChecker::letterReceiverCall(
         typeMismatch(values.front()->location, placeholder, resolve(argTypes.front()));
         return Type::unknown();
     }
-    return decideCallOnFirstValue(expr, call, values, argTypes);
+    return decideCallOnFirstValue(expr, call.method, values, argTypes);
 }
 
 auto TypeChecker::decideCallOnFirstValue(
     const ast::Expr& expr,
-    const ast::MethodCall& call,
+    const std::string& function,
     const std::vector<const ast::Expr*>& values,
     const std::vector<TypePtr>& argTypes) -> TypePtr {
     constexpr const char* kSelf = "__letterSelf";
@@ -14482,7 +14482,7 @@ auto TypeChecker::decideCallOnFirstValue(
     };
     ast::MethodCall method;
     method.receiver = name(*values.front(), kSelf);
-    method.method = call.method;
+    method.method = function;
     method.parenthesized = true;
     for (std::size_t i = 1; i < values.size(); ++i) {
         method.args.push_back(name(*values[i], kArgument + std::to_string(i)));

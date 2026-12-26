@@ -5941,7 +5941,7 @@ auto TypeChecker::aliasNameCall(
         error(diag::Code::TypeNameCallReceiverMismatch, values.front()->location, args);
         return Type::unknown();
     }
-    const auto result = decideCallOnFirstValue(expr, call, values, argTypes);
+    const auto result = decideCallOnFirstValue(expr, call.method, values, argTypes);
     for (const auto i : blocks) {
         std::vector<TypePtr> hints;
         if (const auto* function = std::get_if<FuncType>(&resolve(argTypes[i])->kind)) {
@@ -11201,6 +11201,54 @@ auto TypeChecker::checkCallCore(
             if (selected >= localSigCount && selected - localSigCount < importedFunctions.size()) {
                 m_calledModules[callExpr] =
                     importedFunctions[selected - localSigCount]->sourceModule;
+            }
+        }
+        // `f(x, a)` is `x.f(a)` written another way (kexhq/kex#1588), after
+        // its module is recorded above, which the LSP documents it by. A
+        // function an import declares in a `make` block or a trait is reached
+        // through its first argument, and only the form `x.f(a)` records which
+        // one: lowered by its name, `to(clock, String)` went to the generic
+        // `to` where `clock.to(String)` went to Showable's, and printed the
+        // record's fields on BEAM instead of its own `showValue`. Checked as
+        // that form, the two are one call.
+        if (!methodCall && callExpr && sigs == &merged && !kex::mangle::hasScope(name)) {
+            const auto* call = std::get_if<ast::FunctionCall>(&callExpr->kind);
+            const auto selected = static_cast<size_t>(fullMatches[0] - merged.data());
+            const bool throughFirstArgument =
+                selected >= localSigCount && selected - localSigCount < importedFunctions.size() &&
+                importedFunctions[selected - localSigCount]->isReceiverMethod;
+            // Not where one of the program's own functions takes the call as
+            // well: written `f(x)`, it is the one that runs
+            // (spec/local_function_default_beside_prelude.kex), which the
+            // ranking of #1588 is to make the rule for both forms.
+            const auto userCandidates = localSigCount + importedFunctions.size();
+            const bool ownAlsoMatches =
+                std::any_of(fullMatches.begin(), fullMatches.end(), [&](const Signature* sig) {
+                    return static_cast<size_t>(sig - merged.data()) >= userCandidates;
+                });
+            if (call && throughFirstArgument && !ownAlsoMatches && call->namedArgs.empty() &&
+                !call->args.empty()) {
+                std::vector<const ast::Expr*> values;
+                for (const auto& arg : call->args) {
+                    values.push_back(arg.get());
+                }
+                if (call->block) {
+                    values.push_back(call->block->get());
+                }
+                if (values.size() == argTypes.size()) {
+                    const auto result = decideCallOnFirstValue(*callExpr, name, values, argTypes);
+                    // The call as written is the one an editor asks about:
+                    // what was selected for the form it was checked as.
+                    if (const auto decided = m_letterReceiverCalls.find(callExpr);
+                        decided != m_letterReceiverCalls.end()) {
+                        if (const auto selection = m_selectedCallSignatures.find(decided->second);
+                            selection != m_selectedCallSignatures.end()) {
+                            m_selectedCallSignatures[callExpr] = selection->second;
+                        }
+                    }
+
+                    return result;
+                }
             }
         }
         bool ambiguousReceiver = false;
