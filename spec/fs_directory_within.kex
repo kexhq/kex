@@ -1,3 +1,4 @@
+# kex: skip-wasm — it makes its symlink with System.run, which wasm cannot run
 # `FS.Directory.within` answers a file only when it stays inside its root: not an
 # absolute path, a `..` above it, a NUL byte, a missing file, or a symlink
 # that leads out (kexhq/kex#1397).
