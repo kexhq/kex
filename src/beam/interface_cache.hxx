@@ -36,6 +36,16 @@ auto deserializeImportedInterfaces(
     const std::vector<uint8_t>& bytes, CacheMissReason* reason = nullptr)
     -> std::optional<kex::semantic::ImportedInterfaces>;
 
+// In a runtime directory, beside the compiled prelude: the whole standard
+// library's interfaces, the opt-in modules checked over the prelude, as
+// `kex --build-stdlib` wrote them.
+inline constexpr const char* kShippedInterfacesFile = "kex_stdlib_interfaces.bin";
+
+// What `--build-stdlib` wrote into `dir`; nothing when it holds none or a
+// copy this compiler cannot read.
+auto readShippedInterfaces(const std::string& dir)
+    -> std::optional<kex::semantic::ImportedInterfaces>;
+
 // The checker's types and signatures as this cache writes them, for another
 // cache (hir/persist) to read and write them the same way.
 auto encodeSemanticType(const kex::semantic::TypePtr& type) -> TermPtr;

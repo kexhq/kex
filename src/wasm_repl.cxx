@@ -65,6 +65,31 @@ std::vector<std::unique_ptr<kex::ast::Program>> g_programs;
 // this value (emscripten-core/emscripten#13302). It costs one turn of the
 // event loop. Every call goes through here, whether or not it switched
 // fibers, because whether one does depends on the Kex code that runs.
+// Where the snapshot `--build-stdlib` wrote is: in the browser, where
+// CMakeLists.txt mounts it from the native build the wasm one was configured
+// with (KEX_PREBUILT_RUNTIME_DIR); compiled natively, as wasm_repl_test does,
+// the build's own runtime directory.
+auto replRuntimeDir() -> std::string {
+#ifdef __EMSCRIPTEN__
+    return "/runtime";
+#else
+    return kex::prebuiltRuntimeBeamDir();
+#endif
+}
+
+// The standard library as the native compiler describes it: the snapshot
+// beside its compiled prelude, which the native and wasm CLIs check against.
+// Read from the stdlib's source instead, signatures lost what only checking
+// gives them (a trait-tied result, a variant written as a type, an inferred
+// type), and the browser refused or accepted what no other front end did
+// (kexhq/kex#1586). A wasm build configured without a native one still reads
+// the source.
+auto replInterfaces() -> const kex::semantic::ImportedInterfaces& {
+    static const auto shipped = kex::beam::readShippedInterfaces(replRuntimeDir());
+
+    return shipped ? *shipped : kex::preludeSemanticInterfaces("");
+}
+
 template <typename T>
 auto settled(T value) -> T {
 #ifdef __EMSCRIPTEN__
@@ -76,7 +101,7 @@ auto settled(T value) -> T {
 } // namespace
 
 struct KexReplSession {
-    kex::interpreter::Evaluator evaluator{&kex::preludeSemanticInterfaces("")};
+    kex::interpreter::Evaluator evaluator{&replInterfaces()};
     std::string lastResult;
     // As main.cxx's REPL: the prelude's names, read once, and the session's
     // definitions, spliced into what completion checks, so tab completion in
@@ -109,10 +134,11 @@ const char* kex_repl_banner() {
     return g_banner.c_str();
 }
 
-// A new session. Building one runs Kex code: the first reads the standard
-// library's interfaces from its source (preludeSemanticInterfaces), which
-// evaluates the `compiled do` blocks in it on the interpreter's fibers. Hence
-// settled, as every export that runs Kex code (see there).
+// A new session. Building one may run Kex code: without the native build's
+// snapshot, the first reads the standard library's interfaces from its source
+// (replInterfaces), which evaluates the `compiled do` blocks in it on the
+// interpreter's fibers. Hence settled, as every export that runs Kex code
+// (see there).
 EMSCRIPTEN_KEEPALIVE
 KexReplSession* kex_repl_create() {
     // web/index.html renders this through a real terminal emulator
@@ -275,7 +301,7 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
             if (!parser.diagnostics().empty()) {
                 throw std::runtime_error(parser.diagnostics().front().message);
             }
-            semantic::Analyzer analyzer(&preludeSemanticInterfaces(""));
+            semantic::Analyzer analyzer(&replInterfaces());
             analyzer.setIndexesNames(true);
             analyzer.analyze(*program);
             const ast::Expr* expr = nullptr;
@@ -373,14 +399,14 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
                 // Integer and Complex.Complex".
                 const auto mergeNamedModules = [](ast::Program& semantic) {
                     const auto roots = standardLibraryModuleRoots();
-                    const auto* interfaces = &preludeSemanticInterfaces("");
+                    const auto* interfaces = &replInterfaces();
                     auto dependencies = driver::loadDependencies(
                         semantic, roots, interfaces, driver::sourceModulesNamedBy(semantic));
                     driver::mergeDependencies(semantic, dependencies, roots, interfaces);
                 };
                 checked = hir::checkReplInput(
                     std::make_unique<ast::Program>(sessionParser.parseProgram()), *program, {},
-                    mergeNamedModules, &preludeSemanticInterfaces(""));
+                    mergeNamedModules, &replInterfaces());
             } catch (...) {
                 checked.reset(); // a session history that does not re-parse
             }
@@ -470,7 +496,7 @@ kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const 
         compiled::ExpandOptions options;
         options.sourcePath = path;
         options.moduleRoots = standardLibraryModuleRoots();
-        options.interfaces = &preludeSemanticInterfaces("");
+        options.interfaces = &replInterfaces();
         compiled::expand(*program, diagnostics, options);
         auto analyzer = std::make_shared<semantic::Analyzer>();
         analyzer->setEntryFiles({path});

@@ -748,11 +748,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
         # path as a bogus linker input.
         "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/src/stdlib@/stdlib"
     )
-    # The compiled stdlib unit is deliberately NOT preloaded here. The browser
-    # REPL never sets ImportedInterfaces on its SemanticDB, so it would embed
-    # ~330 KB that nothing reads. prebuiltRuntimeBeamDir() already looks in
-    # /runtime, so mapping it here is the only change needed if that REPL
-    # grows a type-checking path.
+    # The standard library's interfaces as the native compiler describes
+    # them, which `--build-stdlib` wrote beside the compiled prelude: the
+    # browser REPL checks against them (replInterfaces in src/wasm_repl.cxx),
+    # as the native and wasm CLIs do. About 1.6 MB, 150 KB compressed; the
+    # compiled prelude itself (4.5 MB) stays out, since nothing here runs it.
+    # Without a native build the REPL reads the interfaces from the source.
+    if(KEX_WASM_RUNTIME_UNIT AND
+       EXISTS "${KEX_WASM_RUNTIME_UNIT}/kex_stdlib_interfaces.bin")
+        target_link_options(kex_repl_wasm PRIVATE
+            "SHELL:--preload-file ${KEX_WASM_RUNTIME_UNIT}/kex_stdlib_interfaces.bin@/runtime/kex_stdlib_interfaces.bin"
+        )
+        set_property(TARGET kex_repl_wasm APPEND PROPERTY LINK_DEPENDS
+            "${KEX_WASM_RUNTIME_UNIT}/kex_stdlib_interfaces.bin")
+    endif()
 endif()
 
 enable_testing()

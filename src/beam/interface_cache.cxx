@@ -2,6 +2,7 @@
 
 #include "etf.hxx"
 
+#include "../common/file_io.hxx"
 #include "../common/timings.hxx"
 #include "../lexer/lexer.hxx"
 #include "../semantic/imported_interfaces.hxx"
@@ -769,6 +770,17 @@ auto encodeSignature(const kex::semantic::Signature& signature) -> TermPtr {
 }
 auto decodeSignature(SaxReader& sax) -> kex::semantic::Signature {
     return signatureFromSax(sax);
+}
+
+auto readShippedInterfaces(const std::string& dir)
+    -> std::optional<kex::semantic::ImportedInterfaces> {
+    const auto bytes =
+        readFileBytes((std::filesystem::path(dir) / kShippedInterfacesFile).string());
+    if (!bytes) {
+        return std::nullopt;
+    }
+
+    return deserializeImportedInterfaces(*bytes);
 }
 
 auto serializeImportedInterfaces(const kex::semantic::ImportedInterfaces& ifaces)

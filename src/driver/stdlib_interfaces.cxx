@@ -24,10 +24,6 @@ namespace kex::driver {
 
 namespace {
 
-// In the runtime directory, beside the prelude: the opt-in standard library's
-// interfaces as `--build-stdlib` wrote them.
-constexpr const char* kShippedInterfacesFile = "kex_stdlib_interfaces.bin";
-
 // The names that bring in an opt-in stdlib file: the one its path gives it,
 // when the file declares that module (`Data.Set` for data/set.kex, whose
 // `module Data` nests `module Set`), as the resolver finds a module by its
@@ -183,11 +179,8 @@ auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
     // build after installing does not build the whole opt-in library to
     // learn its interfaces (kexhq/kex#800).
     if (const auto runtimeDir = prebuiltRuntimeBeamDir(); !runtimeDir.empty()) {
-        if (const auto bytes = readFileBytes(
-                (std::filesystem::path(runtimeDir) / kShippedInterfacesFile).string())) {
-            if (auto shipped = beam::deserializeImportedInterfaces(*bytes)) {
-                return shipped;
-            }
+        if (auto shipped = beam::readShippedInterfaces(runtimeDir)) {
+            return shipped;
         }
     }
     return buildOptInStdlib(prelude);
@@ -196,7 +189,7 @@ auto checkedStdlibInterfaces(const semantic::ImportedInterfaces& prelude)
 auto buildStdlib(const std::string& dir) -> int {
     // None of an earlier build stays to be read if this one fails.
     std::error_code ignored;
-    std::filesystem::remove(std::filesystem::path(dir) / kShippedInterfacesFile, ignored);
+    std::filesystem::remove(std::filesystem::path(dir) / beam::kShippedInterfacesFile, ignored);
     const auto& prelude = preludeRegistry(dir).buildSemanticInterfaces();
     const auto interfaces = buildOptInStdlib(prelude);
     if (!interfaces) {
@@ -205,7 +198,7 @@ auto buildStdlib(const std::string& dir) -> int {
     }
     const auto bytes = beam::serializeImportedInterfaces(*interfaces);
     if (!cache::atomicWrite(
-            std::filesystem::path(dir) / kShippedInterfacesFile,
+            std::filesystem::path(dir) / beam::kShippedInterfacesFile,
             std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()))) {
         std::cerr << "error: could not write the opt-in standard library's interfaces\n";
         return 1;
