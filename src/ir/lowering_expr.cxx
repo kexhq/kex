@@ -904,6 +904,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 ex->node = Call{"kex_intrinsic_range", "make", 2, std::move(args), false};
                 return wrapLets(binds, std::move(ex));
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
+                if (n.elements.empty()) {
+                    return litUnit();
+                }
                 std::vector<Binding> binds;
                 std::vector<ExprPtr> els;
                 for (const auto& el : n.elements) {
@@ -975,12 +978,10 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 return lowerMatch(n);
             } else if constexpr (std::is_same_v<T, ast::TrailingIf>) {
-                // `expr if cond` → cond ? expr : None. The walker answers
-                // None for the failed case, and the value is observable:
-                // `let x = value if cond` binds it. Answering `:ok` here made
-                // the same binding print `:ok` on BEAM and nothing in the
-                // walker.
-                return matchBool(lower(n.condition), lower(n.expr), lit(LitKind::None, "none"));
+                // `expr if cond` has no value, whichever way the condition goes.
+                auto condition = lower(n.condition);
+                return matchBool(
+                    std::move(condition), withoutValue(*n.expr, lower(n.expr)), litUnit());
             } else if constexpr (std::is_same_v<T, ast::ThenElseExpr>) {
                 return matchBool(lower(n.condition), lower(n.thenExpr), lower(n.elseExpr));
             } else if constexpr (std::is_same_v<T, ast::ShorthandLambda>) {
@@ -1223,8 +1224,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 if (auto call = lowerLetterReceiverCall(*e, n)) {
                     return call;
                 }
-                if (hir->targetOf(n).kind == hir::TargetKind::Foreign) {
-                    return wrapForeignResult(*e, lowerMethodCall(n));
+                if (isRuntimeCall(hir->targetOf(n))) {
+                    return wrapRuntimeResult(*e, lowerMethodCall(n));
                 }
                 // A function `make Type<X>` declares, through X's name
                 // (`Point.origin`): called on the type value X, not the namespace.

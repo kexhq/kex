@@ -73,10 +73,31 @@ auto Lowering::lowerIfLet(
     return e;
 }
 
+// `lowered`, whose value is that of `last`, answering `()` instead: a branch
+// of a conditional without `else`, which is Void whatever the branch ends in.
+// One the checker typed as Void answers `()` by itself, and is left in tail
+// position: a recursive loop ends in such an `if`.
+auto Lowering::withoutValue(const ast::Expr& last, ExprPtr lowered) -> ExprPtr {
+    const auto type = hir->typeOf(last);
+    if (std::holds_alternative<ast::AssignExpr>(last.kind)) {
+        return makeLet(fresh("Unused"), std::move(lowered), litUnit());
+    }
+    if (!type || std::holds_alternative<semantic::UnknownType>(type->kind) ||
+        std::holds_alternative<semantic::NeverType>(type->kind) || semantic::isVoidType(type)) {
+        return lowered;
+    }
+    return makeLet(fresh("Unused"), std::move(lowered), litUnit());
+}
+
 auto Lowering::lowerIf(const ast::IfExpr& n) -> ExprPtr {
     return lowerIf(
-        n, [&](const std::vector<ast::ExprPtr>& body) { return lowerBodyScoped(body); },
-        [&] { return lit(LitKind::Atom, "ok"); });
+        n,
+        [&](const std::vector<ast::ExprPtr>& body) {
+            auto taken = lowerBodyScoped(body);
+            return n.elseBody || body.empty() ? std::move(taken)
+                                              : withoutValue(*body.back(), std::move(taken));
+        },
+        [] { return litUnit(); });
 }
 
 auto Lowering::lowerIf(
@@ -498,10 +519,10 @@ auto Lowering::requireNoOuterMutation(const std::vector<ast::ExprPtr>& body, con
 }
 
 // The loop's current threaded-state value: bare var for one, tuple for
-// several, 'ok' for none.
+// several, `()` for none.
 auto Lowering::stateExpr(const std::vector<std::string>& mutVars) -> ExprPtr {
     if (mutVars.empty()) {
-        return lit(LitKind::Atom, "ok");
+        return litUnit();
     }
     if (mutVars.size() == 1) {
         return var(currentName(mutVars[0]));
@@ -513,6 +534,15 @@ auto Lowering::stateExpr(const std::vector<std::string>& mutVars) -> ExprPtr {
     auto e = std::make_unique<Expr>();
     e->node = MakeTuple{std::move(els)};
     return e;
+}
+
+// What a loop answers when it ends: its state, for what follows it to read,
+// or `()` when it is the last statement. The loop gives that itself, so the
+// call that starts it stays a tail call: a server's `loop` runs in no frame of
+// the function around it, and hot code reload can purge that one.
+auto Lowering::loopExit(const std::string& loopFn, const std::vector<std::string>& mutVars)
+    -> ExprPtr {
+    return lastLoops.contains(loopFn) ? litUnit() : stateExpr(mutVars);
 }
 
 auto Lowering::tailCall(const std::string& loopFn, const std::vector<std::string>& mutVars)
@@ -559,7 +589,7 @@ auto Lowering::loopControl(
     const ast::ExprPtr& e, const std::string& loopFn, const std::vector<std::string>& mutVars)
     -> ExprPtr {
     if (std::holds_alternative<ast::BreakExpr>(e->kind)) {
-        return stateExpr(mutVars);
+        return loopExit(loopFn, mutVars);
     }
     if (std::holds_alternative<ast::NextExpr>(e->kind)) {
         return tailCall(loopFn, mutVars);
@@ -617,7 +647,7 @@ auto Lowering::lowerLoopBodyFrom(
         return threaded;
     }
     if (std::holds_alternative<ast::BreakExpr>(e->kind)) {
-        return stateExpr(mutVars);
+        return loopExit(loopFn, mutVars);
     }
     if (std::holds_alternative<ast::NextExpr>(e->kind)) {
         return tailCall(loopFn, mutVars);
@@ -864,7 +894,7 @@ auto Lowering::lowerLoopArmU(
         return lowerLoopBodyFrom(be->body, 0, loopFn, mutVars, armEnd);
     }
     if (std::holds_alternative<ast::BreakExpr>(arm->kind)) {
-        return stateExpr(mutVars);
+        return loopExit(loopFn, mutVars);
     }
     if (std::holds_alternative<ast::NextExpr>(arm->kind)) {
         return tailCall(loopFn, mutVars);
@@ -1024,6 +1054,9 @@ auto Lowering::lowerLoopCore(
     std::sort(mutVars.begin(), mutVars.end());
 
     std::string loopFn = "__loop" + std::to_string(counter++);
+    if (restIsLast) {
+        lastLoops.insert(loopFn);
+    }
     // A named `loop do |i|` counter becomes an extra loop-carried slot,
     // starting at 0 and bumped by every tail call. It exists only for the
     // duration of the loop, so it is never rebound afterwards.
@@ -1045,7 +1078,7 @@ auto Lowering::lowerLoopCore(
     }
     // Condition and false-exit state use the ENTRY bindings.
     ExprPtr condExpr = cond ? lower(*cond) : nullptr;
-    ExprPtr falseState = cond ? stateExpr(mutVars) : nullptr;
+    ExprPtr falseState = cond ? loopExit(loopFn, mutVars) : nullptr;
     ExprPtr inner = lowerLoopBodyFrom(
         loopBody, 0, loopFn, mutVars, [&]() -> ExprPtr { return tailCall(loopFn, mutVars); });
     if (cond) {
@@ -1060,7 +1093,7 @@ auto Lowering::lowerLoopCore(
     auto callLoop = std::make_unique<Expr>();
     callLoop->node = Call{"", loopFn, (int)mutVars.size(), std::move(initArgs), false};
 
-    if (mutVars.empty()) {
+    if (mutVars.empty() || restIsLast) {
         lr.contBody =
             restIsLast ? std::move(callLoop) : makeLet(fresh("S"), std::move(callLoop), mkRest());
     } else {
@@ -1079,7 +1112,7 @@ auto Lowering::lowerLoopCore(
             subst[mutVars[k]] = nv;
             boundNames.push_back(nv);
         }
-        auto rest = restIsLast ? (ctr.empty() ? stateExpr(mutVars) : var(resVar)) : mkRest();
+        auto rest = mkRest();
         ExprPtr chained = std::move(rest);
         if (mutVars.size() == 1) {
             if (!boundNames[0].empty()) {

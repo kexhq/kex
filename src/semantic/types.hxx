@@ -362,6 +362,8 @@ auto isPrimitiveTypeName(const std::string& name) -> bool;
 auto isNumericType(const TypePtr& type) -> bool;
 // Not known yet: Unknown, or an inference variable nothing has bound.
 auto isUndetermined(const TypePtr& type) -> bool;
+// Whether `type` is Void, the type of `()`; false for null.
+auto isVoidType(const TypePtr& type) -> bool;
 // A type a failed `.try` can be the value of: a Result or an Optional, or one
 // not known yet.
 auto holdsFailure(const TypePtr& type) -> bool;

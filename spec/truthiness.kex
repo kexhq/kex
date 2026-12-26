@@ -40,7 +40,7 @@ main do
   show("cmp   ", 1 > 2 then true else false)
 
   # Trailing `if` and `then/else` go through the same lowering.
-  IO.printLine("trailing" if Ok(1))
+  IO.printLine("trailing") if Ok(1)
   IO.printLine(None then "unreachable" else "then-else")
 
   # List predicates take the block's result as a condition, so they need the

@@ -568,6 +568,11 @@ inline auto lit(LitKind k, std::string text) -> ExprPtr {
     e->node = Lit{k, std::move(text), false};
     return e;
 }
+// `()`, what a statement without a value answers.
+inline constexpr const char* litUnitName = "Kex.Unit";
+inline auto litUnit() -> ExprPtr {
+    return lit(LitKind::Atom, litUnitName);
+}
 inline auto litBool(bool b) -> ExprPtr {
     auto e = std::make_unique<Expr>();
     e->node = Lit{LitKind::Bool, b ? "true" : "false", b};
