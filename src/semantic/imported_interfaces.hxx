@@ -409,6 +409,20 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
             qualify(fieldType, scope);
         }
     }
+    // So are the values a constructor holds: `FunctionDef(FunctionInfo)` in
+    // `Kex.AST` holds a `Kex.AST.FunctionInfo`.
+    withRecords = true;
+    for (auto& adt : ifaces.adts) {
+        if (adt.module.empty()) {
+            continue;
+        }
+        for (auto& [_, payloads] : adt.constructorParamTypes) {
+            for (auto& payload : payloads) {
+                qualify(payload, adt.module);
+            }
+        }
+    }
+    withRecords = false;
     // An alias body is spelled in its own module too: `type Plug = Handler
     // -> Handler` inside `Web` names `Web.Handler`.
     withPaths = true;

@@ -1147,6 +1147,8 @@ private:
         const std::vector<TypePtr>& positional,
         const std::vector<std::pair<std::string, TypePtr>>& labelled,
         bool isMethodCall) -> std::vector<TypePtr>;
+    // Whether a plain call of `name` can only be the call on its first argument.
+    auto onlyOnReceiver(const std::string& name) const -> bool;
     // Like resolveBlockHints but for an inline lambda at a specific arg index.
     // Returns the FuncType param hints for that position, applying generic substitution
     // from the other (already-known) arg types.
@@ -1987,11 +1989,12 @@ private:
         // letter -(i + 1) in what declaredPayload answers.
         std::vector<std::string> typeParams;
         std::string modulePath;
-        // Declared in this program, so `payloadTypes` lists every payload. An
-        // imported constructor's entry carries only its slots.
+        // Declared in this program, so `payloadExprs` holds every payload.
         bool declaredHere = false;
     };
     std::unordered_map<std::string, ConstructorResult> m_constructorResult;
+    // The keys of this program's own above, in source order.
+    std::vector<std::string> m_declaredConstructors;
     // Payload count per ADT constructor (`Just` -> 1, `None` -> 0), used to
     // reject a pattern that destructures the wrong number of values.
     std::unordered_map<std::string, size_t> m_constructorArity;
@@ -2112,6 +2115,11 @@ private:
     // Payload `i` of `info` as declared, resolved again in the declaring
     // module now that its records and aliases are known: an ADT is
     // registered before them.
+    // The constructor `name` of the type `adt`, whatever others share its
+    // spelling.
+    auto constructorOf(const std::string& adt, const std::string& name) const
+        -> const ConstructorResult*;
+    auto settleConstructorPayloads() -> void;
     auto declaredPayload(const ConstructorResult& info, std::size_t i) -> TypePtr;
     // Errors when a constructor is applied to the wrong number of payloads
     // (`Broken(5)` for a nullary `Broken`).

@@ -434,6 +434,25 @@ auto TypeChecker::namedArgHints(
     return agreedHints(hintSets);
 }
 
+// Whether a plain call of `name` can only be the call on its first argument:
+// `map(["a"], &.size)` is `["a"].map(&.size)`, as no function of its own is
+// called `map` here. Its block is then typed from that receiver; from every
+// `map` there is, its parameter had no type and `&.nope` passed.
+auto TypeChecker::onlyOnReceiver(const std::string& name) const -> bool {
+    std::vector<Signature> visible;
+    std::set<std::string> hidden;
+    if (lookupVar(name) || reachableFreeFunctions(name, false, visible, hidden) ||
+        !usingImportedMethods(name, /*asMethod=*/false).empty()) {
+        return false;
+    }
+    return !m_importedInterfaces ||
+           std::none_of(
+               m_importedInterfaces->modules.begin(), m_importedInterfaces->modules.end(),
+               [&](const auto& module) {
+                   return module.second.automaticImport && module.second.exports.contains(name);
+               });
+}
+
 auto TypeChecker::resolveArgHints(
     const std::string& name,
     const std::vector<TypePtr>& argTypes,
@@ -2065,7 +2084,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 // Second pass: infer lambdas with parameter hints from the signature.
                 for (const auto& [argIdx, rawIdx] : contextualLambdas) {
-                    auto hints = resolveArgHints(node.name, argTypes, argIdx);
+                    auto hints = resolveArgHints(
+                        node.name, argTypes, argIdx, argIdx > 0 && onlyOnReceiver(node.name));
                     argTypes[argIdx] = inferBlock(*node.args[rawIdx], hints);
                 }
                 if (!labelledLambdas.empty()) {
@@ -2089,7 +2109,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     std::string skippedTo;
                     const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
                     auto hints = resolveBlockHints(
-                        node.name, argTypes, false, &collection, &skippedTo,
+                        node.name, argTypes, !argTypes.empty() && onlyOnReceiver(node.name),
+                        &collection, &skippedTo,
                         written ? std::optional(written->params.size()) : std::nullopt, &undecided);
                     if (collection) {
                         if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {

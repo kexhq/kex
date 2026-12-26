@@ -34,9 +34,9 @@ constexpr int kMagic = 0x4b584946; // "KXIF"
 // signature keeps the intrinsics it reaches; 11: a sized float keeps whether
 // it was written `Float64`; 12: a function keeps whether it is a private
 // slot; 13: an alias keeps its module and declared name; 16: a trait keeps
-// the traits it requires): old files must
-// read as bad-version, never misparse.
-constexpr int kVersion = 17;
+// the traits it requires; 18: what a constructor
+// holds is named by identity): old files must read as bad-version, never misparse.
+constexpr int kVersion = 18;
 
 // Every tuple shape in the format, named once and shared by the encoder
 // and the decoder. Named shapes (ifaces, fn, signature, ...) go through
