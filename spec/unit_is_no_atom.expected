@@ -1,0 +1,9 @@
+null
+[null,null]
+{"a":null,"b":null,"c":"unit"}
+{"()":1}
+Void
+Void [Void] Void?
+{ (): 1 }
+["other", "atom", "bool", "other"]
+["other", "atom", "other", "other"]

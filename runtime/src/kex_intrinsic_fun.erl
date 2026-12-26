@@ -120,7 +120,8 @@ convertTo(V, 'Atom') when is_binary(V) ->
         Atom -> {'Just', Atom}
     catch error:badarg -> 'None'
     end;
-convertTo(V, 'Atom') when is_atom(V), V =/= true, V =/= false, V =/= 'None' ->
+convertTo(V, 'Atom') when is_atom(V), V =/= true, V =/= false, V =/= 'None',
+                          V =/= 'Kex.Unit' ->
     {'Just', V};
 %% A distinct type is erased to its backing type, and converts as that does.
 convertTo(V, T) when is_atom(T) ->

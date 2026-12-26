@@ -81,6 +81,8 @@ kind(Value) when is_binary(Value) -> string;
 kind(Value) when is_list(Value) -> list;
 kind(Value) when is_map(Value) -> map;
 kind({'Char', _}) -> char;
+%% `()` is an atom here, but no Kex atom: the walker calls it `other`.
+kind('Kex.Unit') -> other;
 kind(Value) when is_atom(Value) -> atom;
 %% A Binary and a Range are tagged tuples here, but no Kex tuple: the walker
 %% calls them `other` too. As `tuple`, JSON.stringify wrote a Binary's

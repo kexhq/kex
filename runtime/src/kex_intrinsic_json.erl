@@ -323,6 +323,8 @@ encode(Value) ->
 value('None') -> <<"null">>;
 %% JSON.Null, as json.kex's stringifyValue writes it.
 value('Null') -> <<"null">>;
+%% `()` has no JSON form.
+value('Kex.Unit') -> <<"null">>;
 %% An optional is JSON's nullable: `Just(x)` is `x`, as `None` is `null`.
 value({'Just', V}) -> value(V);
 value(true) -> <<"true">>;
@@ -383,7 +385,7 @@ record_names(V) ->
 key(K) when is_binary(K) -> K;
 %% An atom's own name: its text form quotes one that is not a plain
 %% identifier (`:"two words"`), and those quotes are not part of the key.
-key(K) when is_atom(K) -> atom_to_binary(K, utf8);
+key(K) when is_atom(K), K =/= 'Kex.Unit' -> atom_to_binary(K, utf8);
 key(K) ->
     case kex_io:to_string_bin(K) of
         <<$:, Rest/binary>> -> Rest;

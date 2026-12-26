@@ -54,6 +54,7 @@ type_of(X) when is_integer(X) -> named(<<"Integer">>);
 type_of(X) when is_float(X) -> named(<<"Float">>);
 type_of(true) -> named(<<"Bool">>);
 type_of(false) -> named(<<"Bool">>);
+type_of('Kex.Unit') -> named(<<"Void">>);
 type_of({'Range', _, _}) -> named(<<"Range">>);
 type_of({'Range', _, _, _}) -> named(<<"Range">>);
 type_of({'Char', _}) -> named(<<"Char">>);
