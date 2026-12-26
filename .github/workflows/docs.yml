@@ -47,7 +47,7 @@ jobs:
       # erlang-base is OTP 25. On 25, JSON.parse had silently fallen back to
       # the Kex parser, and the Tey reference's --link-model read of the
       # stdlib's 1 MB model.json ran for hours instead of a second.
-      - uses: erlef/setup-beam@v1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           otp-version: "27"
 
@@ -93,7 +93,7 @@ jobs:
       # Contents: read+write on kexhq/docs (the same permission covers the
       # repository_dispatch below).
       - name: Hand over to kexhq/docs
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           personal_token: ${{ secrets.DOCS_PUBLISH_TOKEN }}
           external_repository: kexhq/docs
