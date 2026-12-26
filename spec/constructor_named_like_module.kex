@@ -38,7 +38,7 @@ end
 main do
   IO.printLine(half(8))
   IO.printLine(HALVED)
-  IO.inspect(Bits(16))
+  IO.printLine("${Bits(16)}")
   IO.printLine([Bits(16), Data(2), IO, Math].map(&.size))
   let kept = IO
   IO.printLine(kept.size)
