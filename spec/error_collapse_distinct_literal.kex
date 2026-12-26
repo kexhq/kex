@@ -1,0 +1,11 @@
+# kex: check-only
+# A plain literal written for a distinct field is refused where it is written,
+# even in a literal that would otherwise collapse: the collapsed literal says
+# `.as(UserId)` itself, so it is collapsed only when what is written checks
+# (kexhq/kex#1623).
+
+using Retag.Tab, only: [Tab]
+
+main do
+  IO.inspect(Tab { profile: "eve", view: Retag.Tab.Files })
+end

@@ -1,0 +1,15 @@
+# A record whose fields hold distinct types, by default and inside a list, an
+# optional and a tuple. Used by spec/collapse_distinct_fields.kex.
+module Retag.Tab
+
+using Retag.Ids, only: [UserId, TeamId]
+
+type View = Messages | Files
+
+record Tab do
+  profile : UserId = "".as(UserId)
+  people : [UserId] = ["ada".as(UserId)]
+  team : TeamId? = None
+  pair : (UserId, Integer) = ("bob".as(UserId), 1)
+  view : View = Messages
+end

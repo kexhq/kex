@@ -1,6 +1,7 @@
 #include "reify.hxx"
 
 #include "../ast/clone.hxx"
+#include "../semantic/typechecker.hxx"
 
 #include <algorithm>
 #include <variant>
@@ -17,17 +18,170 @@ auto make(const SourceLocation& location) -> ast::ExprPtr {
     return expr;
 }
 
+// The length of the one retag code `codes` starts with (RecordRetags).
+auto codeLength(std::string_view codes) -> std::size_t {
+    if (codes.empty()) {
+        return 0;
+    }
+    switch (codes.front()) {
+        case 'D': {
+            const auto end = codes.find(';');
+            return end == std::string_view::npos ? codes.size() : end + 1;
+        }
+        case 'L':
+        case 'O': return 1 + codeLength(codes.substr(1));
+        case 'M': {
+            const auto key = codeLength(codes.substr(1));
+            return 1 + key + codeLength(codes.substr(1 + key));
+        }
+        case 'T': {
+            const auto end = codes.find(';');
+            if (end == std::string_view::npos) {
+                return codes.size();
+            }
+            const auto count = std::stoul(std::string(codes.substr(1, end - 1)));
+            auto length = end + 1;
+            for (std::size_t i = 0; i < count; i++) {
+                length += codeLength(codes.substr(length));
+            }
+            return length;
+        }
+        default: return 1;
+    }
+}
+
+// The code `codes` starts with, "" for `_`.
+auto firstCode(std::string_view codes) -> std::string_view {
+    const auto code = codes.substr(0, codeLength(codes));
+    return code == "_" ? std::string_view{} : code;
+}
+
+// The codes of each part of a tuple or map code, in order.
+auto partCodes(std::string_view code) -> std::vector<std::string_view> {
+    std::vector<std::string_view> parts;
+    auto rest = code.substr(code.front() == 'T' ? code.find(';') + 1 : 1);
+    while (!rest.empty()) {
+        parts.push_back(firstCode(rest));
+        rest.remove_prefix(codeLength(rest));
+    }
+    return parts;
+}
+
+auto partCode(const std::vector<std::string_view>& parts, std::size_t i) -> std::string_view {
+    return i < parts.size() ? parts[i] : std::string_view{};
+}
+
+// `literal.as(Identity)`, written as the parser reads `.as(Ids.User.UserId)`:
+// the type spelled out by its identity, which reaches it from any module.
+auto retagged(ast::ExprPtr literal, std::string_view identity, const SourceLocation& location)
+    -> ast::ExprPtr {
+    auto type = std::make_unique<ast::TypeExpr>();
+    type->location = location;
+    type->namesType = true;
+    ast::TypeName name;
+    std::size_t start = 0;
+    for (;;) {
+        const auto dot = identity.find('.', start);
+        name.parts.emplace_back(identity.substr(
+            start, dot == std::string_view::npos ? std::string_view::npos : dot - start));
+        if (dot == std::string_view::npos) {
+            break;
+        }
+        start = dot + 1;
+    }
+    auto head = make(location);
+    head->kind = ast::UpperIdentifier{name.parts.back()};
+    type->kind = std::move(name);
+    ast::MethodCall call;
+    call.receiver = std::move(literal);
+    call.method = "as";
+    call.args.push_back(std::move(head));
+    call.targetType = std::move(type);
+    call.parenthesized = true;
+    auto out = make(location);
+    out->kind = std::move(call);
+    return out;
+}
+
 } // namespace
+
+auto retagCode(const semantic::TypePtr& type, const semantic::TypeChecker& checker) -> std::string {
+    if (!type) {
+        return {};
+    }
+    if (auto identity = checker.distinctIdentity(type); !identity.empty()) {
+        return "D" + identity + ";";
+    }
+    const auto part = [&](const semantic::TypePtr& inner) {
+        auto code = retagCode(inner, checker);
+        return code.empty() ? std::string("_") : code;
+    };
+    if (const auto* list = std::get_if<semantic::ListType>(&type->kind)) {
+        auto inner = retagCode(list->element, checker);
+        return inner.empty() ? inner : "L" + inner;
+    }
+    if (const auto* optional = std::get_if<semantic::OptionalType>(&type->kind)) {
+        auto inner = retagCode(optional->inner, checker);
+        return inner.empty() ? inner : "O" + inner;
+    }
+    if (const auto* map = std::get_if<semantic::MapType>(&type->kind)) {
+        if (retagCode(map->key, checker).empty() && retagCode(map->value, checker).empty()) {
+            return {};
+        }
+        return "M" + part(map->key) + part(map->value);
+    }
+    if (const auto* tuple = std::get_if<semantic::TupleType>(&type->kind)) {
+        std::string parts;
+        bool any = false;
+        for (const auto& element : tuple->elements) {
+            const auto code = retagCode(element, checker);
+            any = any || !code.empty();
+            parts += code.empty() ? "_" : code;
+        }
+        return any ? "T" + std::to_string(tuple->elements.size()) + ";" + parts : std::string{};
+    }
+    return {};
+}
+
+auto recordRetags(const semantic::TypeChecker& checker) -> RecordRetags {
+    RecordRetags retags;
+    checker.forEachRecordField(
+        [&](const std::string& record, const std::string& field, const semantic::TypePtr& type) {
+            if (auto code = retagCode(type, checker); !code.empty()) {
+                retags[record][field] = std::move(code);
+            }
+        });
+    return retags;
+}
 
 auto valueToLiteral(
     const ValuePtr& value,
     const SourceLocation& location,
     ReifyFailure& failure,
-    const ReifyContext& context) -> ast::ExprPtr {
+    const ReifyContext& context,
+    std::string_view retag) -> ast::ExprPtr {
     if (!value) {
         failure = {diag::Code::ConstantNotInlinableNoValue, {}};
         return nullptr;
     }
+    // A placeholder is the expression it stands for, typed as written.
+    if (!retag.empty() && retag.front() == 'D' &&
+        !std::holds_alternative<interpreter::PlaceholderValue>(value->data)) {
+        auto backing = valueToLiteral(value, location, failure, context);
+        if (!backing) {
+            return nullptr;
+        }
+        if (context.retagsWritten) {
+            ++*context.retagsWritten;
+        }
+        return retagged(std::move(backing), retag.substr(1, codeLength(retag) - 2), location);
+    }
+    const auto inner = !retag.empty() && (retag.front() == 'L' || retag.front() == 'O')
+                           ? firstCode(retag.substr(1))
+                           : std::string_view{};
+    const auto parts = !retag.empty() && (retag.front() == 'T' || retag.front() == 'M')
+                           ? partCodes(retag)
+                           : std::vector<std::string_view>{};
     return std::visit(
         [&](const auto& node) -> ast::ExprPtr {
             using T = std::decay_t<decltype(node)>;
@@ -49,9 +203,9 @@ auto valueToLiteral(
                     ast::ExprPtr(const_cast<ast::Expr*>((*context.placeholders)[node.index]));
                 auto copy = ast::clone(borrowed);
                 (void)borrowed.release();
-                for (const auto& retag : node.retags) {
+                for (const auto& conversion : node.retags) {
                     auto target = make(location);
-                    target->kind = ast::UpperIdentifier{retag};
+                    target->kind = ast::UpperIdentifier{conversion};
                     ast::MethodCall call;
                     call.receiver = std::move(copy);
                     call.method = "as";
@@ -115,7 +269,7 @@ auto valueToLiteral(
                     }
                 }
                 for (const auto& element : node.elements) {
-                    auto lowered = valueToLiteral(element, location, failure, context);
+                    auto lowered = valueToLiteral(element, location, failure, context, inner);
                     if (!lowered) {
                         return nullptr;
                     }
@@ -124,8 +278,9 @@ auto valueToLiteral(
                 out->kind = std::move(list);
             } else if constexpr (std::is_same_v<T, interpreter::TupleValue>) {
                 ast::TupleExpr tuple;
-                for (const auto& element : node.elements) {
-                    auto lowered = valueToLiteral(element, location, failure, context);
+                for (std::size_t i = 0; i < node.elements.size(); i++) {
+                    auto lowered = valueToLiteral(
+                        node.elements[i], location, failure, context, partCode(parts, i));
                     if (!lowered) {
                         return nullptr;
                     }
@@ -135,11 +290,13 @@ auto valueToLiteral(
             } else if constexpr (std::is_same_v<T, interpreter::MapValue>) {
                 ast::MapExpr map;
                 for (const auto& [key, mapped] : node.entries) {
-                    auto loweredKey = valueToLiteral(key, location, failure, context);
+                    auto loweredKey =
+                        valueToLiteral(key, location, failure, context, partCode(parts, 0));
                     if (!loweredKey) {
                         return nullptr;
                     }
-                    auto loweredValue = valueToLiteral(mapped, location, failure, context);
+                    auto loweredValue =
+                        valueToLiteral(mapped, location, failure, context, partCode(parts, 1));
                     if (!loweredValue) {
                         return nullptr;
                     }
@@ -206,9 +363,24 @@ auto valueToLiteral(
                     extra.begin(), extra.end(),
                     [](const std::string* a, const std::string* b) { return *a < *b; });
                 names.insert(names.end(), extra.begin(), extra.end());
+                // The record's own identity, as the value carries it.
+                const std::unordered_map<std::string, std::string>* fieldRetags = nullptr;
+                if (context.retags) {
+                    if (const auto found = context.retags->find(node.typeName);
+                        found != context.retags->end()) {
+                        fieldRetags = &found->second;
+                    }
+                }
                 for (const auto* field : names) {
-                    auto lowered =
-                        valueToLiteral(node.fields.at(*field), location, failure, context);
+                    std::string_view fieldRetag;
+                    if (fieldRetags) {
+                        if (const auto found = fieldRetags->find(*field);
+                            found != fieldRetags->end()) {
+                            fieldRetag = found->second;
+                        }
+                    }
+                    auto lowered = valueToLiteral(
+                        node.fields.at(*field), location, failure, context, fieldRetag);
                     if (!lowered) {
                         return nullptr;
                     }
@@ -216,6 +388,8 @@ auto valueToLiteral(
                 }
                 out->kind = std::move(record);
             } else if constexpr (std::is_same_v<T, interpreter::VariantValue>) {
+                // An optional's `Just` holds what the optional is of.
+                const auto payload = node.args.size() == 1 ? inner : std::string_view{};
                 // A nullary variant is just its name (`None`); one with a
                 // payload is a constructor call (`Just(3)`).
                 // Written with its module where one is known, the way the
@@ -256,7 +430,7 @@ auto valueToLiteral(
                     constructor.method = node.tag;
                     constructor.parenthesized = !node.args.empty();
                     for (const auto& arg : node.args) {
-                        auto lowered = valueToLiteral(arg, location, failure, context);
+                        auto lowered = valueToLiteral(arg, location, failure, context, payload);
                         if (!lowered) {
                             return nullptr;
                         }
@@ -270,7 +444,7 @@ auto valueToLiteral(
                     call.name = node.tag;
                     call.reifiedConstructor = true;
                     for (const auto& arg : node.args) {
-                        auto lowered = valueToLiteral(arg, location, failure, context);
+                        auto lowered = valueToLiteral(arg, location, failure, context, payload);
                         if (!lowered) {
                             return nullptr;
                         }
@@ -292,9 +466,10 @@ auto valueToLiteral(
     const ValuePtr& value,
     const SourceLocation& location,
     std::string& error,
-    const ReifyContext& context) -> ast::ExprPtr {
+    const ReifyContext& context,
+    std::string_view retag) -> ast::ExprPtr {
     ReifyFailure failure;
-    auto literal = valueToLiteral(value, location, failure, context);
+    auto literal = valueToLiteral(value, location, failure, context, retag);
     if (!literal) {
         error = failure.reason();
     }

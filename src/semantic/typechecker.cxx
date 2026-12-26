@@ -3562,6 +3562,39 @@ auto TypeChecker::reportIndistinguishable(const TypePtr& type, SourceLocation lo
     }
 }
 
+auto TypeChecker::forEachRecordField(
+    const std::function<void(const std::string&, const std::string&, const TypePtr&)>& visit) const
+    -> void {
+    for (const auto& [record, fields] : m_recordFields) {
+        for (const auto& [field, type] : fields) {
+            visit(record, field, type);
+        }
+    }
+    if (!m_importedInterfaces) {
+        return;
+    }
+    for (const auto& [record, fields] : m_importedInterfaces->recordFields) {
+        if (m_recordFields.contains(record)) {
+            continue;
+        }
+        for (const auto& [field, type] : fields) {
+            visit(record, field, type);
+        }
+    }
+}
+
+auto TypeChecker::distinctIdentity(const TypePtr& type) const -> std::string {
+    const auto* named = type ? std::get_if<NamedType>(&type->kind) : nullptr;
+    if (!named) {
+        return {};
+    }
+    if (m_distinctTypes.contains(named->name)) {
+        return named->name;
+    }
+    auto resolved = resolveDistinctName(named->name);
+    return m_distinctTypes.contains(resolved) ? resolved : std::string{};
+}
+
 auto TypeChecker::distinctBacking(const TypePtr& type) const -> TypePtr {
     if (!type) {
         return type;

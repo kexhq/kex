@@ -1,0 +1,4 @@
+spec/error_collapse_distinct_literal.kex:10:29: [KEXET-0454]: Error, `Tab.profile` expects UserId, but got String
+   |
+10 |   IO.inspect(Tab { profile: "eve", view: Retag.Tab.Files })
+   |                             ^^^^^
