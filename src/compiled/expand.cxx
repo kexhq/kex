@@ -15,6 +15,7 @@
 #include "../interpreter/evaluator.hxx"
 #include "../interpreter/value.hxx"
 #include "../lexer/lexer.hxx"
+#include "../module/discovery.hxx"
 #include "../module/resolver.hxx"
 #include "../module/shadowing.hxx"
 #include "../parser/parser.hxx"
@@ -33,6 +34,8 @@
 #include <optional>
 #include <random>
 #include <regex>
+#include <iterator>
+#include <memory>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -146,30 +149,6 @@ struct SandboxClock {
         sandboxTimings().evaluation += Clock::now() - began;
     }
 };
-
-// Is this `let` a VALUE BINDING rather than a function definition?
-//
-// Not named "isConstant": Kex is immutable by default, so every `let` value
-// binding is already constant — and arguably a function definition is too.
-// Constancy is not the distinction. What matters here is whether the source
-// wrote a PARAMETER LIST: a binding denotes a value we can compute now, whereas
-// a `let` with a parameter list is a function the program calls at runtime,
-// with arguments we cannot know, so it is left alone.
-//
-// It is a binding, not a function; the parser merely encodes a parameterless
-// binding as a FunctionDef with one clause and no parameters (grammar.ebnf
-// calls that clause form a "parameterless binding"), so that is the shape we
-// match on. Being evaluated at compile time comes from the enclosing
-// `compiled do` block, not from anything about the binding itself.
-//
-// `hasParamList` is what separates `let x = 3` from `let x() = 3` — both have
-// empty `params`, and treating the second as a binding evaluated it at compile
-// time, failed to substitute its (method-call) uses, and then pruned the
-// definition. That is what `Undefined function: Css.stylesheet` was.
-auto isValueBinding(const ast::FunctionDef& fn) -> bool {
-    return fn.clauses.size() == 1 && !fn.clauses[0].hasParamList && fn.clauses[0].params.empty() &&
-           fn.clauses[0].body.size() == 1 && fn.clauses[0].body[0] != nullptr;
-}
 
 auto addError(
     std::vector<semantic::Diagnostic>& diagnostics,
@@ -1296,7 +1275,7 @@ auto collectDeclaredNames(
     -> void {
     for (const auto& entry : items) {
         if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&entry)) {
-            if (!*fn || isValueBinding(**fn)) {
+            if (!*fn || ast::isValueBinding(**fn)) {
                 continue;
             }
             if (scope.empty()) {
@@ -4612,7 +4591,7 @@ auto declaresConstants(const ast::Program& program) -> bool {
                 }
                 for (const auto& entry : (*block)->items) {
                     if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&entry)) {
-                        if (*fn && isValueBinding(**fn)) {
+                        if (*fn && ast::isValueBinding(**fn)) {
                             found = true;
                         }
                     }
@@ -4691,7 +4670,7 @@ auto moduleNames(const ast::Program& program) -> std::unordered_map<std::string,
                         self(self, node->items, module, true);
                     } else if constexpr (std::is_same_v<T, ast::FunctionDef>) {
                         auto& into = names[module];
-                        (compiled && isValueBinding(*node) ? into.constants : into.others)
+                        (compiled && ast::isValueBinding(*node) ? into.constants : into.others)
                             .insert(node->name);
                     } else {
                         declaredBy(*node, names[module].others);
@@ -4845,6 +4824,106 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
     }
     const auto dependencies = exports.dependencies;
     return &seen.keep(path, std::move(stamp), std::move(exports), dependencies);
+}
+
+// Another module's file, parsed and expanded to be checked with.
+struct ModuleSource {
+    std::shared_ptr<const std::string> path; // what the program's locations name
+    std::shared_ptr<const ast::Program> program;
+};
+
+// Null where it cannot be had: a file that does not parse or expand, which is
+// reported where that file is built, or one being expanded further up.
+auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> const ModuleSource* {
+    static ReadFiles<ModuleSource> seen;
+    static std::unordered_set<std::string> underway;
+    if (const auto* found = seen.find(path)) {
+        return found->program ? found : nullptr;
+    }
+    if (!underway.insert(path).second) {
+        return nullptr;
+    }
+    auto stamp = fileStamp(path);
+    ModuleSource source{std::make_shared<const std::string>(path), nullptr};
+    // Its files are its own expansion's to read, not the asking one's.
+    DependencyRecorder recorder;
+    // Nor are its constants anyone's exports.
+    auto* previous = std::exchange(exportSink, nullptr);
+    try {
+        std::ifstream input(path);
+        std::stringstream text;
+        text << input.rdbuf();
+        Lexer lexer(text.str(), *source.path);
+        Parser parser(lexer.tokenizeAll(), *source.path);
+        auto program = std::make_shared<ast::Program>(parser.parseProgram());
+        auto inner = options;
+        inner.sourcePath = path;
+        inner.report = nullptr;
+        std::vector<semantic::Diagnostic> ignored;
+        if (parser.diagnostics().empty() && expand(*program, ignored, inner)) {
+            source.program = std::move(program);
+        }
+    } catch (const std::exception&) {}
+    exportSink = previous;
+    underway.erase(path);
+    const auto& kept = seen.keep(path, std::move(stamp), std::move(source), recorder.files());
+    return kept.program ? &kept : nullptr;
+}
+
+// The errors in the constants of `program` once the modules it uses are known,
+// and those they use. `checked` is the check without them. None when a module
+// cannot be had: what it declares would be reported as undefined.
+auto errorsWithModules(
+    ast::Program& program, const hir::CheckedProgram& checked, const ExpandOptions& options)
+    -> std::vector<semantic::Diagnostic> {
+    const module::Resolver resolver(effectiveModuleRoots(options.moduleRoots));
+    const auto canonical = [](const std::string& path) {
+        return std::filesystem::weakly_canonical(path).string();
+    };
+    std::unordered_set<std::string> loaded{canonical(options.sourcePath)};
+    for (const auto& companion : program.companionFiles) {
+        loaded.insert(canonical(companion));
+    }
+    std::vector<ast::TopLevelItem> modules;
+    bool complete = true;
+    const auto load = [&](auto&& self, const ast::Program& user,
+                          const semantic::Analyzer& analyzer) -> void {
+        auto names = module::collectUsingModules(user);
+        names.insert(
+            names.end(), analyzer.referencedModules().begin(), analyzer.referencedModules().end());
+        std::ranges::sort(names);
+        for (const auto& name : names) {
+            if (semantic::isAutomaticImport(options.interfaces, name)) {
+                continue;
+            }
+            const auto resolved = resolver.resolve(name);
+            if (!resolved || !loaded.insert(canonical(resolved->path)).second) {
+                continue;
+            }
+            const auto* source = moduleSourceOf(resolved->path, options);
+            auto copy = source ? ast::clone(*source->program) : std::nullopt;
+            if (!copy) {
+                complete = false;
+                return;
+            }
+            semantic::Analyzer analysis(options.interfaces);
+            (void)analysis.analyze(*copy);
+            self(self, *copy, analysis);
+            for (auto& item : copy->items) {
+                if (ast::isMergedDeclaration(item)) {
+                    modules.push_back(std::move(item));
+                }
+            }
+        }
+    };
+    load(load, program, *checked.analyzer);
+    if (!complete) {
+        return {};
+    }
+    if (modules.empty()) {
+        return checked.constantErrors;
+    }
+    return hir::checkCompileTime(program, options.interfaces, std::move(modules))->constantErrors;
 }
 
 // Substitutes, in `program`, every reference to another module's compile-time
@@ -5246,7 +5325,7 @@ auto expand(
             hasBlock = true;
             for (auto& entry : (*block)->items) {
                 if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&entry)) {
-                    if (*fn && isValueBinding(**fn)) {
+                    if (*fn && ast::isValueBinding(**fn)) {
                         names.push_back(qualifiedName(scope, (*fn)->name));
                         locations.push_back((*fn)->location);
                     }
@@ -5362,6 +5441,14 @@ auto expand(
         // Checked first, so the sandbox reads the checker's answers.
         const auto checked =
             options.interfaces ? hir::checkCompileTime(program, options.interfaces) : nullptr;
+        if (checked && !checked->constantErrors.empty()) {
+            // Some may only be names of modules not known here.
+            auto errors = errorsWithModules(program, *checked, options);
+            if (!errors.empty()) {
+                std::ranges::move(errors, std::back_inserter(diagnostics));
+                return false;
+            }
+        }
         const SourceLocation blame = locations.empty() ? SourceLocation{} : locations.front();
         std::vector<interpreter::ValuePtr> values;
         try {
@@ -5386,6 +5473,11 @@ auto expand(
             addError(
                 diagnostics, effect.where().value_or(blame), diag::Code::CompileTimeEffect,
                 {{"call", effect.call()}});
+            return false;
+        } catch (const interpreter::ConstantFailure& failure) {
+            addError(
+                diagnostics, failure.where(), diag::Code::ConstantTryFailed,
+                {{"name", failure.name()}, {"error", failure.error()}});
             return false;
         } catch (const std::exception& crash) {
             addError(
@@ -5715,7 +5807,7 @@ auto expand(
             }
             for (auto& entry : (*block)->items) {
                 auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&entry);
-                const bool inlined = fn && *fn && isValueBinding(**fn) &&
+                const bool inlined = fn && *fn && ast::isValueBinding(**fn) &&
                                      constants[scope].count((*fn)->name) &&
                                      !keep.count(qualifiedName(scope, (*fn)->name));
                 // A bare expression in a compiled block is compile-time work

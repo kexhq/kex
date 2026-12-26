@@ -257,6 +257,10 @@ The compile-time evaluator must terminate. Infinite loops or unbounded recursion
 
 The result of `.emit()` must have a concrete type known at compile time. The type checker validates the spliced result against the expected type at the call site.
 
+The constants of a `compiled do` block are checked before they are evaluated, with the declarations of the modules they use. An error in one is reported where it is written, as in any other code.
+
+`.try` in a constant gives the value of the success. A constant has no caller to hand a failure to, so a `.try` that fails stops the build, KEXEC-0063, and the error says what it failed with.
+
 ### Error reporting
 
 If compile-time evaluation fails (type mismatch, assertion, step limit), the error points back to the original call site in user code, not into the framework's compiled block internals (unless `--verbose` is passed).

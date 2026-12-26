@@ -62,3 +62,4 @@ KEX_DIAGNOSTIC(CompileTimeEffect, "KEXEC-0060", "this call reaches outside the p
 KEX_DIAGNOSTIC(BuildArgsAtRuntime, "KEXEC-0061", "`Kex.BUILD_ARGS` holds the build's settings, which exist only while the program is built: read it in a `compiled do` block and bind what the program needs to a constant")
 KEX_DIAGNOSTIC(EmbedInSandbox, "KEXEC-0062", "Evaluator sandbox: Kex.embed is not allowed (add :File to EvaluatorOptions.allow)")
 KEX_DIAGNOSTIC(TagValidatorWarning, "KEXWC-0001", "{message}")
+KEX_DIAGNOSTIC(ConstantTryFailed, "KEXEC-0063", "the `.try` in `{name}` failed while compiling: {error}")

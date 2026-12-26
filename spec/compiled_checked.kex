@@ -1,0 +1,42 @@
+# What makes a `compiled do` constant is type-checked, with the names of the
+# modules it uses (kexhq/kex#1611).
+using Crates.Limits
+using Crates.Units
+
+record Entry do
+  name : String
+end
+
+let entry(name: String) -> Entry = Entry { name }
+
+# A literal goes to a sized parameter beside a block that is collected.
+let group(number: UInt8, entries: Block<[Entry]>) -> [String]
+  = entries().map { |each| "${number}:${each.name}" }
+
+# The parameter's type picks between these, a sized one too (kexhq/kex#1612).
+let shown(number: UInt8, items: [String]) -> String = "${number} ${items.count}"
+let shown(number: UInt8, item: String) -> String = "${number} ${item}"
+
+let parsed(text: String) -> Integer or! String
+  = text.to(Integer).set? then Ok(text.to(Integer).or(0)) else Error("no number: ${text}")
+
+compiled do
+  let ENTRIES = group(255) do
+    entry("a")
+    entry("b")
+  end
+  let ONE = group(1) { entry("only") }
+  let DOUBLED = twice(one)
+  # `.try` gives what succeeded: a failure would stop the build.
+  let PARSED = parsed("41").try
+  let NEXT: Integer = PARSED + 1
+end
+
+main do
+  IO.printLine(ENTRIES)
+  IO.printLine(ONE)
+  IO.printLine(DOUBLED)
+  IO.printLine(NEXT)
+  IO.printLine(shown(1, ["x", "y"]))
+  IO.printLine(shown(2, "x"))
+end

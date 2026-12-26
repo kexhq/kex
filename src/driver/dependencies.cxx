@@ -37,6 +37,7 @@ using module::declaredModuleNames;
 using module::fileDeclaringModule;
 using module::moduleNameForPath;
 using module::shownPath;
+using semantic::isAutomaticImport;
 
 // Whether a dependency that cannot be loaded ends the process (a build) or
 // is thrown as an error (a REPL, where `/load` and each input catch it). An
@@ -287,28 +288,6 @@ struct ExpandedDependency {
 };
 bool g_memoizeDependencyExpansion = false;
 static std::unordered_map<std::string, ExpandedDependency> g_expandedDependencies;
-
-// Whether the prelude imports `module` into every program: its interface is
-// already known, so its source is never merged in. So is a declaration of
-// one (`NumberFormat.Layout`), which is no module of its own: the
-// resolver would otherwise fall back to its first segment and merge in
-// whatever `number_format.kex` a source root holds.
-auto isAutomaticImport(
-    const kex::semantic::ImportedInterfaces* interfaces, const std::string& module) -> bool {
-    if (!interfaces) {
-        return false;
-    }
-    const auto imported = interfaces->modules.find(module);
-    if (imported != interfaces->modules.end()) {
-        return imported->second.automaticImport;
-    }
-    const auto dot = module.rfind('.');
-    if (dot == std::string::npos) {
-        return false;
-    }
-    const auto owner = interfaces->modules.find(module.substr(0, dot));
-    return owner != interfaces->modules.end() && owner->second.automaticImport;
-}
 
 // The modules `program` names — through `using` or a qualified reference —
 // whose source has to be merged in: all but the automatic imports.

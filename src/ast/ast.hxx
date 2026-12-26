@@ -710,6 +710,9 @@ struct FunctionClause {
     // evaluates bindings at compile time and leaves functions alone. Same
     // distinction MethodCall::parenthesized draws on the call side.
     bool hasParamList = false;
+    // A constant of a `compiled do` block. It has nobody to hand a failure to:
+    // a `.try` that fails in it fails the build (kexhq/kex#1460).
+    bool isCompileTime = false;
     // It was written with a `when` guard, which the parser refused and skipped
     // (GuardOnFunctionClause): it is not known to take every value.
     bool refusedGuard = false;

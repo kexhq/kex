@@ -714,7 +714,7 @@ private:
     // `.try`s (`T?` or `T or! E`), or `type` itself; `who` names the body in
     // a refusal. Nothing is wrapped: a body ending in a plain value is refused,
     // unless a test function takes the block (`BodyKind::Test`).
-    enum class BodyKind { Function, Block, Test };
+    enum class BodyKind { Function, Block, Test, Constant };
     auto inferredFailingResult(
         const std::string& who,
         const std::vector<ast::ExprPtr>& body,
@@ -1143,9 +1143,35 @@ private:
     // types. Returns the block param types they agree on, or empty if none.
     // `skippedTo` receives the block parameter's name when every candidate
     // reaches it only by skipping defaulted parameters (kexhq/kex#554).
+    // Arguments as they are written, beside their types; empty where they do not
+    // line up one for one.
+    using WrittenArgs = std::vector<const ast::Expr*>;
+    // Those of `call`, laid out as its types are: the receiver if it is passed,
+    // the positional arguments, the named ones.
+    template <typename Call>
+    static auto writtenArgs(const Call& call, const ast::Expr* receiver = nullptr) -> WrittenArgs {
+        WrittenArgs written;
+        if (receiver) {
+            written.push_back(receiver);
+        }
+        for (const auto& arg : call.args) {
+            written.push_back(arg.get());
+        }
+        for (const auto& [_, arg] : call.namedArgs) {
+            written.push_back(arg.get());
+        }
+        return written;
+    }
+    // How an argument goes where `param` is wanted: by its type, as a literal
+    // the type is written for (literalCoercesTo), or not.
+    enum class ArgFit { None, Literal, Type };
+    auto
+    argFit(const TypePtr& type, const TypePtr& param, const WrittenArgs& written, std::size_t index)
+        const -> ArgFit;
     auto resolveBlockHints(
         const std::string& name,
         const std::vector<TypePtr>& nonBlockArgTypes,
+        const WrittenArgs& written,
         bool isMethodCall = false,
         bool* collection = nullptr,
         std::string* skippedTo = nullptr,
@@ -1161,6 +1187,7 @@ private:
         const std::string& label,
         const std::vector<TypePtr>& positional,
         const std::vector<std::pair<std::string, TypePtr>>& labelled,
+        const WrittenArgs& written,
         bool isMethodCall,
         HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
     // Whether a plain call of `name` can only be the call on its first argument.
@@ -1171,6 +1198,7 @@ private:
     auto resolveArgHints(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
+        const WrittenArgs& written,
         size_t slArgIdx,
         bool isMethodCall = false,
         HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;

@@ -9592,7 +9592,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // compatible, so `add : Int -> Int -> Int` with a body returning
         // Integer (inferred from literal arithmetic) isn't a mismatch.
         // Unless the clause rescues what its `.try`s fail with.
-        if (effectiveReturnType && !clause.rescue) {
+        if (effectiveReturnType && !clause.rescue && !clause.isCompileTime) {
             refuseUnheldTries(def.name, effectiveReturnType, clauseTries);
         }
         // A `return` leaves with its value as the result, so the value must be
@@ -9898,7 +9898,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             !clause.body.empty()) {
             const auto outer = std::exchange(m_rigidVars, clauseRigid);
             resultType = inferredFailingResult(
-                def.name, clause.body, clauseTries, resultType, BodyKind::Function);
+                def.name, clause.body, clauseTries, resultType,
+                clause.isCompileTime ? BodyKind::Constant : BodyKind::Function);
             m_rigidVars = outer;
         }
         // Trailing parameters with a default are optional at the call site.
@@ -13169,6 +13170,10 @@ auto TypeChecker::inferredFailingResult(
     const std::vector<std::pair<SourceLocation, TypePtr>>& tries,
     const TypePtr& body,
     BodyKind kind) -> TypePtr {
+    // Its failure stops the build, so it holds what succeeds.
+    if (kind == BodyKind::Constant) {
+        return body;
+    }
     const bool isFunction = kind == BodyKind::Function;
     // A body whose type is undetermined (a `match` whose arms all `return`)
     // says nothing yet; only one known to hold the failure stands as it is.
@@ -14968,8 +14973,9 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         auto answered =
             resolvedThroughout(joinedReturns(bodyType, clause.body, returns, bodyVarMark));
         if (!clause.rescue && !tries.empty() && !clause.body.empty()) {
-            answered =
-                inferredFailingResult(def.name, clause.body, tries, answered, BodyKind::Function);
+            answered = inferredFailingResult(
+                def.name, clause.body, tries, answered,
+                clause.isCompileTime ? BodyKind::Constant : BodyKind::Function);
         }
         // One clause whose result is not known (a recursive call) leaves the
         // whole result unknown: the others do not speak for it.

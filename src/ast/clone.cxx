@@ -165,6 +165,7 @@ auto clone(const FunctionClause& clause) -> FunctionClause {
     out.returnAnnotation = cloneOpt(clause.returnAnnotation);
     out.rescue = cloneOpt(clause.rescue);
     out.hasParamList = clause.hasParamList;
+    out.isCompileTime = clause.isCompileTime;
     out.typeParamBounds = clause.typeParamBounds;
     out.typeParamBoundLocations = clause.typeParamBoundLocations;
     out.missesReceiverAt = clause.missesReceiverAt;

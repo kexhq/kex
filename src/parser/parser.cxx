@@ -4861,7 +4861,11 @@ auto Parser::parseCompiledBlock() -> std::unique_ptr<ast::CompiledBlock> {
         if (check(TokenType::Let) || check(TokenType::Foul)) {
             // parseFunctionDef reads the `foul` itself: taking it here first left
             // it expecting a second one, so no `foul` in a `compiled do` parsed.
-            block->items.push_back(parseFunctionDef(check(TokenType::Foul)));
+            auto function = parseFunctionDef(check(TokenType::Foul));
+            if (function && ast::isValueBinding(*function)) {
+                function->clauses.front().isCompileTime = true;
+            }
+            block->items.push_back(std::move(function));
         }
         // make Block inside compiled
         else if (check(TokenType::Make)) {

@@ -1,6 +1,11 @@
 #include "compile_time.hxx"
 
+#include "../ast/function_groups.hxx"
+#include "../ast/walk.hxx"
+
 #include <algorithm>
+#include <iterator>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -54,6 +59,47 @@ auto statementOf(ast::ModuleItem& wrapper, std::size_t position) -> ast::ExprPtr
     return std::get<std::unique_ptr<ast::FunctionDef>>(wrapper)->clauses.front().body[position];
 }
 
+// A piece of source, by its byte range.
+struct Span {
+    std::string_view file;
+    int start = -1;
+    int end = -1;
+
+    auto holds(const SourceLocation& location) const -> bool {
+        return location.file == file && location.startOffset >= start && location.startOffset < end;
+    }
+};
+
+// All that `expr` and what is nested in it cover.
+auto spanOf(const ast::Expr& expr) -> Span {
+    Span span{expr.location.file, expr.location.startOffset, expr.location.endOffset};
+    ast::anyExpr(expr, [&](const ast::Expr& nested) {
+        if (nested.location.startOffset >= 0 && nested.location.file == span.file) {
+            span.start = span.start < 0 ? nested.location.startOffset
+                                        : std::min(span.start, nested.location.startOffset);
+            span.end = std::max(span.end, nested.location.endOffset);
+        }
+        return false;
+    });
+    return span;
+}
+
+// Whether `expr` generates a declaration. The template of one names what is
+// known only once it is filled in.
+auto generates(const ast::Expr& expr) -> bool {
+    return ast::anyExpr(expr, [](const ast::Expr& nested) {
+        return std::holds_alternative<ast::GeneratedDecl>(nested.kind);
+    });
+}
+
+// Whether an error about code that runs in the program is none about code that
+// runs while it is built. That code may read the build's settings, and the
+// sandbox refuses any other effect as it meets it.
+auto allowedAtCompileTime(diag::Code code) -> bool {
+    const auto* entry = diag::entry(code);
+    return code == diag::Code::BuildArgsAtRuntime || (entry && diag::stageOf(*entry) == "purity");
+}
+
 class Lender {
 public:
     ~Lender() {
@@ -65,6 +111,12 @@ public:
         lendFrom(items, m_topLevel);
     }
 
+    // Where the constants and statements lent are written, those that generate
+    // left out.
+    auto constants() const -> const std::vector<Span>& {
+        return m_constants;
+    }
+
     // Leaves the items where they were lent to.
     auto keep() -> void {
         m_topLevel.clear();
@@ -72,6 +124,16 @@ public:
     }
 
 private:
+    // `from` is where what holds `value` begins: `let A: Integer = value`.
+    auto noteConstant(const ast::Expr& value, const SourceLocation& from) -> void {
+        if (generates(value)) {
+            return;
+        }
+        auto span = spanOf(value);
+        span.start = std::min(span.start, from.startOffset);
+        m_constants.push_back(span);
+    }
+
     template <typename Item>
     auto lendFrom(std::vector<Item>& items, std::vector<Loan<Item>>& loans) -> void {
         const auto count = items.size();
@@ -96,12 +158,20 @@ private:
                             return;
                         }
                         if constexpr (isDeclaration<Node>) {
+                            if constexpr (std::is_same_v<Node, std::unique_ptr<ast::FunctionDef>>) {
+                                if (ast::isValueBinding(*node)) {
+                                    noteConstant(
+                                        *node->clauses.front().body.front(), node->location);
+                                }
+                            }
                             loan.declarations.emplace_back(slot, node.get());
                             items.emplace_back(std::move(node));
                         } else if constexpr (std::is_same_v<Item, ast::TopLevelItem>) {
+                            noteConstant(*node, node->location);
                             loan.statements.push_back(
                                 {slot, wrapStatement(items, *loan.block, std::move(node)), 0});
                         } else {
+                            noteConstant(*node, node->location);
                             if (!moduleBody) {
                                 moduleBody = std::make_unique<ast::FunctionDef>();
                                 moduleBody->location = loan.block->location;
@@ -165,15 +235,34 @@ private:
 
     std::vector<Loan<ast::TopLevelItem>> m_topLevel;
     std::vector<Loan<ast::ModuleItem>> m_modules;
+    std::vector<Span> m_constants;
 };
 
 } // namespace
 
-auto checkCompileTime(ast::Program& program, const semantic::ImportedInterfaces* interfaces)
-    -> std::unique_ptr<CheckedProgram> {
+auto checkCompileTime(
+    ast::Program& program,
+    const semantic::ImportedInterfaces* interfaces,
+    std::vector<ast::TopLevelItem> modules) -> std::unique_ptr<CheckedProgram> {
     Lender lender;
     lender.lend(program.items);
-    return checkSilently(program, interfaces);
+    const auto lent = static_cast<std::ptrdiff_t>(modules.size());
+    // Ahead of the program, as a build merges them.
+    program.items.insert(
+        program.items.begin(), std::make_move_iterator(modules.begin()),
+        std::make_move_iterator(modules.end()));
+    auto checked = checkSilently(program, interfaces);
+    program.items.erase(program.items.begin(), program.items.begin() + lent);
+    for (const auto& diagnostic : checked->analyzer->diagnostics()) {
+        if (diagnostic.level == semantic::Diagnostic::Level::Error &&
+            !allowedAtCompileTime(diagnostic.code) &&
+            std::ranges::any_of(lender.constants(), [&](const Span& span) {
+                return span.holds(diagnostic.location);
+            })) {
+            checked->constantErrors.push_back(diagnostic);
+        }
+    }
+    return checked;
 }
 
 auto readAsWritten(ast::Program& program) -> void {
