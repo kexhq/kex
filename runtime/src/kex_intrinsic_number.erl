@@ -175,7 +175,9 @@ eq(A, B) when is_atom(A) orelse is_tuple(A), is_atom(B) orelse is_tuple(B) ->
     kex_compare:equal(A, B) =:= true;
 eq(A, B) when is_map(A), is_map(B), map_size(A) =:= map_size(B) ->
     maps:fold(fun(Key, Value, Equal) ->
-                      Equal andalso maps:is_key(Key, B) andalso eq(Value, maps:get(Key, B))
+                      Equal andalso maps:is_key(Key, B) andalso
+                          eq(kex_intrinsic_map:value(Value),
+                             kex_intrinsic_map:value(maps:get(Key, B)))
               end, true, A);
 eq(_, _) -> false.
 

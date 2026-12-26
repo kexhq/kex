@@ -566,6 +566,18 @@ elements do: `config` above is a `{String: String | Integer}`, so
 `config.get("port")` is a `(String | Integer)?`, and using it as an `Integer`
 takes a `match`.
 
+Two keys are the same key when they are `==`, inside a list or a tuple too. The
+key stays as it was first written, and the last value wins:
+
+```kex
+let rates = Map.from([(1.0, "low"), (2.5, "high")])
+rates.get(1)          # Just("low"): 1 == 1.0
+rates.put(1, "none")  # { 1.0: "none", 2.5: "high" }
+```
+
+Entries are listed and shown in the order of their keys, not in the order they
+were added.
+
 ### Sets
 
 Not part of the prelude: `using Data.Set` brings in the sorted `Set`, and

@@ -625,9 +625,7 @@ auto Value::toString() const -> std::string {
                 return result + ")";
             } else if constexpr (std::is_same_v<T, MapValue>) {
                 auto entries = v.entries;
-                std::stable_sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                    return a.first->toString() < b.first->toString();
-                });
+                std::ranges::stable_sort(entries, keyBefore, &std::pair<ValuePtr, ValuePtr>::first);
                 if (entries.empty()) {
                     return "{}";
                 }
@@ -984,6 +982,130 @@ EqualityScope::~EqualityScope() {
     t_equality = std::move(m_previous);
 }
 
+namespace {
+
+// Where a key's kind comes in Erlang's term order. The BEAM holds a Bool, an
+// Atom, `()` and a variant without a payload as atoms; a Char, a tuple, a
+// record and any other variant as tuples.
+enum class KeyRank { Number, Atom, Tuple, Map, List, Binary, Other };
+
+auto keyAtom(const Value& key) -> std::optional<std::string> {
+    if (const auto* atom = std::get_if<AtomValue>(&key.data)) {
+        return atom->name;
+    }
+    if (const auto* flag = std::get_if<BoolValue>(&key.data)) {
+        return flag->value ? "true" : "false";
+    }
+    if (const auto* variant = std::get_if<VariantValue>(&key.data);
+        variant && variant->args.empty()) {
+        return variant->tag;
+    }
+    return std::nullopt;
+}
+
+auto keyRank(const ValuePtr& key) -> KeyRank {
+    const auto& data = key->data;
+    if (std::holds_alternative<IntValue>(data) || std::holds_alternative<BigIntValue>(data) ||
+        std::holds_alternative<FloatValue>(data)) {
+        return KeyRank::Number;
+    }
+    if (keyAtom(*key)) {
+        return KeyRank::Atom;
+    }
+    if (std::holds_alternative<StringValue>(data)) {
+        return KeyRank::Binary;
+    }
+    if (std::holds_alternative<ListValue>(data)) {
+        return KeyRank::List;
+    }
+    if (std::holds_alternative<MapValue>(data)) {
+        return KeyRank::Map;
+    }
+    if (std::holds_alternative<CharValue>(data) || std::holds_alternative<TupleValue>(data) ||
+        std::holds_alternative<VariantValue>(data) || std::holds_alternative<RecordValue>(data)) {
+        return KeyRank::Tuple;
+    }
+    return KeyRank::Other;
+}
+
+auto compareKeys(const ValuePtr& a, const ValuePtr& b) -> std::partial_ordering;
+
+auto compareElements(const auto& a, const auto& b) -> std::partial_ordering {
+    for (size_t i = 0; i < std::min(a.size(), b.size()); i++) {
+        if (const auto order = compareKeys(a[i], b[i]); order != 0) {
+            return order;
+        }
+    }
+    return a.size() <=> b.size();
+}
+
+auto compareKeys(const ValuePtr& a, const ValuePtr& b) -> std::partial_ordering {
+    ensureStackFor("order");
+    // The common key, without a detour through GMP.
+    if (const auto* ai = std::get_if<IntValue>(&a->data)) {
+        if (const auto* bi = std::get_if<IntValue>(&b->data)) {
+            return ai->value <=> bi->value;
+        }
+    }
+    const auto rank = keyRank(a);
+    if (const auto order = rank <=> keyRank(b); order != 0) {
+        return order;
+    }
+    if (rank == KeyRank::Number) {
+        const auto* af = std::get_if<FloatValue>(&a->data);
+        const auto* bf = std::get_if<FloatValue>(&b->data);
+        if (af && bf) {
+            return af->value <=> bf->value;
+        }
+        if (af) {
+            return 0 <=> compareIntegerFloat(*asInteger(b), af->value);
+        }
+        if (bf) {
+            return compareIntegerFloat(*asInteger(a), bf->value);
+        }
+        return cmp(*asInteger(a), *asInteger(b)) <=> 0;
+    }
+    if (rank == KeyRank::Atom) {
+        return *keyAtom(*a) <=> *keyAtom(*b);
+    }
+    if (rank == KeyRank::Binary) {
+        return std::get<StringValue>(a->data).value <=> std::get<StringValue>(b->data).value;
+    }
+    if (rank == KeyRank::List) {
+        return compareElements(
+            std::get<ListValue>(a->data).elements, std::get<ListValue>(b->data).elements);
+    }
+    if (const auto* ac = std::get_if<CharValue>(&a->data)) {
+        if (const auto* bc = std::get_if<CharValue>(&b->data)) {
+            return ac->value <=> bc->value;
+        }
+    }
+    // The size of a tuple comes before its elements, and a variant's tag is
+    // the first of them.
+    if (const auto* at = std::get_if<TupleValue>(&a->data)) {
+        if (const auto* bt = std::get_if<TupleValue>(&b->data)) {
+            const auto size = at->elements.size() <=> bt->elements.size();
+            return size != 0 ? size : compareElements(at->elements, bt->elements);
+        }
+    }
+    if (const auto* av = std::get_if<VariantValue>(&a->data)) {
+        if (const auto* bv = std::get_if<VariantValue>(&b->data)) {
+            if (const auto size = av->args.size() <=> bv->args.size(); size != 0) {
+                return size;
+            }
+            const auto tag = av->tag <=> bv->tag;
+            return tag != 0 ? tag : compareElements(av->args, bv->args);
+        }
+    }
+    return a->toString() <=> b->toString();
+}
+
+} // namespace
+
+auto keyBefore(const ValuePtr& a, const ValuePtr& b) -> bool {
+    return compareKeys(a, b) < 0;
+}
+
 auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
     ensureStackFor("compare");
     if (!a && !b) {
@@ -1312,10 +1434,8 @@ auto Value::inspect(bool shown) const -> std::string {
                     // to show them: inspected too, or `{ x: 1, label: "p" }.inspected`
                     // kept the order written on the walker only.
                     auto entries = node.entries;
-                    std::stable_sort(
-                        entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                            return a.first->toString() < b.first->toString();
-                        });
+                    std::ranges::stable_sort(
+                        entries, keyBefore, &std::pair<ValuePtr, ValuePtr>::first);
                     std::string result = "{ ";
                     for (size_t i = 0; i < entries.size(); i++) {
                         if (i > 0) {

@@ -850,7 +850,7 @@ inspect_string(X) when is_list(X) ->
 inspect_string(X) when map_size(X) =:= 0 -> "{}";
 inspect_string(X) when is_map(X) ->
     Pairs = [map_key_string(K) ++ ": " ++ inspect_string(V)
-             || {K, V} <- lists:sort(maps:to_list(X))],
+             || {K, V} <- kex_intrinsic_map:entries(X)],
     "{ " ++ lists:join(", ", Pairs) ++ " }";
 inspect_string(X) when is_atom(X) ->
     case variant_metadata(X, 0) of

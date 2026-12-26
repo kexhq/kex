@@ -62,7 +62,8 @@ type_of(X) when is_list(X) -> with(<<"List">>, [element_type(X)]);
 type_of(X) when is_map(X), map_size(X) =:= 0 -> named(<<"Map">>);
 type_of(X) when is_map(X) ->
     %% Same rule as a list: report key/value types when every entry agrees.
-    with(<<"Map">>, [element_type(maps:keys(X)), element_type(maps:values(X))]);
+    with(<<"Map">>, [element_type(kex_intrinsic_map:keys(X)),
+                      element_type(kex_intrinsic_map:values(X))]);
 type_of({'Just', V}) -> with(<<"Optional">>, [type_of(V)]);
 type_of({'Some', V}) -> with(<<"Optional">>, [type_of(V)]);
 type_of('None') -> with(<<"Optional">>, [named(<<"?">>)]);
@@ -353,7 +354,7 @@ accepts({'Type', <<"List">>, [Element], _}, Value) when is_list(Value) ->
     lists:all(fun(E) -> accepts(Element, E) end, Value);
 accepts({'Type', <<"Map">>, [KeyType, ValueType], _}, Value) when is_map(Value) ->
     lists:all(fun({K, V}) -> accepts(KeyType, K) andalso accepts(ValueType, V) end,
-              maps:to_list(Value));
+              kex_intrinsic_map:pairs(Value));
 accepts({'Type', Name, _, _}, Value) ->
     {'Type', Actual, _, _} = type_of(Value),
     same_type(Name, Actual) orelse not checkable(Name).

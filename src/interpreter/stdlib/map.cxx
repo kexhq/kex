@@ -4,44 +4,11 @@
 namespace kex::interpreter {
 
 namespace {
-// Maps are unordered; keys/values/entries expose a deterministic CANONICAL
-// order (sorted by key) so the tree-walker and both BEAM backends agree — plain
-// Erlang map order is non-deterministic across VM invocations. Matches Erlang's
-// lists:sort term order for the common homogeneous key types.
-auto mapKeyLess(const ValuePtr& a, const ValuePtr& b) -> bool {
-    ensureStackFor("order");
-    if (auto* ai = std::get_if<IntValue>(&a->data)) {
-        if (auto* bi = std::get_if<IntValue>(&b->data)) {
-            return ai->value < bi->value;
-        }
-    }
-    if (auto* af = std::get_if<FloatValue>(&a->data)) {
-        if (auto* bf = std::get_if<FloatValue>(&b->data)) {
-            return af->value < bf->value;
-        }
-    }
-    if (auto* as = std::get_if<StringValue>(&a->data)) {
-        if (auto* bs = std::get_if<StringValue>(&b->data)) {
-            return as->value < bs->value;
-        }
-    }
-    if (auto* ac = std::get_if<CharValue>(&a->data)) {
-        if (auto* bc = std::get_if<CharValue>(&b->data)) {
-            return ac->value < bc->value;
-        }
-    }
-    if (auto* aa = std::get_if<AtomValue>(&a->data)) {
-        if (auto* ba = std::get_if<AtomValue>(&b->data)) {
-            return aa->name < ba->name;
-        }
-    }
-    return false; // unknown/mixed key types — keep stable order
-}
+// Maps are unordered; keys/values/entries expose one order, sorted by key
+// (keyBefore), so the tree-walker and the BEAM agree.
 auto sortedEntries(const MapValue& m) -> std::vector<std::pair<ValuePtr, ValuePtr>> {
     auto es = m.entries;
-    std::stable_sort(es.begin(), es.end(), [](const auto& x, const auto& y) {
-        return mapKeyLess(x.first, y.first);
-    });
+    std::ranges::stable_sort(es, keyBefore, &std::pair<ValuePtr, ValuePtr>::first);
     return es;
 }
 } // namespace
@@ -81,7 +48,7 @@ auto Evaluator::registerMapBuiltins() -> void {
         if (!map) {
             return args.size() >= 3 ? args[2] : Value::none();
         }
-        for (const auto& [k, v] : sortedEntries(*map)) {
+        for (const auto& [k, v] : map->entries) {
             if (valuesEqual(k, args[1])) {
                 return args.size() >= 3 ? v : Value::just(v);
             }
@@ -99,7 +66,7 @@ auto Evaluator::registerMapBuiltins() -> void {
         if (!map) {
             return args[2];
         }
-        for (const auto& [k, v] : sortedEntries(*map)) {
+        for (const auto& [k, v] : map->entries) {
             if (valuesEqual(k, args[1])) {
                 return v;
             }
@@ -117,7 +84,7 @@ auto Evaluator::registerMapBuiltins() -> void {
         if (!map) {
             return args[0];
         }
-        auto entries = sortedEntries(*map);
+        auto entries = map->entries;
         for (auto& [k, v] : entries) {
             if (valuesEqual(k, args[1])) {
                 v = args[2];
@@ -142,7 +109,7 @@ auto Evaluator::registerMapBuiltins() -> void {
             return args[0];
         }
         std::vector<std::pair<ValuePtr, ValuePtr>> entries;
-        for (const auto& [k, v] : sortedEntries(*map)) {
+        for (const auto& [k, v] : map->entries) {
             if (!valuesEqual(k, args[1])) {
                 entries.push_back({k, v});
             }
@@ -160,7 +127,7 @@ auto Evaluator::registerMapBuiltins() -> void {
         if (!map) {
             return Value::boolean(false);
         }
-        for (const auto& [k, v] : sortedEntries(*map)) {
+        for (const auto& [k, v] : map->entries) {
             if (valuesEqual(k, args[1])) {
                 return Value::boolean(true);
             }

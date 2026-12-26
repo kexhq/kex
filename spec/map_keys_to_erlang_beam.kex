@@ -1,0 +1,11 @@
+# kex: run-beam
+# An Erlang function takes a map with its keys as they are written, and a map
+# it answers is one of Kex's, whose keys are the same when they are `==`.
+
+main do
+  let m = Map.from([(1.0, "a"), (2.5, "b")])
+  IO.printLine(BEAM.maps.get(1.0, m))
+  let back: {Float: String} = BEAM.maps.put(3.0, "c", m)
+  IO.printLine(back)
+  IO.printLine([back.get(3.0), back.get(3), back.get(1)])
+end

@@ -1021,6 +1021,15 @@ auto mentionsUnknown(const TypePtr& type, NullType nullType) -> bool {
 
 namespace kex::semantic {
 
+auto storesKeysByValue(const TypePtr& type) -> bool {
+    const auto* map = type ? std::get_if<MapType>(&type->kind) : nullptr;
+    if (!map) {
+        return false;
+    }
+    const auto* key = map->key ? std::get_if<PrimitiveType>(&map->key->kind) : nullptr;
+    return !key || (key->kind != PrimitiveType::String && key->kind != PrimitiveType::Atom);
+}
+
 auto isVoidType(const TypePtr& type) -> bool {
     const auto* primitive = type ? std::get_if<PrimitiveType>(&type->kind) : nullptr;
     return primitive && primitive->kind == PrimitiveType::Void;
