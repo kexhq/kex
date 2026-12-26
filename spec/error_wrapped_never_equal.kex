@@ -1,0 +1,28 @@
+# kex: check-only
+# An Optional is never equal to a Result, nor to a plain value inside a list, a
+# tuple or a map. Only a plain value beside an Optional was refused, so
+# `parsed.first == Ok(2)` was false in the interpreter and crashed on BEAM.
+
+let half(n: Integer) -> Integer or! String = n.even? then Ok(n / 2) else Error("odd")
+let same(a: A, b: A?) -> Bool = b == Just(a)
+
+main do
+  let halves = [2, 3].map(~half)
+  let nested : (Integer?) or! String = Ok(Just(1))
+  IO.printLine(halves.first == Ok(1))
+  IO.printLine(Ok(1) != halves.first)
+  IO.printLine(nested == Just(1))
+  IO.printLine(Just("a") == half(2))
+  IO.printLine([Just(1)] == [1])
+  IO.printLine([1, 2] == [1, 2].map { |n| Just(n) })
+  IO.printLine((1, Just("a")) == (1, "a"))
+  IO.printLine({"a": Just(1)} == {"a": 1})
+  IO.printLine([halves.first] == [half(2)])
+
+  IO.printLine(halves.first == Just(Ok(1)))
+  IO.printLine(halves.first == None)
+  IO.printLine(halves == [Ok(1), Error("odd")])
+  IO.printLine([Just(1), None] == [None, Just(1)])
+  IO.printLine([] == [Just(1)])
+  IO.printLine(same(1, None))
+end
