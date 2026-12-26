@@ -1016,6 +1016,46 @@ module FS do
   # Unlike +FS.File+, it is not a capability and cannot be swapped out in a
   # test.
   module Directory do
+    # Returns the canonical path of +relative+ inside +root+, or +None+ when
+    # it would lead out of +root+.
+    #
+    # It resolves paths through +FS.File.canonical+, so a fake +FS.File+
+    # answers for it too.
+    #
+    # Use it before reading or serving a file whose name came from outside,
+    # such as an HTTP route capture, which arrives decoded and may hold +/+
+    # and +..+. It answers +None+ for an absolute +relative+, one with a NUL
+    # byte, a +..+ that climbs above +root+, a symlink inside +root+ that
+    # points elsewhere, and a file that does not exist.
+    #
+    # @param root [FilePath] the directory the file must stay inside
+    # @param relative [FilePath] the file's name, relative to +root+
+    # @return [String?] the file's canonical path, or +None+
+    #
+    # @example Serving a file from a wildcard route
+    #   match FS.Directory.within("/srv/site", context.parameter("rest").or("")) do
+    #     Just(path) => Response.text(200, FS.File.read(path).or(""))
+    #     None => Response.text(404, "not found")
+    #   end
+    #
+    # @example
+    #   FS.Directory.within("/srv/site", "../../etc/passwd")   # => None
+    within : FilePath -> FilePath -> String?
+    foul within(root, relative) do
+      return None if FS.Path.absolute?(relative) || relative.contains?("\0")
+      let base = match FS.File.canonical(root) do
+        Ok(path) => path
+        Error(_) => return None
+      end
+      let target = match FS.File.canonical(FS.Path.join(base, relative)) do
+        Ok(path) => path
+        Error(_) => return None
+      end
+      let inside = base.endsWith?("/") then base else "${base}/"
+
+      (target == base || target.startsWith?(inside)) then Just(target) else None
+    end
+
     # Returns whether a directory exists at +path+. A file there gives +false+;
     # use +FS.File.exists?+ to ask about anything at all.
     #
