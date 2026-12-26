@@ -1,0 +1,48 @@
+# A constructor may have a module's name: `Bits(16)` builds an Entry, and
+# `Bits.shiftRight` is still the module's function. The interpreter looked for
+# `shiftRight` on the constructor, and so did a `compiled` block
+# (kexhq/kex#1459). The other way round, a call on a value built by one
+# (`kept.size` of `IO`) went to the module.
+type Entry = Bits(Integer) | Data(Integer) | IO | Math
+
+module Chip do
+  type Part = Math(Float) | Socket
+
+  let root(part: Part) -> Float do
+    match part do
+      Math(n) => Math.sqrt(n)
+      Socket => 0.0
+    end
+  end
+end
+
+let half(value: Integer) -> Integer = Bits.shiftRight(value, 1)
+
+compiled do
+  let HALVED = half(12)
+end
+
+let size(entry: Entry) -> Integer do
+  match entry do
+    Bits(n) => n
+    Data(n) => n * 8
+    IO => 0
+    Math => 1
+  end
+end
+
+make Entry do
+  let label -> String = "entry of ${this.size}"
+end
+
+main do
+  IO.printLine(half(8))
+  IO.printLine(HALVED)
+  IO.printLine("${Bits(16)}")
+  IO.printLine([Bits(16), Data(2), IO, Math].map(&.size))
+  let kept = IO
+  IO.printLine(kept.size)
+  IO.printLine(kept.label)
+  IO.printLine("${kept} ${[Math]} ${Math.sqrt(9.0)}")
+  IO.printLine(Chip.root(Chip.Math(4.0)))
+end
