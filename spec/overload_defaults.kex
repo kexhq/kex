@@ -5,10 +5,6 @@ using Overloads.Pads
 let own(a: String, by: Integer = 3) -> Integer = by
 let own(a: Bool, by: Integer = 5) -> Integer = by
 
-# A pattern of its own, a default of its own.
-let grown(0, by: Integer = 7) -> Integer = by
-let grown(n: Integer, by: Integer = 8) -> Integer = n + by
-
 # A default reads the parameters before it.
 let far(a: String) -> Integer = 1
 let far(a: Bool, b: Integer = 2, c: Integer = b + 1) -> Integer = b * 10 + c
@@ -23,7 +19,6 @@ main do
   IO.printLine(KNOWN)
   IO.printLine([own("a"), own(true), own(true, 1)])
   IO.printLine([own(true, by: 2), own(by: 2, "a")])
-  IO.printLine([grown(0), grown(1)])
   IO.printLine([far("a"), far(true), far(true, 4), far(true, c: 9)])
 
   IO.printLine([padded("a"), padded(true)])

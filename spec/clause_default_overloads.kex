@@ -1,0 +1,21 @@
+# Overloads told apart by their written types keep their defaults; clauses of
+# one signature may not have any (kexhq/kex#1333).
+let scale(n: Integer, by: Integer = 2) -> Integer = n * by
+let scale(text: String, by: Integer = 2) -> String = text.repeat(by)
+
+# One body: the default stays, whatever the `match` in it does.
+let shown(n: Integer, by: Integer = 2) -> String do
+  match n do
+    0 => "zero"
+    _ => "${n * by}"
+  end
+end
+
+main do
+  IO.printLine(scale(4))
+  IO.printLine(scale(4, 3))
+  IO.printLine(scale("ab"))
+  IO.printLine(scale("ab", by: 3))
+  IO.printLine(shown(0))
+  IO.printLine(shown(5))
+end

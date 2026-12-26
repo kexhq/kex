@@ -1,0 +1,27 @@
+# kex: check-only
+# A default on a parameter of a function with several clauses. The interpreter
+# ran the second clause for `scale(0)` and BEAM the first, and under a separate
+# declaration the default was dropped and the call refused (kexhq/kex#1333).
+let scale(0, _) = "zero"
+let scale(n: Integer, by: Integer = 2) = "${n * by}"
+
+firstOr : [Integer] -> Bool -> Integer
+let firstOr([], _) = 0
+let firstOr([x | rest], loud = false) = loud then x else rest.count
+
+let pair([], _: Integer = 1) = 0
+let pair([x | _], extra: Integer = 1) = x + extra
+
+type Lamp = On | Off
+
+make Lamp do
+  let glow(@On, level: Integer = 3) = level
+  let glow(@Off, _) = 0
+end
+
+main do
+  IO.printLine(scale(0, 1))
+  IO.printLine(firstOr([1, 2], true))
+  IO.printLine(pair([1], 2))
+  IO.printLine(On.glow(1))
+end

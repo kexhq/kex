@@ -33,7 +33,7 @@ let twice(n) = n * 2
 
 # Clauses: one function, one clause per pattern, tried top to bottom. Only
 # then are the types written apart, in a declaration above the clauses; the
-# clauses carry patterns alone.
+# clauses carry patterns alone, and no defaults.
 fib : Integer -> Integer
 let fib(0) = 0
 let fib(1) = 1

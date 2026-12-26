@@ -140,6 +140,22 @@ A defaulted Optional parameter takes a plain value too, passed as its `Just`:
 parameter with a default does this; a `T?` parameter without one still needs
 its `Just`.
 
+Only a function with one body takes defaults. Several clauses share their
+parameters, so a call that leaves one out would not say which clause it means,
+and a default on a clause is a compile error. Write one body with a `match`:
+
+```kex
+let scale(n: Integer, by: Integer = 2) -> String do
+  match n do
+    0 => "zero"
+    _ => "${n * by}"
+  end
+end
+```
+
+Overloads, whose written types differ (`scale(n: Integer, by: Integer = 2)`
+beside `scale(text: String, by: Integer = 2)`), each keep their own.
+
 ## Named Arguments
 
 ```kex

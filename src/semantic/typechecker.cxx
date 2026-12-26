@@ -8550,6 +8550,71 @@ auto TypeChecker::refuseRepeatedParameters(
     }
 }
 
+// A default belongs to a function with one body. Clauses share their
+// parameters, so in `let g(0, _)` beside `let g(n, by = 2)` nothing says which
+// clause a call of `g(0)` takes the default from: the interpreter ran the
+// second and BEAM the first (kexhq/kex#1333). An overload keeps its defaults:
+// the written types say which one a call means.
+auto TypeChecker::checkClauseDefaults(
+    const ast::FunctionDef& def, const std::vector<const Signature*>& contracts) -> void {
+    const auto takesDefault = [](const ast::Param& param) {
+        return param.defaultValue && *param.defaultValue;
+    };
+    if (def.clauses.size() < 2 ||
+        std::ranges::none_of(def.clauses, [&](const ast::FunctionClause& clause) {
+            return std::ranges::any_of(clause.params, takesDefault);
+        })) {
+        return;
+    }
+    // Each clause's written parameter types, null where it writes none.
+    std::vector<std::vector<TypePtr>> written(def.clauses.size());
+    for (size_t ci = 0; ci < def.clauses.size(); ++ci) {
+        auto generics = m_currentMakeTargetVars;
+        const auto& params = def.clauses[ci].params;
+        for (size_t pi = 0; pi < params.size(); ++pi) {
+            TypePtr type;
+            if (params[pi].type && *params[pi].type) {
+                type = resolve(resolveTypeExpr(**params[pi].type, generics));
+            } else if (ci < contracts.size() && pi < contracts[ci]->params.size()) {
+                type = resolve(contracts[ci]->params[pi]);
+            }
+            written[ci].push_back(std::move(type));
+        }
+    }
+    const auto toldApart = [&](size_t left, size_t right) {
+        const auto shared = std::min(written[left].size(), written[right].size());
+        for (size_t pi = 0; pi < shared; ++pi) {
+            const auto& one = written[left][pi];
+            const auto& other = written[right][pi];
+            if (!one || !other || typesEqual(one, other)) {
+                continue;
+            }
+            // `[T]` beside `[U]` or `[Integer]` takes the same values.
+            if ((!containsTypeVariable(one) && !containsTypeVariable(other)) ||
+                (!argMatchesParam(one, other) && !argMatchesParam(other, one))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (size_t ci = 0; ci < def.clauses.size(); ++ci) {
+        bool alone = true;
+        for (size_t other = 0; other < def.clauses.size(); ++other) {
+            alone = alone && (other == ci || toldApart(ci, other));
+        }
+        if (alone) {
+            continue;
+        }
+        for (const auto& param : def.clauses[ci].params) {
+            if (takesDefault(param)) {
+                error(
+                    diag::Code::ClauseDefault, (*param.defaultValue)->location,
+                    {{"name", def.name}, {"param", param.name.value_or("_")}});
+            }
+        }
+    }
+}
+
 // A primitive or an Erlang function has no type here, so the result of a
 // function declared Void that ends in one is Void only by that declaration.
 // It is typed so, and a backend answers `()` rather than the `ok` or `true`
@@ -9127,6 +9192,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             clauseContracts.clear();
         }
     }
+
+    checkClauseDefaults(def, clauseContracts);
 
     std::vector<Signature> signatures;
     for (size_t ci = 0; ci < def.clauses.size(); ci++) {

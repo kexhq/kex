@@ -784,6 +784,9 @@ greet("Ada", from: "London")       # => "Hello, Ada from London"
 greet(from: "London", name: "Ada") # => "Hello, Ada from London"
 ```
 
+A function written in several clauses cannot give a parameter a default: write
+one body with a `match`. Overloads with different parameter types can.
+
 A type such as `String?` accepts `Just(text)` or `None`. It still requires an
 argument unless the parameter has a default, such as `note: String? = None`:
 
