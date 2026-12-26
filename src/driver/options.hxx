@@ -80,6 +80,9 @@ struct Options {
     std::string completePrefix;
     std::string outputDir = ".";
     std::string astFilename;
+    // --ast-locations: --emit-ast wraps every expression in its location, as
+    // Kex.AST.parseLocated gives it (kexhq/kex#1592).
+    bool astLocations = false;
     bool outputDirExplicit = false;
     // `--eval` code, run in order and then the session ends.
     std::vector<std::string> evalCode;

@@ -251,8 +251,9 @@ auto Evaluator::watchOutside(const std::string& name, NativeFunc fn) -> NativeFu
         }
         if (m_sandbox && !m_sandbox->allows(category)) {
             throw SandboxViolation(
-                "Evaluator sandbox: " + sourceName(name) + " is not allowed (add :" + category +
-                " to EvaluatorOptions.allow)");
+                SandboxViolation::Kind::NotAllowed, "Evaluator sandbox: " + sourceName(name) +
+                                                        " is not allowed (add :" + category +
+                                                        " to EvaluatorOptions.allow)");
         }
         return fn(std::move(args));
     };
@@ -341,9 +342,15 @@ auto Evaluator::execute(const ast::Program& program) -> ValuePtr {
     // programs that don't use the testing DSL see no extra output.
     if (m_testReportMode == TestReportMode::Json) {
         reportTestSummary();
-    } else if (m_testsPassed + m_testsFailed > 0 && m_testReportMode == TestReportMode::Pretty) {
-        std::string summary = "\n" + std::to_string(m_testsPassed) + " passed, " +
-                              std::to_string(m_testsFailed) + " failed\n";
+    } else if (
+        m_testsPassed + m_testsFailed + m_testsSkipped > 0 &&
+        m_testReportMode == TestReportMode::Pretty) {
+        std::string summary =
+            "\n" + std::to_string(m_testsPassed) + " passed, " + std::to_string(m_testsFailed) +
+            " failed" +
+            (m_testsSkipped > 0 ? ", " + std::to_string(m_testsSkipped) + " skipped"
+                                : std::string()) +
+            "\n";
         m_output += summary;
         std::cout << summary;
     }
@@ -3646,8 +3653,10 @@ auto Evaluator::eval(const ast::Expr& expr) -> ValuePtr {
     }
     if (m_sandbox && ++m_sandboxSteps > m_sandbox->maxSteps) [[unlikely]] {
         throw SandboxViolation(
+            SandboxViolation::Kind::StepLimit,
             "Evaluator sandbox: step limit reached (maxSteps: " +
-            std::to_string(m_sandbox->maxSteps) + ")");
+                std::to_string(m_sandbox->maxSteps) + ")",
+            m_sandbox->maxSteps);
     }
     // A call that passes its callee the types it needs (§12 step 7): evaluated
     // here, in the caller's frame, so a type the caller was handed passes on.
@@ -5162,7 +5171,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         if (paramNames.size() > 1 && args.size() == 1) {
                             if (auto* tv = std::get_if<TupleValue>(&args[0]->data)) {
                                 if (tv->elements.size() == paramNames.size()) {
-                                    args = tv->elements;
+                                    // Copied out first: `args[0]` owns the tuple, and
+                                    // replacing `args` frees one nothing else holds
+                                    // (`g((1, 2))`) while it is still being read.
+                                    auto elements = tv->elements;
+                                    args = std::move(elements);
                                 }
                             }
                         }
@@ -6514,8 +6527,10 @@ auto Evaluator::callFunction(
     } depthGuard{m_sandbox ? &m_sandboxDepth : nullptr};
     if (m_sandbox && ++m_sandboxDepth > m_sandbox->maxDepth) [[unlikely]] {
         throw SandboxViolation(
+            SandboxViolation::Kind::DepthLimit,
             "Evaluator sandbox: call depth limit reached (maxDepth: " +
-            std::to_string(m_sandbox->maxDepth) + ")");
+                std::to_string(m_sandbox->maxDepth) + ")",
+            m_sandbox->maxDepth);
     }
     // BEAM-style reduction-counted auto-yield: placed at function-call
     // boundaries, the same kind of safe point BEAM itself uses, so a compute-bound process that never calls
@@ -6933,20 +6948,33 @@ auto Evaluator::registerRuntimeSignature(
     m_runtimeSignatures[name].push_back(std::move(signature));
 }
 
-// How many parameters a written function type declares: `Env -> String` is
-// one, `A -> B -> C` two — the same chain a Kex lambda's parameter list
-// spells. Used to tell a handler from a parameterless `Block<A>`, which is
-// otherwise the same runtime shape.
+// How many parameters a written function type declares, counted as the
+// checker reads the type (TypeChecker::resolveTypeExpr): `Env -> String` is
+// one, `A -> B -> C` two, `(A, B) -> C` two (a parameter list, which a lambda
+// `{ |a, b| ... }` fills), `() -> C` none, and a parenthesized result
+// (`A -> (B -> C)`) is a function returned, not another parameter. Used to
+// tell a handler from a parameterless `Block<A>`, which is otherwise the same
+// runtime shape, and one overload's function parameter from another's
+// (kexhq/kex#1594).
 auto declaredFunctionArity(const ast::FunctionType& type) -> int {
+    const auto* list = type.param ? std::get_if<ast::TupleType>(&type.param->kind) : nullptr;
+    if (list && list->elements.empty()) {
+        return 0;
+    }
     int arity = 1;
     const ast::TypeExpr* result = type.result ? type.result.get() : nullptr;
-    while (result) {
+    while (result && !result->parenthesized) {
         const auto* next = std::get_if<ast::FunctionType>(&result->kind);
         if (!next) {
             break;
         }
         ++arity;
         result = next->result ? next->result.get() : nullptr;
+    }
+    // A tuple that is the only parameter is a parameter list, as the checker
+    // reads a block against it (TypeChecker::blockParameterTypes).
+    if (arity == 1 && list && list->elements.size() > 1) {
+        return static_cast<int>(list->elements.size());
     }
     return arity;
 }

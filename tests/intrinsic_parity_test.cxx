@@ -45,6 +45,7 @@ const std::map<std::string, std::string> kWalkerOnly = {
     {"test.before", "the walker runs describe/it natively; BEAM through kex_test"},
     {"test.describe", "the walker runs describe/it natively; BEAM through kex_test"},
     {"test.it", "the walker runs describe/it natively; BEAM through kex_test"},
+    {"test.skip", "the walker runs describe/it natively; BEAM through kex_test"},
 };
 const std::map<std::string, std::string> kBeamOnly = {
     // Helpers of the runtime itself, called by other runtime modules or by

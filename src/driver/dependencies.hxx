@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -135,6 +136,23 @@ auto mergeDependencies(
     Dependencies& dependencies,
     const std::vector<std::string>& roots,
     const semantic::ImportedInterfaces* interfaces) -> void;
+
+// The compile-time expansion of a program the walker runs failed
+// (prepareForWalker): what it reported, the first as the message. An embedder
+// tells a refused `Kex.embed` from a compile error by the codes.
+class ExpansionFailed : public std::runtime_error {
+public:
+    explicit ExpansionFailed(std::vector<semantic::Diagnostic> diagnostics)
+        : std::runtime_error(
+              diagnostics.empty() ? "compile-time expansion failed" : diagnostics.front().message),
+          m_diagnostics(std::move(diagnostics)) {}
+    auto diagnostics() const -> const std::vector<semantic::Diagnostic>& {
+        return m_diagnostics;
+    }
+
+private:
+    std::vector<semantic::Diagnostic> m_diagnostics;
+};
 
 // A program the walker runs, checked first, as `kex -R` runs one: the project
 // modules it uses merged in, expanded, and checked silently against

@@ -72,6 +72,21 @@ describe : String -> Block<A> -> Void
 #   end
 it : String -> Block<A> -> Void
 
+# Registers a test case that is not run, and why.
+#
+# It is reported as skipped: neither passed nor failed, so it does not fail
+# the run, and the summary counts it apart. Use it for a case this run cannot
+# decide, such as one an external tool checks, rather than a failing +it+ that
+# turns the suite red or a printed line that counts towards nothing.
+#
+# @param label [String] what the case would establish
+# @param reason [String] why it is not run
+# @return [Void]
+#
+# @example
+#   skip("the parser accepts every grammar rule", "checked by tey prove")
+skip : String -> String -> Void
+
 # Registers setup to run before the current group's tests.
 #
 # +before { ... }+ and +before(:each) { ... }+ run before every test in the

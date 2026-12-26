@@ -88,12 +88,27 @@ public:
 };
 
 // Code run by `Evaluator.run` went past one of its EvaluatorOptions: a step
-// or depth limit, or a built-in its `allow` list leaves out. Not a
-// RuntimeError, so the evaluated code cannot `rescue` its way past a limit;
-// it ends the whole evaluation, which `Evaluator.run` reports as an Error.
+// or depth limit, or a built-in its `allow` list leaves out; or it called
+// `die`, which ends the evaluation rather than the program running it. Not a
+// RuntimeError, so the evaluated code cannot `rescue` its way past one; it
+// ends the whole evaluation, which `Evaluator.run` reports as the Error of
+// its kind (EvaluationError, kexhq/kex#1600).
 class SandboxViolation : public ProgramError {
 public:
-    using ProgramError::ProgramError;
+    enum class Kind { StepLimit, DepthLimit, NotAllowed, Died };
+    SandboxViolation(Kind kind, const std::string& message, int64_t limit = 0)
+        : ProgramError(message), m_kind(kind), m_limit(limit) {}
+    auto kind() const -> Kind {
+        return m_kind;
+    }
+    // The limit passed, for StepLimit and DepthLimit.
+    auto limit() const -> int64_t {
+        return m_limit;
+    }
+
+private:
+    Kind m_kind;
+    int64_t m_limit;
 };
 
 // Compile-time code (a `compiled do` block, a collapse, a tag validator)
@@ -1085,6 +1100,8 @@ private:
     int m_testDepth = 0;
     int m_testsPassed = 0;
     int m_testsFailed = 0;
+    // Cases registered with `skip`, or an `it` with no block: not run.
+    int m_testsSkipped = 0;
     struct TestHookScope {
         std::vector<ValuePtr> before;
         std::vector<ValuePtr> after;

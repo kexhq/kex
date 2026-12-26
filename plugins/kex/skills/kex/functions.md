@@ -141,7 +141,9 @@ end
   held in a variable with parentheses: `increment(1)`. `~` does not take a
   variant constructor: write `{ |n| Just(n) }`, not `~Just`.
 - **Blocks.** A function whose last parameter is a function can be called
-  with a trailing block: `repeated(2) { |i| "pass ${i}" }`.
+  with a trailing block: `repeated(2) { |i| "pass ${i}" }`. A block's
+  parameter may carry a type, `{ |i: Integer| ... }`, which is checked
+  against the type the block is called at; most blocks need none.
 - **Generics.** Single capital letters are type parameters:
   `let pairUp(a: A, b: B) -> (A, B)`. Nothing is declared; using the letter is enough.
 - **Effects.** A function that prints, reads, writes or talks to a process is

@@ -1295,6 +1295,26 @@ int main() {
         it("rejects an unclosed tuple block parameter",
            []() { assertTrue(parseFails("main do\n  xs.each { |(a, b| a }\nend")); });
 
+        // kexhq/kex#1591: `|n: Integer|` keeps the written type.
+        it("parses a block parameter with a type", []() {
+            for (const auto* source :
+                 {"main do\n  xs.map { |n: Integer, _: [String], f: Integer -> Bool| n }\nend",
+                  "main do\n  xs.map do |n: Integer, _: [String], f: Integer -> Bool|\n    n\n  "
+                  "end\nend"}) {
+                auto program = parse(source);
+                auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
+                auto& call = std::get<ast::MethodCall>(main->body[0]->kind);
+                const auto& block = call.block ? *call.block : call.args.back();
+                auto& lambda = std::get<ast::Lambda>(block->kind);
+                assertEqual(lambda.params.size(), size_t(3));
+                assertEqual(lambda.params[0].name, std::string("n"));
+                assertTrue(lambda.params[0].type.has_value());
+                assertTrue(lambda.params[1].type.has_value());
+                assertTrue(
+                    std::holds_alternative<ast::FunctionType>((*lambda.params[2].type)->kind));
+            }
+        });
+
         it("rejects &.operator — capture is spelled with ~(op)", []() {
             assertTrue(parseFails("main do\n  let x = list.map(&.+ 1)\nend"));
             assertTrue(parseFails("main do\n  let x = list.reduce(0, &.+)\nend"));

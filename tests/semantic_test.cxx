@@ -1214,6 +1214,31 @@ int main() {
             assertTrue(calls[1].kind == hir::TargetKind::Imported);
         });
 
+        // kexhq/kex#1596: a selected call names the declaration it runs.
+        it("names the declaration a selected call chose", []() {
+            Lexer lexer(
+                "let clamp(x: Integer) -> Integer = x\n"
+                "module Shop do\n"
+                "  let price(n: Integer) -> Integer = n * 2\n"
+                "end\n"
+                "let f(n: Integer) -> Integer = clamp(n) + Shop.price(n)\n");
+            Parser parser(lexer.tokenizeAll());
+            auto program = parser.parseProgram();
+            semantic::Analyzer analyzer;
+            assertTrue(analyzer.analyze(program));
+            const hir::Program checked(program, analyzer);
+            std::map<std::string, std::string> shown;
+            for (const auto& site : checked.callSites()) {
+                if (site.kind == hir::TargetKind::Selected) {
+                    shown[site.callee] = site.target;
+                }
+            }
+            assertTrue(shown["clamp"].starts_with("(top level) at "));
+            assertTrue(shown["clamp"].ends_with(":1:5"));
+            assertTrue(shown["price"].starts_with("module Shop at "));
+            assertTrue(shown["price"].ends_with(":3:7"));
+        });
+
         it("records foreign make targets from source regardless of declaration order", []() {
             namespace fs = std::filesystem;
             const auto file =
@@ -2076,6 +2101,69 @@ int main() {
                 "  end\n"
                 "end\n",
                 "non-exhaustive match on Either: missing case(s) Right"));
+        });
+
+        // A module's own constructor shadows the prelude's of the same name in
+        // a pattern, as it does in an expression: `Crashed(why)` is Probe's,
+        // not StopCause.Crashed (kexhq/kex#1602).
+        it("covers a module's own constructor named like a prelude one", []() {
+            assertTrue(noErrors(
+                "module Probe do\n"
+                "  type Failure = TimedOut | Crashed(String)\n"
+                "  let explain(failure: Failure) -> String do\n"
+                "    match failure do\n"
+                "      TimedOut => \"timed out\"\n"
+                "      Crashed(why) => why\n"
+                "    end\n"
+                "  end\n"
+                "end\n"));
+            assertTrue(hasError(
+                "module Probe do\n"
+                "  type Failure = TimedOut | Crashed(String) | Gone\n"
+                "  let explain(failure: Failure) -> String do\n"
+                "    match failure do\n"
+                "      TimedOut => \"timed out\"\n"
+                "      Crashed(why) => why\n"
+                "    end\n"
+                "  end\n"
+                "end\n",
+                "missing case(s) Gone"));
+        });
+
+        // kexhq/kex#1591: a block parameter's written type is checked against
+        // the one the block is called at.
+        it("checks a block parameter's written type", []() {
+            assertTrue(
+                noErrors("let f(xs: [Integer]) -> [Integer] = xs.map { |n: Integer| n * 2 }\n"));
+            assertTrue(hasError(
+                "let f(xs: [Integer]) -> [String] = xs.map { |n: String| n.upperCase }\n",
+                "String -> String"));
+        });
+
+        // `~reason` names a record field; taken from a sum type, which has no
+        // fields, it is no function at all (kexhq/kex#1598).
+        it("rejects a field capture on a value with no fields", []() {
+            const std::string declarations = "record Obligation do\n"
+                                             "  reason : String\n"
+                                             "end\n"
+                                             "type Failure = Bad(String) | Worse\n";
+            assertTrue(hasError(
+                declarations + "let attempt(n: Integer) -> Integer or! Failure = "
+                               "n > 0 then Ok(n) else Error(Bad(\"no\"))\n"
+                               "main do\n"
+                               "  IO.inspect(attempt(-1).mapError(~reason))\n"
+                               "end\n",
+                "undefined function `reason` for `Failure`"));
+            assertTrue(hasError(
+                declarations + "main do\n"
+                               "  IO.inspect([Bad(\"x\")].map(~reason))\n"
+                               "end\n",
+                "undefined function `reason` for `Failure`"));
+            assertTrue(noErrors(
+                declarations +
+                "main do\n"
+                "  let reasons: [String] = [Obligation { reason: \"a\" }].map(~reason)\n"
+                "end\n"));
         });
 
         it("rejects 'c'.even? — Char doesn't satisfy the Integer constraint", []() {

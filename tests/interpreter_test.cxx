@@ -111,6 +111,26 @@ int main() {
                     "main do describe(Contact { name: \"Ada\", age: 36 }) end\n");
             assertEqual(std::get<StringValue>(result->data).value, std::string("both"));
         });
+
+        // `(Integer, Integer) -> Bool` takes two parameters, as the checker
+        // reads it: a two-parameter lambda reaches that overload, and a
+        // one-parameter one the other (kexhq/kex#1594).
+        it("dispatches on a function parameter written as a parameter list", []() {
+            const std::string overloads =
+                "let k(name: String, f: Integer -> Bool) -> String = \"one\"\n"
+                "let k(name: String, x: Integer, f: (Integer, Integer) -> Bool) -> String = "
+                "\"two\"\n"
+                "let same(name: String, f: Integer -> Bool) -> String = \"one\"\n"
+                "let same(name: String, f: (Integer, Integer) -> Bool) -> String = \"two\"\n";
+            const auto valueOf = [&](const std::string& call) {
+                return std::get<StringValue>(run(overloads + "main do " + call + " end\n")->data)
+                    .value;
+            };
+            assertEqual(valueOf("k(\"a\") { |n| n >= 0 }"), std::string("one"));
+            assertEqual(valueOf("k(\"b\", 1) { |x, y| x >= y }"), std::string("two"));
+            assertEqual(valueOf("same(\"a\") { |n| n >= 0 }"), std::string("one"));
+            assertEqual(valueOf("same(\"b\") { |x, y| x >= y }"), std::string("two"));
+        });
     });
 
     describe("Interpreter — Modules", []() {

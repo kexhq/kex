@@ -302,10 +302,16 @@ auto Evaluator::registerIOBuiltins() -> void {
     // setter per fact, and one `clear` that hands everything back. Test-only
     // like every Mock.* intrinsic (issue #144).
 
-    // die(msg) — print msg to stderr and terminate the process.
+    // die(msg) — print msg to stderr and terminate the process. Code run by
+    // `Evaluator.run` ends only its evaluation, which answers the message
+    // (kexhq/kex#1600): it is not the program, and exiting took the program
+    // that ran it down too.
     {
-        auto fn = [](std::vector<ValuePtr> args) -> ValuePtr {
+        auto fn = [this](std::vector<ValuePtr> args) -> ValuePtr {
             std::string msg = args.empty() ? "program terminated" : args[0]->toString();
+            if (m_sandbox) {
+                throw SandboxViolation(SandboxViolation::Kind::Died, msg);
+            }
             std::cerr << "fatal: " << msg << "\n";
             std::exit(1);
         };

@@ -84,6 +84,9 @@ command("where", run: "pwd", description: "Print the package root")
 - A `run:` whose first word ends in `.kex` is a Kex program, given by its path
   from the package root. Anything else is a shell command line, run from the
   package root.
+- Either kind finds the package's source roots, its own and its
+  dependencies', in `TEY_SOURCE_ROOTS`, separated by `:`: what a command that
+  runs `kex` on the package's files again passes as `--source-root`.
 - `tey help` lists the commands under **Package commands**, and editors that
   ask tey what a project can do show them as tasks.
 - The built-in names (`build`, `test`, `run`, ...) cannot be redeclared, so

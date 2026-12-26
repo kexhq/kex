@@ -3,7 +3,7 @@
 %% kex_intrinsic_ast goes to its parser: the request is sent as ETF on the
 %% standard input of `kex --eval-etf`, which evaluates it under the same limits
 %% the walker's Evaluator.run applies and answers the `Ok(value)` or
-%% `Error(message)` in the value representation BEAM programs use.
+%% `Error(failure)` in the value representation BEAM programs use.
 %%
 %% What the evaluated code prints reaches this program's standard output, as
 %% it would under the walker. EvaluatorOptions.modules cannot come along: its
@@ -30,8 +30,8 @@ evaluate(Source, Expression, {?OPTIONS, Allow, Modules, MaxSteps, MaxDepth})
     {?OPTIONS, DefaultAllow, _, DefaultSteps, DefaultDepth} = defaults(),
     case lends(Modules) of
         true ->
-            {'Error', <<"EvaluatorOptions.modules cannot be lent to the evaluator on BEAM: "
-                        "its functions cannot leave this program">>};
+            failed(<<"EvaluatorOptions.modules cannot be lent to the evaluator on BEAM: "
+                     "its functions cannot leave this program">>);
         false ->
             Request = #{source => Source,
                         expression => Expression,
@@ -41,9 +41,14 @@ evaluate(Source, Expression, {?OPTIONS, Allow, Modules, MaxSteps, MaxDepth})
             request(Request)
     end;
 evaluate(Source, _, _) when is_binary(Source) ->
-    {'Error', <<"Evaluator.run requires EvaluatorOptions">>};
+    failed(<<"Evaluator.run requires EvaluatorOptions">>);
 evaluate(_, _, _) ->
-    {'Error', <<"Evaluator.run requires a source string">>}.
+    failed(<<"Evaluator.run requires a source string">>).
+
+%% A failure as the walker answers it (eval.cxx's evaluationError): the kind,
+%% a message, a line and a column, and the checker's errors, which
+%% evaluator.kex makes an EvaluationError (kexhq/kex#1600).
+failed(Message) -> {'Error', {failed, Message, 0, 0, []}}.
 
 lends(Modules) when is_map(Modules) -> map_size(Modules) > 0;
 lends(_) -> false.
@@ -61,7 +66,7 @@ given(Value, _) -> Value.
 %% (kexhq/kex#1247).
 request(Request) ->
     case executable() of
-        {error, Message} -> {'Error', Message};
+        {error, Message} -> failed(Message);
         {ok, Executable} ->
             Marker = <<"\n\0kex-evaluator-answer:",
                        (binary:encode_hex(crypto:strong_rand_bytes(16)))/binary, "\0">>,
@@ -78,8 +83,8 @@ request(Request) ->
                     decoded(Answer);
                 _ ->
                     Output =/= <<>> andalso io:put_chars(Output),
-                    {'Error', iolist_to_binary(
-                        io_lib:format("evaluator command failed (~B, ~ts)", [Status, Executable]))}
+                    failed(iolist_to_binary(
+                        io_lib:format("evaluator command failed (~B, ~ts)", [Status, Executable])))
             end
     end.
 
@@ -95,8 +100,8 @@ decoded(Answer) ->
         load_kex_modules(),
         try binary_to_term(Answer, [safe])
         catch error:badarg ->
-            {'Error', <<"the evaluator's answer holds an atom, a type or a "
-                        "constructor this program does not have">>}
+            failed(<<"the evaluator's answer holds an atom, a type or a "
+                     "constructor this program does not have">>)
         end
     end.
 
@@ -110,7 +115,9 @@ load_kex_modules() ->
 %% they exist once this module is loaded, so `[safe]` never refuses one: a
 %% program that never writes `()` has no 'Kex.Unit' of its own.
 answer_atoms() ->
-    ['Kex.Unit', 'None', 'Just', 'Ok', 'Error', 'Char', 'Binary', 'Range', true, false].
+    ['Kex.Unit', 'None', 'Just', 'Ok', 'Error', 'Char', 'Binary', 'Range', true, false,
+     %% The kinds of failure (failed/1, eval.cxx's failureKind).
+     parse, check, steps, depth, notAllowed, failed].
 
 %% Splits kex's output into what the evaluated code printed and the answer:
 %% the last marker that exactly one whole frame follows.

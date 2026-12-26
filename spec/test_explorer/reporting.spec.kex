@@ -9,7 +9,8 @@
 #
 # So: every construct whose reporting could plausibly diverge belongs here —
 # nesting, a passing case, a failing one with a message, a failure raised from
-# a stdlib helper rather than a bare `assert`, and a `before` hook.
+# a stdlib helper rather than a bare `assert`, a `before` hook, and a case
+# registered with `skip` (kexhq/kex#1593).
 
 describe "reporting" do
   it "reports a passing case" do
@@ -19,6 +20,8 @@ describe "reporting" do
   it "reports a failing case with its message" do
     assert(1 + 1 == 3, "two plus two is not five")
   end
+
+  skip("reports a skipped case with its reason", "checked elsewhere")
 
   describe "nested" do
     before do

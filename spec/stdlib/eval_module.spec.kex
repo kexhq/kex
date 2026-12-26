@@ -24,17 +24,35 @@ describe("Evaluator.run") do
     end
   end
 
-  it("returns Error on type mismatch") do
-    match Evaluator.run("main do\n  1 + \"hello\"\nend") do
-      Ok(_) => assert(false, "should fail")
-      Error(msg) => assert(msg.contains?("error") || msg.contains?("Error"))
+  it("returns CheckFailed for source that does not check") do
+    match Evaluator.run("main do\n  let n: Integer = \"hello\"\n  n\nend") do
+      Ok(value) => assert(false, "should not run, got ${value}")
+      Error(CheckFailed(errors)) => assert(errors.any? { |e| e.startsWith?("2:") }, "${errors}")
+      Error(other) => assert(false, other.message)
     end
   end
 
-  it("returns Error on runtime error") do
+  it("returns CheckFailed for an undefined function") do
     match Evaluator.run("main do\nundefinedFunction()\nend") do
       Ok(_) => assert(false, "should fail")
-      Error(msg) => assert(msg.contains?("error") || msg.contains?("Undefined"))
+      Error(CheckFailed(errors)) => assert(errors.any? { |e| e.contains?("undefinedFunction") }, "${errors}")
+      Error(other) => assert(false, other.message)
+    end
+  end
+
+  it("returns Failed for a failure while it runs") do
+    match Evaluator.runExpression("7 % (1 - 1)") do
+      Ok(_) => assert(false, "should fail")
+      Error(Failed(text)) => assert(text.contains?("modulo by zero"), text)
+      Error(other) => assert(false, other.message)
+    end
+  end
+
+  it("ends only the evaluation at a die, with its message") do
+    match Evaluator.runExpression("die(\"stop\")", EvaluatorOptions { allow: [:System] }) do
+      Ok(_) => assert(false, "should fail")
+      Error(Failed(text)) => Assert.equal(text, "stop")
+      Error(other) => assert(false, other.message)
     end
   end
 
@@ -75,14 +93,16 @@ describe("EvaluatorOptions") do
     let program = "let spin(n) = n == 0 then 0 else spin(n - 1)\nmain do\nspin(100000)\nend"
     match Evaluator.run(program, EvaluatorOptions { maxDepth: 1_000_000, maxSteps: 500 }) do
       Ok(_) => assert(false, "should stop at the step limit")
-      Error(msg) => assert(msg.contains?("maxSteps: 500"), msg)
+      Error(StepLimitReached(steps)) => Assert.equal(steps, 500)
+      Error(other) => assert(false, other.message)
     end
   end
 
   it("stops deep recursion at maxDepth") do
     match Evaluator.run("let down(n) = down(n + 1)\nmain do\ndown(0)\nend") do
       Ok(_) => assert(false, "should stop at the depth limit")
-      Error(msg) => assert(msg.contains?("maxDepth: 256"), msg)
+      Error(DepthLimitReached(depth)) => Assert.equal(depth, 256)
+      Error(other) => assert(false, other.message)
     end
   end
 
@@ -96,7 +116,8 @@ describe("EvaluatorOptions") do
   it("refuses a built-in outside the allow list") do
     match Evaluator.runExpression("IO.printLine(1)") do
       Ok(_) => assert(false, "IO is not allowed by default")
-      Error(msg) => assert(msg.contains?("IO.printLine is not allowed"), msg)
+      Error(NotAllowed(text)) => assert(text.contains?("IO.printLine is not allowed"), text)
+      Error(other) => assert(false, other.message)
     end
   end
 
@@ -112,21 +133,23 @@ describe("Evaluator parse errors") do
   it("returns Error for a program that does not parse") do
     match Evaluator.run("main do 1 + end") do
       Ok(value) => assert(false, "should fail, got ${value}")
-      Error(msg) => assert(msg.startsWith?("Parse error"), msg)
+      Error(ParseFailed(_, line, _)) => Assert.equal(line, 1)
+      Error(other) => assert(false, other.message)
     end
   end
 
   it("returns Error for an expression that does not parse") do
     match Evaluator.runExpression("1 +") do
       Ok(value) => assert(false, "should fail, got ${value}")
-      Error(msg) => assert(msg.startsWith?("Parse error at 1:"), msg)
+      Error(ParseFailed(_, line, _)) => Assert.equal(line, 1)
+      Error(other) => assert(false, other.message)
     end
   end
 
   it("returns Error for a top level that does not parse") do
     match Evaluator.run("1 +") do
       Ok(value) => assert(false, "should fail, got ${value}")
-      Error(msg) => assert(msg.startsWith?("Parse error"), msg)
+      Error(error) => assert(error.message.startsWith?("parse error"), error.message)
     end
   end
 end
@@ -143,7 +166,8 @@ describe("Evaluator results") do
     let opts = EvaluatorOptions { modules: {"Host": {"twice": { |x| x }}} }
     match Evaluator.runExpression("1", opts) do
       Ok(_) => assert(!Kex.BACKEND.beam?)
-      Error(msg) => assert(msg.contains?("EvaluatorOptions.modules"), msg)
+      Error(Failed(text)) => assert(text.contains?("EvaluatorOptions.modules"), text)
+      Error(other) => assert(false, other.message)
     end
   end
 end

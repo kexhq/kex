@@ -121,7 +121,10 @@ auto Evaluator::reportTestCase(
                        ",\"durationMs\":" + jsonNumber(durationMs) + jsonLocation(caseLoc);
     // The failure's own location is nested, because it is a DIFFERENT place
     // from the case's: the assertion that blew up, not the `it` that holds it.
-    if (!message.empty()) {
+    // A skipped case says why it was not run (kexhq/kex#1593).
+    if (!message.empty() && std::string_view(status) == "skipped") {
+        json += ",\"reason\":" + jsonString(message);
+    } else if (!message.empty()) {
         json += ",\"failure\":{\"message\":" + jsonString(message) + jsonLocation(failLoc) + "}";
     }
     emitTestRecord(json + "}");
@@ -136,8 +139,8 @@ auto Evaluator::reportTestDiscovery(
 
 auto Evaluator::reportTestSummary() -> void {
     emitTestRecord(
-        "{\"kexTest\":\"summary\",\"passed\":" + std::to_string(m_testsPassed) +
-        ",\"failed\":" + std::to_string(m_testsFailed) + "}");
+        "{\"kexTest\":\"summary\",\"passed\":" + std::to_string(m_testsPassed) + ",\"failed\":" +
+        std::to_string(m_testsFailed) + ",\"skipped\":" + std::to_string(m_testsSkipped) + "}");
 }
 
 // A filter names a case by its full path, an ancestor `describe` by its own
@@ -322,7 +325,9 @@ auto Evaluator::registerTestBuiltins() -> void {
         const char* status = "skipped";
         auto started = std::chrono::steady_clock::now();
         if (!fn || !fn->native) {
-            line = indent + "? " + label + " (no block)\n";
+            m_testsSkipped++;
+            failMessage = "no block";
+            line = indent + "? " + label + " (" + failMessage + ")\n";
         } else {
             // Mock state set during this test — by a `before` hook or by the
             // body — is discarded when the test ends, so a forgotten
@@ -404,6 +409,35 @@ auto Evaluator::registerTestBuiltins() -> void {
             reportTestCase(path, status, elapsed, failMessage, caseLoc, failLoc);
             return Value::none();
         }
+        m_output += line;
+        std::cout << line;
+        return Value::none();
+    });
+
+    // skip(label, reason): a case that is not run, reported as skipped with
+    // its reason, as an `it` with no block is (kexhq/kex#1593).
+    reg("skip", [this](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.size() < 2) {
+            return Value::none();
+        }
+        const auto caseLoc = m_lastCallLocation;
+        const auto label = args[0]->toString();
+        const auto reason = args[1]->toString();
+        auto path = m_testPath;
+        path.push_back(label);
+        if (m_testReportMode == TestReportMode::List) {
+            reportTestDiscovery(path, "it", caseLoc);
+            return Value::none();
+        }
+        if (!testCaseSelected(path, false)) {
+            return Value::none();
+        }
+        m_testsSkipped++;
+        if (m_testReportMode == TestReportMode::Json) {
+            reportTestCase(path, "skipped", 0.0, reason, caseLoc, caseLoc);
+            return Value::none();
+        }
+        const auto line = std::string(m_testDepth * 2, ' ') + "? " + label + " (" + reason + ")\n";
         m_output += line;
         std::cout << line;
         return Value::none();

@@ -275,10 +275,11 @@ inline const std::string kTimeQuantityType = "Quantity.Time";
 // builtins the walker and `kex_test` implement. The checker decides that a
 // bare call is one (a Builtin whose owner is `Kex.Intrinsic.Test.<name>`),
 // so a program's own `assert` is its own; both backends read that decision.
-enum class TestBuiltin { Describe, It, Before, After, Assert };
-inline constexpr std::array<std::pair<std::string_view, TestBuiltin>, 5> kTestBuiltins{{
+enum class TestBuiltin { Describe, It, Skip, Before, After, Assert };
+inline constexpr std::array<std::pair<std::string_view, TestBuiltin>, 6> kTestBuiltins{{
     {"describe", TestBuiltin::Describe},
     {"it", TestBuiltin::It},
+    {"skip", TestBuiltin::Skip},
     {"before", TestBuiltin::Before},
     {"after", TestBuiltin::After},
     {"assert", TestBuiltin::Assert},

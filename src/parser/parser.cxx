@@ -4194,6 +4194,7 @@ auto Parser::parseBlockParams(std::vector<ast::ExprPtr>& body) -> std::vector<as
     while (!check(TokenType::Pipe) && !atEnd()) {
         ast::LambdaParam param;
         param.location = peek().location;
+        bool destructured = false;
         if (check(TokenType::Underscore)) {
             param.name = "_";
             advance();
@@ -4201,6 +4202,7 @@ auto Parser::parseBlockParams(std::vector<ast::ExprPtr>& body) -> std::vector<as
             const auto location = peek().location;
             auto pattern = parsePattern();
             param.name = "__tuple" + std::to_string(m_tupleParams++);
+            destructured = true;
             auto argument = std::make_unique<ast::Expr>();
             argument->location = location;
             argument->kind = ast::Identifier{param.name};
@@ -4211,6 +4213,14 @@ auto Parser::parseBlockParams(std::vector<ast::ExprPtr>& body) -> std::vector<as
             body.push_back(std::move(destructure));
         } else {
             param.name = expect(TokenType::LowerIdent, diag::Code::ExpectedParamName).value;
+        }
+        // `|n: Integer|`: the type the block is written for, checked against the
+        // one it is called at and kept for tools reading the AST
+        // (kexhq/kex#1591). Below the union level, whose `|` would take the
+        // closing pipe.
+        if (!destructured && match(TokenType::Colon)) {
+            const NestingGuard nested(*this);
+            param.type = parseTypeFunction();
         }
         params.push_back(std::move(param));
         match(TokenType::Comma);

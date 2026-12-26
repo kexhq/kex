@@ -171,8 +171,11 @@ auto usageText(const char* progName) -> std::string {
          << "                    (repeatable): `kex -U FS -e '...'`\n"
          << "  -E, --emit-core   Emit Core Erlang (.core) — does not invoke erlc\n"
          << "      --emit-ast    Emit the parsed Kex AST as ETF\n"
+         << "      --ast-locations With --emit-ast: wrap every expression in its\n"
+            "                    location (Kex.AST.parseLocated)\n"
          << "      --dump-hir    With -C: list each call site and what the\n"
-            "                    checker decided about it\n"
+            "                    checker decided about it: the declaration a\n"
+            "                    selected call runs, and where it is\n"
          << "      --verify-hir  With -C: fail when a call site is undecided\n"
          << "      --print-passes List every pass of every level, and the default\n"
             "                    build pipeline\n"
@@ -377,6 +380,7 @@ enum Value {
     AllowMocks,
     EmitAst,
     AstFilename,
+    AstLocations,
     TestJson,
     TestList,
     TestOnly,
@@ -519,6 +523,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"using", required_argument, nullptr, 'U'},
         {"emit-ast", no_argument, nullptr, Option::EmitAst},
         {"ast-filename", required_argument, nullptr, Option::AstFilename},
+        {"ast-locations", no_argument, nullptr, Option::AstLocations},
         {"complete", required_argument, nullptr, 'K'},
         {"help", no_argument, nullptr, 'h'},
         {"version", no_argument, nullptr, 'v'},
@@ -703,6 +708,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
             case Option::PrintPipelinePasses: options.printPipelinePasses = true; break;
             case Option::EmitSyntax: options.mode = Mode::EmitSyntax; break;
             case Option::AstFilename: options.astFilename = optarg; break;
+            case Option::AstLocations: options.astLocations = true; break;
             case Option::Lsp:
 #ifdef KEX_HAS_LSP
                 options.mode = Mode::Lsp;
@@ -1724,6 +1730,7 @@ int main(int argc, char* argv[]) {
         if (mode == Mode::EmitAst) {
             kex::beam::TermBuilder builder;
             kex::ast::Converter converter(builder);
+            converter.setLocated(options.astLocations);
             auto bytes = kex::beam::encodeEtf(
                 converter.program(program, astFilename.empty() ? filepath : astFilename, astDocs));
             if (outputDirExplicit) {

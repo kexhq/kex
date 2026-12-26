@@ -61,10 +61,12 @@ end
 - A case may print and may call `foul` functions.
 - `before do ... end` and `after do ... end` run around each case of their
   `describe`.
+- `skip("label", "reason")` registers a case that is not run: it is reported
+  as skipped with its reason, and neither passes nor fails the run.
 - Compare values, not their printed form: `assert(result == Ok(3))`.
 - One `describe` per file, named for what is tested. One behaviour per `it`.
 - `kex --test-only "Stack > starts empty" stack.spec.kex` runs one case,
   `--test-list` lists the cases without running them, and `--test-json`
   reports one JSON record per case.
-- `describe`, `it`, `before`, `after` and `assert` are ordinary functions that
+- `describe`, `it`, `skip`, `before`, `after` and `assert` are ordinary functions that
   every program has, so do not give your own functions those names.

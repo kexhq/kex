@@ -88,6 +88,15 @@ describe('parseTestRecord', () => {
     expect(record.location).toBeUndefined();
   });
 
+  test('reads why a case was skipped', () => {
+    const record = parseTestRecord(JSON.stringify({
+      kexTest: 'case', path: ['a'], name: 'a', status: 'skipped', durationMs: 0,
+      reason: 'needs z3',
+    }));
+    if (record?.kexTest !== 'case') throw new Error('not a case');
+    expect(record.reason).toBe('needs z3');
+  });
+
   // Everything below is not a record. Undefined is the only safe answer: a
   // result built from a half-read line would decorate the wrong line, and the
   // spec's own output shares this stream.
@@ -116,8 +125,14 @@ describe('parseTestRecord', () => {
 
   test('reads the summary', () => {
     expect(parseTestRecord(JSON.stringify({
+      kexTest: 'summary', passed: 2, failed: 1, skipped: 3,
+    }))).toEqual({ kexTest: 'summary', passed: 2, failed: 1, skipped: 3 });
+  });
+
+  test('a summary from an older compiler skipped nothing', () => {
+    expect(parseTestRecord(JSON.stringify({
       kexTest: 'summary', passed: 2, failed: 1,
-    }))).toEqual({ kexTest: 'summary', passed: 2, failed: 1 });
+    }))).toEqual({ kexTest: 'summary', passed: 2, failed: 1, skipped: 0 });
   });
 });
 
