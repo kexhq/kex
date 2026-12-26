@@ -5,13 +5,11 @@
 # on one listed here that agrees now. Fix a difference, then delete its line;
 # never add one to make a new difference pass (kexhq/kex#1586).
 any_interpolation_parity	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
-applicable_map_with	[KEXET-0101]: Error, undefined function `inspected` for `Integer?`
 backend_dispatch_parity	[KEXET-0498]: Error, `This` and `Ordering.Less` are never equal: values of unrelated types
 bare_defaulted_function_call	[KEXET-0146]: Error, undefined name: `token`
 bare_overloaded_zero_arity	[KEXET-0146]: Error, undefined name: `printLine`
 binary_io.spec	[KEXET-0498]: Error, `Result<String, FS.FileError>` and `Result<A, InvalidUtf8>` are never equal: values of unrelated types
 binary.spec	[KEXET-0001]: Error, type mismatch: expected [Byte], got [Integer]
-block_resolves_where_written	[KEXET-0101]: Error, undefined function `inspected` for `Integer?`
 bound_type_passing	[KEXET-0570]: Error, `Integer.identity` takes 1 parameter, and a bare name is a call: write `~Integer.identity` for the function itself, or `Integer.identity(...)` to call it
 branches_check_against_binding_type_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 branches_check_against_binding_type	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
@@ -28,10 +26,7 @@ comparable_time	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It h
 complex_inspect	[KEXET-0424]: Error, `Complex` has no function `I`, did you mean `*`?
 constructor_receiver	[KEXET-0491]: Error, `number` expects argument 1 to be Version, but got Date.Weekday.Weekday.Monday
 constructor_written_with_module	[KEXET-0491]: Error, `mode` expects argument 1 to be FS.Permission, but got FS.Permission.Permission.Readable
-culture_parse	[KEXET-0101]: Error, undefined function `inspected` for `Result<Float, NumberParseError<Float>>`
 date_time_difference	[KEXET-0416]: Error, `-` is not defined for Date.Date and Date.Date; declare it in a `make Date.Date` block
-display_other_module_types	[KEXET-0452]: Error, record `Parsing.Input` has no field `inspected`. It has input, offset, pos
-display_protocols	[KEXET-0452]: Error, record `Clock` has no field `inspected`. It has text
 duration_nanoseconds	[KEXET-0416]: Error, `+` is not defined for Date.Date and Unknown; declare it in a `make Date.Date` block
 early_return_joins_result	output differs
 enumerable_shared_surface	[KEXET-0519]: Error, the block given to `filterMap` must return Integer?, but it returns String?
@@ -40,7 +35,7 @@ error_ambiguous_import_without_declaration	[KEXET-0140]: Error, ambiguous name `
 error_any_not_narrowed	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 error_applicable_map_with	[KEXET-0491]: Error, `Algebra.traverse` expects argument 2 to be A -> C<B>, but got Integer -> Integer
 error_arithmetic_on_union_member	output differs
-error_arithmetic_open_operand	[KEXET-0101]: Error, undefined function `inspected` for `F<[A]>`
+error_arithmetic_open_operand	[KEXET-0491]: Error, `inspected` expects argument 1 to be Inspectable, but got F<[A]>
 error_bang_result_not_receiver_type	output differs
 error_bare_generic_type	output differs
 error_bare_module_function	[KEXET-0570]: Error, `IO.printLine` takes 1 parameter, and a bare name is a call: write `~IO.printLine` for the function itself, or `IO.printLine(...)` to call it
@@ -51,10 +46,8 @@ error_build_args_at_runtime	output differs
 error_call_through_alias_first_argument	[KEXET-0491]: Error, `String.length` expects argument 1 to be String, but got Integer
 error_candidate_receiver_refuses	[KEXET-0101]: Error, undefined function `min` for `Layer`
 error_capture_given_every_argument	[KEXET-0572]: Error, `~String.split` is given every argument it takes, so it is no function: write the call without `~`, or leave an argument open with `_`
-error_capture_undefined_function	[KEXET-0101]: Error, undefined function `inspected` for `[Unknown]`
 error_char_range_sum	output differs
 error_constructor_mismatch	[KEXET-0119]: Error, cannot match `Just`: expected Optional, got Result<Integer, NumberParseError<Integer>>
-error_culture_parse_without_using	[KEXET-0101]: Error, undefined function `inspected` for `Result<Float, NumberParseError<Float>>`
 error_each_indexed_block_types	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got String -> String -> Void
 error_empty_var_written	output differs
 error_feed_pull_is_foul	output differs
@@ -64,7 +57,6 @@ error_function_redefines_prelude	output differs
 error_function_value_element	[KEXET-0101]: Error, undefined function `name` for `Person`
 error_interpolation_checked	output differs
 error_lambda_return_type	output differs
-error_make_function_inferred_parameter	[KEXET-0101]: Error, undefined function `inspected` for `String?`
 error_make_generic_shared_parameter	output differs
 error_make_letter_call	[KEXET-0462]: Error, `showValue` is not defined for every `T`, which stands for any type
 error_make_redefines_prelude	output differs
@@ -78,8 +70,6 @@ error_method_on_qualified_imported_type	output differs
 error_method_on_wrong_receiver	[KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError<Integer>>
 error_method_outside_except_import	output differs
 error_method_outside_only_import	output differs
-error_monad_letter_typing	[KEXET-0101]: Error, undefined function `inspected` for `[Integer]`
-error_monad_trait	[KEXET-0101]: Error, undefined function `inspected` for `A<Integer>`
 error_named_retry_option	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Float
 error_nested_stdlib_make_needs_using	[KEXET-0415]: Error, `<` is not defined for Integer and Measure<Length>
 error_never_equal	[KEXET-0494]: Error, `Result<Integer, NumberParseError<Integer>>` and `Integer` are never equal: compare with `Ok(value)`, or unwrap first (`.or(default)`, a `match`)
@@ -103,7 +93,6 @@ error_sort_unordered_elements	[KEXET-0600]: Error, `sort` cannot order [Rational
 error_task_await_arithmetic	[KEXET-0415]: Error, `+` is not defined for Integer and Result<Integer, Unknown>
 error_to_named_argument_type	output differs
 error_trait_default_call_arity	output differs
-error_trait_default_inferred_parameter	[KEXET-0101]: Error, undefined function `inspected` for `String?`
 error_trait_default_this_param	output differs
 error_trait_member_unimplemented	output differs
 error_try_block_needs_holder	[KEXET-0127]: Error, `lengths` declared to return [Integer] but body returns [Result<Integer, NumberParseError<Integer>>]
@@ -119,7 +108,6 @@ error_type_variable_rigid	[KEXET-0462]: Error, `showValue` is not defined for ev
 error_unit_dimensions	[KEXET-0491]: Error, `*` expects argument 2 to be Unit<Current>, but got Unit<Time>
 error_unknown_label_dotted_call	output differs
 errorable_stdlib_errors	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got TimeError
-evaluator_both_backends	[KEXET-0101]: Error, undefined function `inspected` for `Result<Unknown, String>`
 file_feed_ends	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 file_open_block.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
 filehandle_seek_reset_beam.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
@@ -129,34 +117,18 @@ foul_capture_into_handler	[KEXEF-0003]: Error, cannot capture foul function 'hom
 fs_error_reasons	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 fs_permission_qualified	[KEXET-0491]: Error, `permissionMode` expects argument 1 to be [FS.Permission], but got [FS.Permission.Permission]
 function_followed_by	[KEXET-0472]: Error, `followedBy` expects 3 argument(s), got 2
-generic_calls_generic	[KEXET-0101]: Error, undefined function `inspected` for `Integer?`
 indexed_iteration	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be (A, B) -> (Integer -> Void), but got (Atom, Integer) -> C -> D -> Void
-inspect_literals	[KEXET-0101]: Error, undefined function `inspected` for `String`
-inspect_map_keys_sorted	[KEXET-0101]: Error, undefined function `inspected` for `{Atom: Integer | String}`
-inspect_user_nullary_constructor	[KEXET-0101]: Error, undefined function `inspected` for `Side`
-inspected_without_colour	[KEXET-0101]: Error, undefined function `inspected` for `[Integer | String]`
 io_process_parity.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Append
 json_null_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got JSON.JSONError
-list_indexing	[KEXET-0101]: Error, undefined function `inspected` for `Integer?`
 make_defaults_foreign_receiver_beam	[KEXET-0452]: Error, record `URI.URI` has no field `string`. It has source
-make_labelled_overload	[KEXET-0101]: Error, undefined function `inspected` for `String?`
 make_list_overload_beside_prelude	[KEXET-0127]: Error, `sum` declared to return Integer but body returns Number
-map_atom_key_rendering	[KEXET-0101]: Error, undefined function `inspected` for `{Atom: Integer}`
 map_spread_block_results	[KEXET-0519]: Error, the block given to `filterMap` must return Integer?, but it returns String?
-measure_prints_as_value_and_unit	[KEXET-0452]: Error, record `Measure` has no field `inspected`. It has canonical, unit, value
 method_default_arguments	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 mock_file_handle_identity.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 mock_gate_standin	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It has day, month, year
 module_constructor_spelled_out	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
-module_info_availability_beam	[KEXET-0101]: Error, undefined function `inspected` for `String?`
-module_info_availability_walker	[KEXET-0101]: Error, undefined function `inspected` for `String?`
-module_info	[KEXET-0101]: Error, undefined function `inspected` for `String?`
 module_member_over_program_binding	[KEXET-0101]: Error, undefined function `min` for `Integer`
-module_same_name	[KEXET-0101]: Error, undefined function `inspected` for `Result<Float, NumberParseError<Float>>`
-module_shadows_stdlib_module	[KEXET-0101]: Error, undefined function `inspected` for `String | Integer | Float | Bool | JSON.Null | [JSON.Value] | {String: JSON.Value}`
-monad_into	[KEXET-0101]: Error, undefined function `inspected` for `[(Integer, String)]`
-monad_letter_typing	[KEXET-0101]: Error, undefined function `inspected` for `[Integer]`
-monad_trait	[KEXET-0101]: Error, undefined function `inspected` for `[Integer]`
+module_shadows_stdlib_module	[KEXET-0560]: Error, undefined function `enqueue` for `Data.Queue.Queue<A>`. `Data.Queue.Queue` adds it: add `using Data.Queue.Queue` to call it
 nested_stdlib_modules	[KEXET-0491]: Error, `count` expects argument 1 to be [A], but got String
 net_http_limits_beam	[KEXET-0491]: Error, `Net.HTTP.request` expects argument 1 to be Server<Client>, but got String
 net_socket_bounds_beam	[KEXET-0491]: Error, `kind` expects argument 1 to be Measure<A>, but got NetError
@@ -178,9 +150,6 @@ prelude_adt_overload_dispatch	[KEXET-0491]: Error, `message` expects argument 1 
 prelude_type_shadowing	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got PatternError
 qualified_tag_module	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 qualified_type_make_function	[KEXET-0472]: Error, `Complex.Complex.fromNumber` expects 2 argument(s), got 1
-range_key_functions	[KEXET-0101]: Error, undefined function `inspected` for `{Bool: [Integer]}`
-range_list_operations	[KEXET-0101]: Error, undefined function `inspected` for `Integer?`
-rational_prelude_inspect	[KEXET-0452]: Error, record `Rational.Rational` has no field `inspected`. It has denominator, numerator
 readable_read_char	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 readable_read_errors	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
 readable_writable_traits.spec	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
@@ -192,8 +161,7 @@ retry_constructor_scope	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects a
 retry_import_defaults	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Integer
 serving_message_error_constructors	[KEXET-0001]: Error, type mismatch: expected MessageError, got MessageError.MessageError.NoProcess
 serving_timers.spec	[KEXET-0560]: Error, undefined function `fireAll` for `Mock.Timers`. `Mock.Timers` adds it: add `using Mock.Timers` to call it
-shared_constructor_name_display	[KEXET-0101]: Error, undefined function `inspected` for `Result<String | Integer | Float | Bool | JSON.Null | [JSON.Value] | {String: JSON.Value}, JSON.JSONError>`
-short_name_after_using	[KEXET-0452]: Error, record `Net.HTTP.Headers` has no field `inspected`. It has entries
+short_name_after_using	[KEXET-0560]: Error, undefined function `enqueue` for `Data.Queue.Queue<A>`. `Data.Queue.Queue` adds it: add `using Data.Queue.Queue` to call it
 string_split_plain	[KEXET-0472]: Error, `split` expects 1 argument(s), got 3
 string_split	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 time_edge_cases	[KEXET-0452]: Error, record `DateTime.DateTime` has no field `year`. It has date, offset, time
@@ -201,12 +169,9 @@ time_zone_named	[KEXET-0491]: Error, `at` expects argument 2 to be Duration, but
 timeout_duration_or_integer	[KEXET-0447]: Error, `after timeout:` takes a Duration or Integer milliseconds, but got Measure<Time> | Integer
 to_value_after_type	[KEXET-0491]: Error, `to` expects argument 3 to be Integer, but got Problem
 trait_dispatch_generic_receiver	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Read
-trait_parameter_claim	[KEXET-0101]: Error, undefined function `inspected` for `String?`
 trait_requires	[KEXET-0127]: Error, `totalSize` declared to return Integer but body returns Number
-traverse_sequence	[KEXET-0101]: Error, undefined function `inspected` for `A<[B]>`
-try_returns	[KEXET-0101]: Error, undefined function `inspected` for `Result<Integer, String>`
+traverse_sequence	[KEXET-0491]: Error, `inspected` expects argument 1 to be Inspectable, but got F<[A]>
 tuple_block_spread	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got (String, Integer, Bool) -> C -> D -> E -> Void
-tuple_literal_as_list	[KEXET-0101]: Error, undefined function `inspected` for `[Integer]`
 type_construct_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 type_construct	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 type_declarations	[KEXET-0570]: Error, `Date.parse` takes 1 parameter, and a bare name is a call: write `~Date.parse` for the function itself, or `Date.parse(...)` to call it
@@ -218,5 +183,4 @@ typestate_survives_standin	[KEXET-0491]: Error, `FS.File.open` expects argument 
 unary_operator	[KEXET-0420]: Error, unary '-' requires a number, got Complex.Complex
 uri_normalize_resolve_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
 uri_rejected_input_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
-validation_signup	[KEXET-0101]: Error, undefined function `inspected` for `Validation.Validation<Signup, String>`
 writable_sockets_beam	[KEXET-0491]: Error, `FS.File.open` expects argument 2 to be Append, but got FS.FileMode.Write
