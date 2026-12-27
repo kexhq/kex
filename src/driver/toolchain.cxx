@@ -315,8 +315,12 @@ auto runCacheKeyFor(
     std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) {
         return *a->path < *b->path;
     });
-    std::string material = "kex-run-cache-v2\n" + kex::cache::toolchainFingerprint() + "\n" +
-                           filepath + "\n" + (skipCheck ? "nocheck\n" : "check\n");
+    // The Erlang compiler that made the kept modules too: a program first run
+    // under an Erlang too old for this kex was served that build again after
+    // the upgrade kex asked for, and died as an anonymous `undef`.
+    std::string material = "kex-run-cache-v3\n" + kex::cache::toolchainFingerprint() + "\n" +
+                           erlcIdentity() + "\n" + filepath + "\n" +
+                           (skipCheck ? "nocheck\n" : "check\n");
     material += "entry:" + kex::sha256Hex(entryRawSource) + "\n";
     if (!specBaseFile.empty()) {
         material += "specbase:" + specBaseFile + ":" + kex::sha256Hex(specBaseRawSource) + "\n";
