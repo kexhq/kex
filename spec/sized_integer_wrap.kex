@@ -1,0 +1,27 @@
+# Each sized integer type wraps an Integer into its range by keeping the low
+# bits (kexhq/kex#1610).
+
+let add(a: UInt16, b: UInt16) -> UInt16 = UInt16.wrap(a + b)
+
+let rotateLeft(a: UInt8) -> UInt8 = UInt8.wrap(Bits.or(Bits.shiftLeft(a, 1), Bits.shiftRight(a, 7)))
+
+let merged(a: UInt32, b: UInt32, mask: Integer) -> UInt32
+  = UInt32.wrap(Bits.or(Bits.and(a, mask), Bits.xor(b, Bits.shiftRight(b, 4))))
+
+let checksum(bytes: [Byte]) -> Byte = bytes.reduce(Byte.MIN) { |sum, byte| Byte.wrap(sum + byte) }
+
+main do
+  IO.printLine((add(0xFFFF, 2), add(1, 2)))
+  IO.printLine([-1, 0, 255, 256, 300].map { |n| UInt8.wrap(n) })
+  IO.printLine([-1, 65536 + 7].map(~UInt16.wrap))
+  IO.printLine([-1, 4294967296 + 7].map(~UInt32.wrap))
+  IO.printLine([-1, 18446744073709551616 + 7].map(~UInt64.wrap))
+  IO.printLine([127, 128, 255, 256, -128, -129].map { |n| Int8.wrap(n) })
+  IO.printLine([32767, 32768, -32769].map { |n| Int16.wrap(n) })
+  IO.printLine([2147483647, 2147483648, -2147483649].map { |n| Int32.wrap(n) })
+  IO.printLine([9223372036854775807, 9223372036854775808, -9223372036854775809].map { |n| Int64.wrap(n) })
+  IO.printLine((rotateLeft(0x81), merged(0x1234, 0xF0, -1), checksum([200, 100])))
+
+  # Bits works on Integers, and answers one.
+  IO.printLine((Bits.and(-1, 0xFF), Bits.or(1, -8), [1, 2, 4].reduce(0, ~Bits.or)))
+end
