@@ -1,0 +1,8 @@
+# A module's short name works where a `using` of the same scope reaches it: at
+# the top of the file or in a body.
+using Reach.Named
+
+main do
+  IO.printLine(limit)
+  IO.printLine(inBody)
+end

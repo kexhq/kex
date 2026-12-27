@@ -5990,8 +5990,9 @@ auto TypeChecker::typeNamed(const std::string& name, SourceLocation location) ->
     // Not resolveTypeExpr: that records the annotation BY ADDRESS for
     // lowering and tooling, and this one is a temporary. Its key outlived
     // it, and the name index read a freed location (a language-server
-    // crash on examples/json_parser.kex).
-    return resolveTypeExprNode(asType, generics);
+    // crash on examples/json_parser.kex, and the browser REPL's
+    // `/type List.first`, `List` being an alias).
+    return resolveTemporaryType(asType, generics);
 }
 
 // A parameter written as a bare type name selects that type: the conversion
@@ -6084,13 +6085,19 @@ auto TypeChecker::namespaceCallProblem(
             });
     };
     const auto moduleKnown = [&](const std::string& path) {
+        // Relative to an enclosing module (`Limits` in `P.User` as `P.Limits`)
+        // one of another file is known only if its name reaches here: seen just
+        // because some other module uses it, BEAM would not find it.
+        const auto inReach = [&](const std::string& module) {
+            return minimumModule == 0 || moduleNameReaches(module);
+        };
         for (const auto& module : m_localModules) {
-            if (relatedTo(path, module)) {
+            if (relatedTo(path, module) && inReach(module)) {
                 return true;
             }
         }
         for (const auto& module : m_importedModulePaths) {
-            if (relatedTo(path, module)) {
+            if (relatedTo(path, module) && inReach(module)) {
                 return true;
             }
         }
@@ -6099,8 +6106,9 @@ auto TypeChecker::namespaceCallProblem(
         }
         if (m_importedInterfaces) {
             for (const auto& [module, _] : m_importedInterfaces->modules) {
-                if (relatedTo(path, module) ||
-                    (module.rfind("Kex.", 0) == 0 && relatedTo(path, module.substr(4)))) {
+                if ((relatedTo(path, module) ||
+                     (module.rfind("Kex.", 0) == 0 && relatedTo(path, module.substr(4)))) &&
+                    inReach(module)) {
                     return true;
                 }
             }
@@ -6193,7 +6201,7 @@ auto TypeChecker::namespaceCallProblem(
         if (rootEnd == std::string::npos && m_importedInterfaces && !localNamed) {
             std::vector<std::string> unreached;
             for (const auto& [module, _] : m_importedInterfaces->modules) {
-                if (module.ends_with(suffix) && !shortNameReaches(module)) {
+                if (module.ends_with(suffix) && !moduleNameReaches(module)) {
                     unreached.push_back(module);
                 }
             }

@@ -36,6 +36,10 @@ struct DotReceiver {
     // outermost expression, found by its name (MethodCall::methodLocation).
     // Zero otherwise.
     size_t member = 0;
+    // Just past the `]` when the receiver ends in an index (`xs[0]`): the one
+    // place the AST tells it from the expression it indexes, which starts
+    // where it does. Zero otherwise.
+    size_t bracketEnd = 0;
     bool valid = false;
 };
 

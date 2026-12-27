@@ -1,0 +1,5 @@
+module Reach.Guess
+
+using Reach.Middle
+
+let limit -> Integer = half + Limits.TOP

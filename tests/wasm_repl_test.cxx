@@ -182,6 +182,20 @@ int main() {
             kex_repl_destroy(session);
         });
 
+        // An opt-in module is checked from its source, as when a line runs.
+        it("completes and types a value from an imported module", []() {
+            kex::color::enabled = false;
+            auto* session = kex_repl_create();
+            eval(session, "using Complex");
+            eval(session, "let z = Complex.I");
+            const std::string completed = kex_repl_complete(session, "z.", 0, "z.");
+            const auto type = eval(session, "/type z");
+            kex_repl_destroy(session);
+            kex::color::enabled = true;
+            assertTrue(completed.find("z.conjugate\n") != std::string::npos, completed);
+            assertTrue(type.find("z : Complex.Complex") != std::string::npos, type);
+        });
+
         // kexhq/kex#728, #729: the browser answers as the native REPLs do.
         it("answers /type and /help from the checker", []() {
             kex::color::enabled = false;

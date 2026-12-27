@@ -2469,6 +2469,46 @@ auto TypeChecker::shortNameReaches(const std::string& module) const -> bool {
         });
 }
 
+auto TypeChecker::moduleNameReaches(const std::string& module) const -> bool {
+    if (withinModule(module)) {
+        return true;
+    }
+    const auto fileOf = [&](const std::string& path) -> std::string {
+        const auto found = m_moduleFiles.find(path);
+        return found == m_moduleFiles.end() ? std::string{} : found->second;
+    };
+    const auto unitOf = [&](const std::string& path) -> std::string {
+        if (!m_importedInterfaces) {
+            return {};
+        }
+        const auto found = m_importedInterfaces->modules.find(path);
+        return found == m_importedInterfaces->modules.end() ? std::string{} : found->second.unit;
+    };
+    const bool local = m_localModules.contains(module);
+    const auto file = local ? fileOf(module) : std::string{};
+    const auto unit = local ? std::string{} : unitOf(module);
+    if (local) {
+        const auto here = fileOf(m_currentModulePath);
+        if (file.empty() || here.empty() || file == here) {
+            return true;
+        }
+    } else if (!m_importedInterfaces) {
+        return true;
+    } else if (const auto found = m_importedInterfaces->modules.find(module);
+               found == m_importedInterfaces->modules.end() || found->second.automaticImport) {
+        return true;
+    }
+    const auto reaches = [&](const ImportSelection& import) {
+        return module == import.module || module.starts_with(import.module + ".") ||
+               (!file.empty() && fileOf(import.module) == file) ||
+               (!unit.empty() && unitOf(import.module) == unit);
+    };
+    return std::ranges::any_of(m_declarationImports, reaches) ||
+           std::ranges::any_of(m_importScopeStack, [&](const auto& scope) {
+               return std::ranges::any_of(scope, reaches);
+           });
+}
+
 auto TypeChecker::shortTypeNameReaches(const std::string& type) const -> bool {
     if (m_programRecords.contains(type) || !m_importedInterfaces) {
         return true;
@@ -2526,7 +2566,8 @@ auto TypeChecker::unreachedImportedTypes(const std::string& name) const
 //      Two imports aliasing the same bare segment is an ambiguity — leave
 //      `name` unresolved rather than guessing.
 //   3. A unique module whose last segment is `name`, among those a short name
-//      reaches (shortNameReaches: the prelude's, and those a `using` loaded),
+//      reaches (moduleNameReaches: the prelude's, and those a `using` in force
+//      here loaded),
 //      the same last resort `resolveRecordName` takes for record names. This
 //      is what lets `UnorderedSet.from(…)` work from the same `using
 //      Data.Set` that only aliases `Set` under rule 2, since `Data.Set` and
@@ -2568,7 +2609,7 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
     if (auto nested = resolve_core::resolveInScopes(
             m_currentModulePath, name, [&](const std::string& candidate) {
                 return candidate != resolved && m_localModules.contains(candidate) &&
-                       exportsMember(candidate);
+                       moduleNameReaches(candidate) && exportsMember(candidate);
             })) {
         return *nested;
     }
@@ -2789,7 +2830,7 @@ auto TypeChecker::resolveImportedModulePath(
     for (const auto& [candidate, _] : m_importedInterfaces->modules) {
         if (candidate.size() <= suffix.size() ||
             candidate.compare(candidate.size() - suffix.size(), suffix.size(), suffix) != 0 ||
-            !exportsMember(candidate) || !shortNameReaches(candidate)) {
+            !exportsMember(candidate) || !moduleNameReaches(candidate)) {
             continue;
         }
         if (unique && *unique != candidate) {
@@ -6786,6 +6827,15 @@ auto TypeChecker::normalizeIntersection(TypePtr type) const -> TypePtr {
     return concreteRecord;
 }
 
+auto TypeChecker::resolveTemporaryType(
+    const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
+    -> TypePtr {
+    auto resolved = resolveTypeExprNode(typeExpr, genericVars);
+    m_annotatedAliases.erase(&typeExpr);
+
+    return resolved;
+}
+
 auto TypeChecker::resolveTypeExpr(
     const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
     -> TypePtr {
@@ -7115,7 +7165,7 @@ auto TypeChecker::resolveTypeExprNode(
                     const auto ownerType = [&] {
                         const bool reporting = m_reportUnknownTypes;
                         m_reportUnknownTypes = false;
-                        auto resolved = resolveTypeExprNode(owner, genericVars);
+                        auto resolved = resolveTemporaryType(owner, genericVars);
                         m_reportUnknownTypes = reporting;
                         return resolved;
                     }();

@@ -1,0 +1,9 @@
+# kex: check-only
+# A `using` brings a module's short name into its own scope only. `Reach.Guess`
+# writes `Limits.TOP`, and only `Reach.Middle` has a `using` for it: that checked
+# clean, and was undefined on BEAM (kexhq/kex#1633).
+using Reach.Guess
+
+main do
+  IO.printLine(Reach.Guess.limit)
+end
