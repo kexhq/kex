@@ -90,6 +90,19 @@ auto replInterfaces() -> const kex::semantic::ImportedInterfaces& {
     return shipped ? *shipped : kex::preludeSemanticInterfaces("");
 }
 
+// Adds the source of every module `program` names (`using Complex`,
+// `Complex.I`), as the native REPL's prepareSession does. Without it the
+// checker knew no `Complex.I`: a line using one ran without the checker's
+// decisions ("cannot multiply Integer and Complex.Complex"), and `z.` had no
+// type to complete.
+auto mergeNamedModules(kex::ast::Program& program) -> void {
+    const auto roots = kex::standardLibraryModuleRoots();
+    const auto* interfaces = &replInterfaces();
+    auto dependencies = kex::driver::loadDependencies(
+        program, roots, interfaces, kex::driver::sourceModulesNamedBy(program));
+    kex::driver::mergeDependencies(program, dependencies, roots, interfaces);
+}
+
 template <typename T>
 auto settled(T value) -> T {
 #ifdef __EMSCRIPTEN__
@@ -301,6 +314,7 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
             if (!parser.diagnostics().empty()) {
                 throw std::runtime_error(parser.diagnostics().front().message);
             }
+            mergeNamedModules(*program);
             semantic::Analyzer analyzer(&replInterfaces());
             analyzer.setIndexesNames(true);
             analyzer.analyze(*program);
@@ -391,19 +405,6 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
                     session->replAccumSource + "main do\n" + session->replBindings + "end\n",
                     "<repl>");
                 Parser sessionParser(sessionLexer.tokenizeAll(), "<repl>");
-                // A module the session names (`using Complex`, `Complex.I`)
-                // is checked from its source, as the native REPL's
-                // prepareSession does. Without it the checker knew no
-                // `Complex.I`, gave up on the input, and the walker ran
-                // `3 * Complex.I` as the built-in `*`: "cannot multiply
-                // Integer and Complex.Complex".
-                const auto mergeNamedModules = [](ast::Program& semantic) {
-                    const auto roots = standardLibraryModuleRoots();
-                    const auto* interfaces = &replInterfaces();
-                    auto dependencies = driver::loadDependencies(
-                        semantic, roots, interfaces, driver::sourceModulesNamedBy(semantic));
-                    driver::mergeDependencies(semantic, dependencies, roots, interfaces);
-                };
                 checked = hir::checkReplInput(
                     std::make_unique<ast::Program>(sessionParser.parseProgram()), *program, {},
                     mergeNamedModules, &replInterfaces());
@@ -484,7 +485,7 @@ kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const 
     std::string text(textIn ? textIn : "");
     const auto wordStart = std::min(static_cast<size_t>(std::max(start, 0)), line.size());
     // Checked as the wasm REPL runs an input: parsed, expanded and analyzed,
-    // against no prebuilt interfaces.
+    // with the modules it names.
     const semantic::CompletionChecker check =
         [](const std::string& path,
            const std::string& source) -> std::optional<semantic::CheckedSource> {
@@ -498,7 +499,8 @@ kex_repl_complete(KexReplSession* session, const char* lineIn, int start, const 
         options.moduleRoots = standardLibraryModuleRoots();
         options.interfaces = &replInterfaces();
         compiled::expand(*program, diagnostics, options);
-        auto analyzer = std::make_shared<semantic::Analyzer>();
+        mergeNamedModules(*program);
+        auto analyzer = std::make_shared<semantic::Analyzer>(&replInterfaces());
         analyzer->setEntryFiles({path});
         analyzer->setIndexesNames(true);
         analyzer->analyze(*program);
