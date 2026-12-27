@@ -1,0 +1,10 @@
+Ok([1, 2])
+Error("9 is big")
+Ok([1, 2])
+Ok([1, 2])
+Ok([1, 2])
+None
+Just([1, 2])
+Ok([1, 2])
+Error("9 is big")
+Just([1, 2])

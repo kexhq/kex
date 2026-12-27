@@ -1247,6 +1247,11 @@ private:
     // itself is matched against them.
     auto importedHintSignatures(const std::string& name, const TypePtr& receiver) const
         -> std::vector<Signature>;
+    // Those, and the functions a `using` brings in from units compiled apart:
+    // every imported form a block or a function passed to `name` may go to.
+    auto importedCallHints(
+        const std::string& name, const std::vector<TypePtr>& argTypes, bool isMethodCall) const
+        -> std::vector<Signature>;
     // The same, as the imported functions that carry them; `receiver`, the
     // checked type of the value a dot call or an operator goes through.
     auto importedCandidates(const std::string& name, const TypePtr& receiver = nullptr) const

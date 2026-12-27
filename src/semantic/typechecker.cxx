@@ -11242,9 +11242,14 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
         return result;
     }
     for (const auto& [moduleName, module] : m_importedInterfaces->modules) {
-        // A module of this program keeps its own signatures, and the
-        // prelude's are reached through its receiver functions already.
-        if (!module.compiledApart || m_localModules.contains(moduleName) ||
+        // A module of this program keeps its own signatures. The prelude's own
+        // modules are offered for a bare call elsewhere (checkCallCore); on a
+        // receiver a `using` brings their functions in here, as it does any
+        // module's: `xs.traverse { … }` under `using Algebra` was left untyped
+        // where the module was not compiled for the program, and the walker,
+        // told no type for its `F`, found no `F.wrap` (kexhq/kex#1618).
+        const bool offered = module.compiledApart || (asMethod && module.automaticImport);
+        if (!offered || m_localModules.contains(moduleName) ||
             !moduleMemberImported(moduleName, name, /*bare=*/!asMethod)) {
             continue;
         }
@@ -14839,32 +14844,9 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
         }
         return result;
     };
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (const auto& call : calls) {
-            if (!needs.contains(call.callee) || needs.contains(call.caller)) {
-                continue;
-            }
-            for (const auto& argument : argumentsAt(call)) {
-                if (!argument.via.empty()) {
-                    needs.insert(call.caller);
-                    changed = true;
-                    break;
-                }
-            }
-        }
-    }
-    for (const auto* def : needs) {
-        m_typeParameters[def] = letters[def];
-    }
-    for (const auto& call : calls) {
-        if (needs.contains(call.callee)) {
-            m_typeArguments[call.expr] = argumentsAt(call);
-        }
-    }
     // A call of another unit's function: its interface's parameter types,
     // where a bounded letter reads back as a bound named by it.
-    for (const auto& call : importedCalls) {
+    const auto importedArgumentsAt = [&](const ImportedCall& call) {
         // What the call bound each letter to, as its selection recorded.
         std::unordered_map<std::string, TypePtr> found;
         if (const auto bindings = m_importedTypeBindings.find(call.expr);
@@ -14891,7 +14873,41 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
             }
             passed.push_back(std::move(argument));
         }
-        m_typeArguments[call.expr] = std::move(passed);
+        return passed;
+    };
+    const auto handsOnLetter = [](const std::vector<TypeArgument>& arguments) {
+        return std::ranges::any_of(
+            arguments, [](const TypeArgument& argument) { return !argument.via.empty(); });
+    };
+    // A letter handed on to another unit's function that needs it: that unit
+    // was decided when it was compiled, so once says it.
+    for (const auto& call : importedCalls) {
+        if (call.caller && handsOnLetter(importedArgumentsAt(call))) {
+            needs.insert(call.caller);
+        }
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const auto& call : calls) {
+            if (!needs.contains(call.callee) || needs.contains(call.caller)) {
+                continue;
+            }
+            if (handsOnLetter(argumentsAt(call))) {
+                needs.insert(call.caller);
+                changed = true;
+            }
+        }
+    }
+    for (const auto* def : needs) {
+        m_typeParameters[def] = letters[def];
+    }
+    for (const auto& call : calls) {
+        if (needs.contains(call.callee)) {
+            m_typeArguments[call.expr] = argumentsAt(call);
+        }
+    }
+    for (const auto& call : importedCalls) {
+        m_typeArguments[call.expr] = importedArgumentsAt(call);
     }
     for (const auto& [expr, passed] : m_typeArguments) {
         if (const auto* method = std::get_if<ast::MethodCall>(&expr->kind)) {
