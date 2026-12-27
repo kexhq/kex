@@ -1,0 +1,52 @@
+spec/error_foul_process_calls.kex:14:58: [KEXEF-0001]: Error, cannot call foul function 'send' from pure context
+   |
+14 | let sends(worker: Process<Integer>) -> Void = worker.send(1)
+   |                                               ^^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:15:62: [KEXEF-0001]: Error, cannot call foul function 'sendFrom' from pure context
+   |
+15 | let sendsFrom(worker: Process<Any>) -> Void = worker.sendFrom(1)
+   |                                               ^^^^^^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:16:58: [KEXEF-0001]: Error, cannot call foul function 'link' from pure context
+   |
+16 | let links(worker: Process<Integer>) -> Void = worker.link
+   |                                               ^^^^^^^^^^^
+spec/error_foul_process_calls.kex:17:62: [KEXEF-0001]: Error, cannot call foul function 'unlink' from pure context
+   |
+17 | let unlinks(worker: Process<Integer>) -> Void = worker.unlink
+   |                                                 ^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:18:69: [KEXEF-0001]: Error, cannot call foul function 'monitor' from pure context
+   |
+18 | let monitors(worker: Process<Integer>) -> Reference = worker.monitor
+   |                                                       ^^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:19:67: [KEXEF-0001]: Error, cannot call foul function 'demonitor' from pure context
+   |
+19 | let demonitors(reference: Reference) -> Void = reference.demonitor
+   |                                                ^^^^^^^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:20:60: [KEXEF-0001]: Error, cannot call foul function 'alive?' from pure context
+   |
+20 | let looks(worker: Process<Integer>) -> Bool = worker.alive?
+   |                                               ^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:22:63: [KEXEF-0001]: Error, cannot call foul function 'link' from pure context
+   |
+22 | let linksServer(server: Server<Counter>) -> Void = server.link
+   |                                                    ^^^^^^^^^^^
+spec/error_foul_process_calls.kex:23:67: [KEXEF-0001]: Error, cannot call foul function 'unlink' from pure context
+   |
+23 | let unlinksServer(server: Server<Counter>) -> Void = server.unlink
+   |                                                      ^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:24:74: [KEXEF-0001]: Error, cannot call foul function 'monitor' from pure context
+   |
+24 | let monitorsServer(server: Server<Counter>) -> Reference = server.monitor
+   |                                                            ^^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:25:67: [KEXEF-0001]: Error, cannot call foul function 'alive?' from pure context
+   |
+25 | let looksAtServer(server: Server<Counter>) -> Bool = server.alive?
+   |                                                      ^^^^^^^^^^^^^
+spec/error_foul_process_calls.kex:27:56: [KEXEF-0001]: Error, cannot call foul function 'await' from pure context
+   |
+27 | let awaits(task: Task<Integer>) -> Integer = task.await.or(0)
+   |                                              ^^^^^^^^^^
+spec/error_foul_process_calls.kex:28:63: [KEXEF-0001]: Error, cannot call foul function 'await' from pure context
+   |
+28 | let awaitsBriefly(task: Task<Integer>) -> Integer = task.await(10).or(0)
+   |                                                     ^^^^^^^^^^^^^^

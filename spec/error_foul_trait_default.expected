@@ -1,0 +1,20 @@
+spec/error_foul_trait_default.kex:25:49: [KEXEF-0001]: Error, cannot call foul function 'shout' from pure context
+   |
+25 | let viaTrait(value: Noisy) -> Void = value.shout
+   |                                      ^^^^^^^^^^^
+spec/error_foul_trait_default.kex:26:54: [KEXEF-0001]: Error, cannot call foul function 'shout' from pure context
+   |
+26 | let viaRequiring(value: Louder) -> Void = value.shout
+   |                                           ^^^^^^^^^^^
+spec/error_foul_trait_default.kex:27:46: [KEXEF-0001]: Error, cannot call foul function 'shout' from pure context
+   |
+27 | let viaType(value: Box) -> Void = value.shout
+   |                                   ^^^^^^^^^^^
+spec/error_foul_trait_default.kex:28:51: [KEXEF-0001]: Error, cannot call foul function 'link' from pure context
+   |
+28 | let linksAny(value: Linkable) -> Void = value.link
+   |                                         ^^^^^^^^^^
+spec/error_foul_trait_default.kex:29:55: [KEXEF-0001]: Error, cannot call foul function 'alive?' from pure context
+   |
+29 | let looksAtAny(value: Linkable) -> Bool = value.alive?
+   |                                           ^^^^^^^^^^^^

@@ -4,7 +4,10 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
+#include <unordered_set>
+#include <variant>
 #include <vector>
 
 // The one rule for which same-name declarations are a single function
@@ -61,6 +64,32 @@ auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 // implicitly as `this` or explicitly as a receiver pattern.
 auto methodArity(const FunctionClause& clause) -> size_t;
 auto methodArity(const FunctionDef& function) -> size_t;
+
+// The names a body (`make`, `module`) defines `foul`, its visibility blocks'
+// included. `foul` is written on the definition, never on the type declared
+// above it (`poke :> Void`), so whoever reads that declaration asks here:
+// without it a pure function could call `poke` (kexhq/kex#1645). By name alone,
+// as overloads all have the same purity.
+template <typename Items>
+auto foulDefinitions(const Items& items) -> std::unordered_set<std::string> {
+    std::unordered_set<std::string> names;
+    const auto note = [&](const auto& item) {
+        if (const auto* fn = std::get_if<std::unique_ptr<FunctionDef>>(&item);
+            fn && *fn && (*fn)->isFoul) {
+            names.insert((*fn)->name);
+        }
+    };
+    for (const auto& item : items) {
+        note(item);
+        if (const auto* block = std::get_if<std::unique_ptr<VisibilityBlock>>(&item);
+            block && *block) {
+            for (const auto& inner : (*block)->items) {
+                note(inner);
+            }
+        }
+    }
+    return names;
+}
 
 // A free function's arity: its parameters, with no receiver slot.
 auto freeFunctionArity(const FunctionDef& function) -> size_t;

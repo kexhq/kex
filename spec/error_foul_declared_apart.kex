@@ -1,0 +1,33 @@
+# kex: check-only
+# A `make` function typed by a declaration of its own is `foul` when its
+# definition is. The declaration hid that, and a pure function could call it:
+# `apart` and `hidden` were accepted, `inline` was not (kexhq/kex#1645).
+record Box do
+  name : String
+end
+
+make Box do
+  apart :> Void
+  foul apart = IO.printLine("apart ${@name}")
+
+  # Pure, and still callable from anywhere.
+  label :> String
+  let label = @name
+
+  foul inline -> Void = IO.printLine("inline ${@name}")
+
+  private do
+    hidden :> Void
+    foul hidden = IO.printLine("hidden ${@name}")
+  end
+
+  let sneaky -> Void = this.hidden
+end
+
+let quietApart(box: Box) -> Void = box.apart
+let quietInline(box: Box) -> Void = box.inline
+let fine(box: Box) -> String = box.label
+
+main do
+  IO.printLine(fine(Box { name: "b" }))
+end

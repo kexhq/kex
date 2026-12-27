@@ -1,0 +1,12 @@
+spec/error_foul_declared_apart.kex:24:35: [KEXEF-0001]: Error, cannot call foul function 'hidden' from pure context
+   |
+24 |   let sneaky -> Void = this.hidden
+   |                        ^^^^^^^^^^^
+spec/error_foul_declared_apart.kex:27:45: [KEXEF-0001]: Error, cannot call foul function 'apart' from pure context
+   |
+27 | let quietApart(box: Box) -> Void = box.apart
+   |                                    ^^^^^^^^^
+spec/error_foul_declared_apart.kex:28:47: [KEXEF-0001]: Error, cannot call foul function 'inline' from pure context
+   |
+28 | let quietInline(box: Box) -> Void = box.inline
+   |                                     ^^^^^^^^^^

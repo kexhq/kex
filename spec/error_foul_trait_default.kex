@@ -1,0 +1,37 @@
+# kex: check-only
+# A trait's `foul` default is an effect on a value typed by the trait too, where
+# only the trait can say so. A pure function could call one there
+# (kexhq/kex#1646): on `Noisy`, on a trait that builds on it, and on the
+# standard library's `Linkable`.
+trait Noisy do
+  title :> String
+
+  foul shout -> Void = IO.printLine(this.title)
+  let quiet -> String = this.title
+end
+
+trait Louder, require: Noisy do
+  let twice -> String = this.title + this.title
+end
+
+record Box do
+  name : String
+end
+
+make Box, implement: Louder do
+  let title = @name
+end
+
+let viaTrait(value: Noisy) -> Void = value.shout
+let viaRequiring(value: Louder) -> Void = value.shout
+let viaType(value: Box) -> Void = value.shout
+let linksAny(value: Linkable) -> Void = value.link
+let looksAtAny(value: Linkable) -> Bool = value.alive?
+
+# A pure default stays callable, and a `foul` function may call either.
+let fine(value: Noisy) -> String = value.quiet
+foul allowed(value: Louder) -> Void = value.shout
+
+main do
+  allowed(Box { name: fine(Box { name: "b" }) })
+end

@@ -11,8 +11,8 @@ spec/error_argument_fixes_unknown.kex:25:9: [KEXET-0491]: Error, `count` expects
 
 count : Process<Integer> -> Void
    |
-13 | let count(to: Process<Integer>) -> Void = to.send(1)
-   |               ---------------- expected because of this parameter
+13 | foul count(to: Process<Integer>) -> Void = to.send(1)
+   |                ---------------- expected because of this parameter
   ...
 25 |   count(me)
    |         ^^ this has type Process<String>

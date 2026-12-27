@@ -366,22 +366,22 @@ trait Linkable do
   # abnormally, the other exits too.
   #
   # @return [Void]
-  let link -> Void = Kex.Intrinsic.Process.link(this.process)
+  foul link -> Void = Kex.Intrinsic.Process.link(this.process)
 
   # Removes the link between the calling process and this value's process.
   #
   # @return [Void]
-  let unlink -> Void = Kex.Intrinsic.Process.unlink(this.process)
+  foul unlink -> Void = Kex.Intrinsic.Process.unlink(this.process)
 
   # Starts monitoring this value's process; the caller is told when it exits.
   #
   # @return [Reference] the monitor reference
-  let monitor -> Reference = Kex.Intrinsic.Process.monitor(this.process)
+  foul monitor -> Reference = Kex.Intrinsic.Process.monitor(this.process)
 
   # Returns +true+ while this value's process is running.
   #
   # @return [Bool] whether the process is alive
-  let alive? -> Bool = Kex.Intrinsic.Process.alive?(this.process)
+  foul alive? -> Bool = Kex.Intrinsic.Process.alive?(this.process)
 end
 
 # A process is +Linkable+: it is its own +process+.
@@ -409,7 +409,7 @@ make Process<X> do
   #   worker.send(:stop)
   #   worker.send(("job", 42))
   send :> X -> Void
-  let send(msg) = Kex.Intrinsic.Process.send(this, msg)
+  foul send(msg) = Kex.Intrinsic.Process.send(this, msg)
 
   # Sends the pair +(Process.self, msg)+, so the receiver knows where to
   # reply.
@@ -420,7 +420,7 @@ make Process<X> do
   # @example
   #   server.sendFrom(:status)   # the server receives (sender, :status)
   sendFrom :> X -> Void
-  let sendFrom(msg) = Kex.Intrinsic.Process.sendFrom(this, msg)
+  foul sendFrom(msg) = Kex.Intrinsic.Process.sendFrom(this, msg)
 
   # Links the calling process to this one, so that if either exits abnormally
   # the other exits too.
@@ -433,7 +433,7 @@ make Process<X> do
   # @example
   #   worker.link
   link :> Void
-  let link = Kex.Intrinsic.Process.link(this)
+  foul link = Kex.Intrinsic.Process.link(this)
 
   # Removes the link between the calling process and this one.
   #
@@ -442,7 +442,7 @@ make Process<X> do
   # @example
   #   worker.unlink
   unlink :> Void
-  let unlink = Kex.Intrinsic.Process.unlink(this)
+  foul unlink = Kex.Intrinsic.Process.unlink(this)
 
   # Starts monitoring this process, and returns the reference that identifies
   # the monitor.
@@ -457,7 +457,7 @@ make Process<X> do
   #   let ref = worker.monitor
   #   ref.demonitor
   monitor :> Reference
-  let monitor = Kex.Intrinsic.Process.monitor(this)
+  foul monitor = Kex.Intrinsic.Process.monitor(this)
 
   # Returns +true+ when the process is still running.
   #
@@ -469,7 +469,7 @@ make Process<X> do
   # @example
   #   Process.self.alive?   # => true
   alive? :> Bool
-  let alive? = Kex.Intrinsic.Process.alive?(this)
+  foul alive? = Kex.Intrinsic.Process.alive?(this)
 
   # Sends the process an exit signal carrying +reason+, as Erlang's +exit/2+
   # does. It ends that process (unless it traps exits), not the program:
@@ -523,19 +523,19 @@ make Server<X> do
   # @example
   #   api.link
   link :> Void
-  let link = Kex.Intrinsic.Process.link(Kex.Intrinsic.Process.serverProcess(this))
+  foul link = Kex.Intrinsic.Process.link(Kex.Intrinsic.Process.serverProcess(this))
 
   # Removes the link between the calling process and the server.
   #
   # @return [Void]
   unlink :> Void
-  let unlink = Kex.Intrinsic.Process.unlink(Kex.Intrinsic.Process.serverProcess(this))
+  foul unlink = Kex.Intrinsic.Process.unlink(Kex.Intrinsic.Process.serverProcess(this))
 
   # Starts monitoring the server. See +Process.monitor+.
   #
   # @return [Reference] the monitor reference
   monitor :> Reference
-  let monitor = Kex.Intrinsic.Process.monitor(Kex.Intrinsic.Process.serverProcess(this))
+  foul monitor = Kex.Intrinsic.Process.monitor(Kex.Intrinsic.Process.serverProcess(this))
 
   # Returns +true+ when the server is still running.
   #
@@ -544,7 +544,7 @@ make Server<X> do
   # @example
   #   api.alive?   # => true
   alive? :> Bool
-  let alive? = Kex.Intrinsic.Process.alive?(Kex.Intrinsic.Process.serverProcess(this))
+  foul alive? = Kex.Intrinsic.Process.alive?(Kex.Intrinsic.Process.serverProcess(this))
 
   # Returns a view of the server that sends its +async slot+ messages after
   # +delay+: +self.after(1.second).refill+ sends +refill+ in a second, and
@@ -717,5 +717,5 @@ make Reference do
   #   let ref = worker.monitor
   #   ref.demonitor
   demonitor :> Void
-  let demonitor = Kex.Intrinsic.Process.demonitor(this)
+  foul demonitor = Kex.Intrinsic.Process.demonitor(this)
 end
