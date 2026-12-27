@@ -3769,5 +3769,21 @@ int main() {
         });
     });
 
+    describe("a type name before a dot", []() {
+        // The checker resolves it through a node of its own. An alias left
+        // that node's address in the table of annotations, which the name
+        // index then read after it was gone.
+        it("is no annotation", []() {
+            kex::Lexer lexer(
+                "type Size = Integer\nmain do\n  IO.printLine(Size.parse(\"1\"))\nend\n",
+                "test.kex");
+            kex::Parser parser(lexer.tokenizeAll(), "test.kex");
+            auto program = parser.parseProgram();
+            semantic::Analyzer analyzer;
+            analyzer.analyze(program);
+            assertTrue(analyzer.checker().annotatedAliases().empty());
+        });
+    });
+
     return runAll();
 }

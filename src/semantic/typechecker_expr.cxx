@@ -5990,8 +5990,9 @@ auto TypeChecker::typeNamed(const std::string& name, SourceLocation location) ->
     // Not resolveTypeExpr: that records the annotation BY ADDRESS for
     // lowering and tooling, and this one is a temporary. Its key outlived
     // it, and the name index read a freed location (a language-server
-    // crash on examples/json_parser.kex).
-    return resolveTypeExprNode(asType, generics);
+    // crash on examples/json_parser.kex, and the browser REPL's
+    // `/type List.first`, `List` being an alias).
+    return resolveTemporaryType(asType, generics);
 }
 
 // A parameter written as a bare type name selects that type: the conversion

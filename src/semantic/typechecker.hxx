@@ -1111,6 +1111,11 @@ private:
     auto resolveTypeExprNode(
         const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
         -> TypePtr;
+    // As resolveTypeExprNode, for a type node made only to ask: nothing keeps
+    // its address, which the tables of annotations would hold after it is gone.
+    auto resolveTemporaryType(
+        const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
+        -> TypePtr;
     auto normalizeIntersection(TypePtr type) const -> TypePtr;
     // Imported record field types arrive from KexI with alias names left as
     // written (`FS.FilePath`); the local path expands them via m_typeAliases.

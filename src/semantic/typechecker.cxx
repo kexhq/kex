@@ -6827,6 +6827,15 @@ auto TypeChecker::normalizeIntersection(TypePtr type) const -> TypePtr {
     return concreteRecord;
 }
 
+auto TypeChecker::resolveTemporaryType(
+    const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
+    -> TypePtr {
+    auto resolved = resolveTypeExprNode(typeExpr, genericVars);
+    m_annotatedAliases.erase(&typeExpr);
+
+    return resolved;
+}
+
 auto TypeChecker::resolveTypeExpr(
     const ast::TypeExpr& typeExpr, std::unordered_map<std::string, TypePtr>& genericVars)
     -> TypePtr {
@@ -7156,7 +7165,7 @@ auto TypeChecker::resolveTypeExprNode(
                     const auto ownerType = [&] {
                         const bool reporting = m_reportUnknownTypes;
                         m_reportUnknownTypes = false;
-                        auto resolved = resolveTypeExprNode(owner, genericVars);
+                        auto resolved = resolveTemporaryType(owner, genericVars);
                         m_reportUnknownTypes = reporting;
                         return resolved;
                     }();
