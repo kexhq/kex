@@ -261,12 +261,14 @@ auto runCompiledBeam(
 //
 // Modules whose Core Erlang an earlier build already compiled with this
 // erlc come straight from the cache (kexhq/kex#323); only the rest go
-// to erlc, and those are stored for next time once it succeeds.
+// to erlc, and those are stored for next time once it succeeds. Without
+// `reportFailure` a failure is only answered: the caller compiles them again.
 auto compileCoreModules(
     const std::vector<kex::ir::EmitResult>& moduleResults,
     const std::vector<std::string>& corePaths,
     const std::string& outputDir,
-    bool quiet) -> bool {
+    bool quiet,
+    bool reportFailure = true) -> bool {
     const auto cacheRoot = beamCacheRoot();
     const std::string erlcFlags = "+from_core -W0";
     const std::string erlc = cacheRoot ? erlcIdentity() : std::string{};
@@ -389,6 +391,9 @@ auto compileCoreModules(
         }
     });
     if (!failed.empty()) {
+        if (!reportFailure) {
+            return false;
+        }
         // The quiet mode above swallows erlc's own diagnostic — which is the
         // only thing that says WHY. Re-run the batches that failed loudly so
         // the message reaches the terminal (and CI) instead of a bare "erlc
@@ -630,7 +635,7 @@ private:
         m_pending.clear();
         m_running = std::async(
             std::launch::async, [batch = &m_batch, paths = std::move(paths), staging = m_staging] {
-                return compileCoreModules(*batch, paths, staging, true);
+                return compileCoreModules(*batch, paths, staging, true, false);
             });
     }
 
@@ -795,12 +800,18 @@ auto compileToBeam(
     std::string specBaseFile;
     bool cached = false;
     bool warned = false;
+    // An early erlc still writes into the output directory: it ends before the
+    // directory goes.
+    const auto abandon = [&]() -> int {
+        early.reset();
+        return output.abandon();
+    };
     if (manifestHit) {
         auto hit = tryLoadRunCacheFrom(runManifestDir(*manifestKey), options.outputDir);
         if (!hit) {
             std::cerr << "error: the cached build of " << filepath
                       << " changed while starting; run it again\n";
-            return output.abandon();
+            return abandon();
         }
         modules = std::move(*hit);
         cached = true;
@@ -812,7 +823,7 @@ auto compileToBeam(
             options, filepath, program, entryRawSourceForCache, runCacheKey, chunks, dependencies,
             specBaseFile, cached, warned, early.get());
         if (!built) {
-            return output.abandon();
+            return abandon();
         }
         modules = std::move(*built);
         // The entry's own modules first.
@@ -852,10 +863,10 @@ auto compileToBeam(
         }
         if (!compileCoreModules(
                 remaining, remainingPaths, options.outputDir, !output.temporary.empty())) {
-            return output.abandon();
+            return abandon();
         }
         if (early && !early->moveInto(options.outputDir)) {
-            return output.abandon();
+            return abandon();
         }
         // What the next matching invocation reuses (kexhq/kex#323). Not a
         // build that warned: a hit would start it without saying so again.

@@ -121,6 +121,21 @@ auto copyBinaryForBackdate() -> std::string {
     return dest.string();
 }
 
+// An `erlc` of its own at `path`: runs `first`, then the usual one.
+auto writeErlcLauncher(const fs::path& path, const std::string& first) -> void {
+    std::string erlc = "erlc";
+    if (const char* erl = std::getenv("KEX_ERL"); erl && *erl) {
+        const auto sibling = fs::path(erl).parent_path() / "erlc";
+        if (fs::exists(sibling)) {
+            erlc = sibling.string();
+        }
+    }
+    std::ofstream f(path);
+    f << "#!/bin/sh\n" << first << "\nexec '" << erlc << "' \"$@\"\n";
+    f.close();
+    chmod(path.c_str(), 0755);
+}
+
 } // namespace
 
 int main() {
@@ -155,6 +170,64 @@ int main() {
                std::remove(binary.c_str());
                fs::remove_all(cacheDir);
            });
+    });
+
+    describe("Run cache — the Erlang that compiled the program", []() {
+        it("compiles again when erlc changes", []() {
+            // `erlc` is part of the key by its file: a link to the real one in
+            // another directory would resolve to the same file, so this is a
+            // launcher of its own.
+            char cacheTmp[] = "/tmp/kex_run_cache_erlc_test_XXXXXX";
+            std::string cacheDir = mkdtemp(cacheTmp);
+            auto path = writeTempSource(
+                "main do\n"
+                "  IO.printLine(\"cached\")\n"
+                "end\n");
+            const auto launcher = fs::path(cacheDir) / "erlc-of-another-release";
+            const auto marker = fs::path(cacheDir) / "ran";
+            writeErlcLauncher(launcher, "touch '" + marker.string() + "'");
+
+            assertEqual(runKex(cacheDir, path), std::string("cached\n"));
+            assertTrue(!fs::exists(marker), "the first run uses the usual erlc");
+
+            setenv("KEX_ERLC", launcher.c_str(), 1);
+            const auto second = runKex(cacheDir, path);
+            unsetenv("KEX_ERLC");
+            assertEqual(second, std::string("cached\n"));
+            assertTrue(
+                fs::exists(marker),
+                "a program another erlc compiled was served from the cache instead of "
+                "being compiled again");
+
+            std::remove(path.c_str());
+            fs::remove_all(cacheDir);
+        });
+    });
+
+    describe("A build stopped by a type error", []() {
+        it("says only the type error, whatever erlc was still compiling", []() {
+            // Enough modules for an early erlc batch, which is made slow: it is
+            // still running when the entry's own check fails.
+            char cacheTmp[] = "/tmp/kex_early_erlc_test_XXXXXX";
+            std::string cacheDir = mkdtemp(cacheTmp);
+            auto path = writeTempSource(
+                "main do\n"
+                "  let answer = Net.HTTP.get(\"http://localhost\")\n"
+                "  IO.printLine(1 + \"one\")\n"
+                "end\n");
+            const auto launcher = fs::path(cacheDir) / "slow-erlc";
+            writeErlcLauncher(launcher, "sleep 1");
+
+            setenv("KEX_ERLC", launcher.c_str(), 1);
+            const auto output = runKex(cacheDir, path);
+            unsetenv("KEX_ERLC");
+            assertTrue(output.find("KEXET-") != std::string::npos, output);
+            assertTrue(output.find("erlc failed") == std::string::npos, output);
+            assertTrue(output.find("no such file") == std::string::npos, output);
+
+            std::remove(path.c_str());
+            fs::remove_all(cacheDir);
+        });
     });
 
     describe("Run cache — Kex.embed reads outside a `compiled do` block", []() {
