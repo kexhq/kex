@@ -2511,6 +2511,10 @@ private:
     // among the modules it has loaded, and BEAM calls what the checker chose.
     // A module no interface describes is not this rule's to refuse.
     auto shortNameReaches(const std::string& module) const -> bool;
+    // The same for the name of a module a function is called on, which a `using`
+    // in force here has to bring in: under one written in another module only,
+    // `Limits.TOP` checked clean and was undefined on BEAM.
+    auto moduleNameReaches(const std::string& module) const -> bool;
     // The same for an imported type: its own module's, or else the module
     // declaring it (`Parsing` for `Parsing.Input`).
     auto shortTypeNameReaches(const std::string& type) const -> bool;

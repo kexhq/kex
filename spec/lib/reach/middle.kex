@@ -1,0 +1,6 @@
+module Reach.Middle
+
+using Data.Set
+using Reach.Limits, as: Bounds
+
+let half -> Integer = Bounds.TOP / Set.from([1, 2]).count

@@ -1,0 +1,4 @@
+spec/lib/reach/guess.kex:5:31: [KEXET-0421]: Error, unknown module `Limits`
+  |
+5 | let limit -> Integer = half + Limits.TOP
+  |                               ^^^^^^
