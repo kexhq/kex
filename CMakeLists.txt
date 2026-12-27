@@ -482,12 +482,6 @@ target_compile_definitions(kex_lib PRIVATE PCRE2_CODE_UNIT_WIDTH=8)
 target_include_directories(kex_lib SYSTEM PUBLIC ${PCRE2_INCLUDE})
 target_link_libraries(kex_lib PUBLIC ${PCRE2_LIB})
 
-# SHA-256 for KexI interface hashing: CommonCrypto on macOS, OpenSSL on Linux
-if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-    find_package(OpenSSL REQUIRED)
-    target_link_libraries(kex_lib PUBLIC OpenSSL::Crypto)
-endif()
-
 # Boost.Context backs the native (non-Emscripten) fiber/coroutine primitive
 # used for Kex's process model (see src/interpreter/fiber.cxx). Plain
 # ucontext was tried first and rejected —
@@ -502,7 +496,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # the copy a package manager installed: Homebrew's boost is a different
     # 1.x and its soname says so. That is what broke `brew install tey` on
     # Linux for 0.3.1, with the formula's `depends_on "boost"` satisfied and
-    # useless. Every other dependency (gmp, pcre2, readline, crypto) has a
+    # useless. Every other dependency (gmp, pcre2, readline) has a
     # stable ABI-versioned soname that any of them provides, so only this one
     # has to come along in the binary. It is a few tens of KB of assembly.
     option(KEX_BOOST_STATIC "Link Boost.Context statically" OFF)

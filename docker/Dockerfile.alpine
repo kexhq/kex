@@ -23,7 +23,7 @@ FROM ${BASE_IMAGE} AS build
 
 RUN apk add --no-cache \
         build-base cmake git bash coreutils ccache \
-        gmp-dev pcre2-dev readline-dev boost-dev openssl-dev \
+        gmp-dev pcre2-dev readline-dev boost-dev \
         erlang27 erlang27-dev erlang27-odbc unixodbc-dev
 
 WORKDIR /src
@@ -70,7 +70,7 @@ FROM ${BASE_IMAGE}
 
 # libgmpxx is its own package on Alpine: the binary links GMP's C++
 # wrapper, and `gmp` alone leaves the image failing to start.
-RUN apk add --no-cache gmp libgmpxx pcre2 readline libstdc++ boost-context openssl \
+RUN apk add --no-cache gmp libgmpxx pcre2 readline libstdc++ boost-context \
         erlang27 erlang27-odbc unixodbc
 
 COPY --from=build /opt/kex /opt/kex

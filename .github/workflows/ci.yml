@@ -236,11 +236,10 @@ jobs:
           # which fails the whole update; nothing here comes from it.
           { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
-          sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libssl-dev libboost-context-dev
+          sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libboost-context-dev
 
-      # cmake ships with the macOS runner image. No OpenSSL here: CMakeLists
-      # uses CommonCrypto for SHA-256 on Apple. PCRE2 is explicit because,
-      # unlike the Linux image, it is not preinstalled.
+      # cmake ships with the macOS runner image. PCRE2 is explicit because,
+      # unlike on the Linux image, it is not preinstalled.
       #
       # Unversioned erlang, matching release.yml: Kex targets current OTP and
       # does not support back-loading its runtime beams into an older one.
@@ -473,7 +472,7 @@ jobs:
           # which fails the whole update; nothing here comes from it.
           { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
-          sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libssl-dev libboost-context-dev
+          sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libboost-context-dev
 
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:

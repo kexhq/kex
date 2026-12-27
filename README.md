@@ -696,8 +696,7 @@ local dev setup reads it. What the dependencies cover: CMake (the build system
 itself), GMP (arbitrary-precision `Integer`), PCRE2 (regex in the
 interpreter — the BEAM backend uses Erlang's `re` instead), Boost.Context
 (native fibers), Erlang/OTP 27 or newer (`erlc` for the runtime beams and BEAM backend),
-OpenSSL (SHA-256 on Linux only — macOS uses CommonCrypto), and readline
-(optional, nicer REPL).
+and readline (optional, nicer REPL).
 
 The wasm target's extra dependencies — `emsdk` pinned to 5.0.7 and the
 prebuilt GMP/PCRE2 under `third_party/*-wasm` — are not installable through

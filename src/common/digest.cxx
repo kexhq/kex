@@ -5,8 +5,6 @@
 
 #ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
-#elif !defined(__EMSCRIPTEN__)
-#include <openssl/sha.h>
 #endif
 
 namespace kex {
@@ -101,15 +99,8 @@ auto sha256(std::span<const uint8_t> bytes) -> Sha256 {
     Sha256 out{};
     CC_SHA256(bytes.data(), static_cast<CC_LONG>(bytes.size()), out.data());
     return out;
-#elif defined(__EMSCRIPTEN__)
-    // Not the host's: Node hashes synchronously, but a browser only offers
-    // SubtleCrypto, which is asynchronous. Using our own under Node too means
-    // the tests there run what a browser runs.
-    return portableSha256(bytes);
 #else
-    Sha256 out{};
-    SHA256(bytes.data(), bytes.size(), out.data());
-    return out;
+    return portableSha256(bytes);
 #endif
 }
 

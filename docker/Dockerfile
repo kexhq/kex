@@ -21,7 +21,7 @@ FROM debian:trixie-slim AS build
 # Keep them in both stages so the tested HTTP runtime also ships in the image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake git ca-certificates \
-        libgmp-dev libpcre2-dev libreadline-dev libboost-context-dev libssl-dev \
+        libgmp-dev libpcre2-dev libreadline-dev libboost-context-dev \
         erlang-base erlang-dev erlang-odbc erlang-crypto erlang-inets erlang-ssl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -75,7 +75,7 @@ FROM debian:trixie-slim
 # build stage's comment — since `Digest.sha256` runs in programs users
 # execute in this image, not just in the spec suite that built it.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libgmp10 libpcre2-8-0 libreadline8t64 libboost-context1.83.0 libssl3t64 \
+        libgmp10 libpcre2-8-0 libreadline8t64 libboost-context1.83.0 \
         erlang-base erlang-odbc erlang-crypto erlang-inets erlang-ssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

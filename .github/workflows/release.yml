@@ -242,7 +242,7 @@ jobs:
           { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev \
-            libssl-dev libboost-context-dev
+            libboost-context-dev
 
       # Unversioned erlang, the same formula users get: brew is the main
       # install path for Kex, so the OTP that compiles these runtime beams and

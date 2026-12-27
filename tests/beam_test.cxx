@@ -1341,8 +1341,8 @@ int main() {
 
     // Artifact digests must come out identical on every platform: a native
     // build writes them into the compiled stdlib unit, and other builds —
-    // including wasm, which has its own SHA-256 — verify against
-    // them. A divergence would surface far from its cause, as an
+    // macOS, which hashes with CommonCrypto, and wasm among
+    // them — verify against them. A divergence would surface far from its cause, as an
     // "implementation digest mismatch" on a perfectly good artifact. These
     // are the FIPS 180-4 vectors, truncated to the 128 bits KexI stores.
     test::describe("content hashing", []() {
@@ -1358,14 +1358,19 @@ int main() {
             return out;
         };
 
-        test::it("hashes on wasm as the platform does, at every length around a block", []() {
+        test::it("hashes every length around a block, as the platform does", []() {
             std::vector<uint8_t> bytes;
+            std::string digests;
             for (size_t size = 0; size <= 260; ++size) {
-                test::assertEqual(
-                    kex::hexEncode(kex::portableSha256(bytes)),
-                    kex::sha256Hex(std::span<const uint8_t>(bytes)));
+                const auto digest = kex::hexEncode(kex::portableSha256(bytes));
+                test::assertEqual(digest, kex::sha256Hex(std::span<const uint8_t>(bytes)));
+                digests += digest;
                 bytes.push_back(static_cast<uint8_t>(size * 131 + 7));
             }
+            // The digest of all of them, computed with OpenSSL.
+            test::assertEqual(
+                kex::sha256Hex(digests),
+                std::string("a7c6720ec5d79b6c8501cedb5ff9c4c376f9000a6c4f8817152fa927efb9e7b6"));
         });
 
         test::it("hashes the empty input", [&]() {
