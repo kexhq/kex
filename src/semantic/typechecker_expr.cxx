@@ -82,6 +82,21 @@ auto TypeChecker::argFit(
                : ArgFit::None;
 }
 
+auto TypeChecker::importedCallHints(
+    const std::string& name, const std::vector<TypePtr>& argTypes, bool isMethodCall) const
+    -> std::vector<Signature> {
+    auto imported = importedHintSignatures(
+        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
+    // A `using` brings a module's functions in for a bare call as well as a
+    // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
+    // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
+    // gets only the last statement — `checkCall` already offers them.
+    for (const auto* function : usingImportedMethods(name, /*asMethod=*/isMethodCall)) {
+        imported.push_back(function->signature);
+    }
+    return imported;
+}
+
 auto TypeChecker::resolveBlockHints(
     const std::string& name,
     const std::vector<TypePtr>& nonBlockArgTypes,
@@ -94,15 +109,7 @@ auto TypeChecker::resolveBlockHints(
     if (skippedTo) {
         skippedTo->clear();
     }
-    auto imported = importedHintSignatures(
-        name, isMethodCall && !nonBlockArgTypes.empty() ? nonBlockArgTypes.front() : nullptr);
-    // A `using` brings a module's functions in for a bare call as well as a
-    // dot call: `scope "/api" do ... end` under `using Rodolfo` must see
-    // `scope`'s `Block<[Entry]>`, or its body is not collected and the call
-    // gets only the last statement — `checkCall` already offers them.
-    for (const auto* function : usingImportedMethods(name, /*asMethod=*/isMethodCall)) {
-        imported.push_back(function->signature);
-    }
+    const auto imported = importedCallHints(name, nonBlockArgTypes, isMethodCall);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {
@@ -383,8 +390,7 @@ auto TypeChecker::namedArgHints(
     const WrittenArgs& written,
     bool isMethodCall,
     HintFor hintFor) -> std::vector<TypePtr> {
-    auto candidates = importedHintSignatures(
-        name, isMethodCall && !positional.empty() ? positional.front() : nullptr);
+    auto candidates = importedCallHints(name, positional, isMethodCall);
     if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
         candidates.insert(candidates.begin(), user->second.begin(), user->second.end());
     }
@@ -496,8 +502,7 @@ auto TypeChecker::resolveArgHints(
     size_t slArgIdx,
     bool isMethodCall,
     HintFor hintFor) -> std::vector<TypePtr> {
-    auto imported = importedHintSignatures(
-        name, isMethodCall && !argTypes.empty() ? argTypes.front() : nullptr);
+    const auto imported = importedCallHints(name, argTypes, isMethodCall);
     const std::vector<Signature>* sigs = nullptr;
     if (auto scoped = m_scopedDeclaredSignatures.find(m_currentModulePath + "\n" + name);
         !m_currentModulePath.empty() && scoped != m_scopedDeclaredSignatures.end()) {

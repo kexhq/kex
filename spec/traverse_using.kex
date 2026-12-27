@@ -1,0 +1,24 @@
+# `traverse` and `sequence` brought in by a `using`, in every form they are
+# called in: the container comes from the function passed, with no declared
+# result to say it, and a function that hands its own container on passes it.
+
+using Algebra, only: [traverse, sequence]
+
+let small(n: Integer) -> Integer or! String = n < 5 then Ok(n) else Error("${n} is big")
+
+let gather(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> = Algebra.traverse(xs, f)
+
+let gatherTwice(F is Applicable => xs: [A], f: A -> F<B>) -> F<[B]> = gather(xs, f)
+
+main do
+  IO.printLine([1, 2].traverse { |n| small(n) }.inspected)
+  IO.printLine([1, 9].traverse { |n| small(n) }.inspected)
+  IO.printLine([1, 2].traverse(~small).inspected)
+  IO.printLine(traverse([1, 2], ~small).inspected)
+  IO.printLine(traverse([1, 2]) { |n| small(n) }.inspected)
+  IO.printLine([Just(1), None].sequence.inspected)
+  IO.printLine([Just(1), Just(2)].sequence.inspected)
+  IO.printLine(gather([1, 2], ~small).inspected)
+  IO.printLine(gatherTwice([1, 9], ~small).inspected)
+  IO.printLine(gatherTwice([1, 2]) { |n| Just(n) }.inspected)
+end
