@@ -61,8 +61,8 @@ even under Homebrew. `--no-tey` skips it.
 The tap follows the stable line; `--HEAD` still works and builds from main.
 Pre-releases never arrive through brew — `tey kex install --pre` and
 `tey kex list --pre` are the channel-aware way to them. Docker images are
-published as `ghcr.io/kexhq/kex` (`:slim` for a small one that keeps the BEAM
-backend), and carry `tey` as well as `kex` — which is what makes them usable
+published as `ghcr.io/kexhq/kex` (`:latest-slim` for a small one that keeps the
+BEAM backend), and carry `tey` as well as `kex` — which is what makes them usable
 as a CI image on any platform that takes one. Maintainers cutting a release:
 see `docs/releasing.md`.
 
@@ -252,8 +252,10 @@ serving ShoppingList do
   end
 end
 
-let groceries = Process.spawn(ShoppingList {})
-groceries.add("coffee", within: 10_000)
+main do
+  let groceries = Process.spawn(ShoppingList {})
+  IO.printLine(groceries.add("coffee", within: 10_000))  # 1
+end
 ```
 
 On BEAM these are OTP `gen_server` processes using ordinary tuple requests,
@@ -263,8 +265,8 @@ including direct Erlang/Elixir interoperability. See
 ### Networking
 
 Networking is opt-in and backend-aware: strict URI/IP/DNS values, process-owned
-TCP/UDP/Unix/TLS handles, buffered HTTP/1.1, and WebSocket clients live outside
-the prelude. See the current API, examples, limits, and backend behavior in
+TCP/UDP/Unix/TLS handles, and HTTP/1.1 and WebSocket clients and servers live
+outside the prelude. See the current API, examples, limits, and backend behavior in
 [`docs/networking.md`](docs/networking.md); [`docs/net-plan.md`](docs/net-plan.md)
 tracks the remaining redesign work.
 
@@ -289,11 +291,12 @@ let parsePort(s: String) -> Result<Int, ParseError> do
   return Ok(n)
 end
 
-foul loadConfig(path: String) -> Result<Config, AppError> do
-  let content = IO.readFile(path).try
-  let parsed = Config.parse(content).try
-  let port = parsePort(parsed.get("port")).try
-  return Ok(Config { port: port, host: parsed.get("host") })
+type ConfigError = Unreadable(String) | BadPort(ParseError)
+
+foul loadPort(path: String) -> Result<Int, ConfigError> do
+  let content = FS.File.read(path).mapError { |_| Unreadable(path) }.try
+  let port = parsePort(content.trim).mapError { |error| BadPort(error) }.try
+  return Ok(port)
 end
 ```
 
@@ -322,7 +325,7 @@ Bindings are immutable by default. `var` opts into local mutation, and `!` is re
 main do
   let frozen = [1, 2, 3]
   # frozen.push!(4)
-  # runtime error: cannot use '!' on immutable binding: frozen
+  # compile error: cannot use '!' on immutable binding: frozen
 
   var list = [1, 2, 3, 4, 5]
   list.push!(6)
@@ -419,24 +422,21 @@ shapes.each { |s| IO.printLine(s.describe) }
 Kex is intended to make embedded DSLs feel native. Block arguments and `do |x| ... end` syntax let library code read like built-in language constructs.
 
 ```rb
-let app = Http.routes do
-  get "/" do |req|
-    Response.ok("Welcome")
-  end
+using Net.HTTP
 
-  get "/users/:id" do |req|
-    match UserService.find(req.params.id) do
-      Just(user) => Response.json(user)
-      None => Response.notFound("user not found")
+let app = Router.build
+  .get("/") do |request, context|
+    Response.text(200, "Welcome")
+  end
+  .get("/users/:id") do |request, context|
+    match context.route.parameters.get("id") do
+      Just(id) => Response.text(200, "user ${id}")
+      None     => Response.text(404, "user not found")
     end
   end
 
-  post "/users" do |req|
-    let user = UserService.create(req.body)
-    return Response.created(user) if user.ok?
-
-    return Response.error("error while creating user")
-  end
+main do
+  HTTP.serve("http://127.0.0.1:8080", app)
 end
 ```
 
@@ -706,13 +706,15 @@ brew; see those READMEs.
 Source flows through:
 
 ```text
-Lexer -> Parser -> AST -> Analyzer -> ┬─ Evaluator (tree-walk interpreter, default)
-                                      └─ IR -> Core Erlang -> BEAM
+Lexer -> Parser -> AST -> Analyzer -> ┬─ IR -> Core Erlang -> BEAM (default)
+                                      └─ Evaluator (tree-walk interpreter)
 ```
 
-The default runner is the BEAM: `kex file.kex` compiles through the lowering IR
-(`src/ir/`) that emits Core Erlang for the BEAM backend (`kex -c` / `-R` /
-`-e`); it matches the interpreter at full spec parity.
+`kex file.kex` compiles through the lowering IR (`src/ir/`) to Core Erlang and
+runs the program on the BEAM; `kex -c` only compiles it. `kex -R file.kex` runs
+it on the tree-walk interpreter instead, which has no HTTP server and only basic
+supervision; `kex --features -R file.kex` lists what a program needs and the
+interpreter lacks.
 
 Key implementation choices:
 
@@ -726,17 +728,21 @@ Key implementation choices:
 Working today:
 
 - Lexer, parser, AST, semantic analysis, and tree-walk evaluation
-- BEAM backend: lowering IR → Core Erlang codegen (`kex -c`/`-R`/`-e`), at full spec parity with the interpreter
+- BEAM backend, the default: lowering IR → Core Erlang codegen (`kex file.kex`, or `kex -c` to only compile)
 - Process primitives (`spawn`, `receive`, `send`, `loop`, `Task`) on both the interpreter and BEAM
 - Typed `Process<Message>` handles and `serving` processes with `slot` and `async slot`, `new` as the next state, `Reply<T>` for deferred answers and stopping, and timeouts
 - Records, sum types, functions, lambdas, pattern matching, destructuring
 - Lists, maps, ranges, streams, strings, chars, numbers, optional values, result values
 - UFCS, `make` dispatch, `to` conversion convention, operator overloading
 - `@field`/`@function(...)` shorthand for `this` inside `make` blocks
-- `foul` purity boundaries, and local `var` mutation enforced at runtime
+- `foul` purity boundaries, and local `var` mutation, both enforced at compile time
 - Traits: `trait ... do end`, `make X implement: Trait do end`, `Comparable`, `Equatable`
 - Currying and partial application with `~func(args)`, `~(op)`, and `_` placeholders
-- Type checker active by default (`kex run` gates on type checking; `--no-check` to skip)
+- Type checker active by default (`kex file.kex` checks before it runs; `--no-check` to skip)
+- Type tests with `value.is?(T)`
+- Modules, with `using` taking `only:`, `except:` and `as:`
+- Compile-time metaprogramming with `compiled do`: constants, generated declarations, and expressions evaluated during compilation
+- Supervision trees (`Supervisor`)
 - Stdlib type signatures, trait-constrained overload resolution, lambda type inference
 - Arbitrary-precision `Integer` (GMP-backed), numeric tower, match exhaustiveness checking
 - Rich stdlib: `uniq`, `partition`, `indexOf`, `into`, `contains?`, `min`/`max` returning `Optional`, char predicates (`digit?`, `alpha?`, `space?`), and more
@@ -746,10 +752,8 @@ Working today:
 Planned or incomplete:
 
 - Compiling Kex itself to WASM (today only the interpreter is compiled to wasm, for the in-browser REPL)
-- Richer supervision DSL and generated child specifications for typed servers
-- `is?` / `as` type introspection and explicit conversion
-- Namespace/import resolution beyond `using` blocks
-- Compiled metaprogramming beyond the parser/design sketch
+- Supervision on the interpreter beyond restarting the crashed child
+- TLS for HTTP servers; redirects, cookies and compression for HTTP clients
 
 ## License
 
