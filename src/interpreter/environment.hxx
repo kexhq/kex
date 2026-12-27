@@ -42,10 +42,13 @@ public:
 private:
     struct Binding {
         ValuePtr value;
-        bool isMutable;
+        bool isMutable = false;
     };
 
     std::unordered_map<std::string, Binding> m_bindings;
+    // The names in m_bindings that are `var`s: every block made asks for them,
+    // and the outermost scope holds the whole standard library's names.
+    std::vector<std::string> m_mutableNames;
     std::shared_ptr<Environment> m_parent;
     std::shared_ptr<bool> m_returnFrame;
 };

@@ -1,17 +1,22 @@
 #include "environment.hxx"
 
-#include <unordered_set>
-
 namespace kex::interpreter {
 
 Environment::Environment(std::shared_ptr<Environment> parent) : m_parent(std::move(parent)) {}
 
 auto Environment::define(const std::string& name, ValuePtr value, bool isMutable) -> void {
-    m_bindings[name] = Binding{std::move(value), isMutable};
+    auto& binding = m_bindings[name];
+    if (binding.isMutable && !isMutable) {
+        std::erase(m_mutableNames, name);
+    } else if (!binding.isMutable && isMutable) {
+        m_mutableNames.push_back(name);
+    }
+    binding = Binding{std::move(value), isMutable};
 }
 
 auto Environment::erase(const std::string& name) -> void {
     m_bindings.erase(name);
+    std::erase(m_mutableNames, name);
 }
 
 // The lookups walk the scope chain in a loop: it can grow with the calls that
@@ -94,11 +99,10 @@ auto Environment::names() const -> std::vector<std::string> {
 
 auto Environment::visibleMutableBindings() const -> std::vector<std::pair<std::string, ValuePtr>> {
     std::vector<std::pair<std::string, ValuePtr>> out;
-    std::unordered_set<std::string> seen;
     for (const auto* scope = this; scope; scope = scope->m_parent.get()) {
-        for (const auto& [name, binding] : scope->m_bindings) {
-            if (seen.insert(name).second && binding.isMutable) {
-                out.emplace_back(name, binding.value);
+        for (const auto& name : scope->m_mutableNames) {
+            if (!bindsBefore(name, scope)) {
+                out.emplace_back(name, scope->m_bindings.at(name).value);
             }
         }
     }
