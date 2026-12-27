@@ -1,0 +1,47 @@
+# kex: run-beam — the walker has no sockets (UnsupportedBackend)
+#
+# A request the server refuses before reading its body gets the answer even
+# where the client is still sending: the server reads on for a while instead
+# of closing at once, which reset the connection and took the answer with it.
+
+using Net
+using Net.HTTP
+using Net.Socket
+using Duration
+
+foul accept(_request: Request<Binary>, _context: Context) -> Response<Binary> do
+  return Response.text(200, "taken")
+end
+
+foul refused(port: Port, head: Binary, part: Binary) -> Result<String, NetError> do
+  let raw = TCP.connect(TCP.Endpoint.loopback(port)).try
+  raw.sendAll(head).try
+  Task.sleep(200.millisecond)
+  let _first = raw.sendAll(part)
+  Task.sleep(100.millisecond)
+  let second = raw.sendAll(part)
+  let answer = match raw.receiveChunk(4096, 5.second) do
+    Ok(bytes) => bytes.to(String).or("?").lines.first.or("nothing").trim
+    Error(error) => "${error.kind}"
+  end
+  raw.close
+  return Ok("${answer}, sent: ${second.ok?}")
+end
+
+main do
+  let router = Router.build.put("/small", ~accept, maximumBodyBytes: 64)
+  let server = HTTP.start("http://127.0.0.1:0", router, ServerOptions {
+    gracefulShutdown: 100.millisecond
+  }).try
+  let port = Net.Port.from(server.url.port.or(0)).try
+
+  let part = "z".repeat(20000).to(Binary).try
+  let head = "PUT /small HTTP/1.1\r\nHost: localhost\r\nContent-Length: "
+
+  let tooLarge = "${head}300000\r\n\r\n".to(Binary).try
+  IO.printLine(refused(port, tooLarge, part).try)
+  let malformed = "${head}+3\r\n\r\n".to(Binary).try
+  IO.printLine(refused(port, malformed, part).try)
+
+  Server.stop(server).try
+end

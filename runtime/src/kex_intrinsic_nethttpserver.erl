@@ -8,6 +8,8 @@
 -define(TIMEOUT, 30000).
 %% The largest chunk a streaming route's body feed reads at a time.
 -define(BODY_CHUNK, 65536).
+%% How long a refused request's connection is read on before it closes.
+-define(LINGER, 2000).
 
 start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
       Router = {'Net.HTTP.Router', _}) ->
@@ -307,7 +309,11 @@ handle_connection(Socket, Service, Buffered, Owner) ->
                         ok -> handle_connection(Socket, Service, Rest, Owner);
                         _ -> error
                     end;
-                ok -> ok;
+                ok ->
+                    case Unread > atomics:get(Received, 1) of
+                        true -> linger(Socket, Owner);
+                        false -> ok
+                    end;
                 _ -> error
             end;
         {ok, Request, Method, Found, Rest, KeepAlive} ->
@@ -330,8 +336,34 @@ handle_connection(Socket, Service, Buffered, Owner) ->
         {error, timeout} -> ok;
         {error, header_timeout} ->
             send_response(Socket, response(408, <<"Request Timeout\n">>), <<"GET">>, false), ok;
-        {error, too_large} -> send_response(Socket, response(413, <<"Payload Too Large\n">>), <<"GET">>, false), error;
-        {error, _} -> send_response(Socket, response(400, <<"Bad Request\n">>), <<"GET">>, false), error
+        {error, too_large} -> refuse(Socket, response(413, <<"Payload Too Large\n">>), Owner);
+        {error, _} -> refuse(Socket, response(400, <<"Bad Request\n">>), Owner)
+    end.
+
+refuse(Socket, Response, Owner) ->
+    send_response(Socket, Response, <<"GET">>, false),
+    linger(Socket, Owner),
+    error.
+
+%% Reads and drops what a client is still sending, until it closes or ?LINGER
+%% has passed (RFC 9112 §9.6). Closing with some of it unread resets the
+%% connection, and the client loses the answer it was sent. Reported as idle:
+%% `stop` need not wait for it.
+linger(Socket, Owner) ->
+    gen_tcp:shutdown(Socket, write),
+    Owner ! {idle, self(), Socket},
+    linger_until(Socket, erlang:monotonic_time(millisecond) + ?LINGER).
+
+%% The time left is checked before each read: a client that never stops
+%% sending always has more to read.
+linger_until(Socket, Deadline) ->
+    case Deadline - erlang:monotonic_time(millisecond) of
+        Left when Left > 0 ->
+            case gen_tcp:recv(Socket, 0, Left) of
+                {ok, _} -> linger_until(Socket, Deadline);
+                {error, _} -> ok
+            end;
+        _ -> ok
     end.
 
 %% `Found` is find_route's answer for the request line, worked out once in
