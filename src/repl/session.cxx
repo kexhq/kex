@@ -217,13 +217,13 @@ static auto checkReplProbe(
         kex::Lexer lexer("main do\n" + input + "\nend\n");
         kex::Parser parser(lexer.tokenizeAll());
         parser.parseProgram();
-        throwOnParseErrors(parser);
+        kex::diagnostics::throwOnParseErrors(parser);
     }
     ReplProbe probe;
     kex::Lexer lexer(source, "<repl>");
     kex::Parser parser(lexer.tokenizeAll(), "<repl>");
     probe.program = std::make_unique<kex::ast::Program>(parser.parseProgram());
-    throwOnParseErrors(parser);
+    kex::diagnostics::throwOnParseErrors(parser);
     const auto context = prepare(*probe.program);
     probe.analyzer = std::make_unique<kex::semantic::Analyzer>(context.interfaces);
     if (context.providers) {
@@ -260,7 +260,7 @@ static auto checkReplSignature(
     kex::Lexer lexer(definitions + signature + "\n", "<repl>");
     kex::Parser parser(lexer.tokenizeAll(), "<repl>");
     auto program = parser.parseProgram();
-    throwOnParseErrors(parser);
+    kex::diagnostics::throwOnParseErrors(parser);
     const auto context = prepare(program);
     kex::semantic::Analyzer analyzer(context.interfaces);
     if (context.providers) {
@@ -576,7 +576,7 @@ auto BeamReplSession::load(const std::string& filePath) -> ReplStep {
         kex::Lexer lex(std::move(src), filePath);
         kex::Parser parser(lex.tokenizeAll(), filePath);
         parser.parseProgram();
-        throwOnParseErrors(parser);
+        kex::diagnostics::throwOnParseErrors(parser);
     } catch (const std::exception& e) {
         std::cerr << "  /load: " << filePath << " was not loaded: " << replLoadFailure(e) << "\n";
         return ReplStep::Next;
@@ -623,7 +623,7 @@ auto BeamReplSession::define(const std::string& source) -> void {
     auto tokens = lexer.tokenizeAll();
     kex::Parser parser(std::move(tokens));
     parser.parseProgram();
-    throwOnParseErrors(parser);
+    kex::diagnostics::throwOnParseErrors(parser);
 
     std::string fname = replDefinitionName(source);
     const auto previousTopDefs = m_topDefs;
@@ -897,7 +897,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
     kex::Lexer lexer(usings + "main do\nend\n", entryPath);
     kex::Parser parser(lexer.tokenizeAll(), entryPath);
     auto entry = parser.parseProgram();
-    throwOnParseErrors(parser);
+    kex::diagnostics::throwOnParseErrors(parser);
     kex::build::Program build(
         entry, {entryPath, m_replRoots, &preludeSemanticInterfaces(), /*checkGates=*/true});
     auto pipeline = kex::build::buildProgramPipeline();
@@ -1163,7 +1163,7 @@ auto BeamReplSession::evaluate(
         kex::Lexer checkLexer("main do\n" + source + "\nend\n");
         kex::Parser checkParser(checkLexer.tokenizeAll());
         checkParser.parseProgram();
-        throwOnParseErrors(checkParser);
+        kex::diagnostics::throwOnParseErrors(checkParser);
     }
 
     const auto putBack = [](const std::string& name) {
@@ -1292,7 +1292,7 @@ auto BeamReplSession::evaluate(
     auto tokens = lexer.tokenizeAll();
     kex::Parser parser(std::move(tokens), kReplSessionFile);
     auto program = parser.parseProgram();
-    throwOnParseErrors(parser);
+    kex::diagnostics::throwOnParseErrors(parser);
     expandReplProgram(program);
     // Merge non-MainBlock items from files loaded via /load so their
     // definitions (function defs, make blocks, records, types) are
@@ -1915,7 +1915,7 @@ auto WalkerReplSession::load(const std::string& filePath) -> ReplStep {
         // prompt; a stack-local Program leaves those pointers dangling as
         // soon as /load returns.
         auto prog = std::make_unique<kex::ast::Program>(parser.parseProgram());
-        throwOnParseErrors(parser);
+        kex::diagnostics::throwOnParseErrors(parser);
         auto deps = resolveBeamDeps(*prog, m_walkerProjectRoots, &preludeSemanticInterfaces());
         // Checked with the session before anything runs, as the definitions
         // that run (hir::checkReplInput): a file that does not check is refused,
@@ -1981,7 +1981,7 @@ auto WalkerReplSession::define(std::string source, bool implicitDo) -> void {
         // Kept for the session: what it defines points into it.
         auto* program = new kex::ast::Program(parser.parseProgram());
         m_replPrograms.push_back(program);
-        throwOnParseErrors(parser);
+        kex::diagnostics::throwOnParseErrors(parser);
         return program;
     };
     auto* program = parse(source);
@@ -2103,7 +2103,7 @@ auto WalkerReplSession::evaluate(
         }
         kex::Parser parser(std::move(tokens), "<repl>");
         auto* program = new kex::ast::Program(parser.parseProgram());
-        throwOnParseErrors(parser);
+        kex::diagnostics::throwOnParseErrors(parser);
         m_replPrograms.push_back(program);
 
         // A REPL `let` may intentionally shadow a previous binding. Keep

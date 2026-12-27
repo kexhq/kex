@@ -108,7 +108,6 @@ using kex::ast::collectPatternNames;
 auto throwIfPartialPatternRebind(
     const std::vector<std::string>& bound,
     const std::vector<std::pair<std::string, std::string>>& binds) -> void;
-auto throwOnParseErrors(const kex::Parser& parser) -> void;
 
 // Line input: readline when built with it, `--eval` lines first.
 auto readLine(const std::string& prompt) -> std::pair<std::string, bool>;

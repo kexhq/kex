@@ -376,7 +376,9 @@ static void evaluate(KexReplSession* session, const char* sourceIn) {
         auto tokens = lexer.tokenizeAll();
         const bool isDef = isWholeProgram(tokens, source);
         Parser parser(isDef ? std::move(tokens) : wrappedInMain(std::move(tokens)));
-        g_programs.push_back(std::make_unique<ast::Program>(parser.parseProgram()));
+        auto parsed = std::make_unique<ast::Program>(parser.parseProgram());
+        kex::diagnostics::throwOnParseErrors(parser);
+        g_programs.push_back(std::move(parsed));
         ast::Program* program = g_programs.back().get();
 
         // An expression is checked as the statements that run, against the

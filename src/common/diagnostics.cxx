@@ -823,6 +823,17 @@ auto printParseDiagnostic(const kex::ParseDiagnostic& diag) -> void {
     printSemanticDiagnostic(fromParseDiagnostic(diag));
 }
 
+auto throwOnParseErrors(const kex::Parser& parser) -> void {
+    if (parser.diagnostics().empty()) {
+        return;
+    }
+    std::vector<kex::semantic::Diagnostic> all;
+    for (const auto& diagnostic : parser.diagnostics()) {
+        all.push_back(fromParseDiagnostic(diagnostic));
+    }
+    throw kex::semantic::DiagnosticError(std::move(all));
+}
+
 auto printAborted(const std::string& what) -> void {
     using namespace kex::color;
     std::cerr << apply(bold) << apply(magenta) << "Aborted:" << apply(reset) << " " << what << "\n";

@@ -1,0 +1,35 @@
+# A compiled constant that holds a nullary variant (`None`, `Plain`) is as
+# known as any other: a chain that reads the variant collapses, and answers
+# what it would at runtime (kexhq/kex#1637). That it collapses is pinned in
+# tests/codegen_test.cxx.
+
+module Shop do
+  type Kind = Plain | Fancy(Integer)
+
+  record Item do
+    kind : Kind = Plain
+    note : String? = None
+  end
+
+  compiled do
+    let item = Item { kind: Plain }
+    let rich = Item { kind: Fancy(3), note: Just("x") }
+
+    make Item do
+      let label(extra: String) -> String = "${@kind} ${@note.or("no note")} ${extra}"
+      let plain? -> Bool = @kind == Plain
+      let missing? -> Bool = @note == None
+      let either(other: String?) -> String? = @note.set? then @note else other
+    end
+  end
+end
+
+main do
+  IO.printLine(Shop.item.label("a"))
+  IO.printLine(Shop.rich.label("b"))
+  IO.printLine("${Shop.item.plain?} ${Shop.rich.plain?}")
+  IO.printLine("${Shop.item.missing?} ${Shop.rich.missing?}")
+  # The `None` written here and the one in the constant, in one chain.
+  IO.printLine(Shop.item.either(None).set?)
+  IO.printLine(Shop.rich.either(None).or("nothing"))
+end

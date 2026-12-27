@@ -304,6 +304,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.targetType = clone(node.targetType);
                 copy.tagged = node.tagged;
                 copy.methodLocation = node.methodLocation;
+                copy.reifiedConstructor = node.reifiedConstructor;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, FunctionCall>) {
                 FunctionCall copy;
