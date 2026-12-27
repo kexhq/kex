@@ -101,7 +101,7 @@ Then `npm test` loads `dist/` in Node and runs `test/repl.test.mjs` against it
 
 ## Changes
 
-- **0.4.0** (unreleased): every method is asynchronous. `complete`,
+- **0.4.0**: every method is asynchronous. `complete`,
   `destroy`, `banner` and `version` now return Promises, as `create` and
   `eval` already did. This also fixes `create`, which since 0.4.0-rc.3
   returned a session that did not exist, so every `eval` answered
