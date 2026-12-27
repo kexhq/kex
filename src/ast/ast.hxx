@@ -261,6 +261,8 @@ struct Identifier {
 };
 struct UpperIdentifier {
     std::string name;
+    // As FunctionCall::reifiedConstructor, for a variant that holds nothing.
+    bool reifiedConstructor = false;
 };
 struct ThisExpr {};
 
@@ -289,6 +291,8 @@ struct MethodCall {
     // Where the method's name is written (the call's own location is past
     // it), for tooling that answers for the name.
     SourceLocation methodLocation = {};
+    // As FunctionCall::reifiedConstructor, for one written with its module.
+    bool reifiedConstructor = false;
 };
 
 struct FunctionCall {

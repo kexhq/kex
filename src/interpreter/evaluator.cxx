@@ -5799,7 +5799,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     scope.resize(dot);
                 }
                 if (!val) {
-                    val = m_env->get(node.name);
+                    // A variant inlined from a compiled constant is never the
+                    // placeholder of a source name spelled the same.
+                    val = (node.reifiedConstructor ? m_globalEnv : m_env)->get(node.name);
                 }
                 if (val) {
                     return autoCallZeroArgConstant(node.name, val, &expr);

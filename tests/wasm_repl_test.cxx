@@ -144,6 +144,23 @@ int main() {
             kex_repl_destroy(session);
         });
 
+        // An input with a syntax error ran as whatever part of it parsed:
+        // `let a =` answered `None : Optional`.
+        it("names a syntax error instead of running the input", []() {
+            kex::color::enabled = false;
+            auto* session = kex_repl_create();
+            const auto unfinished = eval(session, "let a =");
+            const auto stray = eval(session, "1 + ,1");
+            const auto after = eval(session, "let b = 2");
+            kex_repl_destroy(session);
+            kex::color::enabled = true;
+            for (const auto& answer : {unfinished, stray}) {
+                assertTrue(answer.find("KEXEP-0074") != std::string::npos, answer);
+                assertTrue(answer.find("=> ") == std::string::npos, answer);
+            }
+            assertTrue(after.find("=> 2") != std::string::npos, after);
+        });
+
         it("clears the screen with an ANSI escape sequence", []() {
             auto* session = kex_repl_create();
             auto cleared = eval(session, "/clear");

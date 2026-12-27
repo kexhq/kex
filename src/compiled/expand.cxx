@@ -3012,15 +3012,21 @@ struct ChainCollapser {
     // separately. Telling `Foo` the binding from `Foo` the module apart needs
     // name resolution this pass runs before, so the sandbox settles it instead:
     // bind it as a placeholder and let the attempt fail if the builder needed
-    // the real thing. A nullary variant like `None` loses a little precision
-    // that way — it IS knowable — but a chain taking one did not collapse at
-    // all before, so this is never worse.
+    // the real thing. A nullary variant written in the source, like `None`,
+    // loses a little precision that way; one a compiled constant was inlined
+    // with is marked (`reifiedConstructor`) and is known.
     auto isStatic(const ast::Expr& expr) const -> bool {
         return std::visit(
             [&](const auto& node) -> bool {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (
                     std::is_same_v<T, ast::Identifier> || std::is_same_v<T, ast::UpperIdentifier>) {
+                    // A variant inlined from a compiled constant is itself.
+                    if constexpr (std::is_same_v<T, ast::UpperIdentifier>) {
+                        if (node.reifiedConstructor) {
+                            return true;
+                        }
+                    }
                     for (const auto& seen : freeNames) {
                         if (seen == node.name) {
                             return true;
@@ -3074,6 +3080,9 @@ struct ChainCollapser {
                     // is what `id` holds, so it is known when `id` is. The
                     // argument names a type, not a runtime value.
                     if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                        if (node.reifiedConstructor) {
+                            return allStatic(node.args);
+                        }
                         if (node.method == "as" && node.receiver && node.args.size() == 1 &&
                             node.namedArgs.empty() && !node.block && node.args[0] &&
                             std::holds_alternative<ast::UpperIdentifier>(node.args[0]->kind)) {

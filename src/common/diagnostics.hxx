@@ -16,7 +16,8 @@ struct Diagnostic;
 }
 namespace kex {
 struct ParseDiagnostic;
-}
+class Parser;
+} // namespace kex
 
 namespace kex::diagnostics {
 
@@ -55,6 +56,10 @@ auto printSemanticDiagnostic(const kex::semantic::Diagnostic& diag) -> void;
 // A parse diagnostic as a semantic one (always an error), and printed as one.
 auto fromParseDiagnostic(const kex::ParseDiagnostic& diag) -> kex::semantic::Diagnostic;
 auto printParseDiagnostic(const kex::ParseDiagnostic& diag) -> void;
+// Throws a parser's syntax errors as one semantic::DiagnosticError. The parser
+// collects them and answers what it could make of the rest, so a REPL that
+// does not ask runs that: `1 + ,1` answered `None : Optional`.
+auto throwOnParseErrors(const kex::Parser& parser) -> void;
 
 // `path: [KEXEB-0001]: Error, message`, for a diagnostic that names a file but no
 // place in it (a lowering error). Colored like formatDiagnostic.

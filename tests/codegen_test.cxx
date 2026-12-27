@@ -928,6 +928,52 @@ int main() {
                 "a nullary compiled function is callable and collapses");
         });
 
+        // kexhq/kex#1637: a constant is inlined with its nullary variants
+        // written by name, and those were taken for bindings of the running
+        // program.
+        it("knows the nullary variants a compiled constant holds", []() {
+            const std::string source = "module Shop do\n"
+                                       "  type Kind = Plain | Fancy(Int)\n"
+                                       "  record Item do\n"
+                                       "    kind : Kind = Plain\n"
+                                       "    note : String? = None\n"
+                                       "  end\n"
+                                       "  compiled do\n"
+                                       "    let item = Item { kind: Plain }\n"
+                                       "    let rich = Item { kind: Fancy(3) }\n"
+                                       "    make Item do\n"
+                                       "      let label(extra: String) -> String do\n"
+                                       "        \"${@kind} ${@note} ${extra}\"\n"
+                                       "      end\n"
+                                       "      let carry(extra) -> String do\n"
+                                       "        \"${@note}!\"\n"
+                                       "      end\n"
+                                       "    end\n"
+                                       "  end\n"
+                                       "end\n"
+                                       "\n"
+                                       "main do\n"
+                                       "  Shop.item.label(\"a\")\n"
+                                       "  Shop.rich.label(\"b\")\n"
+                                       // A `None` written here is still a placeholder, and must
+                                       // not stand in for the one the constant holds.
+                                       "  Shop.item.carry(None)\n"
+                                       "end\n";
+            kex::Lexer lexer(source);
+            kex::Parser parser(lexer.tokenizeAll());
+            auto program = parser.parseProgram();
+            std::vector<kex::semantic::Diagnostic> diagnostics;
+            std::vector<kex::compiled::CollapseNote> report;
+            kex::compiled::ExpandOptions options;
+            options.report = &report;
+            assertTrue(
+                kex::compiled::expand(program, diagnostics, options), "expansion should succeed");
+            assertEqual(static_cast<int>(report.size()), 3, "every chain is a candidate");
+            for (const auto& note : report) {
+                assertTrue(note.collapsed, note.reason);
+            }
+        });
+
         it("collapses a static expression whose outermost node is not a call", []() {
             // The first rule was "the terminal of a call chain", which left
             // `"0 " + Css.px(24)` building at runtime — both operands literal,

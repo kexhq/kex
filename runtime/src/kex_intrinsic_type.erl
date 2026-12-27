@@ -185,12 +185,28 @@ layout(Table, Name) ->
 %% layout/2 with the key it was found under: the record tag, or the sum
 %% type's own name.
 layout_entry(Table, Name) ->
+    Generation = kex_io:generation(),
+    case spelled_entry(Table, Name) of
+        none ->
+            Entry = suffix_entry(Table, Name),
+            %% Looking for the suffix asks the modules loaded since the last
+            %% ask, and asking is what makes the atoms of the types they
+            %% declare: a name that was no atom above may be one now.
+            case Entry =:= none andalso kex_io:generation() =/= Generation of
+                true -> spelled_entry(Table, Name);
+                false -> Entry
+            end;
+        Entry -> Entry
+    end.
+
+%% The entry registered as Name, or as its bare last segment.
+spelled_entry(Table, Name) ->
     case known_entry(Table, Name) of
         none ->
             Bare = lists:last(binary:split(Name, <<".">>, [global])),
             case Bare =/= Name andalso known_entry(Table, Bare) of
-                {BareKey, Found} -> {BareKey, Found};
-                _ -> suffix_entry(Table, Name)
+                {_, _} = Found -> Found;
+                _ -> none
             end;
         Entry -> Entry
     end.

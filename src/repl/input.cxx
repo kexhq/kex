@@ -394,25 +394,6 @@ auto replHasOpenDelimiter(const std::string& source) -> bool {
            brackets > 0 || braces > 0;
 }
 
-// Parser accumulates syntax errors instead of throwing, so every REPL path
-// that parses user input has to ask for them. Without this the REPL evaluated
-// whatever partial AST came back and printed its result: `1 + ,1` answered
-// `None : Optional` rather than naming the stray comma, and the BEAM REPL
-// printed nothing at all. Throwing routes the message through the same
-// handler the REPL already uses for evaluation errors.
-auto throwOnParseErrors(const kex::Parser& parser) -> void {
-    const auto& diagnostics = parser.diagnostics();
-    if (diagnostics.empty()) {
-        return;
-    }
-    // Every syntax error, each printed on a line of its own with its code.
-    std::vector<kex::semantic::Diagnostic> all;
-    for (const auto& diagnostic : diagnostics) {
-        all.push_back(kex::diagnostics::fromParseDiagnostic(diagnostic));
-    }
-    throw kex::semantic::DiagnosticError(std::move(all));
-}
-
 // The parameter patterns of a clause, with variable names flattened to `_`:
 // `let fact(0)` → "(0)", `let fact(n)` and `let fact(k)` → "(_)". Two clauses
 // with the same head match the same inputs, so entering one replaces the

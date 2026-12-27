@@ -131,5 +131,22 @@ int main() {
         });
     });
 
+    describe("a type of a module nothing has called yet", []() {
+        // The registry learns of a module it has not asked when a lookup
+        // misses. A type name that was no atom yet missed without a lookup,
+        // so the first answer was `[]` and the next one right.
+        it("has its constructors the first time they are asked for (kexhq/kex#1638)", []() {
+            char tmp[] = "/tmp/kex_reflection_beam_XXXXXX";
+            const fs::path root = mkdtemp(tmp);
+            fs::create_directories(root / "out");
+            writeFile(root / "stable.kex", "module Stable\n\ntype ZebraStripe = Narrow | Broad\n");
+            const std::string line = "  IO.printLine(Type.of(Stable.Narrow).constructors.count)\n";
+            writeFile(root / "main.kex", "main do\n" + line + line + "end\n");
+            const auto output = runKex(root, root / "main.kex", root / "out");
+            fs::remove_all(root);
+            assertEqual(output, std::string("2\n2\n"));
+        });
+    });
+
     return runAll();
 }

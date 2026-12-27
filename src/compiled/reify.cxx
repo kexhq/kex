@@ -429,6 +429,7 @@ auto valueToLiteral(
                     constructor.receiver = std::move(path);
                     constructor.method = node.tag;
                     constructor.parenthesized = !node.args.empty();
+                    constructor.reifiedConstructor = true;
                     for (const auto& arg : node.args) {
                         auto lowered = valueToLiteral(arg, location, failure, context, payload);
                         if (!lowered) {
@@ -438,7 +439,7 @@ auto valueToLiteral(
                     }
                     out->kind = std::move(constructor);
                 } else if (node.args.empty()) {
-                    out->kind = ast::UpperIdentifier{node.tag};
+                    out->kind = ast::UpperIdentifier{node.tag, true};
                 } else {
                     ast::FunctionCall call;
                     call.name = node.tag;
