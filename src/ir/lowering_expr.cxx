@@ -1844,6 +1844,11 @@ auto Lowering::fillDefaultSlots(
     }
 }
 
+auto Lowering::blockTakesNext(const semantic::Signature& selected, std::size_t before) -> bool {
+    return before + 1 < selected.params.size() &&
+           std::holds_alternative<semantic::FuncType>(selected.params[before]->kind);
+}
+
 auto Lowering::passOmittedArguments(std::vector<ExprPtr>& args, const semantic::Signature* selected)
     -> bool {
     if (!selected || !selected->clause) {

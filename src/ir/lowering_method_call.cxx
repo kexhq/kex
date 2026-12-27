@@ -415,11 +415,14 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
     const MakeMethod* declared = makeMethodFor(n);
     const auto* freeFunction = [&]() -> const semantic::Signature* {
         const auto* selected =
-            declared || !n.namedArgs.empty() || n.block ? nullptr : hir->selectedSignatureOf(n);
-        return selected && selected->clause && selected->declaringModule.empty() &&
-                       selected->clause->params.size() > n.args.size() + 1
-                   ? selected
-                   : nullptr;
+            declared || !n.namedArgs.empty() ? nullptr : hir->selectedSignatureOf(n);
+        if (!selected || !selected->clause || !selected->declaringModule.empty()) {
+            return nullptr;
+        }
+        const auto written = n.args.size() + 1;
+        const bool leavesOut = n.block ? blockTakesNext(*selected, written)
+                                       : selected->clause->params.size() > written;
+        return leavesOut ? selected : nullptr;
     }();
     const int ufcsArity = declared ? static_cast<int>(declared->def->clauses[0].params.size()) + 1
                           : freeFunction ? static_cast<int>(freeFunction->clause->params.size())
@@ -669,6 +672,15 @@ auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
     args.push_back(atomize_ir(lower(n.receiver), binds));
     for (const auto& arg : n.args) {
         args.push_back(atomize_ir(lower(arg), binds));
+    }
+    // A foul one takes the capability context, which `localCallExpr` adds by
+    // the method's name, not by the name its implementation is emitted under.
+    const auto& declared = makeMethods.at(n.method);
+    if (std::ranges::any_of(declared, [&](const MakeMethod& method) {
+            return method.owner == owner && method.def->isFoul &&
+                   ast::methodArity(*method.def) == arity;
+        })) {
+        args.push_back(currentContext());
     }
     return wrapLets(binds, localCallExpr(*symbol, std::move(args)));
 }

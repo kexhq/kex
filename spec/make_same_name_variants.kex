@@ -1,0 +1,32 @@
+# Two types of variants with a `make` function of the same name: each value
+# gets its own type's, on a known type and through a trait.
+
+trait Costed do
+  cost : Integer
+end
+
+type Level = Low | High(Integer)
+type Mode = Quiet | Loud(Integer)
+
+make Level, implement: Costed do
+  let cost -> Integer = 7
+  let named -> String = "level"
+end
+
+make Mode, implement: Costed do
+  let cost -> Integer = 9
+  let named -> String = "mode"
+end
+
+let costs(T is Costed => xs: [T]) -> [Integer] = xs.map { |x| x.cost }
+let one(x: Costed) -> Integer = x.cost
+
+main do
+  IO.printLine(costs([Low, High(1)]))
+  IO.printLine(costs([Quiet, Loud(1)]))
+  IO.printLine(one(Quiet))
+  IO.printLine(Loud(2).cost)
+  IO.printLine(High(2).cost)
+  IO.printLine(Loud(2).named)
+  IO.printLine(Low.named)
+end

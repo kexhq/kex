@@ -919,14 +919,9 @@ auto Lowering::makeDispatcher(
         for (int i = 1; i < callArity; i++) {
             fieldArgs.push_back(var("_a" + std::to_string(i)));
         }
-        auto fieldArgList = std::make_unique<Expr>();
-        fieldArgList->node = MakeList{std::move(fieldArgs), std::nullopt};
-        std::vector<ExprPtr> rescueArgs;
-        rescueArgs.push_back(var("_a0"));
-        rescueArgs.push_back(lit(LitKind::String, name));
-        rescueArgs.push_back(std::move(fieldArgList));
-        rescueArgs.push_back(lit(LitKind::String, ""));
-        fallback.body = callE("kex_io", "call_field_or_fail", 4, std::move(rescueArgs));
+        fallback.body = callByRuntimeType(
+            var("_a0"), name, std::move(fieldArgs), "",
+            contextualOwners ? var("_a" + std::to_string(arity - 1)) : lit(LitKind::EmptyMap, ""));
         m.clauses.push_back(std::move(fallback));
     }
     // Where a value of each owner's type lands: its own implementation when

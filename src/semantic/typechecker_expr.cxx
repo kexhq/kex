@@ -154,16 +154,18 @@ auto TypeChecker::resolveBlockHints(
             return;
         }
         if (sig.params.size() != nonBlockArgTypes.size() + 1 &&
-            (sig.requiredParams.value_or(sig.params.size()) > nonBlockArgTypes.size() + 1 ||
-             std::holds_alternative<FuncType>(
-                 resolve(sig.params[nonBlockArgTypes.size()])->kind))) {
+            sig.requiredParams.value_or(sig.params.size()) > nonBlockArgTypes.size() + 1) {
             return;
         }
-        auto* blockParam = std::get_if<FuncType>(&sig.params.back()->kind);
+        // The parameter the block goes to: the next one where it takes a
+        // function, whatever defaulted ones follow it, else the last.
+        const auto& next = resolve(sig.params[nonBlockArgTypes.size()]);
+        const bool takesNext = std::holds_alternative<FuncType>(next->kind);
+        const auto& taking = takesNext ? next : sig.params.back();
+        auto* blockParam = std::get_if<FuncType>(&taking->kind);
         // A parameter that takes a function or something else takes the
         // block as that function (`replace : ... (String | (Match -> String))`).
-        if (auto* either = std::get_if<UnionType>(&sig.params.back()->kind);
-            !blockParam && either) {
+        if (auto* either = std::get_if<UnionType>(&taking->kind); !blockParam && either) {
             for (const auto& member : either->members) {
                 if (auto* function = std::get_if<FuncType>(&member->kind)) {
                     if (blockParam) {
@@ -221,7 +223,7 @@ auto TypeChecker::resolveBlockHints(
         auto result = resolve(blockParam->result);
         bool isCollection = blockParam->block && std::holds_alternative<ListType>(result->kind);
         std::string skipped;
-        if (sig.params.size() != nonBlockArgTypes.size() + 1) {
+        if (!takesNext && sig.params.size() != nonBlockArgTypes.size() + 1) {
             if (sig.paramNames.empty()) {
                 return;
             }
