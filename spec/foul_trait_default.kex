@@ -1,0 +1,31 @@
+# A `foul` default calls the trait's own `foul` functions, each on the type
+# it is inherited by, where several types implement the trait.
+
+trait Plugin do
+  foul fire : String -> Void
+
+  foul twice(text: String) -> Void do
+    this.fire(text)
+    this.fire(text)
+  end
+end
+
+record Echo do
+  prefix : String
+end
+
+make Echo, implement: Plugin do
+  foul fire(text: String) -> Void = IO.printLine("${@prefix}${text}")
+end
+
+type Mode = Quiet | Loud(Integer)
+
+make Mode, implement: Plugin do
+  foul fire(text: String) -> Void = IO.printLine("mode ${text}")
+end
+
+main do
+  Echo { prefix: "> " }.twice("a")
+  Loud(2).twice("b")
+  Quiet.twice("c")
+end

@@ -176,7 +176,92 @@ auto Lowering::withTestSummary(ExprPtr body) -> ExprPtr {
 // module it constructs values of (`built`): every other module answers for
 // its own. Registering everything it could see put every stdlib record into
 // every module.
-auto Lowering::registryOf(const std::string& moduleName, const BuiltTags& built) -> ExprPtr {
+auto Lowering::traitFunctionEntries(
+    const std::string& moduleName, const std::vector<FunDef>& functions) -> std::vector<ExprPtr> {
+    std::vector<ExprPtr> entries;
+    // The prelude's own implementations are reached through its dispatchers.
+    if (lowersPrelude) {
+        return entries;
+    }
+    const auto tupleOf = [](std::vector<ExprPtr> items) {
+        auto tuple = std::make_unique<Expr>();
+        tuple->node = MakeTuple{std::move(items)};
+        return tuple;
+    };
+    // How kex_io:type_keys/1 names a value of the type.
+    const auto typeKeys = [&](const std::string& type) {
+        std::vector<std::function<ExprPtr()>> keys;
+        if (traitOwners.count(type)) {
+            keys.push_back([] { return lit(LitKind::Atom, "_"); });
+            return keys;
+        }
+        // The type itself, as `T.name` passes it.
+        keys.push_back([type] { return lit(LitKind::Atom, type); });
+        if (const auto tags = typeVariantTags.find(type); tags != typeVariantTags.end()) {
+            for (const auto& tag : tags->second) {
+                const auto own = typeVariantArity.find({type, tag});
+                const auto known = variantArity.find(tag);
+                const int arity = own != typeVariantArity.end() ? own->second
+                                  : known != variantArity.end() ? known->second
+                                                                : 0;
+                keys.push_back([this, tag, arity] {
+                    auto shape = std::make_unique<Expr>();
+                    shape->node = MakeTuple{two(lit(LitKind::Atom, tag), litInt(arity))};
+                    return shape;
+                });
+            }
+        }
+        return keys;
+    };
+    // The module each emitted function ends up in, by its path.
+    const auto moduleOf = [&](const std::string& path) {
+        return path.empty() ? moduleName : names::moduleAtom(path);
+    };
+    for (const auto& [function, paths] : makeFunctionPaths) {
+        const auto& [type, name] = function;
+        if (!traitClaimants.contains(type)) {
+            continue;
+        }
+        const auto own = mangleReceiverImplementation(name, type);
+        // By the arity a call is written with: a foul one takes the context too.
+        std::map<int, int> arities;
+        for (const auto& emitted : functions) {
+            if (emitted.dictionaryTraits.empty() && (emitted.name == own || emitted.name == name)) {
+                arities.emplace(
+                    emitted.arity - (emitted.hasCapabilityContext ? 1 : 0), emitted.arity);
+            }
+        }
+        for (const auto& [written, arity] : arities) {
+            for (const auto& key : typeKeys(type)) {
+                std::vector<ExprPtr> modules;
+                for (const auto& path : paths) {
+                    modules.push_back(lit(LitKind::Atom, moduleOf(path)));
+                }
+                // An inherited default is emitted in the unit's own module.
+                if (!paths.contains("")) {
+                    modules.push_back(lit(LitKind::Atom, moduleName));
+                }
+                auto list = std::make_unique<Expr>();
+                list->node = MakeList{std::move(modules), std::nullopt};
+                std::vector<ExprPtr> found;
+                found.push_back(std::move(list));
+                found.push_back(lit(LitKind::Atom, own));
+                found.push_back(litInt(arity));
+                std::vector<ExprPtr> entryKey;
+                entryKey.push_back(key());
+                entryKey.push_back(lit(LitKind::Atom, name));
+                entryKey.push_back(litInt(written));
+                entries.push_back(
+                    tupleOf(two(tupleOf(std::move(entryKey)), tupleOf(std::move(found)))));
+            }
+        }
+    }
+    return entries;
+}
+
+auto Lowering::registryOf(
+    const std::string& moduleName, const BuiltTags& built, const std::vector<FunDef>& functions)
+    -> ExprPtr {
     // A type this module declares answers for how its values show; one it
     // extends or only builds values of is answered for under `built`, which
     // the runtime keeps only where the declaring module has said nothing. The
@@ -202,7 +287,20 @@ auto Lowering::registryOf(const std::string& moduleName, const BuiltTags& built)
         return ownsVariant(tag, type) || built.tuples.count(tag) || built.atoms.count(tag);
     };
     bool anyVariant = !variantArity.empty();
-    if (records.empty() && !anyVariant && distinctTypes.empty()) {
+    auto traitFunctions = traitFunctionEntries(moduleName, functions);
+    // The program's units this one uses, for the runtime to load before it
+    // says no type implements a function (kex_io:load_used_units/0).
+    std::set<std::string> usedUnits;
+    if (externalModules && !lowersPrelude) {
+        for (const auto& used : externalModules->compiledApartModules) {
+            if (const auto atom = externalModules->nameToAtom.find(used);
+                atom != externalModules->nameToAtom.end() && atom->second != moduleName) {
+                usedUnits.insert(atom->second);
+            }
+        }
+    }
+    if (records.empty() && !anyVariant && distinctTypes.empty() && traitFunctions.empty() &&
+        usedUnits.empty()) {
         return nullptr;
     }
     auto atomLit = [&](const std::string& s) { return lit(LitKind::Atom, s); };
@@ -223,6 +321,14 @@ auto Lowering::registryOf(const std::string& moduleName, const BuiltTags& built)
         pair->node = MakeTuple{two(atomLit(table), mapFrom(std::move(entries)))};
         into.push_back(std::move(pair));
     };
+    addTable(tables, "kex_trait_functions", std::move(traitFunctions));
+    std::vector<ExprPtr> unitPairs;
+    for (const auto& used : usedUnits) {
+        auto pair = std::make_unique<Expr>();
+        pair->node = MakeTuple{two(atomLit(used), litBool(true))};
+        unitPairs.push_back(std::move(pair));
+    }
+    addTable(tables, "kex_used_units", std::move(unitPairs));
     std::vector<ExprPtr> recPairs;
     std::vector<ExprPtr> builtRecPairs;
     for (const auto& [name, info] : records) {

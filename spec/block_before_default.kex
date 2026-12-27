@@ -1,0 +1,17 @@
+# A block goes to the next parameter where that takes a function, whatever
+# defaulted ones follow it, and is typed from it.
+
+let apply(x: Integer, f: Integer -> Integer -> Integer, by: Integer = 2) -> Integer = f(x, by)
+let shown(x: A, f: A -> String, mark: String = "!") -> String = f(x) + mark
+
+make Integer do
+  let folded(f: Integer -> Integer -> Integer, by: Integer = 5) -> Integer = f(this, by)
+end
+
+main do
+  IO.printLine(apply(3) { |a, b| a * b })
+  IO.printLine(3.apply { |a, b| a * b })
+  IO.printLine(shown("a") { |s| s.upperCase })
+  IO.printLine(shown(4) { |n| "${n + 1}" })
+  IO.printLine(3.folded { |a, b| a * b })
+end

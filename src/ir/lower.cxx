@@ -198,12 +198,28 @@ auto lowerProgram(
     // type's method group (inheritedDefaults, the checker's answer) so they go
     // through the same lowering and dispatch as the block's own methods.
     std::unordered_map<std::string, const ast::TraitDef*> traitDefs;
+    // The functions of every trait a module declares: any module may
+    // implement one, for a type this unit never sees.
+    std::unordered_set<std::string> sharedTraitFunctions;
     kex::forEachTraitDef(prog.items, [&](const ast::TraitDef& td, const std::string& modulePath) {
         const auto identity = kex::traitIdentity(modulePath, td.name);
         traitDefs[identity] = &td;
         auto& methods = L.traitMethods[identity];
         methods.clear();
+        // One taken in from a unit below sits at the top level, under its
+        // identity (backfillExternalTraitDefaults).
+        const bool shared =
+            !lowersPrelude && (!modulePath.empty() || kex::mangle::hasScope(identity));
         for (const auto& entry : td.body) {
+            if (shared) {
+                std::visit(
+                    [&](const auto& member) {
+                        if (member) {
+                            sharedTraitFunctions.insert(member->name);
+                        }
+                    },
+                    entry);
+            }
             if (auto* annotation = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&entry);
                 annotation && *annotation) {
                 int arity = 1;
@@ -491,6 +507,10 @@ auto lowerProgram(
                     L.overloadedOps.insert(mn);
                 }
                 if (!typeName.empty()) {
+                    L.makeFunctionPaths[{typeName, fd->name}].insert(makeModulePath);
+                    if (!md.implements.empty()) {
+                        L.traitClaimants.insert(typeName);
+                    }
                     auto& owners = L.methodOwners[fd->name];
                     if (std::find(owners.begin(), owners.end(), typeName) == owners.end()) {
                         owners.push_back(typeName);
@@ -854,8 +874,13 @@ auto lowerProgram(
     auto preludeAlsoOwns = [&](const std::string& name) {
         return preludeAnswers(L, mod.name, name);
     };
+    //
+    // So is a function of a trait a module declares: with one owner here,
+    // `make Integer, implement: Costed` bound `cost` to the Integer's body, and
+    // a value of another module's type got its answer.
     for (const auto& [name, owners] : L.methodOwners) {
         if (owners.size() > 1 || L.fieldAccessors.count(name) ||
+            sharedTraitFunctions.contains(name) ||
             (owners.size() == 1 && preludeAlsoOwns(name) && !L.knownTypes.count(owners.front()))) {
             L.collidingMethods.insert(name); // order-free: a set membership
         }
@@ -1627,7 +1652,11 @@ auto lowerProgram(
             // Box — so the merged function swallows every receiver and the
             // prelude never sees it. Clauses that are distinct variant
             // patterns have no such problem, and merging them is what lets
-            // ADT dispatch happen natively.
+            // ADT dispatch happen natively. It swallows the next owner's values
+            // just the same: `Loud(2).cost` answered with `make Level`'s `cost`
+            // where `make Mode` had its own. And a function of a trait a module
+            // declares is called with types this unit does not know, which only
+            // the dispatcher passes on.
             bool hasCatchAllClause = false;
             for (const auto& fn : mod.functions) {
                 if (fn.arity != arity || fn.name.rfind(prefix, 0) != 0) {
@@ -1646,7 +1675,9 @@ auto lowerProgram(
                 }
             }
             bool allAdt = !owners.empty() && !L.freeFunctionSymbols.count(name) &&
-                          !L.fieldAccessors.count(name) && !(preludeOwnsName && hasCatchAllClause);
+                          !L.fieldAccessors.count(name) &&
+                          !((preludeOwnsName || owners.size() > 1) && hasCatchAllClause) &&
+                          !sharedTraitFunctions.contains(name);
             for (const auto& o : owners) {
                 if (!L.typeVariantTags.count(o)) {
                     allAdt = false;
@@ -1985,6 +2016,57 @@ auto lowerProgram(
             mod.functions.push_back(std::move(wrapper));
         }
     }
+    // A trait's defaults are part of what its module offers: a unit
+    // implementing it falls back to them for a type it does not know. Where no
+    // type here implements the trait nothing above defines them, and the
+    // value's own type answers.
+    if (!lowersPrelude) {
+        kex::forEachTraitDef(
+            prog.items, [&](const ast::TraitDef& trait, const std::string& modulePath) {
+                // Only a module's own: no other unit reaches a program's.
+                if (modulePath.empty()) {
+                    return;
+                }
+                for (const auto& member : trait.body) {
+                    const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member);
+                    if (!function || !*function || (*function)->clauses.empty()) {
+                        continue;
+                    }
+                    const auto foul = (*function)->isFoul;
+                    FunDef def;
+                    def.name = (*function)->name;
+                    def.arity = static_cast<int>(beamArity(function->get())) + (foul ? 1 : 0);
+                    def.exported = true;
+                    def.hasCapabilityContext = foul;
+                    if (std::ranges::any_of(mod.functions, [&](const FunDef& other) {
+                            return other.name == def.name && other.arity == def.arity;
+                        })) {
+                        continue;
+                    }
+                    FunClause clause;
+                    std::vector<ExprPtr> args;
+                    for (int i = 0; i < def.arity; ++i) {
+                        auto pattern = std::make_unique<Pattern>();
+                        pattern->kind = PatKind::Var;
+                        pattern->name = "_a" + std::to_string(i);
+                        args.push_back(var(pattern->name));
+                        clause.params.push_back(std::move(pattern));
+                    }
+                    auto context = lit(LitKind::EmptyMap, "");
+                    if (foul) {
+                        context = std::move(args.back());
+                        args.pop_back();
+                    }
+                    auto receiver = std::move(args.front());
+                    args.erase(args.begin());
+                    clause.body = L.callByRuntimeType(
+                        std::move(receiver), def.name, std::move(args), "", std::move(context));
+                    def.clauses.push_back(std::move(clause));
+                    mod.functions.push_back(std::move(def));
+                }
+            });
+    }
+
     mod.typeVariantTags = L.typeVariantTags;
 
     // What the runtime may ask this module about its types: asked for when
@@ -1996,7 +2078,7 @@ auto lowerProgram(
             collectBuiltTags(*clause.body, built);
         }
     }
-    if (auto registry = L.registryOf(mod.name, built)) {
+    if (auto registry = L.registryOf(mod.name, built, mod.functions)) {
         FunDef answer;
         answer.name = names::kRegistryFunction;
         answer.arity = 0;

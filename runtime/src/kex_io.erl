@@ -4,7 +4,7 @@
            inspect/1, inspect_rendered/2, inspect_repl/1, inspect_value/1, inspect_plain/1, inspect_typed/2, to_string/1, to_string_optional/1,
            to_string_bin/1, env_map/0, register_display/2,
            mock_start/0, mock_input/1, mock_output/0, mock_clear/0,
-           mock_stop/0, value_type_name/1, call_field_or_fail/4,
+           mock_stop/0, value_type_name/1, call_field_or_fail/4, call_field_or_fail/5,
            register_method_owners/1, dispatch_method/3, dispatch_method/4,
            method_owner/1, register_entries/2, entries/1, lookup/2,
            register_module/1, generation/0]).
@@ -232,7 +232,85 @@ apply_owned(Module, Tag, Receiver, Method, Args, Key) ->
 %% The field is read by NAME through the layout registry register_display/2
 %% already populates, because the reason this call is unresolved is that
 %% lowering does not know the receiver's type.
-call_field_or_fail(Receiver, Field, Args, LocPrefix)
+%%
+%% A function of the receiver's type comes first: the caller may be a generic
+%% function whose unit was compiled before the one implementing its trait for
+%% this type. Context is the capability context a foul one takes.
+call_field_or_fail(Receiver, Field, Args, LocPrefix) ->
+    call_field_or_fail(Receiver, Field, Args, LocPrefix, #{}).
+
+call_field_or_fail(Receiver, Field, Args, LocPrefix, Context) ->
+    Written = length(Args) + 1,
+    case trait_function(type_keys(Receiver), binary_to_atom(Field, utf8), Written) of
+        {Module, Function, Written} -> erlang:apply(Module, Function, [Receiver | Args]);
+        {Module, Function, _} -> erlang:apply(Module, Function, [Receiver | Args] ++ [Context]);
+        undefined -> call_field(Receiver, Field, Args, LocPrefix)
+    end.
+
+%% trait_function/3 — {Module, Function, Arity} of what a type of this program
+%% implements a trait's function with, by the first of Keys that has one, or
+%% `undefined`. A unit is loaded when it is first called, so a miss loads those
+%% the program uses, once for each type and function.
+trait_function(Keys, Name, Written) ->
+    case registered_function(Keys, Name, Written) of
+        undefined ->
+            Asked = {kex_trait_asked, hd(Keys), Name, Written},
+            case persistent_term:get(Asked, false) of
+                true -> undefined;
+                false ->
+                    load_used_units(),
+                    persistent_term:put(Asked, true),
+                    registered_function(Keys, Name, Written)
+            end;
+        Found -> Found
+    end.
+
+registered_function([], _Name, _Written) -> undefined;
+registered_function([Key | Rest], Name, Written) ->
+    case lookup(kex_trait_functions, {Key, Name, Written}) of
+        undefined -> registered_function(Rest, Name, Written);
+        {Modules, Own, Arity} ->
+            %% The type's own implementation where several share the name;
+            %% a dispatcher otherwise, which only this type reaches.
+            Candidates = [{M, F} || F <- [Own, Name], M <- Modules],
+            Exported = [{M, F, Arity} || {M, F} <- Candidates,
+                                         code:ensure_loaded(M) =:= {module, M},
+                                         erlang:function_exported(M, F, Arity)],
+            case Exported of
+                [Found | _] -> Found;
+                [] -> registered_function(Rest, Name, Written)
+            end
+    end.
+
+%% The names a unit's `make` blocks may be registered under for this value,
+%% narrowest first (Lowering::traitFunctionEntries). `'_'` is a `make` for a
+%% trait, which takes any value.
+type_keys(X) when is_binary(X) -> ['String', '_'];
+type_keys(X) when is_integer(X) -> ['Integer', 'Number', '_'];
+type_keys(X) when is_float(X) -> ['Float', 'Number', '_'];
+type_keys(X) when is_boolean(X) -> ['Bool', '_'];
+type_keys('Kex.Unit') -> ['Void', '_'];
+type_keys(X) when is_atom(X) -> [{X, 0}, X, 'Atom', '_'];
+type_keys(X) when is_list(X) -> ['List', '_'];
+type_keys(X) when is_map(X) -> ['Map', '_'];
+type_keys(X) when is_pid(X) -> ['Process', 'Task', '_'];
+type_keys(X) when is_reference(X) -> ['Reference', '_'];
+type_keys(X) when is_tuple(X), tuple_size(X) > 0, is_atom(element(1, X)) ->
+    [{element(1, X), tuple_size(X) - 1}, element(1, X), 'Tuple', '_'];
+type_keys(X) when is_tuple(X) -> ['Tuple', '_'];
+type_keys(_) -> ['_'].
+
+%% Loads the program's units the loaded ones use, and those they use.
+load_used_units() ->
+    Unloaded = [Unit || {Unit, true} <- entries(kex_used_units),
+                        not erlang:module_loaded(Unit),
+                        code:ensure_loaded(Unit) =:= {module, Unit}],
+    case Unloaded of
+        [] -> ok;
+        _ -> load_used_units()
+    end.
+
+call_field(Receiver, Field, Args, LocPrefix)
   when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
     Tag = element(1, Receiver),
     Fields = case is_atom(Tag) of
@@ -252,7 +330,7 @@ call_field_or_fail(Receiver, Field, Args, LocPrefix)
             end;
         _ -> undefined_method(Receiver, Field, LocPrefix)
     end;
-call_field_or_fail(Receiver, Field, _Args, LocPrefix) ->
+call_field(Receiver, Field, _Args, LocPrefix) ->
     undefined_method(Receiver, Field, LocPrefix).
 
 undefined_method(Receiver, Field, LocPrefix) ->

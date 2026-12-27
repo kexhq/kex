@@ -316,6 +316,12 @@ struct Lowering {
     // beside its declaration keeps its methods there even when another
     // module of the unit extends it (see ownerModuleFor).
     std::unordered_map<std::string, std::unordered_set<std::string>> makePathsByType;
+    // The functions this unit's `make` blocks give each type (inherited trait
+    // defaults too), with the module path of the block, and the types a block
+    // here claims a trait for: what `registryOf` tells the runtime another
+    // module's generic function may call.
+    std::map<std::pair<std::string, std::string>, std::set<std::string>> makeFunctionPaths;
+    std::unordered_set<std::string> traitClaimants;
     // Bare names of module-scoped free functions acting as receiver methods
     // for a type their own module declares (see preModuleFn).
     std::unordered_set<std::string> moduleReceiverNames;
@@ -566,6 +572,10 @@ struct Lowering {
 
     // The same for a call of the function the checker selected, by position.
     // False when it selected none.
+    // Whether a block written after `before` arguments goes to the next
+    // parameter, those after it left to their defaults (`apply(3) { … }` of
+    // `apply(x, f, by = 2)`).
+    static auto blockTakesNext(const semantic::Signature& selected, std::size_t before) -> bool;
     auto passOmittedArguments(std::vector<ExprPtr>& args, const semantic::Signature* selected)
         -> bool;
 
@@ -740,7 +750,20 @@ struct Lowering {
 
     // `built`: the record and variant tags this module's code constructs
     // (collectBuiltTags), the only ones of another module's it registers.
-    auto registryOf(const std::string& moduleName, const BuiltTags& built) -> ExprPtr;
+    auto registryOf(
+        const std::string& moduleName, const BuiltTags& built, const std::vector<FunDef>& functions)
+        -> ExprPtr;
+    // The entries of the registry's `kex_trait_functions` table.
+    auto traitFunctionEntries(const std::string& moduleName, const std::vector<FunDef>& functions)
+        -> std::vector<ExprPtr>;
+    // `kex_io:call_field_or_fail`: a function of the receiver's type found at
+    // run time, or its field holding one, or the fault.
+    auto callByRuntimeType(
+        ExprPtr receiver,
+        const std::string& name,
+        std::vector<ExprPtr> args,
+        const std::string& location,
+        ExprPtr context) -> ExprPtr;
 
     // ---- Constructors -----------------------------------------------------
     auto makeLet(std::string name, ExprPtr value, ExprPtr body) -> ExprPtr;

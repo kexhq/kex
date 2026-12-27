@@ -478,14 +478,26 @@ auto Lowering::undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver
     if (n.block) {
         callArgs.push_back(atomize(*n.block, binds));
     }
+    return wrapLets(
+        binds, callByRuntimeType(
+                   std::move(receiver), n.method, std::move(callArgs), loc, currentContext()));
+}
+
+auto Lowering::callByRuntimeType(
+    ExprPtr receiver,
+    const std::string& name,
+    std::vector<ExprPtr> args,
+    const std::string& location,
+    ExprPtr context) -> ExprPtr {
     auto argList = std::make_unique<Expr>();
-    argList->node = MakeList{std::move(callArgs), std::nullopt};
-    std::vector<ExprPtr> args;
-    args.push_back(std::move(receiver));
-    args.push_back(lit(LitKind::String, n.method));
-    args.push_back(std::move(argList));
-    args.push_back(lit(LitKind::String, loc));
-    return wrapLets(binds, callE("kex_io", "call_field_or_fail", 4, std::move(args)));
+    argList->node = MakeList{std::move(args), std::nullopt};
+    std::vector<ExprPtr> passed;
+    passed.push_back(std::move(receiver));
+    passed.push_back(lit(LitKind::String, name));
+    passed.push_back(std::move(argList));
+    passed.push_back(lit(LitKind::String, location));
+    passed.push_back(std::move(context));
+    return callE("kex_io", "call_field_or_fail", 5, std::move(passed));
 }
 
 // A named argument no clause of the target declares. Dropping it would run

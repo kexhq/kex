@@ -254,6 +254,9 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     // A trailing do-block is passed as the function's last argument.
     if (n.block) {
         args.push_back(atomize(*n.block, binds));
+        if (selected && blockTakesNext(*selected, n.args.size())) {
+            passOmittedArguments(args, selected);
+        }
     } else if (passOmittedArguments(args, selected)) {
         // By name, the defaults are those of the first overload that has any.
     } else if (auto defaults = fnDefaults.find(n.name);
@@ -456,6 +459,9 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
         // functions and takes no capability context: then its function is
         // exactly `module:function/arity`.
         bool plainProvider = false;
+        // Another unit may implement the trait for a type this one never
+        // sees: which function answers is found from the value.
+        bool byRuntimeType = false;
         const auto owners = methodOwners.find(method.name);
         const bool localOwnsType =
             owners != methodOwners.end() &&
@@ -532,6 +538,12 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
                             [&](const auto& candidate) {
                                 return candidate.beamArity == method.arity;
                             });
+                        // One type's implementation is no answer for a type
+                        // not known here.
+                        if (concreteType.empty() && selected != candidates->second.end() &&
+                            selected->compiledApart) {
+                            selected = candidates->second.end();
+                        }
                     }
                 }
                 if (selected != candidates->second.end()) {
@@ -553,7 +565,9 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
         const bool localAnswers =
             localOwnsType ||
             localMethodArities.count(method.name + "/" + std::to_string(method.arity)) > 0;
-        if (module.empty() && !localAnswers) {
+        if (module.empty() && !localAnswers && concreteType.empty() && !lowersPrelude) {
+            byRuntimeType = true;
+        } else if (module.empty() && !localAnswers) {
             throw LowerError(
                 diag::Code::NoTraitImplementation,
                 {{"trait", trait}, {"method", method.name}, {"type", concreteType}});
@@ -589,8 +603,16 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
         // the context of the function building the dictionary appended.
         // A bare `emit/2` named no function of the module, and the IR
         // verifier refused it (kexhq/kex#635).
-        lambda.body = module.empty() ? localCallExpr(function, std::move(callArgs))
-                                     : callE(module, function, method.arity, std::move(callArgs));
+        if (byRuntimeType) {
+            auto receiver = std::move(callArgs.front());
+            callArgs.erase(callArgs.begin());
+            lambda.body = callByRuntimeType(
+                std::move(receiver), method.name, std::move(callArgs), "", currentContext());
+        } else {
+            lambda.body = module.empty()
+                              ? localCallExpr(function, std::move(callArgs))
+                              : callE(module, function, method.arity, std::move(callArgs));
+        }
         auto slot = std::make_unique<Expr>();
         slot->node = std::move(lambda);
         slots.push_back(atomize_ir(std::move(slot), dictionaryBindings));
