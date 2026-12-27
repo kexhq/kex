@@ -308,17 +308,11 @@ public:
             definition->requiredMethods.begin(), definition->requiredMethods.end(),
             [&](const auto& required) { return required.name == method; });
     }
-    // Does the trait declare this required method `foul`? A trait-typed
-    // receiver dispatches dynamically, so such a call has no single resolved
-    // target — the trait declaration is the only place its effect is stated.
+    // Does the trait declare this method, or define its default, `foul`? A
+    // trait-typed receiver dispatches dynamically, so such a call has no single
+    // resolved target — the trait is the only place its effect is stated.
     auto traitMethodIsFoul(const std::string& trait, const std::string& method) const -> bool {
-        const auto* definition = m_traits.get(trait);
-        if (!definition) {
-            return false;
-        }
-        return std::any_of(
-            definition->requiredMethods.begin(), definition->requiredMethods.end(),
-            [&](const auto& required) { return required.name == method && required.isFoul; });
+        return m_traits.methodIsFoul(trait, method);
     }
     auto traitNeedsDictionary(const std::string& trait) const -> bool {
         const auto* definition = m_traits.get(trait);

@@ -632,6 +632,11 @@ struct Lowering {
         std::string symbol;
     };
     auto ownImplementationOf(const ast::MethodCall& n) const -> OwnImplementation;
+    // Whether `owner`'s own `make` declares `method` foul at `arity`, the
+    // receiver counted: a call to its implementation by name then takes the
+    // capability context.
+    auto makeMethodIsFoul(const std::string& owner, const std::string& method, int arity) const
+        -> bool;
     auto ownerNameOf(const std::string& type) const -> std::string;
     // The symbol a `make` method of `typeName` is emitted under, from its
     // declaration; definitions and the calls the checker bound to it alike.

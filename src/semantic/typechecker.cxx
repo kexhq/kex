@@ -4021,6 +4021,9 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
                             if (bi) {
                                 td.defaultMethods.push_back(bi->name);
                                 td.defaultBodies.push_back(bi->name);
+                                if (bi->isFoul) {
+                                    td.foulDefaults.push_back(bi->name);
+                                }
                                 for (const auto& clause : bi->clauses) {
                                     m_traitDefaultClauses[&clause] = td.name;
                                 }
@@ -4775,6 +4778,8 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         }
     };
 
+    const auto foulDefinitions = ast::foulDefinitions(def.body);
+
     for (const auto& item : def.body) {
         auto add = [&](const std::unique_ptr<ast::TypeAnnotation>& ann) {
             if (!ann) {
@@ -4821,6 +4826,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             if (!writesReceiver) {
                 sig->params.insert(sig->params.begin(), receiver);
             }
+            sig->isFoul = sig->isFoul || foulDefinitions.contains(ann->name);
             // The target's `X` is one inference variable for the whole block.
             // Left as it is, every `[X]` signature shared it: a stdlib checked
             // from source bound it to String at `pieces.get(1, "")`, and

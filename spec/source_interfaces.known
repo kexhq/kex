@@ -49,9 +49,7 @@ error_char_range_sum	output differs
 error_constructor_mismatch	[KEXET-0119]: Error, cannot match `Just`: expected Optional, got Result<Integer, NumberParseError<Integer>>
 error_each_indexed_block_types	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got String -> String -> Void
 error_empty_var_written	output differs
-error_feed_pull_is_foul	output differs
 error_float_range_walk	output differs
-error_foul_value_call_in_block	output differs
 error_function_redefines_prelude	output differs
 error_function_value_element	[KEXET-0101]: Error, undefined function `name` for `Person`
 error_interpolation_checked	output differs

@@ -513,6 +513,9 @@ inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic
             if (*fn) {
                 result.defaultMethods.push_back((*fn)->name);
                 result.defaultBodies.push_back((*fn)->name);
+                if ((*fn)->isFoul) {
+                    result.foulDefaults.push_back((*fn)->name);
+                }
             }
         }
     }
@@ -1021,12 +1024,13 @@ inline auto sourceSemanticInterfaces(
                     }
                 }
             }
+            const auto foulDefs = ast::foulDefinitions(make.body);
             auto collectMakeMember = [&](const auto& member) {
                 if (const auto* ann = std::get_if<std::unique_ptr<ast::TypeAnnotation>>(&member)) {
                     if (*ann) {
-                        addReceiverSig(
-                            sourceModule, annotationToSignature(**ann, selfType, tvars), {},
-                            foreignTarget);
+                        auto sig = annotationToSignature(**ann, selfType, tvars);
+                        sig.isFoul = sig.isFoul || foulDefs.contains(sig.name);
+                        addReceiverSig(sourceModule, sig, {}, foreignTarget);
                     }
                 }
                 if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
@@ -1487,14 +1491,7 @@ inline auto sourceSemanticInterfaces(
                 // an arrow signature cannot carry the marker. An annotated
                 // function would otherwise export as pure and its effect would be
                 // invisible to every importer.
-                std::unordered_set<std::string> foulDefs;
-                for (const auto& item : mod.body) {
-                    if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
-                        if (*fn && (*fn)->isFoul) {
-                            foulDefs.insert((*fn)->name);
-                        }
-                    }
-                }
+                const auto foulDefs = ast::foulDefinitions(mod.body);
                 for (const auto& item : mod.body) {
                     if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                         if (*fn) {

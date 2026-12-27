@@ -1027,6 +1027,20 @@ auto Lowering::collidingImplementationName(
 
 namespace kex::ir {
 
+auto Lowering::makeMethodIsFoul(
+    const std::string& owner, const std::string& method, int arity) const -> bool {
+    const auto declared = makeMethods.find(method);
+    return threadsCapabilities() && declared != makeMethods.end() &&
+           std::ranges::any_of(declared->second, [&](const MakeMethod& candidate) {
+               return candidate.owner == owner && candidate.def->isFoul &&
+                      static_cast<int>(ast::methodArity(*candidate.def)) == arity;
+           });
+}
+
+} // namespace kex::ir
+
+namespace kex::ir {
+
 auto Lowering::takesPlainParameters(const std::string& method, const std::string& owner) const
     -> bool {
     auto found = makeMethods.find(method);

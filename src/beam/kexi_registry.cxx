@@ -410,6 +410,9 @@ auto importedTrait(const KexiTraitDef& trait, const KexiTypeInterface& interface
             receiverFunction.receiverType->traitName != trait.name) {
             continue;
         }
+        if (receiverFunction.isFoul) {
+            result.foulDefaults.push_back(receiverFunction.name);
+        }
         const bool required = std::any_of(
             trait.requirements.begin(), trait.requirements.end(),
             [&](const KexiTraitRequirement& r) { return r.name == receiverFunction.name; });

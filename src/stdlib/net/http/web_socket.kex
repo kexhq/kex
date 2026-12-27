@@ -132,10 +132,10 @@ make Net.HTTP.WebSocket.Connection, implement: Linkable do
 
   # Written out rather than inherited from +Linkable+: the trait's defaults
   # did not reach this module's type from another module's code.
-  let link -> Void = this.process.link
-  let unlink -> Void = this.process.unlink
-  let monitor -> Reference = this.process.monitor
-  let alive? -> Bool = this.process.alive?
+  foul link -> Void = this.process.link
+  foul unlink -> Void = this.process.unlink
+  foul monitor -> Reference = this.process.monitor
+  foul alive? -> Bool = this.process.alive?
 end
 
 make Connection do

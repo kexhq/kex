@@ -1,0 +1,38 @@
+# kex: check-only
+# Messaging, linking, monitoring and awaiting are effects, so a pure function
+# cannot do them. They were declared with `let`, and were accepted
+# (kexhq/kex#1645). `alive?` only looks, but what it answers is up to the world
+# outside.
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot current -> Integer = @count
+end
+
+let sends(worker: Process<Integer>) -> Void = worker.send(1)
+let sendsFrom(worker: Process<Any>) -> Void = worker.sendFrom(1)
+let links(worker: Process<Integer>) -> Void = worker.link
+let unlinks(worker: Process<Integer>) -> Void = worker.unlink
+let monitors(worker: Process<Integer>) -> Reference = worker.monitor
+let demonitors(reference: Reference) -> Void = reference.demonitor
+let looks(worker: Process<Integer>) -> Bool = worker.alive?
+
+let linksServer(server: Server<Counter>) -> Void = server.link
+let unlinksServer(server: Server<Counter>) -> Void = server.unlink
+let monitorsServer(server: Server<Counter>) -> Reference = server.monitor
+let looksAtServer(server: Server<Counter>) -> Bool = server.alive?
+
+let awaits(task: Task<Integer>) -> Integer = task.await.or(0)
+let awaitsBriefly(task: Task<Integer>) -> Integer = task.await(10).or(0)
+
+# `foul` functions still may.
+foul allowed(worker: Process<Integer>) -> Bool do
+  worker.send(1)
+  worker.alive?
+end
+
+main do
+  IO.printLine(allowed(Process.self))
+end

@@ -72,7 +72,7 @@ make Task<X> do
   # @example
   #   Task.start do 1 + 1 end.await   # => Ok(2)
   await :> Result<X, Any>
-  let await = Kex.Intrinsic.Process.await(this, :infinity)
+  foul await = Kex.Intrinsic.Process.await(this, :infinity)
 
   # Waits for the task's result, giving up after +timeout+: a Duration, or
   # Integer milliseconds.
@@ -89,5 +89,5 @@ make Task<X> do
   #   t.await(100)               # => Error(:timeout)
   #   t.await(100.millisecond)   # the same, as a Duration
   await :> (Duration | Integer) -> Result<X, Any>
-  let await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
+  foul await(timeout) = Kex.Intrinsic.Process.await(this, timeout)
 end

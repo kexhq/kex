@@ -139,6 +139,9 @@ struct TraitDef {
     // The traits it builds on (`trait Monoid, require: Semigroup`), by
     // identity: a type implementing it implements them too.
     std::vector<std::string> requiredTraits;
+    // The defaults defined `foul`, by name: a call on a value known only by
+    // the trait has no other place to learn its effect (kexhq/kex#1646).
+    std::vector<std::string> foulDefaults;
     // How many of `requiredMethods` and `defaultMethods` are its own: the
     // registry appends those of the traits it builds on after them, so a
     // bound on it, its defaults and its dictionary have them all.
@@ -161,6 +164,9 @@ class TraitRegistry {
 public:
     auto define(TraitDef def) -> void;
     auto get(const std::string& name) const -> const TraitDef*;
+    // Whether calling `method` on a value typed by `trait` is an effect: what
+    // the trait, or one it builds on, declares or defines `foul`.
+    auto methodIsFoul(const std::string& trait, const std::string& method) const -> bool;
     // A trait as an `implement:` list writes it, without the scope to
     // resolve it properly (see kex::resolveTraitName): its identity, or the
     // end of exactly one (`Pricing` for `Shop.Rules.Pricing`).

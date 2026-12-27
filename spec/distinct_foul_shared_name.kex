@@ -1,0 +1,37 @@
+# A `foul` function on a distinct type, under a name another type's `make` has
+# too, is called by its own implementation's name, which takes the capability
+# context like any other foul function. The BEAM build left it out and refused
+# the program: "call to ring/Bell/1 names no function of this module"
+# (kexhq/kex#1645).
+distinct type Bell = Integer
+
+make Bell do
+  ring :> Void
+  foul ring = IO.printLine("bell ${this.as(Integer)}")
+
+  foul ring(times: Integer) -> Void = IO.printLine("bell ${times} times")
+
+  # Pure, and shared too: no context.
+  let size -> Integer = this.as(Integer)
+end
+
+record Tower do
+  bell : Bell
+end
+
+make Tower do
+  foul ring -> Void = @bell.ring
+
+  foul ring(times: Integer) -> Void = @bell.ring(times)
+
+  let size -> Integer = @bell.size + 1
+end
+
+main do
+  let bell = 3.as(Bell)
+  bell.ring
+  bell.ring(2)
+  Tower { bell: bell }.ring
+  Tower { bell: bell }.ring(4)
+  IO.printLine("${bell.size} ${Tower { bell: bell }.size}")
+end

@@ -249,6 +249,11 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
         for (const auto& arg : n.args) {
             args.push_back(lower(arg));
         }
+        // A foul one takes the capability context, as its definition does.
+        if (makeMethodIsFoul(
+                ownerNameOf(hir->targetOf(n).owner), n.method, static_cast<int>(args.size()))) {
+            args.push_back(currentContext());
+        }
         const auto arity = static_cast<int>(args.size());
         auto call = std::make_unique<Expr>();
         call->node = Call{std::string{}, own.symbol, arity, std::move(args), false};
@@ -675,11 +680,7 @@ auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
     }
     // A foul one takes the capability context, which `localCallExpr` adds by
     // the method's name, not by the name its implementation is emitted under.
-    const auto& declared = makeMethods.at(n.method);
-    if (std::ranges::any_of(declared, [&](const MakeMethod& method) {
-            return method.owner == owner && method.def->isFoul &&
-                   ast::methodArity(*method.def) == arity;
-        })) {
+    if (makeMethodIsFoul(owner, n.method, static_cast<int>(arity))) {
         args.push_back(currentContext());
     }
     return wrapLets(binds, localCallExpr(*symbol, std::move(args)));

@@ -9,8 +9,8 @@ let none() -> [A] = []
 let ints(xs: [Integer]) -> Integer = xs.count
 let strs(xs: [String]) -> Integer = xs.count
 
-let greet(to: Process<String>) -> Void = to.send("hi")
-let count(to: Process<Integer>) -> Void = to.send(1)
+foul greet(to: Process<String>) -> Void = to.send("hi")
+foul count(to: Process<Integer>) -> Void = to.send(1)
 
 main do
   let numbers = none()

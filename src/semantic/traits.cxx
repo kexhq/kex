@@ -133,6 +133,37 @@ auto TraitRegistry::requiredClosure(const std::string& name) const -> std::vecto
     return closure;
 }
 
+auto TraitRegistry::methodIsFoul(const std::string& trait, const std::string& method) const
+    -> bool {
+    const auto* definition = get(trait);
+    if (!definition) {
+        return false;
+    }
+    if (std::ranges::any_of(definition->requiredMethods, [&](const Signature& required) {
+            return required.name == method && required.isFoul;
+        })) {
+        return true;
+    }
+    // Its own default answers before one of a trait it builds on.
+    auto traits = requiredClosure(trait);
+    traits.insert(traits.begin(), trait);
+    for (const auto& name : traits) {
+        const auto* owner = get(name);
+        if (!owner) {
+            continue;
+        }
+        if (std::ranges::find(owner->foulDefaults, method) != owner->foulDefaults.end()) {
+            return true;
+        }
+        const auto own = std::span(owner->defaultMethods)
+                             .first(std::min(owner->ownDefaults, owner->defaultMethods.size()));
+        if (std::ranges::find(own, method) != own.end()) {
+            return false;
+        }
+    }
+    return false;
+}
+
 auto TraitRegistry::setRequiredTraits(const std::string& name, std::vector<std::string> required)
     -> void {
     const auto found = m_traits.find(name);
