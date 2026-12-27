@@ -22,4 +22,3 @@ brew "pcre2"
 brew "boost"
 brew "erlang"
 brew "readline"
-brew "openssl" if OS.linux?

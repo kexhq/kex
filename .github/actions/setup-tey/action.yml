@@ -96,7 +96,8 @@ runs:
         } >> "$GITHUB_OUTPUT"
         echo "Kex ${kex_version} with Tey ${tey_version}"
 
-    # The archives link gmp/pcre2/readline/openssl by soname and run on the
+    # The archives link gmp/pcre2/readline (and, up to 0.4.0-rc.8,
+    # OpenSSL 3) by soname and run on the
     # BEAM. The runner images carry the libraries; Erlang they do not, and
     # Kex needs OTP 27 or newer. An Erlang already on PATH is kept only when
     # it is new enough; Ubuntu's erlang-base (OTP 25) is not, so Linux gets

@@ -183,13 +183,14 @@ fi
 
 # The shared libraries the Kex binary loads. None of them is Tey's to
 # install, so after installing Kex it is run once, and if the loader refuses,
-# this is the one command to fix it.
+# this is the one command to fix it. Kex up to 0.4.0-rc.8 also loads OpenSSL 3,
+# which on Arch is `openssl-3`: its `openssl` is version 4.
 libraries_hint() {
   case " $SYSTEM_FAMILY " in
     *" macos "*) echo "  brew install gmp pcre2 readline" ;;
     *" debian "*|*" ubuntu "*) echo "  sudo apt install libreadline8 libgmp10 libpcre2-8-0 libssl3" ;;
     *" fedora "*|*" rhel "*) echo "  sudo dnf install readline gmp pcre2 openssl-libs" ;;
-    *" arch "*) echo "  sudo pacman -S readline gmp pcre2 openssl" ;;
+    *" arch "*) echo "  sudo pacman -S readline gmp pcre2 openssl-3" ;;
     *) echo "  your system's packages for readline 8, GMP, PCRE2 (8-bit) and OpenSSL 3" ;;
   esac
 }
@@ -295,7 +296,7 @@ fi
 "$PREFIX/bin/tey" --version </dev/null >/dev/null || die "the installed Tey does not run"
 
 # Installed is not the same as runnable: the Kex binary loads readline, GMP,
-# PCRE2 and OpenSSL from the system, and "Done" followed by a loader error on
+# PCRE2 and, up to 0.4.0-rc.8, OpenSSL from the system, and "Done" followed by a loader error on
 # the first `kex` is the worst way to find that out.
 kex_error=""
 if [ "$NO_KEX" -eq 0 ]; then

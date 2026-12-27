@@ -583,7 +583,8 @@ private do
   #                      for. `--pre` says they are. On a machine with nothing
   #                      installed the bundled Kex IS that Kex: already on the
   #                      disk, the version this Tey shipped with, and no
-  #                      network. Once something is installed this means the
+  #                      network. `--pre` passes it by: the bundled Kex is a
+  #                      stable one. Once something is installed this means the
   #                      newest release again, or the first upgrade would keep
   #                      reinstalling what the package manager shipped.
   #   latest             the same, by name — because "install the newest one"
@@ -603,7 +604,7 @@ private do
   end
 
   foul kexInstallCurrent(options: ParsedOptions) -> Integer do
-    if Tey.Toolchain.installedVersions.empty? && Tey.Toolchain.bundled != None
+    if !options.flagEnabled?("pre") && Tey.Toolchain.installedVersions.empty? && Tey.Toolchain.bundled != None
       match Tey.Toolchain.installBundled do
         Ok(prefix) => do
           IO.printLine("${Console.GREEN}Installed${Console.RESET} and selected the bundled Kex, ${Console.DIM}at ${prefix}${Console.RESET}")

@@ -36,15 +36,17 @@ foul installCommand(manager: String, packages: [String]) -> String? do
 end
 
 # Returns how to install the shared libraries a released Kex binary loads:
-# readline, GMP, PCRE2 and, on Linux, OpenSSL 3, under each distribution's
-# own package names. Without a known package manager it names the libraries.
+# readline, GMP, PCRE2 and, on Linux, the OpenSSL 3 that Kex up to 0.4.0-rc.8
+# needs, under each distribution's own package names. On Arch that is
+# +openssl-3+: its +openssl+ is version 4. Without a known package manager it
+# names the libraries.
 foul librariesHint -> String do
   let manager = Tey.Host.packageManager
   let packages = match manager do
     "brew" => ["gmp", "pcre2", "readline"]
     "apt" => ["libreadline8", "libgmp10", "libpcre2-8-0", "libssl3"]
     "dnf" => ["readline", "gmp", "pcre2", "openssl-libs"]
-    "pacman" => ["readline", "gmp", "pcre2", "openssl"]
+    "pacman" => ["readline", "gmp", "pcre2", "openssl-3"]
     _ => []
   end
   return Tey.Host.installCommand(manager, packages).or("your system's packages for readline 8, GMP, PCRE2 (8-bit) and OpenSSL 3")

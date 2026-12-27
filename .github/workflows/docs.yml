@@ -58,7 +58,7 @@ jobs:
           { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev \
-            libssl-dev libboost-context-dev
+            libboost-context-dev
 
       - name: Build kex
         run: cmake -B build -G "Unix Makefiles" -DKEX_BOOST_STATIC=ON && cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
