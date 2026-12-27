@@ -39,10 +39,10 @@
 #   (high - 1).to(Int8)      # => Just(126)
 #
 # Where a result should wrap around instead, as in a checksum or an emulator,
-# each sized type has +wrap+, which keeps the low bits:
+# each sized type has +truncate+, which keeps the low bits:
 #
-#   Int8.wrap(high + 1)      # => -128
-#   UInt8.wrap(250 + 10)     # => 4
+#   Int8.truncate(high + 1)      # => -128
+#   UInt8.truncate(250 + 10)     # => 4
 make Integer do
   # Returns +true+ when the integer is divisible by two. Zero is even, and
   # negative numbers follow the same rule.

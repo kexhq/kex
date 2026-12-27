@@ -1,10 +1,10 @@
 # The sized number types' ranges: +MIN+ and +MAX+ for each of +Float32+,
 # +Float64+, +Int8+ to +Int64+, +UInt8+ to +UInt64+ and +Byte+. The integer
-# types also have +wrap+, which cuts a result to size.
+# types also have +truncate+, which cuts a result to size.
 #
 #   Int8.MAX    # => 127
 #   Byte.MIN    # => 0
-#   UInt8.wrap(250 + 10)    # => 4
+#   UInt8.truncate(250 + 10)    # => 4
 
 # The range of a 32-bit float. As for every sized float type, +MIN+ is the
 # most negative finite value.
@@ -54,14 +54,14 @@ module Int8 do
   let MIN = -128
 
   # Returns the low 8 bits of +n+, read as a signed number: arithmetic that wraps around.
-  # Unlike +to(Int8)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(Int8)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [Int8] +n+, wrapped into the range of Int8
+  # @return [Int8] +n+, cut to the range of Int8
   #
   # @example
-  #   Int8.wrap(200)   # => -56
-  let wrap(n: Integer) -> Int8
+  #   Int8.truncate(200)   # => -56
+  let truncate(n: Integer) -> Int8
     = Kex.Intrinsic.Bits.or(Kex.Intrinsic.Bits.and(n, 127), 0 - Kex.Intrinsic.Bits.and(n, 128))
 end
 
@@ -76,14 +76,14 @@ module Int16 do
   let MIN = -32768
 
   # Returns the low 16 bits of +n+, read as a signed number: arithmetic that wraps around.
-  # Unlike +to(Int16)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(Int16)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [Int16] +n+, wrapped into the range of Int16
+  # @return [Int16] +n+, cut to the range of Int16
   #
   # @example
-  #   Int16.wrap(40000)   # => -25536
-  let wrap(n: Integer) -> Int16
+  #   Int16.truncate(40000)   # => -25536
+  let truncate(n: Integer) -> Int16
     = Kex.Intrinsic.Bits.or(Kex.Intrinsic.Bits.and(n, 32767), 0 - Kex.Intrinsic.Bits.and(n, 32768))
 end
 
@@ -98,14 +98,14 @@ module Int32 do
   let MIN = -2147483648
 
   # Returns the low 32 bits of +n+, read as a signed number: arithmetic that wraps around.
-  # Unlike +to(Int32)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(Int32)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [Int32] +n+, wrapped into the range of Int32
+  # @return [Int32] +n+, cut to the range of Int32
   #
   # @example
-  #   Int32.wrap(2147483648)   # => -2147483648
-  let wrap(n: Integer) -> Int32
+  #   Int32.truncate(2147483648)   # => -2147483648
+  let truncate(n: Integer) -> Int32
     = Kex.Intrinsic.Bits.or(Kex.Intrinsic.Bits.and(n, 2147483647), 0 - Kex.Intrinsic.Bits.and(n, 2147483648))
 end
 
@@ -120,14 +120,14 @@ module Int64 do
   let MIN = -9223372036854775808
 
   # Returns the low 64 bits of +n+, read as a signed number: arithmetic that wraps around.
-  # Unlike +to(Int64)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(Int64)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [Int64] +n+, wrapped into the range of Int64
+  # @return [Int64] +n+, cut to the range of Int64
   #
   # @example
-  #   Int64.wrap(9223372036854775808)   # => -9223372036854775808
-  let wrap(n: Integer) -> Int64
+  #   Int64.truncate(9223372036854775808)   # => -9223372036854775808
+  let truncate(n: Integer) -> Int64
     = Kex.Intrinsic.Bits.or(Kex.Intrinsic.Bits.and(n, 9223372036854775807), 0 - Kex.Intrinsic.Bits.and(n, 9223372036854775808))
 end
 
@@ -142,14 +142,14 @@ module UInt8 do
   let MIN = 0
 
   # Returns the low 8 bits of +n+: arithmetic that wraps around.
-  # Unlike +to(UInt8)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(UInt8)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [UInt8] +n+, wrapped into the range of UInt8
+  # @return [UInt8] +n+, cut to the range of UInt8
   #
   # @example
-  #   UInt8.wrap(300)   # => 44
-  let wrap(n: Integer) -> UInt8 = Kex.Intrinsic.Bits.and(n, 0xFF)
+  #   UInt8.truncate(300)   # => 44
+  let truncate(n: Integer) -> UInt8 = Kex.Intrinsic.Bits.and(n, 0xFF)
 end
 
 # The range of an unsigned 16-bit integer.
@@ -163,14 +163,14 @@ module UInt16 do
   let MIN = 0
 
   # Returns the low 16 bits of +n+: arithmetic that wraps around.
-  # Unlike +to(UInt16)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(UInt16)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [UInt16] +n+, wrapped into the range of UInt16
+  # @return [UInt16] +n+, cut to the range of UInt16
   #
   # @example
-  #   UInt16.wrap(65537)   # => 1
-  let wrap(n: Integer) -> UInt16 = Kex.Intrinsic.Bits.and(n, 0xFFFF)
+  #   UInt16.truncate(65537)   # => 1
+  let truncate(n: Integer) -> UInt16 = Kex.Intrinsic.Bits.and(n, 0xFFFF)
 end
 
 # The range of an unsigned 32-bit integer.
@@ -184,14 +184,14 @@ module UInt32 do
   let MIN = 0
 
   # Returns the low 32 bits of +n+: arithmetic that wraps around.
-  # Unlike +to(UInt32)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(UInt32)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [UInt32] +n+, wrapped into the range of UInt32
+  # @return [UInt32] +n+, cut to the range of UInt32
   #
   # @example
-  #   UInt32.wrap(4294967297)   # => 1
-  let wrap(n: Integer) -> UInt32 = Kex.Intrinsic.Bits.and(n, 0xFFFFFFFF)
+  #   UInt32.truncate(4294967297)   # => 1
+  let truncate(n: Integer) -> UInt32 = Kex.Intrinsic.Bits.and(n, 0xFFFFFFFF)
 end
 
 # The range of an unsigned 64-bit integer.
@@ -205,14 +205,14 @@ module UInt64 do
   let MIN = 0
 
   # Returns the low 64 bits of +n+: arithmetic that wraps around.
-  # Unlike +to(UInt64)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(UInt64)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [UInt64] +n+, wrapped into the range of UInt64
+  # @return [UInt64] +n+, cut to the range of UInt64
   #
   # @example
-  #   UInt64.wrap(-1)   # => 18446744073709551615
-  let wrap(n: Integer) -> UInt64 = Kex.Intrinsic.Bits.and(n, 0xFFFFFFFFFFFFFFFF)
+  #   UInt64.truncate(-1)   # => 18446744073709551615
+  let truncate(n: Integer) -> UInt64 = Kex.Intrinsic.Bits.and(n, 0xFFFFFFFFFFFFFFFF)
 end
 
 # The range of a +Byte+, Kex's unsigned 8-bit integer (also called +UInt8+).
@@ -226,12 +226,12 @@ module Byte do
   let MIN = 0
 
   # Returns the low 8 bits of +n+: arithmetic that wraps around.
-  # Unlike +to(Byte)+ it always answers, so wrap only what may overflow.
+  # Unlike +to(Byte)+ it always answers, so truncate only what may overflow.
   #
   # @param n [Integer] any integer
-  # @return [Byte] +n+, wrapped into the range of Byte
+  # @return [Byte] +n+, cut to the range of Byte
   #
   # @example
-  #   Byte.wrap(300)   # => 44
-  let wrap(n: Integer) -> Byte = Kex.Intrinsic.Bits.and(n, 0xFF)
+  #   Byte.truncate(300)   # => 44
+  let truncate(n: Integer) -> Byte = Kex.Intrinsic.Bits.and(n, 0xFF)
 end
