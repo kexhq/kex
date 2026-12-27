@@ -43,6 +43,8 @@ auto completionQualifierForType(const TypePtr& type) -> std::string {
                 std::is_same_v<T, PrimitiveType> || std::is_same_v<T, SizedIntType> ||
                 std::is_same_v<T, SizedFloatType>) {
                 return typeToString(type);
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return kex::names::kTupleType;
             }
             return {};
         },
@@ -137,6 +139,8 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
     size_t callOpen = 0;
     i = skipSpaceBack(dot);
     size_t member = 0;
+    size_t bracketEnd = 0;
+    size_t lastBracket = 0;
     bool atEnd = true;
     while (i > 0) {
         const char c = source[i - 1];
@@ -149,6 +153,10 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
             }
             if (c == ')' && atEnd) {
                 callOpen = open;
+            }
+            if (c == ']' && atEnd) {
+                bracketEnd = i;
+                lastBracket = open;
             }
             atEnd = false;
             i = open;
@@ -225,7 +233,17 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
     if (i >= dot) {
         return {};
     }
-    return {.start = i, .dot = dot, .callOpen = callOpen, .member = member, .valid = true};
+    // A list literal, `[1, 2].`, not an index.
+    if (bracketEnd && i == lastBracket) {
+        bracketEnd = 0;
+    }
+    return {
+        .start = i,
+        .dot = dot,
+        .callOpen = callOpen,
+        .member = member,
+        .bracketEnd = bracketEnd,
+        .valid = true};
 }
 
 auto bareCallReceiver(const std::string& source, const DotReceiver& receiver) -> bool {
@@ -412,6 +430,19 @@ auto checkedReceiver(
                         return CheckedReceiver{std::move(*checked), expression};
                     }
                 }
+            }
+        }
+        return CheckedReceiver{std::move(*checked), nullptr};
+    }
+    // An index, `xs[0].`: a call the parser writes for the brackets, so it has
+    // no name to be found by. The list it indexes starts where it does; only
+    // the index ends at the `]`.
+    if (receiver.bracketEnd) {
+        const auto end = static_cast<int>(receiver.bracketEnd);
+        for (const auto& [expression, _] : checked->analyzer->typeMap()) {
+            if (expression && std::holds_alternative<ast::MethodCall>(expression->kind) &&
+                expression->location.endOffset == end && expression->location.file == path) {
+                return CheckedReceiver{std::move(*checked), expression};
             }
         }
         return CheckedReceiver{std::move(*checked), nullptr};

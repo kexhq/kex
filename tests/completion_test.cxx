@@ -242,6 +242,19 @@ int main() {
             auto r = completeAt("main do\n  [1, 2, 3].<|>\nend\n");
             assertTrue(has(r, "map") && has(r, "count"), "List members missing");
         });
+        it("types an index as the value it answers, not the list", []() {
+            const std::string xs = "main do\n  let xs = [[\"a\"], [\"b\"]]\n  ";
+            const auto indexed = completeAt(xs + "xs[0].<|>\nend\n");
+            assertTrue(has(indexed, "or") && !has(indexed, "sortBy"), "not an optional's members");
+            const auto twice = completeAt(xs + "xs[0].or([])[0].<|>\nend\n");
+            assertTrue(has(twice, "or") && !has(twice, "sortBy"), "not an optional's members");
+            const auto literal = completeAt("main do\n  [1, 2][0].<|>\nend\n");
+            assertTrue(has(literal, "or") && !has(literal, "sortBy"), "not an optional's members");
+        });
+        it("types a tuple", []() {
+            const auto r = completeAt("main do\n  let t = (1, \"a\")\n  t.<|>\nend\n");
+            assertTrue(has(r, "items") && !has(r, "sortBy"), "Tuple member missing");
+        });
         it("types a make-block parameter", []() {
             auto db = makePreludeDb();
             auto r = completeAt(

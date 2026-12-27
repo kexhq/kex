@@ -2784,7 +2784,8 @@ auto receiverQualifier(
                 return qualifier;
             }
         }
-    } else if (auto qualifier = receiver.member ? std::string{} : spanAt(receiver.start);
+    } else if (auto qualifier =
+                   receiver.member || receiver.bracketEnd ? std::string{} : spanAt(receiver.start);
                !qualifier.empty()) {
         // Only a receiver that is ONE expression is recorded at its start:
         // a chain's start is its root's, whose type is not the chain's.
