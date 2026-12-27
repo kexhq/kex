@@ -1,0 +1,503 @@
+# Backends: BEAM, Browser and Native
+
+> 📋 **Design, first draft. Nothing here is built.** It says what a backend has
+> to provide, so that JavaScript for the browser (kexhq/kex#917) and native code
+> through LLVM (kexhq/kex#1656) fit beside BEAM. It is meant to be corrected by
+> the first small slice of both. The order of the work is in kexhq/kex#1659, and
+> this document is the first step of kexhq/kex#1658.
+
+Decided already, and not argued again here:
+
+- JavaScript is for the browser only. Its first user is metro's client-side code.
+- Native emits LLVM IR. Its first user is the kv86 emulator. It must run
+  long-lived programs too, though BEAM stays the better choice for servers.
+- Native memory is reference counted, and an immutable value with one reference
+  is updated in place.
+- There are immutable and mutable typed arrays of a fixed size. The mutable one
+  comes first.
+
+What this draft proposes, in short:
+
+1. **Every name in the IR says how its value is stored.** This is the largest
+   change, and both new backends need it.
+2. The IR has operations of its own instead of Erlang's functions.
+3. A `return` and a failed `.try` are jumps where they can be. Only real
+   failures unwind the stack.
+4. A pure function never waits, so in the browser only functions that may wait
+   pay for being able to.
+5. Mutable arrays hold only numbers. That keeps reference counting free of
+   cycles.
+
+## Where the IR stands
+
+The IR (`src/ir/ir.hxx`) has a shape that suits any backend: arguments are
+atomic, a reassigned variable is a new name, and loops are tail calls. What it
+says is about the BEAM:
+
+- **It has no types.** The checker knows them, but a few nodes carry only a hint
+  (`Proven`), and nothing in the IR says what a function returns.
+- **Receivers are tested at run time.** `r.fullReg(0)` on a value the checker
+  knows is a `Registers` calls a function that asks `is_record(This,
+  'Registers', 5)` again.
+- **Operations are Erlang's by name**: `element`, `is_record`,
+  `iolist_to_binary`, `maps:get`. Several passes match on those names.
+- **Some passes exist for the BEAM.** `guards` and `clause-tests` move what its
+  guards cannot hold, `upgrade-points` is hot code reload, and
+  `hoist-arith-checks` works around where `badarith` is caught.
+- **Early exits are throws**, caught at the function's edge.
+- **A block that reassigns outer variables** keeps them in the process
+  dictionary, unless the callee was copied with the block in place.
+- **It has no text form.** `--print-after` prints Core Erlang.
+
+## 1. Representations
+
+A `Float` and an `Integer` have to be told apart wherever a value's type is not
+known, for instance when `inspect` prints `2.0` or `2`. An Erlang term says
+which it is. A JavaScript number does not: `2.0` and `2` are the same value. A
+machine register does not either.
+
+So each name, parameter, result and field in the IR gets a representation:
+
+| Representation | BEAM | Browser | Native |
+| --- | --- | --- | --- |
+| `Any` | term | JS value | tagged word |
+| `Integer` | integer | number, or `BigInt` beyond 2⁵³ | tagged word: small, or a pointer to a GMP number |
+| `Int64`, `UInt32`, ... | integer | number (`BigInt` for 64 bits) | machine integer |
+| `Float` | float | number | `double` |
+| `Bool` | atom | boolean | 1 bit |
+| `Record(T)`, `Variant(T)` | tuple | object | pointer |
+
+An explicit operation goes from one to another: `widen` to `Any`, and `narrow`
+back where a pattern or a type test has shown what the value is. BEAM emits
+nothing for them. In the browser, widening a `Float` wraps it in a small object.
+On native it becomes a tagged word.
+
+The representations come from the checker's types. They are what `Proven` is
+today, but on every name, and checked by the `verify` pass.
+
+**Where types do not hold.** A function called from Erlang, or from code
+compiled with `--no-check`, may be given anything. It keeps `Any` parameters on
+BEAM. The new backends do not accept a program that was not checked.
+
+### What it costs
+
+Measured for this draft, on a busy 8-core x86-64 machine. Take the numbers as
+ratios. The native ones are C through `clang -O2`, standing for what the emitter
+would write; the browser ones are Node 16.
+
+| Operation | ns |
+| --- | --- |
+| kv86's `rd32` (two array reads, shifts and masks), BEAM | 140 |
+| — native, tagged integers with every check | 13 |
+| — native, machine integers | 10 |
+| New value in a record of 10 fields, BEAM | 19 |
+| — native, copied | 11 |
+| — native, in place | 3 |
+| `Integer` addition in JS, number with a check | 2 |
+| — always `BigInt` | 40 |
+| `Float` addition in JS, plain number | 4 |
+| — wrapped in an object | 12 |
+| Call in JS, plain function | 1.5 |
+| — generator | 66 |
+
+Three things follow:
+
+- **`Integer` in the browser is a number that turns into a `BigInt`**, never
+  always a `BigInt`.
+- **Native can start with tagged integers.** Machine integers gain about a
+  quarter more, so working out ranges (`Bits.and(x, 0xFF)` fits in 8 bits) can
+  come later.
+- **Only functions that may wait can be generators** in the browser. See
+  [Processes](#5-processes).
+
+## 2. Values
+
+| Kex | BEAM (today) | Browser | Native |
+| --- | --- | --- | --- |
+| `Integer` | integer | number / `BigInt` | 63-bit small, else GMP |
+| `Float` | float | number; wrapped in `Any` | `double`; boxed in `Any` |
+| `Bool`, `()`, atoms | atoms | `true`/`false`, interned objects | small constants |
+| `Char` | `{'Char', 120}` | object | code point; tagged in `Any` |
+| `String` | UTF-8 binary | JS string | UTF-8 bytes with a count |
+| `Binary` | `{'Binary', B}` | `Uint8Array` | bytes with a count |
+| list | cons cells | cons cells | cons cells |
+| tuple | tuple | array | object with a count |
+| record, variant | tagged tuple | object of its type's class | object with a type pointer |
+| `None`, variants without fields | atom | interned object | constant |
+| map | Erlang map | persistent hash map | persistent hash map |
+| function | fun | function | code pointer and captured values |
+
+Rules that every backend has to follow, because programs can see them:
+
+- **Integers have no limit.** An operation whose result does not fit switches to
+  the big form, and a result that fits again switches back, so that equal
+  integers look alike.
+- **A `Float` is always finite.** Every operation that may overflow is checked,
+  and fails with the place in the source. JavaScript and the processor answer
+  infinity instead, so both need the test. BEAM's own `badarith` does it there.
+- **`==` and map keys**: `1` and `1.0` are equal and one key, and so are `0.0` and
+  `-0.0`. `kex_intrinsic_map.erl` has the rules, those for a `Measure` included.
+- **Order.** Within one type the order is Kex's: numbers by value, strings by code
+  point, a type's own `compare`, else field by field. It shows in `sort`, `min` and
+  `Map.keys`. **Between types there is none that both backends of today share**:
+  `[3, :b, "s", 2.5, (1, 2), [1], None].sort` puts `"s"` last on BEAM, which has
+  Erlang's order, and fourth in the interpreter. Four backends need it written down,
+  or refused by the checker.
+- **Strings compare by code point.** JavaScript's `<` compares UTF-16 units and
+  puts `"～"` (U+FF5E) after `"😀"` (U+1F600), where Kex puts it before. `count`
+  and `at` count code points too, and JavaScript's `length` does not.
+- **Unicode tables.** A browser's `toLowerCase` and `Intl.Segmenter` follow the
+  Unicode version of that browser. Where Kex promises one answer, the tables
+  have to come from Kex.
+
+### Types at run time
+
+`inspect`, `compare`, `==` and calls on an `Any` need to know a value's type.
+BEAM finds the module of a type by the tuple's tag, in a table that each module
+fills when it is loaded (`__kex_registry`).
+
+The IR should say this once: a **type descriptor** for each record and sum type,
+with its name, fields, variants, and the functions reachable by dispatch. BEAM
+makes its registry from it. The others point to it from the value, as a class or
+a type pointer.
+
+## 3. Operations
+
+The IR gets operations with Kex's meaning. Each emitter picks the instruction:
+
+| Operation | BEAM | Browser | Native |
+| --- | --- | --- | --- |
+| integer `+ - *` | the same, no check | `+`, check, `BigInt` | add, check, GMP |
+| float `+ - * /` | `+`, `badarith` | `+`, `Number.isFinite` | `fadd`, check |
+| `Bits.and` | `band` | `&` up to 32 bits, else split | `and` |
+| field of a record | `element` | property | load |
+| new record with changes | new tuple | new object | reuse, or copy |
+| is it this variant? | tuple's tag | class | type pointer |
+| map get, put | `maps:get`, `maps:put` | runtime | runtime |
+| join strings | binary | `+` | allocate, copy |
+| array get, set | `atomics:get`, `atomics:put` | index | load, store |
+| choose by a number | clauses | `switch` | `switch` |
+| spawn, send, call a slot | runtime | runtime | runtime |
+
+- `Call` names a Kex function by identity or a Kex intrinsic (`String.trim`),
+  and never an Erlang module. BEAM turns the intrinsic into
+  `kex_intrinsic_string:trim`.
+- `BEAM.lists.reverse(x)` in a program becomes a `ForeignCall`, which only the
+  BEAM emitter takes. The checker reports it elsewhere, as it does what an
+  intrinsic lacks today.
+- A backend's intrinsics are read from its own runtime, as `supports?` does now.
+
+**Passes.** `simplify`, `specialize-blocks`, `fuse-lists`, `bool-conditions` and
+`tail-returns` stay shared. `guards`, `clause-tests`, `upgrade-points` and
+`hoist-arith-checks` move behind the BEAM emitter. Reference counting is a pass
+in front of the native one.
+
+### Recursion
+
+`List.map` calls itself and then puts the element in front of the result. The
+BEAM's stack grows as it needs to. In Node such a function failed at about 9,800
+elements, and a native thread's stack ends as well.
+
+A shared pass can turn "the last call, inside a new list cell" into a loop that
+fills the cell in afterwards. The program cannot see it, since nobody else has
+the cell yet. It is needed for `map` and `filter` on both new backends.
+
+Other deep recursion stays possible up to a limit, and going past it has to be a
+failure that says so. On native a large reserved stack makes the limit high.
+
+## 4. Leaving early, and failures
+
+Three things are one mechanism in Core Erlang today and should be three in the
+IR:
+
+| | Example | In the IR |
+| --- | --- | --- |
+| Leaves this function | `return 0`, a failed `.try` | a jump to the function's end |
+| Leaves from inside a block | `xs.each { \|x\| return x if x > 3 }` | a jump if the block was copied into the caller, otherwise unwinding |
+| A failure | division by zero, no clause matches | unwinding, to the nearest `rescue` |
+
+The BEAM may keep its throw for the first where a jump cannot be written.
+
+Unwinding is a throw in JavaScript. On native it uses LLVM's `invoke` and
+landing pads: nothing on the way that succeeds, and code that releases what each
+function holds on the way that does not. A failure nobody rescues ends its
+process, and then the process's whole memory goes at once, with nothing to
+release one by one.
+
+A failure carries its message and a place in the source, as `docs/error-handling.md`
+describes.
+
+**`die` is not a failure.** It ends the whole program at once, from any process,
+and no `rescue` sees it. A page and a program that loaded a Kex library cannot be
+ended like that. There it has to stop everything Kex runs, tell the host, and
+refuse later calls.
+
+## 5. Processes
+
+What a program may rely on **everywhere**:
+
+- A process has its own state, and handles one message at a time.
+- Messages from one process to another arrive in the order they were sent.
+- A failure ends the process it happens in, and no other that is not linked.
+- `slot`, `async slot`, `Task`, timers and timeouts mean the same.
+
+What it may **not** rely on everywhere:
+
+| | BEAM | Browser | Native |
+| --- | --- | --- | --- |
+| A busy process does not stop the others | yes | no | at a loop's turns and calls |
+| Processes run at the same time | yes | no | later |
+| Supervisors, links, monitors | yes | later | later |
+| Hot code reload, other nodes | yes | no | no |
+
+### In the browser
+
+There is one thread, and a page must not wait. A call that waits for an answer
+has to give the thread back and go on later. A generator can do that, but calls
+through generators were about 40 times slower than plain ones.
+
+**`foul` helps here.** A pure function cannot call a foul one, so it cannot wait.
+All pure code compiles to plain functions. Among foul functions, those that reach
+`receive`, a slot call with an answer, `Task.await` or `Task.sleep` may wait, and
+the compiler can find them through the calls. Only they become generators.
+
+Open: a foul function that takes a block, such as `each`, waits if the block
+does. Where the block is copied in, that is settled. Where it is not, the
+function needs two versions, or an answer from the block's type.
+
+### Native
+
+A process has its own memory, and a message is copied, as on BEAM. Reference
+counts are then plain additions, and a process that ends frees everything it had.
+The first version runs all processes on one thread, as fibers. Several threads
+can come later without changing what a program sees.
+
+### Slots
+
+`picker.move(1)` is a call by name today:
+`server_cast(Picker, 'move', [1])`, with the module's name kept in the server.
+The IR gets operations for spawning and for each kind of slot call, and a table of
+slots in the type's descriptor. BEAM keeps its names, which hot reload needs. The
+other two put the function itself in the table.
+
+## 6. Arrays
+
+The names are placeholders; they are not decided.
+
+| | Mutable | Immutable |
+| --- | --- | --- |
+| Reading | `foul` | pure |
+| Changing | `foul`, in place | pure, answers a new array |
+| Sent to a process | shared | copied, as every other value |
+| Elements | numbers of a fixed size | any type |
+| BEAM | `:atomics` | tuple |
+| Browser | `Int32Array` and the like | array |
+| Native | memory, with atomic reads and writes | memory |
+
+**The mutable array holds only numbers.** If it could hold any value, it could
+hold itself, or a function that captured it, and reference counting would never
+free such a circle. Nothing else in Kex can make one: values are immutable, and a
+block captures a variable's value, not the variable, and cannot call itself. A
+local function can, so native must pass it what it captured and not store it in
+itself. With that, this rule keeps the whole language free of cycles.
+
+- **On BEAM** each element takes 64 bits, whatever its type, as `:atomics` has
+  only 64-bit integers. `Float` would be stored as its bits, at some cost.
+- **Element types** to begin with: `Int64`, `UInt32`, `Int32`, `UInt8`. Writing a
+  value that does not fit needs a rule: a failure, or wrapping around
+  (kexhq/kex#1610).
+- **An immutable array on BEAM** is quick to read and slow to change, as all of
+  it is copied. A program that changes many elements builds it from a mutable one.
+- **Which backend updates in place?** Native sees the count at run time. BEAM and
+  the browser have no counts, so the compiler would have to prove that nobody else
+  has the array. Building in a loop is the case worth proving first.
+
+**Does filling an array make a function `foul`?** Not necessarily. An array that
+is made, filled and frozen inside one call cannot be seen changing from outside:
+
+```kex
+let squares(n: Integer) = Array.build(n) { |cells|       # sketch, does not exist
+  (0..<n).each { |i| cells.set(i, i * i) }
+}
+```
+
+I would offer only this form as pure: the array exists while the block runs, and
+`build` answers it frozen. The checker then has to refuse a block that lets it
+out. Everything else that changes an array is `foul`.
+
+## 7. Reference counting
+
+Native only, as a pass on the IR with its representations:
+
+- A function owns its arguments, and releases or passes on each one. A parameter
+  that is only read is borrowed, and costs nothing.
+- Everything is released before a tail call, so loops stay loops.
+- A record that is taken apart or changed gives its memory to the next one of the
+  same size, if its count is 1.
+- Numbers in registers have no count, one more reason for representations.
+- Releasing a long list is a loop.
+- Arrays that processes share have an atomic count. Nothing else does.
+
+## On paper: metro's `EmojiPicker`
+
+From metro's `docs/components`: `query` and `highlighted` as state, four events
+and a list that is filtered on every key.
+
+**On BEAM** it works today in another form. A smaller version of it, with `slot`s
+for the events, was compiled for this draft and gives the same answer there and in
+the interpreter. Its `Moved` event becomes:
+
+```erlang
+'move'(This, By) ->
+    Found = found(This),
+    New   = updateRecord(This, 'highlighted', clamp(element(3, This) + By, 0, length(Found) - 1)),
+    {'kex_async', New, New}
+```
+
+**In the browser** the same IR would give this:
+
+```js
+function move(self, by) {                       // cannot wait: a plain function
+  const last = Kex.sub(List.count(found(self)), 1);
+  return new Picker(self.query, clamp(Kex.add(self.highlighted, by), 0, last));
+}
+```
+
+| | Fits? | |
+| --- | --- | --- |
+| State, slots and events | ✅ | None of its slots wait, so it needs no generators |
+| Searching: `filter`, `take`, `contains?`, `lowerCase` | ✅ | `lowerCase` needs Kex's Unicode tables, or accepts the browser's |
+| `on:input="<%= Searched %>"` | ✅ | A constructor is a function |
+| `onPicked : String -> Metro.Event` | ❌ | See below |
+| Size of the page | ❓ | `kex_prelude.beam` is 4.6 MB, documentation included. Only what is reached may be sent, and calls on an `Any` reach everything of that name |
+
+**A record with a function in it is not plain data.** Metro's design hands a
+component rendered on the server to the browser "as it stands", but the server
+cannot send the function in `onPicked`. Within the browser it is no problem. At
+the border there are two ways: only components whose fields are data may be the
+outermost one, or an event is described by a constructor's name instead of a
+function. This is metro's to decide, and the compiler should report it, as in the
+contract layer (kexhq/kex#918).
+
+## On paper: kv86's core
+
+From kv86 at `3b20b6f`: reading guest memory, changing a register, and running one
+instruction.
+
+**Reading memory** (`rd32`) looks up a page and then a word. With
+representations, native code needs no test of the receiver and no tags:
+
+```llvm
+define i64 @"Machine.rd32"(ptr %cells, i64 %user, i64 %at) {
+  %number = lshr i64 %at, 12
+  %slot = add i64 %number, %user
+  %entry = getelementptr i64, ptr %cells, i64 %slot
+  %page = load atomic i64, ptr %entry monotonic, align 8
+  %mapped = icmp ne i64 %page, 0
+  %low = and i64 %at, 3
+  %aligned = icmp eq i64 %low, 0
+  %fast = and i1 %mapped, %aligned
+  br i1 %fast, label %read, label %slow
+
+read:
+  %offset = and i64 %at, 4095
+  %cell = lshr i64 %offset, 2
+  %index = add i64 %page, %cell
+  %place = getelementptr i64, ptr %cells, i64 %index
+  %word = load atomic i64, ptr %place monotonic, align 8
+  ret i64 %word
+
+slow:
+  %answer = musttail call i64 @"Machine.readSlow32"(ptr %cells, i64 %user, i64 %at)
+  ret i64 %answer
+}
+```
+
+(The bounds of the array are not checked here. `:atomics` does check them, so the
+backend has to as well, unless it can prove the index.)
+
+`user` and `at` are `Integer`s in the source. That they fit in 64 bits is known
+only from their ranges. Until there is such an analysis they are tagged, at 13 ns
+instead of 10.
+
+**Running an instruction** is where the design was wrong at first:
+
+```kex
+foul executeOnRegisters(run: Action, r: Registers, before: Integer) -> Registers do
+  run(this, r)
+rescue |error|
+  this.storeRegisters(r.withEip(r.eip + before))     # needs the registers from before
+  BEAM.erlang.throw(error)
+end
+```
+
+`run` gives a new `Registers`, but the `rescue` still holds the old one. Its count
+is 2 at every instruction, so **it is never updated in place**, and rightly: a
+fault must leave the registers as they were. In-place updates do nothing for the
+hottest record in the program that was to gain from them. It is copied, at 11 ns
+against 19 on BEAM. To do better, the fields would have to travel in registers
+(kexhq/kex#1485 proposes that for BEAM).
+
+| | Fits? | |
+| --- | --- | --- |
+| The machine as one array | ✅ | A mutable array of `Int64`. `peek` and `poke` become a load and a store |
+| Another process reads it | ✅ | Shared by design, with atomic reads |
+| `fullReg(0)`, `fullReg(1)`, ... | ✅ | `switch` |
+| The loop over instructions | ✅ | A tail call to itself |
+| Instructions as blocks in a list | ✅ | Calls through a function value, as on BEAM |
+| Registers updated in place | ❌ | The `rescue` keeps the old ones |
+| Faults: `BEAM.erlang.throw((:fault, ...))` | ❌ | Kex has no way of its own to fail with a value that is not a `String` and no `Result` |
+| Decoded blocks in the process dictionary | ❌ | Kex has no storage of its own that belongs to a process |
+
+The last two are missing from the language and not only from a backend: today both
+are written with `BEAM.…`, and the core has to compile for BEAM and native.
+
+## Compiling and testing
+
+- **JavaScript** is written as ES modules, **LLVM IR** as text for `clang`. Neither
+  is linked into `kex`.
+- **The IR gets a text form** and `--emit-ir`, so that tests can compare it without
+  a backend.
+- **The same specs run on every backend.** Each new one has a list of the specs it
+  passes, which may only grow.
+- **The interpreter is the judge.** It does not use the IR, so a mistake in the
+  lowering that all the backends share shows up there.
+- **The JavaScript runtime** has to be JavaScript, but the repository does not
+  allow new JavaScript (`AGENTS.md`). See the questions.
+
+## The first slice
+
+Enough to prove or refute sections 1 to 4, on both new backends:
+
+1. Representations on every name, with BEAM's output unchanged.
+2. Integers, floats, `Bool`, strings that are only joined and printed.
+3. Records, sum types, `match`, lists, blocks.
+4. `return`, `.try`, failures, `rescue`, `die`.
+5. `IO.printLine` and `IO.inspect`.
+
+Left out: processes, arrays, maps, Unicode, GMP beyond addition. Then the `rd32`
+above, once there is a mutable array, as the first thing measured.
+
+## Questions
+
+For the language:
+
+1. **Failing with a value.** Should Kex have a failure that carries any value, or
+   should kv86 use `Result`s? A `Result` for each memory access would have to be
+   built and taken apart again; what that costs is not measured.
+2. **Storage that belongs to a process**, typed, as kv86's `Local`: is it part of
+   the standard library?
+3. **Arrays:** the names, what happens to a value that does not fit, and whether
+   `build` is the only pure way to fill one.
+4. **Order between types:** define one, or have the checker refuse to sort a list of
+   mixed types?
+5. **`die` in a page or a library:** is stopping Kex and telling the host right?
+6. **Overlong recursion:** is a failure with a clear message enough?
+
+For the project:
+
+7. **Where does the JavaScript runtime live?** Allowed in one directory, kept in a
+   repository of its own, or written in Kex as far as possible with only a small
+   part by hand. I would allow one directory.
+8. **Which browsers?** `BigInt` and modules need one from about 2020 on.
+9. **Is `--no-check` refused** on the new backends? This draft assumes so.
