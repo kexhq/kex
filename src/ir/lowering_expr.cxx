@@ -9,10 +9,12 @@
 #include "../common/utf8.hxx"
 #include "../common/mangle.hxx"
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <unordered_map>
 
 #if __has_include(<cxxabi.h>)
 #include <cxxabi.h>
-#include <cstdlib>
 #endif
 #include <typeinfo>
 
@@ -23,6 +25,39 @@ namespace {
 // The largest integer BEAM keeps unboxed on a 64-bit machine (2^59 - 1):
 // one inside it converts to a Float, and the JIT compares it inline.
 constexpr std::int64_t kSmallIntegerLimit = (std::int64_t{1} << 59) - 1;
+
+// Whether a map stores `key` as it is written: kex_intrinsic_map's
+// is_canonical, of a key made of literals. `values` are what its variables
+// are bound to. A whole Float is `==` to an Integer, and a measure to one of
+// another unit.
+auto isCanonicalKey(const Expr& key, const std::unordered_map<std::string, const Expr*>& values)
+    -> bool {
+    const auto all = [&](const std::vector<ExprPtr>& parts) {
+        return std::ranges::all_of(
+            parts, [&](const ExprPtr& part) { return isCanonicalKey(*part, values); });
+    };
+    if (const auto* literal = std::get_if<Lit>(&key.node)) {
+        if (literal->kind != LitKind::Float) {
+            return true;
+        }
+        const double number = std::strtod(literal->text.c_str(), nullptr);
+        return std::trunc(number) != number;
+    }
+    if (const auto* variable = std::get_if<Var>(&key.node)) {
+        const auto bound = values.find(variable->name);
+        return bound != values.end() && isCanonicalKey(*bound->second, values);
+    }
+    if (const auto* tuple = std::get_if<MakeTuple>(&key.node)) {
+        return all(tuple->elements);
+    }
+    if (const auto* list = std::get_if<MakeList>(&key.node)) {
+        return !list->rest && all(list->elements);
+    }
+    if (const auto* value = std::get_if<Construct>(&key.node)) {
+        return value->tag != names::kMeasureRecord && all(value->args);
+    }
+    return false;
+}
 
 } // namespace
 
@@ -1001,12 +1036,14 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (pairs.empty()) {
                         return;
                     }
-                    // Only a String or an Atom is `==` to no other key: the
-                    // runtime builds the rest (kex_intrinsic_map).
-                    const bool exact = std::ranges::all_of(pairs, [](const ExprPtr& pair) {
-                        const auto* key =
-                            std::get_if<Lit>(&std::get<MakeTuple>(pair->node).elements[0]->node);
-                        return key && (key->kind == LitKind::String || key->kind == LitKind::Atom);
+                    // Keys that are their own stored form need no runtime
+                    // call, and erlc makes the map a constant.
+                    std::unordered_map<std::string, const Expr*> values;
+                    for (const auto& bind : binds) {
+                        values.emplace(bind.name, bind.value.get());
+                    }
+                    const bool exact = std::ranges::all_of(pairs, [&](const ExprPtr& pair) {
+                        return isCanonicalKey(*std::get<MakeTuple>(pair->node).elements[0], values);
                     });
                     auto lst = std::make_unique<Expr>();
                     lst->node = MakeList{std::move(pairs), std::nullopt};

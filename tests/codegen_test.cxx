@@ -1722,6 +1722,29 @@ int main() {
             const auto table = bodyOf(out, "TABLE");
             assertTrue(contains(table, "~{") && !contains(table, "from_list"), table);
         });
+
+        it("writes a compile-time map as a Core map, whatever its keys", []() {
+            const auto table = [](const std::string& entries) {
+                kex::Lexer lexer(
+                    "module Tables do\n  compiled do\n    let TABLE = Map.from([" + entries +
+                    "])\n  end\nend\nmain do\n  Tables.TABLE\nend\n");
+                kex::Parser parser(lexer.tokenizeAll());
+                auto program = parser.parseProgram();
+                std::vector<kex::semantic::Diagnostic> diagnostics;
+                assertTrue(kex::compiled::expand(program, diagnostics), "expansion should succeed");
+                auto external = stdlibExternal();
+                return emitted(lowerChecked(program, "tables", {.externals = &external})).source;
+            };
+            // Left to the runtime, the table was built again for each lookup.
+            for (const auto* entries :
+                 {"(1, 2), (-3, 4)", "(2.5, 1)", "('a', 1), ('b', 2)", "(None, 1), (Just(1), 2)"}) {
+                const auto out = table(entries);
+                assertTrue(!contains(out, "fromEntries"), out);
+            }
+            // 1.0 is the key 1, which the runtime works out.
+            const auto out = table("(1.0, 2)");
+            assertTrue(contains(out, "fromEntries"), out);
+        });
     });
 
     describe("IR Core Erlang emitter — match expressions", []() {
