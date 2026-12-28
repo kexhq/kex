@@ -511,8 +511,9 @@ against 19 on BEAM. To do better, the fields would have to travel in registers
 | A program reads `machine.text` while a session runs the machine | It asks the session |
 
 No picture is caught half drawn any more. The copying is now the processor's work,
-once per frame, and that has to be measured on both backends. On BEAM kv86 can go on
-as it is for as long as it calls `:atomics` itself.
+once per frame, and that has to be measured on both backends. kv86 will be
+changed this way. It can be done before native exists, since messages and copies work
+on BEAM today, and it shows early what a copy for each frame costs.
 
 **Faults need nothing new.** kv86 throws them past functions that do not mention
 them, which Kex refuses for its own failures. If those functions answer `Integer or!
