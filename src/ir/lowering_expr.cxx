@@ -560,7 +560,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         safe.patterns.push_back(anything());
                         safe.guard = both(
                             both(
-                                callE("erlang", "is_integer", 1, one(clone(b, "divisor"))),
+                                intrin(Op::IsInteger, one(clone(b, "divisor"))),
                                 test(Op::Neq, litInt(0))),
                             both(
                                 test(Op::Lt, litInt(kSmallIntegerLimit)),
@@ -809,9 +809,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         numericOwnerGuard = intrin(
                             Op::Both,
                             two(std::move(numericOwnerGuard),
-                                intrin(
-                                    Op::Not,
-                                    one(callE("erlang", "is_number", 1, one(rRef.get()))))));
+                                intrin(Op::Not, one(intrin(Op::IsNumber, one(rRef.get()))))));
                     }
                     ExprPtr numericUserCall;
                     if (numericOwnerGuard) {
@@ -877,10 +875,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // primitives they stand in for.
                     auto charTag = callE(
                         "kex_intrinsic_number", "eq", 2,
-                        two(callE("erlang", "element", 2, two(lit(LitKind::Int, "1"), lRef.get())),
-                            lit(LitKind::Atom, "Char")));
+                        two(fieldGet(lRef.get(), 1), lit(LitKind::Atom, "Char")));
                     auto dispatch = matchBool(
-                        callE("erlang", "is_tuple", 1, one(lRef.get())),
+                        intrin(Op::IsTuple, one(lRef.get())),
                         matchBool(
                             std::move(charTag), builtinOp(lRef.get(), rRef.get()),
                             std::move(userCall)),
@@ -2077,8 +2074,7 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
     }
     std::vector<Binding> binds;
     auto receiver = atomize(n.receiver, binds);
-    return wrapLets(
-        binds, callE("erlang", "element", 2, two(litInt(*position), std::move(receiver))));
+    return wrapLets(binds, fieldGet(std::move(receiver), *position));
 }
 
 // `value.field(args)` the checker decided calls the function a record field
@@ -2096,8 +2092,7 @@ auto Lowering::staticFieldCall(const ast::MethodCall& n) -> ExprPtr {
     }
     std::vector<Binding> binds;
     auto receiver = atomize(n.receiver, binds);
-    auto function = atomize_ir(
-        callE("erlang", "element", 2, two(litInt(*position), std::move(receiver))), binds);
+    auto function = atomize_ir(fieldGet(std::move(receiver), *position), binds);
     std::vector<ExprPtr> args;
     for (const auto& argument : n.args) {
         args.push_back(atomize(argument, binds));

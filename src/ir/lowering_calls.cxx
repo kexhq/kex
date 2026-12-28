@@ -807,7 +807,7 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
         value->name = fresh("FieldValue");
         clause.guard = recordGuard(slot, var(value->name));
         clause.patterns.push_back(std::move(value));
-        clause.body = callE("erlang", "element", 2, two(litInt(slot.position), var(name)));
+        clause.body = fieldGet(var(name), slot.position);
         match.clauses.push_back(std::move(clause));
     }
     MatchClause otherwise;

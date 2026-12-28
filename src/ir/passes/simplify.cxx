@@ -3,6 +3,7 @@
 #include "call_rewrites.hxx"
 
 #include "../clone.hxx"
+#include "../erlang_operations.hxx"
 #include "../walk.hxx"
 #include "../../common/backend_tables.hxx"
 
@@ -337,6 +338,35 @@ auto ordered(Op op, const TermPtr& a, const TermPtr& b) -> TermPtr {
     }
 }
 
+// What the type test `test` answers for `args`, the first a known value: none of
+// the lists, maps, functions and processes, which the pass does not know.
+auto evalTypeTest(Op test, const std::vector<TermPtr>& args) -> TermPtr {
+    using Kind = Term::Kind;
+    const auto& value = args[0];
+    switch (test) {
+        case Op::IsInteger: return boolTerm(value->kind == Kind::Int);
+        case Op::IsFloat: return boolTerm(value->kind == Kind::Float);
+        case Op::IsNumber: return boolTerm(isNumber(value));
+        case Op::IsString: return boolTerm(value->kind == Kind::Binary);
+        case Op::IsAtom: return boolTerm(value->kind == Kind::Atom);
+        case Op::IsBool: return boolTerm(boolOf(value).has_value());
+        case Op::IsTuple: return boolTerm(value->kind == Kind::Tuple);
+        case Op::IsTagged: {
+            const auto& tag = args[1];
+            const auto& size = args[2];
+            if (tag->kind != Kind::Atom || size->kind != Kind::Int) {
+                return nullptr;
+            }
+            if (value->kind != Kind::Tuple || value->elements.empty() ||
+                mpz_class(static_cast<long>(value->elements.size())) != size->integer) {
+                return boolTerm(false);
+            }
+            return triTerm(exactlyEqual(value->elements[0], tag));
+        }
+        default: return boolTerm(false);
+    }
+}
+
 // What `op` answers for known operands; null where it would fail, or the answer
 // has no literal.
 auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
@@ -344,7 +374,13 @@ auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
     if (operandCount(op) != args.size()) {
         return nullptr;
     }
+    if (isTypeTest(op)) {
+        return evalTypeTest(op, args);
+    }
     const auto& a = args[0];
+    if (op == Op::TupleSize) {
+        return a->kind == Kind::Tuple ? intTerm(static_cast<long>(a->elements.size())) : nullptr;
+    }
     if (op == Op::Not) {
         const auto x = boolOf(a);
         return x ? boolTerm(!*x) : nullptr;
@@ -393,17 +429,6 @@ auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
 auto evalCall(const std::string& module, const std::string& name, const std::vector<TermPtr>& args)
     -> TermPtr {
     using Kind = Term::Kind;
-    const auto kindIs = [&](std::initializer_list<Kind> kinds) -> TermPtr {
-        if (!args[0]) {
-            return nullptr;
-        }
-        for (const auto kind : kinds) {
-            if (args[0]->kind == kind) {
-                return boolTerm(true);
-            }
-        }
-        return boolTerm(false);
-    };
     if (module == "kex_intrinsic_number" && name == "round" && args.size() == 1) {
         return args[0] && args[0]->kind == Kind::Int ? args[0] : nullptr;
     }
@@ -411,88 +436,18 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
         return nullptr;
     }
     if (args.size() == 1) {
-        if (name == "is_integer") {
-            return kindIs({Kind::Int});
-        }
-        if (name == "is_float") {
-            return kindIs({Kind::Float});
-        }
-        if (name == "is_number") {
-            return kindIs({Kind::Int, Kind::Float});
-        }
-        if (name == "is_atom") {
-            return kindIs({Kind::Atom});
-        }
-        if (name == "is_binary" || name == "is_bitstring") {
-            return kindIs({Kind::Binary});
-        }
-        if (name == "is_tuple") {
-            return kindIs({Kind::Tuple});
-        }
-        if (name == "is_boolean") {
-            return args[0] ? boolTerm(boolOf(args[0]).has_value()) : nullptr;
-        }
-        if (name == "is_list" || name == "is_map" || name == "is_function" || name == "is_pid") {
-            // A known value is none of these: the pass knows no lists, maps,
-            // funs or processes.
-            return args[0] ? boolTerm(false) : nullptr;
-        }
         if (name == names::kErlangBitNot) {
             return args[0] && args[0]->kind == Kind::Int ? intTerm(~args[0]->integer) : nullptr;
-        }
-        if (name == "tuple_size") {
-            return args[0] && args[0]->kind == Kind::Tuple
-                       ? intTerm(static_cast<long>(args[0]->elements.size()))
-                       : nullptr;
         }
         return nullptr;
     }
     if (args.size() == 2) {
-        if (name == "is_function") {
-            // `is_function(F, 0)`, a block's test: a known value is no fun.
-            return args[0] ? boolTerm(false) : nullptr;
-        }
         const auto& a = args[0];
         const auto& b = args[1];
         if (auto bits = bitwise(name, a, b)) {
             return bits;
         }
-        if (name == "is_record") {
-            if (!a || !b || b->kind != Kind::Atom) {
-                return nullptr;
-            }
-            if (a->kind != Kind::Tuple) {
-                return boolTerm(false);
-            }
-            if (a->elements.empty()) {
-                return boolTerm(false);
-            }
-            return triTerm(exactlyEqual(a->elements[0], b));
-        }
-        if (name == "element") {
-            if (!a || a->kind != Kind::Int || !b || b->kind != Kind::Tuple) {
-                return nullptr;
-            }
-            if (a->integer < 1 || a->integer > static_cast<long>(b->elements.size())) {
-                return nullptr;
-            }
-            return b->elements[a->integer.get_ui() - 1];
-        }
         return nullptr;
-    }
-    if (args.size() == 3 && name == "is_record") {
-        const auto& value = args[0];
-        if (!value || !args[1] || args[1]->kind != Kind::Atom || !args[2] ||
-            args[2]->kind != Kind::Int) {
-            return nullptr;
-        }
-        if (value->kind != Kind::Tuple || value->elements.empty()) {
-            return boolTerm(false);
-        }
-        if (mpz_class(static_cast<long>(value->elements.size())) != args[2]->integer) {
-            return boolTerm(false);
-        }
-        return triTerm(exactlyEqual(value->elements[0], args[1]));
     }
     return nullptr;
 }
@@ -516,9 +471,9 @@ auto pureBif(const Call& call) -> bool {
         return false;
     }
     static const std::set<std::string> plain = {
-        "is_integer",   "is_float", "is_number",  "is_atom",    "is_binary",
-        "is_bitstring", "is_tuple", "is_boolean", "is_list",    "is_map",
-        "is_function",  "is_pid",   "is_record",  "tuple_size", "element",
+        "is_bitstring",
+        "is_record",
+        "element",
     };
     static const std::set<std::string> bitwise = {
         names::kErlangBitAnd, names::kErlangBitOr, names::kErlangBitXor, names::kErlangBitNot};
@@ -712,6 +667,9 @@ auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
                 if (!n.overflowSite.empty() || n.raw) {
                     return false;
                 }
+                if (isTypeTest(n.op) || n.op == Op::TupleSize) {
+                    return allPure();
+                }
                 switch (n.op) {
                     case Op::Add:
                     case Op::Sub:
@@ -769,7 +727,8 @@ auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
 }
 
 auto sizeOf(const Expr& e) -> std::size_t {
-    std::size_t n = 1;
+    // The position a field is read at counts too, as an op's operand does.
+    std::size_t n = std::holds_alternative<FieldGet>(e.node) ? 2 : 1;
     forEachChild(e, [&](const ExprPtr& c) {
         if (c) {
             n += sizeOf(*c);
@@ -1353,6 +1312,15 @@ private:
             replaceWith(e, lit(LitKind::String, joined));
             return;
         }
+        // A type test of a variable the checker proved the kind of.
+        if (isTypeTest(in.op)) {
+            const auto* v = std::get_if<Var>(&in.args[0]->node);
+            const auto* b = v ? current(v->name) : nullptr;
+            if (const auto answer = b ? typeTestAnswer(in.op, b->proven.kind) : std::nullopt) {
+                replaceWith(e, litBool(*answer));
+                return;
+            }
+        }
         std::vector<TermPtr> args;
         for (const auto& a : in.args) {
             auto t = a ? termOf(*a) : nullptr;
@@ -1372,13 +1340,11 @@ private:
         for (auto& a : call.args) {
             simplify(a);
         }
-        // A field of a record built here.
-        if (call.module == "erlang" && call.name == "element" && call.args.size() == 2) {
-            if (auto field = elementOf(*call.args[1], *call.args[0])) {
-                replaceWith(e, std::move(field));
-                simplify(e);
-                return;
-            }
+        // `element(N, T)`, where `N` turned out to be written out: a field.
+        if (call.module == names::kErlangBifModule && isNeutral(call.name, call.args)) {
+            replaceWith(e, erlangCall(call.name, std::move(call.args)));
+            simplify(e);
+            return;
         }
         // A runtime call with a simplified lowering (passes/call_rewrites.hxx).
         if (auto rewrite = findCallRewrite(call.module, call.name, call.args.size())) {
@@ -1391,23 +1357,10 @@ private:
                 return;
             }
         }
-        // A type test of a variable the checker proved the kind of.
-        if (call.module == names::kErlangBifModule && call.args.size() == 1 &&
-            isTypeTest(call.name)) {
-            if (const auto* v = std::get_if<Var>(&call.args[0]->node)) {
-                if (const auto* b = current(v->name)) {
-                    if (const auto answer = typeTestAnswer(call.name, b->proven.kind)) {
-                        replaceWith(e, litBool(*answer));
-                        return;
-                    }
-                }
-            }
-        }
         std::vector<TermPtr> args;
         for (const auto& a : call.args) {
             args.push_back(a ? termOf(*a) : nullptr);
         }
-        // A type test needs only the kind of its argument.
         if (auto folded = evalCall(call.module, call.name, args)) {
             if (auto l = litOf(*folded)) {
                 replaceWith(e, std::move(l));
@@ -1417,31 +1370,28 @@ private:
         tryInline(e);
     }
 
-    auto elementOf(const Expr& record, const Expr& position) -> ExprPtr {
+    // The field at `position` of a record built here, or the tag of one the
+    // checker proved.
+    auto fieldOf(const Expr& record, int position) -> ExprPtr {
         const auto* v = std::get_if<Var>(&record.node);
-        const auto* p = std::get_if<Lit>(&position.node);
-        if (!v || !p || p->kind != LitKind::Int || !isDecimal(p->text)) {
+        const auto* b = v ? current(v->name) : nullptr;
+        if (!b) {
             return nullptr;
         }
-        const auto* b = current(v->name);
-        if (!b || !b->shape) {
-            return nullptr;
+        if (!b->shape) {
+            return position == 1 && !b->proven.record.empty() ? lit(LitKind::Atom, b->proven.record)
+                                                              : nullptr;
         }
-        const long index = std::stol(p->text);
-        if (index == 1) {
+        if (position == 1) {
             return lit(LitKind::Atom, b->shape->tag);
         }
-        if (index < 2) {
-            return nullptr;
-        }
-        const auto* element = shapeElement(*b, static_cast<std::size_t>(index - 2));
+        const auto* element = shapeElement(*b, static_cast<std::size_t>(position - 2));
         return element && *element ? cloneExpr(**element) : nullptr;
     }
 
     auto visit(ExprPtr& e, FieldGet& get) -> void {
         simplify(get.record);
-        auto position = lit(LitKind::Int, std::to_string(get.position));
-        if (auto field = elementOf(*get.record, *position)) {
+        if (auto field = fieldOf(*get.record, get.position)) {
             replaceWith(e, std::move(field));
             simplify(e);
         }

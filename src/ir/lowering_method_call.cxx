@@ -726,8 +726,7 @@ auto Lowering::lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr {
             args.push_back(atomize(*n.block, binds));
         }
         const auto slot = static_cast<int>(std::distance(methods->second.begin(), method)) + 1;
-        auto callee =
-            atomize_ir(callE("erlang", "element", 2, two(litInt(slot), var(dictionary))), binds);
+        auto callee = atomize_ir(fieldGet(var(dictionary), slot), binds);
         auto indirect = std::make_unique<Expr>();
         indirect->node = CallIndirect{std::move(callee), std::move(args), false};
         return wrapLets(binds, std::move(indirect));
@@ -754,7 +753,7 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
     if (selected == candidates->second.end()) {
         return nullptr;
     }
-    return callE("erlang", "element", 2, two(litInt(selected->position), lower(n.receiver)));
+    return fieldGet(lower(n.receiver), selected->position);
 }
 
 // A function of the module the checker named for a call written on a module
@@ -1019,7 +1018,7 @@ auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::Upper
     // A primitive type named as the receiver (`String.identity`): the
     // prelude's function for the name, given the type's atom, as a type
     // passed to a bounded function is (§12 step 7).
-    if (primGuardBifs().count(type.name) && externalModules) {
+    if (primTypeTests().count(type.name) && externalModules) {
         const int arity = static_cast<int>(n.args.size()) + 1;
         if (const auto providers = externalModules->receiverFunctions.find(n.method);
             providers != externalModules->receiverFunctions.end() && n.namedArgs.empty() &&
@@ -1150,8 +1149,7 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
         // Erlang takes a `Binary` as the binary it holds, a `Char` as its
         // code point: what an Erlang function means by one.
         if (foreign && a && semantic::foreignWrapperTag(hir->typeOf(*a))) {
-            arg = atomize_ir(
-                callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), std::move(arg))), binds);
+            arg = atomize_ir(fieldGet(std::move(arg), 2), binds);
         }
         // And a map with the keys as they are written.
         if (foreign && a && semantic::storesKeysByValue(hir->typeOf(*a))) {
@@ -1163,12 +1161,8 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
-    if (foreign && module == names::kErlangBifModule) {
-        if (const auto op = erlangOperation(n.method, args.size())) {
-            auto computed = std::make_unique<Expr>();
-            computed->node = erlangIntrinsic(*op, std::move(args));
-            return wrapLets(binds, std::move(computed));
-        }
+    if (foreign && module == names::kErlangBifModule && isNeutral(n.method, args)) {
+        return wrapLets(binds, erlangCall(n.method, std::move(args)));
     }
     return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
 }
@@ -1517,7 +1511,7 @@ auto Lowering::lowerResolvedCall(
         if (const auto owner = receiverOwner(n);
             !owner.empty() && ownsMethod(owner, n.method) &&
             (owner == kex::names::kListType || owner == kex::names::kMapType ||
-             primGuardBifs().count(owner)) &&
+             primTypeTests().count(owner)) &&
             takesPlainParameters(n.method, owner)) {
             if (auto implementation = collidingImplementationName(n.method, owner, args.size())) {
                 if (threadsCapabilities() && target.isFoul) {
@@ -1779,8 +1773,7 @@ auto Lowering::lowerRecordConstruction(const ast::Expr& e, const ast::RecordCons
                 args.push_back(provided->value.get());
             } else if (provided || fromReceiver) {
                 auto base = provided ? provided->value.get() : var("this");
-                auto read = callE(
-                    "erlang", "element", 2, two(litInt(static_cast<int>(i) + 2), std::move(base)));
+                auto read = fieldGet(std::move(base), static_cast<int>(i) + 2);
                 auto name = fresh("field");
                 binds.push_back({name, std::move(read)});
                 args.push_back(var(name));
@@ -1921,10 +1914,10 @@ auto Lowering::lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr {
     }
     const auto held = fresh("Delayed");
     std::vector<ExprPtr> deliveryArgs;
-    deliveryArgs.push_back(callE("erlang", "element", 2, two(lit(LitKind::Int, "2"), var(held))));
+    deliveryArgs.push_back(fieldGet(var(held), 2));
     deliveryArgs.push_back(std::move(message));
     std::vector<ExprPtr> sendArgs;
-    sendArgs.push_back(callE("erlang", "element", 2, two(lit(LitKind::Int, "3"), var(held))));
+    sendArgs.push_back(fieldGet(var(held), 3));
     sendArgs.push_back(callE("kex_intrinsic_process", "delivery", 2, std::move(deliveryArgs)));
     binds.push_back({held, std::move(delayed)});
     return wrapLets(binds, callE("kex_intrinsic_process", "sendAfter", 2, std::move(sendArgs)));

@@ -130,6 +130,14 @@ private:
     auto isTrue(const std::string& value) -> std::string {
         return same(value, atom("true"));
     }
+    // A condition as a Bool.
+    auto truth(const std::string& condition) -> std::string {
+        const auto yes = atom("true");
+        const auto no = atom("false");
+        const auto result = fresh();
+        line(result + " = select i1 " + condition + ", i64 " + yes + ", i64 " + no);
+        return result;
+    }
 
     // ── Constants ───────────────────────────────────────────────────────────
 
@@ -433,6 +441,9 @@ private:
                     if (n.op == Op::Join) {
                         return runtime("kex_join", {object("kex_tuple", values(n.args))});
                     }
+                    if (isTypeTest(n.op)) {
+                        return typeTest(n);
+                    }
                     return runtime(operation(n.op), values(n.args));
                 } else if constexpr (std::is_same_v<T, ir::Call>) {
                     const auto args = values(n.args);
@@ -522,6 +533,37 @@ private:
         return object("kex_closure", captured);
     }
 
+    // Whether the first operand is held as a value of that type is.
+    auto typeTest(const ir::Intrinsic& test) -> std::string {
+        const auto tested = value(test.args[0]);
+        switch (test.op) {
+            case Op::IsInteger:
+            case Op::IsNumber: return runtime("kex_is_integer", {tested}); // no Floats yet
+            case Op::IsString: return runtime("kex_is_string", {tested});
+            case Op::IsBool: {
+                const auto either = fresh();
+                const auto yes = same(tested, atom("true"));
+                const auto no = same(tested, atom("false"));
+                line(either + " = or i1 " + yes + ", " + no);
+                return truth(either);
+            }
+            case Op::IsAtom: return runtime("kex_is_atom", {tested});
+            case Op::IsList: return runtime("kex_is_list", {tested});
+            case Op::IsMap: return truth(same(tested, atom("#{}"))); // the only one yet
+            case Op::IsTuple: return runtime("kex_is_any_tuple", {tested});
+            case Op::IsFunction: return runtime("kex_is_function", {tested});
+            case Op::TakesArguments:
+                return runtime("kex_takes_arguments", {tested, value(test.args[1])});
+            case Op::IsTagged: {
+                const auto shape = shapeOf(test, kTarget);
+                return runtime(
+                    "kex_is_tagged", {tested, atom(shape.tag), std::to_string(shape.fields)});
+            }
+            // No program has such a value yet.
+            default: return atom("false");
+        }
+    }
+
     static auto operation(Op op) -> const char* {
         switch (op) {
             case Op::Add: return "kex_add";
@@ -539,6 +581,7 @@ private:
             case Op::Lte: return "kex_at_most";
             case Op::Gte: return "kex_at_least";
             case Op::Not: return "kex_not";
+            case Op::TupleSize: return "kex_tuple_size";
             case Op::Div: unsupported("a division of Floats", kTarget);
             case Op::Pow: unsupported("`^`", kTarget);
             default: unsupported("this operation", kTarget);

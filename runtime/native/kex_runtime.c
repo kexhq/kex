@@ -365,61 +365,36 @@ Value kex_not(Value a) {
     return truth(a == FALSE_ATOM);
 }
 
-// intrinsic type.integer/1
-Value kex_type_integer(Value value) {
+Value kex_is_integer(Value value) {
     return truth(is_integer(value));
 }
 
-// intrinsic type.number/1
-Value kex_type_number(Value value) {
-    return truth(is_integer(value)); // there are no Floats yet
-}
-
-// intrinsic type.float/1
-Value kex_type_float(Value value) {
-    (void)value;
-    return FALSE_ATOM;
-}
-
-// intrinsic type.binary/1
-Value kex_type_binary(Value value) {
+Value kex_is_string(Value value) {
     return truth(is_kind(value, STRING));
 }
 
-// intrinsic type.boolean/1
-Value kex_type_boolean(Value value) {
-    return truth(value == TRUE_ATOM || value == FALSE_ATOM);
-}
-
-// intrinsic type.atom/1
-Value kex_type_atom(Value value) {
+Value kex_is_atom(Value value) {
     return truth(is_kind(value, ATOM) && value != NIL && value != EMPTY_MAP);
 }
 
-// intrinsic type.list/1
-Value kex_type_list(Value value) {
+Value kex_is_list(Value value) {
     return truth(value == NIL || is_kind(value, CONS));
 }
 
-// intrinsic type.tuple/1
-Value kex_type_tuple(Value value) {
+// A record and a variant with fields are tuples too.
+Value kex_is_any_tuple(Value value) {
     return truth(is_kind(value, TUPLE) || is_kind(value, TAGGED));
 }
 
-// intrinsic type.map/1
-Value kex_type_map(Value value) {
-    return truth(value == EMPTY_MAP);
+Value kex_is_function(Value value) {
+    return truth(is_kind(value, CLOSURE));
 }
 
-// intrinsic value.is_record/3
-// Whether it has the tag, and as many parts with it.
-Value kex_value_is_record(Value value, Value tag, Value size) {
-    return truth(is_kind(value, TAGGED) && kex_part(value, 0) == tag &&
-                 small(object_of(value)->count) == size);
+Value kex_takes_arguments(Value value, Value count) {
+    return truth(is_kind(value, CLOSURE) && small(kex_part(value, 1)) == count);
 }
 
-// intrinsic value.tuple_size/1
-Value kex_value_tuple_size(Value value) {
+Value kex_tuple_size(Value value) {
     return small(object_of(value)->count);
 }
 

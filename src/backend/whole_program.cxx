@@ -233,16 +233,6 @@ private:
                 return reference(*module, *name, std::stoi(count->text), call.faultSite);
             }
         }
-        if (call.name == "element" && arity == 2) {
-            if (const auto* at = std::get_if<ir::Lit>(&call.args[0]->node);
-                at && at->kind == ir::LitKind::Int) {
-                return expr(ir::FieldGet{std::move(call.args[1]), std::stoi(at->text), {}});
-            }
-        }
-        // `is_integer` is `type.integer`.
-        if (ir::isTypeTest(call.name) && arity == 1) {
-            return intrinsic("type." + call.name.substr(3), std::move(call.args), call.faultSite);
-        }
         return intrinsic("value." + call.name, std::move(call.args), call.faultSite);
     }
 
@@ -291,6 +281,15 @@ auto intrinsicIdentifier(const std::string& name) -> std::string {
         out += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
     }
     return out;
+}
+
+auto shapeOf(const ir::Intrinsic& test, const std::string& target) -> Shape {
+    const auto* tag = std::get_if<ir::Lit>(&test.args[1]->node);
+    const auto* size = std::get_if<ir::Lit>(&test.args[2]->node);
+    if (!tag || tag->kind != ir::LitKind::Atom || !size || size->kind != ir::LitKind::Int) {
+        unsupported("a test for a record that is not written out", target);
+    }
+    return {tag->text, std::stoi(size->text) - 1};
 }
 
 auto unsupported(const std::string& what, const std::string& target) -> void {

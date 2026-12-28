@@ -80,13 +80,51 @@ enum class Op {
     // of these.
     Both,
     Either,
+    // Type tests: what a value is, a Bool for any value whatever, true and false
+    // each an Atom too. IsTuple holds for a record and for a variant with
+    // fields as well.
+    IsInteger,
+    IsFloat,
+    IsNumber,
+    IsString,
+    IsBool,
+    IsAtom,
+    IsList,
+    IsMap,
+    IsTuple,
+    IsProcess,
+    IsReference,
+    IsFunction,
+    // Whether the first operand is a function of as many arguments as the
+    // second, an Integer literal, says.
+    TakesArguments,
+    // Whether the first operand is the record or variant with the tag the second
+    // names, an Atom literal, and the size the third gives, an Integer literal
+    // that counts the fields and the tag.
+    IsTagged,
+    // How many elements a tuple has; a record's or variant's tag is one.
+    TupleSize,
 };
 
 // How many operands an op takes; none for Join, which takes any number.
 inline auto operandCount(Op op) -> std::optional<std::size_t> {
     switch (op) {
         case Op::Neg:
-        case Op::Not: return 1;
+        case Op::Not:
+        case Op::IsInteger:
+        case Op::IsFloat:
+        case Op::IsNumber:
+        case Op::IsString:
+        case Op::IsBool:
+        case Op::IsAtom:
+        case Op::IsList:
+        case Op::IsMap:
+        case Op::IsTuple:
+        case Op::IsProcess:
+        case Op::IsReference:
+        case Op::IsFunction:
+        case Op::TupleSize: return 1;
+        case Op::IsTagged: return 3;
         case Op::Join: return std::nullopt;
         default: return 2;
     }
@@ -104,30 +142,36 @@ inline auto isComparison(Op op) -> bool {
            op == Op::Gte;
 }
 
+// The ops that ask what their first operand is: they answer for any value and
+// never fail.
+inline auto isTypeTest(Op op) -> bool {
+    switch (op) {
+        case Op::IsInteger:
+        case Op::IsFloat:
+        case Op::IsNumber:
+        case Op::IsString:
+        case Op::IsBool:
+        case Op::IsAtom:
+        case Op::IsList:
+        case Op::IsMap:
+        case Op::IsTuple:
+        case Op::IsProcess:
+        case Op::IsReference:
+        case Op::IsFunction:
+        case Op::TakesArguments:
+        case Op::IsTagged: return true;
+        default: return false;
+    }
+}
+
 // Whether an op's answer is always a Bool.
 inline auto answersBool(Op op) -> bool {
     return isComparison(op) || op == Op::SameNumber || op == Op::OtherNumber || op == Op::And ||
-           op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not;
+           op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not || isTypeTest(op);
 }
 
-// Erlang's type tests of one argument: they answer for any value and never
-// raise.
-inline auto isTypeTest(std::string_view erlang) -> bool {
-    static constexpr std::string_view kTypeTests[] = {
-        "is_atom",     "is_binary",  "is_bitstring", "is_boolean", "is_float",
-        "is_function", "is_integer", "is_list",      "is_map",     "is_number",
-        "is_pid",      "is_port",    "is_reference", "is_tuple",
-    };
-    for (const auto test : kTypeTests) {
-        if (erlang == test) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// What the checker proved a value is, as far as Erlang's type tests tell
-// values apart: a String is a binary, a Bool an atom that is a boolean.
+// What the checker proved a value is, as far as the type tests tell
+// values apart.
 enum class ValueKind { Unknown, Integer, Float, Binary, Atom, Boolean, List, Map };
 
 // What the checker proved the value a name is bound to is: its kind, else the
@@ -139,43 +183,25 @@ struct Proven {
     int recordSize = 0;
 };
 
-// What the type test `erlang` (isTypeTest) answers for a value of `kind`:
-// none where that depends on the value (`is_boolean` of an atom).
-inline auto typeTestAnswer(std::string_view erlang, ValueKind kind) -> std::optional<bool> {
-    if (kind == ValueKind::Unknown) {
+// What the type test `test` answers for a value of `kind`: none where that
+// depends on the value (IsBool of an Atom), or is not known.
+inline auto typeTestAnswer(Op test, ValueKind kind) -> std::optional<bool> {
+    if (kind == ValueKind::Unknown || !isTypeTest(test)) {
         return std::nullopt;
     }
-    if (erlang == "is_integer") {
-        return kind == ValueKind::Integer;
+    switch (test) {
+        case Op::IsInteger: return kind == ValueKind::Integer;
+        case Op::IsFloat: return kind == ValueKind::Float;
+        case Op::IsNumber: return kind == ValueKind::Integer || kind == ValueKind::Float;
+        case Op::IsString: return kind == ValueKind::Binary;
+        case Op::IsAtom: return kind == ValueKind::Atom || kind == ValueKind::Boolean;
+        case Op::IsBool:
+            return kind == ValueKind::Atom ? std::nullopt
+                                           : std::optional(kind == ValueKind::Boolean);
+        case Op::IsList: return kind == ValueKind::List;
+        case Op::IsMap: return kind == ValueKind::Map;
+        default: return false; // a tuple, function, process or reference
     }
-    if (erlang == "is_float") {
-        return kind == ValueKind::Float;
-    }
-    if (erlang == "is_number") {
-        return kind == ValueKind::Integer || kind == ValueKind::Float;
-    }
-    if (erlang == "is_binary" || erlang == "is_bitstring") {
-        return kind == ValueKind::Binary;
-    }
-    if (erlang == "is_atom") {
-        return kind == ValueKind::Atom || kind == ValueKind::Boolean;
-    }
-    if (erlang == "is_boolean") {
-        if (kind == ValueKind::Atom) {
-            return std::nullopt;
-        }
-        return kind == ValueKind::Boolean;
-    }
-    if (erlang == "is_list") {
-        return kind == ValueKind::List;
-    }
-    if (erlang == "is_map") {
-        return kind == ValueKind::Map;
-    }
-    if (isTypeTest(erlang)) {
-        return false; // a tuple, function, pid, port or reference
-    }
-    return std::nullopt;
 }
 
 // The comparison that holds exactly where `op` does not. All values are
@@ -350,10 +376,11 @@ struct MakeList {
     std::vector<ExprPtr> elements; // atomic
     std::optional<ExprPtr> rest;   // atomic
 };
-// Read field at a fixed 1-based tuple position (resolved from the record type).
+// Read field at a fixed 1-based tuple position (resolved from the record type),
+// or an element of a tuple.
 struct FieldGet {
     ExprPtr record;        // atomic
-    int position;          // 1-based erlang element index (tag is 1)
+    int position;          // from 1: a record's or variant's tag, a tuple's first element
     std::string fieldName; // for debugging/dump only
 };
 
@@ -587,6 +614,13 @@ inline auto litBool(bool b) -> ExprPtr {
     e->node = Lit{LitKind::Bool, b ? "true" : "false", b};
     return e;
 }
+// The field of `record` at `position` (FieldGet).
+inline auto fieldGet(ExprPtr record, int position) -> ExprPtr {
+    auto e = std::make_unique<Expr>();
+    e->node = FieldGet{std::move(record), position, {}};
+    return e;
+}
+
 inline auto var(std::string name) -> ExprPtr {
     auto e = std::make_unique<Expr>();
     e->node = Var{std::move(name)};

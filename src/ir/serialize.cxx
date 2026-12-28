@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 6;
+constexpr int64_t kFormat = 7;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);

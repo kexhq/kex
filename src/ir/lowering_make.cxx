@@ -292,8 +292,8 @@ auto Lowering::lowerMakeGroup(
                     slotArgs.push_back(var("_serverSlot" + std::to_string(i)));
                 }
             }
-            toServer.guard = callE(
-                "erlang", "is_record", 3,
+            toServer.guard = intrin(
+                Op::IsTagged,
                 three(var("_serverSlot0"), lit(LitKind::Atom, "Server"), lit(LitKind::Int, "3")));
             auto argsList = std::make_unique<Expr>();
             argsList->node = MakeList{std::move(slotArgs), std::nullopt};
@@ -328,35 +328,35 @@ auto Lowering::lowerMakeGroup(
     return def;
 }
 
-auto Lowering::primGuardBifs() -> const std::unordered_map<std::string, const char*>& {
-    static const std::unordered_map<std::string, const char*> m = {
-        {"Integer", "is_integer"},
-        {"Float", "is_float"},
-        {"Number", "is_number"},
-        {"String", "is_binary"},
-        {"Bool", "is_boolean"},
-        {"Map", "is_map"},
-        {"List", "is_list"},
+auto Lowering::primTypeTests() -> const std::unordered_map<std::string, Op>& {
+    static const std::unordered_map<std::string, Op> m = {
+        {"Integer", Op::IsInteger},
+        {"Float", Op::IsFloat},
+        {"Number", Op::IsNumber},
+        {"String", Op::IsString},
+        {"Bool", Op::IsBool},
+        {"Map", Op::IsMap},
+        {"List", Op::IsList},
         // A record, a variant and a Char are Erlang tuples too, so this
         // guard is wider than the Kex type. It only decides which `make`
         // block a receiver reaches, and the tuple family has no method a
         // record also defines — see `make Tuple` in the prelude.
-        {"Tuple", "is_tuple"},
+        {"Tuple", Op::IsTuple},
 
-        {"Process", "is_pid"},
-        {"Task", "is_pid"},
-        {"Reference", "is_reference"},
+        {"Process", Op::IsProcess},
+        {"Task", Op::IsProcess},
+        {"Reference", Op::IsReference},
         // Wider than the Kex type as well: a Bool, `None`, `()` and every
         // nullary variant are atoms too. typeGuard leaves out all but the
         // variants, and the dispatcher emits it after those (see
         // `deferBroader`'s neighbour below).
-        {"Atom", "is_atom"},
+        {"Atom", Op::IsAtom},
     };
     return m;
 }
 
 auto Lowering::runtimeShapes(const std::string& owner) -> std::optional<std::set<std::string>> {
-    // As primGuardBifs tells them apart, wider guards spelled as the shapes
+    // As primTypeTests tells them apart, wider guards spelled as the shapes
     // they admit.
     static const std::unordered_map<std::string, std::set<std::string>> primitive = {
         {"Integer", {"integer"}}, {"Float", {"float"}},         {"Number", {"integer", "float"}},
@@ -414,9 +414,8 @@ auto Lowering::shapesMeet(
 // reads the ONE layout `records` holds per name, this uses the slot's own
 // size — the only thing that separates two records sharing a tag.
 auto Lowering::recordGuard(const FieldSlot& slot, ExprPtr v) -> ExprPtr {
-    return callE(
-        "erlang", "is_record", 3,
-        three(std::move(v), lit(LitKind::Atom, slot.record), litInt(slot.tupleSize)));
+    return intrin(
+        Op::IsTagged, three(std::move(v), lit(LitKind::Atom, slot.record), litInt(slot.tupleSize)));
 }
 
 // An ADT names its VARIANTS, never a tag of its own: a `Shape` value is
@@ -462,16 +461,16 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
         // parameterless block picked whichever clause came first and died
         // `badarity` (docs/issue-free-function-overloads.md).
         case semantic::TypeForm::Function:
-            return callE("erlang", "is_function", 2, two(std::move(v), litInt(test.arity)));
+            return intrin(Op::TakesArguments, two(std::move(v), litInt(test.arity)));
         case semantic::TypeForm::Block:
-            return callE("erlang", "is_function", 2, two(std::move(v), litInt(0)));
+            return intrin(Op::TakesArguments, two(std::move(v), litInt(0)));
         // Structural types name a SHAPE, not a tag: `let +(other: [A])` guarded
         // on `element(1, X) =:= '[A]'`, which no value carries, and an operator
         // overloaded on a list argument died `function_clause` on BEAM while the
         // walker dispatched it (kexhq/kex#205).
-        case semantic::TypeForm::List: return callE("erlang", "is_list", 1, one(std::move(v)));
-        case semantic::TypeForm::Map: return callE("erlang", "is_map", 1, one(std::move(v)));
-        case semantic::TypeForm::Tuple: return callE("erlang", "is_tuple", 1, one(std::move(v)));
+        case semantic::TypeForm::List: return intrin(Op::IsList, one(std::move(v)));
+        case semantic::TypeForm::Map: return intrin(Op::IsMap, one(std::move(v)));
+        case semantic::TypeForm::Tuple: return intrin(Op::IsTuple, one(std::move(v)));
         case semantic::TypeForm::Named: break;
     }
     const auto& name = test.name;
@@ -483,7 +482,7 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
     if (name == "Atom") {
         if (const auto* atom = std::get_if<Var>(&v->node)) {
             const auto copy = atom->name;
-            auto guard = callE("erlang", "is_atom", 1, one(std::move(v)));
+            auto guard = intrin(Op::IsAtom, one(std::move(v)));
             for (const auto* other : {"None", "true", "false", litUnitName}) {
                 guard = intrin(
                     Op::Both, two(std::move(guard),
@@ -492,8 +491,8 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
             return guard;
         }
     }
-    if (auto it = primGuardBifs().find(name); it != primGuardBifs().end()) {
-        return callE("erlang", it->second, 1, one(std::move(v)));
+    if (auto it = primTypeTests().find(name); it != primTypeTests().end()) {
+        return intrin(it->second, one(std::move(v)));
     }
     if (auto tags = typeVariantTags.find(test.identity);
         tags != typeVariantTags.end() && !tags->second.empty()) {
@@ -510,11 +509,10 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
     // Kex guards values tagged 'Kex.Version'.
     const auto ty = ownerNameOf(name);
     if (auto record = records.find(ty); record != records.end()) {
-        return callE(
-            "erlang", "is_record", 3,
-            three(
-                std::move(v), lit(LitKind::Atom, ty),
-                litInt(static_cast<int64_t>(record->second.fields.size() + 1))));
+        return intrin(
+            Op::IsTagged, three(
+                              std::move(v), lit(LitKind::Atom, ty),
+                              litInt(static_cast<int64_t>(record->second.fields.size() + 1))));
     }
     // Any other tagged type: an OPAQUE type declared inside a module carries
     // its identity as its tag, the same rule records follow — `type Client`
@@ -665,7 +663,7 @@ auto Lowering::makeDispatcher(
         if (traitOwners.count(ty)) {
             traitFallbacks.push_back(ty);
         } else if (
-            primGuardBifs().count(ty) || ty == "Char" ||
+            primTypeTests().count(ty) || ty == "Char" ||
             (typeVariantTags.count(ty) && !typeVariantTags.at(ty).empty())) {
             sortedOwners.push_back(ty);
         } else {
@@ -845,7 +843,7 @@ auto Lowering::makeDispatcher(
             // in `String.identity`): a type-qualified call
             // (`Purse.identity`, or `A.identity` with A a Purse) passes it as
             // the receiver, as each implementation's own guard already allows.
-            if (records.count(ty) || primGuardBifs().count(ty)) {
+            if (records.count(ty) || primTypeTests().count(ty)) {
                 mc.guard = intrin(
                     Op::Either, two(std::move(*mc.guard),
                                     intrin(Op::Eq, two(var("_gv"), lit(LitKind::Atom, ty)))));
@@ -1001,7 +999,7 @@ auto Lowering::appendFieldClauses(const std::string& name, int arity, Match& m) 
         gv->name = "_fv";
         mc.patterns.push_back(std::move(gv));
         mc.guard = recordGuard(slot, var("_fv"));
-        mc.body = callE("erlang", "element", 2, two(litInt(slot.position), var("_a0")));
+        mc.body = fieldGet(var("_a0"), slot.position);
         m.clauses.push_back(std::move(mc));
     }
 }

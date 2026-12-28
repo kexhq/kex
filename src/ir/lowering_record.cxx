@@ -226,7 +226,7 @@ auto Lowering::makeAccessors(
                 gv->name = "_fv";
                 mc.patterns.push_back(std::move(gv));
                 mc.guard = recordGuard(slot, var("_fv"));
-                mc.body = callE("erlang", "element", 2, two(litInt(slot.position), var("_rec")));
+                mc.body = fieldGet(var("_rec"), slot.position);
                 m.clauses.push_back(std::move(mc));
             }
             MatchClause fallback;
@@ -241,7 +241,7 @@ auto Lowering::makeAccessors(
             e->node = std::move(m);
             fc.body = std::move(e);
         } else if (allSame) {
-            fc.body = callE("erlang", "element", 2, two(litInt(entries[0].position), var("_rec")));
+            fc.body = fieldGet(var("_rec"), entries[0].position);
         } else {
             // Guarded on tag AND size rather than a match on the
             // tag alone: two records can share a tag (a local one and the
@@ -255,7 +255,7 @@ auto Lowering::makeAccessors(
                 gv->name = "_fv";
                 mc.patterns.push_back(std::move(gv));
                 mc.guard = recordGuard(slot, var("_fv"));
-                mc.body = callE("erlang", "element", 2, two(litInt(slot.position), var("_rec")));
+                mc.body = fieldGet(var("_rec"), slot.position);
                 m.clauses.push_back(std::move(mc));
             }
             auto e = std::make_unique<Expr>();

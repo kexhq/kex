@@ -66,7 +66,7 @@ auto Lowering::expandRescueGuards(std::vector<MatchClause> clauses) -> std::vect
 auto Lowering::fieldAccess(const std::string& fname, ExprPtr base) -> ExprPtr {
     auto it = fieldAccessors.find(fname);
     if (it != fieldAccessors.end() && !it->second.empty()) {
-        return callE("erlang", "element", 2, two(litInt(it->second[0].position), std::move(base)));
+        return fieldGet(std::move(base), it->second[0].position);
     }
     return callE("", fname, 1, one(std::move(base)));
 }
@@ -84,9 +84,7 @@ auto Lowering::fieldAccessIn(const std::string& typeName, const std::string& fna
             const auto& fs = rec->second.fields;
             for (size_t i = 0; i < fs.size(); i++) {
                 if (fs[i] == fname) {
-                    return callE(
-                        "erlang", "element", 2,
-                        two(litInt(static_cast<int>(i) + 2), std::move(base)));
+                    return fieldGet(std::move(base), static_cast<int>(i) + 2);
                 }
             }
         }
@@ -265,7 +263,7 @@ auto Lowering::anonymousRecordTest(const std::string& subject, const ast::Record
         return litBool(false);
     }
     Match m;
-    m.subjects.push_back(callE("erlang", "element", 2, two(litInt(1), var(subject))));
+    m.subjects.push_back(fieldGet(var(subject), 1));
     for (const auto& tag : tags) {
         MatchClause hit;
         auto pat = atomPattern(tag);
@@ -282,10 +280,9 @@ auto Lowering::anonymousRecordTest(const std::string& subject, const ast::Record
     // `element/1` would raise on a non-tuple, or on `()`, so the tuple tests
     // have to guard it rather than sit beside it in a conjunction.
     auto hasTag = matchBool(
-        intrin(Op::Gt, two(callE("erlang", "tuple_size", 1, one(var(subject))), litInt(0))),
+        intrin(Op::Gt, two(intrin(Op::TupleSize, one(var(subject))), litInt(0))),
         std::move(tagTest), litBool(false));
-    return matchBool(
-        callE("erlang", "is_tuple", 1, one(var(subject))), std::move(hasTag), litBool(false));
+    return matchBool(intrin(Op::IsTuple, one(var(subject))), std::move(hasTag), litBool(false));
 }
 
 // Read `field` off a subject known to be one of `tags`. The by-name
@@ -297,7 +294,7 @@ auto Lowering::anonymousFieldRead(
     const std::string& subject, const std::vector<std::string>& tags, const std::string& field)
     -> ExprPtr {
     Match m;
-    m.subjects.push_back(callE("erlang", "element", 2, two(litInt(1), var(subject))));
+    m.subjects.push_back(fieldGet(var(subject), 1));
     for (const auto& tag : tags) {
         const auto& fields = records.at(tag).fields;
         auto at = std::find(fields.begin(), fields.end(), field);
@@ -307,9 +304,7 @@ auto Lowering::anonymousFieldRead(
         MatchClause hit;
         auto pat = atomPattern(tag);
         hit.patterns.push_back(std::move(pat));
-        hit.body = callE(
-            "erlang", "element", 2,
-            two(litInt(static_cast<int>(at - fields.begin()) + 2), var(subject)));
+        hit.body = fieldGet(var(subject), static_cast<int>(at - fields.begin()) + 2);
         m.clauses.push_back(std::move(hit));
     }
     // With no record declaring `field` the case had no clauses at all,
@@ -336,8 +331,7 @@ auto Lowering::anonymousFieldRead(
     auto byKey = matchBool(
         callE("maps", "is_key", 2, two(lit(LitKind::String, field), var(subject))),
         callE("maps", "get", 2, two(lit(LitKind::String, field), var(subject))), std::move(byAtom));
-    return matchBool(
-        callE("erlang", "is_map", 1, one(var(subject))), std::move(byKey), std::move(byTag));
+    return matchBool(intrin(Op::IsMap, one(var(subject))), std::move(byKey), std::move(byTag));
 }
 
 auto Lowering::wrapAnonymousRecordPattern(
@@ -756,7 +750,7 @@ auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) 
                     each(node.value, callE("kex_intrinsic_map", "values", 1, one(var(v)))));
             } else if constexpr (std::is_same_v<T, ast::TupleType>) {
                 ExprPtr test = intrin(
-                    Op::Eq, two(callE("erlang", "tuple_size", 1, one(var(v))),
+                    Op::Eq, two(intrin(Op::TupleSize, one(var(v))),
                                 litInt(static_cast<long>(node.elements.size()))));
                 for (size_t i = 0; i < node.elements.size(); ++i) {
                     if (!node.elements[i]) {
@@ -768,12 +762,8 @@ auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) 
                         continue;
                     }
                     test = both(
-                        std::move(test), makeLet(
-                                             item,
-                                             callE(
-                                                 "erlang", "element", 2,
-                                                 two(litInt(static_cast<long>(i + 1)), var(v))),
-                                             std::move(check)));
+                        std::move(test),
+                        makeLet(item, fieldGet(var(v), static_cast<int>(i) + 1), std::move(check)));
                 }
                 return test;
             } else {

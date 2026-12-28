@@ -718,21 +718,17 @@ struct Emitter {
     }
     // What a run may hold: an intrinsic over atomic operands, which only
     // computes, so the handler can compute it again; and a record's field
-    // read (`erlang:element`), which raises no `badarith`, so a run may go on
-    // past it (`a.x - b.x`).
+    // read, which raises no `badarith`, so a run may go on past it
+    // (`a.x - b.x`).
     static auto recomputable(const Expr& e) -> bool {
         const auto* in = std::get_if<Intrinsic>(&e.node);
         return (in && !in->raw) || std::holds_alternative<Var>(e.node) ||
                std::holds_alternative<Lit>(e.node) || fieldRead(e);
     }
     static auto fieldRead(const Expr& e) -> bool {
-        const auto* c = std::get_if<Call>(&e.node);
-        return c && c->module == names::kErlangBifModule && c->name == "element" &&
-               c->args.size() == 2 && c->faultSite.empty() &&
-               std::ranges::all_of(c->args, [](const ExprPtr& a) {
-                   return std::holds_alternative<Var>(a->node) ||
-                          std::holds_alternative<Lit>(a->node);
-               });
+        const auto* get = std::get_if<FieldGet>(&e.node);
+        return get && (std::holds_alternative<Var>(get->record->node) ||
+                       std::holds_alternative<Lit>(get->record->node));
     }
     static auto floatOp(const Expr& e) -> const Intrinsic* {
         const auto* in = std::get_if<Intrinsic>(&e.node);
@@ -1103,7 +1099,22 @@ struct Emitter {
             case Op::Gte:
             case Op::Both:
             case Op::Either:
-            case Op::Not: return emitOperator(in);
+            case Op::Not:
+            case Op::IsInteger:
+            case Op::IsFloat:
+            case Op::IsNumber:
+            case Op::IsString:
+            case Op::IsBool:
+            case Op::IsAtom:
+            case Op::IsList:
+            case Op::IsMap:
+            case Op::IsTuple:
+            case Op::IsProcess:
+            case Op::IsReference:
+            case Op::IsFunction:
+            case Op::TakesArguments:
+            case Op::IsTagged:
+            case Op::TupleSize: return emitOperator(in);
             case Op::Div: return "call 'kex_intrinsic_number':'divide'(" + a(0) + ", " + a(1) + ")";
             case Op::Quot: return emitQuot(in);
             case Op::Pow: return "call 'kex_intrinsic_number':'pow'(" + a(0) + ", " + a(1) + ")";
@@ -1433,6 +1444,9 @@ struct Emitter {
                     return emitMatch(n);
                 } else if constexpr (std::is_same_v<T, Receive>) {
                     return emitReceive(n);
+                } else if constexpr (std::is_same_v<T, FieldGet>) {
+                    return "call 'erlang':'element'(" + std::to_string(n.position) + ", " +
+                           emit(n.record) + ")";
                 } else if constexpr (std::is_same_v<T, MakeTuple>) {
                     std::string s = "{";
                     for (size_t i = 0; i < n.elements.size(); i++) {

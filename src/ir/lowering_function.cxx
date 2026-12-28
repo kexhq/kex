@@ -99,7 +99,7 @@ auto Lowering::discriminatingType(const std::string& written) const -> bool {
     if (test.form != semantic::TypeForm::Named) {
         return true;
     }
-    if (primGuardBifs().count(test.name) || test.name == "Char") {
+    if (primTypeTests().count(test.name) || test.name == "Char") {
         return true;
     }
     if (records.count(test.identity)) {
@@ -369,7 +369,7 @@ auto Lowering::lowerFunctionGroup(
                                               ? rangeMembershipTest(*rgp, rv)
                                               : nullptr) {
                             patternTests.push_back(matchBool(
-                                callE("erlang", "is_number", 1, one(var(rv))), std::move(within),
+                                intrin(Op::IsNumber, one(var(rv))), std::move(within),
                                 litBool(false)));
                         }
                         if (rgp->start) {

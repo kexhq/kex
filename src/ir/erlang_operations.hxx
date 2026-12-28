@@ -19,4 +19,11 @@ auto erlangOperation(std::string_view name, std::size_t arity) -> std::optional<
 // `erlang:name(args)` as that op: raw, where it is arithmetic.
 auto erlangIntrinsic(Op op, std::vector<ExprPtr> args) -> Intrinsic;
 
+// Whether the IR has its own way to say `erlang:name(args)`: an op, or a read of
+// a field (FieldGet) for `element` at a position written out.
+auto isNeutral(std::string_view name, const std::vector<ExprPtr>& args) -> bool;
+
+// `erlang:name(args)`, said that way where there is one, else as the call.
+auto erlangCall(const std::string& name, std::vector<ExprPtr> args) -> ExprPtr;
+
 } // namespace kex::ir

@@ -51,8 +51,7 @@ auto forEachNested(
 
 auto operationProblem(const Expr& e) -> std::optional<std::string> {
     if (const auto* call = std::get_if<Call>(&e.node)) {
-        if (call->module == names::kErlangBifModule &&
-            erlangOperation(call->name, call->args.size())) {
+        if (call->module == names::kErlangBifModule && isNeutral(call->name, call->args)) {
             return "calls erlang:" + call->name + ", which is an operation";
         }
         return std::nullopt;

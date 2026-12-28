@@ -320,15 +320,12 @@ private:
         for (const auto& a : args) {
             passed.push_back(atomic(a, binds));
         }
-        auto out = std::make_unique<Expr>();
-        const auto op =
-            module == names::kErlangBifModule ? erlangOperation(fn, args.size()) : std::nullopt;
-        if (op) {
-            out->node = erlangIntrinsic(*op, std::move(passed));
-        } else {
-            const auto arity = static_cast<int>(args.size());
-            out->node = Call{std::move(module), fn, arity, std::move(passed)};
+        if (module == names::kErlangBifModule) {
+            return wrap(std::move(binds), erlangCall(fn, std::move(passed)));
         }
+        const auto arity = static_cast<int>(args.size());
+        auto out = std::make_unique<Expr>();
+        out->node = Call{std::move(module), fn, arity, std::move(passed)};
         return wrap(std::move(binds), std::move(out));
     }
 
@@ -530,12 +527,9 @@ private:
                 formOf(tupleOf(at(callee, 3))) == Form::Atom) {
                 fn = atomOf(at(tupleOf(at(callee, 3)), 2));
             }
-            if (args.size() == 1 && isTypeTest(fn)) {
-                Call test{names::kErlangBifModule, fn, 1, {}};
-                test.args.push_back(guardOperand(args[0]));
-                auto out = std::make_unique<Expr>();
-                out->node = std::move(test);
-                return out;
+            const auto op = erlangOperation(fn, args.size());
+            if (args.size() == 1 && op && isTypeTest(*op)) {
+                return operation(*op, guardOperand(args[0]));
             }
         }
         throw Unsupported{};
