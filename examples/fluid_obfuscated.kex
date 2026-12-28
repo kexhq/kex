@@ -1,0 +1,31 @@
+ using Complex;type Dot=(Complex,Complex, Number,Number); let t(a,f)=( f( a));#
+                                                                              #
+ let w(  a     :Complex,    b)=( ( 1.0-( a-b)  .abs    / 2) .max     (  0.0));#
+ let k(  p    : Dot, n,     m)=(p .t{ |( z,_, _, _)     | (  Math   .floor  ( #
+ z  .re  /    n),  Math     .floor ( z .im / m))});      let n(p:[ Dot],f)=(  #
+ p.groupBy   {|q |q .k      (2,2)} .t                     {|g| p.map{ |q| q   #
+ .k( 2, 2)  .t{ |( x,       y)| f( q,                      (-1..1).into{ |    #
+ i| (-1..1).into { |        j| g .get                      (( x+ i,y + j),    #
+ [])}})}}});foul r(p        :[Dot])=(                       r(p .n{ |( z,     #
+ v,_,o), c|( z,v, c         .reduce(o*9.0) {|s,( a,          _,_,_)|w(z,      #
+ a).t{|w|s+w* w}},          o)}.n{|(z,v,d,o),c|(v +           c.reduce(       #
+ Complex.I){|s,( a,         b,e,_)|s+((z-a)*(d+e-3)          *4+ (b-v) *      #
+ 8)*(w(z,a)/d)}/ 10)        .t{| u| o                       >0 then(z, v,     #
+ d,o)else( z+u,u, d,        o)}}.t{ |                      q|p .groupBy{ |    #
+ c|c.k( 1,  2)}.t{| g       |IO.print                      ( Console .HOME    #
+ +( 0..23)   .map{ | y      |( 0..79)                     .map{|x|( " '`-."   #
+ +"|//," +    "\\|\\_"+     "\\/#") .chars .get ( [      (0, 0), ( 1,0),( 0,  #
+ 1),(1,1)]    .reduce (     0){| s,(i, j)| s*2 +( g     .has? ( (   x-i,y-j)) #
+ then    1     else 0)},    ' ')}.join}.join("\n"))    .t { |  _     | q}}}));#
+                                                                              #
+ main do IO.print(Console .CLEAR);r( IO.in .read.or ("") .lines.mapIndexed { |#
+ l,y|l .chars.mapIndexed{| c,x|c .space?then[] else[0,1] .map{|i |(Complex .of#
+ (x,y *2+ i),Complex.ZERO, 0.0,c== '#'then 1  else 0)}}.flatten }.flatten )end#
+###############################################################################
+
+# kex: runs-forever
+#
+# fluid.kex again, the way Yusuke Endoh would hand it in to the IOCCC. It pours
+# whatever it reads, best of all itself, until Ctrl-C:
+#
+#   kex examples/fluid_obfuscated.kex < examples/fluid_obfuscated.kex
