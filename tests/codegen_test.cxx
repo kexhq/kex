@@ -191,7 +191,7 @@ auto shown(const kex::ir::Type& type) -> std::string {
     static const std::vector<std::string> kinds{"Any",    "Integer", "Float",   "Bool",
                                                 "String", "Char",    "Atom",    "List",
                                                 "Map",    "record ", "variant "};
-    return kinds.at(static_cast<std::size_t>(type.kind)) + type.name;
+    return kinds.at(static_cast<std::size_t>(type.kind)) + type.name.text();
 }
 
 auto functionOf(const std::vector<kex::ir::FunDef>& functions, const std::string& name)

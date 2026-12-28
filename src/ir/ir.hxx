@@ -18,11 +18,13 @@
 //    node that a later pass lowers to the target's early-exit mechanism.
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -170,6 +172,32 @@ inline auto answersBool(Op op) -> bool {
            op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not || isTypeTest(op);
 }
 
+// The name of a declared type, kept once however many values are of it: a Type
+// is on nearly every node and name. Never given back, as there are few.
+class TypeName {
+public:
+    TypeName() = default;
+    TypeName(const std::string& text) {
+        if (text.empty()) {
+            return;
+        }
+        static std::mutex mutex;
+        static std::unordered_set<std::string> names;
+        const std::lock_guard lock(mutex);
+        m_text = &*names.insert(text).first;
+    }
+    auto empty() const -> bool {
+        return !m_text;
+    }
+    auto text() const -> std::string {
+        return m_text ? *m_text : std::string{};
+    }
+    auto operator==(const TypeName&) const -> bool = default;
+
+private:
+    const std::string* m_text = nullptr;
+};
+
 // What a value is, as far as a backend may keep it in a form of its own: a
 // Float as a machine's double, a record as an object of its class. Any is a
 // value whose type is not known here, kept so that it says what it is itself.
@@ -191,7 +219,7 @@ struct Type {
         Variant,
     };
     Kind kind = Kind::Any;
-    std::string name;
+    TypeName name;
 
     auto known() const -> bool {
         return kind != Kind::Any;

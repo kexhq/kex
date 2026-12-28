@@ -68,8 +68,9 @@ auto clauses(const std::vector<MatchClause>& cs) -> TermPtr {
 
 // `nil` for the many that are Any.
 auto encodeType(const Type& type) -> TermPtr {
-    return type.known() ? Term::tuple({integer(static_cast<int64_t>(type.kind)), str(type.name)})
-                        : absent();
+    return type.known()
+               ? Term::tuple({integer(static_cast<int64_t>(type.kind)), str(type.name.text())})
+               : absent();
 }
 
 auto encodeProven(const Proven& p) -> TermPtr {
