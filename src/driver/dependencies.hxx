@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -119,12 +120,14 @@ struct Dependencies {
 // PROVIDED set, even an empty one, is authoritative and skips that re-analyze;
 // the recursion into dependency files always passes nullopt and uses the
 // discovery cache.
+// A module `isCompiled` answers true for is not looked for, whichever file
+// uses it: the caller has it compiled, and `interfaces` describes it.
 auto loadDependencies(
     const ast::Program& program,
     const std::vector<std::string>& roots,
     const semantic::ImportedInterfaces* interfaces,
-    const std::optional<std::unordered_set<std::string>>& qualifiedModules = std::nullopt)
-    -> Dependencies;
+    const std::optional<std::unordered_set<std::string>>& qualifiedModules = std::nullopt,
+    const std::function<bool(const std::string&)>& isCompiled = {}) -> Dependencies;
 // Merges the loaded files' declarations into `program`, ahead of its own, and
 // refuses a module declared in a file named for another.
 auto mergeDependencies(
