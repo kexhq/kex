@@ -1,0 +1,222 @@
+# Pours a text file down the terminal as if it were water, after Yusuke       #
+# Endoh's fluid simulator from the 2012 IOCCC. Every character is fluid,      #
+# but a `#` is a wall and a space is nothing. Kex comments start with `#`,    #
+# so a source file can bring its own walls, as this one does:                 #
+#                                                                             #
+#   kex examples/fluid.kex examples/fluid.kex      pours this comment         #
+#   kex examples/fluid.kex                         pours a plainer scene      #
+#   kex examples/fluid.kex --frames 100 notes.txt  stops sooner               #
+###############################################                               #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                             #################################################
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+#                                                                             #
+###############################################################################
+
+# kex: args --frames 1
+#
+# Only the top left 80 by 24 characters of a text fit, and one with no wall under
+# it runs out at the bottom.
+#
+# The method is smoothed-particle hydrodynamics: each particle is pushed only
+# by those within REACH of it, away from where they crowd (pressure) and
+# towards how they move (viscosity), while gravity pulls on all of them. Places,
+# speeds and forces are complex numbers: `re` runs right and `im` runs down.
+
+using Complex
+using Console, only: [CLEAR, HOME]
+using FS, only: [File, FileError]
+using OptionParser
+
+main(args) do
+  Fluid.run(args)
+end
+
+module Fluid do
+  # Pours what the command line `args` ask for.
+  foul run(args: [String]) -> Void do
+    match USAGE.parse(args) do
+      Ok(options) => pour(options.arguments.first, options.integerValue("frames").or(1000))
+      Error(why)  => IO.printError("${why.message}\n\n${USAGE.help}")
+    end
+  end
+
+  private do
+    let USAGE = OptionParser.define("fluid", "Pours a text file down the terminal")
+      .integer("frames", Just('f'), "How many frames to draw", Just("1000"), false)
+
+    foul pour(path: String?, frames: Integer) -> Void do
+      match textAt(path) do
+        Ok(text)   => animate(particles(text), frames)
+        Error(why) => IO.printError(why.message)
+      end
+    end
+
+    let WIDTH = 80
+    let HEIGHT = 24
+    let FRAME_PAUSE = 12.millisecond
+
+    let GRAVITY = Complex.I
+    let PRESSURE = 4.0
+    let VISCOSITY = 8.0
+    let REACH = 2.0
+    let TIME_STEP = 0.1
+    let WALL_DENSITY = 9.0
+
+    let SCENE = `
+      #                                                                    #
+      #   ooooooooooooooooooooooo                                          #
+      #   ooooooooooooooooooooooo                                          #
+      #   ooooooooooooooooooooooo                                          #
+      #   ooooooooooooooooooooooo                                          #
+      #   ooooooooooooooooooooooo                                          #
+      #   ooooooooooooooooooooooo                                          #
+      #   #######################                                          #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      #                                                                    #
+      ######################################################################
+    `
+
+    let AROUND = [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+
+    # The character for each way the four corners of a cell can be wet. The index
+    # is the sum of 8 for the top left, 4 top right, 2 bottom left, 1 bottom right.
+    let OUTLINES = " '`-.|//,\\|\\_\\/#".chars
+
+    textAt : String? -> String or! FileError
+    foul textAt(None) = Ok(SCENE)
+    foul textAt(Just(path)) = File.read(path)
+
+    foul animate(start: [Particle], frames: Integer) -> Void do
+      var fluid = start
+      IO.print(CLEAR)
+      frames.times do
+        IO.print("${HOME}${picture(fluid)}\n")
+        fluid = step(fluid)
+        Task.sleep(FRAME_PAUSE)
+      end
+    end
+
+    # A drop of fluid, or a piece of wall. A character is twice as tall as it is
+    # wide, so one row of text is two units down.
+    record Particle do
+      place    : Complex
+      velocity : Complex = Complex.ZERO
+      density  : Float = 0.0
+      wall?    : Bool = false
+    end
+
+    make Particle do
+      # Returns the square of the grid the particle is in. Squares are REACH wide,
+      # so whatever can push the particle is in its own square or one beside it.
+      let square -> (Integer, Integer)
+        = (Math.floor(@place.re / REACH), Math.floor(@place.im / REACH))
+
+      # Returns the character cell the particle is in.
+      let cell -> (Integer, Integer)
+        = (Math.floor(@place.re), Math.floor(@place.im / 2))
+
+      # Returns how strongly `other` is felt: 1 at the same spot, 0 out of reach.
+      let closeness(other: This) -> Float
+        = (1.0 - (@place - other.place).abs / REACH).max(0.0)
+
+      # Returns the particle with its density measured from those `near` it.
+      let measured(near: [This]) -> This do
+        let base = @wall? then WALL_DENSITY else 0.0
+        let density = near.reduce(base) do |sum, other|
+          let closeness = this.closeness(other)
+          sum + closeness * closeness
+        end
+        New { density: density }
+      end
+
+      # Returns the particle one time step later, pushed by those `near` it.
+      let moved(near: [This]) -> This do
+        return this if @wall?
+
+        let force = near.reduce(GRAVITY) { |sum, other| sum + this.push(other) }
+        let velocity = @velocity + force * TIME_STEP
+        New { place: @place + velocity, velocity: velocity }
+      end
+
+      # Returns whether the particle is on the screen, or above it and falling in.
+      let around? -> Bool
+        = @place.re > -REACH && @place.re < WIDTH + REACH && @place.im < HEIGHT * 2 + REACH
+
+      private do
+        # Returns the force of `other` on this particle.
+        let push(other: This) -> Complex do
+          let pressure = (@place - other.place) * (@density + other.density - 3.0) * PRESSURE
+          let viscosity = (other.velocity - @velocity) * VISCOSITY
+          (pressure + viscosity) * (this.closeness(other) / @density)
+        end
+      end
+    end
+
+    # Returns the particles a text is made of: two for each character, one above
+    # the other, as far as the text fits the screen.
+    let particles(text: String) -> [Particle]
+      = text.lines.take(HEIGHT).mapIndexed { |line, row| rowParticles(line, row) }.flatten
+
+    let rowParticles(line: String, row: Integer) -> [Particle] do
+      let columns = line.chars.take(WIDTH).mapIndexed { |char, column| (char, column) }
+      columns.reject { |char, _| char.space? }.into do |char, column|
+        let top = Particle { place: Complex.of(column, row * 2), wall?: char == '#' }
+        [top, Particle { ...top, place: top.place + Complex.I }]
+      end
+    end
+
+    # Returns the fluid one time step later.
+    let step(fluid: [Particle]) -> [Particle] do
+      fluid
+        .withNeighbours { |particle, near| particle.measured(near) }
+        .withNeighbours { |particle, near| particle.moved(near) }
+        .filter(&.around?)
+    end
+
+    make [Particle] do
+      # Returns the particles after `change`, which is given each one and all
+      # those that might be within its reach, itself included.
+      let withNeighbours(change: Particle -> [Particle] -> Particle) -> This do
+        let grid = this.groupBy(&.square)
+        let changed = grid.map do |(column, row), members|
+          let near = AROUND.into { |(right, down)| grid.get((column + right, row + down), []) }
+          members.map { |particle| change(particle, near) }
+        end
+        changed.flatten
+      end
+    end
+
+    # Returns the fluid as text, drawn with the outlines of its surface.
+    let picture(fluid: [Particle]) -> String do
+      let wet = Map.from(fluid.map { |drop| (drop.cell, true) })
+      let corner = { |x, y, value| wet.has?((x, y)) then value else 0 }
+      let rows = (0..HEIGHT - 1).map do |y|
+        let cells = (0..WIDTH - 1).map do |x|
+          let top = corner(x, y, 8) + corner(x - 1, y, 4)
+          let bottom = corner(x, y - 1, 2) + corner(x - 1, y - 1, 1)
+          OUTLINES.get(top + bottom, ' ')
+        end
+        cells.join
+      end
+      rows.join("\n")
+    end
+  end
+end

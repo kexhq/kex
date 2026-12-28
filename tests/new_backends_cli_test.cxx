@@ -140,6 +140,23 @@ int main() {
             prints("examples/fizzbuzz.kex", fizzbuzz);
         });
 
+        // `throughLlvm` gives clang GMP's place itself, so it cannot notice.
+        it("say how to compile what --emit-llvm writes", []() {
+            const Folder out;
+            const auto emitted =
+                run(kKex + "--emit-llvm -o " + out.path.string() + " examples/fact.kex");
+            assertEqual(emitted.status, 0, emitted.output);
+            std::ifstream file(out.path / "fact.ll");
+            std::string firstLine;
+            std::getline(file, firstLine);
+            assertEqual(
+                firstLine,
+                std::string(
+                    "; Compile with: clang -O2 -Wno-override-module <this file> "
+                    "kex_runtime.c $(pkg-config --cflags --libs gmp)"),
+                "the first line of fact.ll");
+        });
+
         it("keep Integers exact, however large", []() {
             programPrints(
                 R"KEX(factorial : Integer -> Integer

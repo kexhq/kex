@@ -1,6 +1,6 @@
 // The runtime of the programs `kex --emit-llvm` writes. Compile it with them:
 //
-//   clang -O2 fact.ll kex_runtime.c -lgmp -o fact
+//   clang -O2 -Wno-override-module fact.ll kex_runtime.c $(pkg-config --cflags --libs gmp) -o fact
 //
 // A Kex value is 64 bits. An odd one is an Integer of 63 bits, kept as twice
 // itself and one. An even one points to an Object:
