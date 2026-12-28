@@ -1,8 +1,8 @@
 // The native backend: a whole program as one LLVM IR file, beside the runtime
-// it is compiled and linked with (runtime/native/kex_runtime.c, which says how
+// it is compiled and linked with (runtime/native/kex_runtime.cxx, which says how
 // each value is kept):
 //
-//   clang -O2 -Wno-override-module fact.ll kex_runtime.c $(pkg-config --cflags --libs gmp) -o fact
+//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -o fact
 //
 // Every value is an `i64`. Functions have the `tailcc` convention, so a call in
 // tail position never grows the stack, whatever its arguments are.
@@ -29,7 +29,7 @@ using ir::Op;
 using ir::PatKind;
 using ir::Pattern;
 
-constexpr const char* kFile = "kex_runtime.c";
+constexpr const char* kFile = "kex_runtime.cxx";
 constexpr const char* kTarget = "native";
 
 // The bytes of `text` between LLVM's quotes.
@@ -48,7 +48,7 @@ auto escaped(const std::string& text) -> std::string {
     return out;
 }
 
-// A small integer is kept as twice itself and one (kex_runtime.c).
+// A small integer is kept as twice itself and one (kex_runtime.cxx).
 auto small(std::int64_t value) -> std::string {
     return std::to_string(static_cast<std::int64_t>(static_cast<std::uint64_t>(value) * 2 + 1));
 }
@@ -68,7 +68,7 @@ public:
     }
 
     auto text() const -> std::string {
-        std::string out = "; Compile with: clang -O2 -Wno-override-module <this file> " +
+        std::string out = "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> " +
                           std::string(kFile) + " $(pkg-config --cflags --libs gmp)\n\n" +
                           m_globals + "\n";
         for (const auto& declaration : m_declarations) {
@@ -104,7 +104,7 @@ private:
         m_ended = true;
     }
 
-    // A call of a C function of the runtime.
+    // A call of a function of the runtime.
     auto runtime(const std::string& name, const std::vector<std::string>& args) -> std::string {
         std::string types;
         std::string given;
@@ -118,7 +118,7 @@ private:
         return result;
     }
 
-    // Whether the runtime says so: a C function that answers `true` or `false`.
+    // Whether the runtime says so: a function of it that answers `true` or `false`.
     auto test(const std::string& name, const std::vector<std::string>& args) -> std::string {
         return isTrue(runtime(name, args));
     }
