@@ -10,6 +10,10 @@
 #include <string>
 #include <vector>
 
+namespace kex::backend {
+class Backend;
+}
+
 // What the CLI was asked to do. One enumerator per mode, chosen by the
 // flags below and defaulted after option parsing; `compileRun` refines
 // `Compile` (emit files vs. compile-and-run on the BEAM).
@@ -23,9 +27,8 @@ enum class Mode {
     Repl,
     BeamRepl,
     EmitCore,
-    // The whole program for a backend other than BEAM (src/backend/).
-    EmitJs,
-    EmitLlvm,
+    // The whole program for a backend other than BEAM, Options::backend.
+    EmitProgram,
     EmitAst,
     EmitSyntax,
     Expand,
@@ -34,7 +37,7 @@ enum class Mode {
 };
 
 inline auto emitsOtherBackend(Mode mode) -> bool {
-    return mode == Mode::EmitJs || mode == Mode::EmitLlvm;
+    return mode == Mode::EmitProgram;
 }
 
 // The command line, read once by parseCommandLine and handed to the mode
@@ -45,6 +48,8 @@ struct Options {
     // parsing gets the default, which is BEAM (Compile + compileRun). The
     // tree-walk interpreter is opt-in: -R for a script, -i for a REPL.
     Mode mode = Mode::Unset;
+    // Of Mode::EmitProgram.
+    const kex::backend::Backend* backend = nullptr;
     bool skipCheck = false;
     bool dumpTypes = false;
     bool jsonOutput = false;

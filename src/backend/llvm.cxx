@@ -6,8 +6,7 @@
 //
 // Every value is an `i64`. Functions have the `tailcc` convention, so a call in
 // tail position never grows the stack, whatever its arguments are.
-#include "names.hxx"
-#include "whole_program.hxx"
+#include "emitting.hxx"
 
 #include "../ir/clone.hxx"
 #include "../ir/walk.hxx"
@@ -234,11 +233,7 @@ private:
             params.push_back("%p" + std::to_string(i));
         }
         define(symbol(function.name, function.arity), params, [&] {
-            std::vector<Clause> clauses;
-            for (const auto& clause : function.clauses) {
-                clauses.push_back({&clause.params, &clause.guard, &clause.body});
-            }
-            choose(params, clauses, nullptr);
+            choose(params, clausesOf(function), nullptr);
         });
     }
 
@@ -247,12 +242,6 @@ private:
     struct Join {
         std::string label;
         std::vector<std::pair<std::string, std::string>> values;
-    };
-
-    struct Clause {
-        const std::vector<ir::PatternPtr>* patterns;
-        const std::optional<ExprPtr>* guard;
-        const ExprPtr* body;
     };
 
     auto
@@ -424,67 +413,122 @@ private:
     // An expression with no choices in it; nothing for one with.
     auto simpleValue(const Expr& e) -> std::optional<std::string> {
         return std::visit(
-            [&](const auto& n) -> std::optional<std::string> {
-                using T = std::decay_t<decltype(n)>;
-                if constexpr (std::is_same_v<T, ir::Lit>) {
-                    return literal(n);
-                } else if constexpr (std::is_same_v<T, ir::Var>) {
-                    const auto* name = m_names.find(n.name);
-                    if (!name) {
-                        unsupported("the name `" + n.name + "` here", kTarget);
-                    }
-                    return *name;
-                } else if constexpr (std::is_same_v<T, ir::Intrinsic>) {
-                    if (connective(n.op)) {
-                        return std::nullopt;
-                    }
-                    if (n.op == Op::Join) {
-                        return runtime("kex_join", {object("kex_tuple", values(n.args))});
-                    }
-                    if (isTypeTest(n.op)) {
-                        return typeTest(n);
-                    }
-                    return runtime(operation(n.op), values(n.args));
-                } else if constexpr (std::is_same_v<T, ir::Call>) {
-                    const auto args = values(n.args);
-                    if (n.module == kIntrinsic) {
-                        return runtime("kex_" + intrinsicIdentifier(n.name), args);
-                    }
-                    const auto result = fresh();
-                    line(
-                        result + " = call tailcc i64 " + symbol(n.name, n.arity) + "(" +
-                        given(args) + ")");
-                    return result;
-                } else if constexpr (std::is_same_v<T, ir::CallIndirect>) {
-                    const auto [code, args] = indirect(n);
-                    const auto result = fresh();
-                    line(result + " = call tailcc i64 " + code + "(" + args + ")");
-                    return result;
-                } else if constexpr (std::is_same_v<T, ir::Construct>) {
-                    if (n.args.empty()) {
-                        return atom(n.tag);
-                    }
-                    auto parts = values(n.args);
-                    parts.insert(parts.begin(), atom(n.tag));
-                    return object("kex_tagged", parts);
-                } else if constexpr (std::is_same_v<T, ir::MakeTuple>) {
-                    return object("kex_tuple", values(n.elements));
-                } else if constexpr (std::is_same_v<T, ir::MakeList>) {
-                    const auto elements = values(n.elements);
-                    auto list = n.rest ? value(*n.rest) : atom("[]");
-                    for (auto at = elements.rbegin(); at != elements.rend(); ++at) {
-                        list = runtime("kex_cons", {*at, list});
-                    }
-                    return list;
-                } else if constexpr (std::is_same_v<T, ir::FieldGet>) {
-                    return part(value(n.record), static_cast<std::size_t>(n.position - 1));
-                } else if constexpr (std::is_same_v<T, ir::Lambda>) {
-                    return closure(n);
-                } else {
-                    return std::nullopt;
-                }
-            },
-            e.node);
+            [&](const auto& n) -> std::optional<std::string> { return simple(n); }, e.node);
+    }
+
+    auto simple(const ir::Lit& n) -> std::string {
+        return literal(n);
+    }
+    auto simple(const ir::Var& n) -> std::string {
+        return nameOf(n, m_names, kTarget);
+    }
+    auto simple(const ir::Call& n) -> std::string {
+        const auto args = values(n.args);
+        if (n.module == kIntrinsic) {
+            return runtime("kex_" + intrinsicIdentifier(n.name), args);
+        }
+        const auto result = fresh();
+        line(result + " = call tailcc i64 " + symbol(n.name, n.arity) + "(" + given(args) + ")");
+        return result;
+    }
+    auto simple(const ir::CallIndirect& n) -> std::string {
+        const auto [code, args] = indirect(n);
+        const auto result = fresh();
+        line(result + " = call tailcc i64 " + code + "(" + args + ")");
+        return result;
+    }
+    auto simple(const ir::Construct& n) -> std::string {
+        if (n.args.empty()) {
+            return atom(n.tag);
+        }
+        auto parts = values(n.args);
+        parts.insert(parts.begin(), atom(n.tag));
+        return object("kex_tagged", parts);
+    }
+    auto simple(const ir::MakeTuple& n) -> std::string {
+        return object("kex_tuple", values(n.elements));
+    }
+    auto simple(const ir::MakeList& n) -> std::string {
+        const auto elements = values(n.elements);
+        auto list = n.rest ? value(*n.rest) : atom("[]");
+        for (auto at = elements.rbegin(); at != elements.rend(); ++at) {
+            list = runtime("kex_cons", {*at, list});
+        }
+        return list;
+    }
+    auto simple(const ir::FieldGet& n) -> std::string {
+        return part(value(n.record), static_cast<std::size_t>(n.position - 1));
+    }
+    auto simple(const ir::Lambda& n) -> std::string {
+        return closure(n);
+    }
+    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Return> Node>
+    auto simple(const Node&) -> std::nullopt_t {
+        return std::nullopt;
+    }
+    template <Unsupported Node>
+    auto simple(const Node& n) -> std::nullopt_t {
+        unsupported(described(n), kTarget);
+    }
+
+    auto simple(const ir::Intrinsic& n) -> std::optional<std::string> {
+        const auto call = [&](const std::string& name) { return runtime(name, values(n.args)); };
+        switch (n.op) {
+            case Op::And:
+            case Op::Or:
+            case Op::Both:
+            case Op::Either: return std::nullopt;
+            case Op::Add: return call("kex_add");
+            case Op::Sub: return call("kex_sub");
+            case Op::Mul: return call("kex_mul");
+            case Op::Neg: return call("kex_neg");
+            case Op::Quot: return call("kex_quot");
+            case Op::Mod: return call("kex_rem");
+            case Op::SameNumber:
+            case Op::Eq: return call("kex_equal");
+            case Op::OtherNumber:
+            case Op::Neq: return call("kex_unequal");
+            case Op::Lt: return call("kex_less");
+            case Op::Gt: return call("kex_greater");
+            case Op::Lte: return call("kex_at_most");
+            case Op::Gte: return call("kex_at_least");
+            case Op::Not: return call("kex_not");
+            case Op::Join: return runtime("kex_join", {object("kex_tuple", values(n.args))});
+            case Op::TupleSize: return call("kex_tuple_size");
+            case Op::Div: unsupported("a division of Floats", kTarget);
+            case Op::Pow: unsupported("`^`", kTarget);
+            case Op::IsInteger:
+            case Op::IsNumber: return call("kex_is_integer"); // no Floats yet
+            case Op::IsString: return call("kex_is_string");
+            case Op::IsBool: {
+                const auto tested = value(n.args[0]);
+                const auto either = fresh();
+                const auto yes = same(tested, atom("true"));
+                const auto no = same(tested, atom("false"));
+                line(either + " = or i1 " + yes + ", " + no);
+                return truth(either);
+            }
+            case Op::IsFunction: return call("kex_is_function");
+            case Op::IsAtom: return call("kex_is_atom");
+            case Op::IsList: return call("kex_is_list");
+            case Op::IsMap: {
+                const auto tested = value(n.args[0]);
+                return truth(same(tested, atom("#{}"))); // the only one yet
+            }
+            case Op::IsTuple: return call("kex_is_any_tuple");
+            case Op::TakesArguments: return call("kex_takes_arguments");
+            case Op::IsTagged: {
+                const auto tested = value(n.args[0]);
+                const auto shape = shapeOf(n, kTarget);
+                return runtime(
+                    "kex_is_tagged", {tested, atom(shape.tag), std::to_string(shape.fields)});
+            }
+            // No program has such a value yet.
+            case Op::IsFloat:
+            case Op::IsProcess:
+            case Op::IsReference: (void)value(n.args[0]); return atom("false");
+        }
+        return std::nullopt;
     }
 
     // The code of a function value, checked to take these arguments, and the
@@ -533,132 +577,90 @@ private:
         return object("kex_closure", captured);
     }
 
-    // Whether the first operand is held as a value of that type is.
-    auto typeTest(const ir::Intrinsic& test) -> std::string {
-        const auto tested = value(test.args[0]);
-        switch (test.op) {
-            case Op::IsInteger:
-            case Op::IsNumber: return runtime("kex_is_integer", {tested}); // no Floats yet
-            case Op::IsString: return runtime("kex_is_string", {tested});
-            case Op::IsBool: {
-                const auto either = fresh();
-                const auto yes = same(tested, atom("true"));
-                const auto no = same(tested, atom("false"));
-                line(either + " = or i1 " + yes + ", " + no);
-                return truth(either);
-            }
-            case Op::IsAtom: return runtime("kex_is_atom", {tested});
-            case Op::IsList: return runtime("kex_is_list", {tested});
-            case Op::IsMap: return truth(same(tested, atom("#{}"))); // the only one yet
-            case Op::IsTuple: return runtime("kex_is_any_tuple", {tested});
-            case Op::IsFunction: return runtime("kex_is_function", {tested});
-            case Op::TakesArguments:
-                return runtime("kex_takes_arguments", {tested, value(test.args[1])});
-            case Op::IsTagged: {
-                const auto shape = shapeOf(test, kTarget);
-                return runtime(
-                    "kex_is_tagged", {tested, atom(shape.tag), std::to_string(shape.fields)});
-            }
-            // No program has such a value yet.
-            default: return atom("false");
-        }
-    }
-
-    static auto operation(Op op) -> const char* {
-        switch (op) {
-            case Op::Add: return "kex_add";
-            case Op::Sub: return "kex_sub";
-            case Op::Mul: return "kex_mul";
-            case Op::Neg: return "kex_neg";
-            case Op::Quot: return "kex_quot";
-            case Op::Mod: return "kex_rem";
-            case Op::SameNumber:
-            case Op::Eq: return "kex_equal";
-            case Op::OtherNumber:
-            case Op::Neq: return "kex_unequal";
-            case Op::Lt: return "kex_less";
-            case Op::Gt: return "kex_greater";
-            case Op::Lte: return "kex_at_most";
-            case Op::Gte: return "kex_at_least";
-            case Op::Not: return "kex_not";
-            case Op::TupleSize: return "kex_tuple_size";
-            case Op::Div: unsupported("a division of Floats", kTarget);
-            case Op::Pow: unsupported("`^`", kTarget);
-            default: unsupported("this operation", kTarget);
-        }
-    }
-
     // `e`, its value passed on by `deliver`.
     auto emit(const ExprPtr& e, Join* join) -> void {
-        if (const auto* let = std::get_if<ir::Let>(&e->node)) {
-            const Names::Scope scope(m_names);
-            std::string bound;
-            {
-                const Names::Scope inner(m_names);
-                bound = value(let->value);
-            }
-            m_names.bind(let->name, bound);
-            emit(let->body, join);
-        } else if (const auto* sequence = std::get_if<ir::Seq>(&e->node)) {
-            for (const auto& expression : sequence->exprs) {
-                if (&expression == &sequence->exprs.back()) {
-                    emit(expression, join);
-                } else {
-                    (void)value(expression);
-                }
-            }
-        } else if (const auto* match = std::get_if<ir::Match>(&e->node)) {
-            const auto subjects = values(match->subjects);
-            std::vector<Clause> clauses;
-            for (const auto& clause : match->clauses) {
-                clauses.push_back({&clause.patterns, &clause.guard, &clause.body});
-            }
-            choose(subjects, clauses, join);
-        } else if (const auto* op = std::get_if<ir::Intrinsic>(&e->node);
-                   op && connective(op->op)) {
-            const bool both = *connective(op->op);
-            const auto left = isTrue(value(op->args[0]));
-            const auto right = label();
-            const auto known = label();
-            end("br i1 " + left + ", label %" + (both ? right : known) + ", label %" +
-                (both ? known : right));
-            open(right);
-            emit(op->args[1], join);
-            open(known);
-            deliver(atom(both ? "false" : "true"), join);
-        } else if (const auto* leave = std::get_if<ir::Return>(&e->node)) {
-            if (m_inLambda) {
-                unsupported("a `return` in a block", kTarget);
-            }
-            emit(leave->value, nullptr);
-        } else if (const auto* call = std::get_if<ir::Call>(&e->node);
-                   call && !join && call->module.empty()) {
-            tail(symbol(call->name, call->arity), given(values(call->args)));
-        } else if (const auto* applied = std::get_if<ir::CallIndirect>(&e->node);
-                   applied && !join) {
-            const auto [code, args] = indirect(*applied);
-            tail(code, args);
-        } else if (auto simple = simpleValue(*e)) {
-            deliver(*simple, join);
-        } else {
-            unsupported(nodeName(*e), kTarget);
+        std::visit([&](const auto& n) { write(n, join); }, e->node);
+    }
+
+    auto write(const ir::Let& n, Join* join) -> void {
+        const Names::Scope scope(m_names);
+        std::string bound;
+        {
+            const Names::Scope inner(m_names);
+            bound = value(n.value);
         }
+        m_names.bind(n.name, bound);
+        emit(n.body, join);
+    }
+    auto write(const ir::Seq& n, Join* join) -> void {
+        for (const auto& expression : n.exprs) {
+            if (&expression == &n.exprs.back()) {
+                emit(expression, join);
+            } else {
+                (void)value(expression);
+            }
+        }
+    }
+    auto write(const ir::Match& n, Join* join) -> void {
+        choose(values(n.subjects), clausesOf(n), join);
+    }
+    auto write(const ir::Return& n, Join*) -> void {
+        if (m_inLambda) {
+            unsupported("a `return` in a block", kTarget);
+        }
+        emit(n.value, nullptr);
+    }
+    auto write(const ir::Intrinsic& n, Join* join) -> void {
+        const auto both = connective(n.op);
+        if (!both) {
+            deliver(*simple(n), join);
+            return;
+        }
+        const auto left = isTrue(value(n.args[0]));
+        const auto right = label();
+        const auto known = label();
+        end("br i1 " + left + ", label %" + (*both ? right : known) + ", label %" +
+            (*both ? known : right));
+        open(right);
+        emit(n.args[1], join);
+        open(known);
+        deliver(atom(*both ? "false" : "true"), join);
+    }
+    auto write(const ir::Call& n, Join* join) -> void {
+        if (join || !n.module.empty()) {
+            deliver(simple(n), join);
+            return;
+        }
+        tail(symbol(n.name, n.arity), given(values(n.args)));
+    }
+    auto write(const ir::CallIndirect& n, Join* join) -> void {
+        if (join) {
+            deliver(simple(n), join);
+            return;
+        }
+        const auto [code, args] = indirect(n);
+        tail(code, args);
+    }
+    template <OneOf<
+        ir::Lit,
+        ir::Var,
+        ir::Construct,
+        ir::MakeTuple,
+        ir::MakeList,
+        ir::FieldGet,
+        ir::Lambda> Node>
+    auto write(const Node& n, Join* join) -> void {
+        deliver(simple(n), join);
+    }
+    template <Unsupported Node>
+    auto write(const Node& n, Join*) -> void {
+        unsupported(described(n), kTarget);
     }
 
     auto tail(const std::string& code, const std::string& args) -> void {
         const auto result = fresh();
         line(result + " = musttail call tailcc i64 " + code + "(" + args + ")");
         end("ret i64 " + result);
-    }
-
-    static auto nodeName(const Expr& e) -> std::string {
-        if (std::holds_alternative<ir::LetRec>(e.node)) {
-            return "a loop";
-        }
-        if (std::holds_alternative<ir::Receive>(e.node)) {
-            return "`receive`";
-        }
-        return "`.try` or `rescue`";
     }
 
     Names m_names;
@@ -674,15 +676,25 @@ private:
     std::size_t m_count = 0;
 };
 
+class Native : public Backend {
+public:
+    auto name() const -> std::string override {
+        return kTarget;
+    }
+    auto intrinsics() const -> const std::set<std::string>& override {
+        static const auto defined = intrinsicsIn(kNativeRuntime);
+        return defined;
+    }
+    auto emit(const WholeProgram& program, const std::string& stem) const -> Files override {
+        return {{stem + ".ll", Emitter(program).text()}, {kFile, kNativeRuntime}};
+    }
+};
+
 } // namespace
 
-auto llvmTarget() -> const Target& {
-    static const Target target{kTarget, intrinsicsIn(kNativeRuntime)};
-    return target;
-}
-
-auto emitLlvm(const WholeProgram& program, const std::string& stem) -> Files {
-    return {{stem + ".ll", Emitter(program).text()}, {kFile, kNativeRuntime}};
+auto nativeBackend() -> const Backend& {
+    static const Native backend;
+    return backend;
 }
 
 } // namespace kex::backend

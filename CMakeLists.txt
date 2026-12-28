@@ -290,6 +290,7 @@ add_library(kex_lib
     src/help/describe.cxx
     src/skill/skill.cxx
     "${KEX_SKILL_SOURCE}"
+    src/backend/backend.cxx
     src/backend/whole_program.cxx
     src/backend/javascript.cxx
     src/backend/llvm.cxx

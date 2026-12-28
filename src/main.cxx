@@ -15,6 +15,7 @@
 #include "parser/parser.hxx"
 #include "semantic/analyzer.hxx"
 #include "semantic/symbol_info.hxx"
+#include "backend/backend.hxx"
 #include "common/backend_tables.hxx"
 #include "common/build_args.hxx"
 #include "common/runtime_dir.hxx"
@@ -697,8 +698,14 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
                     return options;
                 }
             case Option::EmitAst: options.mode = Mode::EmitAst; break;
-            case Option::EmitJs: options.mode = Mode::EmitJs; break;
-            case Option::EmitLlvm: options.mode = Mode::EmitLlvm; break;
+            case Option::EmitJs:
+                options.mode = Mode::EmitProgram;
+                options.backend = &kex::backend::backendFor(kex::backend::Kind::JavaScript);
+                break;
+            case Option::EmitLlvm:
+                options.mode = Mode::EmitProgram;
+                options.backend = &kex::backend::backendFor(kex::backend::Kind::Native);
+                break;
             case Option::DumpHir:
                 options.dumpHir = true;
                 options.mode = Mode::Check;

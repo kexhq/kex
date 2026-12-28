@@ -1,7 +1,6 @@
 // The JavaScript backend: a whole program as one ES module, beside the runtime
 // it imports (runtime/js/kex_runtime.mjs, which says how each value is kept).
-#include "names.hxx"
-#include "whole_program.hxx"
+#include "emitting.hxx"
 
 #include "../common/utf8.hxx"
 #include "../ir/walk.hxx"
@@ -23,6 +22,7 @@ using ir::PatKind;
 using ir::Pattern;
 
 constexpr const char* kFile = "kex_runtime.mjs";
+constexpr const char* kTarget = "JavaScript";
 
 auto quoted(const std::string& text) -> std::string {
     std::string out = "\"";
@@ -73,7 +73,6 @@ private:
         enum Kind { Return, Assign, Nowhere } kind;
         std::string name;
     };
-    static constexpr const char* kTarget = "JavaScript";
 
     static auto key(const std::string& name, int arity) -> std::string {
         return name + "/" + std::to_string(arity);
@@ -116,11 +115,7 @@ private:
         for (int i = 0; i < function.arity; i++) {
             line("const " + subjects[i] + " = " + params[i] + ";");
         }
-        std::vector<Clause> clauses;
-        for (const auto& clause : function.clauses) {
-            clauses.push_back({&clause.params, &clause.guard, &clause.body});
-        }
-        choose(subjects, clauses, {Into::Return, {}});
+        choose(subjects, clausesOf(function), {Into::Return, {}});
         std::string body;
         std::swap(body, m_out);
         std::swap(before, m_out);
@@ -139,12 +134,6 @@ private:
         }
         return out;
     }
-
-    struct Clause {
-        const std::vector<ir::PatternPtr>* patterns;
-        const std::optional<ExprPtr>* guard;
-        const ExprPtr* body;
-    };
 
     // The first clause that takes `subjects`, constants all of them.
     auto choose(
@@ -276,11 +265,7 @@ private:
             return literal(*l);
         }
         if (const auto* variable = std::get_if<ir::Var>(&e->node)) {
-            const auto* name = m_names.find(variable->name);
-            if (!name) {
-                unsupported("the name `" + variable->name + "` here", kTarget);
-            }
-            return *name;
+            return nameOf(*variable, m_names, kTarget);
         }
         const auto name = fresh("t");
         set(name, e);
@@ -300,159 +285,191 @@ private:
     // An expression without statements of its own; nothing for one with.
     auto simpleValue(const Expr& e) -> std::optional<std::string> {
         return std::visit(
-            [&](const auto& n) -> std::optional<std::string> {
-                using T = std::decay_t<decltype(n)>;
-                if constexpr (std::is_same_v<T, ir::Lit>) {
-                    return literal(n);
-                } else if constexpr (std::is_same_v<T, ir::Var>) {
-                    const auto* name = m_names.find(n.name);
-                    if (!name) {
-                        unsupported("the name `" + n.name + "` here", kTarget);
-                    }
-                    return *name;
-                } else if constexpr (std::is_same_v<T, ir::Intrinsic>) {
-                    if (connective(n.op)) {
-                        return std::nullopt;
-                    }
-                    if (isTypeTest(n.op)) {
-                        return typeTest(n);
-                    }
-                    return "kex." + std::string(operation(n.op)) + "(" + joined(values(n.args)) +
-                           ")";
-                } else if constexpr (std::is_same_v<T, ir::Call>) {
-                    if (n.module == kIntrinsic) {
-                        return "kex." + intrinsicIdentifier(n.name) + "(" + joined(values(n.args)) +
-                               ")";
-                    }
-                    return m_functions.at(key(n.name, n.arity)) + "(" + joined(values(n.args)) +
-                           ")";
-                } else if constexpr (std::is_same_v<T, ir::CallIndirect>) {
-                    auto args = values(n.args);
-                    args.insert(args.begin(), value(n.callee));
-                    return "kex.apply(" + joined(args) + ")";
-                } else if constexpr (std::is_same_v<T, ir::Construct>) {
-                    return n.args.empty() ? atom(n.tag)
-                                          : "new kex.Tagged(" + quoted(n.tag) + ", [" +
-                                                joined(values(n.args)) + "])";
-                } else if constexpr (std::is_same_v<T, ir::MakeTuple>) {
-                    return "[" + joined(values(n.elements)) + "]";
-                } else if constexpr (std::is_same_v<T, ir::MakeList>) {
-                    const auto elements = values(n.elements);
-                    std::string list = n.rest ? value(*n.rest) : "kex.nil";
-                    for (auto at = elements.rbegin(); at != elements.rend(); ++at) {
-                        list = "new kex.Cons(" + *at + ", " + list + ")";
-                    }
-                    return list;
-                } else if constexpr (std::is_same_v<T, ir::FieldGet>) {
-                    return "kex.field(" + value(n.record) + ", " + std::to_string(n.position) + ")";
-                } else {
-                    return std::nullopt;
-                }
-            },
-            e.node);
+            [&](const auto& n) -> std::optional<std::string> { return simple(n); }, e.node);
     }
 
-    // Whether the first operand is held as a value of that type is.
-    auto typeTest(const ir::Intrinsic& test) -> std::string {
-        const auto tested = value(test.args[0]);
-        switch (test.op) {
+    auto simple(const ir::Lit& n) -> std::string {
+        return literal(n);
+    }
+    auto simple(const ir::Var& n) -> std::string {
+        return nameOf(n, m_names, kTarget);
+    }
+    auto simple(const ir::Call& n) -> std::string {
+        const auto name = n.module == kIntrinsic ? "kex." + intrinsicIdentifier(n.name)
+                                                 : m_functions.at(key(n.name, n.arity));
+        return name + "(" + joined(values(n.args)) + ")";
+    }
+    auto simple(const ir::CallIndirect& n) -> std::string {
+        auto args = values(n.args);
+        args.insert(args.begin(), value(n.callee));
+        return "kex.apply(" + joined(args) + ")";
+    }
+    auto simple(const ir::Construct& n) -> std::string {
+        return n.args.empty()
+                   ? atom(n.tag)
+                   : "new kex.Tagged(" + quoted(n.tag) + ", [" + joined(values(n.args)) + "])";
+    }
+    auto simple(const ir::MakeTuple& n) -> std::string {
+        return "[" + joined(values(n.elements)) + "]";
+    }
+    auto simple(const ir::MakeList& n) -> std::string {
+        const auto elements = values(n.elements);
+        std::string list = n.rest ? value(*n.rest) : "kex.nil";
+        for (auto at = elements.rbegin(); at != elements.rend(); ++at) {
+            list = "new kex.Cons(" + *at + ", " + list + ")";
+        }
+        return list;
+    }
+    auto simple(const ir::FieldGet& n) -> std::string {
+        return "kex.field(" + value(n.record) + ", " + std::to_string(n.position) + ")";
+    }
+    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Lambda, ir::Return> Node>
+    auto simple(const Node&) -> std::nullopt_t {
+        return std::nullopt;
+    }
+    template <Unsupported Node>
+    auto simple(const Node& n) -> std::nullopt_t {
+        unsupported(described(n), kTarget);
+    }
+
+    auto simple(const ir::Intrinsic& n) -> std::optional<std::string> {
+        const auto call = [&](const std::string& name) {
+            return "kex." + name + "(" + joined(values(n.args)) + ")";
+        };
+        const auto isA = [&](const std::string& type) {
+            return "typeof " + value(n.args[0]) + " === \"" + type + "\"";
+        };
+        switch (n.op) {
+            case Op::And:
+            case Op::Or:
+            case Op::Both:
+            case Op::Either: return std::nullopt;
+            case Op::Add: return call("add");
+            case Op::Sub: return call("sub");
+            case Op::Mul: return call("mul");
+            case Op::Neg: return call("neg");
+            case Op::Quot: return call("quot");
+            case Op::Mod: return call("rem");
+            case Op::SameNumber:
+            case Op::Eq: return call("equal");
+            case Op::OtherNumber:
+            case Op::Neq: return call("unequal");
+            case Op::Lt: return call("less");
+            case Op::Gt: return call("greater");
+            case Op::Lte: return call("atMost");
+            case Op::Gte: return call("atLeast");
+            case Op::Not: return call("not");
+            case Op::Join: return call("join");
+            case Op::TupleSize: return call("tupleSize");
+            case Op::Div: unsupported("a division of Floats", kTarget);
+            case Op::Pow: unsupported("`^`", kTarget);
             case Op::IsInteger:
-            case Op::IsNumber: return "kex.isInteger(" + tested + ")"; // no Floats yet
-            case Op::IsString: return "typeof " + tested + " === \"string\"";
-            case Op::IsBool: return "typeof " + tested + " === \"boolean\"";
-            case Op::IsAtom: return "kex.isAtom(" + tested + ")";
-            case Op::IsList: return "kex.isList(" + tested + ")";
-            case Op::IsMap: return tested + " === kex.emptyMap"; // the only one yet
-            case Op::IsTuple: return "kex.isAnyTuple(" + tested + ")";
-            case Op::IsFunction: return "typeof " + tested + " === \"function\"";
-            case Op::TakesArguments:
-                return "kex.takesArguments(" + tested + ", " + value(test.args[1]) + ")";
+            case Op::IsNumber: return call("isInteger"); // no Floats yet
+            case Op::IsString: return isA("string");
+            case Op::IsBool: return isA("boolean");
+            case Op::IsFunction: return isA("function");
+            case Op::IsAtom: return call("isAtom");
+            case Op::IsList: return call("isList");
+            case Op::IsMap: return value(n.args[0]) + " === kex.emptyMap"; // the only one yet
+            case Op::IsTuple: return call("isAnyTuple");
+            case Op::TakesArguments: return call("takesArguments");
             case Op::IsTagged: {
-                const auto shape = shapeOf(test, kTarget);
+                const auto tested = value(n.args[0]);
+                const auto shape = shapeOf(n, kTarget);
                 return "kex.isTagged(" + tested + ", " + quoted(shape.tag) + ", " +
                        std::to_string(shape.fields) + ")";
             }
             // No program has such a value yet.
-            default: return "false";
+            case Op::IsFloat:
+            case Op::IsProcess:
+            case Op::IsReference: (void)value(n.args[0]); return "false";
         }
-    }
-
-    static auto operation(Op op) -> const char* {
-        switch (op) {
-            case Op::Add: return "add";
-            case Op::Sub: return "sub";
-            case Op::Mul: return "mul";
-            case Op::Neg: return "neg";
-            case Op::Quot: return "quot";
-            case Op::Mod: return "rem";
-            case Op::SameNumber:
-            case Op::Eq: return "equal";
-            case Op::OtherNumber:
-            case Op::Neq: return "unequal";
-            case Op::Lt: return "less";
-            case Op::Gt: return "greater";
-            case Op::Lte: return "atMost";
-            case Op::Gte: return "atLeast";
-            case Op::Not: return "not";
-            case Op::Join: return "join";
-            case Op::TupleSize: return "tupleSize";
-            case Op::Div: unsupported("a division of Floats", kTarget);
-            case Op::Pow: unsupported("`^`", kTarget);
-            default: unsupported("this operation", kTarget);
-        }
+        return std::nullopt;
     }
 
     auto emit(const ExprPtr& e, const Into& into) -> void {
-        if (const auto* let = std::get_if<ir::Let>(&e->node)) {
-            const Names::Scope scope(m_names);
-            const auto name = fresh(let->name);
-            {
-                const Names::Scope inner(m_names);
-                set(name, let->value);
-            }
-            m_names.bind(let->name, name);
-            emit(let->body, into);
-        } else if (const auto* sequence = std::get_if<ir::Seq>(&e->node)) {
-            for (const auto& part : sequence->exprs) {
-                emit(part, &part == &sequence->exprs.back() ? into : Into{Into::Nowhere, {}});
-            }
-        } else if (const auto* match = std::get_if<ir::Match>(&e->node)) {
-            const auto subjects = values(match->subjects);
-            std::vector<Clause> clauses;
-            for (const auto& clause : match->clauses) {
-                clauses.push_back({&clause.patterns, &clause.guard, &clause.body});
-            }
-            choose(subjects, clauses, into);
-        } else if (const auto* op = std::get_if<ir::Intrinsic>(&e->node);
-                   op && connective(op->op)) {
-            const bool both = *connective(op->op);
-            const auto left = value(op->args[0]);
-            block("if (" + left + " === " + (both ? "true" : "false") + ")", [&] {
-                emit(op->args[1], into);
-            });
-            block("else", [&] { deliver(both ? "false" : "true", into); });
-        } else if (const auto* leave = std::get_if<ir::Return>(&e->node)) {
-            if (m_inLambda) {
-                unsupported("a `return` in a block", kTarget);
-            }
-            emit(leave->value, {Into::Return, {}});
-        } else if (const auto* call = std::get_if<ir::Call>(&e->node);
-                   call && into.kind == Into::Return && !m_inLambda && call->module.empty() &&
-                   key(call->name, call->arity) == m_self) {
-            // The arguments are this round's constants: none reads a parameter.
-            const auto args = values(call->args);
-            for (std::size_t i = 0; i < args.size(); i++) {
-                line("p" + std::to_string(i) + " = " + args[i] + ";");
-            }
-            m_loops = true;
-            line("continue self;");
-        } else if (const auto* lambda = std::get_if<ir::Lambda>(&e->node)) {
-            emitLambda(*lambda, into);
-        } else if (auto simple = simpleValue(*e)) {
-            deliver(*simple, into);
-        } else {
-            unsupported(nodeName(*e), kTarget);
+        std::visit([&](const auto& n) { write(n, into); }, e->node);
+    }
+
+    auto write(const ir::Let& n, const Into& into) -> void {
+        const Names::Scope scope(m_names);
+        const auto name = fresh(n.name);
+        {
+            const Names::Scope inner(m_names);
+            set(name, n.value);
         }
+        m_names.bind(n.name, name);
+        emit(n.body, into);
+    }
+    auto write(const ir::Seq& n, const Into& into) -> void {
+        for (const auto& part : n.exprs) {
+            emit(part, &part == &n.exprs.back() ? into : Into{Into::Nowhere, {}});
+        }
+    }
+    auto write(const ir::Match& n, const Into& into) -> void {
+        choose(values(n.subjects), clausesOf(n), into);
+    }
+    auto write(const ir::Return& n, const Into&) -> void {
+        if (m_inLambda) {
+            unsupported("a `return` in a block", kTarget);
+        }
+        emit(n.value, {Into::Return, {}});
+    }
+    auto write(const ir::Intrinsic& n, const Into& into) -> void {
+        const auto both = connective(n.op);
+        if (!both) {
+            deliver(*simple(n), into);
+            return;
+        }
+        const auto left = value(n.args[0]);
+        block("if (" + left + " === " + (*both ? "true" : "false") + ")", [&] {
+            emit(n.args[1], into);
+        });
+        block("else", [&] { deliver(*both ? "false" : "true", into); });
+    }
+    auto write(const ir::Call& n, const Into& into) -> void {
+        if (into.kind != Into::Return || m_inLambda || !n.module.empty() ||
+            key(n.name, n.arity) != m_self) {
+            deliver(simple(n), into);
+            return;
+        }
+        // The arguments are this round's constants: none reads a parameter.
+        const auto args = values(n.args);
+        for (std::size_t i = 0; i < args.size(); i++) {
+            line("p" + std::to_string(i) + " = " + args[i] + ";");
+        }
+        m_loops = true;
+        line("continue self;");
+    }
+    auto write(const ir::Lambda& n, const Into& into) -> void {
+        const Names::Scope scope(m_names);
+        std::vector<std::string> params;
+        for (const auto& param : n.params) {
+            params.push_back(fresh(param));
+            m_names.bind(param, params.back());
+        }
+        const auto name = fresh("block");
+        const bool outer = std::exchange(m_inLambda, true);
+        block("const " + name + " = (" + joined(params) + ") =>", [&] {
+            emit(n.body, {Into::Return, {}});
+        });
+        m_inLambda = outer;
+        deliver(name, into);
+    }
+    template <OneOf<
+        ir::Lit,
+        ir::Var,
+        ir::CallIndirect,
+        ir::Construct,
+        ir::MakeTuple,
+        ir::MakeList,
+        ir::FieldGet> Node>
+    auto write(const Node& n, const Into& into) -> void {
+        deliver(simple(n), into);
+    }
+    template <Unsupported Node>
+    auto write(const Node& n, const Into&) -> void {
+        unsupported(described(n), kTarget);
     }
 
     auto deliver(const std::string& text, const Into& into) -> void {
@@ -461,32 +478,6 @@ private:
             case Into::Assign: line(into.name + " = " + text + ";"); return;
             case Into::Nowhere: line(text + ";"); return;
         }
-    }
-
-    auto emitLambda(const ir::Lambda& lambda, const Into& into) -> void {
-        const Names::Scope scope(m_names);
-        std::vector<std::string> params;
-        for (const auto& param : lambda.params) {
-            params.push_back(fresh(param));
-            m_names.bind(param, params.back());
-        }
-        const auto name = fresh("block");
-        const bool outer = std::exchange(m_inLambda, true);
-        block("const " + name + " = (" + joined(params) + ") =>", [&] {
-            emit(lambda.body, {Into::Return, {}});
-        });
-        m_inLambda = outer;
-        deliver(name, into);
-    }
-
-    static auto nodeName(const Expr& e) -> std::string {
-        if (std::holds_alternative<ir::LetRec>(e.node)) {
-            return "a loop";
-        }
-        if (std::holds_alternative<ir::Receive>(e.node)) {
-            return "`receive`";
-        }
-        return "`.try` or `rescue`";
     }
 
     std::unordered_map<std::string, std::string> m_functions;
@@ -500,15 +491,25 @@ private:
     bool m_inLambda = false;
 };
 
+class JavaScript : public Backend {
+public:
+    auto name() const -> std::string override {
+        return kTarget;
+    }
+    auto intrinsics() const -> const std::set<std::string>& override {
+        static const auto defined = intrinsicsIn(kJavaScriptRuntime);
+        return defined;
+    }
+    auto emit(const WholeProgram& program, const std::string& stem) const -> Files override {
+        return {{stem + ".mjs", Emitter(program).text()}, {kFile, kJavaScriptRuntime}};
+    }
+};
+
 } // namespace
 
-auto javaScriptTarget() -> const Target& {
-    static const Target target{"JavaScript", intrinsicsIn(kJavaScriptRuntime)};
-    return target;
-}
-
-auto emitJavaScript(const WholeProgram& program, const std::string& stem) -> Files {
-    return {{stem + ".mjs", Emitter(program).text()}, {kFile, kJavaScriptRuntime}};
+auto javaScriptBackend() -> const Backend& {
+    static const JavaScript backend;
+    return backend;
 }
 
 } // namespace kex::backend

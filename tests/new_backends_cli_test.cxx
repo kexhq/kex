@@ -2,11 +2,13 @@
 // `--emit-llvm` on programs of examples/ and on what those do not reach, run
 // with Node and with clang's executable. What each prints is what BEAM prints,
 // written here. Without Node or clang that half is skipped, and says so.
+#include "../src/backend/backend.hxx"
 #include "test.hxx"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <sys/wait.h>
@@ -108,6 +110,22 @@ auto prints(const std::string& file, const std::string& expected) -> void {
 auto programPrints(const std::string& source, const std::string& expected) -> void {
     const Folder folder;
     prints(folder.write("program.kex", source), expected);
+}
+
+// `backend`'s runtime defines `both` and `alone`, and nothing else.
+auto defines(
+    kex::backend::Kind backend, std::set<std::string> both, const std::set<std::string>& alone)
+    -> void {
+    both.insert(alone.begin(), alone.end());
+    const auto& runtime = kex::backend::backendFor(backend);
+    std::string wrong;
+    for (const auto& name : both) {
+        wrong += runtime.intrinsics().contains(name) ? "" : "\n  lacks " + name;
+    }
+    for (const auto& name : runtime.intrinsics()) {
+        wrong += both.contains(name) ? "" : "\n  has, though the test does not say so, " + name;
+    }
+    assertTrue(wrong.empty(), runtime.name() + ":" + wrong);
 }
 
 auto refuses(const std::string& source, const std::string& flags, const std::string& message)
@@ -316,6 +334,34 @@ end
                         ran.output.find("division by zero") != std::string::npos, ran.output);
                 }
             }
+        });
+
+        // An intrinsic one of them lacks is a program it refuses and the other
+        // takes: it goes into a list of its own here, with the reason.
+        it("have the intrinsics listed here", []() {
+            const std::set<std::string> both{
+                "fun.patternMismatch/2",
+                "integer.text/1",
+                "io.inspect_plain/1",
+                "io.print/1",
+                "io.printLine/1",
+                "kex.kind/1",
+                "kex.show/1",
+                "number.eq/2",
+                "prelude.==/2",
+                "prelude.items/1",
+                "prelude.showValue/1",
+                "prelude.to/Showable/3",
+                "range.bounds/1",
+                "range.items/1",
+                "range.make/2",
+                "range.step/1",
+                "value.error/1",
+            };
+            const std::set<std::string> onlyJavaScript{};
+            const std::set<std::string> onlyNative{};
+            defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
+            defines(kex::backend::Kind::Native, both, onlyNative);
         });
 
         it("refuse what they cannot compile, and write nothing", []() {

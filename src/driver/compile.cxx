@@ -6,7 +6,7 @@
 #include "../beam/kexi.hxx"
 #include "../common/artifact_versions.hxx"
 #include "../common/color.hxx"
-#include "../backend/whole_program.hxx"
+#include "../backend/backend.hxx"
 #include "../ir/emit_core.hxx"
 #include "build_ir.hxx"
 #include "../ir/module_passes.hxx"
@@ -660,7 +660,8 @@ private:
 };
 
 // The program for a backend other than BEAM: the files it writes, by name.
-auto emitWholeProgram(Mode mode, const std::string& filepath, kex::build::Program& build)
+auto emitWholeProgram(
+    const kex::backend::Backend& backend, const std::string& filepath, kex::build::Program& build)
     -> std::optional<std::vector<kex::ir::EmitResult>> {
     // The entry's unit is the last built; its first module holds `main`.
     std::vector<kex::ir::Module> modules;
@@ -668,14 +669,10 @@ auto emitWholeProgram(Mode mode, const std::string& filepath, kex::build::Progra
         std::ranges::move((*unit)->modules, std::back_inserter(modules));
     }
     const auto stem = std::filesystem::path(filepath).stem().string();
-    namespace backend = kex::backend;
     try {
-        const bool js = mode == Mode::EmitJs;
-        const auto whole = backend::gather(
-            modules, libraryFunction, js ? backend::javaScriptTarget() : backend::llvmTarget());
-        auto files = js ? backend::emitJavaScript(whole, stem) : backend::emitLlvm(whole, stem);
+        const auto whole = kex::backend::gather(modules, libraryFunction, backend);
         std::vector<kex::ir::EmitResult> out;
-        for (auto& [name, text] : files) {
+        for (auto& [name, text] : backend.emit(whole, stem)) {
             out.push_back({std::move(text), std::move(name)});
         }
         return out;
@@ -771,7 +768,7 @@ auto buildModules(
         return std::nullopt;
     }
     if (!forBeam) {
-        return emitWholeProgram(options.mode, filepath, build);
+        return emitWholeProgram(*options.backend, filepath, build);
     }
     chunks = build.chunks();
     return build.takeModules();
