@@ -1,9 +1,8 @@
 #include "conversions.hxx"
 
 #include "../ir/clone.hxx"
-#include "whole_program.hxx"
+#include "emitting.hxx"
 
-#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -56,16 +55,10 @@ auto signatureOf(const ir::FunDef& function) -> Signature {
     Signature out;
     for (int i = 0; i < function.arity; ++i) {
         Answer type;
-        bool compared = false;
         for (const auto& clause : function.clauses) {
-            const auto& param = *clause.params[static_cast<std::size_t>(i)];
-            type = joined(type, param.proven.type);
-            compared = compared || param.kind == PatKind::Lit;
+            type = joined(type, clause.params[static_cast<std::size_t>(i)]->proven.type);
         }
-        // Compared with a literal, a Float still has to say what it is: `1` is
-        // not `1.0`.
-        out.params.push_back(
-            compared && type && type->kind == Kind::Float ? kAny : type.value_or(kAny));
+        out.params.push_back(type.value_or(kAny));
     }
     Answer result;
     for (const auto& clause : function.clauses) {
@@ -156,6 +149,17 @@ private:
             for (auto& clause : caught->clauses) {
                 convert(clause.body, from, to);
             }
+        } else if (auto* local = std::get_if<ir::LetRec>(&e->node)) {
+            const Bound bound(m_locals, *local, nullptr);
+            convert(local->contBody, from, to);
+        } else if (const auto* entered = localOf(*e)) {
+            // Where its body answers, wherever that is entered: once.
+            const auto answer = m_answers.find(entered->node);
+            if (answer != m_answers.end() && answer->second != to) {
+                answer->second = to;
+                const Bound bound(m_locals, *entered->node, nullptr);
+                convert(entered->node->funBody, from, to);
+            }
         } else if (auto* done = std::get_if<ir::Convert>(&e->node); done && done->from == to) {
             // There and back.
             auto value = std::move(done->value);
@@ -189,6 +193,123 @@ private:
         for (auto& part : parts) {
             coerce(part, to);
         }
+    }
+
+    // ── Local functions ─────────────────────────────────────────────────────
+
+    // One in scope, and what is known of it while its body is gone over.
+    struct Local {
+        ir::LetRec* node;
+        // The names bound around it.
+        std::map<std::string, Type> names;
+        // What it takes; none before it is entered.
+        std::optional<std::vector<Type>> params;
+        // What a round is given by the one before, while that is looked for.
+        std::optional<std::vector<Answer>> given;
+    };
+    using Locals = std::map<std::pair<std::string, std::size_t>, Local*>;
+
+    // `node` in scope, as `local` or, where only its place matters, as one of
+    // its own.
+    class Bound {
+    public:
+        Bound(Locals& locals, ir::LetRec& node, Local* local)
+            : m_locals(locals), m_key(node.name, node.params.size()), m_own{&node, {}, {}, {}} {
+            auto& slot = m_locals[m_key];
+            m_outer = std::exchange(slot, local ? local : &m_own);
+        }
+        Bound(const Bound&) = delete;
+        auto operator=(const Bound&) -> Bound& = delete;
+        ~Bound() {
+            m_locals[m_key] = m_outer;
+        }
+
+    private:
+        Locals& m_locals;
+        std::pair<std::string, std::size_t> m_key;
+        Local m_own;
+        Local* m_outer;
+    };
+
+    // The local function `e` calls, or null.
+    auto localOf(const Expr& e) const -> Local* {
+        const auto* call = std::get_if<ir::Call>(&e.node);
+        return call ? localOf(*call) : nullptr;
+    }
+    auto localOf(const ir::Call& call) const -> Local* {
+        if (!call.module.empty()) {
+            return nullptr;
+        }
+        const auto found = m_locals.find({call.name, call.args.size()});
+        return found == m_locals.end() ? nullptr : found->second;
+    }
+
+    // Goes over `body`, `local`'s or a copy of it, with its parameters bound.
+    auto round(Local& local, ExprPtr& body) -> Answer {
+        std::swap(m_names, local.names);
+        Answer answer;
+        {
+            Scope scope(m_names);
+            for (std::size_t i = 0; i < local.node->params.size(); ++i) {
+                scope.bind(local.node->params[i], (*local.params)[i]);
+            }
+            answer = visit(body);
+        }
+        std::swap(m_names, local.names);
+        return answer;
+    }
+
+    // Goes over the body of `local`, entered with values of the types `params`,
+    // and says what it answers. Its parameters are of those types where every
+    // round gives such ones to the next, and else Any.
+    auto enter(Local& local, std::vector<Type> params) -> Answer {
+        local.params = std::move(params);
+        const auto changes = m_changes;
+        for (bool settled = local.node->params.empty(); !settled;) {
+            local.given.emplace(local.params->begin(), local.params->end());
+            auto copy = ir::cloneExpr(*local.node->funBody);
+            (void)round(local, copy);
+            settled = true;
+            for (std::size_t i = 0; i < local.params->size(); ++i) {
+                const auto type = (*local.given)[i].value_or(kAny);
+                settled = settled && type == (*local.params)[i];
+                (*local.params)[i] = type;
+            }
+            local.given.reset();
+        }
+        m_changes = changes;
+        const auto answer = round(local, local.node->funBody);
+        if (answer) {
+            m_answers.insert_or_assign(local.node, *answer);
+        }
+        return answer;
+    }
+
+    auto answer(ir::Call& call, Local& local) -> Answer {
+        if (local.given) {
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                (*local.given)[i] = joined((*local.given)[i], visit(call.args[i]).value_or(kAny));
+            }
+            return {};
+        }
+        if (local.params) {
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                coerce(call.args[i], (*local.params)[i]);
+            }
+            // A round's answer is the last one's; another way in answers alike.
+            const auto known = m_answers.find(local.node);
+            return known == m_answers.end() ? Answer{} : known->second;
+        }
+        std::vector<Type> types;
+        for (auto& arg : call.args) {
+            types.push_back(visit(arg).value_or(kAny));
+        }
+        const auto given = types;
+        const auto answer = enter(local, std::move(types));
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            convert(call.args[i], given[i], (*local.params)[i]);
+        }
+        return answer;
     }
 
     // ── Names ───────────────────────────────────────────────────────────────
@@ -302,6 +423,9 @@ private:
     }
 
     auto answer(ExprPtr&, ir::Call& n) -> Answer {
+        if (auto* local = localOf(n)) {
+            return answer(n, *local);
+        }
         const auto found =
             n.module.empty() ? m_signatures.find({n.name, n.arity}) : m_signatures.end();
         if (found == m_signatures.end()) {
@@ -382,7 +506,14 @@ private:
                 convert(n.args[i], *types[i], *both);
             }
         }
-        return ir::answersBool(n.op) ? boolean : kAny;
+        if (!ir::answersBool(n.op)) {
+            return kAny;
+        }
+        n.operands = !both                         ? ir::Operands::Unknown
+                     : both->kind == Kind::Integer ? ir::Operands::Integer
+                     : both->kind == Kind::Float   ? ir::Operands::Float
+                                                   : ir::Operands::Unknown;
+        return boolean;
     }
 
     auto answer(ExprPtr&, ir::Let& n) -> Answer {
@@ -408,16 +539,7 @@ private:
     auto answer(ExprPtr&, ir::Match& n) -> Answer {
         std::vector<Type> types;
         for (std::size_t i = 0; i < n.subjects.size(); ++i) {
-            auto type = visit(n.subjects[i]).value_or(kAny);
-            const bool compared = std::ranges::any_of(n.clauses, [&](const auto& clause) {
-                return clause.patterns[i]->kind == PatKind::Lit;
-            });
-            // As in signatureOf.
-            if (compared && type.kind == Kind::Float) {
-                convert(n.subjects[i], type, kAny);
-                type = kAny;
-            }
-            types.push_back(std::move(type));
+            types.push_back(visit(n.subjects[i]).value_or(kAny));
         }
         Answer answer;
         ways(n.clauses, types, answer);
@@ -494,12 +616,11 @@ private:
     }
 
     auto answer(ExprPtr&, ir::LetRec& n) -> Answer {
-        {
-            Scope scope(m_names);
-            for (const auto& param : n.params) {
-                scope.bind(param, kAny);
-            }
-            coerce(n.funBody, kAny);
+        Local local{&n, m_names, {}, {}};
+        m_answers.erase(&n);
+        const Bound bound(m_locals, n, &local);
+        if (entriesOf(n) > 1) {
+            (void)enter(local, std::vector<Type>(n.params.size()));
         }
         return visit(n.contBody);
     }
@@ -529,6 +650,9 @@ private:
     std::vector<ir::FunDef>& m_functions;
     std::map<std::pair<std::string, int>, Signature> m_signatures;
     std::map<std::string, Type> m_names;
+    Locals m_locals;
+    // What the body of a local function answers.
+    std::map<const ir::LetRec*, Type> m_answers;
     // What the function being gone over answers.
     Type m_result;
     std::string m_function;

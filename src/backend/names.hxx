@@ -1,7 +1,8 @@
 #pragma once
 // The names in scope while a function is emitted: what each IR name is called
 // in the output. An IR name may shadow another (`let x = f(x)`), so each
-// binding gets a name of its own, and leaving a Scope brings the old one back.
+// binding gets one of its own (`Value`, how the output writes it), and leaving a
+// Scope brings the old one back.
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -10,15 +11,16 @@
 
 namespace kex::backend {
 
+template <typename Value>
 class Names {
 public:
-    auto bind(const std::string& name, std::string value) -> void {
+    auto bind(const std::string& name, Value value) -> void {
         const auto found = m_names.find(name);
         m_undo.emplace_back(
             name, found == m_names.end() ? std::nullopt : std::optional(found->second));
         m_names[name] = std::move(value);
     }
-    auto find(const std::string& name) const -> const std::string* {
+    auto find(const std::string& name) const -> const Value* {
         const auto found = m_names.find(name);
         return found == m_names.end() ? nullptr : &found->second;
     }
@@ -46,8 +48,8 @@ public:
     };
 
 private:
-    std::unordered_map<std::string, std::string> m_names;
-    std::vector<std::pair<std::string, std::optional<std::string>>> m_undo;
+    std::unordered_map<std::string, Value> m_names;
+    std::vector<std::pair<std::string, std::optional<Value>>> m_undo;
 };
 
 } // namespace kex::backend

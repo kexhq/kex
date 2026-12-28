@@ -13,6 +13,8 @@
 //    result, and the parts of a record, a variant, a tuple or a list are Any.
 //  - An operation on operands known to be Integers or Floats takes and answers
 //    those. A comparison takes two of one type, or two Any.
+//    Its operands say which (ir::Intrinsic::operands), as those of arithmetic do.
+//  - What a loop starts with and goes on with is what both are alike.
 //  - A name bound by a pattern inside a value, or as a block's parameter, is
 //    Any there and bound again as what it is known to be, for a body that
 //    reads it. A guard comes before that, and reads the first.

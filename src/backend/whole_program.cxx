@@ -199,9 +199,16 @@ private:
         if (!e) {
             return;
         }
+        // A local function's name is called where it is bound.
+        const auto* local = std::get_if<ir::LetRec>(&e->node);
+        const auto bound =
+            local ? m_locals.insert({local->name, local->params.size()}) : m_locals.end();
         ir::forEachChild(*e, [&](ExprPtr& child) { neutralize(child); });
+        if (local) {
+            m_locals.erase(bound);
+        }
         auto* call = std::get_if<Call>(&e->node);
-        if (!call) {
+        if (!call || (call->module.empty() && m_locals.contains({call->name, call->args.size()}))) {
             return;
         }
         // The summary of a spec's results: there are none, since every other
@@ -267,6 +274,8 @@ private:
     std::deque<std::pair<std::string, const ir::FunDef*>> m_pending;
     std::deque<ir::Module> m_prepared;
     std::string m_module;
+    // The local functions in scope, with how many arguments each takes.
+    std::multiset<std::pair<std::string, std::size_t>> m_locals;
 };
 
 } // namespace

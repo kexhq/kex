@@ -3,6 +3,8 @@
 //
 // How a Kex value is kept:
 //   Integer            a number, or a BigInt where a number is not exact
+//   Float              a Float, always finite; where the emitted code knows that
+//                      it has one, a bare number
 //   String             a string
 //   Bool               true, false
 //   None, an atom, a constructor without fields, ()    an interned Atom
@@ -15,12 +17,19 @@
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 
-/** @typedef {number | bigint | string | boolean | Atom | Tagged | Cons | Value[] | Function} Value */
+/** @typedef {number | bigint | Float | string | boolean | Atom | Tagged | Cons | Value[] | Function} Value */
 
 export class Atom {
   /** @param {string} name */
   constructor(name) {
     this.name = name;
+  }
+}
+
+export class Float {
+  /** @param {number} value */
+  constructor(value) {
+    this.value = value;
   }
 }
 
@@ -67,6 +76,13 @@ export function fail(message) {
   throw new KexError(message);
 }
 
+/**
+ * What an operation written at `site` ("file:line:column: ") ends a program
+ * with, as on BEAM.
+ * @param {string} site @param {string} message @returns {never}
+ */
+const failAt = (site, message) => fail(`${site}runtime error: ${message}`);
+
 /** @returns {never} */
 export function noClause() {
   return fail("no matching clause");
@@ -92,6 +108,12 @@ export const isCons = (value) => value instanceof Cons;
 
 /** @param {Value} value */
 export const isInteger = (value) => typeof value === "number" || typeof value === "bigint";
+
+/** @param {Value} value */
+export const isFloat = (value) => value instanceof Float;
+
+/** @param {Value} value */
+export const isNumber = (value) => isInteger(value) || isFloat(value);
 
 /** A Bool is an atom too. @param {Value} value */
 export const isAtom = (value) =>
@@ -133,86 +155,191 @@ export function normal(big) {
   return Number.isSafeInteger(small) ? small : big;
 }
 
-function operands(a, b) {
-  if (!isInteger(a) || !isInteger(b)) fail("only Integers can be calculated with yet");
+/** A bare Float that is a whole number, as an Integer. */
+const integerFrom = (whole) => (Number.isSafeInteger(whole) ? whole + 0 : normal(BigInt(whole)));
+
+// ── Floats ──────────────────────────────────────────────────────────────────
+
+/** The bare number of a Float. @param {Value} value @returns {number} */
+export function floatValue(value) {
+  if (value instanceof Float) return value.value;
+  return fail("a value that is not a Float where one was to be");
 }
 
-export function add(a, b) {
+const infinity = (negative) => (negative ? "-Infinity" : "Infinity");
+
+/** Of bare Floats, as the functions down to `floatDivide` are. */
+export function floatAdd(a, b, site) {
+  const sum = a + b;
+  if (Number.isFinite(sum)) return sum;
+  const larger = Math.abs(a) >= Math.abs(b) ? a : b;
+  return failAt(site, `Float addition: result overflowed (${infinity(larger < 0)})`);
+}
+
+export function floatSubtract(a, b, site) {
+  const difference = a - b;
+  if (Number.isFinite(difference)) return difference;
+  const negative = Math.abs(a) >= Math.abs(b) ? a < 0 : b >= 0;
+  return failAt(site, `Float subtraction: result overflowed (${infinity(negative)})`);
+}
+
+export function floatMultiply(a, b, site) {
+  const product = a * b;
+  if (Number.isFinite(product)) return product;
+  return failAt(site, `Float multiplication: result overflowed (${infinity(a < 0 !== b < 0)})`);
+}
+
+export function floatDivide(a, b, site) {
+  const quotient = a / b;
+  if (Number.isFinite(quotient) && Number.isFinite(b)) return quotient;
+  if (b === 0) return failAt(site, "division by zero");
+  return failAt(site, `Float division: result overflowed (${infinity(a < 0 !== b < 0)})`);
+}
+
+/** As every backend writes a Float: `2.0`, `0.001`, `1.5e20`. */
+function floatText(number) {
+  if (number === 0) return Object.is(number, -0) ? "-0.0" : "0.0";
+  const sign = number < 0 ? "-" : "";
+  const size = Math.abs(number);
+  // The fewest digits that are read back as it, and an exponent.
+  const [digits, exponent] = size.toExponential().replace(".", "").split("e");
+  if (size < 1e-4 || size >= 1e16) {
+    return `${sign}${digits[0]}.${digits.slice(1) || "0"}e${Number(exponent)}`;
+  }
+  // How many digits come before the point.
+  const whole = Number(exponent) + 1;
+  if (whole <= 0) return `${sign}0.${"0".repeat(-whole)}${digits}`;
+  return `${sign}${digits.slice(0, whole).padEnd(whole, "0")}.${digits.slice(whole) || "0"}`;
+}
+
+// ── Arithmetic ──────────────────────────────────────────────────────────────
+
+/** A number as a bare Float; infinite for an Integer past them all. */
+const nearestFloat = (value) => (value instanceof Float ? value.value : Number(value));
+
+/** Of two numbers that are not both Integers. */
+function floats(operation, a, b, site) {
+  if (!isNumber(a) || !isNumber(b)) return fail("only numbers can be calculated with yet");
+  return new Float(operation(nearestFloat(a), nearestFloat(b), site));
+}
+
+export function add(a, b, site) {
   if (typeof a === "number" && typeof b === "number") {
     const sum = a + b;
     if (Number.isSafeInteger(sum)) return sum;
   }
-  operands(a, b);
+  if (!isInteger(a) || !isInteger(b)) return floats(floatAdd, a, b, site);
   return normal(BigInt(a) + BigInt(b));
 }
 
-export function sub(a, b) {
+export function sub(a, b, site) {
   if (typeof a === "number" && typeof b === "number") {
     const difference = a - b;
     if (Number.isSafeInteger(difference)) return difference;
   }
-  operands(a, b);
+  if (!isInteger(a) || !isInteger(b)) return floats(floatSubtract, a, b, site);
   return normal(BigInt(a) - BigInt(b));
 }
 
-export function mul(a, b) {
+export function mul(a, b, site) {
   if (typeof a === "number" && typeof b === "number") {
     // `+ 0`: 0 * -1 is -0, which no Integer is.
     const product = a * b + 0;
     if (Number.isSafeInteger(product)) return product;
   }
-  operands(a, b);
+  if (!isInteger(a) || !isInteger(b)) return floats(floatMultiply, a, b, site);
   return normal(BigInt(a) * BigInt(b));
 }
 
-export const neg = (a) => sub(0, a);
-
-export function quot(a, b) {
-  operands(a, b);
-  if (b === 0) return fail("division by zero");
+/** Two Integers divide to one, rounded toward zero. */
+export function div(a, b, site) {
+  if (b === 0) return failAt(site, "division by zero");
   if (typeof a === "number" && typeof b === "number") return Math.trunc(a / b) + 0;
+  if (!isInteger(a) || !isInteger(b)) return floats(floatDivide, a, b, site);
   return normal(BigInt(a) / BigInt(b));
 }
 
+export const neg = (a) => (a instanceof Float ? new Float(-a.value) : sub(0, a, ""));
+
 export function rem(a, b) {
-  operands(a, b);
-  if (b === 0) return fail("division by zero");
+  if (!isInteger(a) || !isInteger(b)) return fail("only Integers have a remainder");
+  if (b === 0) return fail("modulo by zero");
   if (typeof a === "number" && typeof b === "number") return (a % b) + 0;
   return normal(BigInt(a) % BigInt(b));
 }
 
+// intrinsic number.floor/1
+export const number_floor = (value) =>
+  isInteger(value) ? value : integerFrom(Math.floor(floatValue(value)));
+
+// intrinsic number.ceil/1
+export const number_ceil = (value) =>
+  isInteger(value) ? value : integerFrom(Math.ceil(floatValue(value)));
+
+// intrinsic number.toInteger/1
+export const number_toInteger = (value) =>
+  isInteger(value) ? value : integerFrom(Math.trunc(floatValue(value)));
+
+// intrinsic number.round/1
+/** A half is rounded away from zero, where Math.round takes it up. */
+export function number_round(value) {
+  if (isInteger(value)) return value;
+  const number = floatValue(value);
+  const whole = Math.trunc(number);
+  return integerFrom(Math.abs(number - whole) >= 0.5 ? whole + Math.sign(number) : whole);
+}
+
+// intrinsic number.abs/1
+export function number_abs(value) {
+  if (value instanceof Float) return new Float(Math.abs(value.value));
+  return value < 0 ? neg(value) : value;
+}
+
 // ── Comparing ───────────────────────────────────────────────────────────────
 
-export function equal(a, b) {
+/**
+ * Whether two values are the same, by default as values of the same type;
+ * with `byValue`, numbers are where they are equal: `1` and `1.0`.
+ */
+export function equal(a, b, byValue = false) {
   for (;;) {
     if (a === b) return true;
+    if (byValue && isNumber(a) && isNumber(b)) return compare(a, b) === 0;
+    // `0.0` is not `-0.0` here.
+    if (a instanceof Float && b instanceof Float) return Object.is(a.value, b.value);
     if (a instanceof Cons && b instanceof Cons) {
-      if (!equal(a.head, b.head)) return false;
+      if (!equal(a.head, b.head, byValue)) return false;
       a = a.tail;
       b = b.tail;
       continue;
     }
     if (a instanceof Tagged && b instanceof Tagged) {
-      return a.tag === b.tag && equal(a.fields, b.fields);
+      return a.tag === b.tag && equal(a.fields, b.fields, byValue);
     }
     if (Array.isArray(a) && Array.isArray(b)) {
-      return a.length === b.length && a.every((element, i) => equal(element, b[i]));
+      return a.length === b.length && a.every((element, i) => equal(element, b[i], byValue));
     }
     return false;
   }
 }
 
 export const unequal = (a, b) => !equal(a, b);
+export const sameNumber = (a, b) => equal(a, b, true);
+export const otherNumber = (a, b) => !equal(a, b, true);
 
-function ordered(a, b) {
-  if (!isInteger(a) || !isInteger(b)) fail("only Integers can be ordered yet");
+/**
+ * Below zero where `a` comes first, zero where they are the same, exactly:
+ * JavaScript rounds no BigInt to compare it with a number.
+ */
+function compare(a, b) {
+  if (!isNumber(a) || !isNumber(b)) return fail("only numbers can be ordered yet");
+  const left = a instanceof Float ? a.value : a;
+  const right = b instanceof Float ? b.value : b;
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
-export function less(a, b) {
-  ordered(a, b);
-  return a < b;
-}
-
+export const less = (a, b) =>
+  typeof a === "number" && typeof b === "number" ? a < b : compare(a, b) < 0;
 export const greater = (a, b) => less(b, a);
 export const atMost = (a, b) => !less(b, a);
 export const atLeast = (a, b) => !less(a, b);
@@ -227,6 +354,7 @@ export const integer_text = (value) => String(value);
 export function show(value) {
   if (typeof value === "string") return value;
   if (isInteger(value) || typeof value === "boolean") return String(value);
+  if (value instanceof Float) return floatText(value.value);
   if (value === unit) return "()";
   if (value === atom("None")) return "";
   return fail("a value of this type cannot be shown yet");
@@ -243,6 +371,7 @@ export const prelude_showValue = show;
 /** What sort of value it is, as an atom. @param {Value} value */
 export function kex_kind(value) {
   if (isInteger(value)) return atom("integer");
+  if (isFloat(value)) return atom("float");
   if (typeof value === "boolean") return atom("bool");
   if (typeof value === "string") return atom("string");
   if (isCons(value) || value === nil) return atom("list");
@@ -272,8 +401,34 @@ export function range_items(range) {
   const step = range_step(range);
   if (!isInteger(first) || !isInteger(last)) return fail("only a range of Integers can be walked yet");
   const items = [];
-  for (let at = first; step > 0 ? at <= last : at >= last; at = add(at, step)) items.push(at);
+  for (let at = first; step > 0 ? at <= last : at >= last; at = add(at, step, "")) items.push(at);
   return items.reduceRight((rest, item) => new Cons(item, rest), nil);
+}
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+const just = (value) => new Tagged("Just", [value]);
+
+// intrinsic list.length/1
+export function list_length(list) {
+  let count = 0;
+  for (let rest = list; rest instanceof Cons; rest = rest.tail) count++;
+  return count;
+}
+
+// intrinsic list.at/2
+export function list_at(list, index) {
+  if (typeof index !== "number" || index < 0) return atom("None");
+  let rest = list;
+  for (let left = index; left > 0 && rest instanceof Cons; left--) rest = rest.tail;
+  return rest instanceof Cons ? just(rest.head) : atom("None");
+}
+
+// intrinsic list.join/1
+export function list_join(list) {
+  let text = "";
+  for (let rest = list; rest instanceof Cons; rest = rest.tail) text += show(rest.head);
+  return text;
 }
 
 // ── For any type ────────────────────────────────────────────────────────────
@@ -290,11 +445,41 @@ const ownEquality = (value) =>
 // intrinsic prelude.==/2
 export function prelude___(a, b) {
   if (ownEquality(a) || ownEquality(b)) return fail("values of this type cannot be compared yet");
-  return equal(a, b);
+  return sameNumber(a, b);
 }
 
 // intrinsic number.eq/2
 export const number_eq = prelude___;
+
+// intrinsic number.neq/2
+export const number_neq = (a, b) => !prelude___(a, b);
+
+/** The elements of `a`, then `list`. */
+function joinLists(a, list) {
+  const elements = [];
+  for (let rest = a; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
+  return elements.reduceRight((rest, element) => new Cons(element, rest), list);
+}
+
+// intrinsic number.add/2
+export function number_add(a, b) {
+  if (typeof a === "string" && typeof b === "string") return a + b;
+  return isList(a) && isList(b) ? joinLists(a, b) : add(a, b, "");
+}
+// intrinsic number.sub/3
+export const number_sub = sub;
+// intrinsic number.mul/3
+export const number_mul = mul;
+// intrinsic number.divide/3
+export const number_divide = div;
+// intrinsic number.lt/3
+export const number_lt = (a, b, _site) => less(a, b);
+// intrinsic number.gt/3
+export const number_gt = (a, b, _site) => greater(a, b);
+// intrinsic number.lte/3
+export const number_lte = (a, b, _site) => atMost(a, b);
+// intrinsic number.gte/3
+export const number_gte = (a, b, _site) => atLeast(a, b);
 
 // intrinsic prelude.items/1
 export function prelude_items(value) {
@@ -302,13 +487,21 @@ export function prelude_items(value) {
   return fail("the items of a value of this type cannot be listed yet");
 }
 
-// intrinsic prelude.to/Showable/3
-export function prelude_to_Showable(value, type, _shows) {
-  if (isInteger(value) && type instanceof Tagged && type.fields[0] === "String") {
-    return new Tagged("Just", [String(value)]);
+// intrinsic prelude.to/2
+export function prelude_to(value, type) {
+  if (isNumber(value) && type instanceof Tagged) {
+    if (type.fields[0] === "String") return just(show(value));
+    if (type.fields[0] === "Integer") return just(number_toInteger(value));
+    if (type.fields[0] === "Float") {
+      const number = nearestFloat(value);
+      return Number.isFinite(number) ? just(new Float(number)) : atom("None");
+    }
   }
   return fail("a value of this type cannot be converted yet");
 }
+
+// intrinsic prelude.to/Showable/3
+export const prelude_to_Showable = (value, type, _shows) => prelude_to(value, type);
 
 // intrinsic io.inspect_plain/1
 export function io_inspect_plain(value) {
