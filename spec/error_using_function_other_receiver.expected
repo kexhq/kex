@@ -1,0 +1,16 @@
+spec/error_using_function_other_receiver.kex:9:34: [KEXET-0101]: Error, undefined function `sequence` for `[Integer | A?]`
+  |
+9 |   IO.printLine([1, None].sequence.inspected)
+  |                ^^^^^^^^^^^^^^^^^^
+spec/error_using_function_other_receiver.kex:10:37: [KEXET-0101]: Error, undefined function `sequence` for `[Integer? | Integer]`
+   |
+10 |   IO.printLine([Just(1), 2].sequence.inspected)
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_using_function_other_receiver.kex:11:27: [KEXET-0101]: Error, undefined function `traverse` for `Integer`
+   |
+11 |   IO.printLine(5.traverse { |x| Just(x) }.inspected)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_using_function_other_receiver.kex:12:23: [KEXET-0101]: Error, undefined function `sin` for `[Integer]`
+   |
+12 |   IO.printLine([1].sin)
+   |                ^^^^^^^
