@@ -9,6 +9,9 @@
 #include "../src/ir/passes/bool_conditions.hxx"
 #include "../src/ir/passes/specialize.hxx"
 #include "../src/ir/erlang_import.hxx"
+#include "../src/ir/erlang_operations.hxx"
+#include "../src/ir/verify.hxx"
+#include "../src/ir/walk.hxx"
 #include "../src/ir/serialize.hxx"
 #include "../src/beam/beam_file.hxx"
 #include "../src/hir/hir.hxx"
@@ -142,6 +145,34 @@ auto emitSimplified(const std::string& source, const std::string& stem) -> std::
     auto module = lowerChecked(program, stem, {.externals = &ext});
     kex::ir::simplifyModule(module);
     return emitted(std::move(module)).source;
+}
+
+// The operations in the body of `name` as lowering writes them, in the order
+// they stand.
+auto operationsOf(const std::string& source, const std::string& name, const std::string& stem)
+    -> std::vector<kex::ir::Intrinsic> {
+    kex::Lexer lexer(source);
+    auto tokens = lexer.tokenizeAll();
+    kex::Parser parser(std::move(tokens));
+    auto program = parser.parseProgram();
+    const auto module = lowerChecked(program, stem);
+    std::vector<kex::ir::Intrinsic> found;
+    const std::function<void(const kex::ir::Expr&)> visit = [&](const kex::ir::Expr& e) {
+        if (const auto* in = std::get_if<kex::ir::Intrinsic>(&e.node)) {
+            found.push_back({in->op, {}, in->overflowSite, in->operands, in->raw, in->faultSite});
+        }
+        kex::ir::forEachChild(e, [&](const kex::ir::ExprPtr& c) {
+            if (c) {
+                visit(*c);
+            }
+        });
+    };
+    for (const auto& fn : module.functions) {
+        if (fn.name == name) {
+            visit(*fn.clauses.at(0).body);
+        }
+    }
+    return found;
 }
 
 // Lowered, blocks specialized, then (with `boolConditions`) the
@@ -2658,6 +2689,112 @@ int main() {
             const auto head = bodyOf(core, "head", 1);
             assertTrue(contains(head, "case Xs of") && contains(head, "'None'"), head);
             assertTrue(!contains(core, "'kex_intrinsic_"), core);
+        });
+
+        it("writes operators as operations, with what the operands are", []() {
+            using kex::ir::Op;
+            using kex::ir::Operands;
+            const auto only = [](const std::string& source, const std::string& stem) {
+                auto found = operationsOf(source, "f", stem);
+                assertEqual(found.size(), std::size_t{1});
+                return std::move(found.at(0));
+            };
+            const auto integers = only("let f(a: Integer, b: Integer) = a * b\n", "op_integers");
+            assertTrue(integers.op == Op::Mul && integers.operands == Operands::Integer);
+            const auto floats = only("let f(a: Float, b: Float) = a * b\n", "op_floats");
+            assertTrue(floats.op == Op::Mul && floats.operands == Operands::Float);
+            const auto numbers = only("let f(a: Float, b: Integer) = a * b\n", "op_mixed");
+            assertTrue(numbers.op == Op::Mul && numbers.operands == Operands::Unknown);
+            const auto less = only("let f(a: Float, b: Float) = a < b\n", "op_less");
+            assertTrue(less.op == Op::Lt && less.operands == Operands::Float);
+            const auto equal = only("let f(a: String, b: String) = a == b\n", "op_equal");
+            assertTrue(equal.op == Op::Eq && equal.operands == Operands::Unknown);
+            const auto negated = only("let f(a: Float) = -a\n", "op_negated");
+            assertTrue(negated.op == Op::Neg && negated.operands == Operands::Float);
+        });
+
+        it("writes a BEAM.erlang operator as raw arithmetic", []() {
+            const auto found = operationsOf(
+                "let f(a: Integer, b: Integer) -> Integer = BEAM.erlang.rem(a, b)\n", "f",
+                "op_foreign");
+            assertEqual(found.size(), std::size_t{1});
+            assertTrue(found[0].op == kex::ir::Op::Mod && found[0].raw);
+        });
+
+        it("imports Erlang's operators as operations, and keeps them in a table", []() {
+            // Each function as imported, and again as a table gives it back.
+            std::size_t operations = 0;
+            const std::function<void(const kex::ir::Expr&)> check = [&](const kex::ir::Expr& e) {
+                const auto problem = kex::ir::operationProblem(e);
+                assertTrue(!problem, problem.value_or(""));
+                operations += std::holds_alternative<kex::ir::Intrinsic>(e.node);
+                kex::ir::forEachChild(e, [&](const kex::ir::ExprPtr& c) {
+                    if (c) {
+                        check(*c);
+                    }
+                });
+            };
+            for (const auto* module :
+                 {"kex_intrinsic_number", "kex_intrinsic_integer", "kex_intrinsic_list"}) {
+                const auto imported = kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, module);
+                kex::ir::FunctionTable table(kex::ir::encodeFunctionTable(imported));
+                for (const auto& fn : imported) {
+                    for (const auto* each : {&fn, table.find(fn.name, fn.arity)}) {
+                        assertTrue(each != nullptr, fn.name);
+                        for (const auto& clause : each->clauses) {
+                            check(*clause.body);
+                            if (clause.guard && *clause.guard) {
+                                check(**clause.guard);
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue(operations > 0, "the runtime's functions hold operators");
+        });
+
+        it("keeps every part of an operation in a table", []() {
+            using namespace kex::ir;
+            FunDef fn;
+            fn.name = "f";
+            FunClause clause;
+            Intrinsic in{Op::Quot, {}, "a.kex:1:2: ", Operands::Integer, true, "b.kex:3:4"};
+            in.args.push_back(lit(LitKind::Int, "7"));
+            in.args.push_back(lit(LitKind::Int, "2"));
+            clause.body = std::make_unique<Expr>();
+            clause.body->node = std::move(in);
+            fn.clauses.push_back(std::move(clause));
+            std::vector<FunDef> functions;
+            functions.push_back(std::move(fn));
+            FunctionTable table(encodeFunctionTable(functions));
+            const auto& read = std::get<Intrinsic>(table.find("f", 0)->clauses.at(0).body->node);
+            assertTrue(read.op == Op::Quot && read.operands == Operands::Integer && read.raw);
+            assertEqual(read.overflowSite, std::string("a.kex:1:2: "));
+            assertEqual(read.faultSite, std::string("b.kex:3:4"));
+            assertEqual(read.args.size(), std::size_t{2});
+        });
+
+        it("refuses an operation that cannot be one", []() {
+            using namespace kex::ir;
+            const auto problem = [](auto node) {
+                Expr e;
+                e.node = std::move(node);
+                return operationProblem(e).value_or("");
+            };
+            const auto args = [](const char* left, const char* right) {
+                std::vector<ExprPtr> out;
+                out.push_back(lit(LitKind::Int, left));
+                out.push_back(lit(LitKind::Int, right));
+                return out;
+            };
+            assertEqual(
+                problem(Call{"erlang", "div", 2, args("7", "2")}),
+                std::string("calls erlang:div, which is an operation"));
+            assertEqual(
+                problem(Intrinsic{Op::Neg, args("7", "2")}),
+                std::string("has an operation on 2 operand(s) instead of 1"));
+            assertEqual(problem(Intrinsic{Op::Add, args("7", "2")}), std::string());
+            assertEqual(problem(Call{"erlang", "band", 2, args("7", "2")}), std::string());
         });
 
         it("imports a runtime function's guards that cannot raise", []() {

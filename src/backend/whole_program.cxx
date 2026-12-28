@@ -211,34 +211,10 @@ private:
         e = resolved(module, call->name, std::move(call->args), call->tail, call->faultSite);
     }
 
-    // What an Erlang function lowering chose means.
+    // What an Erlang function lowering chose means, for those that are not yet
+    // operations of the IR.
     auto operation(Call call) -> ExprPtr {
         const auto arity = call.args.size();
-        using ir::Op;
-        static const std::map<std::pair<std::string, std::size_t>, Op> ops = {
-            {{"+", 2}, Op::Add},   {{"-", 2}, Op::Sub},    {{"*", 2}, Op::Mul},
-            {{"-", 1}, Op::Neg},   {{"div", 2}, Op::Quot}, {{"rem", 2}, Op::Mod},
-            {{"not", 1}, Op::Not}, {{"and", 2}, Op::And},  {{"or", 2}, Op::Or},
-        };
-        auto op = [&]() -> std::optional<Op> {
-            if (const auto found = ops.find({call.name, arity}); found != ops.end()) {
-                return found->second;
-            }
-            return arity == 2 ? ir::comparisonOp(call.name) : std::nullopt;
-        }();
-        if (op) {
-            return expr(ir::Intrinsic{*op, std::move(call.args), {}});
-        }
-        // Equal as numbers, whatever their types: `1 == 1.0`.
-        if ((call.name == "==" || call.name == "/=") && arity == 2) {
-            auto equal = intrinsic("number.equal", std::move(call.args), call.faultSite);
-            if (call.name == "==") {
-                return equal;
-            }
-            ir::Intrinsic negated{Op::Not, {}, {}};
-            negated.args.push_back(std::move(equal));
-            return expr(std::move(negated));
-        }
         if (call.name == "integer_to_binary" && arity == 1) {
             return intrinsic("integer.text", std::move(call.args), call.faultSite);
         }
@@ -246,7 +222,7 @@ private:
         if (call.name == "iolist_to_binary" && arity == 1) {
             if (auto* parts = std::get_if<ir::MakeList>(&call.args[0]->node);
                 parts && !parts->rest) {
-                return expr(ir::Intrinsic{Op::Join, std::move(parts->elements), {}});
+                return expr(ir::Intrinsic{ir::Op::Join, std::move(parts->elements), {}});
             }
         }
         if (call.name == "make_fun" && arity == 3) {

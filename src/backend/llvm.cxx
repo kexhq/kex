@@ -427,7 +427,7 @@ private:
                     }
                     return *name;
                 } else if constexpr (std::is_same_v<T, ir::Intrinsic>) {
-                    if (n.op == Op::And || n.op == Op::Or) {
+                    if (connective(n.op)) {
                         return std::nullopt;
                     }
                     if (n.op == Op::Join) {
@@ -530,7 +530,9 @@ private:
             case Op::Neg: return "kex_neg";
             case Op::Quot: return "kex_quot";
             case Op::Mod: return "kex_rem";
+            case Op::SameNumber:
             case Op::Eq: return "kex_equal";
+            case Op::OtherNumber:
             case Op::Neq: return "kex_unequal";
             case Op::Lt: return "kex_less";
             case Op::Gt: return "kex_greater";
@@ -570,8 +572,8 @@ private:
             }
             choose(subjects, clauses, join);
         } else if (const auto* op = std::get_if<ir::Intrinsic>(&e->node);
-                   op && (op->op == Op::And || op->op == Op::Or)) {
-            const bool both = op->op == Op::And;
+                   op && connective(op->op)) {
+            const bool both = *connective(op->op);
             const auto left = isTrue(value(op->args[0]));
             const auto right = label();
             const auto known = label();

@@ -236,9 +236,6 @@ export const value_is_record = (value, tag, size) =>
 export const value_tuple_size = (value) =>
   value instanceof Tagged ? value.fields.length + 1 : value.length;
 
-// intrinsic number.equal/2
-export const number_equal = (a, b) => equal(a, b);
-
 // intrinsic integer.text/1
 export const integer_text = (value) => String(value);
 

@@ -1,5 +1,6 @@
 // Method-call lowering methods of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "erlang_operations.hxx"
 #include <cstdlib>
 #include <cstdio>
 #include "../common/named_arguments.hxx"
@@ -1162,6 +1163,13 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
+    if (foreign && module == names::kErlangBifModule) {
+        if (const auto op = erlangOperation(n.method, args.size())) {
+            auto computed = std::make_unique<Expr>();
+            computed->node = erlangIntrinsic(*op, std::move(args));
+            return wrapLets(binds, std::move(computed));
+        }
+    }
     return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
 }
 
@@ -1238,8 +1246,7 @@ auto Lowering::lowerTypeTest(const ast::MethodCall& n, const std::string& tested
             end = tested.size();
         }
         auto guard = typeGuard(tested.substr(start, end - start), var(value));
-        test = test ? callE("erlang", "or", 2, two(std::move(test), std::move(guard)))
-                    : std::move(guard);
+        test = test ? intrin(Op::Either, two(std::move(test), std::move(guard))) : std::move(guard);
         start = end + 1;
     }
     return makeLet(value, lower(n.receiver), test ? std::move(test) : litBool(false));

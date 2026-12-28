@@ -3,14 +3,15 @@
 // work: kexhq/kex#1659): one set of functions, the entry's and every library
 // function it reaches, in the lowering IR.
 //
-// What lowering wrote for the BEAM is made neutral here, and only here, until
-// the IR has operations of its own (kexhq/kex#1658): `erlang:'+'` becomes
-// Op::Add, a call of a function of the program one by its full name with no
+// What lowering still writes for the BEAM is made neutral here, and only here,
+// until the IR has an operation for it (kexhq/kex#1658): `erlang:element`
+// becomes a FieldGet, a call of a function of the program one by its full name with no
 // module, and everything else a call of an intrinsic (kIntrinsic), which the
 // backend's runtime has or the program is refused.
 #include "../ir/ir.hxx"
 
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -28,6 +29,15 @@ struct WholeProgram {
     std::vector<ir::FunDef> functions;
     std::string main;
 };
+
+// Whether `op` is `&&` (true), `||` (false) or neither. Working the right side
+// out only when it decides is right for Both and Either too.
+inline auto connective(ir::Op op) -> std::optional<bool> {
+    if (op == ir::Op::And || op == ir::Op::Both) {
+        return true;
+    }
+    return op == ir::Op::Or || op == ir::Op::Either ? std::optional{false} : std::nullopt;
+}
 
 // What a backend has: its name for messages, and the intrinsics its runtime
 // defines, as `name/arity`.

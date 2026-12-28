@@ -65,35 +65,37 @@ enum class Op {
     And,
     Or,
     Not,
-    // Strings joined into one binary: each argument a String (a binary),
-    // a literal one written out as its bytes. An interpolated literal.
+    // Strings joined into one: each argument a String. An interpolated literal.
     Join,
-    // `/` on two Integers: Erlang's `div`, which truncates toward zero as Kex
-    // does. Unless the divisor is a nonzero literal, a zero divisor fails with
-    // the walker's message at Intrinsic::overflowSite.
+    // `/` on two Integers, which truncates toward zero. Unless the divisor is a
+    // nonzero literal, a zero divisor fails with the walker's message at
+    // Intrinsic::overflowSite.
     Quot,
+    // Equal as numbers, whatever their types: `1` and `1.0`. Eq and Neq ask for
+    // the same value of the same type.
+    SameNumber,
+    OtherNumber,
+    // `&&` and `||` on two Bools that are both there already, where And and Or
+    // work the right one out only when the left does not decide. A guard is made
+    // of these.
+    Both,
+    Either,
 };
-// The Erlang BIF an op is, by its name (`erlang:'=:='` for Eq), for the ops
-// that are one; null for the rest.
-inline auto intrinsicCall(Op op) -> const char* {
+
+// How many operands an op takes; none for Join, which takes any number.
+inline auto operandCount(Op op) -> std::optional<std::size_t> {
     switch (op) {
-        case Op::Add: return "+";
-        case Op::Sub: return "-";
-        case Op::Mul: return "*";
-        case Op::Neg: return "-";
-        case Op::Eq: return "=:=";
-        case Op::Neq: return "=/=";
-        case Op::Lt: return "<";
-        case Op::Gt: return ">";
-        case Op::Lte: return "=<";
-        case Op::Gte: return ">=";
-        case Op::And: return "and";
-        case Op::Or: return "or";
-        case Op::Not: return "not";
-        case Op::Quot: return "div";
-        case Op::Mod: return "rem";
-        default: return nullptr;
+        case Op::Neg:
+        case Op::Not: return 1;
+        case Op::Join: return std::nullopt;
+        default: return 2;
     }
+}
+
+// The ops that compute a number.
+inline auto isArithmetic(Op op) -> bool {
+    return op == Op::Add || op == Op::Sub || op == Op::Mul || op == Op::Div || op == Op::Mod ||
+           op == Op::Pow || op == Op::Neg || op == Op::Quot;
 }
 
 // The comparisons among the ops: Eq, Neq, Lt, Gt, Lte, Gte.
@@ -102,7 +104,12 @@ inline auto isComparison(Op op) -> bool {
            op == Op::Gte;
 }
 
-// The comparison an Erlang operator is (intrinsicCall's inverse on them).
+// Whether an op's answer is always a Bool.
+inline auto answersBool(Op op) -> bool {
+    return isComparison(op) || op == Op::SameNumber || op == Op::OtherNumber || op == Op::And ||
+           op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not;
+}
+
 // Erlang's type tests of one argument: they answer for any value and never
 // raise.
 inline auto isTypeTest(std::string_view erlang) -> bool {
@@ -171,17 +178,8 @@ inline auto typeTestAnswer(std::string_view erlang, ValueKind kind) -> std::opti
     return std::nullopt;
 }
 
-inline auto comparisonOp(std::string_view erlang) -> std::optional<Op> {
-    for (const auto op : {Op::Eq, Op::Neq, Op::Lt, Op::Gt, Op::Lte, Op::Gte}) {
-        if (erlang == intrinsicCall(op)) {
-            return op;
-        }
-    }
-    return std::nullopt;
-}
-
-// The comparison that holds exactly where `op` does not. Erlang orders all
-// terms, so `not (A < B)` is `A >= B`. `op` is a comparison.
+// The comparison that holds exactly where `op` does not. All values are
+// ordered, so `not (A < B)` is `A >= B`. `op` is a comparison.
 inline auto negated(Op op) -> Op {
     switch (op) {
         case Op::Eq: return Op::Neq;
@@ -205,6 +203,10 @@ inline auto mirrored(Op op) -> Op {
     }
 }
 
+// What the checker proved every operand of an op is. Unknown: nothing, or
+// numbers of different types.
+enum class Operands { Unknown, Integer, Float };
+
 struct Intrinsic {
     Op op;
     std::vector<ExprPtr> args; // atomic
@@ -215,11 +217,18 @@ struct Intrinsic {
     // (`file:line:col: `, kex_intrinsic_number:arith_failed). Empty for an op
     // that cannot fail that way.
     std::string overflowSite;
-    // Both operands typed Float by the checker. The op is then emitted behind
-    // an `is_float` test on them, so erlc computes it in float registers
-    // even where its own inference cannot know (an exported function's
-    // arguments); anything else takes the checked runtime operation.
-    bool floats = false;
+    // On BEAM an op on two Floats is emitted behind an `is_float` test on them,
+    // so erlc computes it in float registers even where its own inference
+    // cannot know (an exported function's arguments); anything else takes the
+    // checked runtime operation.
+    Operands operands = Operands::Unknown;
+    // Arithmetic without the checks of Kex's operator: written in the runtime's
+    // own code or as a program's `BEAM.erlang` call, or already tested. With
+    // operands it does not take, it fails with the backend's own fault and no
+    // message of Kex's.
+    bool raw = false;
+    // As Call::faultSite, for a raw op.
+    std::string faultSite;
 };
 
 // ---- Calls ----------------------------------------------------------------

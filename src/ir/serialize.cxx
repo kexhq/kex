@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 5;
+constexpr int64_t kFormat = 6;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);
@@ -97,7 +97,8 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
             } else if constexpr (std::is_same_v<T, Intrinsic>) {
                 return Term::tuple(
                     {Term::atom("op"), integer(static_cast<int64_t>(n.op)), exprs(n.args),
-                     str(n.overflowSite), boolean(n.floats)});
+                     str(n.overflowSite), integer(static_cast<int64_t>(n.operands)), boolean(n.raw),
+                     str(n.faultSite)});
             } else if constexpr (std::is_same_v<T, Call>) {
                 return Term::tuple(
                     {Term::atom("call"), str(n.module), str(n.name), integer(n.arity),
@@ -286,8 +287,8 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
         e->node = Var{text(at(f, 1))};
     } else if (kind == "op") {
         e->node = Intrinsic{
-            static_cast<Op>(at(f, 1)->asInt()), decodeExprs(at(f, 2)), text(at(f, 3)),
-            flag(at(f, 4))};
+            static_cast<Op>(at(f, 1)->asInt()),       decodeExprs(at(f, 2)), text(at(f, 3)),
+            static_cast<Operands>(at(f, 4)->asInt()), flag(at(f, 5)),        text(at(f, 6))};
     } else if (kind == "call") {
         e->node = Call{text(at(f, 1)),        text(at(f, 2)), static_cast<int>(at(f, 3)->asInt()),
                        decodeExprs(at(f, 4)), flag(at(f, 5)), text(at(f, 6)),

@@ -257,17 +257,17 @@ auto boolOf(const TermPtr& t) -> std::optional<bool> {
     return t->text == "true";
 }
 
-// `a op b` on two numbers, as the BEAM answers it; none where it would fail
+// `a op b` on two numbers; none where it would fail
 // or the answer has no literal.
-auto arithmetic(char op, const TermPtr& a, const TermPtr& b) -> TermPtr {
+auto arithmetic(Op op, const TermPtr& a, const TermPtr& b) -> TermPtr {
     if (!isNumber(a) || !isNumber(b)) {
         return nullptr;
     }
     if (a->kind == Term::Kind::Int && b->kind == Term::Kind::Int) {
         switch (op) {
-            case '+': return intTerm(a->integer + b->integer);
-            case '-': return intTerm(a->integer - b->integer);
-            case '*': return intTerm(a->integer * b->integer);
+            case Op::Add: return intTerm(a->integer + b->integer);
+            case Op::Sub: return intTerm(a->integer - b->integer);
+            case Op::Mul: return intTerm(a->integer * b->integer);
             default: return nullptr;
         }
     }
@@ -277,14 +277,14 @@ auto arithmetic(char op, const TermPtr& a, const TermPtr& b) -> TermPtr {
         return nullptr;
     }
     switch (op) {
-        case '+': return floatTerm(*x + *y);
-        case '-': return floatTerm(*x - *y);
-        case '*': return floatTerm(*x * *y);
+        case Op::Add: return floatTerm(*x + *y);
+        case Op::Sub: return floatTerm(*x - *y);
+        case Op::Mul: return floatTerm(*x * *y);
         default: return nullptr;
     }
 }
 
-// Erlang's `div` and `rem` on two integers: truncated, as Kex's `/` is.
+// `/` and its remainder on two integers: truncated.
 auto division(bool remainder, const TermPtr& a, const TermPtr& b) -> TermPtr {
     if (!a || !b || a->kind != Term::Kind::Int || b->kind != Term::Kind::Int || b->integer == 0) {
         return nullptr;
@@ -324,21 +324,68 @@ auto bitwise(const std::string& name, const TermPtr& a, const TermPtr& b) -> Ter
     return name == names::kErlangShiftRight ? intTerm(a->integer >> *distance) : nullptr;
 }
 
-auto ordered(const std::string& name, const TermPtr& a, const TermPtr& b) -> TermPtr {
+auto ordered(Op op, const TermPtr& a, const TermPtr& b) -> TermPtr {
     const auto order = compareNumbers(a, b);
     if (!order) {
         return nullptr;
     }
-    if (name == "<") {
-        return boolTerm(*order < 0);
+    switch (op) {
+        case Op::Lt: return boolTerm(*order < 0);
+        case Op::Gt: return boolTerm(*order > 0);
+        case Op::Lte: return boolTerm(*order <= 0);
+        default: return boolTerm(*order >= 0); // Op::Gte
     }
-    if (name == ">") {
-        return boolTerm(*order > 0);
+}
+
+// What `op` answers for known operands; null where it would fail, or the answer
+// has no literal.
+auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
+    using Kind = Term::Kind;
+    if (operandCount(op) != args.size()) {
+        return nullptr;
     }
-    if (name == "=<") {
-        return boolTerm(*order <= 0);
+    const auto& a = args[0];
+    if (op == Op::Not) {
+        const auto x = boolOf(a);
+        return x ? boolTerm(!*x) : nullptr;
     }
-    return boolTerm(*order >= 0);
+    if (op == Op::Neg) {
+        if (a->kind == Kind::Int) {
+            return intTerm(-a->integer);
+        }
+        return a->kind == Kind::Float ? floatTerm(-a->real) : nullptr;
+    }
+    const auto& b = args[1];
+    const auto negatedTerm = [](Tri t) {
+        return t == Tri::Unknown ? nullptr : boolTerm(t == Tri::No);
+    };
+    switch (op) {
+        case Op::Eq: return triTerm(exactlyEqual(a, b));
+        case Op::Neq: return negatedTerm(exactlyEqual(a, b));
+        case Op::SameNumber: return triTerm(equalAsNumbers(a, b));
+        case Op::OtherNumber: return negatedTerm(equalAsNumbers(a, b));
+        case Op::Lt:
+        case Op::Gt:
+        case Op::Lte:
+        case Op::Gte: return ordered(op, a, b);
+        case Op::And:
+        case Op::Both:
+        case Op::Or:
+        case Op::Either: {
+            const auto x = boolOf(a);
+            const auto y = boolOf(b);
+            if (!x || !y) {
+                return nullptr;
+            }
+            return boolTerm(op == Op::And || op == Op::Both ? *x && *y : *x || *y);
+        }
+        case Op::Add:
+        case Op::Sub:
+        case Op::Mul: return arithmetic(op, a, b);
+        case Op::Quot: return division(false, a, b);
+        case Op::Mod: return division(true, a, b);
+        default: return nullptr;
+    }
 }
 
 // What `module:name(args)` answers, for the calls that answer from their
@@ -390,10 +437,6 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
             // funs or processes.
             return args[0] ? boolTerm(false) : nullptr;
         }
-        if (name == "not") {
-            const auto b = boolOf(args[0]);
-            return b ? boolTerm(!*b) : nullptr;
-        }
         if (name == names::kErlangBitNot) {
             return args[0] && args[0]->kind == Kind::Int ? intTerm(~args[0]->integer) : nullptr;
         }
@@ -401,15 +444,6 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
             return args[0] && args[0]->kind == Kind::Tuple
                        ? intTerm(static_cast<long>(args[0]->elements.size()))
                        : nullptr;
-        }
-        if (name == "-") {
-            if (!args[0]) {
-                return nullptr;
-            }
-            if (args[0]->kind == Kind::Int) {
-                return intTerm(-args[0]->integer);
-            }
-            return args[0]->kind == Kind::Float ? floatTerm(-args[0]->real) : nullptr;
         }
         return nullptr;
     }
@@ -420,39 +454,8 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
         }
         const auto& a = args[0];
         const auto& b = args[1];
-        if (name == "=:=") {
-            return triTerm(exactlyEqual(a, b));
-        }
-        if (name == "=/=") {
-            const auto t = exactlyEqual(a, b);
-            return t == Tri::Unknown ? nullptr : boolTerm(t == Tri::No);
-        }
-        if (name == "==") {
-            return triTerm(equalAsNumbers(a, b));
-        }
-        if (name == "/=") {
-            const auto t = equalAsNumbers(a, b);
-            return t == Tri::Unknown ? nullptr : boolTerm(t == Tri::No);
-        }
-        if (name == "<" || name == ">" || name == "=<" || name == ">=") {
-            return ordered(name, a, b);
-        }
         if (auto bits = bitwise(name, a, b)) {
             return bits;
-        }
-        if (name == "and" || name == "or") {
-            const auto x = boolOf(a);
-            const auto y = boolOf(b);
-            if (!x || !y) {
-                return nullptr;
-            }
-            return boolTerm(name == "and" ? (*x && *y) : (*x || *y));
-        }
-        if (name == "+" || name == "-" || name == "*") {
-            return arithmetic(name[0], a, b);
-        }
-        if (name == "div" || name == "rem") {
-            return division(name == "rem", a, b);
         }
         if (name == "is_record") {
             if (!a || !b || b->kind != Kind::Atom) {
@@ -513,11 +516,9 @@ auto pureBif(const Call& call) -> bool {
         return false;
     }
     static const std::set<std::string> plain = {
-        "is_integer", "is_float",   "is_number", "is_atom", "is_binary",   "is_bitstring",
-        "is_tuple",   "is_boolean", "is_list",   "is_map",  "is_function", "is_pid",
-        "is_record",  "=:=",        "=/=",       "==",      "/=",          "<",
-        ">",          "=<",         ">=",        "not",     "and",         "or",
-        "tuple_size", "element",
+        "is_integer",   "is_float", "is_number",  "is_atom",    "is_binary",
+        "is_bitstring", "is_tuple", "is_boolean", "is_list",    "is_map",
+        "is_function",  "is_pid",   "is_record",  "tuple_size", "element",
     };
     static const std::set<std::string> bitwise = {
         names::kErlangBitAnd, names::kErlangBitOr, names::kErlangBitXor, names::kErlangBitNot};
@@ -708,7 +709,7 @@ auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
             } else if constexpr (std::is_same_v<T, Lambda>) {
                 return true;
             } else if constexpr (std::is_same_v<T, Intrinsic>) {
-                if (!n.overflowSite.empty()) {
+                if (!n.overflowSite.empty() || n.raw) {
                     return false;
                 }
                 switch (n.op) {
@@ -725,6 +726,10 @@ auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
                     case Op::And:
                     case Op::Or:
                     case Op::Not:
+                    case Op::SameNumber:
+                    case Op::OtherNumber:
+                    case Op::Both:
+                    case Op::Either:
                     case Op::Join: return allPure();
                     case Op::Quot:
                     case Op::Mod:
@@ -1259,6 +1264,7 @@ private:
             isNonzeroSignedIntLit(call->args[1]) && onlyComparedWithZero(*let.body, let.name)) {
             Intrinsic remainder{};
             remainder.op = Op::Mod;
+            remainder.operands = Operands::Integer;
             remainder.args.push_back(std::move(call->args[0]));
             remainder.args.push_back(std::move(call->args[1]));
             let.value = exprOf(std::move(remainder));
@@ -1347,10 +1353,6 @@ private:
             replaceWith(e, lit(LitKind::String, joined));
             return;
         }
-        const auto* name = intrinsicCall(in.op);
-        if (!name) {
-            return;
-        }
         std::vector<TermPtr> args;
         for (const auto& a : in.args) {
             auto t = a ? termOf(*a) : nullptr;
@@ -1359,7 +1361,7 @@ private:
             }
             args.push_back(std::move(t));
         }
-        if (auto folded = evalCall("erlang", name, args)) {
+        if (auto folded = evalOp(in.op, args)) {
             if (auto l = litOf(*folded)) {
                 replaceWith(e, std::move(l));
             }
@@ -1476,6 +1478,9 @@ private:
     static auto placeUnplaced(Expr& e, const std::string& site) -> void {
         if (auto* c = std::get_if<Call>(&e.node); c && !c->module.empty() && c->faultSite.empty()) {
             c->faultSite = site;
+        } else if (auto* in = std::get_if<Intrinsic>(&e.node);
+                   in && in->raw && in->faultSite.empty()) {
+            in->faultSite = site;
         }
         forEachChild(e, [&](ExprPtr& c) {
             if (c) {
@@ -1888,8 +1893,7 @@ private:
         if (!op) {
             return std::nullopt;
         }
-        const auto* in = std::get_if<Intrinsic>(&e.node);
-        const auto& args = in ? in->args : std::get<Call>(e.node).args;
+        const auto& args = std::get<Intrinsic>(e.node).args;
         for (const auto& arg : args) {
             if (!std::holds_alternative<Var>(arg->node) &&
                 !std::holds_alternative<Lit>(arg->node)) {
@@ -1939,33 +1943,17 @@ private:
             return;
         }
         auto subject = std::move(m->subjects[0]);
-        // Erlang orders all terms, so `not (A < B)` is `A >= B`.
         if (!*same) {
-            negate(*subject);
+            auto& compared = std::get<Intrinsic>(subject->node);
+            compared.op = negated(compared.op);
         }
         e = std::move(subject);
     }
 
-    static auto negate(Expr& compared) -> void {
-        if (auto* in = std::get_if<Intrinsic>(&compared.node)) {
-            in->op = negated(in->op);
-            return;
-        }
-        auto& call = std::get<Call>(compared.node);
-        call.name = intrinsicCall(negated(*comparisonOp(call.name)));
-    }
-
-    // The comparison `e` is, an op or the Erlang operator's call: its
-    // answer is always a Bool.
+    // The comparison `e` is: its answer is always a Bool.
     static auto comparisonOf(const Expr& e) -> std::optional<Op> {
-        if (const auto* in = std::get_if<Intrinsic>(&e.node)) {
-            return isComparison(in->op) ? std::optional{in->op} : std::nullopt;
-        }
-        const auto* call = std::get_if<Call>(&e.node);
-        if (!call || call->module != names::kErlangBifModule || call->args.size() != 2) {
-            return std::nullopt;
-        }
-        return comparisonOp(call->name);
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        return in && isComparison(in->op) ? std::optional{in->op} : std::nullopt;
     }
 
     static auto comparison(const Expr& e) -> bool {
@@ -2031,13 +2019,9 @@ private:
             return false;
         }
         const bool equal = op == Op::Eq;
-        const auto* in = std::get_if<Intrinsic>(&let->body->node);
-        const auto* operands = in ? &in->args : &std::get<Call>(let->body->node).args;
-        if (operands->size() != 2) {
-            return false;
-        }
-        const auto* v = std::get_if<Var>(&(*operands)[0]->node);
-        const auto wanted = atomOf(*(*operands)[1]);
+        const auto& operands = std::get<Intrinsic>(let->body->node).args;
+        const auto* v = std::get_if<Var>(&operands[0]->node);
+        const auto wanted = atomOf(*operands[1]);
         if (!v || !wanted || v->name != let->name) {
             return false;
         }
@@ -2282,26 +2266,34 @@ private:
         return out;
     }
 
+    // What a function's last call says of itself: its place, and whether it is
+    // a tail call. Raw arithmetic is no call, but it fails as one.
+    struct Forwarded {
+        std::string* faultSite;
+        bool* tail;
+    };
+
     // The remote call `e` ends in when everything before it, a chain of
     // lets, cannot fail and the call's arguments are names and literals: a
-    // function that only forwards its call. Null for any other, and for one
+    // function that only forwards its call. None for any other, and for one
     // that raises: a copy without its fallback clause (dropRaisingFallback)
     // would raise a reason of its own.
-    static auto forwardedCall(ExprPtr& e) -> Call* {
+    static auto forwardedCall(ExprPtr& e) -> std::optional<Forwarded> {
         if (auto* let = std::get_if<Let>(&e->node)) {
-            return let->value && pure(*let->value) ? forwardedCall(let->body) : nullptr;
+            return let->value && pure(*let->value) ? forwardedCall(let->body) : std::nullopt;
         }
         auto* call = std::get_if<Call>(&e->node);
-        if (!call || call->module.empty() || raisesOnly(*e)) {
-            return nullptr;
+        auto* in = std::get_if<Intrinsic>(&e->node);
+        if (!(call && !call->module.empty() && !raisesOnly(*e)) && !(in && in->raw)) {
+            return std::nullopt;
         }
-        for (const auto& a : call->args) {
+        for (const auto& a : call ? call->args : in->args) {
             if (!a ||
                 !(std::holds_alternative<Var>(a->node) || std::holds_alternative<Lit>(a->node))) {
-                return nullptr;
+                return std::nullopt;
             }
         }
-        return call;
+        return call ? Forwarded{&call->faultSite, &call->tail} : Forwarded{&in->faultSite, nullptr};
     }
 
     static auto placeStateCalls(Expr& e, const std::string& site) -> void {
@@ -2375,7 +2367,7 @@ private:
         };
         const auto fits = [&](ExprPtr& copy) {
             return (pure(*copy, Effects::State) && sizeOf(*copy) <= kMaxInlinedSize) ||
-                   forwardedCall(copy);
+                   forwardedCall(copy).has_value();
         };
         // First with what it calls left as calls: one too big even so is
         // left, before anything it calls is tried (a dispatcher such as
@@ -2409,16 +2401,18 @@ private:
             // place of.
             placeStateCalls(*candidate, call.faultSite);
             e = std::move(candidate);
-        } else if (auto* forwarded = forwardedCall(candidate)) {
+        } else if (const auto forwarded = forwardedCall(candidate)) {
             // The prelude's `take/List` is `kex_intrinsic_list:take(this, n)`:
             // calling that directly saves a call. A fault from library code
             // names the call the program wrote, so the forwarded call takes
             // that one's place; a function of the program's own keeps the
             // place its call already names.
             if (!toOwnModule(call)) {
-                forwarded->faultSite = call.faultSite;
+                *forwarded->faultSite = call.faultSite;
             }
-            forwarded->tail = call.tail;
+            if (forwarded->tail) {
+                *forwarded->tail = call.tail;
+            }
             e = std::move(candidate);
         }
     }

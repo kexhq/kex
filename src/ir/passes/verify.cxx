@@ -1,4 +1,5 @@
 #include "verify.hxx"
+#include "../verify.hxx"
 #include "../walk.hxx"
 
 #include <set>
@@ -31,6 +32,9 @@ auto check(
         if (call->module.empty() && !defined.count({call->name, call->arity})) {
             problems.push_back(where + " names no function of this module");
         }
+    }
+    if (const auto problem = operationProblem(expr)) {
+        problems.push_back(module.name + ":" + function + " " + *problem);
     }
     forEachChild(expr, [&](const ExprPtr& child) {
         if (child) {

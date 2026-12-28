@@ -20,25 +20,25 @@ auto isVar(const ExprPtr& e, const std::string& name) -> bool {
     return v && v->name == name;
 }
 
-auto erlangCall(const ExprPtr& e, const char* name) -> const Call* {
-    const auto* c = e ? std::get_if<Call>(&e->node) : nullptr;
-    return c && c->module == "erlang" && c->name == name && c->args.size() == 2 ? c : nullptr;
+auto operation(const ExprPtr& e, Op op) -> const Intrinsic* {
+    const auto* i = e ? std::get_if<Intrinsic>(&e->node) : nullptr;
+    return i && i->op == op ? i : nullptr;
 }
 
-// `erlang:'=/='(Var, 'atom')`.
+// `Var =/= 'atom'`.
 auto differsFrom(const ExprPtr& e, const std::string& name, const char* atom) -> bool {
-    const auto* c = erlangCall(e, "=/=");
+    const auto* c = operation(e, Op::Neq);
     return c && isVar(c->args[0], name) && isAtom(c->args[1], atom);
 }
 
 // Whether `let` is the truthiness test Lowering::truthyTest builds:
 //   let <V> = Cond in and(and(V =/= 'false', V =/= 'None'), V =/= 'Kex.Unit')
 auto isTruthinessTest(const Let& let) -> bool {
-    const auto* outer = erlangCall(let.body, "and");
+    const auto* outer = operation(let.body, Op::Both);
     if (!outer || !differsFrom(outer->args[1], let.name, "Kex.Unit")) {
         return false;
     }
-    const auto* inner = erlangCall(outer->args[0], "and");
+    const auto* inner = operation(outer->args[0], Op::Both);
     return inner && differsFrom(inner->args[0], let.name, "false") &&
            differsFrom(inner->args[1], let.name, "None");
 }
@@ -64,33 +64,17 @@ auto provenBoolean(const Expr& e) -> bool {
         return l->kind == LitKind::Bool ||
                (l->kind == LitKind::Atom && (l->text == "true" || l->text == "false"));
     }
-    // Comparisons and boolean connectives lower to an Intrinsic, not a Call:
-    // `1 > 2` is `Intrinsic{Op::Gt}`, and only emit_core turns it into
-    // `call 'erlang':'>'`.
     if (const auto* i = std::get_if<Intrinsic>(&e.node)) {
-        switch (i->op) {
-            case Op::Eq:
-            case Op::Neq:
-            case Op::Lt:
-            case Op::Gt:
-            case Op::Lte:
-            case Op::Gte:
-            case Op::And:
-            case Op::Or:
-            case Op::Not: return true;
-            default: return false;
-        }
+        return answersBool(i->op);
     }
     if (const auto* c = std::get_if<Call>(&e.node)) {
         if (c->module != "erlang") {
             return false;
         }
         static const std::unordered_set<std::string> boolBifs = {
-            "==",        "/=",          "=:=",          "=/=",       "<",
-            ">",         "=<",          ">=",           "not",       "and",
-            "or",        "xor",         "is_atom",      "is_binary", "is_boolean",
-            "is_float",  "is_function", "is_integer",   "is_list",   "is_map",
-            "is_number", "is_pid",      "is_reference", "is_tuple",
+            "xor",         "is_atom",      "is_binary", "is_boolean", "is_float",
+            "is_function", "is_integer",   "is_list",   "is_map",     "is_number",
+            "is_pid",      "is_reference", "is_tuple",
         };
         return boolBifs.count(c->name) > 0;
     }

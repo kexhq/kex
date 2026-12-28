@@ -46,10 +46,9 @@ auto Lowering::lowerMakeGroup(
     const bool guardedRecordReceiver = !receiverPattern && records.count(typeName);
     if (guardedRecordReceiver) {
         for (auto& clause : def.clauses) {
-            auto receiver = callE(
-                "erlang", "or", 2,
-                two(typeGuard(typeName, var("this")),
-                    intrin(Op::Eq, two(var("this"), lit(LitKind::Atom, typeName)))));
+            auto receiver = intrin(
+                Op::Either, two(typeGuard(typeName, var("this")),
+                                intrin(Op::Eq, two(var("this"), lit(LitKind::Atom, typeName)))));
             // Beside the tests of its arguments' patterns, a range's or a
             // record's (lowerFunctionGroup), not in place of them.
             clause.guard = clause.guard && *clause.guard
@@ -102,8 +101,8 @@ auto Lowering::lowerMakeGroup(
                     }
                     auto next = typeGuard(written, var(pattern->name));
                     if (clause.guard && *clause.guard) {
-                        clause.guard = callE(
-                            "erlang", "and", 2, two(std::move(*clause.guard), std::move(next)));
+                        clause.guard =
+                            intrin(Op::Both, two(std::move(*clause.guard), std::move(next)));
                     } else {
                         clause.guard = std::move(next);
                     }
@@ -486,10 +485,9 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
             const auto copy = atom->name;
             auto guard = callE("erlang", "is_atom", 1, one(std::move(v)));
             for (const auto* other : {"None", "true", "false", litUnitName}) {
-                guard = callE(
-                    "erlang", "and", 2,
-                    two(std::move(guard),
-                        callE("erlang", "=/=", 2, two(var(copy), lit(LitKind::Atom, other)))));
+                guard = intrin(
+                    Op::Both, two(std::move(guard),
+                                  intrin(Op::Neq, two(var(copy), lit(LitKind::Atom, other)))));
             }
             return guard;
         }
@@ -573,8 +571,8 @@ auto Lowering::makeArgumentDispatcher(
                     two(intrin(Op::Eq, two(var("_a" + std::to_string(i)), defaultArgument())),
                         std::move(next)));
             }
-            guard = guard ? callE("erlang", "and", 2, two(std::move(guard), std::move(next)))
-                          : std::move(next);
+            guard =
+                guard ? intrin(Op::Both, two(std::move(guard), std::move(next))) : std::move(next);
         }
         if (guard) {
             clause.guard = std::move(guard);
@@ -848,10 +846,9 @@ auto Lowering::makeDispatcher(
             // (`Purse.identity`, or `A.identity` with A a Purse) passes it as
             // the receiver, as each implementation's own guard already allows.
             if (records.count(ty) || primGuardBifs().count(ty)) {
-                mc.guard = callE(
-                    "erlang", "or", 2,
-                    two(std::move(*mc.guard),
-                        intrin(Op::Eq, two(var("_gv"), lit(LitKind::Atom, ty)))));
+                mc.guard = intrin(
+                    Op::Either, two(std::move(*mc.guard),
+                                    intrin(Op::Eq, two(var("_gv"), lit(LitKind::Atom, ty)))));
             }
             std::vector<ExprPtr> args;
             for (int i = 0; i < arity; i++) {
