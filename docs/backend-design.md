@@ -9,6 +9,8 @@
 Decided already, and not argued again here:
 
 - JavaScript is for the browser only. Its first user is metro's client-side code.
+  Node or Bun may run it for tests.
+- The runtime for the browser is written in TypeScript.
 - Native emits LLVM IR. Its first user is the kv86 emulator. It must run
   long-lived programs too, though BEAM stays the better choice for servers.
 - Native memory is reference counted, and an immutable value with one reference
@@ -462,8 +464,15 @@ are written with `BEAM.…`, and the core has to compile for BEAM and native.
   passes, which may only grow.
 - **The interpreter is the judge.** It does not use the IR, so a mistake in the
   lowering that all the backends share shows up there.
-- **The JavaScript runtime** has to be JavaScript, but the repository does not
-  allow new JavaScript (`AGENTS.md`). See the questions.
+- **The browser's runtime is TypeScript**, in one directory (`runtime/browser/`, say),
+  the one place in the compiler where the rule against it in `AGENTS.md` does not hold. It is
+  compiled to JavaScript when `kex` is built, and only that is shipped, so nobody who
+  uses Kex needs TypeScript, Node or Bun.
+- **The browser backend's specs run in Bun or Node.** Bun runs TypeScript as it is, and
+  the VS Code extension's workflow uses it already. The two have different engines,
+  Safari's and Chrome's, so running both now and then finds what only one accepts.
+  What touches the page (events, rendering, a call to the server) still needs a real
+  browser, later.
 
 ## The first slice
 
@@ -496,8 +505,5 @@ For the language:
 
 For the project:
 
-7. **Where does the JavaScript runtime live?** Allowed in one directory, kept in a
-   repository of its own, or written in Kex as far as possible with only a small
-   part by hand. I would allow one directory.
-8. **Which browsers?** `BigInt` and modules need one from about 2020 on.
-9. **Is `--no-check` refused** on the new backends? This draft assumes so.
+7. **Which browsers?** `BigInt` and modules need one from about 2020 on.
+8. **Is `--no-check` refused** on the new backends? This draft assumes so.
