@@ -1,0 +1,16 @@
+# kex: check-only
+# A function `using` brings in, called on a value it does not take: refused,
+# as `Algebra.sequence([1, None])` is, not left to fail when it runs.
+
+using Algebra
+using Math
+
+main do
+  IO.printLine([1, None].sequence.inspected)
+  IO.printLine([Just(1), 2].sequence.inspected)
+  IO.printLine(5.traverse { |x| Just(x) }.inspected)
+  IO.printLine([1].sin)
+  # These they take.
+  IO.printLine([Just(1), None].sequence.inspected)
+  IO.printLine(0.sin)
+end
