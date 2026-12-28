@@ -469,9 +469,10 @@ auto resolveBeamDeps(
     kex::ast::Program& program,
     const std::vector<std::string>& roots,
     const kex::semantic::ImportedInterfaces* interfaces,
-    const std::optional<std::unordered_set<std::string>>& qualifiedModules)
-    -> std::vector<LoadedDep> {
-    auto dependencies = kex::driver::loadDependencies(program, roots, interfaces, qualifiedModules);
+    const std::optional<std::unordered_set<std::string>>& qualifiedModules,
+    const std::function<bool(const std::string&)>& isCompiled) -> std::vector<LoadedDep> {
+    auto dependencies =
+        kex::driver::loadDependencies(program, roots, interfaces, qualifiedModules, isCompiled);
     kex::driver::mergeDependencies(program, dependencies, roots, interfaces);
     return std::move(dependencies.files);
 }
