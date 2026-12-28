@@ -59,11 +59,13 @@ auto preludeCompletionSymbols() -> const std::vector<kex::semantic::SymbolInfo>&
 auto moduleRootsFor(const std::string& filepath) -> std::vector<std::string>;
 // The modules `program` uses, loaded and merged in (kex::driver), for a REPL,
 // a walker run or a check. A build does it unit by unit (build_ir.hxx).
+// `isCompiled` as for `loadDependencies`.
 auto resolveBeamDeps(
     kex::ast::Program& program,
     const std::vector<std::string>& roots,
     const kex::semantic::ImportedInterfaces* interfaces,
-    const std::optional<std::unordered_set<std::string>>& qualifiedModules = std::nullopt)
+    const std::optional<std::unordered_set<std::string>>& qualifiedModules = std::nullopt,
+    const std::function<bool(const std::string&)>& isCompiled = {})
     -> std::vector<kex::driver::LoadedDep>;
 // The modules a unit's lowering may call as receiver-function providers.
 auto providerModules(const kex::ir::ExternalModules& externals) -> std::set<std::string>;

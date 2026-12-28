@@ -2662,6 +2662,39 @@ int main() {
                 "DateTime, which the program uses, was not there: " + out);
         });
 
+        // From beside its sources, as `tey console` runs: `using` read the
+        // module's file again, where a qualified name took it as compiled.
+        it("takes a module named by `using` as compiled",
+           [=]() {
+               const auto area = root / "src" / "shapes" / "area.kex";
+               const auto aside = root / "area.kex.aside";
+               fs::rename(area, aside);
+               std::ofstream(area)
+                   << "module Shapes.Area\n\nlet of(shape: String) -> String = shape\n";
+               auto out = runCommand(
+                   "cd " + (root / "src").string() + " && " + kex + " --beam-dir " + built +
+                   " -e 'using Shapes.Area' -e 'IO.printLine(of(Circle(1)))' 2>&1; echo "
+                   "\"status=$?\"");
+               fs::rename(aside, area);
+               assertTrue(
+                   out.find("3\nstatus=0") != std::string::npos,
+                   "the module was read from its source: " + out);
+           });
+
+        // `Regex` and `DateTime` both use library modules the program
+        // carries: compiling them a second time was refused as ambiguous
+        // (kexhq/kex#1664).
+        it("takes a library module the program does not use", [=]() {
+            auto out = runCommand(
+                inElsewhere + kex + " --beam-dir " + built +
+                " -e 'using Regex' -e 'IO.printLine(Shapes.Area.stamped(0))' 2>&1; echo "
+                "\"status=$?\"");
+            assertTrue(
+                out.find("ambiguous") == std::string::npos &&
+                    out.find("true\nstatus=0") != std::string::npos,
+                "Regex could not be used beside the program's modules: " + out);
+        });
+
         it("refuses a directory that is not there", [kex]() {
             auto out =
                 runCommand(kex + " --beam-dir /no/such/ebin -e '1' 2>&1; echo \"status=$?\"");

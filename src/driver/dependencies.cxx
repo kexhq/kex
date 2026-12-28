@@ -313,7 +313,8 @@ auto loadDependencies(
     const kex::ast::Program& program,
     const std::vector<std::string>& roots,
     const kex::semantic::ImportedInterfaces* interfaces,
-    const std::optional<std::unordered_set<std::string>>& qualifiedModules) -> Dependencies {
+    const std::optional<std::unordered_set<std::string>>& qualifiedModules,
+    const std::function<bool(const std::string&)>& isCompiled) -> Dependencies {
     std::map<std::string, std::set<std::string>> uses{{"", {}}};
     std::vector<LoadedDep> deps;
     std::unordered_set<std::string> loaded;
@@ -395,6 +396,9 @@ auto loadDependencies(
                 }
             }
             for (const auto& modName : modules) {
+                if (isCompiled && isCompiled(modName)) {
+                    continue;
+                }
                 auto resolved = resolver.resolve(modName);
                 if (!resolved) {
                     unresolved.insert(modName);
