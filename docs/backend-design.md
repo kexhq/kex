@@ -550,18 +550,39 @@ process is written with `BEAM.…` today, and the core has to compile for both.
   What touches the page (events, rendering, a call to the server) still needs a real
   browser, later.
 
-## The first slice
+## The first programs
 
-Enough to prove or refute sections 1 to 4, on both new backends:
+The two programs above test the design. They are not where to start. `examples/` has
+154 files, and about half need nothing but the core language. Each step below adds
+one or two things, and its programs already have known answers from the interpreter
+and BEAM:
 
-1. Representations on every name, with BEAM's output unchanged.
-2. Integers, floats, `Bool`, strings that are only joined and printed.
-3. Records, sum types, `match`, lists, blocks.
-4. `return`, `.try`, failures, `rescue`, `die`.
-5. `IO.printLine` and `IO.inspect`.
+| Step | Programs in `examples/` | What it adds |
+| --- | --- | --- |
+| 1 | `hello`, `fact`, `fizzbuzz` | Calls, integers, strings, printing |
+| 2 | `mandelbrot`, `loop_counter`, `fib` | `Float`, `return`, loops as jumps, ranges |
+| 3 | `point`, `record`, `make`, `traits` | Records, dispatch, type descriptors |
+| 4 | `qsort`, `closures`, `curry`, `blocks` | Lists, functions as values, long recursion |
+| 5 | `binary_tree`, `optional`, `result`, `error_handling` | Sum types, `.try`, `rescue` |
+| 6 | `maps`, `strings`, `json_parser`, `rational` | Maps, Unicode, big integers |
+| 7 | `shopping_list`, `serving_rate_limiter`, `proc_task` | Processes |
 
-Left out: processes, arrays, maps, Unicode, GMP beyond addition. Then the `rd32`
-above, once there is a mutable array, as the first thing measured.
+Steps 1 to 5 are the first slice, on both new backends. They prove or refute sections
+1 to 4 before anything large depends on them.
+
+**For speed**, kexhq/bench has programs made to be measured, with versions in other
+languages to compare with:
+
+| Program | Shows |
+| --- | --- |
+| `binary-trees` | Reference counting and freeing |
+| `nbody` | `Float`s in registers, records updated in place |
+| `fannkuch-redux`, `spectral-norm` | Lists and loops |
+| `pidigits` | Big integers |
+| `map-heavy` | Maps |
+| `process-ring` | Processes |
+
+kv86's core and metro's components come after these, as the first real programs.
 
 ## Questions
 
