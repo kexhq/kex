@@ -338,7 +338,7 @@ auto ordered(Op op, const TermPtr& a, const TermPtr& b) -> TermPtr {
     }
 }
 
-// What the type test `test` answers for `args`, the first a known value: none of
+// What the type test `test` gives for `args`, the first a known value: none of
 // the lists, maps, functions and processes, which the pass does not know.
 auto evalTypeTest(Op test, const std::vector<TermPtr>& args) -> TermPtr {
     using Kind = Term::Kind;
@@ -367,7 +367,7 @@ auto evalTypeTest(Op test, const std::vector<TermPtr>& args) -> TermPtr {
     }
 }
 
-// What `op` answers for known operands; null where it would fail, or the answer
+// What `op` gives for known operands; null where it would fail, or the result
 // has no literal.
 auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
     using Kind = Term::Kind;
@@ -1319,8 +1319,8 @@ private:
         if (isTypeTest(in.op)) {
             const auto* v = std::get_if<Var>(&in.args[0]->node);
             const auto* b = v ? current(v->name) : nullptr;
-            if (const auto answer = b ? typeTestAnswer(in.op, b->proven.kind) : std::nullopt) {
-                replaceWith(e, litBool(*answer));
+            if (const auto result = b ? typeTestResult(in.op, b->proven.kind) : std::nullopt) {
+                replaceWith(e, litBool(*result));
                 return;
             }
         }
@@ -1903,7 +1903,7 @@ private:
         e = std::move(subject);
     }
 
-    // The comparison `e` is: its answer is always a Bool.
+    // The comparison `e` is: its result is always a Bool.
     static auto comparisonOf(const Expr& e) -> std::optional<Op> {
         const auto* in = std::get_if<Intrinsic>(&e.node);
         return in && isComparison(in->op) ? std::optional{in->op} : std::nullopt;

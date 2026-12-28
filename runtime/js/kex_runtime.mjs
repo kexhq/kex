@@ -13,7 +13,7 @@
 //   a list             Cons cells, ended by `nil`
 //   a function         a function
 //
-// A line `// intrinsic name/arity` says that the function below it answers
+// A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 

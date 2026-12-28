@@ -57,7 +57,7 @@ auto expand(FunDef& function) -> void {
         whole.params.push_back(patternOf(PatKind::Var, name));
         choice.subjects.push_back(exprOf(Var{name}));
     }
-    // What every clause answers alike, the function does. What it takes is any
+    // What every clause returns alike, the function does. What it takes is any
     // value: the tests are there to tell them apart.
     std::optional<Type> result;
     for (auto& written : function.clauses) {

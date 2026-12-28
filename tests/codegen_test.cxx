@@ -204,7 +204,7 @@ auto functionOf(const std::vector<kex::ir::FunDef>& functions, const std::string
     throw std::runtime_error("no function " + name);
 }
 
-// What each clause of `function` takes and answers, a line each.
+// What each clause of `function` takes and returns, a line each.
 auto typesOf(const kex::ir::FunDef& function) -> std::string {
     std::string out;
     for (const auto& clause : function.clauses) {
@@ -2857,7 +2857,7 @@ int main() {
             assertEqual(
                 problem(Call{"erlang", "element", 2, args("7", "2")}),
                 std::string("calls erlang:element, which is an operation"));
-            // Not at a position written out: Erlang's own to answer.
+            // Not at a position written out: Erlang's own to decide.
             assertEqual(problem(Call{"erlang", "element", 2, args("0", "2")}), std::string());
         });
 
@@ -3066,7 +3066,7 @@ end
             clause.result = {Kind::Integer, {}};
             assertEqual(
                 typeProblem(clause).value_or(""),
-                std::string("answers a value of another type than its result"));
+                std::string("returns a value of another type than its result"));
         });
 
         it("says a type test and a field read of Erlang's as its own", []() {

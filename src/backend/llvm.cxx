@@ -164,7 +164,7 @@ private:
         line(result + " = call double @kex_float_value(" + value.typed() + ")");
         return {result, true};
     }
-    // `value` kept as its place keeps it. Only what never answers is not yet.
+    // `value` kept as its place keeps it. Only what never has a value is not yet.
     auto kept(const Value& value, bool isBare) -> Value {
         return isBare ? bare(value) : Value{word(value)};
     }
@@ -183,7 +183,7 @@ private:
         return result;
     }
 
-    // Whether the runtime says so: a function of it that answers `true` or `false`.
+    // Whether the runtime says so: a function of it that returns `true` or `false`.
     auto test(const std::string& name, const std::vector<std::string>& args) -> std::string {
         return isTrue(runtime(name, args));
     }
@@ -496,7 +496,7 @@ private:
             open(label());
             return {"0"};
         }
-        // A way that never answers brings no Float where the others do.
+        // A way that never has a value brings no Float where the others do.
         const bool isBare =
             std::ranges::any_of(join.values, [](const auto& way) { return way.second.bare; });
         const Value result{fresh(), isBare};

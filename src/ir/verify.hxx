@@ -19,7 +19,7 @@
 // - no two functions share a name and an arity;
 // - an operation has as many operands as it takes (operationProblem);
 // - types agree (typeProblem): a value that shows what it is, a literal or what
-//   an operation answers, is not named, returned or passed as something else.
+//   an operation returns, is not named, returned or passed as something else.
 namespace kex::ir {
 
 // The problems, one line each, naming the function; none when it holds.

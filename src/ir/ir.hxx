@@ -144,7 +144,7 @@ inline auto isComparison(Op op) -> bool {
            op == Op::Gte;
 }
 
-// The ops that ask what their first operand is: they answer for any value and
+// The ops that ask what their first operand is: they take any value and
 // never fail.
 inline auto isTypeTest(Op op) -> bool {
     switch (op) {
@@ -166,8 +166,8 @@ inline auto isTypeTest(Op op) -> bool {
     }
 }
 
-// Whether an op's answer is always a Bool.
-inline auto answersBool(Op op) -> bool {
+// Whether an op's result is always a Bool.
+inline auto returnsBool(Op op) -> bool {
     return isComparison(op) || op == Op::SameNumber || op == Op::OtherNumber || op == Op::And ||
            op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not || isTypeTest(op);
 }
@@ -243,9 +243,9 @@ struct Proven {
     Type type = {};
 };
 
-// What the type test `test` answers for a value of `kind`: none where that
+// What the type test `test` gives for a value of `kind`: none where that
 // depends on the value (IsBool of an Atom), or is not known.
-inline auto typeTestAnswer(Op test, ValueKind kind) -> std::optional<bool> {
+inline auto typeTestResult(Op test, ValueKind kind) -> std::optional<bool> {
     if (kind == ValueKind::Unknown || !isTypeTest(test)) {
         return std::nullopt;
     }
@@ -566,7 +566,7 @@ struct FunClause {
     // dispatcher put its arms in order. They hold while nothing is merged
     // in ahead of this clause (emitCore checks).
     std::vector<std::string> routes;
-    // What the body answers, as the checker typed it. What the clause takes is
+    // What the body returns, as the checker typed it. What the clause takes is
     // on its patterns (Pattern::proven).
     Type result = {};
 };

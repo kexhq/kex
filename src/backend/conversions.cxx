@@ -30,10 +30,10 @@ auto expr(auto node) -> ExprPtr {
     return out;
 }
 
-// The type of what an expression answers; none for one that never does.
-using Answer = std::optional<Type>;
+// The type of an expression's value; none for one that never has a value.
+using ResultType = std::optional<Type>;
 
-auto joined(const Answer& a, const Answer& b) -> Answer {
+auto joined(const ResultType& a, const ResultType& b) -> ResultType {
     if (!a || !b) {
         return a ? a : b;
     }
@@ -54,13 +54,13 @@ struct Signature {
 auto signatureOf(const ir::FunDef& function) -> Signature {
     Signature out;
     for (int i = 0; i < function.arity; ++i) {
-        Answer type;
+        ResultType type;
         for (const auto& clause : function.clauses) {
             type = joined(type, clause.params[static_cast<std::size_t>(i)]->proven.type);
         }
         out.params.push_back(type.value_or(kAny));
     }
-    Answer result;
+    ResultType result;
     for (const auto& clause : function.clauses) {
         result = joined(result, clause.result);
     }
@@ -130,7 +130,7 @@ private:
         ++m_changes;
     }
 
-    // `e`, which answers `from`, made to answer `to`: in each of its ways out,
+    // `e`, of type `from`, made one of type `to`: in each of its ways out,
     // so that a call in tail position is converted and nothing around it.
     auto convert(ExprPtr& e, const Type& from, const Type& to) -> void {
         if (from == to) {
@@ -153,10 +153,10 @@ private:
             const Bound bound(m_locals, *local, nullptr);
             convert(local->contBody, from, to);
         } else if (const auto* entered = localOf(*e)) {
-            // Where its body answers, wherever that is entered: once.
-            const auto answer = m_answers.find(entered->node);
-            if (answer != m_answers.end() && answer->second != to) {
-                answer->second = to;
+            // Where its body ends, wherever that is entered: once.
+            const auto body = m_bodyTypes.find(entered->node);
+            if (body != m_bodyTypes.end() && body->second != to) {
+                body->second = to;
                 const Bound bound(m_locals, *entered->node, nullptr);
                 convert(entered->node->funBody, from, to);
             }
@@ -165,7 +165,7 @@ private:
             auto value = std::move(done->value);
             e = std::move(value);
             ++m_changes;
-        } else if (!neverAnswers(*e)) {
+        } else if (!hasNoValue(*e)) {
             // The checker takes no value of one known type for another.
             if (from.known() && to.known()) {
                 throw std::logic_error(
@@ -175,7 +175,7 @@ private:
         }
     }
 
-    static auto neverAnswers(const Expr& e) -> bool {
+    static auto hasNoValue(const Expr& e) -> bool {
         if (const auto* call = std::get_if<ir::Call>(&e.node)) {
             return fails(*call);
         }
@@ -183,7 +183,7 @@ private:
                std::holds_alternative<ir::TryThrow>(e.node);
     }
 
-    // Goes over `e` and has it answer `to`.
+    // Goes over `e` and makes its value a `to`.
     auto coerce(ExprPtr& e, const Type& to) -> void {
         if (const auto type = visit(e)) {
             convert(e, *type, to);
@@ -205,7 +205,7 @@ private:
         // What it takes; none before it is entered.
         std::optional<std::vector<Type>> params;
         // What a round is given by the one before, while that is looked for.
-        std::optional<std::vector<Answer>> given;
+        std::optional<std::vector<ResultType>> given;
     };
     using Locals = std::map<std::pair<std::string, std::size_t>, Local*>;
 
@@ -245,24 +245,24 @@ private:
     }
 
     // Goes over `body`, `local`'s or a copy of it, with its parameters bound.
-    auto round(Local& local, ExprPtr& body) -> Answer {
+    auto round(Local& local, ExprPtr& body) -> ResultType {
         std::swap(m_names, local.names);
-        Answer answer;
+        ResultType result;
         {
             Scope scope(m_names);
             for (std::size_t i = 0; i < local.node->params.size(); ++i) {
                 scope.bind(local.node->params[i], (*local.params)[i]);
             }
-            answer = visit(body);
+            result = visit(body);
         }
         std::swap(m_names, local.names);
-        return answer;
+        return result;
     }
 
     // Goes over the body of `local`, entered with values of the types `params`,
-    // and says what it answers. Its parameters are of those types where every
+    // and says what it returns. Its parameters are of those types where every
     // round gives such ones to the next, and else Any.
-    auto enter(Local& local, std::vector<Type> params) -> Answer {
+    auto enter(Local& local, std::vector<Type> params) -> ResultType {
         local.params = std::move(params);
         const auto changes = m_changes;
         for (bool settled = local.node->params.empty(); !settled;) {
@@ -278,14 +278,14 @@ private:
             local.given.reset();
         }
         m_changes = changes;
-        const auto answer = round(local, local.node->funBody);
-        if (answer) {
-            m_answers.insert_or_assign(local.node, *answer);
+        const auto result = round(local, local.node->funBody);
+        if (result) {
+            m_bodyTypes.insert_or_assign(local.node, *result);
         }
-        return answer;
+        return result;
     }
 
-    auto answer(ir::Call& call, Local& local) -> Answer {
+    auto callLocal(ir::Call& call, Local& local) -> ResultType {
         if (local.given) {
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 (*local.given)[i] = joined((*local.given)[i], visit(call.args[i]).value_or(kAny));
@@ -296,20 +296,20 @@ private:
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 coerce(call.args[i], (*local.params)[i]);
             }
-            // A round's answer is the last one's; another way in answers alike.
-            const auto known = m_answers.find(local.node);
-            return known == m_answers.end() ? Answer{} : known->second;
+            // A round returns what the last one does; another way in, the same.
+            const auto known = m_bodyTypes.find(local.node);
+            return known == m_bodyTypes.end() ? ResultType{} : known->second;
         }
         std::vector<Type> types;
         for (auto& arg : call.args) {
             types.push_back(visit(arg).value_or(kAny));
         }
         const auto given = types;
-        const auto answer = enter(local, std::move(types));
+        const auto result = enter(local, std::move(types));
         for (std::size_t i = 0; i < call.args.size(); ++i) {
             convert(call.args[i], given[i], (*local.params)[i]);
         }
-        return answer;
+        return result;
     }
 
     // ── Names ───────────────────────────────────────────────────────────────
@@ -338,7 +338,7 @@ private:
     }
 
     // Goes over `body` with `rebound` bound again before it, where it reads them.
-    auto within(ExprPtr& body, const Rebound& rebound, Scope& scope) -> Answer {
+    auto within(ExprPtr& body, const Rebound& rebound, Scope& scope) -> ResultType {
         if (rebound.empty()) {
             return visit(body);
         }
@@ -349,7 +349,7 @@ private:
                 scope.bind(name, type);
             }
         }
-        const auto answer = visit(body);
+        const auto result = visit(body);
         for (const auto& [name, type] : rebound) {
             if (read.contains(name)) {
                 auto value = ir::var(name);
@@ -359,7 +359,7 @@ private:
                 body = expr(ir::Let{name, std::move(value), std::move(body), std::move(proven)});
             }
         }
-        return answer;
+        return result;
     }
 
     // One way through a match or a function.
@@ -367,7 +367,7 @@ private:
     way(std::vector<ir::PatternPtr>& patterns,
         const std::vector<Type>& types,
         std::optional<ExprPtr>& guard,
-        ExprPtr& body) -> Answer {
+        ExprPtr& body) -> ResultType {
         Scope scope(m_names);
         Rebound rebound;
         for (std::size_t i = 0; i < patterns.size(); ++i) {
@@ -379,30 +379,31 @@ private:
         return within(body, rebound, scope);
     }
 
-    // Goes over the ways of a match, and has all of them answer alike.
-    auto ways(std::vector<ir::MatchClause>& clauses, const std::vector<Type>& types, Answer& answer)
+    // Goes over the ways of a match, and makes all their values of one type.
+    auto
+    ways(std::vector<ir::MatchClause>& clauses, const std::vector<Type>& types, ResultType& result)
         -> void {
-        std::vector<Answer> answers;
+        std::vector<ResultType> results;
         for (auto& clause : clauses) {
-            answers.push_back(way(clause.patterns, types, clause.guard, clause.body));
-            answer = joined(answer, answers.back());
+            results.push_back(way(clause.patterns, types, clause.guard, clause.body));
+            result = joined(result, results.back());
         }
         for (std::size_t i = 0; i < clauses.size(); ++i) {
-            if (answers[i]) {
-                convert(clauses[i].body, *answers[i], *answer);
+            if (results[i]) {
+                convert(clauses[i].body, *results[i], *result);
             }
         }
     }
 
     // ── Expressions ─────────────────────────────────────────────────────────
 
-    // Goes over `e`, puts in the conversions its parts need, and says what it
-    // answers.
-    auto visit(ExprPtr& e) -> Answer {
-        return std::visit([&](auto& n) { return answer(e, n); }, e->node);
+    // Goes over `e`, puts in the conversions its parts need, and says its
+    // type.
+    auto visit(ExprPtr& e) -> ResultType {
+        return std::visit([&](auto& n) { return visitNode(e, n); }, e->node);
     }
 
-    auto answer(ExprPtr&, ir::Lit& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Lit& n) -> ResultType {
         switch (n.kind) {
             case ir::LitKind::Int: return Type{Kind::Integer, {}};
             case ir::LitKind::Float: return Type{Kind::Float, {}};
@@ -417,20 +418,20 @@ private:
         return kAny;
     }
 
-    auto answer(ExprPtr&, ir::Var& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Var& n) -> ResultType {
         const auto found = m_names.find(n.name);
         return found == m_names.end() ? kAny : found->second;
     }
 
-    auto answer(ExprPtr&, ir::Call& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Call& n) -> ResultType {
         if (auto* local = localOf(n)) {
-            return answer(n, *local);
+            return callLocal(n, *local);
         }
         const auto found =
             n.module.empty() ? m_signatures.find({n.name, n.arity}) : m_signatures.end();
         if (found == m_signatures.end()) {
             coerceAll(n.args, kAny);
-            return fails(n) ? Answer{} : kAny;
+            return fails(n) ? ResultType{} : kAny;
         }
         for (std::size_t i = 0; i < n.args.size(); ++i) {
             coerce(n.args[i], found->second.params[i]);
@@ -438,14 +439,14 @@ private:
         return found->second.result;
     }
 
-    auto answer(ExprPtr&, ir::CallIndirect& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::CallIndirect& n) -> ResultType {
         coerce(n.callee, kAny);
         coerceAll(n.args, kAny);
         return kAny;
     }
 
     // A Bool, or Any: a guard takes no other value for `true`.
-    auto coerceBool(ExprPtr& e) -> Answer {
+    auto coerceBool(ExprPtr& e) -> ResultType {
         auto type = visit(e);
         if (type && type->kind != Kind::Bool) {
             convert(e, *type, kAny);
@@ -454,7 +455,7 @@ private:
         return type;
     }
 
-    auto answer(ExprPtr&, ir::Intrinsic& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Intrinsic& n) -> ResultType {
         const Type boolean{Kind::Bool, {}};
         if (ir::isTypeTest(n.op)) {
             // What it asks for is written out, and stays so.
@@ -483,21 +484,21 @@ private:
             const Type number{
                 n.operands == ir::Operands::Integer ? Kind::Integer : Kind::Float, {}};
             coerceAll(n.args, number);
-            if (ir::answersBool(n.op)) {
+            if (ir::returnsBool(n.op)) {
                 return boolean;
             }
             // `2 ^ -1` is no Integer.
             const bool leaves = n.op == Op::Pow || n.op == Op::Div;
             return leaves && number.kind == Kind::Integer ? kAny : number;
         }
-        std::vector<Answer> types;
-        Answer both;
+        std::vector<ResultType> types;
+        ResultType both;
         for (auto& arg : n.args) {
             types.push_back(visit(arg));
             both = joined(both, types.back());
         }
         if (both &&
-            (!ir::answersBool(n.op) || both->kind == Kind::Record || both->kind == Kind::Variant ||
+            (!ir::returnsBool(n.op) || both->kind == Kind::Record || both->kind == Kind::Variant ||
              both->kind == Kind::List || both->kind == Kind::Map)) {
             both = kAny;
         }
@@ -506,7 +507,7 @@ private:
                 convert(n.args[i], *types[i], *both);
             }
         }
-        if (!ir::answersBool(n.op)) {
+        if (!ir::returnsBool(n.op)) {
             return kAny;
         }
         n.operands = !both                         ? ir::Operands::Unknown
@@ -516,7 +517,7 @@ private:
         return boolean;
     }
 
-    auto answer(ExprPtr&, ir::Let& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Let& n) -> ResultType {
         auto type = visit(n.value).value_or(kAny);
         if (!type.known() && n.proven.type.known()) {
             convert(n.value, type, n.proven.type);
@@ -528,33 +529,33 @@ private:
         return visit(n.body);
     }
 
-    auto answer(ExprPtr&, ir::Seq& n) -> Answer {
-        Answer last;
+    auto visitNode(ExprPtr&, ir::Seq& n) -> ResultType {
+        ResultType last;
         for (auto& part : n.exprs) {
             last = visit(part);
         }
         return last;
     }
 
-    auto answer(ExprPtr&, ir::Match& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Match& n) -> ResultType {
         std::vector<Type> types;
         for (std::size_t i = 0; i < n.subjects.size(); ++i) {
             types.push_back(visit(n.subjects[i]).value_or(kAny));
         }
-        Answer answer;
-        ways(n.clauses, types, answer);
-        return answer;
+        ResultType result;
+        ways(n.clauses, types, result);
+        return result;
     }
 
-    auto answer(ExprPtr&, ir::Construct& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Construct& n) -> ResultType {
         coerceAll(n.args, kAny);
         return kAny;
     }
-    auto answer(ExprPtr&, ir::MakeTuple& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::MakeTuple& n) -> ResultType {
         coerceAll(n.elements, kAny);
         return kAny;
     }
-    auto answer(ExprPtr&, ir::MakeList& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::MakeList& n) -> ResultType {
         coerceAll(n.elements, kAny);
         if (n.rest) {
             coerce(*n.rest, {Kind::List, {}});
@@ -562,7 +563,7 @@ private:
         return Type{Kind::List, {}};
     }
 
-    auto answer(ExprPtr& e, ir::FieldGet& n) -> Answer {
+    auto visitNode(ExprPtr& e, ir::FieldGet& n) -> ResultType {
         coerce(n.record, kAny);
         // Kept as Any: from here on the conversion says what it is.
         const auto type = std::exchange(n.type, kAny);
@@ -573,12 +574,12 @@ private:
     }
 
     // One of an earlier round.
-    auto answer(ExprPtr&, ir::Convert& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Convert& n) -> ResultType {
         coerce(n.value, n.from);
         return n.to;
     }
 
-    auto answer(ExprPtr&, ir::Lambda& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Lambda& n) -> ResultType {
         Scope scope(m_names);
         Rebound rebound;
         for (std::size_t i = 0; i < n.params.size(); ++i) {
@@ -595,29 +596,29 @@ private:
         return kAny;
     }
 
-    auto answer(ExprPtr&, ir::Return& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Return& n) -> ResultType {
         coerce(n.value, m_result);
         return {};
     }
-    auto answer(ExprPtr&, ir::TryThrow& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::TryThrow& n) -> ResultType {
         coerce(n.error, kAny);
         return {};
     }
 
-    auto answer(ExprPtr&, ir::TryCatch& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::TryCatch& n) -> ResultType {
         const auto body = visit(n.body);
-        auto answer = body;
+        auto result = body;
         const std::size_t taken = n.clauses.empty() ? 0 : n.clauses.front().patterns.size();
-        ways(n.clauses, std::vector<Type>(taken), answer);
+        ways(n.clauses, std::vector<Type>(taken), result);
         if (body) {
-            convert(n.body, *body, *answer);
+            convert(n.body, *body, *result);
         }
-        return answer;
+        return result;
     }
 
-    auto answer(ExprPtr&, ir::LetRec& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::LetRec& n) -> ResultType {
         Local local{&n, m_names, {}, {}};
-        m_answers.erase(&n);
+        m_bodyTypes.erase(&n);
         const Bound bound(m_locals, n, &local);
         if (entriesOf(n) > 1) {
             (void)enter(local, std::vector<Type>(n.params.size()));
@@ -625,7 +626,7 @@ private:
         return visit(n.contBody);
     }
 
-    auto answer(ExprPtr&, ir::Receive& n) -> Answer {
+    auto visitNode(ExprPtr&, ir::Receive& n) -> ResultType {
         Scope scope(m_names);
         if (n.senderVar) {
             scope.bind(*n.senderVar, kAny);
@@ -651,9 +652,9 @@ private:
     std::map<std::pair<std::string, int>, Signature> m_signatures;
     std::map<std::string, Type> m_names;
     Locals m_locals;
-    // What the body of a local function answers.
-    std::map<const ir::LetRec*, Type> m_answers;
-    // What the function being gone over answers.
+    // What the body of a local function returns.
+    std::map<const ir::LetRec*, Type> m_bodyTypes;
+    // What the function being gone over returns.
     Type m_result;
     std::string m_function;
     std::size_t m_changes = 0;

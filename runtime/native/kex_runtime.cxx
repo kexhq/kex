@@ -22,7 +22,7 @@
 // Nothing is freed yet: reference counting comes with the backend's next steps
 // (kexhq/kex#1656).
 //
-// A line `// intrinsic name/arity` says that the function below it answers
+// A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 #include <gmp.h>
@@ -37,7 +37,7 @@ static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && GMP_NUMB_BITS == 64);
 
 // A type of its own, so that no number is taken for one, and passed as the
 // `i64` the emitted code gives. Reference counting will need a handle that owns
-// one: it belongs here, and the functions below take and answer it instead.
+// one: it belongs here, and the functions below take and return it instead.
 enum class Value : int64_t {};
 
 // The ones from Tagged on hold parts.
