@@ -2138,15 +2138,20 @@ auto Evaluator::execFunctionDef(
     // decides which `private do` helpers are reachable — arrives separately.
     const std::string moduleScope = hasImplicitReceiver ? enclosingModule : typeScope;
     bool isMethod = hasImplicitReceiver;
-    std::vector<std::pair<std::string, ValuePtr>> capturedImports;
+    auto capturedImports = std::make_shared<CapturedImports>();
     if (!moduleScope.empty()) {
         const auto prefix = moduleScope + std::string(kex::mangle::kSeparator);
+        Environment::Imports imports;
         for (const auto& [name, _] : m_moduleImportOrigins) {
             if (name.rfind(prefix, 0) == 0) {
                 if (auto value = m_env->get(name)) {
-                    capturedImports.push_back({name, value});
+                    imports.emplace(name, std::move(value));
                 }
             }
+        }
+        if (!imports.empty()) {
+            capturedImports->names =
+                std::make_shared<const Environment::Imports>(std::move(imports));
         }
     }
     funcValue->data = FunctionValue{
@@ -2571,11 +2576,7 @@ auto Evaluator::execFunctionDef(
                     // An import captured before the module defined its own function
                     // of that name (a `private do` below the caller) must not shadow
                     // it: the module's definition is what `Tool.sha256` names (#103).
-                    for (const auto& [name, value] : capturedImports) {
-                        if (!m_functionDefs.contains(name)) {
-                            m_env->define(name, value);
-                        }
-                    }
+                    m_env->setImports(importsOf(*capturedImports));
                     for (const auto& [name, value] : dictionaries) {
                         m_env->define(name, value);
                     }
@@ -2872,11 +2873,7 @@ auto Evaluator::execFunctionDef(
                 const auto* onlyDef = m_functionDefs.at(regName).front();
                 if (onlyDef->clauses.size() == 1 && onlyDef->clauses.front().params.empty()) {
                     pushEnv();
-                    for (const auto& [name, value] : capturedImports) {
-                        if (!m_functionDefs.contains(name)) {
-                            m_env->define(name, value);
-                        }
-                    }
+                    m_env->setImports(importsOf(*capturedImports));
                     ValuePtr bound;
                     // A function body like any other: a block's `return` in it
                     // leaves it.
@@ -8417,6 +8414,25 @@ auto Evaluator::registerBuiltins() -> void {
             return Value::none();
         });
     }
+}
+
+auto Evaluator::importsOf(CapturedImports& captured) const
+    -> std::shared_ptr<const Environment::Imports> {
+    // m_functionDefs never loses a name, so its size says whether it has new
+    // ones since the last call.
+    if (!captured.names || captured.definitions == m_functionDefs.size()) {
+        return captured.names;
+    }
+    captured.definitions = m_functionDefs.size();
+    const auto defined = [&](const auto& import) { return m_functionDefs.contains(import.first); };
+    if (std::ranges::any_of(*captured.names, defined)) {
+        // A new table: calls still running keep the one they began with.
+        auto left = *captured.names;
+        std::erase_if(left, defined);
+        captured.names = std::make_shared<const Environment::Imports>(std::move(left));
+    }
+
+    return captured.names;
 }
 
 auto Evaluator::pushEnv() -> void {
