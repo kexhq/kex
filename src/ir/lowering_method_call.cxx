@@ -147,6 +147,7 @@ auto Lowering::provenOf(const semantic::TypePtr& type) const -> Proven {
     if (!type || !trustsTypes) {
         return proven;
     }
+    proven.type = typeOfValue(type);
     proven.kind = valueKindOf(*type);
     const auto* named = std::get_if<semantic::NamedType>(&type->kind);
     if (proven.kind != ValueKind::Unknown || !named) {
@@ -160,6 +161,99 @@ auto Lowering::provenOf(const semantic::TypePtr& type) const -> Proven {
     proven.record = named->name;
     proven.recordSize = static_cast<int>(record->second.fields.size()) + 1;
     return proven;
+}
+
+auto Lowering::typeNamed(const std::string& identity) const -> Type {
+    using Kind = Type::Kind;
+    static const std::unordered_map<std::string, Kind> builtin = {
+        {names::kIntegerType, Kind::Integer}, {names::kFloatType, Kind::Float},
+        {names::kBoolType, Kind::Bool},       {names::kStringType, Kind::String},
+        {names::kCharType, Kind::Char},       {names::kAtomType, Kind::Atom},
+        {names::kListType, Kind::List},       {names::kMapType, Kind::Map}};
+    if (!typesHold) {
+        return {};
+    }
+    if (const auto found = builtin.find(identity); found != builtin.end()) {
+        return {found->second, {}};
+    }
+    // A value of one is a value of what it stands for.
+    if (untaggedTypes.contains(identity)) {
+        return {};
+    }
+    if (records.contains(identity)) {
+        return conflictingRecordLayouts.contains(identity) ? Type{} : Type{Kind::Record, identity};
+    }
+    const Type variant{Kind::Variant, identity};
+    if (identity == names::kOptionalType) {
+        return variant;
+    }
+    if (const auto own = sumTypes.find(identity); own != sumTypes.end()) {
+        const auto isType = [&](const std::string& member) {
+            return builtin.contains(member) || records.contains(member) ||
+                   sumTypes.contains(member) || untaggedTypes.contains(member) ||
+                   externalTypeVariants.contains(member);
+        };
+        return std::ranges::any_of(own->second, isType) ? Type{} : variant;
+    }
+    // Another unit's interface does not say which of the two a bare name is.
+    if (const auto other = externalTypeVariants.find(identity);
+        other != externalTypeVariants.end() &&
+        std::ranges::all_of(other->second, [](const auto& tag) { return !tag.second; })) {
+        return variant;
+    }
+    return {};
+}
+
+auto Lowering::typeOfValue(const semantic::TypePtr& type) const -> Type {
+    using Kind = Type::Kind;
+    if (!type || !typesHold) {
+        return {};
+    }
+    if (const auto* primitive = std::get_if<semantic::PrimitiveType>(&type->kind)) {
+        switch (primitive->kind) {
+            case semantic::PrimitiveType::Integer: return {Kind::Integer, {}};
+            case semantic::PrimitiveType::Char: return {Kind::Char, {}};
+            case semantic::PrimitiveType::String: return {Kind::String, {}};
+            case semantic::PrimitiveType::Bool: return {Kind::Bool, {}};
+            case semantic::PrimitiveType::Atom: return {Kind::Atom, {}};
+            case semantic::PrimitiveType::Void: return {};
+        }
+    }
+    if (std::holds_alternative<semantic::SizedIntType>(type->kind)) {
+        return {Kind::Integer, {}};
+    }
+    if (std::holds_alternative<semantic::SizedFloatType>(type->kind)) {
+        return {Kind::Float, {}};
+    }
+    if (std::holds_alternative<semantic::ListType>(type->kind)) {
+        return {Kind::List, {}};
+    }
+    if (std::holds_alternative<semantic::MapType>(type->kind)) {
+        return {Kind::Map, {}};
+    }
+    if (std::holds_alternative<semantic::OptionalType>(type->kind)) {
+        return {Kind::Variant, names::kOptionalType};
+    }
+    // `Float` as it is written: some Float, whatever its width.
+    if (const auto* bound = std::get_if<semantic::ConstrainedType>(&type->kind)) {
+        return bound->traitName == names::kFloatType ? Type{Kind::Float, {}} : Type{};
+    }
+    // The program's own type of a name the prelude has too: which of the two
+    // the tables below hold is not said.
+    if (const auto* named = std::get_if<semantic::NamedType>(&type->kind);
+        named && !named->shadowsPrelude) {
+        return typeNamed(named->name);
+    }
+    return {};
+}
+
+auto Lowering::typeOfField(const std::string& record, const std::string& field) const -> Type {
+    const auto layout = recordLayouts.find(record);
+    if (layout == recordLayouts.end() || conflictingRecordLayouts.contains(record)) {
+        return {};
+    }
+    const auto found = std::ranges::find(layout->second, field, &FieldLayout::name);
+    return found == layout->second.end() ? Type{} : typeNamed(found->type.name);
 }
 
 // `f(x, ...)`, where the checker proved what `x` is: noted on the call as a
@@ -753,7 +847,9 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
     if (selected == candidates->second.end()) {
         return nullptr;
     }
-    return fieldGet(lower(n.receiver), selected->position);
+    auto read = fieldGet(lower(n.receiver), selected->position);
+    std::get<FieldGet>(read->node).type = typeOfField(selected->record, n.method);
+    return read;
 }
 
 // A function of the module the checker named for a call written on a module

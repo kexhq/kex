@@ -62,6 +62,7 @@ auto cloneClause(const FunClause& c) -> FunClause {
     }
     out.body = c.body ? cloneExpr(*c.body) : nullptr;
     out.routes = c.routes;
+    out.result = c.result;
     return out;
 }
 
@@ -172,6 +173,7 @@ auto lowerProgram(
     L.sourceFile = sourcePath;
     L.externalModules = externals;
     L.hir = context.hir;
+    L.typesHold = context.checked;
     L.lowersPrelude = lowersPrelude;
     L.forBeam = context.forBeam;
     if (externals) {
@@ -381,7 +383,15 @@ auto lowerProgram(
         // constructors of its own to lay out, nor has a union of types
         // (kex::isTypeUnion), whose `Null` was laid out as a variant of `Value`.
         if (td.isDistinct || kex::isTransparentTypeAlias(td) || kex::isTypeUnion(td)) {
+            L.untaggedTypes.insert(L.identityOf(scope, td.name));
             return;
+        }
+        auto& members = L.sumTypes[L.identityOf(scope, td.name)];
+        members.clear();
+        for (const auto& v : *td.variants) {
+            if (v && std::holds_alternative<ast::TypeName>(v->kind)) {
+                members.push_back(L.hir->declaredTypeOf(*v).name);
+            }
         }
         auto& layout = L.adtLayouts[td.name];
         layout.clear();

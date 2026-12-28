@@ -340,6 +340,14 @@ struct StructuredType {
     bool pure = true;
 };
 
+// What one clause of a function takes, in order and without its receiver, and
+// what it answers: null where its body alone does not say (a `rescue` whose arms
+// no written result holds to it).
+struct ClauseTypes {
+    std::vector<TypePtr> params;
+    TypePtr result;
+};
+
 // A recorded answer for a `Type.of`/`Type.returnedBy` call site. The argument
 // of `Type.of(someValue)` still runs (it may have effects); one that NAMES a
 // function does not — `Date.parse` on its own is a call missing its argument.

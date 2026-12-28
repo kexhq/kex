@@ -713,6 +713,7 @@ auto LowerPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Preserve
              .externalRecords = &link.layouts,
              .externalVariants = &link.variants,
              .hir = checked.hir.get(),
+             .checked = unit.checked,
              .forBeam = program.settings().forBeam});
         unit.fileModule = "kex_" + stem;
         unit.lowered = true;

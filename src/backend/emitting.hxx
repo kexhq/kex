@@ -46,6 +46,12 @@ inline auto nameOf(const ir::Var& variable, const Names& names, const std::strin
     return *name;
 }
 
+// The name `e` only converts, or null: `let n = narrow(n)`.
+inline auto convertedName(const ir::Expr& e) -> const ir::Var* {
+    const auto* converted = std::get_if<ir::Convert>(&e.node);
+    return converted ? std::get_if<ir::Var>(&converted->value->node) : nullptr;
+}
+
 // One way through a function's clauses or a match's.
 struct Clause {
     const std::vector<ir::PatternPtr>* patterns;

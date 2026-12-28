@@ -463,6 +463,10 @@ private:
     auto simple(const ir::Lambda& n) -> std::string {
         return closure(n);
     }
+    // Every value is kept so that it says what it is, whatever its type.
+    auto simple(const ir::Convert& n) -> std::optional<std::string> {
+        return simpleValue(*n.value);
+    }
     template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Return> Node>
     auto simple(const Node&) -> std::nullopt_t {
         return std::nullopt;
@@ -592,6 +596,9 @@ private:
         }
         m_names.bind(n.name, bound);
         emit(n.body, join);
+    }
+    auto write(const ir::Convert& n, Join* join) -> void {
+        emit(n.value, join);
     }
     auto write(const ir::Seq& n, Join* join) -> void {
         for (const auto& expression : n.exprs) {

@@ -85,7 +85,8 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_constantPatterns(&analysis.checker().constantPatterns()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
       m_parameterTypes(&analysis.checker().parameterTypes()),
-      m_boundPatternTypes(&analysis.checker().boundPatternTypes()) {
+      m_boundPatternTypes(&analysis.checker().boundPatternTypes()),
+      m_clauseTypes(&analysis.checker().clauseTypes()) {
     // An imported target names the function; what else the checker decided
     // fills in the rest. Keyed by node and by expression alike.
     const auto record = [&](const ast::Expr& expr, Target target) {
@@ -165,6 +166,7 @@ Program::Program(
     m_makeTargets = &m_owned->makeTargets;
     m_parameterTypes = &m_owned->parameterTypes;
     m_boundPatternTypes = &m_owned->boundPatternTypes;
+    m_clauseTypes = &m_owned->clauseTypes;
     for (const auto& [expr, target] : targets) {
         if (const auto* node = callNodeOf(*expr)) {
             m_targets.emplace(node, target);
@@ -757,6 +759,9 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     for (const auto& [pattern, _] : *m_boundPatternTypes) {
         visit(pattern);
     }
+    for (const auto& [clause, _] : *m_clauseTypes) {
+        visit(clause);
+    }
 }
 
 auto Program::typeOf(const ast::Expr& expr) const -> semantic::TypePtr {
@@ -852,6 +857,12 @@ auto Program::parameterTypeOf(const ast::Param& param) const -> semantic::TypePt
 auto Program::boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr {
     const auto found = m_boundPatternTypes->find(&pattern);
     return found == m_boundPatternTypes->end() ? nullptr : found->second;
+}
+
+auto Program::clauseTypesOf(const ast::FunctionClause& clause) const
+    -> const semantic::ClauseTypes* {
+    const auto found = m_clauseTypes->find(&clause);
+    return found == m_clauseTypes->end() ? nullptr : &found->second;
 }
 
 auto Program::typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType> {
@@ -960,6 +971,14 @@ auto ProgramSet::boundTypeOf(const ast::Pattern& pattern) const -> semantic::Typ
         m_owners, &pattern, m_base, nullptr,
         [&](const Program& p) { return p.boundTypeOf(pattern); },
         [](const semantic::TypePtr& t) { return t != nullptr; });
+}
+
+auto ProgramSet::clauseTypesOf(const ast::FunctionClause& clause) const
+    -> const semantic::ClauseTypes* {
+    return newestAnswer<const semantic::ClauseTypes*>(
+        m_owners, &clause, m_base, nullptr,
+        [&](const Program& p) { return p.clauseTypesOf(clause); },
+        [](const semantic::ClauseTypes* types) { return types != nullptr; });
 }
 
 } // namespace kex::hir

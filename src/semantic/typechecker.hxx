@@ -433,6 +433,10 @@ public:
     auto boundPatternTypes() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_boundPatternTypes;
     }
+    // What each function clause takes and answers, resolved as those are.
+    auto clauseTypes() const -> const std::unordered_map<const ast::FunctionClause*, ClauseTypes>& {
+        return m_clauseTypes;
+    }
     // The trait each parameter declared as one names, which the parameter
     // takes a dictionary for.
     auto traitTypedParameters() const -> const std::unordered_set<const ast::Param*>& {
@@ -1865,6 +1869,7 @@ private:
     std::unordered_map<const ast::Pattern*, TypePtr> m_typeSelectorPatterns;
     std::unordered_map<const ast::Param*, TypePtr> m_parameterTypes;
     std::unordered_map<const ast::Pattern*, TypePtr> m_boundPatternTypes;
+    std::unordered_map<const ast::FunctionClause*, ClauseTypes> m_clauseTypes;
     std::unordered_map<const ast::Param*, std::string> m_parameterTraits;
     std::unordered_set<const ast::Param*> m_traitTypedParameters;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;

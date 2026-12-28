@@ -1184,6 +1184,9 @@ private:
     }
 
     auto visit(ExprPtr&, Lit&) -> void {}
+    auto visit(ExprPtr&, Convert& convert) -> void {
+        simplify(convert.value);
+    }
 
     auto visit(ExprPtr& e, Var& v) -> void {
         auto* b = current(v.name);
@@ -2398,6 +2401,7 @@ auto tableCopy(const FunDef& fn) -> FunDef {
             c.guard = cloneExpr(**clause.guard);
         }
         c.body = cloneExpr(*clause.body);
+        c.result = clause.result;
         copy.clauses.push_back(std::move(c));
     }
     return copy;

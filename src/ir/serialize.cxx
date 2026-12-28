@@ -15,7 +15,7 @@ using beam::Term;
 using beam::TermPtr;
 
 // Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 7;
+constexpr int64_t kFormat = 8;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);
@@ -66,9 +66,16 @@ auto clauses(const std::vector<MatchClause>& cs) -> TermPtr {
     return Term::list(std::move(out));
 }
 
+// `nil` for the many that are Any.
+auto encodeType(const Type& type) -> TermPtr {
+    return type.known() ? Term::tuple({integer(static_cast<int64_t>(type.kind)), str(type.name)})
+                        : absent();
+}
+
 auto encodeProven(const Proven& p) -> TermPtr {
     return Term::tuple(
-        {integer(static_cast<int64_t>(p.kind)), str(p.record), integer(p.recordSize)});
+        {integer(static_cast<int64_t>(p.kind)), str(p.record), integer(p.recordSize),
+         encodeType(p.type)});
 }
 
 auto encodePattern(const PatternPtr& p) -> TermPtr {
@@ -126,7 +133,11 @@ auto encodeExpr(const ExprPtr& e) -> TermPtr {
             } else if constexpr (std::is_same_v<T, FieldGet>) {
                 return Term::tuple(
                     {Term::atom("field"), encodeExpr(n.record), integer(n.position),
-                     str(n.fieldName)});
+                     str(n.fieldName), encodeType(n.type)});
+            } else if constexpr (std::is_same_v<T, Convert>) {
+                return Term::tuple(
+                    {Term::atom("convert"), encodeExpr(n.value), encodeType(n.from),
+                     encodeType(n.to)});
             } else if constexpr (std::is_same_v<T, Lambda>) {
                 std::vector<TermPtr> proven;
                 for (const auto& p : n.proven) {
@@ -170,7 +181,7 @@ auto encodeFunction(const FunDef& f) -> TermPtr {
         cs.push_back(
             Term::tuple(
                 {patterns(c.params), optionalExpr(c.guard), encodeExpr(c.body), strings(c.routes),
-                 optionalExpr(c.test)}));
+                 optionalExpr(c.test), encodeType(c.result)}));
     }
     return Term::tuple(
         {str(f.name), integer(f.arity), Term::list(std::move(cs)), boolean(f.exported),
@@ -245,11 +256,19 @@ auto decodeClauses(const TermPtr& t) -> std::vector<MatchClause> {
     return out;
 }
 
+auto decodeType(const TermPtr& t) -> Type {
+    if (isAbsent(t)) {
+        return {};
+    }
+    const auto& f = t->asTuple();
+    return Type{static_cast<Type::Kind>(at(f, 0)->asInt()), text(at(f, 1))};
+}
+
 auto decodeProven(const TermPtr& t) -> Proven {
     const auto& f = t->asTuple();
     return Proven{
         static_cast<ValueKind>(at(f, 0)->asInt()), text(at(f, 1)),
-        static_cast<int>(at(f, 2)->asInt())};
+        static_cast<int>(at(f, 2)->asInt()), decodeType(at(f, 3))};
 }
 
 auto decodePattern(const TermPtr& t) -> PatternPtr {
@@ -315,8 +334,11 @@ auto decodeExpr(const TermPtr& t) -> ExprPtr {
     } else if (kind == "list") {
         e->node = MakeList{decodeExprs(at(f, 1)), decodeOptional(at(f, 2))};
     } else if (kind == "field") {
-        e->node =
-            FieldGet{decodeExpr(at(f, 1)), static_cast<int>(at(f, 2)->asInt()), text(at(f, 3))};
+        e->node = FieldGet{
+            decodeExpr(at(f, 1)), static_cast<int>(at(f, 2)->asInt()), text(at(f, 3)),
+            decodeType(at(f, 4))};
+    } else if (kind == "convert") {
+        e->node = Convert{decodeExpr(at(f, 1)), decodeType(at(f, 2)), decodeType(at(f, 3))};
     } else if (kind == "lambda") {
         std::vector<Proven> proven;
         for (const auto& p : at(f, 5)->asList()) {
@@ -367,10 +389,8 @@ auto decodeFunction(const TermPtr& t) -> FunDef {
         clause.guard = decodeOptional(at(cf, 1));
         clause.body = decodeExpr(at(cf, 2));
         clause.routes = decodeStrings(at(cf, 3));
-        // (A table written before a clause had a test has four parts.)
-        if (cf.size() > 4) {
-            clause.test = decodeOptional(at(cf, 4));
-        }
+        clause.test = decodeOptional(at(cf, 4));
+        clause.result = decodeType(at(cf, 5));
         fn.clauses.push_back(std::move(clause));
     }
     fn.exported = flag(at(f, 3));

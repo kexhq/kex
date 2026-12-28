@@ -267,6 +267,9 @@ private:
         if (const auto* variable = std::get_if<ir::Var>(&e->node)) {
             return nameOf(*variable, m_names, kTarget);
         }
+        if (const auto* converted = std::get_if<ir::Convert>(&e->node)) {
+            return value(converted->value);
+        }
         const auto name = fresh("t");
         set(name, e);
         return name;
@@ -322,6 +325,10 @@ private:
     }
     auto simple(const ir::FieldGet& n) -> std::string {
         return "kex.field(" + value(n.record) + ", " + std::to_string(n.position) + ")";
+    }
+    // Every value is kept so that it says what it is, whatever its type.
+    auto simple(const ir::Convert& n) -> std::optional<std::string> {
+        return simpleValue(*n.value);
     }
     template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Lambda, ir::Return> Node>
     auto simple(const Node&) -> std::nullopt_t {
@@ -393,13 +400,19 @@ private:
 
     auto write(const ir::Let& n, const Into& into) -> void {
         const Names::Scope scope(m_names);
-        const auto name = fresh(n.name);
-        {
+        std::string name;
+        if (const auto* same = convertedName(*n.value)) {
+            name = nameOf(*same, m_names, kTarget);
+        } else {
+            name = fresh(n.name);
             const Names::Scope inner(m_names);
             set(name, n.value);
         }
         m_names.bind(n.name, name);
         emit(n.body, into);
+    }
+    auto write(const ir::Convert& n, const Into& into) -> void {
+        emit(n.value, into);
     }
     auto write(const ir::Seq& n, const Into& into) -> void {
         for (const auto& part : n.exprs) {

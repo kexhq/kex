@@ -1,4 +1,5 @@
 #include "backend.hxx"
+#include "conversions.hxx"
 
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
@@ -10,6 +11,7 @@
 #include <deque>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace kex::backend {
 
@@ -41,6 +43,7 @@ auto cloneFunction(const ir::FunDef& function) -> ir::FunDef {
             cloned.test = ir::cloneExpr(**clause.test);
         }
         cloned.body = ir::cloneExpr(*clause.body);
+        cloned.result = clause.result;
         copy.clauses.push_back(std::move(cloned));
     }
     return copy;
@@ -104,6 +107,10 @@ public:
                 all += (all.empty() ? "" : ", ") + missing;
             }
             unsupported(all, m_target);
+        }
+        convertTypes(program.functions);
+        if (convertTypes(program.functions) != 0) {
+            throw std::logic_error("the types of the program's values do not agree");
         }
         return program;
     }

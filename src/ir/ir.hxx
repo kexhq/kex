@@ -170,6 +170,35 @@ inline auto answersBool(Op op) -> bool {
            op == Op::Or || op == Op::Both || op == Op::Either || op == Op::Not || isTypeTest(op);
 }
 
+// What a value is, as far as a backend may keep it in a form of its own: a
+// Float as a machine's double, a record as an object of its class. Any is a
+// value whose type is not known here, kept so that it says what it is itself.
+// On BEAM every value does, and its emitter reads none of this.
+struct Type {
+    enum class Kind {
+        Any,
+        Integer,
+        Float,
+        Bool,
+        String,
+        Char,
+        Atom,
+        List,
+        Map,
+        // Of the type `name` declares, by its identity; what its own type
+        // parameters are is not said.
+        Record,
+        Variant,
+    };
+    Kind kind = Kind::Any;
+    std::string name;
+
+    auto known() const -> bool {
+        return kind != Kind::Any;
+    }
+    auto operator==(const Type&) const -> bool = default;
+};
+
 // What the checker proved a value is, as far as the type tests tell
 // values apart.
 enum class ValueKind { Unknown, Integer, Float, Binary, Atom, Boolean, List, Map };
@@ -181,6 +210,9 @@ struct Proven {
     ValueKind kind = ValueKind::Unknown;
     std::string record;
     int recordSize = 0;
+    // The same for a backend's use, and more often known: no pass decides
+    // anything by it, so a type it alone has changes no code on BEAM.
+    Type type = {};
 };
 
 // What the type test `test` answers for a value of `kind`: none where that
@@ -334,7 +366,8 @@ struct Pattern {
     // the checker decided (hir::Program::destructuresString). The elements
     // bind Chars, the tail the rest of the String.
     bool ofString = false;
-    // Var: what the checker proved the bound value is.
+    // What the checker proved the value matched is. Beside its `type`, only on
+    // a Var.
     Proven proven;
 };
 
@@ -382,6 +415,18 @@ struct FieldGet {
     ExprPtr record;        // atomic
     int position;          // from 1: a record's or variant's tag, a tuple's first element
     std::string fieldName; // for debugging/dump only
+    Type type = {};        // the field's, where the record's declaration says it
+};
+
+// A value of the type `from` as one of the type `to`: widened where `to` is
+// Any, narrowed where `from` is, which holds where a type test, a pattern or
+// the checker has shown it. Only the backends beside BEAM have it, and only
+// once every pass has run (src/backend/conversions.hxx): what a pass matches
+// on is never behind one. For BEAM it is the value itself.
+struct Convert {
+    ExprPtr value;
+    Type from;
+    Type to;
 };
 
 // ---- Functions ------------------------------------------------------------
@@ -460,6 +505,7 @@ struct Expr {
         MakeTuple,
         MakeList,
         FieldGet,
+        Convert,
         Lambda,
         Return,
         TryThrow,
@@ -492,6 +538,9 @@ struct FunClause {
     // dispatcher put its arms in order. They hold while nothing is merged
     // in ahead of this clause (emitCore checks).
     std::vector<std::string> routes;
+    // What the body answers, as the checker typed it. What the clause takes is
+    // on its patterns (Pattern::proven).
+    Type result = {};
 };
 // How a function's Float ops that may overflow (Intrinsic::overflowSite)
 // answer a `badarith`. PerRun: each run of them in a try of its own. Bare:

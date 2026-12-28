@@ -336,6 +336,47 @@ end
                 "Shape\nList\nList\nFunction\nthree 3\n6\n7\n");
         });
 
+        it("pass values between names that have a type and names that do not", []() {
+            programPrints(
+                R"KEX(record Point do
+  x : Integer
+  name : String
+end
+
+let same(v) = v
+
+let word(yes: Bool) -> String do
+  return "yes" if yes
+
+  "no"
+end
+
+let climb(xs: [Integer]) -> Integer do
+  match xs do
+    [x | _] when x > 1 => x + 1
+    [x | rest] => climb(rest) + x
+    _ => 0
+  end
+end
+
+let renamed(p: Point) -> Point do
+  let name = same(p.name)
+  Point { x: same(p.x) + 1, name: "${name}!" }
+end
+
+main do
+  let p = renamed(same(Point { x: 1, name: "a" }))
+  IO.printLine(p.name)
+  IO.printLine(p.x + same(2))
+  IO.printLine(climb([1, 1, 5]))
+  let add = { |a: Integer, b: Integer| a + b }
+  IO.printLine(add(same(3), p.x))
+  IO.printLine(word(same(true) && p.x == 2))
+end
+)KEX",
+                "a!\n4\n8\n5\nyes\n");
+        });
+
         // As a program of BEAM ends, except that no place is named yet.
         it("fail with the message on standard error", []() {
             const Folder folder;

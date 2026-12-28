@@ -913,9 +913,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             ? Op::Not
                             : throw LowerError(diag::Code::UnsupportedUnaryOperator);
                 const auto kind = provenOf(hir->typeOf(*n.operand)).kind;
-                const auto operand = kind == ValueKind::Integer ? Operands::Integer
-                                     : kind == ValueKind::Float ? Operands::Float
-                                                                : Operands::Unknown;
+                // `-3` where a Float is wanted is the negation of `3.0`.
+                const auto operand = hir->literalIsFloat(*n.operand) ? Operands::Float
+                                     : kind == ValueKind::Integer    ? Operands::Integer
+                                     : kind == ValueKind::Float      ? Operands::Float
+                                                                     : Operands::Unknown;
                 return wrapLets(binds, intrin(op, one(std::move(a)), operand));
             } else if constexpr (std::is_same_v<T, ast::RangeExpr>) {
                 // a..b → a materialized ascending list. kex_intrinsic_range
@@ -2074,7 +2076,9 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
     }
     std::vector<Binding> binds;
     auto receiver = atomize(n.receiver, binds);
-    return wrapLets(binds, fieldGet(std::move(receiver), *position));
+    auto read = fieldGet(std::move(receiver), *position);
+    std::get<FieldGet>(read->node).type = typeOfField(recordName, n.method);
+    return wrapLets(binds, std::move(read));
 }
 
 // `value.field(args)` the checker decided calls the function a record field

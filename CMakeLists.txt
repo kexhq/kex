@@ -292,6 +292,7 @@ add_library(kex_lib
     "${KEX_SKILL_SOURCE}"
     src/backend/backend.cxx
     src/backend/whole_program.cxx
+    src/backend/conversions.cxx
     src/backend/javascript.cxx
     src/backend/llvm.cxx
     "${KEX_BACKEND_RUNTIMES}"
@@ -851,6 +852,7 @@ add_test(NAME interface_cache_test COMMAND interface_cache_test)
 add_executable(codegen_test tests/codegen_test.cxx)
 target_link_libraries(codegen_test PRIVATE kex_lib)
 target_include_directories(codegen_test PRIVATE tests)
+target_compile_definitions(codegen_test PRIVATE KEX_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
 if(TARGET kex_prelude_beam)
     target_compile_definitions(codegen_test PRIVATE
         KEX_RUNTIME_BEAM_DIR="${KEX_RUNTIME_BEAM_DIR}")

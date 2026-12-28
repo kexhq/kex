@@ -107,6 +107,7 @@ auto TypeChecker::check(
     m_patternBindings.clear();
     m_parameterTypes.clear();
     m_boundPatternTypes.clear();
+    m_clauseTypes.clear();
     m_recordKeys.clear();
     m_optionalFields.clear();
     m_typeReferences.clear();
@@ -1149,6 +1150,14 @@ auto TypeChecker::check(
     }
     for (auto& [_, type] : m_boundPatternTypes) {
         type = resolvedThroughout(type);
+    }
+    for (auto& [_, types] : m_clauseTypes) {
+        for (auto& param : types.params) {
+            param = resolvedThroughout(param);
+        }
+        if (types.result) {
+            types.result = resolvedThroughout(types.result);
+        }
     }
     decideOperators(program);
 
@@ -10016,6 +10025,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 clause.isCompileTime ? BodyKind::Constant : BodyKind::Function);
             m_rigidVars = outer;
         }
+        m_clauseTypes[&clause] = {
+            paramTypes, effectiveReturnType || !clause.rescue ? resultType : nullptr};
         // Trailing parameters with a default are optional at the call site.
         std::size_t required = clause.params.size();
         while (required > 0 && clause.params[required - 1].defaultValue) {
