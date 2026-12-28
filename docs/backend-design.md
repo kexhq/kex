@@ -15,8 +15,8 @@ Decided already, and not argued again here:
   long-lived programs too, though BEAM stays the better choice for servers.
 - Native memory is reference counted, and an immutable value with one reference
   is updated in place.
-- There are immutable and mutable typed arrays of a fixed size. The mutable one
-  comes first.
+- There are immutable and mutable arrays of a fixed size, for elements of any type.
+  The mutable one comes first.
 
 What this draft proposes, in short:
 
@@ -27,8 +27,8 @@ What this draft proposes, in short:
    failures unwind the stack.
 4. A pure function never waits, so in the browser only functions that may wait
    pay for being able to.
-5. Mutable arrays hold only numbers. That keeps reference counting free of
-   cycles.
+5. Arrays are generic. The element type decides how an array is stored, whether
+   processes can share it, and whether it could contain itself.
 
 ## Where the IR stands
 
@@ -226,8 +226,13 @@ function holds on the way that does not. A failure nobody rescues ends its
 process, and then the process's whole memory goes at once, with nothing to
 release one by one.
 
-A failure carries its message and a place in the source, as `docs/error-handling.md`
+A failed `.try` carries the value of its `Error`, of any type. A runtime fault
+carries a message with its place in the source, as `docs/error-handling.md`
 describes.
+
+**A `Result` that is returned need not be built on the heap.** Native can return it
+in two registers, which one it is and its value. Then a function that may fail costs
+the same as one that cannot (see kv86 below).
 
 **`die` is not a failure.** It ends the whole program at once, from any process,
 and no `rescue` sees it. A page and a program that loaded a Kex library cannot be
@@ -284,35 +289,70 @@ other two put the function itself in the table.
 
 ## 6. Arrays
 
-The names are placeholders; they are not decided.
+`Array<T>` stands for the immutable one and `MutableArray<T>` for the other. The
+names are placeholders; they are not decided.
 
 | | Mutable | Immutable |
 | --- | --- | --- |
 | Reading | `foul` | pure |
 | Changing | `foul`, in place | pure, answers a new array |
-| Sent to a process | shared | copied, as every other value |
-| Elements | numbers of a fixed size | any type |
-| BEAM | `:atomics` | tuple |
-| Browser | `Int32Array` and the like | array |
-| Native | memory, with atomic reads and writes | memory |
+| BEAM, numbers of a fixed size | `:atomics` | tuple |
+| BEAM, anything else | open, see below | tuple |
+| Browser | `Int32Array` and the like, else an array | the same |
+| Native | memory of the element's size | the same |
 
-**The mutable array holds only numbers.** If it could hold any value, it could
-hold itself, or a function that captured it, and reference counting would never
-free such a circle. Nothing else in Kex can make one: values are immutable, and a
-block captures a variable's value, not the variable, and cannot call itself. A
-local function can, so native must pass it what it captured and not store it in
-itself. With that, this rule keeps the whole language free of cycles.
+**The element type decides the storage.** An array of `Int64`, `UInt32`, `Int32` or
+`UInt8` holds machine numbers. Any other holds values as they are stored elsewhere:
+`String`s, records, `Integer`s without a limit.
 
-- **On BEAM** each element takes 64 bits, whatever its type, as `:atomics` has
-  only 64-bit integers. `Float` would be stored as its bits, at some cost.
-- **Element types** to begin with: `Int64`, `UInt32`, `Int32`, `UInt8`. Writing a
-  value that does not fit needs a rule: a failure, or wrapping around
+**It decides sharing as well.** Processes may share a mutable array of numbers, with
+atomic reads and writes, as kv86's window does. Any other mutable array belongs to
+the process that made it, because its elements do. Sending it copies it, or the
+checker refuses.
+
+**It decides whether a cycle is possible.** A mutable array can be put into itself
+only if its element type leads back to it:
+
+| Element type | Can it contain itself? |
+| --- | --- |
+| numbers, `String`, a record of such fields | no |
+| `record Node do edges : MutableArray<Node> end` | yes |
+| `Any`, a function, a type known only by a trait | perhaps |
+
+The compiler can tell from the types, so the first kind costs nothing. For the
+others, reference counting alone would never free a circle. A process that ends frees
+all of its memory, circles too, so only programs that run for long would notice.
+For those, native needs a small collector that looks only at such arrays, as Nim
+does it. It can come after the first version.
+
+Nothing else in Kex can make a cycle: values are immutable, and a block captures a
+variable's value, not the variable, and cannot call itself. A local function can, so
+native must pass it what it captured and not store it in itself.
+
+**On BEAM a mutable array of anything but numbers is a problem.** The VM has nothing
+that is mutable, holds any value, and is freed when nobody uses it. Measured for an
+array of 1,024 elements, reading one and writing it back:
+
+| | ns | Shared | Freed |
+| --- | --- | --- | --- |
+| `:atomics`, numbers only | 70 | yes | by itself |
+| process dictionary | 260 | no | by hand, or when the process ends |
+| ETS table | 270 | yes | by hand, or when the process ends |
+| a tuple, copied each time | 1,040 | no | by itself |
+
+I would use the process dictionary, since such an array belongs to one process
+anyway. Inside `build`, below, the array is freed when the block ends. For one that
+lives longer, freeing is open: a long-running server that makes many would keep them.
+
+- **On BEAM** a number takes 64 bits, whatever its type, as `:atomics` has only
+  64-bit integers. A `Float` would be stored as its bits, at some cost.
+- **Writing a number that does not fit** needs a rule: a failure, or wrapping around
   (kexhq/kex#1610).
-- **An immutable array on BEAM** is quick to read and slow to change, as all of
-  it is copied. A program that changes many elements builds it from a mutable one.
-- **Which backend updates in place?** Native sees the count at run time. BEAM and
-  the browser have no counts, so the compiler would have to prove that nobody else
-  has the array. Building in a loop is the case worth proving first.
+- **An immutable array on BEAM** is quick to read and slow to change, as all of it is
+  copied. A program that changes many elements builds it from a mutable one.
+- **Which backend updates an immutable one in place?** Native sees the count at run
+  time. BEAM and the browser have no counts, so the compiler would have to prove that
+  nobody else has the array. Building in a loop is the case worth proving first.
 
 **Does filling an array make a function `foul`?** Not necessarily. An array that
 is made, filled and frozen inside one call cannot be seen changing from outside:
@@ -448,11 +488,23 @@ against 19 on BEAM. To do better, the fields would have to travel in registers
 | The loop over instructions | ✅ | A tail call to itself |
 | Instructions as blocks in a list | ✅ | Calls through a function value, as on BEAM |
 | Registers updated in place | ❌ | The `rescue` keeps the old ones |
-| Faults: `BEAM.erlang.throw((:fault, ...))` | ❌ | Kex has no way of its own to fail with a value that is not a `String` and no `Result` |
+| Faults: `BEAM.erlang.throw((:fault, ...))` | ✅ | As a `Result`, see below |
 | Decoded blocks in the process dictionary | ❌ | Kex has no storage of its own that belongs to a process |
 
-The last two are missing from the language and not only from a backend: today both
-are written with `BEAM.…`, and the core has to compile for BEAM and native.
+**Faults need nothing new.** kv86 throws them past functions that do not mention
+them, which Kex refuses for its own failures. If those functions answer `Integer or!
+Fault` instead, the fault travels as a value. For one read of guest memory:
+
+| | Thrown | `or! Fault` |
+| --- | --- | --- |
+| BEAM | 131 ns | 151 ns with `match`, 137 with `.try` |
+| Native, C through clang | 7.6 ns | 7.4 ns, in two registers |
+
+A whole instruction has more such calls than one, so on BEAM kv86 should be measured
+before it changes.
+
+**The cache of decoded blocks** does need something: storage that belongs to a
+process is written with `BEAM.…` today, and the core has to compile for both.
 
 ## Compiling and testing
 
@@ -491,13 +543,11 @@ above, once there is a mutable array, as the first thing measured.
 
 For the language:
 
-1. **Failing with a value.** Should Kex have a failure that carries any value, or
-   should kv86 use `Result`s? A `Result` for each memory access would have to be
-   built and taken apart again; what that costs is not measured.
-2. **Storage that belongs to a process**, typed, as kv86's `Local`: is it part of
+1. **Storage that belongs to a process**, typed, as kv86's `Local`: is it part of
    the standard library?
-3. **Arrays:** the names, what happens to a value that does not fit, and whether
-   `build` is the only pure way to fill one.
+2. **Arrays:** the names, and what happens to a number that does not fit.
+3. **Mutable arrays of other values on BEAM:** is the process dictionary, freed when
+   the process ends, good enough to begin with?
 4. **Order between types:** define one, or have the checker refuse to sort a list of
    mixed types?
 5. **`die` in a page or a library:** is stopping Kex and telling the host right?
