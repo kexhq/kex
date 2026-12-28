@@ -13950,21 +13950,24 @@ auto TypeChecker::decideOperators(const ast::Program& program) -> void {
         const auto* p = std::get_if<PrimitiveType>(&type->kind);
         return p && p->kind == kind;
     };
+    // A sized integer is an Integer that its type keeps in range.
+    const auto integer = [&](const TypePtr& type) {
+        return primitive(type, PrimitiveType::Integer) ||
+               std::holds_alternative<SizedIntType>(type->kind);
+    };
     const auto builtinOperands = [&](const TypePtr& left, const TypePtr& right) {
         const auto both = [&](PrimitiveType::Kind kind) {
             return primitive(left, kind) && primitive(right, kind);
         };
-        if (both(PrimitiveType::Integer)) {
+        if (integer(left) && integer(right)) {
             return BuiltinOperands::Integer;
         }
         if (std::holds_alternative<SizedFloatType>(left->kind) &&
             std::holds_alternative<SizedFloatType>(right->kind)) {
             return BuiltinOperands::Float;
         }
-        if ((std::holds_alternative<SizedFloatType>(left->kind) &&
-             primitive(right, PrimitiveType::Integer)) ||
-            (primitive(left, PrimitiveType::Integer) &&
-             std::holds_alternative<SizedFloatType>(right->kind))) {
+        if ((std::holds_alternative<SizedFloatType>(left->kind) && integer(right)) ||
+            (integer(left) && std::holds_alternative<SizedFloatType>(right->kind))) {
             return BuiltinOperands::FloatAndInteger;
         }
         if (m_traits.satisfies(left, "Number") && m_traits.satisfies(right, "Number")) {
