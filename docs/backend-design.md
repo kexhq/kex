@@ -27,8 +27,8 @@ What this draft proposes, in short:
    failures unwind the stack.
 4. A pure function never waits, so in the browser only functions that may wait
    pay for being able to.
-5. Arrays are generic. The element type decides how an array is stored, whether
-   processes can share it, and whether it could contain itself.
+5. Arrays are generic, and the element type decides how one is stored. Processes
+   share only immutable ones, so no memory is ever changed by two of them.
 
 ## Where the IR stands
 
@@ -296,7 +296,8 @@ names are placeholders; they are not decided.
 | --- | --- | --- |
 | Reading | `foul` | pure |
 | Changing | `foul`, in place | pure, answers a new array |
-| BEAM, numbers of a fixed size | `:atomics` | tuple |
+| Sent to a process | refused | shared, or copied where that is cheaper |
+| BEAM, numbers of a fixed size | `:atomics` | binary |
 | BEAM, anything else | open, see below | tuple |
 | Browser | `Int32Array` and the like, else an array | the same |
 | Native | memory of the element's size | the same |
@@ -305,10 +306,18 @@ names are placeholders; they are not decided.
 `UInt8` holds machine numbers. Any other holds values as they are stored elsewhere:
 `String`s, records, `Integer`s without a limit.
 
-**It decides sharing as well.** Processes may share a mutable array of numbers, with
-atomic reads and writes, as kv86's window does. Any other mutable array belongs to
-the process that made it, because its elements do. Sending it copies it, or the
-checker refuses.
+**Only immutable arrays go from one process to another.** A mutable one belongs to
+the process that made it. The checker refuses to send one, to capture one in a block
+that another process runs, or to send a value that holds one, which it can tell from
+the types. What follows from it:
+
+- No two processes ever change the same memory, so there are no races, and native
+  needs no atomic reads or writes.
+- To hand over what a mutable array holds, freeze it. That copies it, or costs
+  nothing if the array is not used again.
+- An immutable array of numbers can really be shared: a binary on BEAM, memory with
+  an atomic count on native. One of other values is copied on both, as messages are.
+  A program cannot tell the difference.
 
 **It decides whether a cycle is possible.** A mutable array can be put into itself
 only if its element type leads back to it:
@@ -344,8 +353,8 @@ I would use the process dictionary, since such an array belongs to one process
 anyway. Inside `build`, below, the array is freed when the block ends. For one that
 lives longer, freeing is open: a long-running server that makes many would keep them.
 
-- **On BEAM** a number takes 64 bits, whatever its type, as `:atomics` has only
-  64-bit integers. A `Float` would be stored as its bits, at some cost.
+- **On BEAM** a number in a mutable array takes 64 bits, whatever its type, as
+  `:atomics` has only 64-bit integers. A `Float` would be stored as its bits, at some cost.
 - **Writing a number that does not fit** needs a rule: a failure, or wrapping around
   (kexhq/kex#1610).
 - **An immutable array on BEAM** is quick to read and slow to change, as all of it is
@@ -378,7 +387,8 @@ Native only, as a pass on the IR with its representations:
   same size, if its count is 1.
 - Numbers in registers have no count, one more reason for representations.
 - Releasing a long list is a loop.
-- Arrays that processes share have an atomic count. Nothing else does.
+- Immutable arrays of numbers have an atomic count, as processes share them. Nothing
+  else does.
 
 ## On paper: metro's `EmojiPicker`
 
@@ -434,7 +444,7 @@ define i64 @"Machine.rd32"(ptr %cells, i64 %user, i64 %at) {
   %number = lshr i64 %at, 12
   %slot = add i64 %number, %user
   %entry = getelementptr i64, ptr %cells, i64 %slot
-  %page = load atomic i64, ptr %entry monotonic, align 8
+  %page = load i64, ptr %entry, align 8
   %mapped = icmp ne i64 %page, 0
   %low = and i64 %at, 3
   %aligned = icmp eq i64 %low, 0
@@ -446,7 +456,7 @@ read:
   %cell = lshr i64 %offset, 2
   %index = add i64 %page, %cell
   %place = getelementptr i64, ptr %cells, i64 %index
-  %word = load atomic i64, ptr %place monotonic, align 8
+  %word = load i64, ptr %place, align 8
   ret i64 %word
 
 slow:
@@ -483,13 +493,26 @@ against 19 on BEAM. To do better, the fields would have to travel in registers
 | | Fits? | |
 | --- | --- | --- |
 | The machine as one array | ✅ | A mutable array of `Int64`. `peek` and `poke` become a load and a store |
-| Another process reads it | ✅ | Shared by design, with atomic reads |
+| Other processes read and write it | ❌ | Not allowed any more, see below |
 | `fullReg(0)`, `fullReg(1)`, ... | ✅ | `switch` |
 | The loop over instructions | ✅ | A tail call to itself |
 | Instructions as blocks in a list | ✅ | Calls through a function value, as on BEAM |
 | Registers updated in place | ❌ | The `rescue` keeps the old ones |
 | Faults: `BEAM.erlang.throw((:fault, ...))` | ✅ | As a `Result`, see below |
 | Decoded blocks in the process dictionary | ❌ | Kex has no storage of its own that belongs to a process |
+
+**kv86 shares its array in four ways**, and each becomes a message:
+
+| Today | With the rule |
+| --- | --- |
+| The painter reads video memory while the processor runs, and reads it again until two pictures agree | The machine's process sends an immutable copy of what the screen needs, between two slices of its work. The painter still does the drawing |
+| The window writes keys and mouse moves into the array | It sends them, and the machine takes them between two slices |
+| The speaker reads what is played | The same as for the painter |
+| A program reads `machine.text` while a session runs the machine | It asks the session |
+
+No picture is caught half drawn any more. The copying is now the processor's work,
+once per frame, and that has to be measured on both backends. On BEAM kv86 can go on
+as it is for as long as it calls `:atomics` itself.
 
 **Faults need nothing new.** kv86 throws them past functions that do not mention
 them, which Kex refuses for its own failures. If those functions answer `Integer or!
