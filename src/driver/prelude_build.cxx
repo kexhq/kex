@@ -369,33 +369,49 @@ constexpr const char* kSpecializableChunkId = "KxIR";
 // The chunk of the prelude's .beam files holding the functions a caller may
 // inline.
 constexpr const char* kInlinableChunkId = "KxIn";
+
+// The functions the runtime's `module`.beam records in `chunkId`, if it is
+// there: the prelude and each of its companions (`Kex.Math`).
+auto recorded(const std::string& module, const char* chunkId) -> std::optional<FunctionTable> {
+    const auto runtimeDir = prebuiltRuntimeBeamDir();
+    if (runtimeDir.empty() || module.empty() || module.find('/') != std::string::npos) {
+        return std::nullopt;
+    }
+    const auto path = runtimeDir + "/" + module + ".beam";
+    if (!std::filesystem::exists(path)) {
+        return std::nullopt;
+    }
+    const auto beam = kex::beam::readBeamFile(path);
+    if (const auto* chunk = beam.findChunk(chunkId)) {
+        return FunctionTable(chunk->data);
+    }
+    return std::nullopt;
+}
 } // namespace
 
-auto useStandardLibrarySpecializations() -> void {
-    // The functions the runtime's `module`.beam records in `chunkId`, if it
-    // is there: the prelude and each of its companions (`Kex.Math`).
-    const auto recorded = [](const std::string& module,
-                             const char* chunkId) -> std::optional<FunctionTable> {
-        const auto runtimeDir = prebuiltRuntimeBeamDir();
-        if (runtimeDir.empty() || module.empty() || module.find('/') != std::string::npos) {
-            return std::nullopt;
-        }
-        const auto path = runtimeDir + "/" + module + ".beam";
-        if (!std::filesystem::exists(path)) {
-            return std::nullopt;
-        }
-        const auto beam = kex::beam::readBeamFile(path);
-        if (const auto* chunk = beam.findChunk(chunkId)) {
-            return FunctionTable(chunk->data);
-        }
-        return std::nullopt;
-    };
-    kex::ir::setForeignFunctions([recorded](const std::string& module) {
+auto libraryFunction(const std::string& module, const std::string& name, int arity)
+    -> const kex::ir::FunDef* {
+    static kex::ir::ForeignFunctionSource inlinable;
+    static kex::ir::ForeignFunctionSource specializable;
+    static const bool ready = [] {
+        inlinable.set([](const std::string& name) { return recorded(name, kInlinableChunkId); });
+        specializable.set(
+            [](const std::string& name) { return recorded(name, kSpecializableChunkId); });
+        return true;
+    }();
+    (void)ready;
+    const auto* function = inlinable.find(module, name, arity);
+    return function ? function : specializable.find(module, name, arity);
+}
+
+auto useStandardLibrarySpecializations(bool forBeam) -> void {
+    kex::ir::setForeignFunctions([](const std::string& module) {
         return module == kex::names::kPreludeModule ? recorded(module, kSpecializableChunkId)
                                                     : std::nullopt;
     });
-    kex::ir::setInlinableFunctions([recorded](const std::string& module) {
-        if (auto table = recorded(module, kInlinableChunkId)) {
+    kex::ir::setInlinableFunctions([forBeam](const std::string& module) {
+        auto table = recorded(module, kInlinableChunkId);
+        if (table || !forBeam) {
             return table;
         }
         return importedTable(prebuiltRuntimeBeamDir(), module);

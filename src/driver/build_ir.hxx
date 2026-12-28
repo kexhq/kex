@@ -116,6 +116,8 @@ struct BuildSettings {
     // Whether a type error stops the build: not under `--no-check` or
     // `--emit-core`, which lower every unit whatever the check found.
     bool checkGates = true;
+    // Whether the program is for BEAM, or for a backend of src/backend/.
+    bool forBeam = true;
 };
 
 // The last few results computed from the same units below, by those units'
@@ -481,8 +483,10 @@ auto overlayDescribedInterfaces(
 auto markReachedUnits(semantic::ImportedInterfaces& below) -> void;
 auto overlayOnView(const semantic::ImportedInterfaces& view, semantic::ImportedInterfaces below)
     -> semantic::ImportedInterfaces;
+// What lowering, or a backend, refused in the file `path`.
+auto formatLowerError(const std::string& path, const ir::LowerError& error) -> std::string;
 // The program pipeline to run: the user's (`--passes`), or the default.
-auto buildProgramPipeline() -> ProgramPassManager;
+auto buildProgramPipeline(bool forBeam = true) -> ProgramPassManager;
 // Every pass of every level, with what it does, and the default pipeline.
 auto printPasses(std::ostream& out) -> void;
 

@@ -93,6 +93,9 @@ foldModuleAvailability(const semantic::ModuleInfo& info, const std::optional<std
 }
 
 auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
+    if (!forBeam) {
+        return nullptr; // the table is BEAM's
+    }
     const auto* literal = n.receiver ? std::get_if<ast::MethodCall>(&n.receiver->kind) : nullptr;
     if (!literal || literal->method != names::kModuleMember) {
         return nullptr;
@@ -1118,7 +1121,8 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     // What this lowering compiles for is the BEAM: `Kex.Intrinsic.Kex.backend()`
     // is that constant here, so a branch on it folds (`List.map` picks its
     // compiled body by it, and the specialize-blocks pass must see only that).
-    if (module == "kex_intrinsic_kex" && n.method == "backend" && n.args.empty() && !n.block) {
+    if (forBeam && module == "kex_intrinsic_kex" && n.method == "backend" && n.args.empty() &&
+        !n.block) {
         return lit(LitKind::Atom, "Beam");
     }
     // An intrinsic the runtime does not define fails as a Kex error that

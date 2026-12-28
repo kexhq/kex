@@ -132,6 +132,9 @@ inline constexpr std::string_view kEmitPipeline =
     "specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
     "points,hoist-arith-checks,"
     "verify";
+// The second part for a backend other than BEAM (src/backend/).
+inline constexpr std::string_view kNeutralPipeline =
+    "specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,verify";
 // The module pipeline to run: the user's (`--passes`), or the default. A
 // pipeline that does not parse is a usage error, reported as one.
 auto buildModulePipeline() -> ModulePassManager;

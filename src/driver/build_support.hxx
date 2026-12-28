@@ -51,7 +51,12 @@ auto addUnitLayouts(
     std::vector<kex::ir::ExternalVariantTag>& variants) -> void;
 // The prelude's functions a caller may copy with its block in place
 // (ir/passes/specialize), read from the prebuilt runtime when first needed.
-auto useStandardLibrarySpecializations() -> void;
+// `forBeam` lets a program inline the Erlang runtime's functions as well.
+auto useStandardLibrarySpecializations(bool forBeam = true) -> void;
+// A library function's IR, among those recorded for the two above; null for one
+// that is not.
+auto libraryFunction(const std::string& module, const std::string& name, int arity)
+    -> const kex::ir::FunDef*;
 // The prelude's names, read once from its sources, for completion.
 auto preludeCompletionSymbols() -> const std::vector<kex::semantic::SymbolInfo>&;
 

@@ -39,8 +39,6 @@ namespace kex::build {
 
 using driver::LoadedDep;
 
-namespace {
-
 // A lowering error as printed: at the expression it names, as every other
 // diagnostic is (`file:line:col: [KEXEB-0019]: ...` and the source under it),
 // and at its file when it names none. Printed at its file alone, a refused
@@ -56,8 +54,6 @@ auto formatLowerError(const std::string& path, const ir::LowerError& error) -> s
     }
     return diagnostics::formatDiagnostic(diagnostic);
 }
-
-} // namespace
 
 // ── The IR units ────────────────────────────────────────────────────────────
 
@@ -716,7 +712,8 @@ auto LowerPass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Preserve
              .externals = &link.externals,
              .externalRecords = &link.layouts,
              .externalVariants = &link.variants,
-             .hir = checked.hir.get()});
+             .hir = checked.hir.get(),
+             .forBeam = program.settings().forBeam});
         unit.fileModule = "kex_" + stem;
         unit.lowered = true;
     } catch (const ir::LowerError& error) {
@@ -1273,10 +1270,22 @@ auto defaultProgramPipeline() -> std::string {
            "merge-dependencies";
 }
 
-auto buildProgramPipeline() -> ProgramPassManager {
+// Without what is only for BEAM: the passes that shape a module for it, and the
+// cache of units, which keeps Core Erlang. The library's functions get
+// theirs as they are gathered (src/backend/whole_program.cxx).
+auto wholeProgramPipeline() -> std::string {
+    return "load-dependencies,"
+           "unit(assemble,check,lower,link-inlinable,module(" +
+           std::string(ir::kSimplifyPipeline) + "),record-inlinable,module(" +
+           std::string(ir::kNeutralPipeline) +
+           "),emit-core,describe,return-items),merge-dependencies";
+}
+
+auto buildProgramPipeline(bool forBeam) -> ProgramPassManager {
     ProgramPassManager pipeline;
     const auto text =
-        pass::pipelineText(pass::IRUnitLevel<Program>::kName, defaultProgramPipeline());
+        forBeam ? pass::pipelineText(pass::IRUnitLevel<Program>::kName, defaultProgramPipeline())
+                : wholeProgramPipeline();
     if (auto problem = programPassRegistry().build(pipeline, text)) {
         throw std::invalid_argument(*problem);
     }
