@@ -186,6 +186,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     add_link_options(-sNO_DISABLE_EXCEPTION_CATCHING)
 endif()
 
+# The runtimes `kex --emit-js` and `--emit-llvm` write beside a program.
+set(KEX_JS_RUNTIME "${CMAKE_SOURCE_DIR}/runtime/js/kex_runtime.mjs")
+set(KEX_NATIVE_RUNTIME "${CMAKE_SOURCE_DIR}/runtime/native/kex_runtime.c")
+set(KEX_BACKEND_RUNTIMES "${CMAKE_BINARY_DIR}/generated/generated_runtimes.hxx")
+add_custom_command(
+    OUTPUT "${KEX_BACKEND_RUNTIMES}"
+    COMMAND ${CMAKE_COMMAND}
+            "-DOUT=${KEX_BACKEND_RUNTIMES}"
+            "-DJS=${KEX_JS_RUNTIME}"
+            "-DNATIVE=${KEX_NATIVE_RUNTIME}"
+            -P "${CMAKE_SOURCE_DIR}/src/backend/embed.cmake"
+    DEPENDS "${KEX_JS_RUNTIME}" "${KEX_NATIVE_RUNTIME}" "${CMAKE_SOURCE_DIR}/src/backend/embed.cmake"
+    VERBATIM
+)
+
 # The guide `kex --skill` prints, built into the binary from the Markdown of
 # the Claude Code plugin in plugins/kex. One set of files is both: the skill
 # people install and the text the compiler carries, so the two cannot differ.
@@ -274,6 +289,10 @@ add_library(kex_lib
     src/help/describe.cxx
     src/skill/skill.cxx
     "${KEX_SKILL_SOURCE}"
+    src/backend/whole_program.cxx
+    src/backend/javascript.cxx
+    src/backend/llvm.cxx
+    "${KEX_BACKEND_RUNTIMES}"
     src/ast/function_groups.cxx
     src/ast/pattern_names.cxx
     src/ast/type_text.cxx
@@ -481,6 +500,7 @@ endif()
 target_compile_definitions(kex_lib PRIVATE PCRE2_CODE_UNIT_WIDTH=8)
 target_include_directories(kex_lib SYSTEM PUBLIC ${PCRE2_INCLUDE})
 target_link_libraries(kex_lib PUBLIC ${PCRE2_LIB})
+target_include_directories(kex_lib PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # Boost.Context backs the native (non-Emscripten) fiber/coroutine primitive
 # used for Kex's process model (see src/interpreter/fiber.cxx). Plain
@@ -1168,6 +1188,21 @@ if(TARGET kex_prelude_beam)
     add_dependencies(separate_check_cli_test kex_prelude_beam)
 endif()
 add_test(NAME separate_check_cli_test COMMAND separate_check_cli_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# The programs of examples/ the JavaScript and native backends compile, run
+# with Node and clang where there are any.
+add_executable(new_backends_cli_test tests/new_backends_cli_test.cxx)
+target_link_libraries(new_backends_cli_test PRIVATE kex_lib)
+target_include_directories(new_backends_cli_test PRIVATE tests)
+target_compile_definitions(new_backends_cli_test PRIVATE
+    KEX_BINARY_PATH="$<TARGET_FILE:kex>"
+    KEX_GMP_INCLUDE="${GMP_INCLUDE}"
+    KEX_GMP_LIB="${GMP_LIB}")
+add_dependencies(new_backends_cli_test kex)
+if(TARGET kex_prelude_beam)
+    add_dependencies(new_backends_cli_test kex_prelude_beam)
+endif()
+add_test(NAME new_backends_cli_test COMMAND new_backends_cli_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(unit_cache_embed_cli_test tests/unit_cache_embed_cli_test.cxx)
 target_link_libraries(unit_cache_embed_cli_test PRIVATE kex_lib)
 target_include_directories(unit_cache_embed_cli_test PRIVATE tests)

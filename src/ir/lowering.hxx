@@ -358,6 +358,8 @@ struct Lowering {
     // Lowering the prelude itself: its `to` conversions are what other
     // units' fall back to, so they forward among themselves instead.
     bool lowersPrelude = false;
+    // See LowerContext.
+    bool forBeam = true;
     // The checked program (src/hir/): what each call is, decided once by
     // semantic analysis. Null when lowering an unchecked program.
     const hir::Program* hir = nullptr;

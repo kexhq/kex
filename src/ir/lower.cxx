@@ -173,6 +173,7 @@ auto lowerProgram(
     L.externalModules = externals;
     L.hir = context.hir;
     L.lowersPrelude = lowersPrelude;
+    L.forBeam = context.forBeam;
     if (externals) {
         L.traitMethods = externals->traitMethods;
     }

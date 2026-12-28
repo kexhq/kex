@@ -23,12 +23,19 @@ enum class Mode {
     Repl,
     BeamRepl,
     EmitCore,
+    // The whole program for a backend other than BEAM (src/backend/).
+    EmitJs,
+    EmitLlvm,
     EmitAst,
     EmitSyntax,
     Expand,
     Complete,
     Lsp,
 };
+
+inline auto emitsOtherBackend(Mode mode) -> bool {
+    return mode == Mode::EmitJs || mode == Mode::EmitLlvm;
+}
 
 // The command line, read once by parseCommandLine and handed to the mode
 // that runs. `exitNow` is set when an option has already finished the run
