@@ -2,7 +2,7 @@
 // it is compiled and linked with (runtime/native/kex_runtime.c, which says how
 // each value is kept):
 //
-//   clang -O2 fact.ll kex_runtime.c -lgmp -o fact
+//   clang -O2 -Wno-override-module fact.ll kex_runtime.c $(pkg-config --cflags --libs gmp) -o fact
 //
 // Every value is an `i64`. Functions have the `tailcc` convention, so a call in
 // tail position never grows the stack, whatever its arguments are.
@@ -68,8 +68,9 @@ public:
     }
 
     auto text() const -> std::string {
-        std::string out = "; Compile with: clang -O2 <this file> " + std::string(kFile) +
-                          " -lgmp\n\n" + m_globals + "\n";
+        std::string out = "; Compile with: clang -O2 -Wno-override-module <this file> " +
+                          std::string(kFile) + " $(pkg-config --cflags --libs gmp)\n\n" +
+                          m_globals + "\n";
         for (const auto& declaration : m_declarations) {
             out += "declare " + declaration + "\n";
         }

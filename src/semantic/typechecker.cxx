@@ -1475,6 +1475,16 @@ auto TypeChecker::reportUnknownMethods() -> void {
         }
         return importedHere(moduleName, member);
     };
+    // Could `receiver.function(...)` be a call of this module function?
+    const auto mayTakeReceiver = [&](const ImportedFunction& function,
+                                     const TypePtr& receiverType) {
+        const auto& params = function.signature.params;
+        if (params.empty()) {
+            // Without its parameters' types, only how many it takes is known.
+            return function.backendArity > 0;
+        }
+        return !receiverType || argMatchesParam(resolve(receiverType), params.front());
+    };
     auto knownSomewhere = [&](const std::string& name, bool fieldMayExist,
                               const TypePtr& receiverType) {
         if (m_methodSignatures.count(name) || m_userSignatures.count(name) ||
@@ -1557,7 +1567,16 @@ auto TypeChecker::reportUnknownMethods() -> void {
                     !importedHere(moduleName, name)) {
                     continue;
                 }
-                if (module.exports.count(name)) {
+                // Nor one whose functions of the name take another type: the
+                // call had them as its candidates (usingImportedMethods), and
+                // `5.sequence` under `using Algebra` or `"a".and(1)` under
+                // `using Bits` checked clean, then failed as an undefined
+                // function.
+                if (const auto functions = module.exports.find(name);
+                    functions != module.exports.end() &&
+                    std::ranges::any_of(functions->second, [&](const ImportedFunction& function) {
+                        return mayTakeReceiver(function, receiverType);
+                    })) {
                     return true;
                 }
             }
