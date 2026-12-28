@@ -170,6 +170,10 @@ auto usageText(const char* progName) -> std::string {
          << "  -U, --using <M>   Enter `using M` first, in the REPL or for -e\n"
          << "                    (repeatable): `kex -U FS -e '...'`\n"
          << "  -E, --emit-core   Emit Core Erlang (.core) — does not invoke erlc\n"
+         << "      --emit-js     Experimental: emit the whole program as JavaScript\n"
+            "                    (.mjs), with its runtime beside it\n"
+         << "      --emit-llvm   Experimental: emit the whole program as LLVM IR (.ll),\n"
+            "                    with its runtime (.c) beside it, for clang\n"
          << "      --emit-ast    Emit the parsed Kex AST as ETF\n"
          << "      --ast-locations With --emit-ast: wrap every expression in its\n"
             "                    location (Kex.AST.parseLocated)\n"
@@ -199,7 +203,7 @@ auto usageText(const char* progName) -> std::string {
             "away, and why\n"
          << "                    the rest did not — the feature is invisible at "
             "runtime\n"
-         << "  -o <path>         Output directory for -c / --emit-core, or output "
+         << "  -o <path>         Output directory for -c / --emit-core / -js / -llvm, or output "
             "file for --emit-ast\n"
          << "      --source-root <dir>\n"
          << "                    Add a module source root (repeatable)\n"
@@ -379,6 +383,8 @@ enum Value {
     Info,
     AllowMocks,
     EmitAst,
+    EmitJs,
+    EmitLlvm,
     AstFilename,
     AstLocations,
     TestJson,
@@ -517,6 +523,8 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"time-passes", no_argument, nullptr, Option::TimePasses},
         {"print-pipeline-passes", no_argument, nullptr, Option::PrintPipelinePasses},
         {"emit-core", no_argument, nullptr, 'E'},
+        {"emit-js", no_argument, nullptr, Option::EmitJs},
+        {"emit-llvm", no_argument, nullptr, Option::EmitLlvm},
         {"eval", required_argument, nullptr, 'e'},
         {"init", required_argument, nullptr, Option::Init},
         {"beam-dir", required_argument, nullptr, Option::BeamDir},
@@ -689,6 +697,8 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
                     return options;
                 }
             case Option::EmitAst: options.mode = Mode::EmitAst; break;
+            case Option::EmitJs: options.mode = Mode::EmitJs; break;
+            case Option::EmitLlvm: options.mode = Mode::EmitLlvm; break;
             case Option::DumpHir:
                 options.dumpHir = true;
                 options.mode = Mode::Check;
@@ -1320,10 +1330,15 @@ int main(int argc, char* argv[]) {
     // program using it describes it, for every check, run and the editor alike.
     kex::driver::registerCheckedStdlibInterfaces();
     // A call that passes the standard library a block may copy the callee.
-    useStandardLibrarySpecializations();
+    useStandardLibrarySpecializations(!emitsOtherBackend(options.mode));
     // A pipeline the user wrote is checked before anything runs.
     if (const auto problem = checkPassPipeline()) {
         std::cerr << "kex: " << *problem << "\n";
+        return 2;
+    }
+    if (emitsOtherBackend(options.mode) && options.skipCheck) {
+        // They store a value by the type the checker gave it.
+        std::cerr << "error: --no-check cannot be used with --emit-js or --emit-llvm\n";
         return 2;
     }
     if (options.printPipelinePasses) {
@@ -1403,9 +1418,10 @@ int main(int argc, char* argv[]) {
     setDefaultScanCache();
     // One build or check, over files that stay as they are while it runs. Not
     // the REPL or the language server, which see files change.
-    const bool oneBuild = !replEval && optind < argc &&
-                          (mode == Mode::Check || mode == Mode::Compile || mode == Mode::Run ||
-                           mode == Mode::Unset || mode == Mode::EmitCore || mode == Mode::Expand);
+    const bool oneBuild =
+        !replEval && optind < argc &&
+        (mode == Mode::Check || mode == Mode::Compile || mode == Mode::Run || mode == Mode::Unset ||
+         mode == Mode::EmitCore || mode == Mode::Expand || emitsOtherBackend(mode));
     kex::compiled::setReuseCollapses(oneBuild);
     g_memoizeDependencyExpansion = oneBuild;
     kex::module::Resolver::setCaching(oneBuild);
@@ -1668,7 +1684,7 @@ int main(int argc, char* argv[]) {
         if (!parser.diagnostics().empty() &&
             (mode == Mode::Run || mode == Mode::Compile || mode == Mode::EmitAst ||
              mode == Mode::EmitSyntax || mode == Mode::Parse || mode == Mode::Expand ||
-             mode == Mode::EmitCore)) {
+             mode == Mode::EmitCore || emitsOtherBackend(mode))) {
             if (mode == Mode::EmitAst || mode == Mode::EmitSyntax) {
                 const auto& diagnostic = parser.diagnostics().front();
                 const auto logicalFilename = astFilename.empty() ? filepath : astFilename;
@@ -1810,7 +1826,7 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
-        if (mode == Mode::Compile || mode == Mode::EmitCore) {
+        if (mode == Mode::Compile || mode == Mode::EmitCore || emitsOtherBackend(mode)) {
             const int status = compileToBeam(
                 options, filepath, program, scriptArgs, entryRawSourceForCache, buildFlags);
             if (narration) {

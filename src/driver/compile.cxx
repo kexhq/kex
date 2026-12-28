@@ -6,6 +6,7 @@
 #include "../beam/kexi.hxx"
 #include "../common/artifact_versions.hxx"
 #include "../common/color.hxx"
+#include "../backend/whole_program.hxx"
 #include "../ir/emit_core.hxx"
 #include "build_ir.hxx"
 #include "../ir/module_passes.hxx"
@@ -658,6 +659,32 @@ private:
     std::set<std::string> m_compiled;
 };
 
+// The program for a backend other than BEAM: the files it writes, by name.
+auto emitWholeProgram(Mode mode, const std::string& filepath, kex::build::Program& build)
+    -> std::optional<std::vector<kex::ir::EmitResult>> {
+    // The entry's unit is the last built; its first module holds `main`.
+    std::vector<kex::ir::Module> modules;
+    for (auto unit = build.units.rbegin(); unit != build.units.rend(); ++unit) {
+        std::ranges::move((*unit)->modules, std::back_inserter(modules));
+    }
+    const auto stem = std::filesystem::path(filepath).stem().string();
+    namespace backend = kex::backend;
+    try {
+        const bool js = mode == Mode::EmitJs;
+        const auto whole = backend::gather(
+            modules, libraryFunction, js ? backend::javaScriptTarget() : backend::llvmTarget());
+        auto files = js ? backend::emitJavaScript(whole, stem) : backend::emitLlvm(whole, stem);
+        std::vector<kex::ir::EmitResult> out;
+        for (auto& [name, text] : files) {
+            out.push_back({std::move(text), std::move(name)});
+        }
+        return out;
+    } catch (const kex::ir::LowerError& error) {
+        std::cerr << kex::build::formatLowerError(filepath, error);
+        return std::nullopt;
+    }
+}
+
 auto buildModules(
     Options& options,
     const std::string& filepath,
@@ -671,9 +698,11 @@ auto buildModules(
     bool& warned,
     EarlyErlc* early) -> std::optional<std::vector<kex::ir::EmitResult>> {
     const bool compileRun = options.compileRun;
-    const bool gates = options.mode == Mode::Compile && !options.skipCheck;
+    const bool forBeam = !emitsOtherBackend(options.mode);
+    const bool gates = (options.mode == Mode::Compile || !forBeam) && !options.skipCheck;
     kex::build::Program build(
-        program, {filepath, moduleRootsFor(filepath), &preludeSemanticInterfaces(), gates});
+        program,
+        {filepath, moduleRootsFor(filepath), &preludeSemanticInterfaces(), gates, forBeam});
     if (early) {
         build.onEmitted = [early](const std::vector<kex::ir::EmitResult>& emitted) {
             early->add(emitted);
@@ -707,7 +736,7 @@ auto buildModules(
                 "Checking", kex::color::blue, moduleCount(build.dependencies.files.size() + 1));
         }
     });
-    auto pipeline = kex::build::buildProgramPipeline();
+    auto pipeline = kex::build::buildProgramPipeline(forBeam);
     const bool ran = kex::build::runBuild(build, pipeline, callbacks);
     dependencies = std::move(build.dependencies.files);
     specBaseFile = build.specBaseFile;
@@ -740,6 +769,9 @@ auto buildModules(
     // A unit that did not lower said why.
     if (!build.allLowered()) {
         return std::nullopt;
+    }
+    if (!forBeam) {
+        return emitWholeProgram(options.mode, filepath, build);
     }
     chunks = build.chunks();
     return build.takeModules();
@@ -835,7 +867,8 @@ auto compileToBeam(
     std::vector<std::string> corePaths;
     if (!cached) {
         for (const auto& emitted : modules) {
-            std::string path = options.outputDir + "/" + emitted.moduleName + ".core";
+            std::string path = options.outputDir + "/" + emitted.moduleName +
+                               (emitsOtherBackend(options.mode) ? "" : ".core");
             std::ofstream outFile(path);
             if (!outFile) {
                 std::cerr << "error: cannot write " << path << "\n";
@@ -844,7 +877,7 @@ auto compileToBeam(
             outFile << emitted.source;
             corePaths.push_back(std::move(path));
         }
-        if (options.mode == Mode::EmitCore) {
+        if (options.mode == Mode::EmitCore || emitsOtherBackend(options.mode)) {
             for (const auto& path : corePaths) {
                 std::cerr << "wrote " << path << "\n";
             }
