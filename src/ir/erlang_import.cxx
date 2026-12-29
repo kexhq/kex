@@ -3,6 +3,7 @@
 #include "../beam/etf.hxx"
 #include "../common/backend_tables.hxx"
 #include "../common/well_known.hxx"
+#include "erlang_operations.hxx"
 
 #include <filesystem>
 #include <set>
@@ -30,10 +31,6 @@ const std::string kDefault = "default";
 const std::string kAndalso = "andalso";
 const std::string kOrelse = "orelse";
 const std::string kSend = "!";
-// Comparing numbers by value (`1 == 1.0`), where `=:=` and `=/=` compare
-// terms exactly.
-const std::string kNumericEqual = "==";
-const std::string kNumericNotEqual = "/=";
 const std::string kDebugInfoV1 = "debug_info_v1";
 const std::string kAbstractCode = "erl_abstract_code";
 const std::string kModule = "module";
@@ -319,15 +316,19 @@ private:
     auto call(std::string module, const std::string& fn, const std::vector<TermPtr>& args)
         -> ExprPtr {
         std::vector<std::pair<std::string, ExprPtr>> binds;
-        Call c;
-        c.module = std::move(module);
-        c.name = fn;
-        c.arity = static_cast<int>(args.size());
+        std::vector<ExprPtr> passed;
         for (const auto& a : args) {
-            c.args.push_back(atomic(a, binds));
+            passed.push_back(atomic(a, binds));
         }
         auto out = std::make_unique<Expr>();
-        out->node = std::move(c);
+        const auto op =
+            module == names::kErlangBifModule ? erlangOperation(fn, args.size()) : std::nullopt;
+        if (op) {
+            out->node = erlangIntrinsic(*op, std::move(passed));
+        } else {
+            const auto arity = static_cast<int>(args.size());
+            out->node = Call{std::move(module), fn, arity, std::move(passed)};
+        }
         return wrap(std::move(binds), std::move(out));
     }
 
@@ -469,12 +470,12 @@ private:
         for (const auto& alternative : alternatives) {
             ExprPtr all;
             for (const auto& test : alternative->asList()) {
-                all = joined(Op::And, std::move(all), guardTest(test));
+                all = joined(Op::Both, std::move(all), guardTest(test));
             }
             if (!all) {
                 throw Unsupported{};
             }
-            any = joined(Op::Or, std::move(any), std::move(all));
+            any = joined(Op::Either, std::move(any), std::move(all));
         }
         return any;
     }
@@ -484,15 +485,15 @@ private:
         if (!left) {
             return right;
         }
-        return bif(intrinsicCall(op), std::move(left), std::move(right));
+        return operation(op, std::move(left), std::move(right));
     }
 
     template <typename... Args>
-    static auto bif(const std::string& fn, Args... args) -> ExprPtr {
-        Call c{names::kErlangBifModule, fn, static_cast<int>(sizeof...(Args)), {}};
-        (c.args.push_back(std::move(args)), ...);
+    static auto operation(Op op, Args... args) -> ExprPtr {
+        std::vector<ExprPtr> operands;
+        (operands.push_back(std::move(args)), ...);
         auto out = std::make_unique<Expr>();
-        out->node = std::move(c);
+        out->node = erlangIntrinsic(op, std::move(operands));
         return out;
     }
 
@@ -503,23 +504,19 @@ private:
             return guardOperand(t);
         }
         if (kind == Form::Op) {
-            const auto& op = atomOf(at(e, 2));
-            if (e.size() == 4 && op == intrinsicCall(Op::Not)) {
-                return bif(op, guardTest(at(e, 3)));
-            }
-            if (e.size() != 5) {
+            const auto& name = atomOf(at(e, 2));
+            const auto op = name == atoms::kAndalso  ? std::optional{Op::Both}
+                            : name == atoms::kOrelse ? std::optional{Op::Either}
+                                                     : erlangOperation(name, e.size() - 3);
+            if (!op || !answersBool(*op)) {
                 throw Unsupported{};
             }
-            if (op == atoms::kAndalso || op == intrinsicCall(Op::And)) {
-                return joined(Op::And, guardTest(at(e, 3)), guardTest(at(e, 4)));
+            if (*op == Op::Not) {
+                return operation(*op, guardTest(at(e, 3)));
             }
-            if (op == atoms::kOrelse || op == intrinsicCall(Op::Or)) {
-                return joined(Op::Or, guardTest(at(e, 3)), guardTest(at(e, 4)));
-            }
-            if (comparisonOp(op) || op == atoms::kNumericEqual || op == atoms::kNumericNotEqual) {
-                return bif(op, guardOperand(at(e, 3)), guardOperand(at(e, 4)));
-            }
-            throw Unsupported{};
+            const bool joins = *op == Op::Both || *op == Op::Either;
+            return joins ? operation(*op, guardTest(at(e, 3)), guardTest(at(e, 4)))
+                         : operation(*op, guardOperand(at(e, 3)), guardOperand(at(e, 4)));
         }
         if (kind == Form::Call) {
             const auto& callee = tupleOf(at(e, 2));
@@ -534,7 +531,11 @@ private:
                 fn = atomOf(at(tupleOf(at(callee, 3)), 2));
             }
             if (args.size() == 1 && isTypeTest(fn)) {
-                return bif(fn, guardOperand(args[0]));
+                Call test{names::kErlangBifModule, fn, 1, {}};
+                test.args.push_back(guardOperand(args[0]));
+                auto out = std::make_unique<Expr>();
+                out->node = std::move(test);
+                return out;
             }
         }
         throw Unsupported{};

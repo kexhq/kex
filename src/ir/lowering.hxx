@@ -741,7 +741,7 @@ struct Lowering {
     // an Integer literal as it is, anything else (a Duration, an Integer
     // variable, `:infinity`) through `kex_intrinsic_time:timeout_ms`.
     auto lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr;
-    auto intrin(Op op, std::vector<ExprPtr> args) -> ExprPtr;
+    auto intrin(Op op, std::vector<ExprPtr> args, Operands operands = Operands::Unknown) -> ExprPtr;
 
     auto withTestSummary(ExprPtr body) -> ExprPtr;
 

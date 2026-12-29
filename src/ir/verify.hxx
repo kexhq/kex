@@ -2,6 +2,7 @@
 
 #include "ir.hxx"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,10 +16,17 @@
 //   receiver by shape, kexhq/kex#803);
 // - a call passes as many arguments as its arity says, and a local one names
 //   a function the module defines at that arity;
-// - no two functions share a name and an arity.
+// - no two functions share a name and an arity;
+// - an operation has as many operands as it takes (operationProblem).
 namespace kex::ir {
 
 // The problems, one line each, naming the function; none when it holds.
 auto verify(const Module& module) -> std::vector<std::string>;
+
+// What is wrong with `e` itself, if it is an operation with the wrong number of
+// operands, or an operator written as a call of Erlang's function
+// (erlang_operations.hxx), which the passes and the other backends would not
+// know for what it is.
+auto operationProblem(const Expr& e) -> std::optional<std::string>;
 
 } // namespace kex::ir

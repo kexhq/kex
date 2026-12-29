@@ -423,11 +423,6 @@ Value kex_value_tuple_size(Value value) {
     return small(object_of(value)->count);
 }
 
-// intrinsic number.equal/2
-Value kex_number_equal(Value a, Value b) {
-    return kex_equal(a, b);
-}
-
 // ── Showing ─────────────────────────────────────────────────────────────────
 
 // intrinsic kex.show/1

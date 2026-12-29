@@ -144,9 +144,9 @@ auto Lowering::callE(std::string mod, std::string fn, int arity, std::vector<Exp
     return e;
 }
 
-auto Lowering::intrin(Op op, std::vector<ExprPtr> args) -> ExprPtr {
+auto Lowering::intrin(Op op, std::vector<ExprPtr> args, Operands operands) -> ExprPtr {
     auto e = std::make_unique<Expr>();
-    e->node = Intrinsic{op, std::move(args)};
+    e->node = Intrinsic{op, std::move(args), {}, operands};
     return e;
 }
 
@@ -607,13 +607,11 @@ auto Lowering::truthyTest(ExprPtr cond) -> ExprPtr {
     }
     std::string cv = fresh("_Truthy");
     auto notEq = [&](const char* atom) {
-        return callE("erlang", "=/=", 2, two(var(cv), lit(LitKind::Atom, atom)));
+        return intrin(Op::Neq, two(var(cv), lit(LitKind::Atom, atom)));
     };
-    // `and`, not `andalso`: the latter is a control-flow OPERATOR, so
-    // `erlang:'andalso'/2` does not exist and every condition became
-    // `undef`. Both operands are comparisons, so strictness costs nothing.
-    auto test = callE("erlang", "and", 2, two(notEq("false"), notEq("None")));
-    test = callE("erlang", "and", 2, two(std::move(test), notEq("Kex.Unit")));
+    // Both operands are comparisons, so working both out costs nothing.
+    auto test = intrin(Op::Both, two(notEq("false"), notEq("None")));
+    test = intrin(Op::Both, two(std::move(test), notEq("Kex.Unit")));
     return makeLet(cv, std::move(cond), std::move(test));
 }
 

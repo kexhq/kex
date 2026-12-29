@@ -419,11 +419,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (auto owners = methodOwners.find(sym); owners != methodOwners.end()) {
                         for (const auto& owner : owners->second) {
                             auto next = typeGuard(owner, lRef.get());
-                            ownerGuard = ownerGuard
-                                             ? callE(
-                                                   "erlang", "or", 2,
-                                                   two(std::move(ownerGuard), std::move(next)))
-                                             : std::move(next);
+                            ownerGuard =
+                                ownerGuard
+                                    ? intrin(
+                                          Op::Either, two(std::move(ownerGuard), std::move(next)))
+                                    : std::move(next);
                         }
                     }
                     if (!ownerGuard) {
@@ -481,6 +481,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 using semantic::BuiltinOperands;
                 const auto operands = decision.operands;
                 const bool integers = operands == BuiltinOperands::Integer;
+                const auto proven = integers                             ? Operands::Integer
+                                    : operands == BuiltinOperands::Float ? Operands::Float
+                                                                         : Operands::Unknown;
                 auto builtinOp = [&](ExprPtr a, ExprPtr b) -> ExprPtr {
                     Op op = opOf(n.op);
                     if (op == Op::Eq || op == Op::Neq) {
@@ -493,9 +496,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         if (integers || operands == BuiltinOperands::String ||
                             operands == BuiltinOperands::Char ||
                             operands == BuiltinOperands::Exact) {
-                            auto ex = std::make_unique<Expr>();
-                            ex->node = Intrinsic{op, two(std::move(a), std::move(b))};
-                            return ex;
+                            return intrin(op, two(std::move(a), std::move(b)), proven);
                         }
                         return callE(
                             "kex_intrinsic_number", op == Op::Eq ? "eq" : "neq", 2,
@@ -528,7 +529,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // Number that is not an Integer. Between two Floats, or a
                     // Float and an Integer, `/` is float division, so it is
                     // the BIF as well; two Floats are marked
-                    // (Intrinsic::floats) to be tested as such.
+                    // (Operands::Float) to be tested as such.
                     const bool floats = operands == BuiltinOperands::Float;
                     const bool mixed = operands == BuiltinOperands::FloatAndInteger;
                     // A Float over an Integer divisor that is not 0 cannot
@@ -544,12 +545,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // more than the try. A divisor the test refuses (the
                     // Float, 0, a larger Integer) divides as before.
                     if (mixed && op == Op::Div) {
-                        const auto test = [&](const char* bif, ExprPtr right) {
-                            return callE(
-                                "erlang", bif, 2, two(clone(b, "divisor"), std::move(right)));
+                        const auto test = [&](Op compared, ExprPtr right) {
+                            return intrin(compared, two(clone(b, "divisor"), std::move(right)));
                         };
                         const auto both = [&](ExprPtr x, ExprPtr y) {
-                            return callE("erlang", "and", 2, two(std::move(x), std::move(y)));
+                            return intrin(Op::Both, two(std::move(x), std::move(y)));
                         };
                         const auto anything = [] {
                             auto any = std::make_unique<Pattern>();
@@ -561,17 +561,19 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         safe.guard = both(
                             both(
                                 callE("erlang", "is_integer", 1, one(clone(b, "divisor"))),
-                                test("=/=", litInt(0))),
+                                test(Op::Neq, litInt(0))),
                             both(
-                                test("<", litInt(kSmallIntegerLimit)),
-                                test(">", litInt(-kSmallIntegerLimit))));
-                        safe.body =
-                            callE("erlang", "/", 2, two(clone(a, "dividend"), clone(b, "divisor")));
+                                test(Op::Lt, litInt(kSmallIntegerLimit)),
+                                test(Op::Gt, litInt(-kSmallIntegerLimit))));
+                        Intrinsic quotient{op, two(clone(a, "dividend"), clone(b, "divisor"))};
+                        quotient.raw = true;
+                        safe.body = std::make_unique<Expr>();
+                        safe.body->node = std::move(quotient);
                         MatchClause other;
                         other.patterns.push_back(anything());
                         other.body = std::make_unique<Expr>();
-                        other.body->node = Intrinsic{
-                            op, two(std::move(a), clone(b, "divisor")), faultPrefix(), false};
+                        other.body->node =
+                            Intrinsic{op, two(std::move(a), clone(b, "divisor")), faultPrefix()};
                         Match divided;
                         divided.subjects.push_back(std::move(b));
                         divided.clauses.push_back(std::move(safe));
@@ -585,7 +587,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                          ((floats || mixed) && op == Op::Div))) {
                         auto ex = std::make_unique<Expr>();
                         ex->node =
-                            Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix(), floats};
+                            Intrinsic{op, two(std::move(a), std::move(b)), faultPrefix(), proven};
                         return ex;
                     }
                     // Integer `/` is `div` (Op::Quot), keeping the location
@@ -593,8 +595,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // (#704).
                     if (integers && op == Op::Div) {
                         auto ex = std::make_unique<Expr>();
-                        ex->node =
-                            Intrinsic{Op::Quot, two(std::move(a), std::move(b)), faultPrefix()};
+                        ex->node = Intrinsic{
+                            Op::Quot, two(std::move(a), std::move(b)), faultPrefix(), proven};
                         return ex;
                     }
                     const bool arithmetic =
@@ -640,17 +642,13 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     if (op == Op::Mod) {
                         const auto* divisor = std::get_if<Lit>(&b->node);
                         if (!divisor || divisor->kind != LitKind::Int || divisor->text == "0") {
-                            auto zero =
-                                callE("erlang", "==", 2, two(clone(b, "modulo"), litInt(0)));
-                            auto rem = std::make_unique<Expr>();
-                            rem->node = Intrinsic{op, two(std::move(a), std::move(b))};
+                            auto zero = intrin(Op::SameNumber, two(clone(b, "modulo"), litInt(0)));
+                            auto rem = intrin(op, two(std::move(a), std::move(b)), proven);
                             return matchBool(
                                 std::move(zero), runtimeError("modulo by zero"), std::move(rem));
                         }
                     }
-                    auto ex = std::make_unique<Expr>();
-                    ex->node = Intrinsic{op, two(std::move(a), std::move(b))};
-                    return ex;
+                    return intrin(op, two(std::move(a), std::move(b)), proven);
                 };
                 // Not an overload, and not dispatched: the built-in operator.
                 if (!dispatches) {
@@ -681,16 +679,15 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                                         dispatchParamType(clause.params.back())) {
                                     const auto written = guardTypeOf(*declared);
                                     if (discriminatingType(written)) {
-                                        test = callE(
-                                            "erlang", "and", 2,
+                                        test = intrin(
+                                            Op::Both,
                                             two(std::move(test), typeGuard(written, rRef.get())));
                                     }
                                 }
                             }
-                            guard = guard ? callE(
-                                                "erlang", "or", 2,
-                                                two(std::move(guard), std::move(test)))
-                                          : std::move(test);
+                            guard = guard
+                                        ? intrin(Op::Either, two(std::move(guard), std::move(test)))
+                                        : std::move(test);
                         }
                     }
                     return guard;
@@ -722,7 +719,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             provider.moduleAtom, provider.beamFunction, 2,
                             two(lRef.get(), rRef.get()));
                         if (negate) {
-                            equal = callE("erlang", "not", 1, one(std::move(equal)));
+                            equal = intrin(Op::Not, one(std::move(equal)));
                         }
                         otherwise = matchBool(
                             typeGuard(provider.receiverType, lRef.get()), std::move(equal),
@@ -742,7 +739,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     auto equal = std::make_unique<Expr>();
                     equal->node = Call{std::string{}, "==", 2, two(lRef.get(), rRef.get()), false};
                     return matchBool(
-                        std::move(guard), callE("erlang", "not", 1, one(std::move(equal))),
+                        std::move(guard), intrin(Op::Not, one(std::move(equal))),
                         std::move(otherwise));
                 };
                 if (sym == "!=" && !overloadedOps.count("!=") && overloadedOps.count("==")) {
@@ -787,12 +784,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             return;
                         }
                         auto guard = typeGuard(owner, lRef.get());
-                        numericOwnerGuard =
-                            numericOwnerGuard
-                                ? callE(
-                                      "erlang", "or", 2,
-                                      two(std::move(numericOwnerGuard), std::move(guard)))
-                                : std::move(guard);
+                        numericOwnerGuard = numericOwnerGuard
+                                                ? intrin(
+                                                      Op::Either, two(std::move(numericOwnerGuard),
+                                                                      std::move(guard)))
+                                                : std::move(guard);
                     };
                     if (auto owners = methodOwners.find(sym); owners != methodOwners.end()) {
                         for (const auto& owner : owners->second) {
@@ -810,11 +806,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         }
                     }
                     if (numericOwnerGuard) {
-                        numericOwnerGuard = callE(
-                            "erlang", "and", 2,
+                        numericOwnerGuard = intrin(
+                            Op::Both,
                             two(std::move(numericOwnerGuard),
-                                callE(
-                                    "erlang", "not", 1,
+                                intrin(
+                                    Op::Not,
                                     one(callE("erlang", "is_number", 1, one(rRef.get()))))));
                     }
                     ExprPtr numericUserCall;
@@ -852,11 +848,10 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             !ownerGuard && owners != methodOwners.end()) {
                             for (const auto& owner : owners->second) {
                                 auto next = typeGuard(owner, lRef.get());
-                                ownerGuard = ownerGuard
-                                                 ? callE(
-                                                       "erlang", "or", 2,
-                                                       two(std::move(ownerGuard), std::move(next)))
-                                                 : std::move(next);
+                                ownerGuard = ownerGuard ? intrin(
+                                                              Op::Either, two(std::move(ownerGuard),
+                                                                              std::move(next)))
+                                                        : std::move(next);
                             }
                         }
                         if (opKind == Op::Neq) {
@@ -920,11 +915,11 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         : (n.op == TokenType::Bang)
                             ? Op::Not
                             : throw LowerError(diag::Code::UnsupportedUnaryOperator);
-                auto ex = std::make_unique<Expr>();
-                std::vector<ExprPtr> args;
-                args.push_back(std::move(a));
-                ex->node = Intrinsic{op, std::move(args)};
-                return wrapLets(binds, std::move(ex));
+                const auto kind = provenOf(hir->typeOf(*n.operand)).kind;
+                const auto operand = kind == ValueKind::Integer ? Operands::Integer
+                                     : kind == ValueKind::Float ? Operands::Float
+                                                                : Operands::Unknown;
+                return wrapLets(binds, intrin(op, one(std::move(a)), operand));
             } else if constexpr (std::is_same_v<T, ast::RangeExpr>) {
                 // a..b → a materialized ascending list. kex_intrinsic_range
                 // wraps lists:seq and handles Char endpoints ({'Char', N}
@@ -2265,7 +2260,7 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
     }
     call = locateLibraryCall(std::move(call), at);
     if (decision.negated) {
-        call = callE("erlang", "not", 1, one(std::move(call)));
+        call = intrin(Op::Not, one(std::move(call)));
     }
     return wrapLets(binds, std::move(call));
 }

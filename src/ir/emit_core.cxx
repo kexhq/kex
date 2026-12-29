@@ -2,6 +2,7 @@
 #include "module_passes.hxx"
 #include "../pass/options.hxx"
 #include "walk.hxx"
+#include "erlang_operations.hxx"
 #include "lower.hxx"
 #include "../common/stack_guard.hxx"
 #include "../common/utf8.hxx"
@@ -698,10 +699,11 @@ struct Emitter {
             return "call 'kex_intrinsic_number':'" + std::string(name) + "'(" + left + ", " +
                    right + ", " + erlByteString(in.overflowSite) + ")";
         }
-        if (in.floats && m_floatsProven) {
+        const bool floats = in.operands == Operands::Float;
+        if (floats && m_floatsProven) {
             return "call 'erlang':'" + std::string(bif) + "'(" + left + ", " + right + ")";
         }
-        if (in.floats) {
+        if (floats) {
             return floatTested(in, bif, name, left, right);
         }
         return arithMode == ArithMode::Bare
@@ -719,7 +721,8 @@ struct Emitter {
     // read (`erlang:element`), which raises no `badarith`, so a run may go on
     // past it (`a.x - b.x`).
     static auto recomputable(const Expr& e) -> bool {
-        return std::holds_alternative<Intrinsic>(e.node) || std::holds_alternative<Var>(e.node) ||
+        const auto* in = std::get_if<Intrinsic>(&e.node);
+        return (in && !in->raw) || std::holds_alternative<Var>(e.node) ||
                std::holds_alternative<Lit>(e.node) || fieldRead(e);
     }
     static auto fieldRead(const Expr& e) -> bool {
@@ -733,7 +736,11 @@ struct Emitter {
     }
     static auto floatOp(const Expr& e) -> const Intrinsic* {
         const auto* in = std::get_if<Intrinsic>(&e.node);
-        return in && in->floats ? in : nullptr;
+        return in && in->operands == Operands::Float && !in->raw &&
+                       (in->op == Op::Add || in->op == Op::Sub || in->op == Op::Mul ||
+                        in->op == Op::Div)
+                   ? in
+                   : nullptr;
     }
     struct Binding {
         const std::string* name;
@@ -975,7 +982,7 @@ struct Emitter {
                        left + ", " + right + ", " + erlByteString(in.overflowSite) + ")";
             });
     }
-    // An op on two operands the checker typed Float (Intrinsic::floats): the
+    // An op on two operands the checker typed Float (Operands::Float): the
     // BIF behind an `is_float` test on both, which tells erlc they are floats
     // where its own inference cannot (the arguments of an exported function),
     // so it computes in float registers instead of leaving the JIT for the
@@ -1052,8 +1059,21 @@ struct Emitter {
                divisor + ", " + erlByteString(in.overflowSite) + ")\nend";
     }
 
+    // `op` as the function of `erlang` it is.
+    auto emitOperator(const Intrinsic& in) -> std::string {
+        std::string args;
+        for (const auto& arg : in.args) {
+            args += (args.empty() ? "" : ", ") + emit(arg);
+        }
+        return "call 'erlang':'" + std::string(erlangOperator(in.op)) + "'(" + args + ")";
+    }
+
     auto emitIntrinsic(const Intrinsic& in) -> std::string {
         auto a = [&](int i) { return emit(in.args[i]); };
+        if (in.raw) {
+            const auto computed = emitOperator(in);
+            return in.faultSite.empty() ? computed : atSite(computed, in.faultSite);
+        }
         if (!in.overflowSite.empty()) {
             switch (in.op) {
                 case Op::Add: return overflowChecked(in, "+", "add");
@@ -1068,23 +1088,25 @@ struct Emitter {
             // lowerer routes everything but proven-number addition through
             // kex_intrinsic_number:add. Reaching here without an overflow
             // site means both operands are Integers and the raw BIF is exact.
-            case Op::Add: return "call 'erlang':'+'(" + a(0) + ", " + a(1) + ")";
-            case Op::Sub: return "call 'erlang':'-'(" + a(0) + ", " + a(1) + ")";
-            case Op::Mul: return "call 'erlang':'*'(" + a(0) + ", " + a(1) + ")";
-            case Op::Div: return "call 'kex_intrinsic_number':'divide'(" + a(0) + ", " + a(1) + ")";
-            case Op::Quot: return emitQuot(in);
-            case Op::Mod: return "call 'erlang':'rem'(" + a(0) + ", " + a(1) + ")";
-            case Op::Pow: return "call 'kex_intrinsic_number':'pow'(" + a(0) + ", " + a(1) + ")";
-            case Op::Neg: return "call 'erlang':'-'(" + a(0) + ")";
+            case Op::Add:
+            case Op::Sub:
+            case Op::Mul:
+            case Op::Mod:
+            case Op::Neg:
             case Op::Eq:
             case Op::Neq:
+            case Op::SameNumber:
+            case Op::OtherNumber:
             case Op::Lt:
             case Op::Gt:
             case Op::Lte:
             case Op::Gte:
-                return "call 'erlang':'" + std::string(intrinsicCall(in.op)) + "'(" + a(0) + ", " +
-                       a(1) + ")";
-            case Op::Not: return "call 'erlang':'not'(" + a(0) + ")";
+            case Op::Both:
+            case Op::Either:
+            case Op::Not: return emitOperator(in);
+            case Op::Div: return "call 'kex_intrinsic_number':'divide'(" + a(0) + ", " + a(1) + ")";
+            case Op::Quot: return emitQuot(in);
+            case Op::Pow: return "call 'kex_intrinsic_number':'pow'(" + a(0) + ", " + a(1) + ")";
             case Op::Join: return emitJoin(in);
             case Op::And:
                 return "case " + a(0) + " of 'true' when 'true' -> " + a(1) +

@@ -237,9 +237,8 @@ auto Lowering::lowerReceivePattern(
         throw LowerError(diag::Code::TypePatternInReceive);
     }
     for (auto& test : std::exchange(receiveTests, {})) {
-        out.guard = out.guard
-                        ? callE("erlang", "and", 2, two(std::move(*out.guard), std::move(test)))
-                        : std::move(test);
+        out.guard = out.guard ? intrin(Op::Both, two(std::move(*out.guard), std::move(test)))
+                              : std::move(test);
     }
 }
 
@@ -565,7 +564,9 @@ auto Lowering::tailCall(const std::string& loopFn, const std::vector<std::string
     if (bumped.empty()) {
         return e;
     }
-    return makeLet(bumped, intrin(Op::Add, two(var(currentName(ctr)), litInt(1))), std::move(e));
+    return makeLet(
+        bumped, intrin(Op::Add, two(var(currentName(ctr)), litInt(1)), Operands::Integer),
+        std::move(e));
 }
 
 // A `let` binding's value: a local `let UPPER = ...` binds the body's

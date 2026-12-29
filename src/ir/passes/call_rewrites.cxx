@@ -23,6 +23,7 @@ auto intrinsic(Op op, ExprPtr left, ExprPtr right) -> ExprPtr {
     i.op = op;
     i.args.push_back(std::move(left));
     i.args.push_back(std::move(right));
+    i.operands = Operands::Integer;
     return exprOf(std::move(i));
 }
 

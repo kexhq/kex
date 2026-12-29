@@ -443,8 +443,7 @@ auto Lowering::topLevelPatternBinding(const ast::LetExpr& le, const std::string&
 auto Lowering::withTypeGuards(ExprPtr existing) -> std::optional<ExprPtr> {
     ExprPtr tests;
     for (auto& test : pendingTypeGuards) {
-        tests = tests ? callE("erlang", "and", 2, two(std::move(tests), std::move(test)))
-                      : std::move(test);
+        tests = tests ? intrin(Op::Both, two(std::move(tests), std::move(test))) : std::move(test);
     }
     pendingTypeGuards.clear();
     if (!tests) {
@@ -756,10 +755,9 @@ auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) 
                     each(node.key, callE("kex_intrinsic_map", "keys", 1, one(var(v)))),
                     each(node.value, callE("kex_intrinsic_map", "values", 1, one(var(v)))));
             } else if constexpr (std::is_same_v<T, ast::TupleType>) {
-                ExprPtr test = callE(
-                    "erlang", "=:=", 2,
-                    two(callE("erlang", "tuple_size", 1, one(var(v))),
-                        litInt(static_cast<long>(node.elements.size()))));
+                ExprPtr test = intrin(
+                    Op::Eq, two(callE("erlang", "tuple_size", 1, one(var(v))),
+                                litInt(static_cast<long>(node.elements.size()))));
                 for (size_t i = 0; i < node.elements.size(); ++i) {
                     if (!node.elements[i]) {
                         continue;

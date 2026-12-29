@@ -311,7 +311,7 @@ private:
                     }
                     return *name;
                 } else if constexpr (std::is_same_v<T, ir::Intrinsic>) {
-                    if (n.op == Op::And || n.op == Op::Or) {
+                    if (connective(n.op)) {
                         return std::nullopt;
                     }
                     return "kex." + std::string(operation(n.op)) + "(" + joined(values(n.args)) +
@@ -357,7 +357,9 @@ private:
             case Op::Neg: return "neg";
             case Op::Quot: return "quot";
             case Op::Mod: return "rem";
+            case Op::SameNumber:
             case Op::Eq: return "equal";
+            case Op::OtherNumber:
             case Op::Neq: return "unequal";
             case Op::Lt: return "less";
             case Op::Gt: return "greater";
@@ -393,12 +395,13 @@ private:
             }
             choose(subjects, clauses, into);
         } else if (const auto* op = std::get_if<ir::Intrinsic>(&e->node);
-                   op && (op->op == Op::And || op->op == Op::Or)) {
+                   op && connective(op->op)) {
+            const bool both = *connective(op->op);
             const auto left = value(op->args[0]);
-            block("if (" + left + " === " + (op->op == Op::And ? "true" : "false") + ")", [&] {
+            block("if (" + left + " === " + (both ? "true" : "false") + ")", [&] {
                 emit(op->args[1], into);
             });
-            block("else", [&] { deliver(op->op == Op::And ? "false" : "true", into); });
+            block("else", [&] { deliver(both ? "false" : "true", into); });
         } else if (const auto* leave = std::get_if<ir::Return>(&e->node)) {
             if (m_inLambda) {
                 unsupported("a `return` in a block", kTarget);
