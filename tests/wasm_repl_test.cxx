@@ -146,6 +146,32 @@ int main() {
 
         // An input with a syntax error ran as whatever part of it parsed:
         // `let a =` answered `None : Optional`.
+        // Refused as a syntax error: only some words were known to start a
+        // definition, and the rest ran inside a `main` (kexhq/kex#1666).
+        it("takes every kind of definition as an input of its own", []() {
+            kex::color::enabled = false;
+            auto* session = kex_repl_create();
+            for (const auto* definition :
+                 {"trait Sized do\n  area :> Integer\nend", "record Box do\n  side : Integer\nend",
+                  "make Box, implement: Sized do\n  let area = @side * @side\nend",
+                  "compiled do\n  let SEVEN = 7\nend",
+                  "foul hi do\n  IO.printLine(\"hi there\")\nend", "distinct type Id = Integer",
+                  "record Counter do\n  count : Integer = 0\nend",
+                  "serving Counter do\n  slot count -> Integer = @count\nend"}) {
+                const auto out = eval(session, definition);
+                assertTrue(
+                    out.find("rror") == std::string::npos, std::string(definition) + "\n" + out);
+            }
+            const auto area = eval(session, "Box { side: 3 }.area");
+            const auto seven = eval(session, "SEVEN");
+            const auto hi = eval(session, "hi()");
+            kex_repl_destroy(session);
+            kex::color::enabled = true;
+            assertTrue(area.find("=> 9") != std::string::npos, area);
+            assertTrue(seven.find("=> 7") != std::string::npos, seven);
+            assertTrue(hi.find("hi there") != std::string::npos, hi);
+        });
+
         it("names a syntax error instead of running the input", []() {
             kex::color::enabled = false;
             auto* session = kex_repl_create();
