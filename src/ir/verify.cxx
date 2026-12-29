@@ -5,6 +5,7 @@
 #include "erlang_operations.hxx"
 #include "walk.hxx"
 
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <utility>
@@ -67,6 +68,99 @@ auto operationProblem(const Expr& e) -> std::optional<std::string> {
     return std::nullopt;
 }
 
+namespace {
+
+auto wellFormed(const Type& type) -> bool {
+    const bool declared = type.kind == Type::Kind::Record || type.kind == Type::Kind::Variant;
+    return declared != type.name.empty();
+}
+
+auto wellFormed(const Pattern& pattern) -> bool {
+    return wellFormed(pattern.proven.type) && (!pattern.rest || wellFormed(*pattern.rest)) &&
+           std::ranges::all_of(pattern.args, [](const auto& part) { return wellFormed(*part); });
+}
+
+// What `e` shows its value to be, whatever is around it.
+auto shownType(const Expr& e) -> Type {
+    using Kind = Type::Kind;
+    if (const auto* literal = std::get_if<Lit>(&e.node)) {
+        switch (literal->kind) {
+            case LitKind::Int: return {Kind::Integer, {}};
+            case LitKind::Float: return {Kind::Float, {}};
+            case LitKind::String: return {Kind::String, {}};
+            case LitKind::Bool: return {Kind::Bool, {}};
+            default: return {};
+        }
+    }
+    if (const auto* operation = std::get_if<Intrinsic>(&e.node)) {
+        if (operation->op == Op::Join) {
+            return {Kind::String, {}};
+        }
+        if (isComparison(operation->op) || isTypeTest(operation->op)) {
+            return {Kind::Bool, {}};
+        }
+    }
+    if (std::holds_alternative<MakeList>(e.node)) {
+        return {Kind::List, {}};
+    }
+    if (const auto* let = std::get_if<Let>(&e.node); let && let->body) {
+        return shownType(*let->body);
+    }
+    return {};
+}
+
+auto agree(const Type& a, const Type& b) -> bool {
+    return !a.known() || !b.known() || a == b;
+}
+
+constexpr const char* kMalformed = "has a type without a name, or a name without its type";
+
+} // namespace
+
+auto typeProblem(const Expr& e) -> std::optional<std::string> {
+    if (const auto* let = std::get_if<Let>(&e.node)) {
+        if (!wellFormed(let->proven.type)) {
+            return kMalformed;
+        }
+        if (let->value && !agree(shownType(*let->value), let->proven.type)) {
+            return "binds `" + let->name + "` to a value of another type";
+        }
+    } else if (const auto* get = std::get_if<FieldGet>(&e.node)) {
+        if (!wellFormed(get->type)) {
+            return kMalformed;
+        }
+    } else if (const auto* match = std::get_if<Match>(&e.node)) {
+        for (const auto& clause : match->clauses) {
+            if (!std::ranges::all_of(
+                    clause.patterns, [](const auto& p) { return !p || wellFormed(*p); })) {
+                return kMalformed;
+            }
+        }
+    } else if (const auto* convert = std::get_if<Convert>(&e.node)) {
+        if (!wellFormed(convert->from) || !wellFormed(convert->to)) {
+            return kMalformed;
+        }
+        if (convert->from.known() == convert->to.known()) {
+            return "converts a value neither to Any nor from it";
+        }
+        if (convert->value && !agree(shownType(*convert->value), convert->from)) {
+            return "converts a value from a type it is not of";
+        }
+    }
+    return std::nullopt;
+}
+
+auto typeProblem(const FunClause& clause) -> std::optional<std::string> {
+    if (!wellFormed(clause.result) ||
+        !std::ranges::all_of(clause.params, [](const auto& p) { return !p || wellFormed(*p); })) {
+        return kMalformed;
+    }
+    if (clause.body && !agree(shownType(*clause.body), clause.result)) {
+        return "answers a value of another type than its result";
+    }
+    return std::nullopt;
+}
+
 auto verify(const Module& module) -> std::vector<std::string> {
     std::vector<std::string> problems;
     std::set<std::pair<std::string, int>> defined;
@@ -81,6 +175,9 @@ auto verify(const Module& module) -> std::vector<std::string> {
                 problems.push_back(
                     named(function) + " has a clause of " + std::to_string(clause.params.size()) +
                     " parameter(s)");
+            }
+            if (const auto problem = typeProblem(clause)) {
+                problems.push_back(named(function) + " " + *problem);
             }
             std::set<std::string> bound;
             for (const auto& param : clause.params) {
@@ -100,6 +197,9 @@ auto verify(const Module& module) -> std::vector<std::string> {
             }
             const auto check = [&](const Expr& each, const std::set<Local>& locals) {
                 if (const auto problem = operationProblem(each)) {
+                    problems.push_back(named(function) + " " + *problem);
+                }
+                if (const auto problem = typeProblem(each)) {
                     problems.push_back(named(function) + " " + *problem);
                 }
                 const auto* found = std::get_if<Call>(&each.node);

@@ -17,7 +17,9 @@
 // - a call passes as many arguments as its arity says, and a local one names
 //   a function the module defines at that arity;
 // - no two functions share a name and an arity;
-// - an operation has as many operands as it takes (operationProblem).
+// - an operation has as many operands as it takes (operationProblem);
+// - types agree (typeProblem): a value that shows what it is, a literal or what
+//   an operation answers, is not named, returned or passed as something else.
 namespace kex::ir {
 
 // The problems, one line each, naming the function; none when it holds.
@@ -28,5 +30,9 @@ auto verify(const Module& module) -> std::vector<std::string>;
 // (erlang_operations.hxx), which the passes and the other backends would not
 // know for what it is.
 auto operationProblem(const Expr& e) -> std::optional<std::string>;
+
+// What is wrong with the types (ir::Type) at `e` itself, or those of `clause`.
+auto typeProblem(const Expr& e) -> std::optional<std::string>;
+auto typeProblem(const FunClause& clause) -> std::optional<std::string>;
 
 } // namespace kex::ir

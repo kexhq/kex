@@ -33,6 +33,34 @@ auto Lowering::forgetProven(Pattern& p) -> void {
     }
 }
 
+auto Lowering::noteClauseTypes(
+    const ast::FunctionDef& function,
+    const ast::FunctionClause& clause,
+    std::size_t receivers,
+    FunClause& lowered) const -> void {
+    const auto* types = trustsTypes && hir ? hir->clauseTypesOf(clause) : nullptr;
+    if (!types || types->params.size() != clause.params.size()) {
+        return;
+    }
+    for (std::size_t i = 0; i < clause.params.size(); ++i) {
+        // One left out arrives as a placeholder (lowerParam). A type written
+        // for a parameter is matched against the value that stands for one. A
+        // receiver may be the type itself, called as `Parser.parse(text)`.
+        const auto& param = clause.params[i];
+        const auto* pattern = param.pattern ? param.pattern->get() : nullptr;
+        if (param.defaultValue ||
+            (pattern && (std::holds_alternative<ast::ThisPattern>(pattern->kind) ||
+                         !hir->typeSelectorOf(*pattern).empty()))) {
+            continue;
+        }
+        lowered.params[receivers + i]->proven.type = typeOfValue(types->params[i]);
+    }
+    // A slot answers what it leaves with (lowerSlotClause).
+    if (!function.isSlot && function.hook == ast::ServingHook::None) {
+        lowered.result = typeOfValue(types->result);
+    }
+}
+
 auto Lowering::lowerParam(const ast::Param& p) -> PatternPtr {
     // A `_` parameter is a wildcard, like an unnamed one: as a variable,
     // two of them (`let seventh(_: Integer, _: Integer)`) were a
@@ -415,6 +443,11 @@ auto Lowering::lowerFunctionGroup(
                     subst["this"] = lowered->kind == PatKind::Var ? lowered->name : "this";
                 }
                 fc.params.push_back(std::move(lowered));
+            }
+            // Not for overloads one function chooses between (forgetProven):
+            // what this clause takes is known only once it is chosen.
+            if (!overloadedByParamType) {
+                noteClauseTypes(*fn, clause, implicitThisName.empty() ? 0 : 1, fc);
             }
             fc.test = withTypeGuards(nullptr);
             // The context is in scope for the whole body, so calls inside

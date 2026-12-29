@@ -84,7 +84,9 @@ auto Lowering::fieldAccessIn(const std::string& typeName, const std::string& fna
             const auto& fs = rec->second.fields;
             for (size_t i = 0; i < fs.size(); i++) {
                 if (fs[i] == fname) {
-                    return fieldGet(std::move(base), static_cast<int>(i) + 2);
+                    auto read = fieldGet(std::move(base), static_cast<int>(i) + 2);
+                    std::get<FieldGet>(read->node).type = typeOfField(typeName, fname);
+                    return read;
                 }
             }
         }

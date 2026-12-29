@@ -143,6 +143,9 @@ struct LowerContext {
     // The checked program: what each call is and what type each expression
     // has (src/hir/), and every other answer of its check. Required.
     const hir::Program* hir = nullptr;
+    // Whether its check found no error. Nothing has a type (ir::Type) in a
+    // program that is lowered in spite of one.
+    bool checked = true;
     // Whether the code is for BEAM. Its answer to `Kex.Intrinsic.Kex.backend()`
     // is written into the code only then.
     bool forBeam = true;

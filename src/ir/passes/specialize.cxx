@@ -338,6 +338,7 @@ auto cloneFunction(const FunDef& fn) -> FunDef {
             out.body = cloneExpr(*clause.body);
         }
         out.routes = clause.routes;
+        out.result = clause.result;
         copy.clauses.push_back(std::move(out));
     }
     return copy;
@@ -833,6 +834,10 @@ private:
                 return std::nullopt;
             }
             out.body = std::move(body);
+            // One that threads state answers it beside its value.
+            if (!threaded) {
+                out.result = clause.result;
+            }
             copy.clauses.push_back(std::move(out));
         }
         m_copyIndex[{copy.name, copy.arity}] = m_copies.size();

@@ -57,7 +57,11 @@ auto expand(FunDef& function) -> void {
         whole.params.push_back(patternOf(PatKind::Var, name));
         choice.subjects.push_back(exprOf(Var{name}));
     }
+    // What every clause answers alike, the function does. What it takes is any
+    // value: the tests are there to tell them apart.
+    std::optional<Type> result;
     for (auto& written : function.clauses) {
+        result = !result || *result == written.result ? written.result : Type{};
         MatchClause clause;
         clause.patterns = std::move(written.params);
         clause.guard = std::move(written.guard);
@@ -80,6 +84,7 @@ auto expand(FunDef& function) -> void {
         choice.clauses.push_back(std::move(none));
     }
     whole.body = exprOf(std::move(choice));
+    whole.result = result.value_or(Type{});
     function.clauses.clear();
     function.clauses.push_back(std::move(whole));
 }

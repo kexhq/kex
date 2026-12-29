@@ -1447,6 +1447,8 @@ struct Emitter {
                 } else if constexpr (std::is_same_v<T, FieldGet>) {
                     return "call 'erlang':'element'(" + std::to_string(n.position) + ", " +
                            emit(n.record) + ")";
+                } else if constexpr (std::is_same_v<T, Convert>) {
+                    return emit(n.value);
                 } else if constexpr (std::is_same_v<T, MakeTuple>) {
                     std::string s = "{";
                     for (size_t i = 0; i < n.elements.size(); i++) {

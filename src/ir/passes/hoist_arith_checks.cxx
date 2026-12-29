@@ -321,6 +321,7 @@ auto hoistArithChecks(Module& module) -> void {
                 copy.guard = cloneExpr(**clause.guard);
             }
             copy.body = cloneExpr(*clause.body);
+            copy.result = clause.result;
             twin.clauses.push_back(std::move(copy));
         }
         // The twin's turns are its own: checked to the end.

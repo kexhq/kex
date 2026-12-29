@@ -89,6 +89,8 @@ struct Answers {
     // given (parameterTypeOf, boundTypeOf).
     std::unordered_map<const ast::Param*, semantic::TypePtr> parameterTypes;
     std::unordered_map<const ast::Pattern*, semantic::TypePtr> boundPatternTypes;
+    // What each function clause takes and answers (clauseTypesOf).
+    std::unordered_map<const ast::FunctionClause*, semantic::ClauseTypes> clauseTypes;
 };
 
 class Program {
@@ -236,6 +238,8 @@ public:
     auto parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr;
     // The same for the name a variable pattern binds (`x` in `(x, _)`).
     auto boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr;
+    // What a function clause takes and answers, or null.
+    auto clauseTypesOf(const ast::FunctionClause& clause) const -> const semantic::ClauseTypes*;
     // The traits a `make` block implements, each as the checker resolved its
     // `implement:` name, in written order; null when it names none.
     auto traitsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
@@ -286,6 +290,7 @@ private:
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
     const decltype(Answers::parameterTypes)* m_parameterTypes = nullptr;
     const decltype(Answers::boundPatternTypes)* m_boundPatternTypes = nullptr;
+    const decltype(Answers::clauseTypes)* m_clauseTypes = nullptr;
     std::unique_ptr<Answers> m_owned;
     std::vector<CallSite> m_sites;
     // Keyed by the call node (the Expr, and the MethodCall / BinaryOp inside
@@ -367,6 +372,7 @@ public:
     auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
     auto parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr;
     auto boundTypeOf(const ast::Pattern& pattern) const -> semantic::TypePtr;
+    auto clauseTypesOf(const ast::FunctionClause& clause) const -> const semantic::ClauseTypes*;
 
 private:
     std::vector<const Program*> m_programs;

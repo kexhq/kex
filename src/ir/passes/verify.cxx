@@ -36,6 +36,9 @@ auto check(
     if (const auto problem = operationProblem(expr)) {
         problems.push_back(module.name + ":" + function + " " + *problem);
     }
+    if (const auto problem = typeProblem(expr)) {
+        problems.push_back(module.name + ":" + function + " " + *problem);
+    }
     forEachChild(expr, [&](const ExprPtr& child) {
         if (child) {
             check(*child, module, defined, function, problems);
@@ -59,6 +62,9 @@ auto verifyModule(const Module& module) -> std::vector<std::string> {
     for (const auto& function : module.functions) {
         const auto name = function.name + "/" + std::to_string(function.arity);
         for (const auto& clause : function.clauses) {
+            if (const auto problem = typeProblem(clause)) {
+                problems.push_back(module.name + ":" + name + " " + *problem);
+            }
             if (clause.guard && *clause.guard) {
                 check(**clause.guard, module, defined, name, problems);
             }

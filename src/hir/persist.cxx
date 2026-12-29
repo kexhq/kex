@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 15;
+constexpr int kVersion = 16;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -176,6 +176,17 @@ auto paramsOf(const ast::Program& program) -> std::vector<const ast::Param*> {
     return params;
 }
 
+// Every function clause of the program, in the same order.
+auto clausesOf(const ast::Program& program) -> std::vector<const ast::FunctionClause*> {
+    std::vector<const ast::FunctionClause*> clauses;
+    ast::forEachFunction(program, [&](const ast::FunctionDef& function) {
+        for (const auto& clause : function.clauses) {
+            clauses.push_back(&clause);
+        }
+    });
+    return clauses;
+}
+
 } // namespace
 
 auto nodeOrder(const ast::Program& program) -> std::vector<const ast::Expr*> {
@@ -316,6 +327,24 @@ auto save(
                     {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(type)}));
         }
     }
+    // What each function clause takes and answers, by its position: its result
+    // first, `nil` for none.
+    const auto clauses = clausesOf(ast);
+    std::vector<TermPtr> clauseTypes;
+    for (std::size_t i = 0; i < clauses.size(); ++i) {
+        const auto* types = program.clauseTypesOf(*clauses[i]);
+        if (!types) {
+            continue;
+        }
+        std::vector<TermPtr> taken;
+        for (const auto& param : types->params) {
+            taken.push_back(beam::encodeSemanticType(param));
+        }
+        clauseTypes.push_back(
+            Term::tuple(
+                {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(types->result),
+                 Term::list(std::move(taken))}));
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -331,6 +360,7 @@ auto save(
             Term::list(std::move(constants)),
             Term::list(std::move(parameterTypes)),
             Term::list(std::move(boundTypes)),
+            Term::list(std::move(clauseTypes)),
         }));
 }
 
@@ -340,7 +370,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 13 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != 14 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
@@ -485,6 +515,24 @@ auto load(
             if (auto type = beam::decodeSemanticType(sax)) {
                 answers->boundPatternTypes.emplace(patterns[index], std::move(type));
             }
+        }
+        sax.endList();
+        const auto clauses = clausesOf(ast);
+        const auto clauseTypes = sax.beginList();
+        for (size_t i = 0; i < clauseTypes; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= clauses.size()) {
+                return nullptr;
+            }
+            semantic::ClauseTypes types;
+            types.result = beam::decodeSemanticType(sax);
+            const auto taken = sax.beginList();
+            for (size_t k = 0; k < taken; ++k) {
+                types.params.push_back(beam::decodeSemanticType(sax));
+            }
+            sax.endList();
+            answers->clauseTypes.emplace(clauses[index], std::move(types));
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

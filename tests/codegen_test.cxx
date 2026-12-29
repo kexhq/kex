@@ -1,8 +1,10 @@
 #include "test.hxx"
+#include "../src/backend/conversions.hxx"
 #include "../src/compiled/expand.hxx"
 #include "../src/compiled/reify.hxx"
 #include "../src/common/prelude_interfaces.hxx"
 #include "../src/ir/emit_core.hxx"
+#include "../src/ir/passes/clause_tests.hxx"
 #include "../src/ir/passes/upgrade.hxx"
 #include "../src/ir/passes/guards.hxx"
 #include "../src/ir/passes/simplify.hxx"
@@ -19,9 +21,11 @@
 #include "../src/lexer/lexer.hxx"
 #include "../src/parser/parser.hxx"
 #include "../src/semantic/analyzer.hxx"
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -173,6 +177,58 @@ auto operationsOf(const std::string& source, const std::string& name, const std:
         }
     }
     return found;
+}
+
+auto lowerSource(const std::string& source, kex::ir::LowerContext context = {}) -> kex::ir::Module {
+    kex::Lexer lexer(source);
+    auto tokens = lexer.tokenizeAll();
+    kex::Parser parser(std::move(tokens));
+    const auto program = parser.parseProgram();
+    return lowerChecked(program, "types", context);
+}
+
+auto shown(const kex::ir::Type& type) -> std::string {
+    static const std::vector<std::string> kinds{"Any",    "Integer", "Float",   "Bool",
+                                                "String", "Char",    "Atom",    "List",
+                                                "Map",    "record ", "variant "};
+    return kinds.at(static_cast<std::size_t>(type.kind)) + type.name.text();
+}
+
+auto functionOf(const std::vector<kex::ir::FunDef>& functions, const std::string& name)
+    -> const kex::ir::FunDef& {
+    for (const auto& function : functions) {
+        if (function.name == name) {
+            return function;
+        }
+    }
+    throw std::runtime_error("no function " + name);
+}
+
+// What each clause of `function` takes and answers, a line each.
+auto typesOf(const kex::ir::FunDef& function) -> std::string {
+    std::string out;
+    for (const auto& clause : function.clauses) {
+        std::string params;
+        for (const auto& param : clause.params) {
+            params += (params.empty() ? "" : ", ") + shown(param->proven.type);
+        }
+        out += (out.empty() ? "" : "\n") + params + " -> " + shown(clause.result);
+    }
+    return out;
+}
+
+// The conversions in `e`, in the order they stand.
+auto conversionsIn(const kex::ir::Expr& e) -> std::string {
+    std::string out;
+    if (const auto* convert = std::get_if<kex::ir::Convert>(&e.node)) {
+        out = "[" + shown(convert->from) + " > " + shown(convert->to) + "]";
+    }
+    kex::ir::forEachChild(e, [&](const kex::ir::ExprPtr& c) {
+        if (c) {
+            out += conversionsIn(*c);
+        }
+    });
+    return out;
 }
 
 // Lowered, blocks specialized, then (with `boolConditions`) the
@@ -2803,6 +2859,214 @@ int main() {
                 std::string("calls erlang:element, which is an operation"));
             // Not at a position written out: Erlang's own to answer.
             assertEqual(problem(Call{"erlang", "element", 2, args("0", "2")}), std::string());
+        });
+
+        const std::string typed = R"KEX(type Shape = Circle(Integer) | Empty
+
+type Either = Shape | Integer
+
+type Color = Red | Green
+
+record Point do
+  x : Float
+  tag : String
+end
+
+half : Integer -> Integer
+let half(0) = 0
+let half(n) = n / 2
+
+let area(s: Shape, scale: Float) -> Float = scale * 2.0
+let across(p: Point) -> Float = p.x
+let either(e: Either) -> Integer = 1
+let color(c: Color) -> Color = c
+let untyped(v) = v
+let named(xs: [Integer], a: A) -> String = "x"
+let maybe(n: Integer) -> Integer? do
+  return None if n < 0
+
+  Just(n)
+end
+let count(n: Integer, step: Integer = 1) -> Integer = n + step
+)KEX";
+
+        it("puts what the checker proved on functions and fields", [typed]() {
+            const auto module = lowerSource(typed);
+            const auto types = [&](const std::string& name) {
+                return typesOf(functionOf(module.functions, name));
+            };
+            assertEqual(types("half"), std::string("Integer -> Integer\nInteger -> Integer"));
+            assertEqual(types("area"), std::string("variant Shape, Float -> Float"));
+            assertEqual(types("across"), std::string("record Point -> Float"));
+            assertEqual(types("color"), std::string("variant Color -> variant Color"));
+            // A union has no values but those of its types.
+            assertEqual(types("either"), std::string("Any -> Integer"));
+            assertEqual(types("untyped"), std::string("Any -> Any"));
+            assertEqual(types("named"), std::string("List, Any -> String"));
+            assertEqual(types("maybe"), std::string("Integer -> variant Optional"));
+            // One left out arrives as something else.
+            assertEqual(types("count"), std::string("Integer, Any -> Integer"));
+            const auto& body = *functionOf(module.functions, "across").clauses.at(0).body;
+            const auto* read = std::get_if<kex::ir::FieldGet>(&body.node);
+            assertTrue(read != nullptr, "a field read");
+            assertEqual(shown(read->type), std::string("Float"));
+        });
+
+        it("types nothing in a program whose check failed", [typed]() {
+            const auto module = lowerSource(typed, {.checked = false});
+            for (const auto& function : module.functions) {
+                for (const auto& clause : function.clauses) {
+                    assertEqual(shown(clause.result), std::string("Any"), function.name);
+                    for (const auto& param : clause.params) {
+                        assertEqual(shown(param->proven.type), std::string("Any"), function.name);
+                    }
+                }
+            }
+        });
+
+        it("writes out where a value goes between a type and Any, once", []() {
+            auto module = lowerSource(R"KEX(record Point do
+  x : Float
+end
+
+let same(v) = v
+let across(p: Point) -> Float = p.x
+let passed(n: Integer) -> Integer = same(n)
+let kept(n: Integer) -> Integer = kept(n + 1)
+let first(xs: [Integer]) -> Integer do
+  match xs do
+    [x | _] => x + 1
+    _ => 0
+  end
+end
+)KEX");
+            assertTrue(kex::backend::convertTypes(module.functions) > 0);
+            const auto conversions = [&](const std::string& name) {
+                return conversionsIn(*functionOf(module.functions, name).clauses.at(0).body);
+            };
+            assertEqual(conversions("same"), std::string());
+            // A field is kept as Any, in a record that is.
+            assertEqual(conversions("across"), std::string("[Any > Float][record Point > Any]"));
+            assertEqual(conversions("passed"), std::string("[Any > Integer][Integer > Any]"));
+            assertEqual(conversions("kept"), std::string());
+            assertEqual(conversions("first"), std::string("[Any > Integer]"));
+            assertEqual(kex::backend::convertTypes(module.functions), std::size_t{0});
+            assertTrue(kex::ir::verify(module).empty(), "it still verifies");
+        });
+
+        it("negates a Float where -3 is one", []() {
+            const auto found = operationsOf("let below() -> Float = -3\n", "below", "op_negated");
+            assertEqual(found.size(), std::size_t{1});
+            assertTrue(found[0].operands == kex::ir::Operands::Float);
+        });
+
+        // The library's names too are typed there, as far as these files read
+        // them: a type said wrong is two that do not agree.
+        it("finds no value of two types in the examples", []() {
+            namespace fs = std::filesystem;
+            const char* folder = std::getenv("KEX_TYPES_OF");
+            std::size_t converted = 0;
+            std::string wrong;
+            for (const auto& entry :
+                 fs::recursive_directory_iterator(folder ? folder : KEX_EXAMPLES_DIR)) {
+                if (entry.path().extension() != ".kex") {
+                    continue;
+                }
+                std::ifstream file(entry.path());
+                const std::string source{std::istreambuf_iterator<char>(file), {}};
+                try {
+                    kex::Lexer lexer(source);
+                    kex::Parser parser(lexer.tokenizeAll());
+                    const auto program = parser.parseProgram();
+                    kex::semantic::Analyzer analyzer(&testInterfaces());
+                    if (!analyzer.analyze(program)) {
+                        continue; // reads another file, or shows an error
+                    }
+                    for (auto& module : lowerModulesChecked(program, "types")) {
+                        kex::ir::expandClauseTests(module);
+                        for (const auto& problem : kex::ir::verify(module)) {
+                            if (problem.find("type") != std::string::npos) {
+                                wrong += "\n" + entry.path().string() + ": " + problem;
+                            }
+                        }
+                        kex::backend::convertTypes(module.functions);
+                        if (kex::backend::convertTypes(module.functions) != 0) {
+                            wrong += "\n" + entry.path().string() + ": converted twice";
+                        }
+                        ++converted;
+                    }
+                } catch (const std::logic_error& error) {
+                    wrong += "\n" + entry.path().string() + ": " + error.what();
+                } catch (const std::exception&) {
+                    continue; // not a program lowering takes
+                }
+            }
+            assertTrue(wrong.empty(), wrong);
+            assertTrue(converted > 50, std::to_string(converted) + " modules");
+        });
+
+        it("emits nothing on BEAM for a type or a conversion", []() {
+            using namespace kex::ir;
+            const std::string source = "let twice(n: Integer) -> Integer = n * 2\n"
+                                       "let passed(v, n: Integer) -> Integer = twice(n)\n";
+            auto converted = lowerSource(source);
+            kex::backend::convertTypes(converted.functions);
+            for (auto& function : converted.functions) {
+                for (auto& clause : function.clauses) {
+                    auto whole = std::make_unique<Expr>();
+                    whole->node =
+                        Convert{std::move(clause.body), Type{Type::Kind::Integer, {}}, Type{}};
+                    clause.body = std::move(whole);
+                }
+            }
+            assertEqual(
+                emitted(std::move(converted)).source,
+                emitted(lowerSource(source, {.checked = false})).source);
+        });
+
+        it("keeps types in a table", [typed]() {
+            const auto module = lowerSource(typed);
+            kex::ir::FunctionTable table(kex::ir::encodeFunctionTable(module.functions));
+            for (const auto& function : module.functions) {
+                const auto* read = table.find(function.name, function.arity);
+                assertTrue(read != nullptr, function.name);
+                assertEqual(typesOf(*read), typesOf(function), function.name);
+            }
+            const auto& body = *table.find("across", 1)->clauses.at(0).body;
+            assertEqual(shown(std::get<kex::ir::FieldGet>(body.node).type), std::string("Float"));
+        });
+
+        it("refuses types that do not agree", []() {
+            using namespace kex::ir;
+            using Kind = Type::Kind;
+            const auto problem = [](auto node) {
+                Expr e;
+                e.node = std::move(node);
+                return typeProblem(e).value_or("");
+            };
+            const auto bound = [](Type type) {
+                Proven proven;
+                proven.type = std::move(type);
+                return Let{"n", lit(LitKind::Int, "1"), var("n"), proven};
+            };
+            assertEqual(problem(bound({Kind::Integer, {}})), std::string());
+            assertEqual(problem(bound({})), std::string());
+            assertEqual(
+                problem(bound({Kind::Float, {}})),
+                std::string("binds `n` to a value of another type"));
+            assertEqual(
+                problem(bound({Kind::Record, {}})),
+                std::string("has a type without a name, or a name without its type"));
+            assertEqual(
+                problem(Convert{var("n"), Type{Kind::Float, {}}, Type{Kind::Integer, {}}}),
+                std::string("converts a value neither to Any nor from it"));
+            assertEqual(problem(Convert{var("n"), Type{Kind::Float, {}}, Type{}}), std::string());
+            FunClause clause;
+            clause.body = lit(LitKind::String, "a");
+            clause.result = {Kind::Integer, {}};
+            assertEqual(
+                typeProblem(clause).value_or(""),
+                std::string("answers a value of another type than its result"));
         });
 
         it("says a type test and a field read of Erlang's as its own", []() {

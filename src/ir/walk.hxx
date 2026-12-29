@@ -62,6 +62,8 @@ auto forEachChild(E& e, F&& f) -> void {
                 }
             } else if constexpr (std::is_same_v<T, FieldGet>) {
                 f(n.record);
+            } else if constexpr (std::is_same_v<T, Convert>) {
+                f(n.value);
             } else if constexpr (std::is_same_v<T, Lambda>) {
                 f(n.body);
             } else if constexpr (std::is_same_v<T, Return>) {

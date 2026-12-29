@@ -242,6 +242,13 @@ auto Lowering::makeAccessors(
             fc.body = std::move(e);
         } else if (allSame) {
             fc.body = fieldGet(var("_rec"), entries[0].position);
+            const auto type = typeOfField(entries[0].record, field);
+            if (std::ranges::all_of(entries, [&](const FieldSlot& slot) {
+                    return typeOfField(slot.record, field) == type;
+                })) {
+                std::get<FieldGet>(fc.body->node).type = type;
+                fc.result = type;
+            }
         } else {
             // Guarded on tag AND size rather than a match on the
             // tag alone: two records can share a tag (a local one and the

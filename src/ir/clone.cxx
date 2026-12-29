@@ -104,7 +104,9 @@ struct Cloner {
                         copyEach(n.elements),
                         n.rest ? std::optional(maybe(*n.rest)) : std::nullopt};
                 } else if constexpr (std::is_same_v<T, FieldGet>) {
-                    out->node = FieldGet{maybe(n.record), n.position, n.fieldName};
+                    out->node = FieldGet{maybe(n.record), n.position, n.fieldName, n.type};
+                } else if constexpr (std::is_same_v<T, Convert>) {
+                    out->node = Convert{maybe(n.value), n.from, n.to};
                 } else if constexpr (std::is_same_v<T, Lambda>) {
                     std::vector<std::string> params;
                     for (const auto& p : n.params) {

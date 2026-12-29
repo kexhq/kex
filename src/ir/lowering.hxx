@@ -222,6 +222,13 @@ struct Lowering {
     // dispatch guard can tell a Tuplex from any other pair. An operator on
     // one is called by its static type instead.
     std::unordered_set<std::string> distinctTypes;
+    // This unit's types whose values are other types' own: the distinct ones,
+    // aliases and unions of types.
+    std::unordered_set<std::string> untaggedTypes;
+    // Its other types with variants, and what each variant written as a bare
+    // name is if it names a type: `type Answer = Point | String` is written as
+    // `type Shape = Round | Square` is, and holds Points and Strings (typeNamed).
+    std::unordered_map<std::string, std::vector<std::string>> sumTypes;
     // What each transparent alias stands for, for the field and constructor
     // Record/make type names (so a namespace call can be recognized as a
     // static method dispatch, not an unknown module).
@@ -358,7 +365,8 @@ struct Lowering {
     // Lowering the prelude itself: its `to` conversions are what other
     // units' fall back to, so they forward among themselves instead.
     bool lowersPrelude = false;
-    // See LowerContext.
+    // See LowerContext: `checked`, `forBeam`.
+    bool typesHold = true;
     bool forBeam = true;
     // The checked program (src/hir/): what each call is, decided once by
     // semantic analysis. Null when lowering an unchecked program.
@@ -703,6 +711,20 @@ struct Lowering {
     // What a value of `type` is known to be (Proven): its kind, else the
     // record it is. Nothing for a null type.
     auto provenOf(const semantic::TypePtr& type) const -> Proven;
+    // The Type of a value of `type`: Any for a type not known, a trait, a
+    // union, a function or a tuple. Null is not known.
+    auto typeOfValue(const semantic::TypePtr& type) const -> Type;
+    // The same of a type by its identity, and of a record's field as its
+    // declaration has it.
+    auto typeNamed(const std::string& identity) const -> Type;
+    auto typeOfField(const std::string& record, const std::string& field) const -> Type;
+    // Puts what the checker typed `clause` as on `lowered`, whose first
+    // `receivers` parameters the clause does not write.
+    auto noteClauseTypes(
+        const ast::FunctionDef& function,
+        const ast::FunctionClause& clause,
+        std::size_t receivers,
+        FunClause& lowered) const -> void;
     static auto typesHoldThroughout(const ast::FunctionClause& clause) -> bool;
     static auto forgetProven(Pattern& p) -> void;
     auto noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> void;
