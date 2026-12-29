@@ -5,6 +5,7 @@
 
 #include "../ast/pattern_names.hxx"
 #include "../parser/parser.hxx"
+#include "../semantic/completion_at.hxx"
 
 #include <deque>
 #include <functional>
@@ -20,6 +21,10 @@
 struct ReplCompletionContext {
     std::string definitions;
     std::string bindings;
+    // What the session has compiled, when it has more than the prelude: the
+    // interfaces names are listed from, and the check that uses them.
+    const kex::semantic::ImportedInterfaces* interfaces = nullptr;
+    kex::semantic::CompletionChecker check;
 };
 // What REPL completion lists names from besides the input it checks (whose
 // own and imported declarations it reads off the check): the prelude's, and

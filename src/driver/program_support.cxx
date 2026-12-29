@@ -210,6 +210,12 @@ auto mergeSpecBase(kex::ast::Program& program, const std::string& entry, std::st
 
 auto checkForCompletion(const std::string& path, const std::string& source)
     -> std::optional<kex::semantic::CheckedSource> {
+    return checkForCompletionIn({&preludeSemanticInterfaces(), {}, std::nullopt}, path, source);
+}
+
+auto checkForCompletionIn(
+    const CompletionSession& session, const std::string& path, const std::string& source)
+    -> std::optional<kex::semantic::CheckedSource> {
     auto program = std::make_shared<kex::ast::Program>();
     {
         kex::Lexer lexer(source, path);
@@ -221,7 +227,7 @@ auto checkForCompletion(const std::string& path, const std::string& source)
     kex::compiled::ExpandOptions options;
     options.sourcePath = path;
     options.moduleRoots = roots;
-    options.interfaces = &preludeSemanticInterfaces();
+    options.interfaces = session.interfaces;
     kex::compiled::expand(*program, expansionDiagnostics, options);
     // Its `using` modules merged in, as the REPL merges them to run an input; a
     // module that cannot be loaded leaves the rest to complete.
@@ -229,10 +235,14 @@ auto checkForCompletion(const std::string& path, const std::string& source)
     const bool throws = g_dependencyFailureThrows;
     g_dependencyFailureThrows = true;
     try {
-        *dependencies = resolveBeamDeps(*program, roots, &preludeSemanticInterfaces());
+        *dependencies =
+            resolveBeamDeps(*program, roots, session.interfaces, std::nullopt, session.isCompiled);
     } catch (const std::exception&) {}
     g_dependencyFailureThrows = throws;
-    auto analyzer = std::make_shared<kex::semantic::Analyzer>(&preludeSemanticInterfaces());
+    auto analyzer = std::make_shared<kex::semantic::Analyzer>(session.interfaces);
+    if (session.providers) {
+        analyzer->setLinkedModules(*session.providers);
+    }
     analyzer->setEntryFiles({path});
     analyzer->setIndexesNames(true);
     analyzer->analyze(*program);
