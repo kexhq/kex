@@ -12726,14 +12726,25 @@ auto TypeChecker::reportAmbiguousImports(
     if (active.empty() || !m_programModules) {
         return;
     }
-    std::vector<resolve_core::ImportScope> origins(1);
+    // A type and a constructor of one name are two names (kexhq/kex#1650).
+    std::vector<resolve_core::ImportScope> types(1);
+    std::vector<resolve_core::ImportScope> values(1);
     for (const auto& import : active) {
         forEachImportedName(
             *m_programModules, m_importedInterfaces, within, import.module, import.alias,
             import.onlyNames, import.exceptNames,
-            [&](const std::string& name, const std::string& module, bool receiverMethod) {
-                const auto merged = resolve_core::mergeImportOrigin(
-                    origins, name, {module, !import.onlyNames.empty(), receiverMethod});
+            [&](const std::string& name, const std::string& module, const ImportedNameKind& kind) {
+                const auto mergeInto = [&](std::vector<resolve_core::ImportScope>& origins) {
+                    return resolve_core::mergeImportOrigin(
+                        origins, name, {module, !import.onlyNames.empty(), kind.isMakeFunction});
+                };
+                auto merged = kind.isType ? mergeInto(types) : resolve_core::MergeOutcome{};
+                if (kind.isValue) {
+                    auto value = mergeInto(values);
+                    if (!merged.ambiguity) {
+                        merged = std::move(value);
+                    }
+                }
                 if (!merged.ambiguity || &import != &active.back()) {
                     return;
                 }

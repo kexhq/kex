@@ -1,0 +1,4 @@
+# `Location` is a type here, and a constructor in arguments.kex.
+module SharedNames.Places
+
+type Location = Top | Bottom
