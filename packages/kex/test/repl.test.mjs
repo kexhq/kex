@@ -58,6 +58,25 @@ describe("a Kex session", () => {
     assert.ok(completions.includes("IO.printLine"));
   });
 
+  it("checks a program without running it", async () => {
+    assert.deepEqual(await kex.check('main do\n  IO.printLine("a")\nend'), []);
+    const [error, ...rest] = await kex.check("let hour -> Integer = DateTime.now.hour");
+    assert.deepEqual(rest, []);
+    assert.equal(error.severity, "error");
+    assert.equal(error.code, "KEXEF-0001");
+    assert.equal(error.line, 1);
+  });
+
+  // The compiler counts bytes: two for `á`, four for the emoji.
+  it("places an error where JavaScript finds it in the source", async () => {
+    const source = 'let twice(n: Integer) -> Integer = n * 2\n# á😀\nlet a = ["á😀", twice("á")]';
+    const [error] = await kex.check(source);
+    assert.equal(error.line, 3);
+    const line = source.split("\n")[2];
+    assert.ok(line.slice(error.column - 1).startsWith("twice") || line.slice(error.column - 1).startsWith('"á")'), line.slice(error.column - 1));
+    assert.ok(/^(twice|"á")/.test(source.slice(error.startOffset, error.endOffset)));
+  });
+
   it("states its version and banner", async () => {
     assert.match(await kex.version(), /^\d+\.\d+\.\d+/);
     assert.ok((await kex.banner()).length > 0);

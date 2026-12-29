@@ -6,6 +6,38 @@ export interface KexModuleOptions {
   [key: string]: unknown;
 }
 
+/** A place in the source given to `check`, counted as JavaScript counts. */
+export interface KexPlace {
+  /** `<stdin>`, or the file of a module the program uses. */
+  file: string;
+  /** From 1. */
+  line: number;
+  /** From 1, in UTF-16 units. */
+  column: number;
+  /** Index into the source string, where the compiler knows the span. */
+  startOffset?: number;
+  /** Exclusive. */
+  endOffset?: number;
+}
+
+/** An error or a warning, as `kex -C --json` gives it. */
+export interface KexDiagnostic extends KexPlace {
+  severity: "error" | "warning";
+  message: string;
+  /** For example `KEXET-0107`. */
+  code?: string;
+  /** The code's page on oops.kex.run. */
+  url?: string;
+  endLine?: number;
+  endColumn?: number;
+  /** Shown beside the underlined span. */
+  label?: string;
+  /** Other places the message is about. */
+  labels?: (KexPlace & { message: string })[];
+  hint?: string;
+  notes?: (KexPlace & { message: string })[];
+}
+
 /**
  * A Kex REPL session backed by the wasm interpreter. Internal state (the
  * Emscripten module and the C-side session handle) is fully private —
@@ -35,6 +67,13 @@ export class Kex {
    * specifically want plain text.
    */
   eval(source: string): Promise<string>;
+
+  /**
+   * Checks a whole program without running it, as `kex -C` does, and
+   * resolves to its errors and warnings: an empty list when there are none.
+   * What this session has evaluated is not seen, and does not change.
+   */
+  check(source: string): Promise<KexDiagnostic[]>;
 
   /**
    * Tab completion, reusing the same logic the native REPL's readline
