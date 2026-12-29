@@ -813,6 +813,14 @@ private:
     // Environment
     auto pushEnv() -> void;
     auto popEnv() -> void;
+    // What a function's module imports, without the names that have a definition
+    // of their own by now. `definitions` is the size m_functionDefs had when
+    // that was last looked at.
+    struct CapturedImports {
+        std::shared_ptr<const Environment::Imports> names;
+        std::size_t definitions = 0;
+    };
+    auto importsOf(CapturedImports& captured) const -> std::shared_ptr<const Environment::Imports>;
 
     struct ModuleEntry {
         std::unordered_map<std::string, ValuePtr> exports;

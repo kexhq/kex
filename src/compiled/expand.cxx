@@ -4927,7 +4927,6 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
             inner.sourcePath = path;
             inner.moduleRoots = options.moduleRoots;
             inner.timeout = options.timeout;
-            inner.stepLimit = options.stepLimit;
             inner.scanCache = options.scanCache;
             inner.toolchainKey = options.toolchainKey;
             inner.interfaces = options.interfaces;
