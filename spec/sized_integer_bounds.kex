@@ -10,6 +10,10 @@ let row(name: String, values: [Integer?]) -> String do
   "${name} ${values.map { |v| shown(v) }.join(" ")}"
 end
 
+# Through `Any`, so that the answer is the one the program gets when it runs:
+# the checker refuses a conversion it knows to be `None` (kexhq/kex#1671).
+let held(value: Any) -> Any = value
+
 main do
   IO.printLine(row("Byte", [5.to(Byte), 255.to(Byte), 256.to(Byte), (-1).to(Byte)]))
   IO.printLine(row("UInt8", [5.to(UInt8), 255.to(UInt8), 256.to(UInt8)]))
@@ -33,7 +37,7 @@ main do
     9223372036854775808.to(Int64)
   ]))
   # Only an Integer converts: text and floats answer None, as for Byte.
-  IO.printLine(row("other", ["5".to(Int8), 5.0.to(Int8)]))
+  IO.printLine(row("other", [held("5").to(Int8), held(5.0).to(Int8)]))
 
   # Arithmetic leaves the range behind: the sum is an Integer.
   let high: Int8 = Int8.MAX

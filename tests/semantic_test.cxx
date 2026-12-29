@@ -3769,6 +3769,53 @@ int main() {
         });
     });
 
+    // Against the compiled interfaces: one read from source leaves out some of
+    // the conversions types declare, and nothing is refused on it.
+    describe("a conversion that can never answer (kexhq/kex#1671)", []() {
+        const auto converts = [](const std::string& conversion) {
+            return check(
+                "record Dot do\n  x : Integer\nend\n"
+                "main do\n  IO.inspect(" +
+                conversion + ")\nend\n");
+        };
+        it("is refused between two known types", [converts]() {
+            if (preludeInterfaces().modules.empty() || prebuiltRuntimeBeamDir().empty()) {
+                return;
+            }
+            for (const auto& [conversion, message] :
+                 std::vector<std::pair<std::string, std::string>>{
+                     {"[\"10\"].to(Integer)", "[String] never converts to Integer"},
+                     {"[\"10\"].to(Integer)", "`.first.to(Integer)`"},
+                     {"{ \"a\": 1 }.to(Integer)", "{String: Integer} never converts to Integer"},
+                     {"(1, 2).to(Integer)", "(Integer, Integer) never converts to Integer"},
+                     {"true.to(Integer)", "Bool never converts to Integer"},
+                     {"Dot { x: 1 }.to(Integer)", "Dot never converts to Integer"},
+                     {"Just([\"10\"]).to(Integer)", "[String]? never converts to Integer"},
+                     {"Just(1).to(List)", "Integer? never converts to List"},
+                     {"5.to(Dot)", "Integer never converts to Dot"},
+                     {"Just(Dot { x: 1 }).to(Integer)", "Dot? never converts to Integer"},
+                     {"\"5\".to(Byte)", "String never converts to Byte"},
+                     {"\"yes\".to(Bool)", "String never converts to Bool"}}) {
+                const auto diagnostics = converts(conversion);
+                assertEqual(diagnostics.size(), size_t(1));
+                assertTrue(
+                    diagnostics.front().message.find(message) != std::string::npos,
+                    conversion + ": " + diagnostics.front().message);
+            }
+        });
+        it("is left alone where a value may convert", [converts]() {
+            for (const std::string conversion :
+                 {"\"10\".to(Integer)", "Just(\"10\").to(Integer)", "[\"10\"].to(String)",
+                  "(1, 2).to(List)", "'a'.to(Integer)", "300.to(Byte)", "5.to(Rational)",
+                  "Integer.parse(\"1\").to(Optional)", "Just(1).to(Result, \"none\")"}) {
+                const auto diagnostics = converts(conversion);
+                assertTrue(
+                    diagnostics.empty(),
+                    conversion + (diagnostics.empty() ? "" : ": " + diagnostics.front().message));
+            }
+        });
+    });
+
     describe("a type name before a dot", []() {
         // The checker resolves it through a node of its own. An alias left
         // that node's address in the table of annotations, which the name

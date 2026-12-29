@@ -1,0 +1,77 @@
+# The conversions the checker leaves alone: those that can answer a value, and
+# those whose types it does not know (kexhq/kex#1671).
+record Dot do
+  x : Integer
+end
+
+make Dot do
+  to :> Type<Integer> -> Integer?
+  let to(Integer) = Just(@x)
+end
+
+distinct type UserId = Integer
+
+make UserId do
+  let to(Dot) -> Dot? = Just(Dot { x: 7 })
+end
+
+let converts(id: UserId?) -> Bool do
+  let dot = id.to(Dot)
+  dot.set? || dot.none?
+end
+
+anything : Any -> Integer?
+let anything(value) = value.to(Integer)
+
+generic : A -> Integer?
+let generic(value) = value.to(Integer)
+
+either : (String | [String]) -> Integer?
+let either(value) = value.to(Integer)
+
+# `Result` declares its own `to(Optional)`, reached through the optional too.
+let parsed(text: String) -> Bool do
+  let held = Just(Integer.parse(text))
+  let converted = held.to(Optional)
+  converted.set? || converted.none?
+end
+
+# Declared after its use, and without a signature.
+let early(seal: Seal) -> Stamp? = seal.to(Stamp)
+
+record Stamp do
+  count : Integer
+end
+
+record Seal do
+  mark : Integer
+end
+
+make Seal do
+  let to(Stamp) -> Stamp? = Just(Stamp { count: @mark })
+end
+
+main do
+  IO.printLine(early(Seal { mark: 5 }))
+  IO.printLine(Dot { x: 1 }.to(Integer))
+  IO.printLine(["10"].to(String))
+  IO.printLine(parsed("4"))
+  IO.printLine(converts(Just(7.as(UserId))))
+  IO.printLine(anything(["10"]))
+  IO.printLine(anything("10"))
+  IO.printLine(generic(["10"]))
+  IO.printLine(generic("10"))
+  IO.printLine(either("10"))
+  IO.printLine(either(["10"]))
+  IO.printLine(Just("10").to(Integer))
+  IO.printLine(["10"].first.to(Integer))
+  IO.printLine('a'.to(Integer))
+  IO.printLine((1, 2).to(List))
+  IO.printLine((1..3).to(List))
+  IO.printLine(200.to(Byte))
+  IO.printLine(300.to(Byte))
+  IO.printLine("7".to(UserId))
+  IO.printLine("7".to(Type.of(1)))
+  # A type with a `to` of its own.
+  IO.printLine(Integer.parse("7").to(Optional))
+end

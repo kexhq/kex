@@ -1,0 +1,17 @@
+spec/error_to_never_converts.kex:10:31: [KEXET-0616]: Error, [String]? never converts to Integer, so `.to(Integer)` is always `None`
+   |
+10 |   IO.printLine(Just(["10"]).to(Integer))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:11:31: [KEXET-0616]: Error, (Integer, Integer)? never converts to Integer, so `.to(Integer)` is always `None`
+   |
+11 |   IO.printLine(Just((1, 2)).to(Integer))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:12:29: [KEXET-0616]: Error, Bool? never converts to List, so `.to(List)` is always `None`
+   |
+12 |   IO.printLine(Just(true).to(List))
+   |                ^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:13:29: [KEXET-0616]: Error, Bool? never converts to Dot, so `.to(Dot)` is always `None`
+   |
+13 |   IO.printLine(Just(true).to(Dot))
+   |                ^^^^^^^^^^^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

@@ -1,0 +1,14 @@
+# `value.to(Type)` between two types that no conversion joins is always
+# `None`, so it is refused where both are known (kexhq/kex#1671). The other
+# types are in semantic_test: an interface read from source does not say enough
+# about their conversions to refuse one.
+record Dot do
+  x : Integer
+end
+
+main do
+  IO.printLine(Just(["10"]).to(Integer))
+  IO.printLine(Just((1, 2)).to(Integer))
+  IO.printLine(Just(true).to(List))
+  IO.printLine(Just(true).to(Dot))
+end
