@@ -1691,7 +1691,7 @@ auto Lowering::lowerResolvedCall(
             // name its definition is emitted under (`listen/Srv.Server,
             // Integer,Options` from outside `module Srv`). Any other
             // method keeps the dispatcher, which reaches extensions.
-            const auto arity = ast::methodArity(*method->def);
+            const auto arity = ast::makeFunctionArity(*method->def);
             if (argumentOverloadedMethods.count(
                     localOverloadKey(method->def->name, method->owner, arity))) {
                 if (auto symbol = makeMethodSymbol(*method->def, method->owner, arity);

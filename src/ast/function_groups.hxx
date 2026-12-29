@@ -55,15 +55,15 @@ auto methodDispatchTypes(const FunctionDef& function, const std::string& receive
 auto separableOverloadSignatures(const std::map<std::string, std::vector<std::string>>& signatures)
     -> bool;
 
-// Whether a make-block method's first parameter is its receiver, matched by an
+// Whether a make function's first parameter is its receiver, matched by an
 // `@` pattern (`@[x | _]`, `@{ name }`, `@(x.._)`). The receiver is otherwise the
 // implicit `this`: a pattern without `@` matches an argument, whatever its shape.
 auto takesReceiverPattern(const FunctionClause& clause) -> bool;
 
-// A make-block method's BEAM arity: its receiver occupies position 0, either
+// A make function's BEAM arity: its receiver occupies position 0, either
 // implicitly as `this` or explicitly as a receiver pattern.
-auto methodArity(const FunctionClause& clause) -> size_t;
-auto methodArity(const FunctionDef& function) -> size_t;
+auto makeFunctionArity(const FunctionClause& clause) -> size_t;
+auto makeFunctionArity(const FunctionDef& function) -> size_t;
 
 // The names a body (`make`, `module`) defines `foul`, its visibility blocks'
 // included. `foul` is written on the definition, never on the type declared

@@ -1,0 +1,30 @@
+# A literal is what the place it goes to expects, in each of them: a sized
+# integer in its range, or a Float where one is written as an integer.
+record Pixel do
+  red : Byte
+  alpha : Float = 1
+end
+
+level : Byte
+let level = 5
+
+ratio : Float
+let ratio = 2
+
+let shade(by: Byte = 255, scale: Float = 3) -> Float = by * scale
+
+main do
+  var changed: Byte = 1
+  changed = 255
+  var pixel = Pixel { red: 0 }
+  pixel.red = 200
+  pixel.alpha = 0
+  var share: Float = 1
+  share = 4
+  IO.printLine(level)
+  IO.printLine(ratio)
+  IO.printLine(shade())
+  IO.printLine(changed)
+  IO.printLine(pixel)
+  IO.printLine(share)
+end

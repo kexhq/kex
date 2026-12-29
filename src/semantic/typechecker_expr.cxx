@@ -1646,9 +1646,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // inferred type instead would defeat the reason for writing one.
                 auto declared = declaredBindingType(
                     node.type, valueType, expr.location, node.value ? node.value.get() : nullptr);
-                if (declared && node.value) {
-                    checkSizedLiterals(*node.value, declared);
-                }
                 if (auto* varPat = std::get_if<ast::VarPattern>(&node.pattern->kind)) {
                     // `x : Type.of(y)` on the line above `let x = 34`: a top-level
                     // binding is a synthetic-main LetExpr, not a 0-arg function, so
@@ -1656,7 +1653,8 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // synthetic main, or a local `let` would pick up a global
                     // annotation that merely shares its name.
                     if (!declared && m_inSyntheticMain) {
-                        declared = declaredConstantType(varPat->name, valueType, expr.location);
+                        declared = declaredConstantType(
+                            varPat->name, valueType, expr.location, node.value.get());
                     }
                     // The number it binds, when known, for a divisor that is
                     // always 0 (kexhq/kex#702). A local `let UPPER` binds its
@@ -1784,7 +1782,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // to read, and reading one crashed the checker on a garbled
                     // `new.balance = 1` (found by `make fuzz-lsp`).
                     if (node.value && field != record->second.end()) {
-                        noteFloatLiteral(*node.value, field->second);
+                        settleLiterals(*node.value, field->second);
                     }
                     // The updated record, as both backends answer it.
                     return m_valueAssignments.contains(&expr) ? varType : Type::voidType();
@@ -1792,7 +1790,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (varType && !std::holds_alternative<UnknownType>(varType->kind) &&
                     !std::holds_alternative<TypeVar>(varType->kind)) {
                     if (node.value) {
-                        noteFloatLiteral(*node.value, varType);
+                        settleLiterals(*node.value, varType);
                     }
                     if (!argMatchesParam(valueType, varType) &&
                         !(node.value && literalCoercesTo(*node.value, varType)) &&
@@ -4500,7 +4498,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     bindRecordTypeParams(expected, valueType, typeParamSlots, joinSlot);
                     // A field written `Float` is a bound, so open: the note comes
                     // first (decision 2: `Point { x: 2 }` builds a Float).
-                    noteFloatLiteral(*val, expected);
+                    settleLiterals(*val, expected);
                     // Stay quiet where either side is open ANYWHERE inside it: a
                     // type variable, a type the checker could not pin down, or a
                     // trait constraint, which names a set rather than a concrete
@@ -6633,8 +6631,10 @@ auto TypeChecker::declaredBindingType(
         mismatch(Type::atom(std::get<ast::AtomLiteral>(value->kind).name));
         return declared;
     }
+    if (value) {
+        settleLiterals(*value, declared);
+    }
     if (value && literalCoercesTo(*value, declared)) {
-        noteFloatLiteral(*value, declared);
         return declared;
     }
     // A distinct type bound as a trait it implements itself: a later call
@@ -6700,7 +6700,8 @@ void TypeChecker::adoptForeignResult(const ast::Expr* value, const TypePtr& expe
 // The type a standalone `name : T` declaration gives a top-level constant,
 // after checking its definition against it.
 auto TypeChecker::declaredConstantType(
-    const std::string& name, const TypePtr& valueType, SourceLocation loc) -> TypePtr {
+    const std::string& name, const TypePtr& valueType, SourceLocation loc, const ast::Expr* value)
+    -> TypePtr {
     auto declared = m_userSignatures.find(name);
     if (declared == m_userSignatures.end() || declared->second.size() != 1) {
         return nullptr;
@@ -6713,6 +6714,12 @@ auto TypeChecker::declaredConstantType(
     const bool unsubstitutedThis = isThisPlaceholder(actual);
     if (deferIfPending(actual, signature.result, loc)) {
         return signature.result;
+    }
+    if (value) {
+        settleLiterals(*value, signature.result);
+        if (literalCoercesTo(*value, signature.result)) {
+            return signature.result;
+        }
     }
     if (!std::holds_alternative<UnknownType>(actual->kind) &&
         !std::holds_alternative<TypeVar>(actual->kind) && !unsubstitutedThis &&
@@ -6912,22 +6919,6 @@ auto TypeChecker::maySpread(const TypePtr& type) const -> bool {
     }
     return isUndetermined(resolved) || std::holds_alternative<NeverType>(resolved->kind) ||
            std::holds_alternative<ListType>(resolved->kind);
-}
-
-auto TypeChecker::noteFloatLiteral(const ast::Expr& value, const TypePtr& target) -> void {
-    if (!target) {
-        return;
-    }
-    const auto resolved = resolve(target);
-    if (const auto parts = literalParts(value, resolved)) {
-        for (const auto& [part, wanted] : *parts) {
-            noteFloatLiteral(*part, wanted);
-        }
-        return;
-    }
-    if (const auto* literal = integerLiteralOf(value); literal && isFloatTarget(resolved)) {
-        m_floatLiterals.insert(literal);
-    }
 }
 
 auto TypeChecker::literalCoercesTo(const ast::Expr& value, const TypePtr& target) const -> bool {
@@ -8963,10 +8954,7 @@ auto TypeChecker::checkCallCore(
                     }
                     for (const auto& clause : function->clauses) {
                         defined = true;
-                        const bool explicitReceiver = !clause.params.empty() &&
-                                                      clause.params.front().pattern &&
-                                                      std::holds_alternative<ast::ThisPattern>(
-                                                          (*clause.params.front().pattern)->kind);
+                        const bool explicitReceiver = ast::takesReceiverPattern(clause);
                         const std::size_t receivers = explicitReceiver ? 0 : 1;
                         std::size_t least = clause.params.size();
                         while (least > 0 && clause.params[least - 1].defaultValue) {
@@ -12277,10 +12265,8 @@ auto TypeChecker::checkCallCore(
                     optional && m_justArguments.contains(argExprs[i])) {
                     taken = resolve(optional->inner);
                 }
-                checkSizedLiterals(*argExprs[i], taken);
-                // The selected overload's parameter is final: a Float one takes
-                // an integer literal as a float.
-                noteFloatLiteral(*argExprs[i], taken);
+                // The selected overload's parameter is final.
+                settleLiterals(*argExprs[i], taken);
                 // `rgbaPixels(BEAM.wxImage.getData(image), alpha)`.
                 adoptForeignResult(argExprs[i], applyGenerics(resolve(matched.params[i])));
             }
@@ -13284,10 +13270,7 @@ auto TypeChecker::missesTraitArity(
                 continue;
             }
             for (const auto& clause : function->clauses) {
-                const bool explicitReceiver = !clause.params.empty() &&
-                                              clause.params.front().pattern &&
-                                              std::holds_alternative<ast::ThisPattern>(
-                                                  (*clause.params.front().pattern)->kind);
+                const bool explicitReceiver = ast::takesReceiverPattern(clause);
                 const std::size_t receivers = explicitReceiver ? 0 : 1;
                 std::size_t least = clause.params.size();
                 while (least > 0 && clause.params[least - 1].defaultValue) {
@@ -13628,8 +13611,9 @@ namespace kex::semantic {
 // A literal where a sized integer goes is checked against the range that
 // type holds: `let b: Byte = 300`, `let n: Int8 = 200`,
 // `Binary.fromBytes([1, 300])`, `g(-1)` for `g(b: UInt16)`. The literal's own
-// type is Integer, which a sized parameter takes.
-auto TypeChecker::checkSizedLiterals(const ast::Expr& value, const TypePtr& expected) -> void {
+// type is Integer, which a sized parameter takes. One where a Float goes is
+// recorded as a float.
+auto TypeChecker::settleLiterals(const ast::Expr& value, const TypePtr& expected) -> void {
     const auto sizedOf = [](const TypePtr& type) {
         return type ? std::get_if<SizedIntType>(&type->kind) : nullptr;
     };
@@ -13673,15 +13657,21 @@ auto TypeChecker::checkSizedLiterals(const ast::Expr& value, const TypePtr& expe
              {"low", low},
              {"high", std::to_string(positive)}});
     };
+    if (!expected) {
+        return;
+    }
     const auto target = resolve(expected);
     if (const auto parts = literalParts(value, target)) {
         for (const auto& [part, wanted] : *parts) {
-            checkSizedLiterals(*part, wanted);
+            settleLiterals(*part, wanted);
         }
         return;
     }
     if (const auto* sized = sizedOf(target); sized && !fits(value, *sized)) {
         report(value, *sized);
+    }
+    if (const auto* literal = integerLiteralOf(value); literal && isFloatTarget(target)) {
+        m_floatLiterals.insert(literal);
     }
 }
 
@@ -14760,8 +14750,7 @@ auto TypeChecker::joinBranches(
             } else {
                 fillBranchHoles(type, expected, firstOwnVar);
                 if (branch.value) {
-                    checkSizedLiterals(*branch.value, expected);
-                    noteFloatLiteral(*branch.value, expected);
+                    settleLiterals(*branch.value, expected);
                 }
             }
         }
