@@ -184,7 +184,20 @@ layout(Table, Name) ->
 
 %% layout/2 with the key it was found under: the record tag, or the sum
 %% type's own name.
+%%
+%% Naming a type calls nothing in the unit that declares it, so that unit may
+%% not be loaded yet: a miss loads those the program uses and looks again.
 layout_entry(Table, Name) ->
+    case loaded_entry(Table, Name) of
+        none ->
+            case kex_io:load_missing_units() of
+                true -> loaded_entry(Table, Name);
+                false -> none
+            end;
+        Entry -> Entry
+    end.
+
+loaded_entry(Table, Name) ->
     Generation = kex_io:generation(),
     case spelled_entry(Table, Name) of
         none ->
