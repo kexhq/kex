@@ -56,7 +56,6 @@ auto catchesOrLeaves(const Expr& e) -> bool {
 const std::set<std::string> kErlangComputing = {
     "element",
     "setelement",
-    "tuple_size",
     "length",
     "hd",
     "tl",

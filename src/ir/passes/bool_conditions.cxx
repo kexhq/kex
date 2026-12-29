@@ -1,9 +1,9 @@
 #include "bool_conditions.hxx"
 
+#include "../../common/well_known.hxx"
 #include "../walk.hxx"
 
 #include <string>
-#include <unordered_set>
 #include <utility>
 
 namespace kex::ir {
@@ -68,15 +68,7 @@ auto provenBoolean(const Expr& e) -> bool {
         return answersBool(i->op);
     }
     if (const auto* c = std::get_if<Call>(&e.node)) {
-        if (c->module != "erlang") {
-            return false;
-        }
-        static const std::unordered_set<std::string> boolBifs = {
-            "xor",         "is_atom",      "is_binary", "is_boolean", "is_float",
-            "is_function", "is_integer",   "is_list",   "is_map",     "is_number",
-            "is_pid",      "is_reference", "is_tuple",
-        };
-        return boolBifs.count(c->name) > 0;
+        return c->module == names::kErlangBifModule && c->name == "xor";
     }
     if (const auto* let = std::get_if<Let>(&e.node)) {
         return let->body && provenBoolean(*let->body);

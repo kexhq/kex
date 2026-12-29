@@ -2795,6 +2795,40 @@ int main() {
                 std::string("has an operation on 2 operand(s) instead of 1"));
             assertEqual(problem(Intrinsic{Op::Add, args("7", "2")}), std::string());
             assertEqual(problem(Call{"erlang", "band", 2, args("7", "2")}), std::string());
+            assertEqual(
+                problem(Call{"erlang", "is_function", 2, args("7", "2")}),
+                std::string("calls erlang:is_function, which is an operation"));
+            assertEqual(
+                problem(Call{"erlang", "element", 2, args("7", "2")}),
+                std::string("calls erlang:element, which is an operation"));
+            // Not at a position written out: Erlang's own to answer.
+            assertEqual(problem(Call{"erlang", "element", 2, args("0", "2")}), std::string());
+        });
+
+        it("says a type test and a field read of Erlang's as its own", []() {
+            using namespace kex::ir;
+            const auto said = [](const std::string& name, std::vector<const char*> numbers) {
+                std::vector<ExprPtr> args;
+                for (const auto* number : numbers) {
+                    args.push_back(lit(LitKind::Int, number));
+                }
+                return erlangCall(name, std::move(args));
+            };
+            const auto op = [](const ExprPtr& e) {
+                const auto* in = std::get_if<Intrinsic>(&e->node);
+                return in ? std::optional(in->op) : std::nullopt;
+            };
+            assertTrue(op(said("is_binary", {"1"})) == Op::IsString);
+            assertTrue(op(said("is_function", {"1"})) == Op::IsFunction);
+            assertTrue(op(said("is_function", {"1", "2"})) == Op::TakesArguments);
+            assertTrue(op(said("is_record", {"1", "2", "3"})) == Op::IsTagged);
+            assertTrue(op(said("tuple_size", {"1"})) == Op::TupleSize);
+            const auto read = said("element", {"3", "1"});
+            const auto* field = std::get_if<FieldGet>(&read->node);
+            assertTrue(field && field->position == 3, "element(3, _) reads a field");
+            assertTrue(
+                std::holds_alternative<Call>(said("element", {"0", "1"})->node),
+                "no field is at 0");
         });
 
         it("imports a runtime function's guards that cannot raise", []() {
@@ -2809,12 +2843,11 @@ int main() {
             assertEqual(show->clauses.size(), std::size_t{3});
             const auto& guard = show->clauses[0].guard;
             assertTrue(guard.has_value() && *guard, "its first clause keeps its guard");
-            const auto* test = std::get_if<kex::ir::Call>(&(*guard)->node);
+            const auto* test = std::get_if<kex::ir::Intrinsic>(&(*guard)->node);
             assertTrue(
-                test && test->module == "erlang" && test->name == "is_integer" &&
-                    test->args.size() == 1 &&
+                test && test->op == kex::ir::Op::IsInteger && test->args.size() == 1 &&
                     std::holds_alternative<kex::ir::Var>(test->args[0]->node),
-                "the guard is erlang:is_integer on the clause's variable");
+                "the guard asks whether the clause's variable is an Integer");
             assertTrue(!show->clauses[2].guard, "its last clause has none");
         });
 

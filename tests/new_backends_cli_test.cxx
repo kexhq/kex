@@ -266,6 +266,57 @@ end
                 "500\n21\nnone\nhundreds\nfar\nsome\n1 1 11\n1 2 12\n2 1 12\n2 2 14\n\n()\ntrue\n");
         });
 
+        it("tell values apart by their type, and take them apart", []() {
+            programPrints(
+                R"KEX(type Shape = Circle(Integer) | Square(Integer, Integer) | Empty
+
+record Point do
+  x : Integer
+  y : Integer
+end
+
+record Named do
+  name : String
+  x : Integer
+end
+
+let kind(n: Integer) -> String = "Integer"
+let kind(s: String) -> String = "String"
+let kind(b: Bool) -> String = "Bool"
+let kind(p: Point) -> String = "Point"
+let kind(n: Named) -> String = "Named"
+let kind(s: Shape) -> String = "Shape"
+let kind(xs: [Integer]) -> String = "List"
+let kind(f: Integer -> Integer) -> String = "Function"
+
+let swap(pair: (Integer, String)) -> (String, Integer) do
+  let (a, b) = pair
+  (b, a)
+end
+
+main do
+  IO.printLine(kind(1))
+  IO.printLine(kind("a"))
+  IO.printLine(kind(true))
+  IO.printLine(kind(Point { x: 1, y: 2 }))
+  IO.printLine(kind(Named { name: "n", x: 7 }))
+  IO.printLine(kind(Circle(1)))
+  IO.printLine(kind(Square(1, 2)))
+  IO.printLine(kind(Empty))
+  IO.printLine(kind([1]))
+  IO.printLine(kind([]))
+  IO.printLine(kind { |x| x + 1 })
+  let (word, number) = swap((3, "three"))
+  IO.printLine("${word} ${number}")
+  let moved = Point { x: 1, y: 5 }
+  IO.printLine(moved.x + moved.y)
+  IO.printLine(Named { name: "n", x: 7 }.x)
+end
+)KEX",
+                "Integer\nString\nBool\nPoint\nNamed\nShape\nShape\n"
+                "Shape\nList\nList\nFunction\nthree 3\n6\n7\n");
+        });
+
         // As a program of BEAM ends, except that no place is named yet.
         it("fail with the message on standard error", []() {
             const Folder folder;

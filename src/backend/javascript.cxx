@@ -314,6 +314,9 @@ private:
                     if (connective(n.op)) {
                         return std::nullopt;
                     }
+                    if (isTypeTest(n.op)) {
+                        return typeTest(n);
+                    }
                     return "kex." + std::string(operation(n.op)) + "(" + joined(values(n.args)) +
                            ")";
                 } else if constexpr (std::is_same_v<T, ir::Call>) {
@@ -349,6 +352,31 @@ private:
             e.node);
     }
 
+    // Whether the first operand is held as a value of that type is.
+    auto typeTest(const ir::Intrinsic& test) -> std::string {
+        const auto tested = value(test.args[0]);
+        switch (test.op) {
+            case Op::IsInteger:
+            case Op::IsNumber: return "kex.isInteger(" + tested + ")"; // no Floats yet
+            case Op::IsString: return "typeof " + tested + " === \"string\"";
+            case Op::IsBool: return "typeof " + tested + " === \"boolean\"";
+            case Op::IsAtom: return "kex.isAtom(" + tested + ")";
+            case Op::IsList: return "kex.isList(" + tested + ")";
+            case Op::IsMap: return tested + " === kex.emptyMap"; // the only one yet
+            case Op::IsTuple: return "kex.isAnyTuple(" + tested + ")";
+            case Op::IsFunction: return "typeof " + tested + " === \"function\"";
+            case Op::TakesArguments:
+                return "kex.takesArguments(" + tested + ", " + value(test.args[1]) + ")";
+            case Op::IsTagged: {
+                const auto shape = shapeOf(test, kTarget);
+                return "kex.isTagged(" + tested + ", " + quoted(shape.tag) + ", " +
+                       std::to_string(shape.fields) + ")";
+            }
+            // No program has such a value yet.
+            default: return "false";
+        }
+    }
+
     static auto operation(Op op) -> const char* {
         switch (op) {
             case Op::Add: return "add";
@@ -367,6 +395,7 @@ private:
             case Op::Gte: return "atLeast";
             case Op::Not: return "not";
             case Op::Join: return "join";
+            case Op::TupleSize: return "tupleSize";
             case Op::Div: unsupported("a division of Floats", kTarget);
             case Op::Pow: unsupported("`^`", kTarget);
             default: unsupported("this operation", kTarget);

@@ -1132,8 +1132,7 @@ auto Lowering::lowerLoopCore(
                     continue;
                 }
                 chained = makeLet(
-                    boundNames[k],
-                    callE("erlang", "element", 2, two(litInt((long)k + 1), var(resVar))),
+                    boundNames[k], fieldGet(var(resVar), static_cast<int>(k) + 1),
                     std::move(chained));
             }
         }

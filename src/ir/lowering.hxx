@@ -1078,7 +1078,7 @@ struct Lowering {
     lowerMakeGroup(const std::vector<const ast::FunctionDef*>& group, const std::string& typeName)
         -> FunDef;
 
-    static auto primGuardBifs() -> const std::unordered_map<std::string, const char*>&;
+    static auto primTypeTests() -> const std::unordered_map<std::string, Op>&;
     // The runtime shapes a value of `owner` can have, as `typeGuard` tells
     // them apart (`integer`, `binary`, `tuple:Point`, `atom:None`, ...), or
     // nothing when they are not known. Two owners whose shapes meet cannot

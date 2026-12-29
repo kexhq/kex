@@ -90,9 +90,30 @@ export const isTuple = (value, count) => Array.isArray(value) && value.length ==
 /** @param {Value} value */
 export const isCons = (value) => value instanceof Cons;
 
-/** The field at `position`; a record's first is at 2. */
+/** @param {Value} value */
+export const isInteger = (value) => typeof value === "number" || typeof value === "bigint";
+
+/** A Bool is an atom too. @param {Value} value */
+export const isAtom = (value) =>
+  typeof value === "boolean" || (value instanceof Atom && value !== nil && value !== emptyMap);
+
+/** @param {Value} value */
+export const isList = (value) => value instanceof Cons || value === nil;
+
+/** A record and a variant with fields are tuples too. @param {Value} value */
+export const isAnyTuple = (value) => value instanceof Tagged || Array.isArray(value);
+
+/** @param {Value} value @param {number} count */
+export const takesArguments = (value, count) =>
+  typeof value === "function" && value.length === count;
+
+/** The tag is counted. @param {Tagged | Value[]} value */
+export const tupleSize = (value) =>
+  value instanceof Tagged ? value.fields.length + 1 : value.length;
+
+/** What is at `position`: a tag at 1 and the first field at 2. */
 export function field(value, position) {
-  if (value instanceof Tagged) return value.fields[position - 2];
+  if (value instanceof Tagged) return position === 1 ? atom(value.tag) : value.fields[position - 2];
   if (Array.isArray(value)) return value[position - 1];
   return fail("not a record");
 }
@@ -105,8 +126,6 @@ export function apply(callee, ...args) {
 }
 
 // ── Integers ────────────────────────────────────────────────────────────────
-
-const isInteger = (value) => typeof value === "number" || typeof value === "bigint";
 
 /** A BigInt as a number again where that is exact: equal Integers look alike. */
 export function normal(big) {
@@ -198,43 +217,6 @@ export const greater = (a, b) => less(b, a);
 export const atMost = (a, b) => !less(b, a);
 export const atLeast = (a, b) => !less(a, b);
 export const not = (a) => a === false;
-
-// intrinsic type.integer/1
-export const type_integer = isInteger;
-
-// intrinsic type.number/1
-export const type_number = isInteger; // there are no Floats yet
-
-// intrinsic type.float/1
-export const type_float = () => false;
-
-// intrinsic type.binary/1
-export const type_binary = (value) => typeof value === "string";
-
-// intrinsic type.boolean/1
-export const type_boolean = (value) => typeof value === "boolean";
-
-// intrinsic type.atom/1
-export const type_atom = (value) =>
-  typeof value === "boolean" || (value instanceof Atom && value !== nil && value !== emptyMap);
-
-// intrinsic type.list/1
-export const type_list = (value) => value instanceof Cons || value === nil;
-
-// intrinsic type.tuple/1
-export const type_tuple = (value) => value instanceof Tagged || Array.isArray(value);
-
-// intrinsic type.map/1
-export const type_map = (value) => value === emptyMap;
-
-// intrinsic value.is_record/3
-/** Whether it has the tag, and as many parts with it. */
-export const value_is_record = (value, tag, size) =>
-  value instanceof Tagged && atom(value.tag) === tag && value.fields.length + 1 === size;
-
-// intrinsic value.tuple_size/1
-export const value_tuple_size = (value) =>
-  value instanceof Tagged ? value.fields.length + 1 : value.length;
 
 // intrinsic integer.text/1
 export const integer_text = (value) => String(value);
